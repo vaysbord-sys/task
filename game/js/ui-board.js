@@ -88,7 +88,9 @@
     if (opts.mini || !CAMPAIGN_ARMIES[p.army]) return '';
     var named = p.leader || p.fieldName || (ch && ch.hook && /\s/.test(ch.name)) || /\bthe\b|"/i.test(p.name || '');   // not rank-and-file 'Ashigaru'
     if (!named) return '';
-    var full = displayName(p), w = full.replace(/^(the|a)\s+/i, '').split(/\s+/);
+    var full = displayName(p);
+    if (p.leader && full === (D().CLASSES[p.cls] || {}).name) full = 'Leader';          // an unnamed leader is still the one to capture
+    var w = full.replace(/^(the|a)\s+/i, '').split(/\s+/);
     var short = full.length <= 13 ? full : / the /i.test(full) ? w[0] : w[w.length - 1].charAt(0).toUpperCase() + w[w.length - 1].slice(1);
     return '<b class="tk-plate' + (p.leader ? ' lead' : '') + '" title="' + full.replace(/"/g, '&quot;') + '">' + (p.leader && p.cls !== 'K' ? icon('i-crown') : '') + '<span>' + short.replace(/</g, '&lt;') + '</span></b>';
   }
@@ -247,7 +249,7 @@
       });
     }
     (ui.cands || []).forEach(function (q) { cands[q] = true; });
-    (ui.picks || []).forEach(function (q) { picked[q] = true; });
+    (ui.picksShown || ui.picks || []).forEach(function (q) { picked[q] = true; });
     // threat view
     if (ui.threat && !state.over) {
       var th = threatMap(state, me);
@@ -324,6 +326,7 @@
       var q = m.getAttribute('data-sq') + (m.classList.contains('ai') ? '!' : ''), n = m.querySelector('.odds-pill .num'); if (!n) return;
       var v = +n.textContent, from = prev[q] != null ? prev[q] : 0;
       next[q] = v;
+      if (m.classList.contains('ai')) return;          // the AI's pill appears at its final value (no count-up)
       if (from === v || reduced || typeof requestAnimationFrame !== 'function') return;
       if (prev[q] != null) m.classList.add('changed');
       var t0 = performance.now();

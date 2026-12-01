@@ -1445,3 +1445,63 @@ html[data-motion="reduced"] .cmp[data-rain] .cmp-mapwrap::after, html[data-motio
 .sh-actions .btn.wait{ flex:1; color:var(--ink); background:linear-gradient(180deg, #d9d3e6, #b8b0cc); box-shadow:0 0 0 1.5px var(--ink); }
 .sh-actions .btn.wait .ic{ width:16px; height:16px; fill:#3a2f5a; }
 .cmp[data-sheet="peek"] .sh-actions .btn.wait{ display:none; }
+@media (min-width: 1024px) and (orientation: landscape){ .cmp[data-sheet] .rail-main .sh-actions .btn.wait{ display:inline-flex; } }
+
+/* ================================================================== QA r2 (phone): card faces, thumb column, tap targets, text scale */
+/* card art is the face of the card (GDD §6.4): the cost gem and type sit on the art, the art takes ~45 % of the card */
+.cd-top{ position:absolute; top:4px; left:4px; right:4px; z-index:2; pointer-events:none; }
+.cd-art{ height:46%; }
+.card.plain .cd-art{ height:42%; }
+.card .cd-name{ -webkit-line-clamp:2; }
+.card .cd-text{ -webkit-line-clamp:2; }
+.card.mini .cd-top{ top:3px; left:3px; right:3px; } .card.mini .cd-art{ height:40%; }
+.card.big .cd-top{ top:8px; left:8px; right:8px; } .card.big .cd-art{ height:50%; }
+.card.print .cd-art{ height:44%; }
+.pool .card .cd-text{ -webkit-line-clamp:3; }
+.cd-art::after{ content:""; position:absolute; left:0; right:0; top:0; height:24px; background:linear-gradient(180deg, rgba(20,12,8,.45), transparent); pointer-events:none; }
+/* the Commander medallion: the brass cost gem says what it is; "CMD" no longer prints over the portrait */
+.cmd small{ display:none; }
+.cmd.used small{ display:block; }
+/* Tier 3 Next card has no art: its name clears the overlaid cost gem */
+.match[data-tier="3"] .next .card.mini{ --card-h:48px; }
+.match[data-tier="3"] .next .card.mini .cd-name{ margin-top:16px; -webkit-line-clamp:2; line-height:1.02; }
+/* the context line: buttons never shrink; the label truncates with an ellipsis instead of mid-word */
+.ctx .ib, .ctx .turn-chip, .c-me .btn{ flex:none; }
+.ctx-mid > span > span.nudge, .ctx-mid .unit b{ display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.tc-short{ display:none; }
+/* the hint slip dismisses on tap: a full 44 px target */
+.slip-in.k-hint, button.slip-in.k-hint{ min-height:44px; }
+.slip-close{ width:24px; height:24px; }
+/* tall phones: the thumb zone gets the height the board cannot use (cards 128 px tall, art ~58 px) */
+@media (min-height: 800px) and (max-width: 599px) and (orientation: portrait){
+  .match{ --card-h:128px; --sq: min( calc((min(100vw, 760px) - 16px - 6px) / var(--n)), calc((100dvh - 396px) / var(--n)) ); }
+}
+/* compact phones (≤ 740 px tall) */
+@media (max-height: 740px) and (orientation: portrait), (max-height: 740px) and (max-width: 599px){
+  .card.plain .cd-art, .card .cd-art{ display:block; height:38%; }
+  .card .cd-top{ top:3px; left:3px; right:3px; } .card{ padding:3px; gap:1px; }
+  .card .cd-text, .card.plain .cd-text{ -webkit-line-clamp:2; }
+  .thumb-col{ width:62px; gap:2px; }
+  .match[data-tier] .cmd{ width:44px; height:44px; flex:none; }
+  .next{ position:relative; }
+  .next > small{ position:absolute; top:4px; right:4px; z-index:3; font:800 12px/1 var(--font-ui); color:var(--ink-2); letter-spacing:0; }
+  .match[data-tier] .next .card.mini .cd-cost{ width:15px; height:15px; } .match[data-tier] .next .card.mini .cd-cost span{ font-size:12px; }
+  .match[data-tier] .next .card.mini{ --card-w:62px; --card-h:46px; }
+  .match[data-tier="2"] .next .card.mini, .match[data-tier="1"] .next .card.mini{ --card-h:64px; }
+  .match[data-tier] .next .card.mini .cd-name{ -webkit-line-clamp:2; line-height:1.02; margin-top:14px; font-size:12px; }
+  .match[data-tier="2"] .next .card.mini .cd-art, .match[data-tier="1"] .next .card.mini .cd-art{ display:block; height:26%; margin-top:17px; }
+  .match[data-tier="2"] .next .card.mini .cd-name, .match[data-tier="1"] .next .card.mini .cd-name{ margin-top:0; }
+  .slip{ bottom:0; }
+  .slip-in, button.slip-in{ min-height:44px; max-height:44px; }
+  .slip-in.k-unit .slip-x{ min-height:44px; min-width:44px; margin:-2px 0; }
+  /* 130 % text on a compact phone: short turn label, no "/10", the card keeps its art and name and drops the plain line */
+  html[data-ts="xl"] .tc-full{ display:none; } html[data-ts="xl"] .tc-short{ display:inline; }
+  html[data-ts="xl"] .ctx .wp > small{ display:none; } html[data-ts="xl"] .ctx .wp::before{ display:none; }
+  html[data-ts="xl"] .card .cd-text{ -webkit-line-clamp:1; } html[data-ts="xl"] .card .cd-art{ height:30%; }
+  html[data-ts="xl"] .slip-in > span, html[data-ts="xl"] .slip-in .hint{ font-size:calc(12px * 1.15) !important; }
+  html[data-ts="xl"] .card .cd-name{ font-size:calc(12px * 1.15); }
+  html[data-ts="xl"] .c-me .cnt{ padding:2px 3px 2px 1px; }
+}
+@media (max-height: 740px) and (max-width: 380px){
+  html[data-ts="lg"] .tc-full{ display:none; } html[data-ts="lg"] .tc-short{ display:inline; }
+}

@@ -779,6 +779,7 @@ Hideaki wants Itō Morimasa's Western garrison out of the fort. Hiraoka asks the
 | ✦ **Broker a peaceful handover** (needs Matsuo or West ≥ +1) | Talk DC 15 with Itō: "your lord would rather have you alive at Ōgaki" | 0 | Matsuo +1, West +1; +1 Inspiration |
 
 **Reward:** 3 silver + a Mission Chest.
+A lost M3 fight is not the end of the day: the camp offers one more try (either side, or the talk) until Night; a second loss fails M3 (v1.1). The tracker then reads "You fought, and lost", not "History happened without you".
 
 #### M4 · "Rain on the Kuise" (Day 4; the Battle of the Kuise River)
 Ieyasu's arrival alarms the West. Shima Sakon plans to bait the Eastern vanguard across the Kuise and ambush it at the ford. It rains (open-tile checks −1). Decide **before the Hour of the Monkey** (turn 6):

@@ -847,7 +847,7 @@
       var dt = S.tab === 'standing' ? 'standing' : 'journal';
       return '<div class="trk-card">' + trackerHTML(S.holdHud || st) + '</div>' + decisionsHTML(st) + pendingHTML(st) + '<div class="rail-main">' + main + '</div>' +
         '<div class="ctabs mini" role="tablist">' + tabs.map(function (t) { return '<button role="tab" class="ctab' + (dt === t[0] ? ' on' : '') + '" data-act="tab" data-v="' + t[0] + '">' + icon(t[2]) + '<span>' + t[1] + '</span></button>'; }).join('') + '</div>' +
-        '<div class="ctab-body">' + (dt === 'standing' ? standingHTML(st) : journalHTML(st)) + '</div>';
+        '<div class="ctab-body">' + (dt === 'standing' ? standingHTML(st) : journalHTML(S.holdHud || st)) + '</div>';
     }
     if (st.pending && !S.pendingResolve) return pendingHTML(st) + (st.phase === 'tent' ? tentHTML(st) : st.encounter ? encounterHTML(st) : locationHTML(st, 'half'));
     if (S.sheet === 'full') return tabsHTML(st);

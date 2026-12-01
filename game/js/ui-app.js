@@ -47,6 +47,7 @@
     if (!hasDOM) return;
     var html = document.documentElement;
     html.style.setProperty('--text-scale', String(settings.textScale || 1));
+    html.setAttribute('data-ts', (settings.textScale || 1) > 1.2 ? 'xl' : (settings.textScale || 1) > 1.05 ? 'lg' : 'n');
     var reduced = settings.reducedMotion === 'on' ||
       (settings.reducedMotion === 'system' && root().matchMedia && root().matchMedia('(prefers-reduced-motion: reduce)').matches);
     if (reduced) html.setAttribute('data-motion', 'reduced'); else html.removeAttribute('data-motion');
@@ -405,6 +406,7 @@
     if (M.view) M.view.lock(true);
     var p = (M.view && BC.fx) ? BC.fx.play(events, { speed: speed(), prev: prev, state: M.state, view: M.view }) : Promise.resolve();
     return p.catch(function (e) { console.error(e); }).then(function () {
+      M.ui.aiPill = null; M.ui.aiStrikeShown = null;
       M.busy = false;
       if (M.view) M.view.lock(false);
       M.refresh();

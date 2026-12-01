@@ -280,6 +280,11 @@
     };
     var box = el('div', 'duel', '<b class="du-title">KING\'S DUEL</b><small class="du-sub">Dusk · the field is even</small><div class="du-row">' + col(me) + '<i class="du-vs">VS</i>' + col(foe) + '</div>');
     host.appendChild(box);
+    // the context line names the moment (it would otherwise still read "YOUR MOVE · <last unit>")
+    var hudEl = ctx.view.hud.el, chip = hudEl.ctx && hudEl.ctx.querySelector('.turn-chip');
+    if (chip) chip.innerHTML = '<span class="tc-full">KING\'S DUEL</span><span class="tc-short">DUEL</span><i class="wipe"></i>';
+    var cmid = hudEl.ctx && hudEl.ctx.querySelector('.ctx-mid'); if (cmid) cmid.innerHTML = '<span class="cm-base"><span class="nudge">Dusk · the Kings settle it</span></span>';
+    if (hudEl.slip) hudEl.slip.hidden = true;
     var dice = { p1: box.querySelector('.du-side[data-side="p1"] .du-die'), p2: box.querySelector('.du-side[data-side="p2"] .du-die') };
     var totals = { p1: box.querySelector('.du-side[data-side="p1"] .du-total'), p2: box.querySelector('.du-side[data-side="p2"] .du-total') };
     anim(box, [{ opacity: 0, transform: 'translate(-50%,-50%) scale(.9)' }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)' }], { duration: 220 * k, fill: 'forwards' });
@@ -315,6 +320,8 @@
   };
   H.card = function (ev, ctx, idx) {
     var mine = BC.match.isHuman(ev.side);
+    var u0 = BC.match.ui;
+    if (!mine && u0 && u0.aiStrikeShown && u0.aiStrikeShown === ev.id) { u0.aiStrikeShown = null; A().sound('card'); return null; }   // already flipped in the AI preview
     var attackFollows = ev.kind === 'strike' || ctx.events.slice(idx + 1).some(function (e) { return e.t === 'combat'; });
     var p = hudCall(ctx, 'cardPlayed', ev, ctx.k, { quick: attackFollows });
     A().sound('card');
@@ -374,6 +381,7 @@
         // 480: lands, face fills with the band colour
         setDie(die, ev.face, ev.band);
         A().sound('dice-land'); A().haptic('die');
+        clearAiPill(ctx);
         var total = ev.face + ev.mod;
         var chip = ev.faces.length > 1 ? ev.faces.join(' | ') + ' → ' + ev.face + (ev.mod ? ' ' + sign(ev.mod) : '') + ' = ' + total
           : ev.face + (ev.mod ? ' ' + sign(ev.mod) + ' = ' + total : '');
@@ -413,6 +421,14 @@
       });
     });
   };
+  /** the AI's odds pill stays up from its preview until its die lands */
+  function clearAiPill(ctx) {
+    var u = BC.match.ui; if (!u || !u.aiPill) return;
+    u.aiPill = null;
+    var m = ctx.board.layerMarks.querySelector('.mark.ai');
+    if (m) { m.style.transition = 'opacity 160ms'; m.style.opacity = '0'; setTimeout(function () { if (m.parentNode) m.parentNode.removeChild(m); }, 170); }
+    ctx.board.layerMarks._m = null;
+  }
   /** a cosmetic that outlives the blocking timeline (not cancelled by skip; the board is already final by then) */
   function later(ctx, ms, fn) { if (skipping) { fn(); return; } setTimeout(fn, ms * Math.max(ctx.k, 0.5)); }
   function sign(n) { return n >= 0 ? '+' + n : '−' + Math.abs(n); }

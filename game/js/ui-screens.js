@@ -271,11 +271,15 @@
         try { o = action.type === 'attack' ? E().odds(s, action.from, action.to, { strike: action.strike, fate: action.fate }) : E().odds(s, action.from, action.to, { shot: true }); } catch (e) { o = null; }
         var k = { standard: 1, fast: 0.5, instant: 0 }[A().speed()];
         if (!k) return Promise.resolve();
+        // beats (GDD §6.7 / §3.15): the Strike card flips first (why), then the odds pill at its final value (what), held
+        // ≥ 300 ms and kept on the board until the die lands (ui-fx clears it), so the roll always has its odds beside it
         u.aiRing = action.from; view.refresh();
-        return A().delay(250 * k).then(function () {
+        var card = action.strike && view.hud.cardPlayed ? view.hud.cardPlayed({ side: s.turn, id: action.strike, kind: 'strike' }, k, {}) : null;
+        if (card) u.aiStrikeShown = action.strike;
+        return Promise.all([card || null, A().delay(250 * k)]).then(function () {
           u.aiRing = null; if (o) u.aiPill = { sq: action.to, odds: o }; view.refresh();
-          return A().delay(300 * k);
-        }).then(function () { u.aiPill = null; });
+          return A().delay(340 * k);
+        });
       };
       view.undoFx = function (prev, next) {
         if (A().reducedMotion()) return;

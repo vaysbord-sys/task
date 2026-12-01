@@ -204,20 +204,32 @@
   function computeCands() {
     var u = ui(), picks = u.picks || [], cands = {};
     u.complete = null;
+    var stormFlip = u.card === 'arrowStorm' && M().flipped();
     (u.sets || []).forEach(function (set) {
       if (!picks.every(function (q) { return set.indexOf(q) >= 0; })) return;
       if (sameSet(set, picks)) u.complete = set;
-      set.forEach(function (q) { if (picks.indexOf(q) < 0) cands[q] = true; });
+      set.forEach(function (q) { if (picks.indexOf(q) < 0) cands[stormFlip ? stormShift(q, 1) : q] = true; });
     });
     u.cands = Object.keys(cands);
+    u.picksShown = stormFlip ? picks.map(function (q) { return stormShift(q, 1); }) : null;
     u.block = null;
     if (u.card === 'arrowStorm' && picks.length === 1) {
       var cr = BC.util.sqToCR(picks[0]);
       u.block = [[0, 0], [1, 0], [0, 1], [1, 1]].map(function (d) { return BC.util.crToSq(cr.c + d[0], cr.r + d[1]); });
     }
   }
+  /** Arrow Storm anchors its 2×2 block on the board's lower-left (min file, min rank). When the view is flipped (you are P2),
+   *  the square you tap is the block's on-screen lower-left, i.e. the board's upper-right corner: shift by one file and rank. */
+  function stormShift(sq, d) { var cr = BC.util.sqToCR(sq); return BC.util.crToSq(cr.c + d, cr.r + d); }
   function cardPick(sq) {
     var u = ui();
+    if (u.card === 'arrowStorm' && M().flipped()) {
+      var a = stormShift(sq, -1), cr0 = BC.util.sqToCR(sq);
+      if (cr0.c < 1 || cr0.r < 1) { A().haptic('illegal'); return; }
+      if (u.picks.indexOf(a) >= 0) { u.picks = []; computeCands(); refresh(); return; }
+      if (u.cands.indexOf(sq) < 0) { A().haptic('illegal'); return; }
+      u.picks = [a]; computeCands(); A().sound('tap'); refresh(); return;
+    }
     var at = u.picks.indexOf(sq);
     if (at >= 0) { u.picks.splice(at, 1); computeCands(); refresh(); return; }
     if (u.cands.indexOf(sq) < 0) { A().haptic('illegal'); return; }
@@ -247,7 +259,7 @@
     }
     return 0;
   }
-  function endMode() { var u = ui(); u.mode = 'idle'; u.card = null; u.sets = null; u.picks = []; u.cands = []; u.block = null; u.complete = null; refresh(); }
+  function endMode() { var u = ui(); u.mode = 'idle'; u.card = null; u.sets = null; u.picks = []; u.picksShown = null; u.cands = []; u.block = null; u.complete = null; refresh(); }
   function restTap() {
     var s = st(), u = ui(); if (!s) return;
     if (!canAct()) { A().toast('Not your turn'); return 'shake'; }

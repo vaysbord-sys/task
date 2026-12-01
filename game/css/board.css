@@ -228,7 +228,7 @@
   clip-path:polygon(0 0, 100% 0, 96% 50%, 100% 100%, 0 100%, 4% 50%); }
 .ribbon.rb-gold span{ background:linear-gradient(180deg, var(--brass-hi), var(--legend)); }
 .ribbon{ display:flex; flex-direction:column; align-items:center; z-index:14; }
-.ribbon small{ margin-bottom:-2px; padding:2px 8px; border-radius:4px 4px 0 0; background:var(--ink); color:var(--brass-hi); font:800 12px/1.1 var(--font-ui); letter-spacing:.08em; text-transform:uppercase; }
+.ribbon small{ margin-bottom:5px; padding:2px 8px; border-radius:4px 4px 0 0; background:var(--ink); color:var(--brass-hi); font:800 12px/1.1 var(--font-ui); letter-spacing:.08em; text-transform:uppercase; }
 .ribbon.rb-name span{ padding:7px 20px 8px; font:900 17px/1.1 var(--font-title); letter-spacing:.06em; color:var(--ink);
   background:linear-gradient(180deg, var(--paper-hi), var(--paper) 70%, var(--paper-2));
   box-shadow:0 0 0 2px var(--ink), 0 0 0 4px var(--brass), 0 0 0 5px var(--ink), 0 10px 22px var(--shadow-3); clip-path:none; border-radius:3px; }
@@ -297,7 +297,7 @@ html[data-motion="reduced"] .token.peril .tk-lift::after, html[data-motion="redu
 /* the tile you stand on: its name drops below the hero token on a paper tag (it was hidden under the token) */
 .ct.here .ct-name{ display:block; z-index:6; left:50%; right:auto; bottom:auto; top:calc(100% - 9px); transform:translateX(-50%); max-width:calc(var(--tile) * 1.6);
   padding:1px 5px; border-radius:4px; background:var(--paper-hi); box-shadow:0 0 0 1.5px var(--ink), 0 2px 4px var(--shadow-2); text-shadow:none; }
-.cmp-grid .ct.here{ z-index:6; }
+.cmp-grid .ct.here{ z-index:4; }   /* above the next row of tiles, below the map tokens (z 5) */
 /* phones: revealed places carry a one-line name too (12 px tag under the icon) */
 @media (max-width: 1023px), (orientation: portrait){
   .ct.rev .ct-name{ display:block; bottom:0; font-size:calc(11px + 1px); letter-spacing:-.02em; }

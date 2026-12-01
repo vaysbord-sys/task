@@ -301,12 +301,13 @@
     if (selP) {
       base = '<span class="unit"><svg class="ic g"><use href="#g-' + selP.cls + '"/></svg><b>' + esc(BC.board.displayName(selP)) + '</b>' +
         '<small>' + icon('i-heart') + selP.hp + (selP.stars ? ' ' + icon('i-star') + selP.stars : '') + '</small></span>'; baseKind = 'unit';
-    } else if (mine && !s.over) { base = '<span class="nudge">' + (u.armedStrike ? esc(D().card(u.armedStrike).name) + ' ready · pick an attack' : 'Tap a soldier to move') + '</span>'; baseKind = 'nudge'; }
+    } else if (mine && !s.over) { base = '<span class="nudge">' + (u.armedStrike ? esc(D().card(u.armedStrike).name) + ' ready · tap a target' : 'Tap a soldier') + '</span>'; baseKind = 'nudge'; }
     var mid = (alert ? '<span class="cm-alert">' + alert + '</span>' : '') + (base ? '<span class="cm-base">' + base + '</span>' : '');
     this.renderSlip(alert, alertKind, base, baseKind, selP);
     var ust = M().undoStatus();
     var undoLabel = ust === 'rolled' ? 'Rolls are final' : 'Undo';
-    var html = '<span class="turn-chip" data-army="' + army + '">' + (label === 'THINKING' ? 'THINKING<span class="dots"><i></i><i></i><i></i></span>' : esc(label)) + '<i class="wipe"></i></span>' +
+    var shortLbl = { 'YOUR MOVE': 'MOVE', 'THINKING': 'AI', 'BATTLE OVER': 'OVER', 'SECOND STRIKE': 'STRIKE', 'SIGNAL SMOKE': 'SMOKE', "KING'S DUEL": 'DUEL' }[label] || label.split(' ')[0];
+    var html = '<span class="turn-chip" data-army="' + army + '">' + (label === 'THINKING' ? '<span class="tc-full">THINKING</span><span class="tc-short">AI</span><span class="dots"><i></i><i></i><i></i></span>' : '<span class="tc-full">' + esc(label) + '</span><span class="tc-short">' + esc(shortLbl) + '</span>') + '<i class="wipe"></i></span>' +
       '<span class="ctx-mid">' + mid + '</span>' + this.compactMe(s, u, me) +
       '<button class="ib ctx-info" data-act="info" aria-label="Inspect">' + icon('i-info') + '</button>' +
       '<button class="ib ctx-undo' + (ust === 'rolled' ? ' rolled' : '') + '" data-act="undo" aria-label="' + undoLabel + '"' +
@@ -551,7 +552,7 @@
   };
   function promptFor(id, n, complete) {
     var P = {
-      arrowStorm: 'Choose the lower-left square of a 2×2 block near your Bishop.', teaCeremony: n ? 'Pick a second wounded piece, or Play.' : 'Pick one or two wounded pieces.',
+      arrowStorm: 'Tap the lower-left square of a 2×2 block near your Bishop.', teaCeremony: n ? 'Pick a second wounded piece, or Play.' : 'Pick one or two wounded pieces.',
       igaShinobi: n ? 'Pick the piece to swap with.' : 'Pick two of your pieces within 3 squares.', royalRoad: 'Pick a Pawn to step forward.',
       teppoVolley: 'Pick an enemy touching your Pawns.', koanGale: 'Pick an enemy within 2 squares of your pieces.',
       fushimiLastStand: 'Pick a piece to hold its ground.', dhammaShield: 'Pick a piece to shield.', gurusBlessing: 'Pick a wounded piece.',
