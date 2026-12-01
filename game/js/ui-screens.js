@@ -377,12 +377,23 @@
       var good = hot || p.win || (tut && p.tutorialDone);
       var reason = { regicide: 'the King fell', wp: 'War Points', dusk: 'Dusk · on points', duel: "the King's Duel", surrender: 'surrender', rout: 'rout', leader: 'the leader fell', cap: 'round cap' }[over.reason] || over.reason;
       var sub = B.name.replace('Field of ', '') + ' · Round ' + s.round + ' · ' + s.players[over.winner].wp + ' War Points' + (over.reason === 'wp' ? '' : ' · ' + reason);
-      var beats = pickBeats(s.chronicle || []);
+      var beats = padBeats(pickBeats(s.chronicle || []), s);
       var chron = beats.map(function (b, i) { return '<li style="--i:' + i + '">' + esc(b.text) + '</li>'; }).join('') ||
         '<li style="--i:0">' + esc(fallbackLine(s, over)) + '</li>';
       var mvp = mvpPiece(s, p);
       var st = p.stats || {};
-      var hitPct = st.attacks ? Math.round(100 * st.hits / st.attacks) : 0;
+      var hitPct = st.attacks ? Math.round(100 * st.hits / st.attacks) + '%' : '—';
+      // Dusk / Duel: say what the score was made of (you first; P1 first in hot-seat)
+      var duskLine = '';
+      if ((over.reason === 'dusk' || over.reason === 'duel') && over.parts) {
+        var a1 = p.human || 'p1', b1 = a1 === 'p1' ? 'p2' : 'p1', pa = over.parts[a1], pb = over.parts[b1];
+        var nm = function (sd) { return hot ? D().ARMIES[s.players[sd].army].short : sd === a1 ? 'You' : 'Them'; };
+        var bits = ['<b>Dusk ' + pa.total + '–' + pb.total + '</b> <small>' + esc(nm(a1) + '–' + nm(b1)) + '</small>', 'War Points ' + pa.wp + '–' + pb.wp];
+        if (pa.forts.length || pb.forts.length) bits.push('forts ' + pa.forts.length + '–' + pb.forts.length + ' (' + esc(pa.forts.concat(pb.forts).join(', ')) + ')');
+        if (pa.kingWounds || pb.kingWounds) bits.push('King wounds ' + pa.kingWounds + '–' + pb.kingWounds);
+        if (over.reason === 'duel') bits.push('even · the King\'s Duel decided it');
+        duskLine = '<p class="dusk-score">' + icon('i-sun') + '<span>' + bits.join(' · ') + '</span></p>';
+      }
       var ren = (p.renown || []).map(function (r) {
         var L = D().RENOWN.levels, lv = r.levelAfter, next = L[lv + 1];
         var frac = next ? (r.after - L[lv]) / (next - L[lv]) : 1, fracB = next && r.levelBefore === lv ? (r.before - L[lv]) / (next - L[lv]) : 0;
@@ -397,7 +408,8 @@
       root.innerHTML = '<div class="screen results' + (good ? ' good' : ' bad') + '" data-army="' + army + '">' +
         '<div class="res-banner"><span class="seal">' + icon(good ? 'i-crown' : 'i-flag') + '</span><h1>' + esc(title) + '</h1><p>' + esc(tut ? (army === 'maurya' ? 'Rādhagupta' : 'Honda Masanobu') + ' nods. The field is yours to command.' : sub) + '</p></div>' +
         (mvp ? '<div class="mvp"><span class="mvp-tok">' + mvp.html + '</span><span><small>' + (mvp.dead ? 'Fell with honour' : 'Most valuable') + '</small><b>' + esc(mvp.name) + '</b><em>' + esc(mvp.line) + '</em></span></div>' : '') +
-        (tut ? '' : '<div class="stats"><i><b>' + (st.attacks || 0) + '</b><small>attacks</small></i><i><b>' + hitPct + '%</b><small>hit</small></i><i><b>' + (st.best || '—') + '</b><small>best roll</small></i><i><b>' + (st.kills || 0) + '</b><small>slain</small></i></div>') +
+        duskLine +
+        (tut ? '' : '<div class="stats"><i><b>' + (st.attacks || 0) + '</b><small>attacks</small></i><i><b>' + hitPct + '</b><small>hit</small></i><i><b>' + (st.best || '—') + '</b><small>best roll</small></i><i><b>' + (st.kills || 0) + '</b><small>slain</small></i></div>') +
         '<section class="chron"><h2>' + icon('i-scroll') + 'Chronicle</h2><ol>' + chron + '</ol></section>' +
         ren + unlockChip +
         (tip ? '<p class="tip">' + icon('i-info') + esc(tip) + '</p>' : '') +
@@ -436,6 +448,29 @@
     var late = function (b) { return b.key === 'dusk' || b.key === 'duel' ? 1 : 0; };
     return pick.concat(ends.sort(function (a, b) { return late(a) - late(b) || a.ply - b.ply; })).slice(0, 5);
   }
+  /** fewer than 3 Chronicle beats: add the match's real moments from the log (first blood, first card, a promotion) */
+  function padBeats(beats, s) {
+    if (beats.length >= 3) return beats;
+    var ends = beats.filter(function (b) { return ['regicide', 'wpWin', 'dusk', 'duel', 'comeback'].indexOf(b.key) >= 0; });
+    var rest = beats.filter(function (b) { return ends.indexOf(b) < 0; });
+    var seen = {}, extra = [];
+    (s.log || []).forEach(function (l) {
+      var key = l.kind === 'death' ? 'firstBlood' : l.kind === 'card' ? 'card' : l.kind === 'promote' ? 'promote' : l.kind === 'rest' ? 'rest' : null;
+      if (!key || seen[key]) return;
+      if (rest.some(function (b) { return b.ply === l.ply; })) return;
+      seen[key] = true;
+      var txt = String(l.text).replace(/\.$/, '');
+      extra.push({ key: key, ply: l.ply, text: 'Round ' + l.round + ': ' + (key === 'firstBlood' ? 'first blood — ' + txt : txt) + '.' });
+    });
+    if (s.over && s.over.duel && s.over.duel.length) {
+      var r = s.over.duel, last = r[r.length - 1];
+      extra.unshift({ key: 'duelRoll', ply: s.ply, text: 'At dusk the Kings rolled: ' + D().ARMIES[s.players.p1.army].short + ' ' + last.p1 + ', ' + D().ARMIES[s.players.p2.army].short + ' ' + last.p2 + (r.length > 1 ? ' after ' + (r.length - 1) + ' tied roll' + (r.length > 2 ? 's' : '') : '') + '.' });
+    }
+    var pr = { duelRoll: -1, firstBlood: 0, card: 1, promote: 2, rest: 3 };
+    extra.sort(function (a, b) { return pr[a.key] - pr[b.key]; });
+    var mid = rest.concat(extra.slice(0, Math.max(0, 3 - beats.length))).sort(function (a, b) { return a.ply - b.ply; });
+    return mid.concat(ends);
+  }
   function fallbackLine(s, over) {
     var A_ = D().ARMIES[s.players[over.winner].army];
     return over.reason === 'surrender' ? 'Round ' + s.round + ': the banners were lowered, and the ' + A_.name + ' held the field.' : 'Round ' + s.round + ': the ' + A_.name + ' held the field.';
@@ -444,10 +479,10 @@
     var mv = (p.stats && p.stats.mvp) || {}, best = null, bv = 0;
     Object.keys(mv).forEach(function (id) { if (mv[id] > bv) { bv = mv[id]; best = id; } });
     var piece = best && s.board.find(function (q) { return q && q.id === best; });
-    if (!piece && p.human) {
-      piece = s.board.filter(function (q) { return q && q.side === p.human; }).sort(function (a, b) { return b.stars - a.stars || (b.cls === 'K') - (a.cls === 'K'); })[0];
+    if (!piece && p.human) {        // the star-earner fell or none was tracked: the living piece with the most stars, if any earned one
+      piece = s.board.filter(function (q) { return q && q.side === p.human && q.stars > 0; }).sort(function (a, b) { return b.stars - a.stars; })[0];
     }
-    if (!piece) return null;
+    if (!piece) return null;        // nobody scored: no MVP rather than a random Ashigaru
     return { html: H().miniToken(piece), name: BC.board.displayName(piece), dead: false,
       line: D().CLASSES[piece.cls].name + ' · ' + piece.hp + '/' + piece.maxHp + '♥' + (piece.stars ? ' · ★' + piece.stars : '') };
   }
@@ -474,7 +509,7 @@
         var det = '';
         var oe = open && entries.find(function (e) { return e.id === open; });
         if (oe && P.codex[oe.id]) det = '<article class="cx-detail">' + entryDetail(oe) + '</article>';
-        var hintCat = list.some(function (e) { return !P.codex[e.id]; }) ? '<p class="cx-hint">' + icon('i-lock') + esc(unlockHint(list[0])) + '.</p>' : '';
+        var hintCat = list.some(function (e) { return !P.codex[e.id]; }) ? '<p class="cx-hint">' + icon('i-lock') + esc(unlockHint(list[0], true)) + '.</p>' : '';
         root.innerHTML = '<div class="screen codex">' + header('Codex', { right: '<span class="scr-count">' + got + ' / ' + entries.length + '</span>' }) +
           '<nav class="tabs">' + tabs + '</nav>' + hintCat + '<div class="cx-wrap"><div class="cx-grid">' + grid + '</div>' + det + '</div></div>';
       }
@@ -495,7 +530,7 @@
     if (e.cat === 'places') {           // each place shows its own map glyph (or its painted icon), on a ground tinted by kind
       var d = e.data || {};
       if (d.art) return '<span class="cx-place" data-kind="' + esc(d.kind || '') + '"><img src="assets/' + esc(d.art) + '" alt="" draggable="false"></span>';
-      return '<span class="cx-place" data-kind="' + esc(d.kind || '') + '"><b>' + esc(d.icon || '·') + '</b></span>';
+      return '<span class="cx-place" data-kind="' + esc(d.kind || '') + '">' + BC.board.placeGlyph(d.icon) + '</span>';
     }
     if (e.cat === 'endings') return '<span class="cx-place" data-kind="ending"><b>' + (e.key === 'A' ? '葵' : e.key === 'B' ? '大' : '杉') + '</b></span>';
     return icon('i-scroll');
@@ -506,8 +541,12 @@
     if (e.cat === 'battles') return e.data.text.split(' · ')[0];
     return '';
   }
-  function unlockHint(e) {
+  function unlockHint(e, header) {
     if (!e) return '';
+    if (e.cat === 'people') {
+      if (header) return 'Battle Chess pieces unlock with their first star; campaign people when you meet them';
+      return e.data && e.data.army ? 'Unlocks when this piece earns its first star' : 'Meet them in the campaign';
+    }
     return { people: 'Unlocks when this piece earns its first star', cards: 'Unlocks when the card is first played', battles: 'Unlocks when you finish a match on this field',
       places: 'Unlocks when revealed on the campaign map', endings: 'Unlocks by finishing the campaign' }[e.cat] || 'Locked';
   }

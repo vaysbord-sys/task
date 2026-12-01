@@ -158,13 +158,13 @@
     hioki:           { name:'Hioki Sakichi', kind:'named', fictional:true, token:'units/jp-archer.webp',
                        hook:'Fictional: a bowman who walked away from Ukita Hideie\'s line at Ōgaki.',
                        facts:['Ukita Hideie led about 17,000 men, the largest Western contingent.','Desertion before a battle was common on both sides.'], source:'Fiction; Ukita contingent from standard histories' },
-    tsuda:           { name:'Tsuda Hanbei', kind:'named', fictional:true, token:'flat/jp-knight.webp', flatToken:true,
+    tsuda:           { name:'Tsuda Hanbei', kind:'named', fictional:true, token:'units/jp-archer.webp',
                        hook:'Fictional: the horse thief of Tarui.',
                        facts:['Tarui was a post station on the Nakasendō.','Both armies requisitioned post-station horses.'], source:'Fiction' },
     genba:           { name:'Tetsubō Genba', kind:'named', fictional:true, token:'units/jp-ashigaru.webp',
                        hook:'Fictional: an ex-ashigaru captain of the Gifu garrison turned bandit chief.',
                        facts:['Gifu Castle fell to the Eastern vanguard on 29 Sep 1600.','Ochimusha-gari, hunting fleeing samurai for armour and heads, followed every battle.'], source:'Fiction; Gifu from standard histories' },
-    kuroda:          { name:'Kuroda Nagamasa', dates:'1568–1623', kind:'named', token:'flat/jp-shogun-alt.webp', flatToken:true,
+    kuroda:          { name:'Kuroda Nagamasa', dates:'1568–1623', kind:'named', token:'flat/jp-knight.webp', flatToken:true,
                        hook:'Brokered Kobayakawa\'s defection for the East.',
                        facts:['Son of Kuroda Kanbei, who spent about a year imprisoned at Arioka Castle (1578–79).','Camped on Maruyama at Sekigahara.','Rewarded with Chikuzen (Fukuoka).'], source:'Standard histories; Kuroda family records' },
     otani:           { name:'Ōtani Yoshitsugu', dates:'d. 1600', kind:'named', token:'flat/jp-bishop.webp', flatToken:true,
@@ -178,6 +178,7 @@
     otsuru:          { name:'O-Tsuru', kind:'named', fictional:true, token:'flat/jp-queen.webp', flatToken:true,
                        hook:'Fictional: widow-owner of the Fuwa-ya inn.', facts:['Sekigahara was a post town on the Nakasendō where three roads met.'], source:'Fiction' }
   };
+  // flat/jp-shogun-alt.webp is unused: it is nearly the same face as flat/jp-king.webp (Hiraoka), so Kuroda rides (flat/jp-knight).
   // NEVER referenced (byte-identical duplicates): units/jp-kabuto-warlord.webp, units/jp-musashi-hideyoshi.webp, units/in-bhairav.webp,
   // places/jp-castle-vector.webp, places/province-castle.webp.
 
@@ -273,7 +274,7 @@
     regicide:   'Round {round}: {name} slew {target} at {sq}.',
     wpWin:      'Round {round}: the {army} took the War Points they needed, and the field.',
     comeback:   'From four War Points behind, the {army} came back.',
-    dusk:       'Dusk fell on round {round}; the {army} held the field on points.',
+    dusk:       'Dusk fell on round {round}; the {army} held the field on points, {name}.',
     duel:       'Dusk fell on round {round} with the field even; the {army} won the King\'s Duel.'
   };
   // Results screen: pick up to 5 beats, priority regicide/wpWin/dusk (always last) > armour > legend > cut > fieldName > others; earliest first.

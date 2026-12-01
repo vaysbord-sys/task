@@ -28,7 +28,7 @@
     'units/in-elephant-rider.webp': { x: 46, y: 16, s: 1.65 }, 'units/in-archer.webp': { x: 50, y: 18, s: 1.75 },
     'units/in-brute.webp': { x: 50, y: 22, s: 1.5 }, 'units/in-warrior.webp': { x: 50, y: 18, s: 1.7 },
     'units/in-mace-warrior.webp': { x: 48, y: 18, s: 1.7 }, 'units/in-spear-maiden.webp': { x: 50, y: 14, s: 1.85 },
-    'units/jp-ieyasu-alt.webp': { x: 50, y: 18, s: 1.6 }
+    'units/jp-ieyasu-alt.webp': { x: 50, y: 18, s: 1.6 }, 'flat/jp-knight.webp': { x: 56, y: 24, s: 1.9 }
   };
   var CLASS_ART = {
     tokugawa: { P: 'units/jp-ashigaru.webp', N: 'units/jp-rider.webp', B: 'units/jp-archer.webp', R: 'units/jp-fortress-general.webp', Q: 'units/jp-queen.webp', K: 'units/jp-shogun-ieyasu.webp' },
@@ -385,7 +385,18 @@
     return { squares: squares, counts: counts };
   }
 
+  /** campaign places: the data's emoji fallback (BUILD_SPEC §5) drawn as the matching ink glyph from the index.html sprite */
+  var PLACE_GLYPH = { '⛺': 'p-tent', '🏯': 'p-castle', '🔫': 'p-gun', '🌿': 'p-herb', '🔥': 'p-kiln', '🍑': 'p-peach', '🚧': 'p-barrier',
+    '🍶': 'p-lantern', '🐴': 'p-horse', '⛏': 'p-pick', '🌾': 'p-rice', '⛩': 'p-torii', '🏚': 'p-ruin', '⛰': 'p-peak', '⛵': 'p-ferry',
+    '⇧': 'p-arrow', '⇦': 'p-arrow', '⇩': 'p-arrow', '⇨': 'p-arrow' };
+  var ARROW_ROT = { '⇧': 0, '⇨': 90, '⇩': 180, '⇦': 270 };
+  function placeGlyph(emoji, cls) {
+    var id = PLACE_GLYPH[emoji];
+    if (!id) return '<svg class="pg ' + (cls || '') + '" aria-hidden="true"><use href="#p-castle"/></svg>';
+    var rot = ARROW_ROT[emoji];
+    return '<svg class="pg ' + (cls || '') + (rot != null ? ' pg-exit' : '') + '" aria-hidden="true"' + (rot ? ' style="transform:rotate(' + rot + 'deg)"' : '') + '><use href="#' + id + '"/></svg>';
+  }
   function create(host, opts) { return new Board(host, opts); }
-  return { board: { create: create, tokenNode: tokenNode, updateToken: updateToken, portraitHTML: portraitHTML, artFor: artFor,
+  return { board: { create: create, placeGlyph: placeGlyph, tokenNode: tokenNode, updateToken: updateToken, portraitHTML: portraitHTML, artFor: artFor,
     displayName: displayName, charOf: charOf, CROPS: CROPS, CLASS_ART: CLASS_ART, icon: icon, threatMap: threatMap, pieceAt: pieceAt } };
 });

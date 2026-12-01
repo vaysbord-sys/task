@@ -251,6 +251,19 @@
     var me = BC.match.state && BC.match.state.cfg.human;
     var good = me && (me.length > 1 || me.indexOf(ev.winner) >= 0);
     A().sound(good ? 'victory' : 'defeat'); A().haptic(good ? 'victory' : 'select');
+    var st = ctx.state || BC.match.state, ov = st && st.over;
+    if (ev.reason === 'dusk' && ov && ov.parts) {
+      // a 1 s banner names the score before the results screen: "DUSK · 1–0 · forts 1–0 (b3)"
+      var w = ov.parts[ev.winner], l = ov.parts[ev.winner === 'p1' ? 'p2' : 'p1'];
+      var bits = ['War Points ' + w.wp + '–' + l.wp];
+      if (w.forts.length || l.forts.length) bits.push('forts ' + w.forts.length + '–' + l.forts.length + (w.forts.length ? ' (' + w.forts.join(', ') + ')' : ''));
+      if (w.kingWounds || l.kingWounds) bits.push('King wounds ' + w.kingWounds + '–' + l.kingWounds);
+      var chip = ctx.view.hud.el.ctx && ctx.view.hud.el.ctx.querySelector('.turn-chip');
+      if (chip) chip.innerHTML = '<span class="tc-full">DUSK</span><span class="tc-short">DUSK</span><i class="wipe"></i>';
+      var cmid = ctx.view.hud.el.ctx && ctx.view.hud.el.ctx.querySelector('.ctx-mid'); if (cmid) cmid.innerHTML = '';
+      hudCall(ctx, 'bigBanner', 'DUSK · ' + w.total + '–' + l.total, BC.data.ARMIES[st.players[ev.winner].army].short + ' hold the field · ' + bits.join(' · '));
+      return wait(1100 * Math.max(ctx.k, 0.6));
+    }
     return wait(300 * ctx.k);
   };
   H.roll = function (ev, ctx) {
@@ -388,15 +401,18 @@
         if (ev.table) chip += ' · table';
         var chipEl = floater(ctx, ev.to, chip, 'chip', { dy: -0.55 - (die._size || S) / S * 0.5 - 0.32, life: 900 * Math.max(k, 0.6), noRise: true });
         // 480–660: stamp, target reacts, die slides to the corner
+        // the die slides to the square's corner first, then the stamp lands beside it (GDD §6.7): the face stays readable
         var st = stampFor(ev, ctx.events.slice(idx));
-        stamp(ctx, ev.to, st, { king: kingBlow });
-        outcomeSound(ev, ctx.events.slice(idx));
-        if (ev.dmgDef > 0 || ev.killedDef) shake(ctx, ev.defId);
-        if (ev.dmgAtt > 0) shake(ctx, ev.attId);
         anim(die, [{ transform: die._base + ' rotate(1080deg) translate(0,0) scale(1)' },
-          { transform: die._base + ' rotate(1080deg) translate(' + (S * 0.55 * (b.x > board.board.clientWidth / 2 ? -1 : 1)) + 'px,' + (-S * 0.05) + 'px) scale(.62)' }],
-          { duration: 180 * k, delay: 220 * k, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
-        return wait(180 * k);
+          { transform: die._base + ' rotate(1080deg) translate(' + (S * 1.45 * (b.x > board.board.clientWidth / 2 ? -1 : 1)) + 'px,' + (-S * 0.2) + 'px) scale(.66)' }],
+          { duration: 140 * k, delay: 40 * k, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
+        return wait(120 * k).then(function () {
+          stamp(ctx, ev.to, st, { king: kingBlow });
+          outcomeSound(ev, ctx.events.slice(idx));
+          if (ev.dmgDef > 0 || ev.killedDef) shake(ctx, ev.defId);
+          if (ev.dmgAtt > 0) shake(ctx, ev.attId);
+          return wait(80 * k);
+        });
       }).then(function () {
         // 660–900: resolve
         var moves = [], hold = 0;
@@ -568,6 +584,13 @@
     r.style.left = Math.max(2, Math.min(W - w - 2, c.x - w / 2)).toFixed(0) + 'px';
     var y = kind === 'name' ? c.y - c.size * 0.5 - h - 4 : c.y + c.size * 0.3;     // a name rises above the piece that earned it
     if (y < 2) y = c.y + c.size * 0.5 + 4;
+    // never across a live stamp or another ribbon: go below it if there is room, else above it
+    var busy = Array.prototype.filter.call(ctx.board.layerFx.querySelectorAll('.stamp, .ribbon'), function (n) { return n !== r && n.offsetHeight; });
+    busy.forEach(function (n) {
+      var grow = n.classList.contains('king') ? n.offsetHeight * 0.2 : 0;
+      var top = n.offsetTop - grow, bot = n.offsetTop + n.offsetHeight + grow, H_ = ctx.board.board.clientHeight;
+      if (y + h > top - 3 && y < bot + 3) y = bot + 6 + h <= H_ - 2 ? bot + 6 : top - h - 6;
+    });
     r.style.top = Math.max(2, Math.min(W - h - 2, y)).toFixed(0) + 'px';
     var life = kind === 'name' ? 2600 : 1800;
     var kill = function () { if (r.parentNode) r.parentNode.removeChild(r); };

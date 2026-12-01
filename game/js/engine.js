@@ -814,11 +814,33 @@
     }
     return v;
   }
+  /** what a side's Dusk score is made of (GDD §3.13): War Points, forts held (squares), wounds on the enemy King */
+  function duskParts(state, side) {
+    const P = state.players[side], out = { wp: P.wp, forts: [], kingWounds: 0, total: P.wp };
+    if (!tierOf(state).duskExtras) return out;
+    const T = terrain(state), opp = other(side);
+    for (let i = 0; i < state.board.length; i++) {
+      const p = state.board[i];
+      if (!p) continue;
+      if (p.side === side && T.fort[i] && tierOf(state).forts) out.forts.push(U.idxToSq(i, state.size));
+      if (p.side === opp && p.cls === 'K') out.kingWounds += p.maxHp - p.hp;
+    }
+    out.total = out.wp + out.forts.length + out.kingWounds;
+    return out;
+  }
+  /** "1–0 · forts 1–0 (b3)": the winner's score first, then each part that is not 0–0 */
+  function duskSummary(state, winner) {
+    const w = duskParts(state, winner), l = duskParts(state, other(winner)), bits = [];
+    bits.push('War Points ' + w.wp + '–' + l.wp);
+    if (w.forts.length || l.forts.length) bits.push('forts ' + w.forts.length + '–' + l.forts.length + (w.forts.length ? ' (' + w.forts.join(', ') + ')' : ''));
+    if (w.kingWounds || l.kingWounds) bits.push('King wounds ' + w.kingWounds + '–' + l.kingWounds);
+    return w.total + '–' + l.total + ' · ' + bits.join(' · ');
+  }
   function finish(s, winner, reason, env, extra) {
     s.over = Object.assign({ winner, reason }, extra || {});
     const army = armyName(s.players[winner].army);
     if (reason === 'wp') beat(s, env, 'wpWin', { army });
-    if (reason === 'dusk') beat(s, env, 'dusk', { army });
+    if (reason === 'dusk') beat(s, env, 'dusk', { army, name: duskSummary(s, winner) });
     if (reason === 'duel') beat(s, env, 'duel', { army });
     if (s.trail[winner] >= 4) beat(s, env, 'comeback', { army });
     env.ev.push({ t: 'win', winner, reason });
@@ -826,7 +848,8 @@
   }
   function duskEnd(s, env, action) {
     const a = duskScore(s, 'p1'), b = duskScore(s, 'p2');
-    if (a !== b) { finish(s, a > b ? 'p1' : 'p2', 'dusk', env, { score: { p1: a, p2: b } }); return; }
+    const parts = { p1: duskParts(s, 'p1'), p2: duskParts(s, 'p2') };
+    if (a !== b) { finish(s, a > b ? 'p1' : 'p2', 'dusk', env, { score: { p1: a, p2: b }, parts }); return; }
     const faces = action && action.duel ? action.duel.slice() : [];
     const k1 = kingIdx(s, 'p1'), k2 = kingIdx(s, 'p2');
     const st1 = k1 >= 0 ? s.board[k1].stars : 0, st2 = k2 >= 0 ? s.board[k2].stars : 0;
@@ -840,7 +863,7 @@
     }
     s.lastRollPly = s.ply;
     env.ev.push({ t: 'duel', rolls, stars: { p1: st1, p2: st2 }, winner: winner || 'p2' });
-    finish(s, winner || 'p2', 'duel', env, { score: { p1: a, p2: b }, duel: rolls });
+    finish(s, winner || 'p2', 'duel', env, { score: { p1: a, p2: b }, parts, duel: rolls });
   }
   function capEnd(s, env) {
     const a = s.players.p1.wp, b = s.players.p2.wp;
@@ -1309,7 +1332,7 @@
   };
 
   return { engine: {
-    newMatch, legalMoves, legalActions, support, odds, resolveAttack, apply, isOver, duskScore, canUndo, perilFor,
+    newMatch, legalMoves, legalActions, support, odds, resolveAttack, apply, isOver, duskScore, duskParts, canUndo, perilFor,
     clone, coinFlip, setHand, canPlay, strikeChoices, kingSq, pieceName, bandFace, _
   } };
 });

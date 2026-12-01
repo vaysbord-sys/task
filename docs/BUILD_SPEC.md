@@ -232,13 +232,13 @@ const CHARACTERS = {
   hioki:           { name:'Hioki Sakichi', kind:'named', fictional:true, token:'units/jp-archer.webp',
                      hook:'Fictional: a bowman who walked away from Ukita Hideie\'s line at Ōgaki.',
                      facts:['Ukita Hideie led about 17,000 men, the largest Western contingent.','Desertion before a battle was common on both sides.'], source:'Fiction; Ukita contingent from standard histories' },
-  tsuda:           { name:'Tsuda Hanbei', kind:'named', fictional:true, token:'flat/jp-knight.webp', flatToken:true,
+  tsuda:           { name:'Tsuda Hanbei', kind:'named', fictional:true, token:'units/jp-archer.webp',   // v1.1 fix: yabusame archer skin (fictional may repeat)
                      hook:'Fictional: the horse thief of Tarui.',
                      facts:['Tarui was a post station on the Nakasendō.','Both armies requisitioned post-station horses.'], source:'Fiction' },
   genba:           { name:'Tetsubō Genba', kind:'named', fictional:true, token:'units/jp-ashigaru.webp',
                      hook:'Fictional: an ex-ashigaru captain of the Gifu garrison turned bandit chief.',
                      facts:['Gifu Castle fell to the Eastern vanguard on 29 Sep 1600.','Ochimusha-gari, hunting fleeing samurai for armour and heads, followed every battle.'], source:'Fiction; Gifu from standard histories' },
-  kuroda:          { name:'Kuroda Nagamasa', dates:'1568–1623', kind:'named', token:'flat/jp-shogun-alt.webp', flatToken:true,
+  kuroda:          { name:'Kuroda Nagamasa', dates:'1568–1623', kind:'named', token:'flat/jp-knight.webp', flatToken:true,   // v1.1 fix: shogun-alt was Hiraoka's face again
                      hook:'Brokered Kobayakawa\'s defection for the East.',
                      facts:['Son of Kuroda Kanbei, who spent about a year imprisoned at Arioka Castle (1578–79).','Camped on Maruyama at Sekigahara.','Rewarded with Chikuzen (Fukuoka).'], source:'Standard histories; Kuroda family records' },
   otani:           { name:'Ōtani Yoshitsugu', dates:'d. 1600', kind:'named', token:'flat/jp-bishop.webp', flatToken:true,
@@ -440,7 +440,7 @@ const REGION1 = {
 `tests/campaign.test.js` asserts: 25 `L` tiles, each has a `LOCATIONS` entry; H9's only passable neighbour is G8; every patrol loop step is adjacent (Chebyshev 1) and passable.
 
 ### 3.2 Locations (25)
-`kind`: `location` · `district` · `sanctuary` · `hq` · `exit` · `checkpoint`. `services` use the option DSL (§4). `icon` is an emoji fallback; `art` an asset path where one fits.
+`kind`: `location` · `district` · `sanctuary` · `hq` · `exit` · `checkpoint`. `services` use the option DSL (§4). `icon` is an emoji fallback; `art` an asset path where one fits. (v1.1 fix) The UI never renders the emoji: `BC.board.placeGlyph(icon)` draws the matching ink glyph (`#p-*` in the index.html sprite). Flat renders are keyed by the `#key-paper` SVG filter (their checkerboard backdrop is baked in).
 ```js
 const LOCATIONS = {
   B1:{ name:'Ibuki Nobushi Den', owner:'bandit', kind:'hq', icon:'⛺', art:'places/castle-icon.webp',

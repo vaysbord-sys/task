@@ -129,6 +129,9 @@
     }
     if (m && m.type === 'attack' && canAct()) { openStrike(sq); return; }
     if (m && canAct()) { doMove(m); return; }
+    if (p && mine(p) && p.exhausted && p.turncoat && canAct()) {     // GDD §3.11: the turncoat cannot act on the turn he defects
+      deselect(); A().toast('Turncoat · can\'t act this turn'); A().haptic('illegal'); return;
+    }
     if (p && mine(p)) { if (u.sel === sq && !u.target) deselect(); else select(sq); return; }
     if (p) { u.sel = null; u.moves = []; u.odds = {}; clearTarget(); inspect(sq); return; }
     if (u.inspect) u.inspect = null;

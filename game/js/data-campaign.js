@@ -337,7 +337,7 @@
     eliteSquad: { speaker:'Elite captain', line:'Lord\'s orders. No questions, no answers.', noTalk:true,
       options:[ { verb:'fight', label:'Fight (they deploy after you)', fight:{ lineup:'eliteSquad', initiator:'enemy' } } ] },
     sentry:     { speaker:'Violet-rimmed spearman', faction:'matsuo', line:'His lordship receives no one. His lordship also receives everyone, through Hiraoka-dono. Down there.',
-      options:[ { verb:'talk', label:'"I carry Kuroda-dono\'s letter."', stat:'tongue', dc:12, mods:[{ when:['intel:letterKuroda'], v:-2 }], ok:['move:C9'] },
+      options:[ { verb:'talk', label:'"I carry Kuroda-dono\'s letter." · he walks you down to Hiraoka for a pass', stat:'tongue', dc:12, mods:[{ when:['intel:letterKuroda'], v:-2 }], ok:['move:C9'] },
                 { verb:'show', label:'Show the sentry rota', when:['intel:rota'], sure:true, ok:['enterB8'] },
                 { verb:'sneak', label:'Climb past the stakes', stat:'shadow', dc:14, mods:[{ when:['intel:rota'], v:-3 }], ok:['enterB8'], fail:['heat+2'] },   // Day-5 fog comes from REGION1.weather (Sneak +3), never twice
                 { verb:'fight', label:'Fight the sentries', fight:{ lineup:'matsuoSentries', initiator:'hero', win:['enterB8'] } } ] },

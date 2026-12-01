@@ -366,6 +366,7 @@
     M.noteEvents(prev, res.events, action, !!opts.ai);
     M.save();
     var keep = { threat: M.ui.threat, threatAuto: M.ui.threatAuto, cursor: M.ui.cursor, log: M.ui.log };
+    if (opts.ai) { keep.aiPill = M.ui.aiPill; keep.aiStrikeShown = M.ui.aiStrikeShown; }     // the AI's odds stay up until its die lands
     M.ui = Object.assign(freshUI(), keep);
     if (M.view && M.view.beginAction) M.view.beginAction(prev);
     M.play(prev, res.events).then(function () {

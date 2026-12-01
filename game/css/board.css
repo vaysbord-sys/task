@@ -282,6 +282,11 @@ html[data-motion="reduced"] .token.peril .tk-lift::after, html[data-motion="redu
 .ct-deco.rack use{ fill:rgba(110,80,40,.45); }
 .ct-loc{ position:absolute; left:50%; top:46%; z-index:2; width:calc(var(--tile) * .66); height:calc(var(--tile) * .66); transform:translate(-50%,-50%); border-radius:50%; display:grid; place-items:center; overflow:hidden;
   background:radial-gradient(circle at 40% 30%, var(--paper-hi), var(--paper-2)); box-shadow:0 0 0 1.5px var(--ink), 0 0 0 4px var(--own, var(--paper-edge)), 0 0 0 5.5px var(--ink), 0 3px 6px var(--shadow-2); }
+.ct-loc .pg{ width:62%; height:62%; fill:var(--ink); color:var(--ink); filter:drop-shadow(0 1px 0 rgba(255,250,235,.7)); }
+.ct[data-owner="east"] .ct-loc .pg, .ct[data-owner="west"] .ct-loc .pg, .ct[data-owner="matsuo"] .ct-loc .pg, .ct[data-owner="bandit"] .ct-loc .pg{ fill:color-mix(in srgb, var(--own) 55%, var(--ink)); color:color-mix(in srgb, var(--own) 55%, var(--ink)); }
+/* exits: an ink arrow on a brass ring, never a blank disc */
+.ct-loc:has(.pg-exit){ background:radial-gradient(circle at 40% 30%, var(--paper-hi), var(--paper-shade, var(--paper-2))); }
+.ct-loc .pg-exit{ width:56%; height:56%; fill:var(--seal); color:var(--seal); }
 .ct-loc .emo{ font-size:calc(var(--tile) * .36); line-height:1; font-family:"Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", var(--font-ui); filter:saturate(.8) sepia(.12); }
 .ct-loc img{ width:100%; height:100%; object-fit:cover; display:block; }
 .ct[data-owner="east"]{ --own:var(--f-east); } .ct[data-owner="west"]{ --own:var(--f-west); } .ct[data-owner="matsuo"]{ --own:var(--f-matsuo); } .ct[data-owner="bandit"]{ --own:var(--f-bandit); }

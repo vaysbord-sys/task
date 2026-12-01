@@ -240,7 +240,7 @@
       var base = k === 'L' ? (loc.kind === 'hq' || loc.kind === 'checkpoint' ? 'Lh' : loc.kind === 'sanctuary' ? 'Ls' : 'L') : k;
       html += '<div class="ct" id="ct-' + t + '" data-t="' + base + '" data-tile="' + t + '" role="gridcell" style="--c:' + p.c + ';--r:' + p.r + '">' +
         '<i class="ct-ground"></i>' + decoSVG(t) +
-        (loc ? '<span class="ct-loc" data-kind="' + loc.kind + '">' + (MAP_ICON[t] ? '<img src="assets/' + MAP_ICON[t] + '" alt="" draggable="false">' : '<span class="emo">' + esc(loc.icon) + '</span>') + '</span>' +
+        (loc ? '<span class="ct-loc" data-kind="' + loc.kind + '">' + (MAP_ICON[t] ? '<img src="assets/' + MAP_ICON[t] + '" alt="" draggable="false">' : BC.board.placeGlyph(loc.icon)) + '</span>' +
           '<b class="ct-name">' + esc(SHORT[t] || loc.name) + '</b>' : '') +
         '<i class="ct-fog"></i><i class="ct-hl"></i><b class="ct-badge"></b></div>';
     });
@@ -397,6 +397,7 @@
   function objectiveTiles(st) {
     var id = currentMission(st), main = [], side = [];
     if (id === 'M6') main = st.phase === 'day' ? ['B8', 'C9'] : [];
+    else if (m2NeedsPass(st)) main = ['C9', 'B8'];     // GDD M2: the letter goes to Hiraoka (C9) for an audience pass first
     else if (id) main = stepTiles(st, id);
     Object.keys(R().JOBS).forEach(function (j) {
       var status = st.jobs[j];
@@ -404,6 +405,11 @@
       else if (status === 'none' && st.knownJobs[j]) stepTiles(st, j).forEach(function (t) { if (side.indexOf(t) < 0) side.push(t); });
     });
     return { id: id, main: main, side: side.filter(function (t) { return main.indexOf(t) < 0; }) };
+  }
+  /** M2 with a letter in hand but no way past the Matsuo sentries yet (no audience pass, no rota) */
+  function m2NeedsPass(st) {
+    return currentMission(st) === 'M2' && st.missions.M2 === 'active' && !st.flags.m2delivered &&
+      (st.intel || []).indexOf('audience') < 0 && (st.intel || []).indexOf('rota') < 0;
   }
   function objLabel(st, id, t) {
     if (SHORT[t]) return SHORT[t];
@@ -418,6 +424,7 @@
     var text;
     if (st.phase === 'march') text = st.missions.M5 === 'none' ? 'Choose your part in the night' : (where ? 'Reach ' + where : 'Lie low until dawn') + ' · ' + st.marchLeft + ' night turn' + (st.marchLeft === 1 ? '' : 's') + ' left';
     else if (id === 'M6') text = 'Stand on Matsuo Fort B8 or Hiraoka\'s Camp C9 when the Horse strikes';
+    else if (m2NeedsPass(st)) text = 'Audience pass: Hiraoka C9, then the tent at Matsuo B8';
     else if (status === 'done') text = 'Done · side jobs and districts until Night';
     else if (status === 'failed') text = st.flags['lost_' + id] ? 'You fought, and lost · history moves on without your banner' : 'History happened without you';
     else if (where) text = (status === 'none' ? 'Start: ' : '') + where;
@@ -505,9 +512,26 @@
     });
     return out.join(', ');
   }
+  /** fight rows print their stakes like check rows (GDD §4.17 / §6.13): what a win moves, what a loss costs */
+  var STAKE_LABEL = { enterB8: 'into the fort', hunterRemoved: 'the hunter is gone', itemRollBandit: 'loot roll', itemRoll: 'loot roll', pass: 'passed' };
+  function stakeLabels(list) {
+    var out = [];
+    (list || []).forEach(function (e) {
+      if (STAKE_LABEL[e]) { out.push(STAKE_LABEL[e]); return; }
+      if (e.charAt(0) === '@' || /^(flag|mission|job|intel-|roadblock-|move):/.test(e)) return;
+      for (var k = 0; k < EFFECT_LABEL.length; k++) { var m = EFFECT_LABEL[k][0].exec(e); if (m) { out.push(EFFECT_LABEL[k][1](m)[0]); return; } }
+    });
+    return out.filter(function (x, i) { return out.indexOf(x) === i; });
+  }
+  function fightStakes(v) {
+    var raw = rawOption(v.key), f = (raw && raw.fight) || {}, id = f.lineup || v.lineup, L = id && R().LINEUPS[id];
+    if (!L) return null;
+    var win = stakeLabels((f.win || []).concat(L.spoils || [])), lose = L.finale ? ['you rise and fight again'] : ['−1 Wound', 'crew left on the field are taken'].concat(stakeLabels(f.lose));
+    return { win: win.length ? win.join(' · ') : 'the way is clear', lose: lose.join(' · ') };
+  }
   function optRow(v, opts) {
     opts = opts || {};
-    var dis = v.disabled, ic = VERB_ICON[v.kind === 'open' ? 'open' : v.verb] || 'i-info';
+    var dis = v.disabled, ic = VERB_ICON[v.kind === 'open' ? 'open' : v.verb] || 'i-info', stk = null;
     var right = '';
     if (v.kind === 'roll' || v.kind === 'contest' || v.kind === 'opposed') right = '<span class="opt-p" data-band="' + oddsBand(v.p) + '"><b>' + pct(v.p) + '</b><small>%</small></span>';
     else if (v.kind === 'fight') right = '<span class="opt-tag fight">' + icon('i-swords') + '</span>';
@@ -520,7 +544,8 @@
       '<button class="opt-main" data-act="opt" data-key="' + esc(v.key) + '"' + (dis ? ' aria-disabled="true" data-why="' + esc(v.reason || 'Not now') + '"' : '') + '>' +
       '<span class="opt-ic">' + icon(ic) + (opts.num && opts.num <= 10 ? '<kbd>' + (opts.num % 10) + '</kbd>' : '') + '</span>' +
       '<span class="opt-tx"><b>' + (v.insp ? '<i class="spark">✦</i> ' : '') + esc(label) + '</b><small>' + esc(dis ? v.reason : optText(v)) + '</small>' +
-      (!dis && (v.kind === 'roll' || v.kind === 'contest' || v.kind === 'opposed') && failText(v.key) ? '<small class="risk">⚠ on a fail: ' + esc(failText(v.key)) + '</small>' : '') + '</span>' + right + '</button>';
+      (!dis && (v.kind === 'roll' || v.kind === 'contest' || v.kind === 'opposed') && failText(v.key) ? '<small class="risk">⚠ on a fail: ' + esc(failText(v.key)) + '</small>' : '') +
+      (!dis && v.kind === 'fight' && (stk = fightStakes(v)) ? '<small class="win">win: ' + esc(stk.win) + '</small><small class="risk">⚠ lose: ' + esc(stk.lose) + '</small>' : '') + '</span>' + right + '</button>';
     if ((v.kind === 'roll' || v.kind === 'contest' || v.kind === 'opposed') && !dis) html += '<span class="opt-bar" data-band="' + oddsBand(v.p) + '"><i style="--p:' + v.p + '"></i></span>';
     var extras = '';
     if (!dis && v.sakeAvailable) extras += '<button class="chipb' + (S.sake ? ' on' : '') + '" data-act="sake" aria-pressed="' + S.sake + '">Sake +2</button>';
@@ -574,19 +599,46 @@
       var cards = peekOptions(sh);
       return locHead(sh, st) + (cards.length ? '<div class="pks">' + cards.join('') + '</div>' : '<p class="pk-empty">' + esc(sh.closed ? 'HQ closed to you.' : emptyLine(sh.tile)) + '</p>') + actionRow(st);
     }
-    var opts = sh.options || [], shop = shopGroup(opts), here = opts.filter(function (v) { return shop.indexOf(v) < 0; });
+    var opts = sh.options || [], shopAll = shopGroup(opts), here = opts.filter(function (v) { return shopAll.indexOf(v) < 0; });
+    var hire = shopAll.filter(function (v) { return v.verb === 'recruit'; }), shop = shopAll.filter(function (v) { return v.verb !== 'recruit'; });
     var n = 0;
     var html = locHead(sh, st) +
       (sh.sentence ? '<p class="sh-sentence">' + esc(sh.sentence) + '</p>' : (L && !st.revealed[sh.tile] ? '<p class="sh-sentence">Unexplored.</p>' : '')) +
       (sh.closed ? '<p class="sh-closed">' + icon('i-lock') + ' HQ closed to you · ' + esc(FACTION_SHORT[sh.closed]) + ' Standing −2 or lower</p>' : '') +
       npcChips(sh) +
+      (hire.length ? '<h4 class="sh-h hire-h">' + icon('v-banner') + 'Hire <small>crew ' + st.crew.length + '/7 · hiring does not use your action</small></h4><div class="hire-row">' +
+        hire.map(function (v) { return hireCard(v, S.desk ? ++n : 0); }).join('') + '</div>' : '') +
       (here.length ? '<div class="opts">' + here.map(function (v) { return optRow(v, { num: S.desk ? ++n : 0 }); }).join('') + '</div>' : '') +
       (shop.length ? (S.desk
         ? '<details class="shop-d"' + (S.shopOpen ? ' open' : '') + '><summary class="sh-h">' + icon('v-bag') + 'Shop · ' + shop.length + ' for sale <small>buying does not use your action</small></summary><div class="opts shop">' + shop.map(function (v) { return optRow(v, { num: ++n }); }).join('') + '</div></details>'
         : '<h4 class="sh-h">' + icon('v-bag') + 'Shop <small>buying is free · it does not use your action</small></h4><div class="opts shop">' + shop.map(function (v) { return optRow(v, { num: 0 }); }).join('') + '</div>') : '') +
-      (!here.length && !shop.length ? '<p class="sh-empty">' + esc(emptyLine(sh.tile)) + '</p>' : '') +
+      (!here.length && !shop.length && !hire.length ? '<p class="sh-empty">' + esc(emptyLine(sh.tile)) + '</p>' : '') +
       actionRow(st);
     return html;
+  }
+  /** a recruit offer drawn as a crew card: art, class, level, price (the Clash-Royale layer: you are adding to a deck) */
+  function hireCard(v, num) {
+    var raw = rawOption(v.key), m = null;
+    (raw && raw.ok || []).some(function (e) { m = /^crew:(\w+)@(\d)$/.exec(e); return !!m; });
+    var C_ = m && R().CREW[m[1]], lvl = m ? +m[2] : 1;
+    var art = C_ ? (C_.skin || (C_.char && DD().CHARACTERS[C_.char] && DD().CHARACTERS[C_.char].token) || BC.board.CLASS_ART.tokugawa[C_.cls]) : 'units/jp-ashigaru.webp';
+    var dis = v.disabled;
+    return '<button class="hire-card" data-act="opt" data-key="' + esc(v.key) + '"' + (dis ? ' aria-disabled="true" data-why="' + esc(v.reason || 'Not now') + '"' : '') + ' data-rarity="' + (C_ ? C_.rarity : 'common') + '">' +
+      '<span class="hc-art">' + portrait(art, { alt: '' }) + '<i class="hc-cls"><svg class="ic"><use href="#g-' + (C_ ? C_.cls : 'P') + '"/></svg></i>' + (num && num <= 10 ? '<kbd>' + (num % 10) + '</kbd>' : '') + '</span>' +
+      '<b class="hc-name">' + esc(C_ ? (C_.fieldName || C_.name) : v.label) + '</b>' +
+      '<small class="hc-sub">L' + lvl + ' ' + esc(C_ ? DD().CLASSES[C_.cls].name : '') + '</small>' +
+      '<span class="hc-price">' + (dis ? esc(v.reason || '') : icon('h-mon') + (v.price || 0) + ' silver') + '</span></button>';
+  }
+  /** nearest tile that hires crew (for the empty crew slot) */
+  function nearestHire(st) {
+    var best = null, bd = 99, here = tc(st.hero.pos);
+    Object.keys(R().LOCATIONS).forEach(function (t) {
+      var L = R().LOCATIONS[t];
+      if (!(L.services || []).some(function (x) { return x.verb === 'recruit'; })) return;
+      var c = tc(t), d = Math.abs(c.c - here.c) + Math.abs(c.r - here.r);
+      if (d < bd) { bd = d; best = t; }
+    });
+    return best;
   }
   function emptyLine(t) {
     var k = C().terrainAt(t);
@@ -713,7 +765,9 @@
         '</span><button class="link cc-release' + (S.armRelease === c.uid ? ' armed' : '') + '" data-act="release" data-v="' + c.uid + '">' + (S.armRelease === c.uid ? 'Tap again to release ' + esc(crewName(c)) : 'Release…') + '</button></div>';
     }).join('');
     var upkeep = Math.max(0, Math.floor(st.crew.length / 2) - (st.districts.C6 === 'player' ? 1 : 0));
-    return (S.desk ? '' : decisionsHTML(st)) + heroRow + (rows || '<p class="sh-empty">No crew yet. O-Tsuru gives two ashigaru for M1; the Fuwa-ya and Tarui hire more.</p>') +
+    var ht = st.crew.length < R().CREW_MAX ? nearestHire(st) : null;
+    var slot = ht ? '<button class="crew-card crew-slot" data-act="center" data-tile="' + ht + '"><span class="cs-plus">+</span><span class="cc-body"><b>Empty slot · ' + st.crew.length + '/' + R().CREW_MAX + '</b><small>Hire at ' + esc(R().LOCATIONS[ht].districtName || R().LOCATIONS[ht].name) + ' ' + ht + ' · ashigaru from 2 silver</small></span></button>' : '';
+    return (S.desk ? '' : decisionsHTML(st)) + heroRow + (rows || '<p class="sh-empty">No crew yet. O-Tsuru gives two ashigaru for M1; the Fuwa-ya and Tarui hire more.</p>') + slot +
       '<p class="sh-note">Upkeep ' + upkeep + ' silver each Night · crew train at an owned district or the Fuwa-ya · +1 XP per capture, +1 each for a won skirmish.</p>';
   }
   function skillName(id) { return (R().SKILLS[id] || { name: id }).name; }
