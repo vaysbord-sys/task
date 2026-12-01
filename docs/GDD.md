@@ -1416,6 +1416,9 @@ Each item keeps its design in the council archive and comes back in this order o
 
 ---
 
+## Changelog (v2 redesign, core rules)
+- **v2 (`docs/REDESIGN.md`, binding where it differs):** the shipped game uses the new tiers `basic` (guided match, vs Friend, campaign) and `quick` (Quick Battle, with the fixed 8-card `ARMIES.*.deck`). Both switch off forts (no castles on the board), Riposte (face 1 is a plain MISS), Rest and the promotion choice (always a Queen); every standard-board troop is a named character (`ROSTER`, 32 names EN + RU, stamped as `p.rid`/`p.persona`) and counts its K.O.s (`p.kos`). Tiers 1–3 below are unchanged legacy rules. Self-play, 400 Normal-vs-Normal games on `quick`: 8×8 Tokugawa 53.0% / Maurya 47.0%, 6×6 Tokugawa 50.5%; no deck swap needed.
+
 ## Changelog (audit pass)
 v1.0 → v1.1. Source: `council/audit.md` (60 findings) and `council/sim/audit_sim.js`. BUILD_SPEC v1.1 carries the same changes as JS literals.
 

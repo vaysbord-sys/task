@@ -174,33 +174,33 @@ test('19. Both Kings die in one Clash → the defender\'s side wins', () => {
   assert.deepEqual(E.isOver(r.state), { winner: 'p2', reason: 'regicide' });
 });
 
-test('20. Tutorial script (both armies): every scripted move is legal; forced faces give Hit then Clash; each army plays its own card', () => {
+test('20. Guided first match (v2, both armies): every scripted move is legal; the forced 14 is a HIT that K.O.s; no cards', () => {
  for (const army of ['tokugawa', 'maurya']) {
   const T = D.tutorialFor(army);
-  let s = E.newMatch({ board: T.board, tier: T.tier, mode: 'tutorial', seed: T.seed, setup: T.setup, armies: { p1: army, p2: army === 'tokugawa' ? 'maurya' : 'tokugawa' } });
-  T.handAtCardStep.forEach(id => assert.equal(D.card(id).army, army, 'the tutorial card belongs to the player\'s army'));
-  T.steps.forEach(st => assert.ok(!/Katana/.test(st.line || '') || army === 'tokugawa', 'no Tokugawa card named to a Maurya player'));
+  let s = E.newMatch({ board: T.board, tier: T.tier, mode: T.mode, seed: T.seed, armies: { p1: army, p2: army === 'tokugawa' ? 'maurya' : 'tokugawa' } });
+  assert.equal(s.players.p1.hand.length, 0); assert.equal(s.players.p1.spirit, 0);
+  assert.ok(!E.legalActions(s).some(a => a.type === 'card' || a.strike), 'cards are off in the guided match');
   const legal = (st, from, to) => E.legalMoves(st, from).some(m => m.to === to);
   for (const step of T.steps) {
-    if (step.wait && step.wait.move) {
-      assert.ok(legal(s, step.wait.move[0], step.wait.move[1]), step.id);
-      s = E.apply(s, { type: 'move', from: step.wait.move[0], to: step.wait.move[1] }).state;
+    const w = step.wait || {};
+    if (w.select) assert.ok(E.legalMoves(s, w.select).length > 0, 'the pointed troop can move');
+    if (w.move) {
+      assert.ok(legal(s, w.move[0], w.move[1]), step.id);
+      s = E.apply(s, { type: 'move', from: w.move[0], to: w.move[1] }).state;
     } else if (step.ai) {
       assert.equal(s.turn, 'p2');
       assert.ok(legal(s, step.ai.move[0], step.ai.move[1]), step.id);
       s = E.apply(s, { type: 'move', from: step.ai.move[0], to: step.ai.move[1] }).state;
-    } else if (step.wait && step.wait.attack) {
-      const [from, to] = step.wait.attack;
-      if (step.wait.strike) s = E.setHand(s, 'p1', T.handAtCardStep, T.spiritAtCardStep);
+    } else if (w.attack) {
+      const [from, to] = w.attack;
       assert.ok(E.legalMoves(s, from).some(m => m.to === to && m.type === 'attack'), step.id);
-      const o = E.odds(s, from, to, { strike: step.wait.strike });
-      if (step.expectMod != null) assert.equal(o.mod, step.expectMod);
-      if (step.id === 'attack') assert.deepEqual(o.headline, { kind: 'kill', value: 80 });
-      if (step.id === 'card') assert.equal(o.hit, step.expectHit);
-      const r = E.apply(s, { type: 'attack', from, to, strike: step.wait.strike, face: step.forceFace, scripted: true });
-      assert.equal(r.events.find(e => e.t === 'combat').table, false, 'a scripted face is not shown as a table die');
-      assert.equal(r.events.find(e => e.t === 'combat').band, step.expectBand, step.id);
-      if (step.wait.strike) assert.equal(r.state.players.p1.spirit, T.spiritAtCardStep - D.card(step.wait.strike).cost, 'the card is paid for');
+      assert.equal(Math.round(E.odds(s, from, to).hit * 100), 70, 'the % chip shows 70');
+      assert.equal(E.odds(s, from, to).need, 7);
+      const r = E.apply(s, { type: 'attack', from, to, face: step.forceFace, scripted: true });
+      const c = r.events.find(e => e.t === 'combat');
+      assert.equal(c.table, false, 'a scripted face is not a table die');
+      assert.equal(c.band, step.expectBand, step.id);
+      assert.ok(c.killedDef && c.movedIn, 'the pawn is K.O.\'d and the attacker hops in');
       s = r.state;
     }
   }

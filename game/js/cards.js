@@ -541,7 +541,8 @@
         });
       }
     },
-    arquebus: { uses: null }                        // engine action {type:'skill', id:'arquebus'}; shots = cfg.skirmish.shots
+    arquebus: { uses: null },                       // engine action {type:'skill', id:'arquebus'}; shots = cfg.skirmish.shots
+    courier: { uses: null }                         // engine.moveGen: never attacks; still moves and can be attacked (campaign heists)
   };
 
   // ---------------------------------------------------------------- stratagems (skirmish card slot, cost 0, single use)

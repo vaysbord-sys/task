@@ -8,7 +8,7 @@
   else root.BC = Object.assign(root.BC || {}, api);
   function requireAll() {           // Node only: pull earlier files into one namespace
     var bc = {};
-    ['./util.js','./rng.js'].forEach(function (p) { try { Object.assign(bc, require(p)); } catch (e) { /* missing file */ } });
+    ['./util.js','./i18n.js','./rng.js'].forEach(function (p) { try { Object.assign(bc, require(p)); } catch (e) { /* missing file */ } });
     return bc;
   }
 })(typeof self !== 'undefined' ? self : this, function (BC) {
@@ -31,7 +31,13 @@
   const TIERS = {
     1: { support:false, forts:false, cards:false, fate:false, volley:false, duskExtras:false, traits:false, commander:false, deckbuilder:false, statuses:false },
     2: { support:true,  forts:true,  cards:true,  fate:true,  volley:true,  duskExtras:true,  traits:false, commander:false, deckbuilder:false, statuses:false },
-    3: { support:true,  forts:true,  cards:true,  fate:true,  volley:true,  duskExtras:true,  traits:true,  commander:true,  deckbuilder:true,  statuses:true }
+    3: { support:true,  forts:true,  cards:true,  fate:true,  volley:true,  duskExtras:true,  traits:true,  commander:true,  deckbuilder:true,  statuses:true },
+    // ---- v2 (REDESIGN §2.1 E1): the only tiers the v2 UI creates. No forts, no Riposte, no Rest; promotion is always a Queen.
+    //      An undefined riposte/rest flag means true, so tiers 1–3 above keep their legacy rules.
+    basic: { support:false, forts:false, cards:false, fate:false, volley:false, duskExtras:false, traits:false, commander:false, deckbuilder:false, statuses:false,
+             riposte:false, rest:false, autoQueen:true, fixedDeck:false, tutorialCards:false },
+    quick: { support:false, forts:false, cards:true,  fate:false, volley:false, duskExtras:false, traits:false, commander:false, deckbuilder:false, statuses:false,
+             riposte:false, rest:false, autoQueen:true, fixedDeck:true,  tutorialCards:false }
   };
 
   const BOARDS = {
@@ -59,6 +65,7 @@
                 a1:'castellanFushimi', h1:'castellanEdo', pawn:'ashigaru' },
       pieces6:{ K:'ieyasu', Q:'onnaMusha', N:'iiNaomasa', B:'yumiGumi', R:['castellanFushimi','castellanEdo'], pawn:'ashigaru' },
       starter:['katanaStrike','kachidoki','samuraiHit','teppoVolley','sekigaharaFog','fushimiLastStand','minamotoStrike','arrowStorm'],
+      deck:['katanaStrike','kachidoki','samuraiHit','minamotoStrike','sekigaharaFog','nagashinoStakes','hatamotoGuard','fushimiLastStand'],   // v2 fixed deck (REDESIGN §2.3)
       unlock:{ 1:['naginataSlice','hatamotoGuard'], 2:['nagashinoStakes','teaCeremony'], 3:['tsunamiBlow','koanGale'], 4:['igaShinobi'] },
       commander:'kobayakawaDefects', trait:'ichigeki', coach:'hondaMasanobu',
       battleCry:'Ei! Ei! Ō!', perilText:'Shogun in peril'
@@ -73,6 +80,7 @@
                 a8:'wardenPataliputra', h8:'wardenUjjayini', pawn:'padati' },
       pieces6:{ K:'ashoka', Q:'asandhimitra', N:'chandragupta', B:'dhanvin', R:['wardenPataliputra','wardenUjjayini'], pawn:'padati' },
       starter:['chandashokaRage','royalRoad','arjunaSpirit','garudaKick','striBodyguard','dhammaShield','elephantStampede','kaliKill'],
+      deck:['chandashokaRage','lionCapital','garudaKick','kaliKill','striBodyguard','kautilyaSpies','dhammaShield','gurusBlessing'],   // v2 fixed deck (REDESIGN §2.3)
       unlock:{ 1:['kautilyaSpies','tigerRage'], 2:['lotusBash','lionCapital'], 3:['samsaraSpin','gurusBlessing'], 4:['monsoonKalinga'] },
       commander:'dhammaVijaya', trait:'gajasena', coach:'radhagupta',
       battleCry:'Victory by dhamma, or by the sword.', perilText:'Samrāṭ in peril',
@@ -289,44 +297,237 @@
     { id:'commander',    text:'5 Spirit: your Commander Power is ready.' },
     { id:'firstHeat3',   text:'A hunter is coming. Red arrows show its next step.' }
   ];
+  /** v2 guided first match (REDESIGN §4.10): the standard 6×6 setup, tier 'basic', no cards. `line` is an i18n key.
+   *  wait.select = the square to tap · wait.move/attack = [from, to] · ai.move = a scripted reply · auto = ms before the next step. */
   const TUTORIAL = {
-    board:'dhauli6', tier:1, seed:1600,
-    setup:{ p1:{ K:'d1', N:'e2', P:['b2','c2','d2'] }, p2:{ K:'c6', N:'e6', P:['c5','d5','e5'] } },
-    cardsEnabledFromStep:'card', handAtCardStep:['katanaStrike'], spiritAtCardStep:3,
+    board:'dhauli6', tier:'basic', mode:'tutorial', seed:1600, ai:'rookie', human:'p1',
     steps:[
-      { id:'banner',  line:'Two empires. Choose your banner.', wait:'chooseArmy' },
-      { id:'move',    line:'Drag a soldier forward. Dots show where it can go.', wait:{ move:['c2','c3'] } },
-      { id:'aiMove',  ai:{ move:['d5','d4'] } },
-      { id:'attack',  line:'Every attack is a fight. Need 7 or more. Tap him.', line2:'Kill 80%. Attack!', wait:{ attack:['c3','d4'] }, forceFace:14, expectBand:'hit' },
-      { id:'star',    line:'A kill earns a star. Each star adds 5%.', auto:1800 },
-      { id:'aiMove2', ai:{ move:['e6','f4'] } },                 // the elephant/rider now threatens your knight on e2
-      { id:'card',    line:'Spend Ki on a card. Katana Strike: +10%. Play it, then strike.',
-                      wait:{ strike:'katanaStrike', attack:['e2','f4'] }, forceFace:3, expectMod:3, expectBand:'clash' }, // 75%→85%; 3+3 = 6 = Clash
-      { id:'clash',   line:'Clash! Both bleed. Attacks can cost you hearts.', auto:1800 },
-      { id:'king',    line:'Slay their King, or take 7 War Points, to win.', auto:2000 },
-      { id:'free',    line:'You command now. Undo is free until a die is rolled.', end:true }   // AI = Rookie from here
-    ],
-    // a Maurya player is taught with a Maurya card (Garuḍa Kick is in the Maurya starter deck): +1 MOD → MOD +2, 75%→80%;
-    // forced 4 + 2 = 6 = Clash. Steps not listed keep the base (Tokugawa) record; 'Ki' reads 'Prāṇa'.
-    byArmy:{
-      maurya:{ handAtCardStep:['garudaKick'],
-        steps:{ card:{ line:'Spend Prāṇa on a card. Garuḍa Kick: +5%. Play it, then strike.',
-                       wait:{ strike:'garudaKick', attack:['e2','f4'] }, forceFace:4, expectMod:2, expectHit:0.80 } } }
-    }
+      { id:'select', line:'guide.tapTroop', pointer:'c2', wait:{ select:'c2' } },
+      { id:'move',   line:'guide.move',     pointer:'c3', wait:{ move:['c2','c3'] } },
+      { id:'aiMove', ai:{ move:['d5','d4'] } },
+      { id:'attack', line:'guide.attack',   pointer:'d4', wait:{ attack:['c3','d4'] }, forceFace:14, expectBand:'hit', caption:'fx.need' },
+      { id:'goal',   line:'guide.goal', vars:{ n:7 }, pointer:'crowns', auto:2500, end:true }
+    ]
   };
-  TUTORIAL.steps.forEach(function (st) { if (st.id === 'card') st.expectHit = 0.85; });
-  /** the tutorial script for the chosen army (base record + that army's overrides) */
+  /** the tutorial script for the chosen army (v2: the same for both armies; kept for callers of the v1 API) */
   function tutorialFor(army) {
-    const o = (TUTORIAL.byArmy && TUTORIAL.byArmy[army]) || {};
-    const ki = army === 'maurya' ? function (t) { return t && t.replace(/\bKi\b/g, 'Prāṇa'); } : function (t) { return t; };
-    return Object.assign({}, TUTORIAL, { handAtCardStep: (o.handAtCardStep || TUTORIAL.handAtCardStep).slice(),
-      steps: TUTORIAL.steps.map(function (st) {
-        const m = Object.assign({}, st, (o.steps && o.steps[st.id]) || {});
-        if (m.line) m.line = ki(m.line);
-        return m;
-      }) });
+    return Object.assign({}, TUTORIAL, { army: army || null, steps: TUTORIAL.steps.map(function (st) { return Object.assign({}, st); }) });
   }
 
+
+
+  // ===================== v2 roster: every troop is a named character (REDESIGN §7) =====================
+  // Display-only: the engine stamps p.rid / p.persona on standard-board pieces in newMatch and never reads them for rules.
+  const ROSTER = {
+  tokugawa: {
+    K: { sq8:'e1', art:'jp-shogun-ieyasu', mirror:false, real:true, dates:{ en:'1543–1616', ru:'1543–1616' },
+         name:{ en:'Tokugawa Ieyasu', ru:'Токугава Иэясу' }, title:{ en:'The Patient Shogun', ru:'Терпеливый сёгун' },
+         trait:{ en:'Patient', ru:'Терпеливый' },
+         bio:{ en:'Waited forty years, then won all Japan in one foggy morning at Sekigahara, 21 October 1600.', ru:'Сорок лет ждал своего часа — и за одно туманное утро при Сэкигахаре, 21 октября 1600 года, получил всю Японию.' } },
+    Q: { sq8:'d1', art:'jp-queen', mirror:false, real:false,
+         name:{ en:'Kaede of Numata', ru:'Каэдэ из Нуматы' }, title:{ en:'Gate-Keeper', ru:'Хранительница врат' },
+         trait:{ en:'Unyielding', ru:'Непреклонная' },
+         bio:{ en:'Lady Komatsu\'s sworn blade. In 1600 they barred Numata\'s gate to the West.', ru:'Клинок госпожи Комацу. В 1600 году они заперли ворота Нуматы перед Западом.' } },
+    N1: { sq8:'b1', art:'jp-rider', mirror:false, real:true, dates:{ en:'1561–1602', ru:'1561–1602' },
+         name:{ en:'Ii Naomasa', ru:'Ии Наомаса' }, title:{ en:'The Red Devil', ru:'Красный дьявол' },
+         trait:{ en:'Reckless', ru:'Безрассудный' },
+         bio:{ en:'His red-lacquered riders opened the battle of Sekigahara. First in, last out.', ru:'Его всадники в красных доспехах начали битву при Сэкигахаре. Первым врывается, последним уходит.' } },
+    N2: { sq8:'g1', art:'jp-cavalry-shingen', mirror:false, real:true, dates:{ en:'1548–1610', ru:'1548–1610' },
+         name:{ en:'Honda Tadakatsu', ru:'Хонда Тадакацу' }, title:{ en:'The Unscarred', ru:'Без единого шрама' },
+         trait:{ en:'Calm', ru:'Невозмутимый' },
+         bio:{ en:'Fought 57 battles without a wound, they say. A dragonfly that landed on his spear fell in two.', ru:'Говорят, прошёл 57 битв без единой раны. Стрекоза, севшая на его копьё, распалась надвое.' } },
+    B1: { sq8:'c1', art:'jp-archer', mirror:false, real:false,
+         name:{ en:'Ōta Yoichi', ru:'Ота Ёити' }, title:{ en:'Hawk-Eye', ru:'Ястребиный глаз' },
+         trait:{ en:'Sharp-eyed', ru:'Зоркий' },
+         bio:{ en:'A falconer\'s son who learned to shoot by watching hawks dive. Never wastes an arrow.', ru:'Сын сокольничего: стрелять учился, глядя, как пикируют ястребы. Ни одной стрелы впустую.' } },
+    B2: { sq8:'f1', art:'jp-archer', mirror:true, real:false,
+         name:{ en:'Sakai Tatsu', ru:'Сакаи Тацу' }, title:{ en:'Fog Archer', ru:'Лучник тумана' },
+         trait:{ en:'Superstitious', ru:'Суеверный' },
+         bio:{ en:'Shoots by sound when fog hides the field, which came in handy on the morning of Sekigahara.', ru:'Стреляет на звук, когда поле скрыто туманом, — пригодилось утром при Сэкигахаре.' } },
+    R1: { sq8:'a1', art:'jp-fortress-general', mirror:false, real:false,
+         name:{ en:'Ōkubo Gonzaemon', ru:'Окубо Гондзаэмон' }, title:{ en:'Wall of Fushimi', ru:'Стена Фусими' },
+         trait:{ en:'Stubborn', ru:'Упрямый' },
+         bio:{ en:'Held Fushimi for eleven days beside Torii Mototada. Keeps a splinter of the gate in his armour.', ru:'Одиннадцать дней держал Фусими рядом с Тории Мототадой. Хранит щепку от ворот в доспехе.' } },
+    R2: { sq8:'h1', art:'jp-fortress-general', mirror:true, real:false,
+         name:{ en:'Naitō Daizen', ru:'Найто Дайдзэн' }, title:{ en:'Warden of Edo', ru:'Страж Эдо' },
+         trait:{ en:'Grumpy', ru:'Ворчун' },
+         bio:{ en:'Built half of Edo\'s walls with his own crews and still complains about the other half.', ru:'Своими руками построил пол-стены Эдо и до сих пор ворчит на вторую половину.' } },
+    P1: { sq8:'a2', art:'jp-ashigaru', mirror:false, real:false,
+         name:{ en:'Yoshida Hikozaemon', ru:'Ёсида Хикодзаэмон' }, title:{ en:'Banner-Bearer', ru:'Знаменосец' },
+         trait:{ en:'Proud', ru:'Гордый' },
+         bio:{ en:'Carries the Tokugawa hollyhock on his back and has never once let it touch the mud.', ru:'Носит на спине знамя с мальвой Токугава и ни разу не уронил его в грязь.' } },
+    P2: { sq8:'b2', art:'jp-young-samurai', mirror:false, real:false,
+         name:{ en:'Yamamoto Genta', ru:'Ямамото Гэнта' }, title:{ en:'Drummer Boy', ru:'Барабанщик' },
+         trait:{ en:'Eager', ru:'Нетерпеливый' },
+         bio:{ en:'Youngest in the line, loudest on the war drum. Wants a real sword by winter.', ru:'Самый юный в строю и самый громкий на барабане. К зиме мечтает о настоящем мече.' } },
+    P3: { sq8:'c2', art:'jp-ashigaru', mirror:true, real:false,
+         name:{ en:'Tanaka Kyūzō', ru:'Танака Кюдзо' }, title:{ en:'Pikeman', ru:'Копейщик' },
+         trait:{ en:'Hungry', ru:'Голодный' },
+         bio:{ en:'Carries a pike twice his height and three rice balls. The rice balls go first.', ru:'Носит пику вдвое выше себя и три рисовых колобка. Колобки заканчиваются первыми.' } },
+    P4: { sq8:'d2', art:'jp-young-samurai', mirror:true, real:false,
+         name:{ en:'Suzuki Heihachi', ru:'Судзуки Хэйхати' }, title:{ en:'The Gunner', ru:'Стрелок' },
+         trait:{ en:'Bold', ru:'Смелый' },
+         bio:{ en:'Lost his eyebrows to an arquebus at Nagashino, and his fear along with them.', ru:'При Нагасино лишился бровей от аркебузы — а заодно и страха.' } },
+    P5: { sq8:'e2', art:'jp-ashigaru', mirror:false, real:false,
+         name:{ en:'Satō Gonroku', ru:'Сато Гонроку' }, title:{ en:'Old Spear', ru:'Старое копьё' },
+         trait:{ en:'Cynical', ru:'Циник' },
+         bio:{ en:'Has served three lords. This time, he swears, he picked the winning side.', ru:'Служил трём князьям. В этот раз, клянётся, выбрал сторону победителя.' } },
+    P6: { sq8:'f2', art:'jp-young-samurai', mirror:false, real:false,
+         name:{ en:'Watanabe Sōemon', ru:'Ватанабэ Соэмон' }, title:{ en:'The Farmer', ru:'Крестьянин' },
+         trait:{ en:'Homesick', ru:'Скучает по дому' },
+         bio:{ en:'Left his rice paddy in Mikawa for the war and counts the days until harvest.', ru:'Оставил рисовое поле в Микаве ради войны и считает дни до жатвы.' } },
+    P7: { sq8:'g2', art:'jp-ashigaru', mirror:true, real:false,
+         name:{ en:'Itō Kanbei', ru:'Ито Канбэй' }, title:{ en:'The Ear', ru:'Длинное ухо' },
+         trait:{ en:'Nosy', ru:'Любопытный' },
+         bio:{ en:'Hears every rumour before it happens and sells half of them.', ru:'Слышит любые слухи раньше, чем они случаются, и продаёт половину.' } },
+    P8: { sq8:'h2', art:'jp-young-samurai', mirror:true, real:false,
+         name:{ en:'Nakamura Tōzō', ru:'Накамура Тодзо' }, title:{ en:'Lucky Tōzō', ru:'Везунчик Тодзо' },
+         trait:{ en:'Lucky', ru:'Везучий' },
+         bio:{ en:'Survived the fall of Gifu Castle hiding in a rice barrel. Still smells of it.', ru:'Пережил падение замка Гифу в бочке с рисом. Пахнет ею до сих пор.' } }
+  },
+  maurya: {
+    K: { sq8:'e8', art:'in-king', mirror:false, real:true, dates:{ en:'r. c. 268–232 BCE', ru:'правил ок. 268–232 до н. э.' },
+         name:{ en:'Ashoka', ru:'Ашока' }, title:{ en:'The Fierce', ru:'Свирепый' },
+         trait:{ en:'Ruthless', ru:'Беспощадный' },
+         bio:{ en:'Chaṇḍāśoka, before Kalinga. The remorse came later.', ru:'Чандашока до Калинги. Раскаяние придёт потом.' } },
+    Q: { sq8:'d8', art:'in-queen', mirror:false, real:true, dates:{ en:'3rd c. BCE', ru:'III в. до н. э.' },
+         name:{ en:'Asandhimitra', ru:'Асандхимитра' }, title:{ en:'The Wise Queen', ru:'Мудрая царица' },
+         trait:{ en:'Wise', ru:'Мудрая' },
+         bio:{ en:'Ashoka\'s chief queen in the Pali chronicles. Speaks last, and is right first.', ru:'Главная царица Ашоки в палийских хрониках. Говорит последней — и права первой.' } },
+    N1: { sq8:'b8', art:'in-elephant', mirror:false, real:true, dates:{ en:'r. c. 322–297 BCE', ru:'правил ок. 322–297 до н. э.' },
+         name:{ en:'Chandragupta Maurya', ru:'Чандрагупта Маурья' }, title:{ en:'The Founder', ru:'Основатель' },
+         trait:{ en:'Ambitious', ru:'Честолюбивый' },
+         bio:{ en:'Built an empire from nothing and traded 500 war elephants to Seleucus for peace.', ru:'Создал империю из ничего и отдал Селевку 500 боевых слонов в обмен на мир.' } },
+    N2: { sq8:'g8', art:'in-elephant-rider', mirror:false, real:true, dates:{ en:'r. c. 297–273 BCE', ru:'правил ок. 297–273 до н. э.' },
+         name:{ en:'Bindusara', ru:'Биндусара' }, title:{ en:'Slayer of Foes', ru:'Сокрушитель врагов' },
+         trait:{ en:'Stern', ru:'Суровый' },
+         bio:{ en:'Ashoka\'s father. His title Amitraghāta means "slayer of foes", and his elephant agrees.', ru:'Отец Ашоки. Его титул Амитрагхата значит «сокрушитель врагов» — слон с этим согласен.' } },
+    B1: { sq8:'c8', art:'in-archer', mirror:false, real:false,
+         name:{ en:'Sudhanva', ru:'Судханва' }, title:{ en:'The Long Bow', ru:'Длинный лук' },
+         trait:{ en:'Show-off', ru:'Хвастун' },
+         bio:{ en:'His bamboo bow stands as tall as he does. Megasthenes saw bows like it.', ru:'Его бамбуковый лук ростом с него самого — такие луки видел Мегасфен.' } },
+    B2: { sq8:'f8', art:'in-archer', mirror:true, real:false,
+         name:{ en:'Kanaka', ru:'Канака' }, title:{ en:'Arrow-Singer', ru:'Певец стрел' },
+         trait:{ en:'Musical', ru:'Музыкальный' },
+         bio:{ en:'Hums the same raga before every shot. Nobody laughs, because it works.', ru:'Перед каждым выстрелом напевает одну и ту же рагу. Никто не смеётся — ведь работает.' } },
+    R1: { sq8:'a8', art:'in-brute', mirror:false, real:false,
+         name:{ en:'Bhīmaka', ru:'Бхимака' }, title:{ en:'Warden of Pataliputra', ru:'Страж Паталипутры' },
+         trait:{ en:'Dutiful', ru:'Верный долгу' },
+         bio:{ en:'Guards a wall of 570 towers and knows every tower by name.', ru:'Охраняет стену в 570 башен и знает каждую по имени.' } },
+    R2: { sq8:'h8', art:'in-brute', mirror:true, real:false,
+         name:{ en:'Vajrasena', ru:'Ваджрасена' }, title:{ en:'Warden of Ujjayinī', ru:'Страж Удджайини' },
+         trait:{ en:'Boastful', ru:'Бахвал' },
+         bio:{ en:'Taught young Prince Ashoka to wrestle in Ujjain. Still wins.', ru:'Учил юного царевича Ашоку борьбе в Удджайини. До сих пор побеждает.' } },
+    P1: { sq8:'a7', art:'in-warrior', mirror:false, real:false,
+         name:{ en:'Siha', ru:'Сиха' }, title:{ en:'The Lion', ru:'Лев' },
+         trait:{ en:'Loud', ru:'Громкий' },
+         bio:{ en:'His name means lion. He roars before every charge; the enemy usually notices.', ru:'Его имя значит «лев». Рычит перед каждой атакой — враг обычно замечает.' } },
+    P2: { sq8:'b7', art:'in-mace-warrior', mirror:false, real:false,
+         name:{ en:'Bhadra', ru:'Бхадра' }, title:{ en:'Gentle Giant', ru:'Добрый великан' },
+         trait:{ en:'Kind', ru:'Добрый' },
+         bio:{ en:'Carries wounded friends off the field two at a time. Apologises to enemies.', ru:'Выносит раненых друзей с поля по двое. Извиняется перед врагами.' } },
+    P3: { sq8:'c7', art:'in-warrior', mirror:true, real:false,
+         name:{ en:'Nāgadatta', ru:'Нагадатта' }, title:{ en:'Snake-Charmer', ru:'Заклинатель змей' },
+         trait:{ en:'Fearless', ru:'Бесстрашный' },
+         bio:{ en:'Grew up among cobras, so a battlefield feels quite relaxing.', ru:'Вырос среди кобр — поэтому поле боя кажется ему местом отдыха.' } },
+    P4: { sq8:'d7', art:'in-mace-warrior', mirror:true, real:false,
+         name:{ en:'Vīrasena', ru:'Вирасена' }, title:{ en:'The Volunteer', ru:'Доброволец' },
+         trait:{ en:'Clumsy', ru:'Неуклюжий' },
+         bio:{ en:'Volunteered for the army twice. The second time was by accident.', ru:'Записался в армию дважды — второй раз случайно.' } },
+    P5: { sq8:'e7', art:'in-warrior', mirror:false, real:false,
+         name:{ en:'Mitra', ru:'Митра' }, title:{ en:'The Friend', ru:'Друг' },
+         trait:{ en:'Generous', ru:'Щедрый' },
+         bio:{ en:'Shares his water with everyone. Once, by mistake, with the enemy.', ru:'Делится водой со всеми. Однажды по ошибке — с врагом.' } },
+    P6: { sq8:'f7', art:'in-mace-warrior', mirror:false, real:false,
+         name:{ en:'Kumbha', ru:'Кумбха' }, title:{ en:'The Pot', ru:'Кувшин' },
+         trait:{ en:'Jolly', ru:'Весельчак' },
+         bio:{ en:'Named for his belly. Carries the regiment\'s ghee and guards it with his life.', ru:'Прозван за живот. Носит топлёное масло полка и бережёт его ценой жизни.' } },
+    P7: { sq8:'g7', art:'in-warrior', mirror:true, real:false,
+         name:{ en:'Dhanañjaya', ru:'Дхананджая' }, title:{ en:'The Gambler', ru:'Игрок' },
+         trait:{ en:'Risky', ru:'Азартный' },
+         bio:{ en:'Bet his sandals that Kalinga falls by noon. Would like them back.', ru:'Поставил сандалии на то, что Калинга падёт к полудню. Хотел бы их вернуть.' } },
+    P8: { sq8:'h7', art:'in-mace-warrior', mirror:true, real:false,
+         name:{ en:'Gopāla', ru:'Гопала' }, title:{ en:'The Cowherd', ru:'Пастух' },
+         trait:{ en:'Dreamy', ru:'Мечтатель' },
+         bio:{ en:'Left forty cows in Magadha and talks to them in his sleep.', ru:'Оставил в Магадхе сорок коров и разговаривает с ними во сне.' } }
+  }
+  };
+
+  Object.keys(ROSTER).forEach(function (army) {
+    Object.keys(ROSTER[army]).forEach(function (slot) { const e = ROSTER[army][slot]; e.id = army + '.' + slot; e.army = army; e.slot = slot; });
+  });
+  /** the roster slot of the piece standing on `sq` in a start position: same-class pieces of that army sorted by file a→h
+   *  (K and Q have no number; 6×6 uses K, Q, N1, B1, R1, R2, P1..P6). `pieces` = [{sq, cls, army}] for the whole start. */
+  function slotsFor(pieces, size) {
+    const out = {}, groups = {};
+    pieces.forEach(function (p) { const k = p.army + '|' + p.cls; (groups[k] = groups[k] || []).push(p); });
+    Object.keys(groups).forEach(function (k) {
+      const g = groups[k].slice().sort(function (x, y) { return fileOf(x.sq) - fileOf(y.sq) || rankOf(x.sq) - rankOf(y.sq); });
+      g.forEach(function (p, i) { out[p.sq + '|' + p.army] = (p.cls === 'K' || p.cls === 'Q') ? (i === 0 ? p.cls : null) : p.cls + (i + 1); });
+    });
+    return out;
+    function fileOf(q) { return q.charCodeAt(0) - 97; }
+    function rankOf(q) { return parseInt(q.slice(1), 10); }
+  }
+  /** REDESIGN §7.1: 'K'|'Q'|'N1'…|'P8'|null. Uses the slot stamped at newMatch (p.rid); else re-derives it from the
+   *  start square in piece.id ('<side>-<startSq>') against the standard start position of that board. */
+  function rosterSlot(state, piece) {
+    if (!piece) return null;
+    if (piece.rid) return piece.rid.split('.')[1] || null;
+    const sq = typeof piece.id === 'string' ? piece.id.split('-')[1] : null;
+    const B = state && state.cfg && BOARDS[state.cfg.board];
+    if (!sq || !B || B.custom || !ROSTER[piece.army]) return null;
+    const side = piece.side || piece.id.split('-')[0], N = B.size, start = [];
+    const back = N === 8 ? B.back : (side === 'p1' ? B.backP1 : B.backP2), r = side === 'p1' ? 1 : N, pr = side === 'p1' ? 2 : N - 1;
+    for (let c = 0; c < N; c++) {
+      const f = String.fromCharCode(97 + c);
+      start.push({ sq: f + r, cls: back[c], army: piece.army }, { sq: f + pr, cls: 'P', army: piece.army });
+    }
+    const slot = slotsFor(start, N)[sq + '|' + piece.army];
+    return slot || null;
+  }
+  /** the ROSTER entry for a piece (standard boards), or null (campaign pieces use piece.name / crewUid) */
+  function rosterFor(state, piece) {
+    if (piece && piece.persona) return piece.persona;
+    const slot = rosterSlot(state, piece);
+    return slot && ROSTER[piece.army] ? (ROSTER[piece.army][slot] || null) : null;
+  }
+
+  /** Everything the UI shows about a troop (name tag, character card, cinematic plates), resolved to plain strings in
+   *  `lang` (default: the current BC.i18n language). Works for roster troops and campaign pieces (piece.name/skin). */
+  function pieceInfo(state, piece, lang) {
+    if (!piece) return null;
+    const L = lang || (BC.i18n ? BC.i18n.lang() : 'en');
+    const tx = function (o) { if (o == null) return ''; if (typeof o === 'string') return o; return o[L] || o.en || ''; };
+    const tk = function (key, en) { if (BC.i18n) { const d = BC.i18n.DICT; return (d[L] && d[L][key]) || (d.en && d.en[key]) || en; } return en; };
+    const e = rosterFor(state, piece), C = CLASSES[piece.cls] || CLASSES.P;
+    const clsName = tk('cls.' + piece.cls, C.name);
+    return {
+      id: piece.id, rid: piece.rid || (e ? e.id : null), slot: e ? e.slot : null, army: piece.army, side: piece.side,
+      cls: piece.cls, clsName, glyph: C.glyph,
+      name: piece.name ? tx(piece.name) : (e ? tx(e.name) : clsName),
+      title: piece.promoted && e ? tk('match.captain', 'Captain') : (e ? tx(e.title) : ''),
+      trait: e ? tx(e.trait) : '', bio: e ? tx(e.bio) : '', dates: e && e.dates ? tx(e.dates) : '', real: !!(e && e.real),
+      art: piece.skin || (e ? 'cut/' + e.art + '.webp' : null), mirror: !!(e && e.mirror),
+      hp: piece.hp, maxHp: piece.maxHp, stars: piece.stars || 0, legend: (piece.stars || 0) >= STAR_CAP, kos: piece.kos || 0,
+      king: piece.cls === 'K', armour: !!piece.armour, armourBroken: piece.cls === 'K' && !piece.armour, promoted: !!piece.promoted,
+      stats: { health: piece.maxHp, damage: C.str, aim: 5 * C.atk, guard: 5 * C.grd }
+    };
+  }
+  // the roster's {en,ru} strings also live in the i18n dictionary as roster.<army>.<slot>.<field> (for tests and tools)
+  if (BC.i18n && BC.i18n.extend) {
+    const dict = { en: {}, ru: {} };
+    Object.keys(ROSTER).forEach(function (army) {
+      Object.keys(ROSTER[army]).forEach(function (slot) {
+        const e = ROSTER[army][slot];
+        ['name', 'title', 'trait', 'bio', 'dates'].forEach(function (f) {
+          if (!e[f]) return;
+          dict.en['roster.' + army + '.' + slot + '.' + f] = e[f].en; dict.ru['roster.' + army + '.' + slot + '.' + f] = e[f].ru;
+        });
+      });
+    });
+    BC.i18n.extend(dict);
+  }
 
   // ===================== derived tables (engine helpers) =====================
   /** WP when captured (GDD §3.3 / §3.8): promoted Queen 3, promoted Knight 2 follow the new class. */
@@ -385,7 +586,7 @@
 
   return { data: {
     CLASSES, MOD_CLAMP, BANDS, STAR_CAP, FATE_CAP, FATE_BONUS, SPIRIT_CAP, HAND_SIZE, DECK_SIZE, SUPPORT_CLAMP, LEVEL_EDGE_CLAMP,
-    TIERS, BOARDS, ARMIES, FIELD_NAMES, CHARACTERS, CARDS, COMMANDERS, TRAITS, RENOWN, CHRONICLE, HINTS, TUTORIAL, tutorialFor, CODEX,
+    TIERS, BOARDS, ARMIES, FIELD_NAMES, CHARACTERS, CARDS, COMMANDERS, TRAITS, RENOWN, CHRONICLE, HINTS, TUTORIAL, tutorialFor, CODEX, ROSTER, rosterSlot, rosterFor, slotsFor, pieceInfo,
     WP, BASE_VALUE, ELEPHANT_VALUE, SPIRIT_START_DEFAULT, COMMANDER_COST, SPELL_TYPES,
     card, pool, deckAverage, renownLevel, unlocked
   } };

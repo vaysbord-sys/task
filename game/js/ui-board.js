@@ -1,402 +1,419 @@
-/* ui-board.js — board + token render, hints (dots, odds rings, pills), last-move trail, threat view, coordinates.
-   Pure view: render(state, ui) draws whatever the engine state and the UI selection say. Tokens are keyed by piece id
-   so moves can FLIP-animate (ui-fx) and a full render always reconciles to the engine truth. */
+/* ui-board.js — the board view (REDESIGN.md §3.2, §3.3, §3.6, §6.1, §6.2).
+   A flat two-tone slab; units are transparent cutouts standing on a neutral contact shadow with a team-coloured
+   health bar. State shows only as square tints, legal-move dots and the % chip. No lines, rings, icons or forts. */
 (function (root, factory) {
-  var api = factory(root.BC || (typeof require === 'function' ? requireAll() : {}));
+  var api = factory(root.BC || {});
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.BC = Object.assign(root.BC || {}, api);
-  function requireAll() {
-    var bc = {};
-    ['./util.js', './rng.js', './data.js', './data-campaign.js', './engine.js', './cards.js', './ai.js', './campaign.js']
-      .forEach(function (p) { try { Object.assign(bc, require(p)); } catch (e) { /* later files */ } });
-    return bc;
-  }
 })(typeof self !== 'undefined' ? self : this, function (BC) {
   'use strict';
-  var SVGNS = 'http://www.w3.org/2000/svg';
+  var FIG_K = { P: 1.05, N: 1.15, B: 1.15, R: 1.20, Q: 1.22, K: 1.32 };
+  var FIG_W = { P: 1.25, N: 1.05, B: 1.2, R: 1.25, Q: 1.2, K: 1.3 };
 
-  /* Token crops (BUILD_SPEC §9: "Crops live in CROPS[path]; tune by eye, one line per render").
-     data.js does not carry them, so the view owns the table. {x, y, scale}: object-position and zoom. */
-  var CROPS = {
-    'units/jp-shogun-ieyasu.webp': { x: 50, y: 20, s: 1.75 }, 'units/jp-king.webp': { x: 50, y: 18, s: 1.7 },
-    'units/jp-queen.webp': { x: 52, y: 22, s: 1.75 }, 'units/jp-rider.webp': { x: 48, y: 14, s: 1.85 },
-    'units/jp-cavalry-shingen.webp': { x: 46, y: 16, s: 1.7 }, 'units/jp-archer.webp': { x: 50, y: 18, s: 1.75 },
-    'units/jp-fortress-general.webp': { x: 50, y: 20, s: 1.6 }, 'units/jp-ashigaru.webp': { x: 46, y: 22, s: 1.75 },
-    'units/jp-ronin-kenshin.webp': { x: 50, y: 16, s: 1.8 }, 'units/jp-young-samurai.webp': { x: 52, y: 18, s: 1.7 },
-    'units/jp-dark-samurai.webp': { x: 50, y: 20, s: 1.6 }, 'units/in-king.webp': { x: 50, y: 18, s: 1.7 },
-    'units/in-queen.webp': { x: 50, y: 15, s: 1.95 }, 'units/in-elephant.webp': { x: 52, y: 12, s: 1.6 },
-    'units/in-elephant-rider.webp': { x: 46, y: 16, s: 1.65 }, 'units/in-archer.webp': { x: 50, y: 18, s: 1.75 },
-    'units/in-brute.webp': { x: 50, y: 22, s: 1.5 }, 'units/in-warrior.webp': { x: 50, y: 18, s: 1.7 },
-    'units/in-mace-warrior.webp': { x: 48, y: 18, s: 1.7 }, 'units/in-spear-maiden.webp': { x: 50, y: 14, s: 1.85 },
-    'units/jp-ieyasu-alt.webp': { x: 50, y: 18, s: 1.6 }, 'flat/jp-knight.webp': { x: 56, y: 24, s: 1.9 }
-  };
-  var CLASS_ART = {
-    tokugawa: { P: 'units/jp-ashigaru.webp', N: 'units/jp-rider.webp', B: 'units/jp-archer.webp', R: 'units/jp-fortress-general.webp', Q: 'units/jp-queen.webp', K: 'units/jp-shogun-ieyasu.webp' },
-    maurya: { P: 'units/in-warrior.webp', N: 'units/in-elephant.webp', B: 'units/in-archer.webp', R: 'units/in-brute.webp', Q: 'units/in-queen.webp', K: 'units/in-king.webp' }
-  };
-  var ASSET = 'assets/';
+  function ui() { return BC.ui; }
+  function U() { return BC.util; }
+  function hasSkill(p, id) { return !!(p && p.skills && p.skills.indexOf(id) >= 0); }
 
-  function D() { return BC.data; }
-  function E() { return BC.engine; }
-  function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
-  function icon(id, cls) { return '<svg class="ic ' + (cls || '') + '" aria-hidden="true"><use href="#' + id + '"/></svg>'; }
-  function armyKey(army) { return army === 'maurya' ? 'mr' : 'tk'; }
-
-  /** art path for a piece (relative to assets/) */
-  function artFor(p) {
-    if (p.skin) return p.skin.replace(/^assets\//, '');
-    var ch = p.char && D().CHARACTERS[p.char];
-    if (ch && ch.token) return ch.token;
-    var a = CLASS_ART[p.army] || CLASS_ART.tokugawa;
-    return a[p.cls] || a.P;
-  }
-  function charOf(p) { return (p.char && D().CHARACTERS[p.char]) || null; }
-  function displayName(p) { try { return E().pieceName(p); } catch (e) { var c = charOf(p); return c ? c.name : D().CLASSES[p.cls].name; } }
-  function portraitHTML(path, opts) {
+  /** BC.board.create(host) → view */
+  function create(host, opts) {
     opts = opts || {};
-    var c = CROPS[path] || { x: 50, y: 18, s: 1.6 };
-    var s = opts.full ? 1 : c.s;
-    var mirror = opts.mirror ? ' mirror' : '';
-    return '<img class="art' + mirror + '" src="' + ASSET + path + '" alt="' + (opts.alt || '').replace(/"/g, '&quot;') + '" decoding="async" draggable="false" ' +
-      'style="object-position:' + c.x + '% ' + c.y + '%;transform-origin:' + c.x + '% ' + c.y + '%;--zoom:' + s + '">';
-  }
+    var h = ui().h;
+    var el = h('div.board', { 'data-testid': 'board', role: 'grid', 'aria-label': ui().T('a11y.board') });
+    /* layers, bottom to top: squares · figures (each with its own health bar, stacked by view row) · move dots ·
+       name tag and % chips. A health bar lives inside its unit, so the troop standing in front covers the bar behind
+       it instead of the bar cutting across that troop's face. */
+    var sqLayer = h('div.b-squares'), unitLayer = h('div.b-units'), dotLayer = h('div.b-dots', { 'aria-hidden': 'true' }),
+      over = h('div.b-over');
+    el.appendChild(sqLayer); el.appendChild(unitLayer); el.appendChild(dotLayer); el.appendChild(over);
+    host.appendChild(el);
 
-  /** a token node (board, rails, avatars). opts: {mini:bool, label:bool} */
-  function tokenNode(p, opts) {
-    opts = opts || {};
-    var t = el('div', 'token' + (opts.mini ? ' token-mini' : ''));
-    t.dataset.id = p.id; t.dataset.army = p.army; t.dataset.side = p.side; t.dataset.cls = p.cls;
-    var ch = charOf(p), path = artFor(p);
-    t.innerHTML =
-      '<div class="tk-lift"><div class="tk-body">' +
-        '<div class="tk-portrait">' + portraitHTML(path, { mirror: ch && ch.mirror, alt: displayName(p) }) + '</div>' +
-        '<div class="tk-wash"></div>' +
-        '<svg class="tk-rim" viewBox="0 0 100 100" aria-hidden="true"><use href="#rim-' + armyKey(p.army) + '"/></svg>' +
-        '<span class="tk-laurel">' + icon('i-laurel') + '</span>' +
-        '<span class="tk-badge">' + icon('g-' + p.cls) + '</span>' +
-        '<span class="tk-hearts"></span><span class="tk-stars"></span>' +
-        '<span class="tk-status"></span><span class="tk-armour">' + icon('i-shield') + '</span>' +
-      '</div>' + plateHTML(p, ch, opts) + '</div>';
-    if (p.leader && p.cls !== 'K') t.classList.add('leader');
-    updateToken(t, p);
-    return t;
-  }
-  var CAMPAIGN_ARMIES = { crew: 1, east: 1, west: 1, matsuo: 1, bandit: 1 };
-  /** campaign boards: a skirmish leader wears a crown plate with his name; a named crew card or NPC wears a name plate,
-      so Kanbei the Ear never looks like the two pawns beside him */
-  function plateHTML(p, ch, opts) {
-    if (opts.mini || !CAMPAIGN_ARMIES[p.army]) return '';
-    var named = p.leader || p.fieldName || (ch && ch.hook && /\s/.test(ch.name)) || /\bthe\b|"/i.test(p.name || '');   // not rank-and-file 'Ashigaru'
-    if (!named) return '';
-    var full = displayName(p);
-    if (p.leader && full === (D().CLASSES[p.cls] || {}).name) full = 'Leader';          // an unnamed leader is still the one to capture
-    var w = full.replace(/^(the|a)\s+/i, '').split(/\s+/);
-    var short = full.length <= 13 ? full : / the /i.test(full) ? w[0] : w[w.length - 1].charAt(0).toUpperCase() + w[w.length - 1].slice(1);
-    return '<b class="tk-plate' + (p.leader ? ' lead' : '') + '" title="' + full.replace(/"/g, '&quot;') + '">' + (p.leader && p.cls !== 'K' ? icon('i-crown') : '') + '<span>' + short.replace(/</g, '&lt;') + '</span></b>';
-  }
-  function updateToken(t, p) {
-    var key = [p.cls, p.hp, p.maxHp, p.stars, p.armour, p.promoted, p.turncoat, p.side, p.status.stun, p.status.pacified, p.guard, p.lastStand, p.exhausted].join('|');
-    if (t._k === key) return;
-    t._k = key;
-    t.dataset.cls = p.cls; t.dataset.side = p.side;
-    var badge = t.querySelector('.tk-badge use');
-    if (badge) badge.setAttribute('href', '#g-' + p.cls);
-    t.classList.toggle('legend', p.stars >= D().STAR_CAP);
-    t.classList.toggle('promoted', !!p.promoted);
-    t.classList.toggle('armoured', !!p.armour);
-    t.classList.toggle('exhausted', !!(p.status.stun || p.status.pacified || p.exhausted));
-    t.classList.toggle('wounded', p.hp < p.maxHp);
-    // hearts / stars: pips on arcs (D ≥ 48) and pills (D < 48) — both rendered, CSS picks by [data-small]
-    var hh = '', n = p.maxHp, sp = n > 4 ? 17 : 21;
-    for (var k = 0; k < n; k++) hh += '<i class="pip heart' + (k < p.hp ? '' : ' lost') + '" style="--a:' + ((k - (n - 1) / 2) * -sp) + 'deg">' + icon('i-heart') + '</i>';
-    hh += '<b class="pill hp-pill">' + icon('i-heart') + p.hp + '</b>';
-    t.querySelector('.tk-hearts').innerHTML = hh;
-    var sh = '';
-    for (var j = 0; j < p.stars; j++) sh += '<i class="pip star" style="--a:' + ((j - (p.stars - 1) / 2) * 20) + 'deg">' + icon('i-star') + '</i>';
-    if (p.stars) sh += '<b class="pill st-pill">' + icon('i-star') + p.stars + '</b>';
-    t.querySelector('.tk-stars').innerHTML = sh;
-    var st = '';
-    if (p.turncoat) st = icon('i-swap', 'st-turncoat');
-    else if (p.status.stun) st = icon('i-lotus', 'st-stun');
-    else if (p.status.pacified) st = icon('i-wheel', 'st-pacified');
-    else if (p.guard > 0) st = icon('i-shield', 'st-guard');
-    else if (p.lastStand) st = icon('i-flag', 'st-last');
-    t.querySelector('.tk-status').innerHTML = st;
-    t.querySelector('.tk-status').classList.toggle('on', !!st);
-    t.setAttribute('aria-hidden', 'true');
-  }
+    var V = { el: el, N: 0, sq: 48, flipped: false, bottom: 'p1', state: null, units: {}, squares: {}, chips: {}, tag: null,
+      tagTimer: 0, lastKey: '', bsPx: 0, deco: {}, focusSq: null };
 
-  // ------------------------------------------------------------------ board view
-  function Board(host, opts) {
-    this.host = host; this.opts = opts || {};
-    this.N = 0; this.flip = false; this.tokens = {}; this.sqEls = []; this.sqByName = {};
-    this.root = el('div', 'board-frame');
-    this.root.innerHTML = '<div class="board-cap tl"></div><div class="board-cap tr"></div><div class="board-cap bl"></div><div class="board-cap br"></div>' +
-      '<div class="coords coords-files"></div><div class="coords coords-ranks"></div>';
-    this.board = el('div', 'board');
-    this.board.setAttribute('role', 'grid');
-    this.board.setAttribute('tabindex', '0');
-    this.board.setAttribute('aria-label', 'Battle board');
-    this.grid = el('div', 'squares');
-    this.trail = document.createElementNS(SVGNS, 'svg'); this.trail.setAttribute('class', 'trail'); this.trail.setAttribute('aria-hidden', 'true');
-    this.layerTokens = el('div', 'tokens');
-    this.layerMarks = el('div', 'marks');
-    this.layerFx = el('div', 'fx-layer');
-    this.drag = el('div', 'drag-layer');
-    this.board.appendChild(this.grid); this.board.appendChild(this.trail); this.board.appendChild(this.layerTokens);
-    this.board.appendChild(this.layerMarks); this.board.appendChild(this.layerFx); this.board.appendChild(this.drag);
-    this.root.appendChild(this.board);
-    host.appendChild(this.root);
-  }
-  Board.prototype.build = function (state, flip) {
-    var N = state.size;
-    if (this.N === N && this.flip === flip && this.sqEls.length) return;
-    this.N = N; this.flip = flip;
-    this.root.style.setProperty('--n', N);
-    this.root.closest && this.root.closest('.match') && this.root.closest('.match').style.setProperty('--n', N);
-    this.grid.innerHTML = ''; this.sqEls = []; this.sqByName = {};
-    var forts = D().BOARDS[state.cfg.board].forts || [];
-    var terr = (state.cfg.skirmish && state.cfg.skirmish.terrain) || {};
-    for (var vr = 0; vr < N; vr++) {
-      var row = el('div', 'row'); row.setAttribute('role', 'row');
-      for (var vc = 0; vc < N; vc++) {
-        var rc = this.toModel(vc, vr), sq = BC.util.crToSq(rc.c, rc.r);
-        var s = el('div', 'sq ' + (((rc.c + rc.r) % 2 === 0) ? 'dark' : 'light'));
-        s.setAttribute('role', 'gridcell'); s.id = 'sq-' + sq; s.dataset.sq = sq;
-        if (forts.indexOf(sq) >= 0) s.classList.add('fort');
-        Object.keys(terr).forEach(function (k) { if ((terr[k] || []).indexOf(sq) >= 0) s.classList.add('t-' + k); });
-        s.innerHTML = '<i class="sq-fill"></i>' + (forts.indexOf(sq) >= 0 ? '<svg class="fort-glyph" aria-hidden="true"><use href="#i-fort"/></svg>' : '');
-        if (vc === 0) s.insertAdjacentHTML('beforeend', '<b class="c-rank">' + (rc.r + 1) + '</b>');
-        if (vr === N - 1) s.insertAdjacentHTML('beforeend', '<b class="c-file">' + BC.util.FILES[rc.c] + '</b>');
-        row.appendChild(s); this.sqEls.push(s); this.sqByName[sq] = s;
+    // ---------------------------------------------------------------- geometry
+    V.vc = function (sq) {           // square → view {c, r}
+      var cr = U().sqToCR(sq), N = V.N;
+      return V.flipped ? { c: N - 1 - cr.c, r: cr.r } : { c: cr.c, r: N - 1 - cr.r };
+    };
+    V.sqAt = function (c, r) {       // view col/row → square
+      var N = V.N;
+      if (c < 0 || r < 0 || c >= N || r >= N) return null;
+      return V.flipped ? U().crToSq(N - 1 - c, r) : U().crToSq(c, N - 1 - r);
+    };
+    V.xy = function (sq) { var v = V.vc(sq); return { x: v.c * V.sq, y: v.r * V.sq, r: v.r, c: v.c }; };
+    V.sqFromPoint = function (cx, cy) {
+      var b = sqLayer.getBoundingClientRect();
+      var c = Math.floor((cx - b.left) / (b.width / V.N)), r = Math.floor((cy - b.top) / (b.height / V.N));
+      return V.sqAt(c, r);
+    };
+    /** client rect of a square (viewport px) */
+    V.sqClientRect = function (sq) {
+      var b = sqLayer.getBoundingClientRect(), s = b.width / V.N, v = V.vc(sq);
+      return { left: b.left + v.c * s, top: b.top + v.r * s, width: s, height: s };
+    };
+    /** client rect of a unit's figure image */
+    V.figClientRect = function (id) {
+      var u = V.units[id]; if (!u) return null;
+      return u.img.getBoundingClientRect();
+    };
+    V.layout = function (px) {
+      px = Math.max(160, Math.floor(px / Math.max(1, V.N || 8)) * Math.max(1, V.N || 8));
+      V.bsPx = px;
+      el.style.setProperty('--bs', px + 'px');
+      if (V.N) { V.sq = px / V.N; el.style.setProperty('--sq', V.sq + 'px'); }
+      Object.keys(V.units).forEach(function (id) { place(V.units[id]); });
+      if (V.tag && V.tag.pid) positionTag();
+      Object.keys(V.chips).forEach(function (sq) { positionChip(V.chips[sq], sq); });
+      positionDots();
+    };
+
+    // ---------------------------------------------------------------- squares
+    function buildSquares(N) {
+      sqLayer.innerHTML = ''; V.squares = {};
+      sqLayer.style.setProperty('--n', N);
+      for (var r = 0; r < N; r++) for (var c = 0; c < N; c++) {
+        var sq = V.sqAt(c, r), cr = U().sqToCR(sq);
+        var dark = (cr.c + cr.r) % 2 === 0;               // a1 dark
+        var d = h('div.sq' + (dark ? '.dk' : '.lt'), { 'data-sq': sq, role: 'gridcell', tabindex: '-1' });
+        V.squares[sq] = d; sqLayer.appendChild(d);
       }
-      this.grid.appendChild(row);
+      V.focusSq = null;
     }
-    var files = '', ranks = '';
-    for (var i = 0; i < N; i++) {
-      files += '<b>' + BC.util.FILES[flip ? N - 1 - i : i] + '</b>';
-      ranks += '<b>' + (flip ? i + 1 : N - i) + '</b>';
+    // ---------------------------------------------------------------- keyboard: roving tabindex, arrows move, Enter/Space tap
+    function setFocusSq(sq, focus) {
+      if (!V.squares[sq]) return;
+      if (V.focusSq && V.squares[V.focusSq]) V.squares[V.focusSq].setAttribute('tabindex', '-1');
+      V.focusSq = sq; V.squares[sq].setAttribute('tabindex', '0');
+      if (focus) V.squares[sq].focus({ preventScroll: true });
     }
-    this.root.querySelector('.coords-files').innerHTML = files;
-    this.root.querySelector('.coords-ranks').innerHTML = ranks;
-    this.layerTokens.innerHTML = ''; this.tokens = {};
-  };
-  /** view (col,row from top-left) → model {c, r} */
-  Board.prototype.toModel = function (vc, vr) {
-    var N = this.N;
-    return this.flip ? { c: N - 1 - vc, r: vr } : { c: vc, r: N - 1 - vr };
-  };
-  Board.prototype.toView = function (sq) {
-    var cr = BC.util.sqToCR(sq), N = this.N;
-    return this.flip ? { vc: N - 1 - cr.c, vr: cr.r } : { vc: cr.c, vr: N - 1 - cr.r };
-  };
-  Board.prototype.sqPx = function () { return this.board.clientWidth / (this.N || 8); };
-  Board.prototype.center = function (sq) {
-    var v = this.toView(sq), s = this.sqPx();
-    return { x: (v.vc + 0.5) * s, y: (v.vr + 0.5) * s, size: s };
-  };
-  Board.prototype.sqAt = function (clientX, clientY) {
-    var r = this.board.getBoundingClientRect(), s = r.width / this.N;
-    var vc = Math.floor((clientX - r.left) / s), vr = Math.floor((clientY - r.top) / s);
-    if (vc < 0 || vr < 0 || vc >= this.N || vr >= this.N) return null;
-    var m = this.toModel(vc, vr);
-    return BC.util.crToSq(m.c, m.r);
-  };
-  Board.prototype.tokenEl = function (id) { return this.tokens[id] || null; };
-  Board.prototype.placeToken = function (t, sq) {
-    var v = this.toView(sq);
-    t.style.setProperty('--c', v.vc); t.style.setProperty('--r', v.vr);
-    t.dataset.sq = sq;
-  };
-
-  /** full reconcile from state + ui (ui-app freshUI shape) */
-  Board.prototype.render = function (state, ui, ctx) {
-    ctx = ctx || {};
-    this.build(state, !!ctx.flip);
-    var self = this, N = state.size, seen = {};
-    var D_ = this.sqPx() * 0.88;
-    this.board.toggleAttribute('data-small', D_ < 48);
-    this.board.style.setProperty('--tokpx', D_.toFixed(1) + 'px');
-    // tokens
-    state.board.forEach(function (p, i) {
-      if (!p) return;
-      var sq = BC.util.idxToSq(i, N);
-      var t = self.tokens[p.id];
-      if (!t || t.dataset.army !== p.army) {
-        if (t && t.parentNode) t.parentNode.removeChild(t);
-        t = tokenNode(p); self.tokens[p.id] = t; self.layerTokens.appendChild(t);
-      } else updateToken(t, p);
-      if (t.dataset.sq !== sq) self.placeToken(t, sq);
-      t.classList.remove('dying');
-      seen[p.id] = true;
+    function sqLabel(sq) {
+      var st = V.state, p = st && st.board[U().sqToIdx(sq, st.size)];
+      if (!p) return sq;
+      var ch = ui().charOf(p, st);
+      return sq + ': ' + ch.name + ', ' + ch.title + ', ' + p.hp + '/' + p.maxHp + ' ❤';
+    }
+    V.focusSquare = function (sq) { setFocusSq(sq, true); };
+    sqLayer.addEventListener('keydown', function (e) {
+      var sq = e.target && e.target.dataset && e.target.dataset.sq; if (!sq) return;
+      if (document.querySelector('.layer:not(.out), .cine')) return;      // a sheet or the cinematic owns the keyboard
+      var v = V.vc(sq), d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      if (d) {
+        var nx = V.sqAt(v.c + d[0], v.r + d[1]);
+        if (nx) setFocusSq(nx, true);
+        e.preventDefault(); e.stopPropagation(); return;
+      }
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault(); e.stopPropagation();
+        if (opts.onKeyTap) opts.onKeyTap(sq);
+      }
     });
-    Object.keys(this.tokens).forEach(function (id) {
-      if (!seen[id]) { var t = self.tokens[id]; if (t.parentNode) t.parentNode.removeChild(t); delete self.tokens[id]; }
+    sqLayer.addEventListener('focusin', function (e) {
+      var sq = e.target && e.target.dataset && e.target.dataset.sq;
+      if (sq) { e.target.setAttribute('aria-label', sqLabel(sq)); if (V.focusSq !== sq) setFocusSq(sq, false); }
     });
-    this.renderHints(state, ui, ctx);
-  };
 
-  Board.prototype.renderHints = function (state, ui, ctx) {
-    var self = this, N = state.size, me = ctx.me || state.turn;
-    var sel = ui.sel, marks = '';
-    var dots = {}, targets = {}, cands = {}, picked = {}, threatSq = {}, threatCount = {};
-    // selection + legal moves
-    if (sel && ui.moves) {
-      var sc = BC.util.sqToCR(sel);
-      ui.moves.forEach(function (m) {
-        var cr = BC.util.sqToCR(m.to), dist = Math.max(Math.abs(cr.c - sc.c), Math.abs(cr.r - sc.r));
-        if (m.type === 'attack') targets[m.to] = m; else dots[m.to] = { m: m, d: dist };
+    // ---------------------------------------------------------------- units
+    function makeUnit(p) {
+      var u = { id: p.id, el: h('div.unit', { 'data-id': p.id }) };
+      u.shadow = h('div.u-shadow');
+      u.fig = h('div.u-fig');
+      u.img = h('img.u-img', { alt: '', draggable: 'false', decoding: 'async' });
+      u.fig.appendChild(u.img);
+      u.hp = h('div.u-hp');
+      u.alert = h('div.u-alert', '!');
+      u.mark = h('div.u-mark');
+      u.hpw = h('div.u-hpw', { 'data-id': p.id, 'aria-hidden': 'true' }, u.hp, u.alert, u.mark);
+      u.el.appendChild(u.shadow); u.el.appendChild(u.fig); u.el.appendChild(u.hpw);
+      u.el.style.setProperty('--ph', String(Math.random() * -3.4).slice(0, 5) + 's');
+      unitLayer.appendChild(u.el);
+      return u;
+    }
+    function place(u) {
+      if (!u.sqName) return;
+      var p = V.xy(u.sqName), tr = 'translate(' + p.x + 'px,' + p.y + 'px)';
+      u.el.style.transform = tr;
+      u.el.style.zIndex = String(10 + p.r);
+      u.x = p.x; u.y = p.y;
+    }
+    function updUnit(u, p, sq, state) {
+      var ch = ui().charOf(p, state);
+      u.sqName = sq; u.piece = p;
+      u.el.dataset.cls = p.cls; u.el.dataset.side = p.side;
+      u.el.dataset.team = ui().team(p.side, state);
+      u.el.classList.toggle('shade', !!ch.shade);
+      u.el.classList.toggle('rival', !!ch.rival);
+      u.el.classList.toggle('top', p.side !== V.bottom);
+      var face = (p.side !== V.bottom) !== !!ch.mirror;
+      u.el.classList.toggle('face-l', face);
+      if (u.src !== ch.art) { u.src = ch.art; u.img.src = ch.art; }
+      u.el.style.setProperty('--k', FIG_K[p.cls] || 1.1);
+      u.el.style.setProperty('--kw', FIG_W[p.cls] || 1.2);
+      u.hpw.style.setProperty('--k', FIG_K[p.cls] || 1.1);
+      u.hpw.dataset.team = u.el.dataset.team;
+      // campaign objective markers: a crown (leader) or a coin bag (courier) bobbing over the head
+      var mk = p.cls !== 'K' && (p.courier || hasSkill(p, 'courier')) ? 'bag' : (p.cls !== 'K' && p.leader ? 'crown' : '');
+      if (u.markKind !== mk) {
+        u.markKind = mk; u.mark.innerHTML = '';
+        if (mk) u.mark.appendChild(ui().icon(mk));
+        u.hpw.classList.toggle('marked', !!mk);
+      }
+      u.el.setAttribute('aria-label', ch.name);
+      // health bar: one segment per max heart, team colour; crown pip (King) left, star pips right
+      var key = p.hp + '/' + p.maxHp + '/' + p.stars + '/' + p.cls + '/' + (p.leader ? 1 : 0) + (p.courier ? 1 : 0) + (p.promoted ? 1 : 0);
+      if (u.hpKey !== key) {
+        u.hpKey = key; u.hp.innerHTML = '';
+        if (p.cls === 'K' || p.promoted) u.hp.appendChild(h('span.u-pip.crown', ui().icon('crown')));
+        var bar = h('span.u-bar');
+        for (var i = 0; i < p.maxHp; i++) bar.appendChild(h('i' + (i < p.hp ? '.on' : '')));
+        u.hp.appendChild(bar);
+        if (p.stars) { var st = h('span.u-pip.st'); for (var k = 0; k < p.stars; k++) st.appendChild(ui().icon('star')); u.hp.appendChild(st); }
+        if (p.hunter || /^p2-hunter/.test(p.id)) u.hp.insertBefore(h('span.u-pip.skull', ui().icon('skull')), u.hp.firstChild);
+      }
+      place(u);
+    }
+    /** keyed sync of units to a state (no animation; moved units jump) */
+    V.setState = function (state) {
+      V.state = state;
+      if (V.N !== state.size || V.bottom !== (BC.match.bottomSide ? BC.match.bottomSide() : 'p1')) {
+        V.N = state.size;
+        V.bottom = BC.match.bottomSide ? BC.match.bottomSide() : 'p1';
+        V.flipped = V.bottom === 'p2';
+        buildSquares(V.N);
+        el.style.setProperty('--n', V.N);
+        if (V.bsPx) V.layout(V.bsPx);
+      }
+      var seen = {};
+      for (var i = 0; i < state.board.length; i++) {
+        var p = state.board[i]; if (!p) continue;
+        var sq = U().idxToSq(i, state.size);
+        var u = V.units[p.id] || (V.units[p.id] = makeUnit(p));
+        u.el.classList.remove('gone'); u.hpw.classList.remove('gone');
+        updUnit(u, p, sq, state);
+        seen[p.id] = true;
+      }
+      Object.keys(V.units).forEach(function (id) {
+        if (seen[id]) return;
+        var u = V.units[id]; delete V.units[id];
+        u.el.classList.add('gone'); u.hpw.classList.add('gone');
+        setTimeout(function () { if (u.el.parentNode) u.el.parentNode.removeChild(u.el); }, 260);
       });
-    }
-    (ui.cands || []).forEach(function (q) { cands[q] = true; });
-    (ui.picksShown || ui.picks || []).forEach(function (q) { picked[q] = true; });
-    // threat view
-    if (ui.threat && !state.over) {
-      var th = threatMap(state, me);
-      threatSq = th.squares; threatCount = th.counts;
-    }
-    var last = ctx.lastMove, blots = ctx.blots || [], ply = state.ply;
-    var peril = ctx.peril || {};
-    this.sqEls.forEach(function (s) {
-      var q = s.dataset.sq, cls = s.className.split(' ').filter(function (c) { return /^(sq|dark|light|fort|t-\w+)$/.test(c); });
-      if (q === sel) cls.push('sel');
-      if (last && (q === last.from || q === last.to)) cls.push('last');
-      if (threatSq[q]) cls.push('threat');
-      if (cands[q]) cls.push('cand');
-      if (picked[q]) cls.push('picked');
-      if (ui.block && ui.block.indexOf(q) >= 0) cls.push('block');
-      if (ui.cursor === q) cls.push('cursor');
-      if (ui.target === q) cls.push('targeted');
-      var cn = cls.join(' ');
-      if (s.className !== cn) s.className = cn;
-      // dynamic children
-      var dyn = '';
-      if (dots[q]) {
-        var m = dots[q].m;
-        dyn += '<i class="dot' + (m.type === 'castle' ? ' castle' : '') + (m.promo ? ' promo' : '') + '" style="--dd:' + (dots[q].d * 12) + 'ms">' +
-          (m.type === 'castle' ? icon('g-R') : m.promo ? icon('i-crown') : '') + '</i>';
-      }
-      var b = blots.find(function (x) { return x.sq === q && ply - x.ply <= 4; });
-      if (b) dyn += '<i class="blot" style="--age:' + Math.max(0, ply - b.ply) + '"></i>';
-      if (s._dyn !== dyn) {
-        var old = s.querySelectorAll('.dot,.blot'); for (var k = 0; k < old.length; k++) old[k].remove();
-        if (dyn) s.insertAdjacentHTML('beforeend', dyn);
-        s._dyn = dyn;
-      }
-      // aria
-      var p = pieceAt(state, q);
-      var label = q + (p ? ', ' + D().ARMIES[p.army].short + ' ' + D().CLASSES[p.cls].name + ' ' + displayName(p) + ', ' + p.hp + ' of ' + p.maxHp + ' hearts' + (p.stars ? ', ' + p.stars + ' star' + (p.stars > 1 ? 's' : '') : '') : '');
-      if (targets[q] && ctx.odds && ctx.odds[q]) { var o = ctx.odds[q]; label += ', attack: ' + o.headline.kind + ' ' + o.headline.value + ' percent'; }
-      else if (dots[q]) label += ', legal move';
-      if (s.getAttribute('aria-label') !== label) s.setAttribute('aria-label', label);
-    });
-    if (ui.cursor) this.board.setAttribute('aria-activedescendant', 'sq-' + ui.cursor); else this.board.removeAttribute('aria-activedescendant');
-    // token states
-    Object.keys(this.tokens).forEach(function (id) {
-      var t = self.tokens[id], q = t.dataset.sq;
-      t.classList.toggle('sel', q === sel);
-      t.classList.toggle('peril', !!peril[id]);
-      t.classList.toggle('warded', !!(ctx.warded && ctx.warded[id]));
-      t.classList.toggle('ai-ring', ui.aiRing === q);
-      var c = threatCount[q];
-      var badge = t.querySelector('.tk-threat');
-      if (c) { if (!badge) { badge = el('b', 'tk-threat'); t.querySelector('.tk-body').appendChild(badge); } badge.textContent = c; }
-      else if (badge) badge.remove();
-    });
-    // odds rings + pills (marks layer, above tokens)
-    Object.keys(targets).forEach(function (q) {
-      var o = ctx.odds && ctx.odds[q]; if (!o) return;
-      marks += markHTML(self, q, o, ui.target === q);
-    });
-    if (ui.aiPill && ui.aiPill.odds) marks += markHTML(self, ui.aiPill.sq, ui.aiPill.odds, true, true);
-    if (ui.promo) {
-      var v = this.toView(ui.promo.to);
-      marks += '<div class="promo-chip" style="--c:' + v.vc + ';--r:' + v.vr + '">' +
-        '<button class="pc-btn" data-promo="Q" aria-label="Promote to Queen">' + icon('g-Q') + '</button>' +
-        '<button class="pc-btn" data-promo="N" aria-label="Promote to Knight">' + icon('g-N') + '</button></div>';
-    }
-    if (this.layerMarks._m !== marks) { this.layerMarks.innerHTML = marks; this.layerMarks._m = marks; this.rollPills(); }
-    this.drawTrail(last);
-  };
-  /** juice 3: pills count up from 0 on select; when a Strike / Fate preview changes a value, the digits roll to it (200 ms) */
-  Board.prototype.rollPills = function () {
-    var prev = this._pills || {}, next = {};
-    var reduced = typeof document !== 'undefined' && document.documentElement.getAttribute('data-motion') === 'reduced';
-    Array.prototype.forEach.call(this.layerMarks.querySelectorAll('.mark[data-sq]'), function (m) {
-      var q = m.getAttribute('data-sq') + (m.classList.contains('ai') ? '!' : ''), n = m.querySelector('.odds-pill .num'); if (!n) return;
-      var v = +n.textContent, from = prev[q] != null ? prev[q] : 0;
-      next[q] = v;
-      if (m.classList.contains('ai')) return;          // the AI's pill appears at its final value (no count-up)
-      if (from === v || reduced || typeof requestAnimationFrame !== 'function') return;
-      if (prev[q] != null) m.classList.add('changed');
-      var t0 = performance.now();
-      n.textContent = from;
-      var step = function (t) { var k = Math.min(1, (t - t0) / 200); n.textContent = Math.round(from + (v - from) * k); if (k < 1) requestAnimationFrame(step); };
-      requestAnimationFrame(step);
-    });
-    this._pills = next;
-  };
-  function markHTML(self, q, o, active, ai) {
-    var v = self.toView(q), hl = o.headline, hitPct = Math.round(o.hit * 100);
-    var grade = hitPct >= 70 ? 'good' : hitPct >= 55 ? 'mid' : 'bad';
-    var ic = hl.kind === 'kill' ? 'i-skull' : 'i-heart';
-    return '<div class="mark ' + grade + (active ? ' active' : '') + (ai ? ' ai' : '') + '" data-sq="' + q + '" style="--c:' + v.vc + ';--r:' + v.vr + '">' +
-      '<i class="ring"></i><b class="odds-pill" data-v="' + hl.value + '">' + icon(ic) + '<span class="num">' + hl.value + '</span></b></div>';
-  }
-  Board.prototype.drawTrail = function (last) {
-    var key = last ? last.from + last.to + (last.combat ? 'x' : '') + this.flip + this.N : '';
-    if (this.trail._k === key) return;
-    this.trail._k = key;
-    if (!last || last.from === last.to) { this.trail.innerHTML = ''; return; }
-    var N = this.N, a = this.toView(last.from), b = this.toView(last.to);
-    this.trail.setAttribute('viewBox', '0 0 ' + N * 100 + ' ' + N * 100);
-    var x1 = a.vc * 100 + 50, y1 = a.vr * 100 + 50, x2 = b.vc * 100 + 50, y2 = b.vr * 100 + 50;
-    var dx = x2 - x1, dy = y2 - y1, len = Math.sqrt(dx * dx + dy * dy) || 1, ux = dx / len, uy = dy / len;
-    var sx = x1 + ux * 30, sy = y1 + uy * 30, ex = x2 - ux * 34, ey = y2 - uy * 34;
-    var mx = (sx + ex) / 2 - uy * 14, my = (sy + ey) / 2 + ux * 14;
-    var h1x = ex - ux * 26 - uy * 15, h1y = ey - uy * 26 + ux * 15, h2x = ex - ux * 26 + uy * 15, h2y = ey - uy * 26 - ux * 15;
-    var d = 'M' + sx.toFixed(1) + ' ' + sy.toFixed(1) + ' Q' + mx.toFixed(1) + ' ' + my.toFixed(1) + ' ' + ex.toFixed(1) + ' ' + ey.toFixed(1);
-    this.trail.innerHTML = '<path class="brush" pathLength="100" d="' + d + '"/>' +
-      '<path class="brush head" d="M' + h1x.toFixed(1) + ' ' + h1y.toFixed(1) + ' L' + ex.toFixed(1) + ' ' + ey.toFixed(1) + ' L' + h2x.toFixed(1) + ' ' + h2y.toFixed(1) + '"/>';
-    this.trail.classList.remove('fresh'); void this.trail.getBoundingClientRect(); this.trail.classList.add('fresh');
-  };
-
-  function pieceAt(state, sq) { var i = BC.util.sqToIdx(sq, state.size); return state.board[i] || null; }
-  /** squares the enemy of `me` controls next turn (attack targets + slider/knight reach + pawn diagonals) and per-piece attacker counts */
-  function threatMap(state, me) {
-    var N = state.size, squares = {}, counts = {};
-    var foe = me === 'p1' ? 'p2' : 'p1';
-    state.board.forEach(function (p, i) {
-      if (!p || p.side !== foe) return;
-      var sq = BC.util.idxToSq(i, N), ms;
-      try { ms = E().legalMoves(state, sq); } catch (e) { ms = []; }
-      ms.forEach(function (m) {
-        if (m.type === 'attack') { squares[m.to] = true; counts[m.to] = (counts[m.to] || 0) + 1; }
-        else if (p.cls !== 'P' && m.type === 'move') squares[m.to] = true;
+      // King under threat: a gold "!" bubble (no ring, no banner)
+      var E = BC.engine;
+      Object.keys(V.units).forEach(function (id) { V.units[id].hpw.classList.remove('peril'); });
+      if (!state.over) ['p1', 'p2'].forEach(function (side) {
+        try {
+          if (E.perilFor(state, side).length) {
+            var ks = E.kingSq(state, side), kp = ks && state.board[U().sqToIdx(ks, state.size)];
+            if (kp && V.units[kp.id]) V.units[kp.id].hpw.classList.add('peril');
+          }
+        } catch (e) { /* skirmish boards without kings */ }
       });
-      if (p.cls === 'P' && !(p.status.stun || p.status.pacified)) {
-        var cr = BC.util.sqToCR(sq), dir = p.side === 'p1' ? 1 : -1;
-        [-1, 1].forEach(function (dc) {
-          var c = cr.c + dc, r = cr.r + dir;
-          if (c >= 0 && c < N && r >= 0 && r < N) squares[BC.util.crToSq(c, r)] = true;
+      if (!V.focusSq || !V.squares[V.focusSq]) {
+        var mine = null;
+        for (var j = 0; j < state.board.length && !mine; j++) { var q = state.board[j]; if (q && q.side === V.bottom && q.cls === 'K') mine = U().idxToSq(j, state.size); }
+        setFocusSq(mine || V.sqAt(0, V.N - 1), false);
+      }
+    };
+
+    /** decorations: {sel, dots:[sq], targets:[{sq,pct,ko}], last:{from,to}, picks:[sq], selId} */
+    V.decorate = function (d) {
+      d = d || {};
+      V.deco = d;
+      Object.keys(V.squares).forEach(function (sq) {
+        var s = V.squares[sq];
+        s.classList.remove('t-sel', 't-target', 't-pick', 't-hint');
+      });
+      if (d.sel && V.squares[d.sel]) V.squares[d.sel].classList.add('t-sel');
+      dotLayer.innerHTML = '';
+      (d.dots || []).forEach(function (sq) { if (V.squares[sq]) { var dt = h('i.dot', { 'data-sq': sq }); dotLayer.appendChild(dt); } });
+      positionDots();
+      (d.picks || []).forEach(function (sq) { if (V.squares[sq]) V.squares[sq].classList.add('t-pick'); });
+      (d.hint || []).forEach(function (sq) { if (V.squares[sq]) V.squares[sq].classList.add('t-hint'); });
+      // targets + % chips
+      var want = {};
+      (d.targets || []).forEach(function (t) { want[t.sq] = t; if (V.squares[t.sq]) V.squares[t.sq].classList.add('t-target'); });
+      Object.keys(V.chips).forEach(function (sq) {
+        if (want[sq] && V.chips[sq].pct === want[sq].pct && V.chips[sq].ko === !!want[sq].ko) return;
+        var c = V.chips[sq]; delete V.chips[sq]; if (c.el.parentNode) c.el.parentNode.removeChild(c.el);
+      });
+      Object.keys(want).forEach(function (sq) {
+        if (V.chips[sq]) return;
+        var t = want[sq];
+        var c = { pct: t.pct, ko: !!t.ko, el: h('div.pct-chip', { 'data-testid': 'pct-chip', 'data-sq': sq }) };
+        if (t.ko) c.el.appendChild(ui().icon('skull', 'ko'));
+        var num = h('b', '0'); c.el.appendChild(num); c.el.appendChild(h('small', '%'));
+        over.appendChild(c.el); V.chips[sq] = c; positionChip(c, sq);
+        countUp(num, t.pct, 200);
+      });
+      // last move tint (1,600 ms, then a 400 ms fade)
+      var lk = d.last ? d.last.from + d.last.to + (d.lastAt || '') : '';
+      if (lk !== V.lastKey) {
+        V.lastKey = lk;
+        Object.keys(V.squares).forEach(function (sq) { V.squares[sq].classList.remove('t-last'); });
+        if (d.last) [d.last.from, d.last.to].forEach(function (sq) {
+          var s = V.squares[sq]; if (!s) return;
+          void s.offsetWidth; s.classList.add('t-last');
         });
       }
-    });
-    return { squares: squares, counts: counts };
+      Object.keys(V.units).forEach(function (id) { V.units[id].el.classList.toggle('sel', id === d.selId); });
+      if (V.tag && V.tag.pid) positionTag();
+    };
+    function countUp(node, to, ms) {
+      if (BC.app.reducedMotion() || BC.app.speed() === 'instant') { node.textContent = String(to); return; }
+      var t0 = performance.now();
+      (function step(t) {
+        var k = Math.min(1, (t - t0) / ms);
+        node.textContent = String(Math.round(to * k));
+        if (k < 1) requestAnimationFrame(step);
+      })(t0);
+    }
+    function positionDots() {
+      Array.prototype.forEach.call(dotLayer.children, function (dt) {
+        var p = V.xy(dt.dataset.sq);
+        dt.style.transform = 'translate(' + (p.x + V.sq / 2) + 'px,' + (p.y + V.sq / 2) + 'px)';
+      });
+    }
+    /* the % chip sits at the bottom-right of the target square, clear of the target's face */
+    function positionChip(c, sq) {
+      var p = V.xy(sq), w = c.el.offsetWidth || 36;
+      var x = Math.min(p.x + V.sq - w / 2 + 2, V.sq * V.N - w / 2);
+      c.el.style.transform = 'translate(' + x + 'px,' + (p.y + V.sq * 0.5) + 'px)';
+    }
+
+    // ---------------------------------------------------------------- name tag (§6.2)
+    /* the tag goes above the head, unless that would cover a move dot, a target or a % chip; then below the feet, then
+       beside the figure. Ties prefer the spot that covers fewer troops. It never leaves the screen (8 px gutter). */
+    function positionTag() {
+      var t = V.tag, u = V.units[t.pid]; if (!u) { V.hideTag(); return; }
+      var p = V.xy(u.sqName), figH = V.sq * (FIG_K[u.piece.cls] || 1.1), S = V.sq;
+      var feet = p.y + S * 0.88, w = t.el.offsetWidth || 100, th = t.el.offsetHeight || 40;
+      var cx = p.x + S / 2, bs = S * V.N;
+      var cands = [
+        { k: 'above', x: cx, y: feet - figH - 4, box: function (x, y) { return [x - w / 2, y - th, x + w / 2, y]; } },
+        { k: 'below', x: cx, y: feet + S * 0.18, box: function (x, y) { return [x - w / 2, y, x + w / 2, y + th]; } },
+        { k: 'side', x: cx + S / 2 + w / 2 + 2, y: feet - figH / 2, box: function (x, y) { return [x - w / 2, y - th / 2, x + w / 2, y + th / 2]; } },
+        { k: 'side', x: cx - S / 2 - w / 2 - 2, y: feet - figH / 2, box: function (x, y) { return [x - w / 2, y - th / 2, x + w / 2, y + th / 2]; } }
+      ];
+      var gut = 8, bl = sqLayer.getBoundingClientRect(), vw = (typeof window !== 'undefined' && window.innerWidth) || bs;
+      var minX = Math.max(w / 2 - 6, w / 2 + gut - bl.left), maxX = Math.min(bs - w / 2 + 6, vw - bl.left - gut - w / 2);
+      var keySq = {}, d = V.deco || {};
+      (d.dots || []).forEach(function (q) { keySq[q] = 10; });
+      (d.targets || []).forEach(function (q) { keySq[q.sq] = 10; });
+      (d.hint || []).forEach(function (q) { keySq[q] = 10; });
+      Object.keys(V.units).forEach(function (id) { if (id !== t.pid && keySq[V.units[id].sqName] == null) keySq[V.units[id].sqName] = 1; });
+      function cost(bx) {
+        var c = 0;
+        if (bx[1] < -S * 0.25 || bx[3] > bs + S * 0.25) c += 6;            // off the board, top or bottom
+        Object.keys(keySq).forEach(function (q) {
+          var v = V.xy(q), m = S * 0.18;                                  // the middle of a square (dot, chip, face)
+          var ix = Math.min(bx[2], v.x + S - m) - Math.max(bx[0], v.x + m), iy = Math.min(bx[3], v.y + S - m) - Math.max(bx[1], v.y + m * 0.2);
+          if (ix > 0 && iy > 0) c += keySq[q];
+        });
+        return c;
+      }
+      var best = null;
+      cands.forEach(function (c, i) {
+        var x = Math.max(minX, Math.min(maxX, c.x));
+        if (c.k === 'side' && Math.abs(x - c.x) > 4) return;                // no room beside it
+        var sc = cost(c.box(x, c.y)) + i * 0.01;
+        if (!best || sc < best.sc) best = { sc: sc, k: c.k, x: x, y: c.y };
+      });
+      t.el.classList.toggle('below', best.k === 'below');
+      t.el.classList.toggle('side', best.k === 'side');
+      t.el.style.transform = 'translate(' + best.x + 'px,' + best.y + 'px)';
+    }
+    V.showTag = function (pid, ms, tappable) {
+      var u = V.units[pid]; if (!u) return;
+      var ch = ui().charOf(u.piece, V.state);
+      if (!V.tag) {
+        V.tag = { el: h('button.name-tag', { type: 'button', 'data-testid': 'name-tag' }) };
+        over.appendChild(V.tag.el);
+        V.tag.el.addEventListener('click', function (e) { e.stopPropagation(); if (opts.onTag && V.tag.pid) opts.onTag(V.tag.pid); });
+      }
+      var t = V.tag; t.pid = pid;
+      t.el.innerHTML = '';
+      t.el.appendChild(h('b.nt-name', ch.name));
+      t.el.appendChild(h('span.nt-sub', h('span.nt-title', ch.title), ui().hearts(u.piece.hp, u.piece.maxHp, 'nt-h')));
+      positionTag();
+      t.el.classList.toggle('tap', !!tappable);
+      t.el.classList.remove('hide'); void t.el.offsetWidth; t.el.classList.add('on');
+      clearTimeout(V.tagTimer);
+      if (ms) V.tagTimer = setTimeout(V.hideTag, ms);
+    };
+    V.hideTag = function () {
+      clearTimeout(V.tagTimer);
+      if (V.tag) { V.tag.el.classList.remove('on'); V.tag.pid = null; }
+    };
+    V.tagPid = function () { return V.tag && V.tag.el.classList.contains('on') ? V.tag.pid : null; };
+
+    // ---------------------------------------------------------------- motion (§3.6)
+    function dur(ms) { return Math.round(ms * BC.app.speedK()); }
+    function easeOut(t) { return 1 - Math.pow(1 - t, 3); }
+    /** hop a unit from one square to another: arc + squash; resolves on landing */
+    V.hop = function (id, from, to, o) {
+      o = o || {};
+      var u = V.units[id];
+      if (!u || dur(380) === 0) { if (u) { u.sqName = to; place(u); } return Promise.resolve(); }
+      var a = V.xy(from), b = V.xy(to);
+      var dist = Math.max(Math.abs(a.c - b.c), Math.abs(a.r - b.r));
+      var knight = u.piece && u.piece.cls === 'N';
+      var ms = knight ? 460 : Math.min(540, 380 + 40 * Math.max(0, dist - 1));
+      var arc = V.sq * (knight ? 0.6 : 0.35);
+      if (BC.app.reducedMotion()) {
+        u.sqName = to; place(u);
+        return u.el.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: dur(160) }).finished.catch(function () {});
+      }
+      u.el.style.zIndex = '40';
+      var kf = [];
+      for (var i = 0; i <= 10; i++) {
+        var t = i / 10, e = easeOut(t);
+        var x = a.x + (b.x - a.x) * e, y = a.y + (b.y - a.y) * e - arc * 4 * t * (1 - t);
+        kf.push({ transform: 'translate(' + x + 'px,' + y + 'px)', offset: t });
+      }
+      u.sqName = to;
+      var D = dur(ms);
+      u.shadow.animate([{ transform: 'scale(1)' }, { transform: 'scale(.6)', opacity: 0.5 }, { transform: 'scale(1)' }], { duration: D });
+      var an = u.el.animate(kf, { duration: D, easing: 'linear' });
+      return an.finished.catch(function () {}).then(function () {
+        place(u);
+        u.img.animate([
+          { transform: 'scale(1,1)' }, { transform: 'scale(1.10,.88)', offset: 0.36 }, { transform: 'scale(.97,1.04)', offset: 0.7 }, { transform: 'scale(1,1)' }
+        ], { duration: dur(250), easing: 'ease-out' });
+        if (o.sound !== false) BC.app.sound('move', { army: ui().audioArmy(u.piece), piece: u.piece });
+      });
+    };
+    V.lift = function (id, on) {
+      var u = V.units[id]; if (!u) return Promise.resolve();
+      u.el.classList.toggle('lift', !!on);
+      return BC.app.delay(on ? dur(220) : 0);
+    };
+    V.squash = function (id) {
+      var u = V.units[id]; if (!u || BC.app.reducedMotion()) return;
+      u.img.animate([{ transform: 'scale(1,1)' }, { transform: 'scale(1.06,.9)' }, { transform: 'scale(1,1)' }], { duration: dur(180) || 1 });
+    };
+    V.pop = function (id) {
+      var u = V.units[id]; if (!u || BC.app.reducedMotion()) return;
+      u.fig.animate([{ transform: 'scale(.8)' }, { transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { duration: 240, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+    };
+    V.flash = function (id) {
+      var u = V.units[id]; if (!u) return;
+      u.img.animate([{ filter: 'brightness(3)' }, { filter: 'brightness(1)' }], { duration: 260 });
+    };
+    V.hideUnit = function (id, on) { var u = V.units[id]; if (u) { u.el.classList.toggle('ghost', !!on); u.hpw.classList.toggle('ghost', !!on); } };
+    /** bounce the leader / courier markers once (match start, objective reminder) */
+    V.pulseMarks = function () {
+      Object.keys(V.units).forEach(function (id) {
+        var u = V.units[id]; if (!u.markKind || BC.app.reducedMotion() || !u.mark.animate) return;
+        u.mark.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.7) translateY(-6px)' }, { transform: 'scale(1)' }, { transform: 'scale(1.4) translateY(-3px)' }, { transform: 'scale(1)' }],
+          { duration: 1100, easing: 'ease-out' });
+      });
+    };
+    V.unitEl = function (id) { return V.units[id] ? V.units[id].el : null; };
+    V.unitPiece = function (id) { return V.units[id] ? V.units[id].piece : null; };
+    V.overlay = over;
+    V.destroy = function () { clearTimeout(V.tagTimer); if (el.parentNode) el.parentNode.removeChild(el); };
+    return V;
   }
 
-  /** campaign places: the data's emoji fallback (BUILD_SPEC §5) drawn as the matching ink glyph from the index.html sprite */
-  var PLACE_GLYPH = { '⛺': 'p-tent', '🏯': 'p-castle', '🔫': 'p-gun', '🌿': 'p-herb', '🔥': 'p-kiln', '🍑': 'p-peach', '🚧': 'p-barrier',
-    '🍶': 'p-lantern', '🐴': 'p-horse', '⛏': 'p-pick', '🌾': 'p-rice', '⛩': 'p-torii', '🏚': 'p-ruin', '⛰': 'p-peak', '⛵': 'p-ferry',
-    '⇧': 'p-arrow', '⇦': 'p-arrow', '⇩': 'p-arrow', '⇨': 'p-arrow' };
-  var ARROW_ROT = { '⇧': 0, '⇨': 90, '⇩': 180, '⇦': 270 };
-  function placeGlyph(emoji, cls) {
-    var id = PLACE_GLYPH[emoji];
-    if (!id) return '<svg class="pg ' + (cls || '') + '" aria-hidden="true"><use href="#p-castle"/></svg>';
-    var rot = ARROW_ROT[emoji];
-    return '<svg class="pg ' + (cls || '') + (rot != null ? ' pg-exit' : '') + '" aria-hidden="true"' + (rot ? ' style="transform:rotate(' + rot + 'deg)"' : '') + '><use href="#' + id + '"/></svg>';
-  }
-  function create(host, opts) { return new Board(host, opts); }
-  return { board: { create: create, placeGlyph: placeGlyph, tokenNode: tokenNode, updateToken: updateToken, portraitHTML: portraitHTML, artFor: artFor,
-    displayName: displayName, charOf: charOf, CROPS: CROPS, CLASS_ART: CLASS_ART, icon: icon, threatMap: threatMap, pieceAt: pieceAt } };
+  return { board: { create: create, FIG_K: FIG_K } };
 });

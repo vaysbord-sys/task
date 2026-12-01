@@ -1,0 +1,70 @@
+/* i18n-ui.test.js — translator checks (REDESIGN §9): the EN and RU tables mirror each other, every key the v2 UI asks
+ * for lives in js/i18n.js in both languages (not only in a ui-file draft), and no Russian value is left in English. */
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const BC = require('./load.js');
+const I = BC.i18n;
+
+const JS = path.join(__dirname, '..', 'js');
+const UI_FILES = ['ui-app.js', 'ui-board.js', 'ui-input.js', 'ui-fx.js', 'ui-hud.js', 'ui-screens.js'];
+const vars = s => (String(s).match(/\{\w+\}/g) || []).sort().join(',');
+
+/** every literal key passed to T('…') or BC.t('…') in the v2 ui files (dynamic 'prefix.' + x keys are listed below) */
+function literalKeys() {
+  const keys = new Set();
+  UI_FILES.forEach(f => {
+    const src = fs.readFileSync(path.join(JS, f), 'utf8');
+    const re = /\b(?:T|BC\.t)\(\s*'([a-zA-Z0-9_.]+)'(?!\s*\+)/g;
+    let m;
+    while ((m = re.exec(src))) if (!m[1].endsWith('.')) keys.add(m[1]);
+  });
+  return [...keys];
+}
+const DYNAMIC = [].concat(
+  ['P', 'N', 'B', 'R', 'Q', 'K'].map(c => 'cls.' + c),
+  ['tokugawa', 'maurya', 'random'].map(a => 'army.' + a),
+  ['recruit', 'veteran', 'hero', 'legend'].map(r => 'rank.' + r),
+  ['miss', 'clash', 'hit'].map(z => 'zone.' + z),
+  ['miss', 'clash', 'hit', 'crit'].map(z => 'fx.' + z),
+  ['en', 'ru'].map(l => 'lang.' + l),
+  [1, 2, 3, 4, 5, 6, 7].reduce((a, n) => a.concat(['howto.c' + n + '.t', 'howto.c' + n + '.b']), []),
+  ['opp.easy', 'opp.normal', 'opp.hard', 'opp.friend', 'board.8', 'board.6'],
+  ['res.king', 'res.crowns', 'res.limit', 'res.duel', 'res.duelLost', 'res.surrender', 'res.reasonLeader', 'res.reasonRout'],
+  ['obj.leader', 'obj.courier', 'obj.escort', 'cardKind.boost', 'cardKind.instant', 'cardKind.pick']
+);
+
+test('i18n-ui 1: every EN key has a non-empty RU key and vice versa, with the same {placeholders}', () => {
+  const en = I.DICT.en, ru = I.DICT.ru;
+  Object.keys(en).forEach(k => {
+    assert.ok(ru[k] != null && String(ru[k]).trim() !== '', 'ru missing ' + k);
+    assert.equal(vars(ru[k]), vars(en[k]), 'placeholders differ for ' + k);
+  });
+  Object.keys(ru).forEach(k => assert.ok(en[k] != null && String(en[k]).trim() !== '', 'en missing ' + k));
+});
+
+test('i18n-ui 2: every key the v2 UI reads is in js/i18n.js in both languages', () => {
+  const keys = literalKeys().concat(DYNAMIC);
+  assert.ok(keys.length > 120, 'found the ui keys (' + keys.length + ')');
+  const missing = keys.filter(k => !(k in I.DICT.en) || !(k in I.DICT.ru));
+  assert.deepEqual(missing, [], 'keys missing from js/i18n.js');
+});
+
+test('i18n-ui 3: no Russian value is left in English (only K.O., MVP, EN/RU and Roman numerals may be Latin)', () => {
+  const bad = [];
+  Object.keys(I.DICT.ru).forEach(k => {
+    const words = String(I.DICT.ru[k]).replace(/\{\w+\}/g, '').match(/[A-Za-z]{2,}/g) || [];
+    if (words.some(w => !/^(MVP|EN|RU|[IVXLC]+)$/.test(w))) bad.push(k + ' = ' + I.DICT.ru[k]);
+  });
+  assert.deepEqual(bad, []);
+});
+
+test('i18n-ui 4: the UI\'s draft keys never override the dictionary, and loading the UI keeps the tables symmetric', () => {
+  const before = { en: Object.assign({}, I.DICT.en), ru: Object.assign({}, I.DICT.ru) };
+  require(path.join(JS, 'ui-app.js'));
+  Object.keys(before.ru).forEach(k => assert.equal(I.DICT.ru[k], before.ru[k], 'ui-app.js overrode ru ' + k));
+  Object.keys(before.en).forEach(k => assert.equal(I.DICT.en[k], before.en[k], 'ui-app.js overrode en ' + k));
+  assert.deepEqual(Object.keys(I.DICT.en).sort(), Object.keys(I.DICT.ru).sort());
+});

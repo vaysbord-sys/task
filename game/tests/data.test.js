@@ -107,15 +107,17 @@ test('boards, tiers, classes and constants match GDD §3', () => {
   assert.equal(D.renownLevel(260), 2);
 });
 
-test('tutorial data: squares on the 6×6 board, hand card exists', () => {
+test('tutorial data (v2 guided match): standard 6×6, tier basic, squares on the board, every line is an i18n key', () => {
   const T = D.TUTORIAL, ok = q => /^[a-f][1-6]$/.test(q);
-  Object.values(T.setup).forEach(side => Object.values(side).forEach(v => [].concat(v).forEach(q => assert.ok(ok(q), q))));
+  assert.equal(T.board, 'dhauli6'); assert.equal(T.tier, 'basic'); assert.equal(T.seed, 1600); assert.equal(T.setup, undefined);
+  assert.deepEqual(T.steps.map(s => s.id), ['select', 'move', 'aiMove', 'attack', 'goal']);
   T.steps.forEach(st => {
-    const w = st.wait && typeof st.wait === 'object' ? st.wait : {}, ai = st.ai || {};   // ('chooseArmy'.strike is String.prototype.strike)
-    [].concat(w.move || [], w.attack || [], ai.move || []).forEach(q => assert.ok(ok(q), st.id + ' ' + q));
-    if (w.strike) assert.ok(D.card(w.strike));
+    const w = st.wait || {}, ai = st.ai || {};
+    [].concat(w.select || [], w.move || [], w.attack || [], ai.move || []).forEach(q => assert.ok(ok(q), st.id + ' ' + q));
+    if (st.line) assert.ok(BC.i18n.has(st.line), st.line);
+    if (st.caption) assert.ok(BC.i18n.has(st.caption), st.caption);
   });
-  T.handAtCardStep.forEach(id => assert.ok(D.card(id)));
+  assert.equal(T.handAtCardStep, undefined); assert.equal(T.cardsEnabledFromStep, undefined);
 });
 
 test('cards.js covers every card, commander and (if region data is loaded) every skirmish skill and stratagem', () => {

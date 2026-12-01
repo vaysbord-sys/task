@@ -2,7 +2,7 @@
 'use strict';
 const path = require('path');
 const BC = {};
-['util', 'rng', 'data', 'data-campaign', 'engine', 'cards', 'ai', 'campaign'].forEach(function (f) {
+['util', 'i18n', 'rng', 'data', 'data-campaign', 'engine', 'cards', 'ai', 'campaign'].forEach(function (f) {
   const p = path.join(__dirname, '..', 'js', f + '.js');
   let m;
   try { m = require(p); } catch (e) { if (e.code === 'MODULE_NOT_FOUND' && String(e.message).indexOf(f + '.js') >= 0) return; throw e; }

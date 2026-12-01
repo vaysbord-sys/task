@@ -12,7 +12,10 @@
  *   isOver(state)  duskScore(state, side)  canUndo(stack, current)  perilFor(state, side)
  *   extras: clone(state) (fast structural copy, same as apply's), coinFlip(seed), setHand(state, side, hand, spirit),
  *           canPlay(state, cardId), strikeChoices(state, from, to, cardId), kingSq(state, side), pieceName(piece),
- *           bandFace(odds, band) (a face that produces `band`, for AI chance nodes)
+ *           bandFace(odds, band) (a face that produces `band`, for AI chance nodes),
+ *           pieceInfo(state, piece|sq|id, lang?) (v2 display info: roster name/title/trait/bio, hearts, stats), rosterFor
+ * v2 (REDESIGN §2.1): tiers 'basic'/'quick' switch off forts, Riposte (face 1 = repelled) and Rest, and always promote to
+ *   a Queen; standard-board pieces carry p.rid/p.persona (named characters) and every piece counts p.kos (combat K.O.s).
  * PERFORMANCE NOTES for search: apply() makes ONE fast copy (board pieces + players + effects; cfg is shared and
  *   read-only), so there is no need for make/unmake. legalActions(state, {strikes:false, fate:false, cards:false})
  *   gives the plain move/attack/rest list; odds() is a 20-face loop with no allocation-heavy work.
@@ -79,13 +82,16 @@
 
   // ---------------------------------------------------------------- rules switches
   function tierOf(s) { return D.TIERS[s.cfg.tier] || D.TIERS[2]; }
-  function cardsOn(s) { return tierOf(s).cards || s.cfg.mode === 'tutorial'; }
+  function cardsOn(s) { const t = tierOf(s); return t.cards || (s.cfg.mode === 'tutorial' && t.tutorialCards !== false); }
+  function riposteOn(s) { return tierOf(s).riposte !== false; }      // v2 tiers: face 1 is a plain MISS (REDESIGN E2)
+  function restOn(s) { return tierOf(s).rest !== false; }            // v2 tiers: no Rest action (E3)
+  function promoClass(s, want) { return tierOf(s).autoQueen ? 'Q' : (want === 'N' ? 'N' : 'Q'); }   // E8
   function spiritOn(s) { return tierOf(s).cards; }
   function isSkirmish(s) { return !!s.cfg.skirmish; }
   function traitOfArmy(army) { const a = D.ARMIES[army]; return a ? a.trait : null; }
   function boardDef(s) { return D.BOARDS[s.cfg.board]; }
   function baseHp(cls, army, tier) {
-    if (cls === 'N' && tier >= 3 && D.TIERS[tier].traits && traitOfArmy(army) === 'gajasena') return 3;
+    if (cls === 'N' && typeof tier === 'number' && tier >= 3 && D.TIERS[tier].traits && traitOfArmy(army) === 'gajasena') return 3;
     return D.CLASSES[cls].hp;
   }
   function hasSkill(p, id) { return !!(p && p.skills && p.skills.indexOf(id) >= 0); }
@@ -102,7 +108,8 @@
   function pieceName(p) {
     if (!p) return '';
     if (p.fieldName) return p.fieldName;
-    if (p.name) return p.name;
+    if (p.name) return typeof p.name === 'string' ? p.name : (p.name.en || '');
+    if (p.persona) return p.persona.name.en;
     const c = p.char && D.CHARACTERS[p.char];
     return c ? c.name : D.CLASSES[p.cls].name;
   }
@@ -111,11 +118,12 @@
     if (c && c.kind === 'class') return c.name.toLowerCase();
     return D.CLASSES[p.promoted ? 'P' : p.cls].name.toLowerCase();
   }
+  /** English army name for engine log lines (REDESIGN R3): campaign faction → standard army → the id */
   function armyName(army) {
+    const f = BC.campData && BC.campData.FACTIONS && BC.campData.FACTIONS[army];
+    if (f && f.name) return typeof f.name === 'string' ? f.name : (f.name.en || String(army));
     const a = D.ARMIES[army];
-    if (a) return a.short;
-    const f = BC.region1 && BC.region1.FACTIONS && BC.region1.FACTIONS[army];
-    return f ? f.name : (army === 'crew' ? 'rōnin crew' : String(army));
+    return a ? a.short : String(army);
   }
 
   // ---------------------------------------------------------------- setup
@@ -136,11 +144,14 @@
       hp: x.hp != null ? x.hp : maxHp, maxHp, stars: x.stars || 0, moved: !!x.moved,
       armour: cls === 'K' ? (x.armour !== false) : false, fieldName: x.fieldName || null, promoted: null, turncoat: false,
       status: { stun: false, pacified: false }, lastStand: false, guard: 0, lvl: x.lvl || 1, skills: x.skills ? x.skills.slice() : [],
-      leader: !!x.leader, crewUid: x.crewUid || null, exhausted: false, hpBonus: hpB
+      leader: !!x.leader, crewUid: x.crewUid || null, exhausted: false, hpBonus: hpB, kos: x.kos || 0
     };
     if (x.name) p.name = x.name;
     if (x.skin) p.skin = x.skin;
     if (x.rim) p.rim = x.rim;
+    if (x.hunter) p.hunter = true;          // display flags (campaign): kept through every clone
+    if (x.courier) p.courier = true;
+    if (x.mirror) p.mirror = true;
     return p;
   }
   function normalizeCfg(cfg) {
@@ -205,7 +216,7 @@
       captured: [], wp: 0, fieldNameIdx: 0, skillUses: {}, stratagems: [] };
     if (tierOf(s).cards) {
       const a = D.ARMIES[army];
-      const list = s.cfg.decks[side] || (a ? a.starter : []);
+      const list = s.cfg.decks[side] || (a ? (tierOf(s).fixedDeck && a.deck ? a.deck : a.starter) : []);
       P.deck = RNG.shuffled(list, (s.cfg.seed ^ 0x5EED ^ sideIdx) >>> 0);
       P.hand = P.deck.splice(0, D.HAND_SIZE);
     }
@@ -229,6 +240,7 @@
       if (spec) placeSetup(s, side, cfg.armies[side], spec);
       else if (!B.custom) placeStandard(s, side, cfg.armies[side]);
     });
+    stampRoster(s);
     s.board.forEach(function (p) {
       if (!p) return;
       s.start[p.side]++;
@@ -240,15 +252,36 @@
     return s;
   }
 
+  /** v2 named characters (REDESIGN §7): on standard (non-custom) boards every piece of a roster army gets a stable
+   *  character id p.rid ('<army>.<slot>') and p.persona (the shared ROSTER entry: name, title, trait, bio in EN + RU).
+   *  Slots come from this match's start position, so a promoted pawn keeps its own character. Display-only. */
+  function stampRoster(s) {
+    if (!D.ROSTER || boardDef(s).custom) return;
+    const start = [];
+    s.board.forEach(function (p, i) { if (p && !p.name && D.ROSTER[p.army]) start.push({ sq: S(s, i), cls: p.cls, army: p.army, side: p.side, i }); });
+    ['p1', 'p2'].forEach(function (side) {
+      const mine = start.filter(function (x) { return x.side === side; });
+      const slots = D.slotsFor(mine, s.size);
+      mine.forEach(function (x) {
+        const slot = slots[x.sq + '|' + x.army], e = slot && D.ROSTER[x.army][slot];
+        if (e) { s.board[x.i].rid = e.id; s.board[x.i].persona = e; }
+      });
+    });
+  }
+
   // ---------------------------------------------------------------- fast copy
   function clonePiece(p) {      // explicit literal: ~20× faster than Object.assign on this shape
     const q = { id: p.id, side: p.side, army: p.army, cls: p.cls, char: p.char, hp: p.hp, maxHp: p.maxHp, stars: p.stars, moved: p.moved,
       armour: p.armour, fieldName: p.fieldName, promoted: p.promoted, turncoat: p.turncoat,
       status: { stun: p.status.stun, pacified: p.status.pacified }, lastStand: p.lastStand, guard: p.guard, lvl: p.lvl, skills: p.skills,
-      leader: p.leader, crewUid: p.crewUid, exhausted: p.exhausted, hpBonus: p.hpBonus };
+      leader: p.leader, crewUid: p.crewUid, exhausted: p.exhausted, hpBonus: p.hpBonus, kos: p.kos || 0 };
     if (p.name !== undefined) q.name = p.name;
     if (p.skin !== undefined) q.skin = p.skin;
     if (p.rim !== undefined) q.rim = p.rim;
+    if (p.hunter) q.hunter = true;
+    if (p.courier) q.courier = true;
+    if (p.mirror) q.mirror = true;
+    if (p.rid !== undefined) { q.rid = p.rid; q.persona = p.persona; }
     return q;
   }
   function clonePlayer(P) {
@@ -331,6 +364,7 @@
       if (p.status.pacified) canAttack = false;
     }
     if (hasSkill(p, 'palanquin')) canMove = false;
+    if (hasSkill(p, 'courier')) canAttack = false;                // campaign heist courier: runs, never fights (REDESIGN R1)
     const opp = other(side);
     const adjOnly = !!activeEffect(s, 'adjacentOnly', function (e) { return e.owner === opp; });
     let limit = 99;
@@ -490,6 +524,7 @@
     const orth = (a % s.size) === (d % s.size) || Math.floor(a / s.size) === Math.floor(d / s.size);
     ctx.ranged = ctx.shot || (att.cls === 'B' && dist >= 2 && (tier.volley || (hasSkill(att, 'longShaft') && orth)));
     ctx.ichigeki = !!(tier.traits && traitOfArmy(att.army) === 'ichigeki');
+    ctx.noRiposte = tier.riposte === false;
     ctx.add('ATK', D.CLASSES[att.cls].atk, 'atk');
     ctx.add('★', att.stars, 'stars');
     ctx.add('Support', supportIdx(s, a, d), 'support');
@@ -518,8 +553,8 @@
     ctx.nwReady = skillReady(s, def, 'ninetyWinters');
     return ctx;
   }
-  function bandOf(face, mod, ichigeki) {
-    if (face === 1) return 'riposte';
+  function bandOf(face, mod, ichigeki, noRiposte) {
+    if (face === 1) return noRiposte ? 'repelled' : 'riposte';
     if (face === 20 || (ichigeki && face === 19)) return 'cut';
     const t = face + mod;
     return t <= 4 ? 'repelled' : (t <= 6 ? 'clash' : 'hit');
@@ -568,7 +603,7 @@
     const att = ctx.att, def = ctx.def, selfWound = ctx.sfx && ctx.sfx.selfWound, sutemi = ctx.skill === 'sutemi';
     const memo = {};
     for (let f = 1; f <= 20; f++) {
-      const raw = bandOf(f, ctx.mod, ctx.ichigeki);
+      const raw = bandOf(f, ctx.mod, ctx.ichigeki, ctx.noRiposte);
       let m = memo[raw];
       if (!m) {
         const o = outcomeOf(ctx, raw);
@@ -731,7 +766,7 @@
         beat(s, env, 'legend', { name: pieceName(p), army: armyName(p.army), sq: S(s, i) });
       }
     }
-    if (wasPawn && !p.fieldName) {
+    if (wasPawn && !p.fieldName && !(p.rid && tierOf(s).autoQueen)) {     // v2 roster troops already have a name
       const names = D.FIELD_NAMES[p.army];
       if (names) {
         const P = s.players[p.side];
@@ -867,7 +902,8 @@
   }
   function capEnd(s, env) {
     const a = s.players.p1.wp, b = s.players.p2.wp;
-    const init = s.cfg.skirmish.initiator || 'p1';
+    const sk = s.cfg.skirmish, init = sk.initiator || 'p1';
+    if (sk.capWinner === 'p1' || sk.capWinner === 'p2') { finish(s, sk.capWinner, 'cap', env, { score: { p1: a, p2: b } }); return; }   // R2
     finish(s, a !== b ? (a > b ? 'p1' : 'p2') : other(init), 'cap', env, { score: { p1: a, p2: b } });
   }
   function leaderLost(s, side) {
@@ -988,7 +1024,7 @@
     p.moved = true;
     env.ev.push({ t: 'move', from: act.from, to: act.to, id: p.id, side });
     logLine(s, env, pieceName(p) + ' ' + act.from + '→' + act.to + '.', 'move');
-    if (m.promo) promote(s, b, act.promo === 'N' ? 'N' : 'Q', env);
+    if (m.promo) promote(s, b, promoClass(s, act.promo), env);
     return b;
   }
 
@@ -1045,7 +1081,7 @@
     s.lastRollPly = s.ply;
     if (ctx.flags.peach) removeEffects(s, function (e) { return e.kind === 'advantageNext' && e.owner === side; }, env);
     // 5–7 band + outcome hooks
-    const raw = bandOf(face, ctx.mod, ctx.ichigeki);
+    const raw = bandOf(face, ctx.mod, ctx.ichigeki, ctx.noRiposte);
     const o = outcomeOf(ctx, raw);
     if (o.nw) useSkill(s, def, 'ninetyWinters');
     const band = o.band;
@@ -1075,11 +1111,11 @@
       relocate(s, a, d); at = d; att.moved = true; cev.movedIn = true;
       env.ev.push({ t: 'move', from: act.from, to: act.to, id: att.id, side, capture: true });
       const far = side === 'p1' ? s.size - 1 : 0;
-      if (att.cls === 'P' && Math.floor(d / s.size) === far && !att.turncoat) promote(s, d, act.promo === 'N' ? 'N' : 'Q', env);
+      if (att.cls === 'P' && Math.floor(d / s.size) === far && !att.turncoat) promote(s, d, promoClass(s, act.promo), env);
     }
     // 12 stars
-    if (defDead && !attDead) addStars(s, at, 1 + (ctx.flags.starBonus || 0), attWasPawn, env);
-    if (attDead && !defDead && (band === 'riposte' || band === 'clash')) addStars(s, d, 1, defWasPawn, env);
+    if (defDead && !attDead) { att.kos = (att.kos || 0) + 1; addStars(s, at, 1 + (ctx.flags.starBonus || 0), attWasPawn, env); }
+    if (attDead && !defDead && (band === 'riposte' || band === 'clash')) { def.kos = (def.kos || 0) + 1; addStars(s, d, 1, defWasPawn, env); }
     // 13 fate (the attacking side earns it even if the attacker fell to a Riposte)
     if (tier.fate && cev.dmgDef === 0 && (band === 'repelled' || band === 'riposte') && !ctx.ranged && P.fate < D.FATE_CAP) {
       P.fate++; env.ev.push({ t: 'fate', side, delta: 1, value: P.fate, reason: 'repelled' });
@@ -1104,6 +1140,7 @@
 
   function doRest(s, act, env) {
     const i = I(s, act.sq), p = i >= 0 ? s.board[i] : null;
+    if (!restOn(s)) fail('Rest is off at this tier');
     if (s.pending) fail('finish the current action first');
     if (!p || p.side !== s.turn || p.hp >= p.maxHp) fail('Rest needs one of your wounded pieces');
     heal(s, i, 1, 'rest', env);
@@ -1192,6 +1229,7 @@
     if (s.over) return out;
     const side = s.turn, P = s.players[side], tier = tierOf(s), F = FX();
     let moveCount = 0;
+    const rest = restOn(s), autoQ = !!tier.autoQueen;
     const fateOk = opts.fate && tier.fate && P.fate > 0;
     // Command step
     if (!s.pending && !P.cardPlayed && opts.cards) {
@@ -1238,7 +1276,7 @@
         const m = ms[k], to = S(s, m.to);
         moveCount++;
         if (m.type !== 'attack') {
-          if (m.promo) { out.push({ type: 'move', from, to, promo: 'Q' }); out.push({ type: 'move', from, to, promo: 'N' }); }
+          if (m.promo) { out.push({ type: 'move', from, to, promo: 'Q' }); if (!autoQ) out.push({ type: 'move', from, to, promo: 'N' }); }
           else out.push({ type: 'move', from, to });
           continue;
         }
@@ -1259,7 +1297,7 @@
         if (skillReady(s, p, 'kabukiSwap')) kabukiTargets(s, i).forEach(function (t) { out.push({ type: 'skill', id: 'kabukiSwap', from, to: S(s, t) }); });
         if (skillReady(s, p, 'arquebus')) arquebusTargets(s, i).forEach(function (t) { out.push({ type: 'skill', id: 'arquebus', from, to: S(s, t) }); });
       }
-      if (!s.pending && p.hp < p.maxHp) out.push({ type: 'rest', sq: from });
+      if (!s.pending && rest && p.hp < p.maxHp) out.push({ type: 'rest', sq: from });
     }
     if (s.pending || !moveCount) out.push({ type: 'pass' });
     return out;
@@ -1302,21 +1340,22 @@
   }
   function canPlay(state, id) {
     const side = state.turn, P = state.players[side], c = D.card(id);
-    if (!c) return { ok: false, reason: 'Unknown card' };
-    if (state.over) return { ok: false, reason: 'The match is over' };
-    if (!cardsOn(state)) return { ok: false, reason: 'Cards unlock at Tier 2' };
-    if (P.hand.indexOf(id) < 0) return { ok: false, reason: 'Not in your hand' };
-    if (P.cardPlayed || state.pending) return { ok: false, reason: 'One card per turn' };
-    if (c.cost > P.spirit) return { ok: false, reason: 'Needs ' + c.cost + ' ' + ((D.ARMIES[P.army] || {}).spiritName || 'Spirit') };
+    // `code` lets the UI say it in the player's language (e.g. code 'spirit' → t('match.needSpirit', {n: need}))
+    if (!c) return { ok: false, code: 'unknown', reason: 'Unknown card' };
+    if (state.over) return { ok: false, code: 'over', reason: 'The match is over' };
+    if (!cardsOn(state)) return { ok: false, code: 'off', reason: 'Cards are off' };
+    if (P.hand.indexOf(id) < 0) return { ok: false, code: 'hand', reason: 'Not in your hand' };
+    if (P.cardPlayed || state.pending) return { ok: false, code: 'once', reason: 'One card per turn' };
+    if (c.cost > P.spirit) return { ok: false, code: 'spirit', need: c.cost, reason: 'Needs ' + c.cost + ' ' + ((D.ARMIES[P.army] || {}).spiritName || 'Spirit') };
     if (c.type === 'strike') {
       const any = state.board.some(function (p, i) {
         return p && p.side === side && (!c.target.attackerCls || c.target.attackerCls.indexOf(p.cls) >= 0) &&
           moveGen(state, i, false).some(function (m) { return m.type === 'attack'; });
       });
-      return any ? { ok: true, strike: true, targets: [] } : { ok: false, reason: 'No attack for this Strike' };
+      return any ? { ok: true, strike: true, targets: [] } : { ok: false, code: 'noAttack', reason: 'No attack for this Strike' };
     }
     const t = FX().CARD_FX[id].targets(state, side);
-    return t.length ? { ok: true, strike: false, targets: t } : { ok: false, reason: 'No legal target' };
+    return t.length ? { ok: true, strike: false, targets: t } : { ok: false, code: 'noTarget', reason: 'No legal target' };
   }
   function strikeChoices(state, from, to, id) {
     const fx = FX().CARD_FX[id];
@@ -1326,13 +1365,20 @@
 
   // internal helpers for cards.js
   const _ = {
-    I, S, NB, cheb, other, geo, terrain, tierOf, cardsOn, spiritOn, isSkirmish, hasSkill, skillReady, useSkill, skillUsed, skillLimit,
+    I, S, NB, cheb, other, geo, terrain, tierOf, cardsOn, spiritOn, riposteOn, restOn, isSkirmish, hasSkill, skillReady, useSkill, skillUsed, skillLimit,
     pieceName, className, armyName, findId, kingIdx, activeEffect, addEffect, removeEffects, wound, hurt, kill, heal, push, roll,
     relocate, spiritAdd, flipSide, logLine, beat, moveGen, oddsIdx, combatCtx, baseHp, DIAG, ORTHO, ALL8
   };
 
   return { engine: {
     newMatch, legalMoves, legalActions, support, odds, resolveAttack, apply, isOver, duskScore, duskParts, canUndo, perilFor,
-    clone, coinFlip, setHand, canPlay, strikeChoices, kingSq, pieceName, bandFace, _
+    clone, coinFlip, setHand, canPlay, strikeChoices, kingSq, pieceName, bandFace,
+    /** display info for a piece object, a square ('e4') or a piece id ('p1-e2'); see data.pieceInfo */
+    pieceInfo: function (state, piece, lang) {
+      if (typeof piece === 'string') { const i = piece.indexOf('-') > 0 ? findId(state, piece) : I(state, piece); piece = i >= 0 ? state.board[i] : null; }
+      return D.pieceInfo(state, piece, lang);
+    },
+    rosterFor: function (state, piece) { return D.rosterFor(state, piece); },
+    _
   } };
 });

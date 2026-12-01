@@ -499,7 +499,18 @@
       x.s = x.v - 0.8 * pen;
     });
     top.sort(function (x, y) { return (y.s - x.s) || (x.k - y.k); });
-    const best = top.length > 1 && rnd() < 0.15 ? top[1] : top[0];
+    let best = top.length > 1 && rnd() < 0.15 ? top[1] : top[0];
+    /* casual Normal (Quick Battle vs a person): no shots at the King in the opening, and 30% of the time one of the
+       next three choices instead of the best — still a fight, never a sub-minute rout */
+    if (opts.casual) {
+      let pool = top;
+      if (s.ply < (opts.kingSafePly || 8)) {
+        const nk = top.filter(function (x) { return !(isAttack(x.a) && s.board[X().I(s, x.a.to)] && s.board[X().I(s, x.a.to)].cls === 'K'); });
+        if (nk.length) pool = nk;
+      }
+      best = pool[0];
+      if (pool.length > 1 && rnd() < (opts.slack != null ? opts.slack : 0.3)) best = pool[1 + Math.floor(rnd() * Math.min(3, pool.length - 1))];
+    }
     // card heuristics before the action: Commander at aiScore ≥ 4, stratagems ≥ 1.5, cards ≥ 1
     if (!P.cardPlayed && !s.pending) {
       const cmds = commandCands(s, acts);
