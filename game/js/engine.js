@@ -1,0 +1,1312 @@
+/* TIMURAJI · Battle Chess — engine.js (BC.engine)
+ * The rules of a match (BUILD_SPEC §5.1–§5.5, GDD §3). Pure: no DOM, no clock, no Math.random.
+ *
+ * PUBLIC API (all pure; `state` is never mutated — apply() returns a new state):
+ *   newMatch(cfg) → state
+ *   legalMoves(state, sq) → [{to, type:'move'|'attack'|'castle', promo?:true}]
+ *   legalActions(state, opts?) → [Action]       opts = {cards, strikes, fate, skills} (all default true)
+ *   support(state, attackerSq, targetSq) → int   odds(state, from, to, opts?) → Odds
+ *   resolveAttack(state, action, face, face2?) → {state, events}
+ *   apply(state, action, io?) → {state, events}  io.sim = true: identical rules, but no log/chronicle lines and
+ *                                                 no peril scan (≈3× cheaper; use inside AI search)
+ *   isOver(state)  duskScore(state, side)  canUndo(stack, current)  perilFor(state, side)
+ *   extras: clone(state) (fast structural copy, same as apply's), coinFlip(seed), setHand(state, side, hand, spirit),
+ *           canPlay(state, cardId), strikeChoices(state, from, to, cardId), kingSq(state, side), pieceName(piece),
+ *           bandFace(odds, band) (a face that produces `band`, for AI chance nodes)
+ * PERFORMANCE NOTES for search: apply() makes ONE fast copy (board pieces + players + effects; cfg is shared and
+ *   read-only), so there is no need for make/unmake. legalActions(state, {strikes:false, fate:false, cards:false})
+ *   gives the plain move/attack/rest list; odds() is a 20-face loop with no allocation-heavy work.
+ * Internal helpers for cards.js are exposed as BC.engine._ (not for UI use).
+ */
+(function (root, factory) {
+  var api = factory(root.BC || (typeof require === 'function' ? requireAll() : {}));
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.BC = Object.assign(root.BC || {}, api);
+  function requireAll() {           // Node only: pull earlier files into one namespace
+    var bc = {};
+    ['./util.js','./rng.js','./data.js','./data-campaign.js'].forEach(function (p) { try { Object.assign(bc, require(p)); } catch (e) { /* missing file */ } });
+    return bc;
+  }
+})(typeof self !== 'undefined' ? self : this, function (BC) {
+  'use strict';
+  const U = BC.util, RNG = BC.rng, D = BC.data;
+
+  // ---------------------------------------------------------------- cards.js (loaded after us)
+  function FX() {
+    if (BC.cards) return BC.cards;
+    if (typeof module === 'object' && typeof require === 'function') {
+      const m = require('./cards.js');
+      if (m && m.cards) { BC.cards = m.cards; return BC.cards; }
+    }
+    throw new Error('cards.js is not loaded');
+  }
+
+  // ---------------------------------------------------------------- geometry caches
+  const GEO = {};
+  function geo(N) {
+    let g = GEO[N];
+    if (g) return g;
+    const names = [], map = {}, nb = [];
+    for (let i = 0; i < N * N; i++) { names.push(U.idxToSq(i, N)); map[names[i]] = i; nb.push(U.neighbours(i, N)); }
+    g = GEO[N] = { names, map, nb };
+    return g;
+  }
+  function I(s, sq) { if (typeof sq === 'number') return sq; const i = geo(s.size).map[sq]; return i === undefined ? -1 : i; }
+  function S(s, i) { return geo(s.size).names[i]; }
+  function NB(s, i) { return geo(s.size).nb[i]; }
+  function cheb(s, a, b) { return U.cheb(a, b, s.size); }
+  function other(side) { return side === 'p1' ? 'p2' : 'p1'; }
+  const KNIGHT = [[1, 2], [2, 1], [2, -1], [1, -2], [-1, -2], [-2, -1], [-2, 1], [-1, 2]];
+  const DIAG = [[1, 1], [1, -1], [-1, 1], [-1, -1]], ORTHO = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const ALL8 = DIAG.concat(ORTHO);
+
+  // terrain / forts per cfg (cfg is immutable after newMatch, so cache by identity)
+  const TERR = typeof WeakMap === 'function' ? new WeakMap() : null;
+  function terrain(s) {
+    let t = TERR && TERR.get(s.cfg);
+    if (t) return t;
+    const N = s.size, mk = function () { return new Array(N * N).fill(false); };
+    t = { water: mk(), forest: mk(), palisade: mk(), ford: mk(), fort: mk() };
+    const B = D.BOARDS[s.cfg.board];
+    (B.forts || []).forEach(function (q) { const i = I(s, q); if (i >= 0) t.fort[i] = true; });
+    const tr = s.cfg.skirmish && s.cfg.skirmish.terrain;
+    if (tr) ['water', 'forest', 'palisade', 'ford'].forEach(function (k) {
+      (tr[k] || []).forEach(function (q) { const i = I(s, q); if (i >= 0) t[k][i] = true; });
+    });
+    if (TERR) TERR.set(s.cfg, t);
+    return t;
+  }
+
+  // ---------------------------------------------------------------- rules switches
+  function tierOf(s) { return D.TIERS[s.cfg.tier] || D.TIERS[2]; }
+  function cardsOn(s) { return tierOf(s).cards || s.cfg.mode === 'tutorial'; }
+  function spiritOn(s) { return tierOf(s).cards; }
+  function isSkirmish(s) { return !!s.cfg.skirmish; }
+  function traitOfArmy(army) { const a = D.ARMIES[army]; return a ? a.trait : null; }
+  function boardDef(s) { return D.BOARDS[s.cfg.board]; }
+  function baseHp(cls, army, tier) {
+    if (cls === 'N' && tier >= 3 && D.TIERS[tier].traits && traitOfArmy(army) === 'gajasena') return 3;
+    return D.CLASSES[cls].hp;
+  }
+  function hasSkill(p, id) { return !!(p && p.skills && p.skills.indexOf(id) >= 0); }
+  function skillLimit(s, p, id) {
+    if (id === 'arquebus') { const sk = s.cfg.skirmish; return sk && sk.shots != null ? sk.shots : 1; }
+    const f = FX().SKILL_FX[id];
+    if (!f || f.uses == null) return Infinity;
+    return f.uses * (f.l5 === 'uses2' && p.lvl >= 5 ? 2 : 1);
+  }
+  function skillUsed(s, p, id) { return s.players[p.side].skillUses[p.id + ':' + id] || 0; }
+  function skillReady(s, p, id) { return hasSkill(p, id) && skillUsed(s, p, id) < skillLimit(s, p, id); }
+  function useSkill(s, p, id) { const k = p.id + ':' + id, u = s.players[p.side].skillUses; u[k] = (u[k] || 0) + 1; }
+
+  function pieceName(p) {
+    if (!p) return '';
+    if (p.fieldName) return p.fieldName;
+    if (p.name) return p.name;
+    const c = p.char && D.CHARACTERS[p.char];
+    return c ? c.name : D.CLASSES[p.cls].name;
+  }
+  function className(p) {     // "ashigaru", "padāti", "knight" … for Chronicle {class}
+    const c = p.char && D.CHARACTERS[p.char];
+    if (c && c.kind === 'class') return c.name.toLowerCase();
+    return D.CLASSES[p.promoted ? 'P' : p.cls].name.toLowerCase();
+  }
+  function armyName(army) {
+    const a = D.ARMIES[army];
+    if (a) return a.short;
+    const f = BC.region1 && BC.region1.FACTIONS && BC.region1.FACTIONS[army];
+    return f ? f.name : (army === 'crew' ? 'rōnin crew' : String(army));
+  }
+
+  // ---------------------------------------------------------------- setup
+  function classChar(army, cls, k) {
+    const a = D.ARMIES[army];
+    if (!a) return null;
+    const m = a.pieces6;
+    if (cls === 'P') return m.pawn;
+    if (cls === 'R') return m.R[k || 0];
+    return m[cls] || null;
+  }
+  function makePiece(s, side, army, cls, sq, x) {
+    x = x || {};
+    const tier = s.cfg.tier, hpB = x.hpBonus || 0;
+    const maxHp = baseHp(cls, army, tier) + hpB + ((x.stars || 0) >= D.STAR_CAP ? 1 : 0);
+    const p = {
+      id: x.id || (side + '-' + sq), side, army, cls, char: x.char !== undefined ? x.char : null,
+      hp: x.hp != null ? x.hp : maxHp, maxHp, stars: x.stars || 0, moved: !!x.moved,
+      armour: cls === 'K' ? (x.armour !== false) : false, fieldName: x.fieldName || null, promoted: null, turncoat: false,
+      status: { stun: false, pacified: false }, lastStand: false, guard: 0, lvl: x.lvl || 1, skills: x.skills ? x.skills.slice() : [],
+      leader: !!x.leader, crewUid: x.crewUid || null, exhausted: false, hpBonus: hpB
+    };
+    if (x.name) p.name = x.name;
+    if (x.skin) p.skin = x.skin;
+    if (x.rim) p.rim = x.rim;
+    return p;
+  }
+  function normalizeCfg(cfg) {
+    cfg = cfg || {};
+    const out = Object.assign({}, cfg);
+    out.board = cfg.board || 'sekigahara8';
+    out.tier = cfg.tier || 2;
+    out.mode = cfg.mode || 'ai';
+    out.armies = Object.assign({ p1: 'tokugawa', p2: 'maurya' }, cfg.armies || {});
+    out.ai = Object.assign({ p1: null, p2: out.mode === 'hotseat' ? null : 'veteran' }, cfg.ai || {});
+    out.human = (cfg.human || ['p1']).slice();
+    out.decks = Object.assign({}, cfg.decks || {});
+    out.dice = cfg.dice || 'app';
+    out.seed = (cfg.seed == null ? 1 : cfg.seed) >>> 0;
+    out.speed = cfg.speed || 'standard';
+    out.skirmish = cfg.skirmish || null;
+    if (!D.BOARDS[out.board]) throw new Error('unknown board ' + out.board);
+    return out;
+  }
+  function placeStandard(s, side, army) {
+    const B = boardDef(s), N = s.size, a = D.ARMIES[army];
+    const back = N === 8 ? B.back : (side === 'p1' ? B.backP1 : B.backP2);
+    const r = side === 'p1' ? 0 : N - 1, pr = side === 'p1' ? 1 : N - 2;
+    const byFile = {};
+    if (a && N === 8) Object.keys(a.pieces8).forEach(function (k) { if (k !== 'pawn') byFile[k[0]] = a.pieces8[k]; });
+    let rooks = 0;
+    for (let c = 0; c < N; c++) {
+      const cls = back[c], sq = U.crToSq(c, r);
+      let ch;
+      if (N === 8) ch = byFile[U.FILES[c]] || null;
+      else if (cls === 'R') { ch = classChar(army, 'R', side === 'p1' ? rooks : 1 - rooks); rooks++; }
+      else ch = classChar(army, cls);
+      s.board[r * N + c] = makePiece(s, side, army, cls, sq, { char: ch });
+      const psq = U.crToSq(c, pr);
+      s.board[pr * N + c] = makePiece(s, side, army, 'P', psq, { char: a ? (N === 8 ? a.pieces8.pawn : a.pieces6.pawn) : null });
+    }
+  }
+  function placeSetup(s, side, army, spec) {
+    let list = spec;
+    if (!Array.isArray(spec)) {     // tutorial form { K:'d1', N:'e2', P:['b2', …] }
+      list = [];
+      Object.keys(spec).forEach(function (cls) {
+        const v = spec[cls];
+        (Array.isArray(v) ? v : [v]).forEach(function (sq) { list.push({ sq, cls }); });
+      });
+    }
+    let rk = 0;
+    list.forEach(function (e) {
+      const i = I(s, e.sq);
+      if (i < 0) throw new Error('bad setup square ' + e.sq);
+      if (s.board[i]) throw new Error('setup square used twice ' + e.sq);
+      const ar = e.army || army;
+      const x = Object.assign({}, e);
+      if (x.char === undefined) x.char = classChar(ar, e.cls, e.cls === 'R' ? (rk++ % 2) : 0);
+      s.board[i] = makePiece(s, side, ar, e.cls, e.sq, x);
+    });
+  }
+  function newPlayer(s, side, army) {
+    const B = boardDef(s), sideIdx = side === 'p1' ? 0 : 1;
+    const ss = B.spiritStart || D.SPIRIT_START_DEFAULT;
+    const P = { army, spirit: spiritOn(s) ? ss[side] : 0, fate: 0, deck: [], hand: [], cpUsed: false, cardPlayed: false,
+      captured: [], wp: 0, fieldNameIdx: 0, skillUses: {}, stratagems: [] };
+    if (tierOf(s).cards) {
+      const a = D.ARMIES[army];
+      const list = s.cfg.decks[side] || (a ? a.starter : []);
+      P.deck = RNG.shuffled(list, (s.cfg.seed ^ 0x5EED ^ sideIdx) >>> 0);
+      P.hand = P.deck.splice(0, D.HAND_SIZE);
+    }
+    if (s.cfg.skirmish && side === 'p1' && s.cfg.skirmish.stratagems) P.stratagems = s.cfg.skirmish.stratagems.slice();
+    return P;
+  }
+
+  function newMatch(cfg0) {
+    const cfg = normalizeCfg(cfg0);
+    const B = D.BOARDS[cfg.board], N = B.size;
+    const s = {
+      v: 1, kind: 'match', cfg, size: N, board: new Array(N * N).fill(null),
+      turn: 'p1', round: 1, ply: 0, dieK: 0, lastRollPly: -1,
+      players: null, effects: [], log: [], chronicle: [], over: null,
+      pending: null, turnFlags: {}, effSeq: 0,
+      start: { p1: 0, p2: 0 }, kings: { p1: false, p2: false }, leaders: { p1: [], p2: [] }, trail: { p1: 0, p2: 0 }
+    };
+    s.players = { p1: newPlayer(s, 'p1', cfg.armies.p1), p2: newPlayer(s, 'p2', cfg.armies.p2) };
+    ['p1', 'p2'].forEach(function (side) {
+      const spec = cfg.setup && cfg.setup[side];
+      if (spec) placeSetup(s, side, cfg.armies[side], spec);
+      else if (!B.custom) placeStandard(s, side, cfg.armies[side]);
+    });
+    s.board.forEach(function (p) {
+      if (!p) return;
+      s.start[p.side]++;
+      if (p.cls === 'K') s.kings[p.side] = true;
+      if (p.leader) s.leaders[p.side].push(p.id);
+    });
+    const ev = [];
+    turnStart(s, 'p1', ev, { sim: false });
+    return s;
+  }
+
+  // ---------------------------------------------------------------- fast copy
+  function clonePiece(p) {      // explicit literal: ~20× faster than Object.assign on this shape
+    const q = { id: p.id, side: p.side, army: p.army, cls: p.cls, char: p.char, hp: p.hp, maxHp: p.maxHp, stars: p.stars, moved: p.moved,
+      armour: p.armour, fieldName: p.fieldName, promoted: p.promoted, turncoat: p.turncoat,
+      status: { stun: p.status.stun, pacified: p.status.pacified }, lastStand: p.lastStand, guard: p.guard, lvl: p.lvl, skills: p.skills,
+      leader: p.leader, crewUid: p.crewUid, exhausted: p.exhausted, hpBonus: p.hpBonus };
+    if (p.name !== undefined) q.name = p.name;
+    if (p.skin !== undefined) q.skin = p.skin;
+    if (p.rim !== undefined) q.rim = p.rim;
+    return q;
+  }
+  function clonePlayer(P) {
+    const Q = Object.assign({}, P);
+    Q.deck = P.deck.slice(); Q.hand = P.hand.slice(); Q.captured = P.captured.slice();
+    Q.skillUses = Object.assign({}, P.skillUses); Q.stratagems = P.stratagems.slice();
+    return Q;
+  }
+  function cloneState(st, sim) {
+    const b = st.board, nb = new Array(b.length);
+    for (let i = 0; i < b.length; i++) nb[i] = b[i] ? clonePiece(b[i]) : null;
+    return {
+      v: st.v, kind: st.kind, cfg: st.cfg, size: st.size, board: nb,
+      turn: st.turn, round: st.round, ply: st.ply, dieK: st.dieK, lastRollPly: st.lastRollPly,
+      players: { p1: clonePlayer(st.players.p1), p2: clonePlayer(st.players.p2) },
+      effects: st.effects.map(function (e) { const f = Object.assign({}, e); if (e.data) f.data = Object.assign({}, e.data); return f; }),
+      log: sim ? st.log : st.log.slice(), chronicle: sim ? st.chronicle : st.chronicle.slice(),
+      over: st.over ? Object.assign({}, st.over) : null,
+      pending: st.pending ? Object.assign({}, st.pending) : null, turnFlags: Object.assign({}, st.turnFlags), effSeq: st.effSeq,
+      start: st.start, kings: st.kings, leaders: st.leaders, trail: { p1: st.trail.p1, p2: st.trail.p2 }
+    };
+  }
+  function clone(st) { return cloneState(st, false); }
+
+  // ---------------------------------------------------------------- effects
+  function activeEffect(s, kind, pred) {
+    const e = s.effects;
+    for (let k = 0; k < e.length; k++) if (e[k].kind === kind && (!pred || pred(e[k]))) return e[k];
+    return null;
+  }
+  function addEffect(s, eff, env) {
+    const pid = eff.data && eff.data.pieceId;
+    for (let k = s.effects.length - 1; k >= 0; k--) {
+      const e = s.effects[k];
+      if (e.card && e.card === eff.card && e.owner === eff.owner && ((e.data && e.data.pieceId) === pid)) removeEffectAt(s, k, env, true);
+    }
+    const e = Object.assign({ id: 'e' + (++s.effSeq), data: {} }, eff);
+    s.effects.push(e);
+    if (e.kind === 'guard') { const i = findId(s, e.data.pieceId); if (i >= 0) s.board[i].guard += e.data.v; }
+    if (e.kind === 'lastStand') { const i = findId(s, e.data.pieceId); if (i >= 0) s.board[i].lastStand = true; }
+    env.ev.push({ t: 'effect', effect: Object.assign({}, e, { data: Object.assign({}, e.data) }) });
+    return e;
+  }
+  function removeEffectAt(s, k, env, refresh) {
+    const e = s.effects[k];
+    s.effects.splice(k, 1);
+    const i = e.data && e.data.pieceId ? findId(s, e.data.pieceId) : -1;
+    if (i >= 0) {
+      if (e.kind === 'guard') s.board[i].guard = Math.max(0, s.board[i].guard - e.data.v);
+      if (e.kind === 'lastStand') s.board[i].lastStand = false;
+    }
+    env.ev.push({ t: 'effectEnd', effect: Object.assign({}, e, { data: Object.assign({}, e.data) }), refreshed: !!refresh });
+  }
+  function removeEffects(s, pred, env) {
+    let n = 0;
+    for (let k = s.effects.length - 1; k >= 0; k--) if (pred(s.effects[k])) { removeEffectAt(s, k, env); n++; }
+    return n;
+  }
+  function findId(s, id) {
+    const b = s.board;
+    for (let i = 0; i < b.length; i++) if (b[i] && b[i].id === id) return i;
+    return -1;
+  }
+  function kingIdx(s, side) {
+    const b = s.board;
+    for (let i = 0; i < b.length; i++) if (b[i] && b[i].cls === 'K' && b[i].side === side) return i;
+    return -1;
+  }
+  function kingSq(state, side) { const i = kingIdx(state, side); return i < 0 ? null : S(state, i); }
+
+  // ---------------------------------------------------------------- move generation
+  /** internal: moves of the piece on index i → [{to:int, type, promo?, ranged?}] */
+  function moveGen(s, i, ignoreStatus) {
+    const p = s.board[i], res = [];
+    if (!p) return res;
+    const N = s.size, c = i % N, r = (i - c) / N, side = p.side, b = s.board, T = terrain(s), B = boardDef(s);
+    let canMove = true, canAttack = true;
+    if (!ignoreStatus) {
+      if (p.status.stun || p.exhausted) return res;
+      if (p.status.pacified) canAttack = false;
+    }
+    if (hasSkill(p, 'palanquin')) canMove = false;
+    const opp = other(side);
+    const adjOnly = !!activeEffect(s, 'adjacentOnly', function (e) { return e.owner === opp; });
+    let limit = 99;
+    if (p.cls === 'B' || p.cls === 'R' || p.cls === 'Q') {
+      const m = activeEffect(s, 'slideLimit', function (e) { return e.owner === opp && (!e.data.cls || e.data.cls.indexOf(p.cls) >= 0); });
+      if (m) limit = m.data.v;
+    }
+    function tgt(t, k, ranged) {
+      const q = b[t];
+      if (!q) { if (canMove && !T.water[t]) res.push({ to: t, type: 'move' }); return false; }
+      if (q.side !== side && canAttack && (!adjOnly || k === 1)) res.push(ranged ? { to: t, type: 'attack', ranged: true } : { to: t, type: 'attack' });
+      return true;
+    }
+    if (p.cls === 'P') {
+      const dir = side === 'p1' ? 1 : -1, far = side === 'p1' ? N - 1 : 0, r1 = r + dir;
+      if (r1 >= 0 && r1 < N) {
+        const promo = r1 === far && !p.turncoat;
+        const f = r1 * N + c;
+        if (canMove && !b[f] && !T.water[f]) {
+          res.push(promo ? { to: f, type: 'move', promo: true } : { to: f, type: 'move' });
+          const startR = side === 'p1' ? 1 : N - 2, r2 = r + 2 * dir;
+          if (B.pawnDouble && !p.moved && r === startR && r2 >= 0 && r2 < N) {
+            const f2 = r2 * N + c;
+            if (!b[f2] && !T.water[f2]) res.push(r2 === far && !p.turncoat ? { to: f2, type: 'move', promo: true } : { to: f2, type: 'move' });
+          }
+        }
+        if (canAttack) for (let dc = -1; dc <= 1; dc += 2) {
+          const cc = c + dc;
+          if (cc < 0 || cc >= N) continue;
+          const t = r1 * N + cc, q = b[t];
+          if (q && q.side !== side) res.push(promo ? { to: t, type: 'attack', promo: true } : { to: t, type: 'attack' });
+        }
+      }
+    } else if (p.cls === 'N') {
+      for (let k = 0; k < 8; k++) {
+        const cc = c + KNIGHT[k][0], rr = r + KNIGHT[k][1];
+        if (cc < 0 || rr < 0 || cc >= N || rr >= N) continue;
+        const t = rr * N + cc;
+        if (T.water[t]) continue;
+        tgt(t, 2, false);
+      }
+    } else if (p.cls === 'K') {
+      for (let k = 0; k < 8; k++) {
+        const cc = c + ALL8[k][0], rr = r + ALL8[k][1];
+        if (cc < 0 || rr < 0 || cc >= N || rr >= N) continue;
+        const t = rr * N + cc;
+        if (T.water[t]) continue;
+        tgt(t, 1, false);
+      }
+      if (B.castling && canMove && !p.moved) {
+        [[N - 1, 1], [0, -1]].forEach(function (rc) {
+          const rook = b[r * N + rc[0]];
+          if (!rook || rook.side !== side || rook.cls !== 'R' || rook.moved) return;
+          for (let x = Math.min(c, rc[0]) + 1; x < Math.max(c, rc[0]); x++) if (b[r * N + x]) return;
+          const kc = c + 2 * rc[1];
+          if (kc < 0 || kc >= N) return;
+          res.push({ to: r * N + kc, type: 'castle' });
+        });
+      }
+    } else {
+      const dirs = p.cls === 'B' ? DIAG : (p.cls === 'R' ? ORTHO : ALL8);
+      for (let d = 0; d < dirs.length; d++) {
+        for (let k = 1; k <= limit; k++) {
+          const cc = c + dirs[d][0] * k, rr = r + dirs[d][1] * k;
+          if (cc < 0 || rr < 0 || cc >= N || rr >= N) break;
+          const t = rr * N + cc;
+          if (T.water[t]) break;
+          if (tgt(t, k, false)) break;
+        }
+      }
+      if (p.cls === 'B' && hasSkill(p, 'longShaft') && canAttack && !adjOnly) {
+        const maxD = p.lvl >= 5 ? 3 : 2;
+        for (let d = 0; d < 4; d++) {
+          for (let k = 1; k <= maxD; k++) {
+            const cc = c + ORTHO[d][0] * k, rr = r + ORTHO[d][1] * k;
+            if (cc < 0 || rr < 0 || cc >= N || rr >= N) break;
+            const t = rr * N + cc, q = b[t];
+            if (T.water[t] && k < 2) break;
+            if (k === 1) { if (q) break; continue; }
+            if (q) { if (q.side !== side) res.push({ to: t, type: 'attack', ranged: true }); break; }
+            if (T.water[t]) break;
+          }
+        }
+      }
+    }
+    return res;
+  }
+  /** moves restricted by a pending second action (Niten / Signal Smoke) */
+  function pendingFilter(s, i, list) {
+    const pd = s.pending, p = s.board[i];
+    if (!pd || !p || pd.side !== p.side) return list;
+    if (pd.id !== p.id) return [];
+    if (pd.kind === 'niten') return list.filter(function (m) { return m.type === 'attack'; });
+    if (pd.kind === 'smoke') return list.filter(function (m) { return m.type === 'move' || (m.type === 'attack' && !pd.attacked); });
+    return list;
+  }
+  function legalMoves(state, sq) {
+    const i = I(state, sq);
+    if (i < 0 || !state.board[i] || state.over) return [];
+    const list = pendingFilter(state, i, moveGen(state, i, false));
+    return list.map(function (m) { const o = { to: S(state, m.to), type: m.type }; if (m.promo) o.promo = true; return o; });
+  }
+  function arquebusTargets(s, i) {
+    const p = s.board[i], N = s.size, c = i % N, r = (i - c) / N, out = [];
+    if (!p || p.status.stun || p.status.pacified || p.exhausted) return out;
+    const T = terrain(s);
+    for (let d = 0; d < 8; d++) {
+      for (let k = 1; k <= 3; k++) {
+        const cc = c + ALL8[d][0] * k, rr = r + ALL8[d][1] * k;
+        if (cc < 0 || rr < 0 || cc >= N || rr >= N) break;
+        const t = rr * N + cc, q = s.board[t];
+        if (q) { if (q.side !== p.side) out.push(t); break; }
+        if (T.water[t]) continue;      // a shot flies over water
+      }
+    }
+    return out;
+  }
+  function kabukiTargets(s, i) {
+    const p = s.board[i], out = [];
+    if (!p || p.status.stun || p.exhausted) return out;
+    for (let t = 0; t < s.board.length; t++) {
+      const q = s.board[t];
+      if (t !== i && q && q.side === p.side && cheb(s, i, t) <= 2) out.push(t);
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- combat maths (single source: odds)
+  function supportIdx(s, a, d) {
+    if (!tierOf(s).support) return 0;
+    const att = s.board[a], def = s.board[d];
+    if (!att || !def) return 0;
+    let v = 0;
+    const nb = NB(s, d);
+    for (let k = 0; k < nb.length; k++) {
+      const n = nb[k];
+      if (n === a) continue;
+      const q = s.board[n];
+      if (!q) continue;
+      if (q.side === att.side) v++; else if (q.side === def.side) v--;
+    }
+    return U.clamp(v, -D.SUPPORT_CLAMP, D.SUPPORT_CLAMP);
+  }
+  function support(state, attackerSq, targetSq) { return supportIdx(state, I(state, attackerSq), I(state, targetSq)); }
+
+  /** builds the combat context shared by odds() and the resolver */
+  function combatCtx(s, a, d, opts) {
+    const att = s.board[a], def = s.board[d], T = terrain(s), tier = tierOf(s);
+    const strike = opts.strike ? D.card(opts.strike) : null;
+    const sfx = strike ? FX().CARD_FX[strike.id] : null;
+    const ctx = {
+      state: s, att, def, a, d, from: S(s, a), to: S(s, d), side: att.side, strike, sfx, skill: opts.skill || null,
+      shot: !!opts.shot, flags: {}, breakdown: [],
+      add: function (label, v, kind) { if (v) ctx.breakdown.push({ label, value: v, kind: kind || 'card' }); }
+    };
+    const dist = cheb(s, a, d);
+    const orth = (a % s.size) === (d % s.size) || Math.floor(a / s.size) === Math.floor(d / s.size);
+    ctx.ranged = ctx.shot || (att.cls === 'B' && dist >= 2 && (tier.volley || (hasSkill(att, 'longShaft') && orth)));
+    ctx.ichigeki = !!(tier.traits && traitOfArmy(att.army) === 'ichigeki');
+    ctx.add('ATK', D.CLASSES[att.cls].atk, 'atk');
+    ctx.add('★', att.stars, 'stars');
+    ctx.add('Support', supportIdx(s, a, d), 'support');
+    if (isSkirmish(s) && s.cfg.skirmish.levels !== false) ctx.add('Level edge', U.clamp((att.lvl || 1) - (def.lvl || 1), -D.LEVEL_EDGE_CLAMP, D.LEVEL_EDGE_CLAMP), 'level');
+    if (sfx && sfx.modify) sfx.modify(ctx);
+    if (ctx.skill === 'sutemi') FX().SKILL_FX.sutemi.modify(ctx);
+    if (ctx.shot) ctx.add('Arquebus', 2, 'skill');
+    if (opts.fate) ctx.add('Fate', D.FATE_BONUS, 'fate');
+    ctx.add('GRD', -D.CLASSES[def.cls].grd, 'grd');
+    ctx.add('Guard', -(def.guard || 0), 'grd');
+    if (tier.forts && T.fort[d]) ctx.add('Fort', -1, 'fort');
+    if (T.forest[d]) ctx.add('Forest', -1, 'grd');
+    if (T.palisade[d]) ctx.add('Palisade', -2, 'grd');
+    if (T.ford[a]) ctx.add('Ford', -1, 'terrain');
+    for (let k = 0; k < s.effects.length; k++) {
+      const e = s.effects[k], c = e.card ? D.card(e.card) : null, lbl = c ? c.name : e.kind;
+      if (e.kind === 'modVsOwner' && e.owner === def.side && e.owner !== att.side && (!e.data.attackerCls || e.data.attackerCls.indexOf(att.cls) >= 0)) ctx.add(lbl, e.data.v, 'spell');
+      else if (e.kind === 'modVsPiece' && e.data.pieceId === def.id && e.owner !== att.side) ctx.add(lbl, e.data.v, 'spell');
+      else if (e.kind === 'advantageNext' && e.owner === att.side) ctx.flags.advantage = ctx.flags.peach = true;
+    }
+    if (ctx.flags.ignoreGrd) ctx.breakdown = ctx.breakdown.filter(function (x) { return !(x.kind === 'grd' || x.kind === 'fort' || (x.kind === 'support' && x.value < 0)); });
+    let raw = 0;
+    for (let k = 0; k < ctx.breakdown.length; k++) raw += ctx.breakdown[k].value;
+    ctx.rawMod = raw;
+    ctx.mod = U.clamp(raw, -D.MOD_CLAMP, D.MOD_CLAMP);
+    ctx.nwReady = skillReady(s, def, 'ninetyWinters');
+    return ctx;
+  }
+  function bandOf(face, mod, ichigeki) {
+    if (face === 1) return 'riposte';
+    if (face === 20 || (ichigeki && face === 19)) return 'cut';
+    const t = face + mod;
+    return t <= 4 ? 'repelled' : (t <= 6 ? 'clash' : 'hit');
+  }
+  /** outcome of a raw band: conversions (Volley, Ninety Winters) and card outcome hooks; no state change */
+  function outcomeOf(ctx, raw) {
+    const o = { raw, band: raw, dmgDef: 0, dmgAtt: 0, destroy: false, bonus: 0, nw: false };
+    if (ctx.ranged && (raw === 'riposte' || raw === 'clash')) o.band = 'repelled';
+    if (ctx.nwReady && (o.band === 'hit' || o.band === 'clash')) { o.band = 'repelled'; o.nw = true; }
+    const str = D.CLASSES[ctx.att.cls].str, defK = ctx.def.cls === 'K';
+    if (o.band === 'riposte') o.dmgAtt = 1;
+    else if (o.band === 'clash') { o.dmgAtt = 1; o.dmgDef = 1; }
+    else if (o.band === 'hit') o.dmgDef = str;
+    else if (o.band === 'cut') { if (defK) o.dmgDef = 2 * str; else o.destroy = true; }
+    if (ctx.sfx && ctx.sfx.outcome) ctx.sfx.outcome(o, ctx);
+    if (o.bonus && (o.band === 'hit' || (o.band === 'cut' && defK))) o.dmgDef += o.bonus;
+    return o;
+  }
+  /** what damage would do to piece p (armour, Last Stand) → resulting hp */
+  function simHp(p, dmg, destroy) {
+    if (!destroy && dmg <= 0) return p.hp;
+    let hp = destroy ? 0 : p.hp - dmg;
+    if (p.armour) hp = Math.max(1, hp);
+    if (hp <= 0 && p.lastStand) hp = 1;
+    return hp;
+  }
+  function faceWeights(adv) {
+    // P(kept face = f): single die 1/20; two dice keep higher (2f−1)/400
+    const w = [];
+    for (let f = 1; f <= 20; f++) w.push(adv ? 2 * f - 1 : 1);
+    return w;
+  }
+  const W1 = faceWeights(false), W2 = faceWeights(true);
+
+  function oddsIdx(s, a, d, opts) {
+    const att = s.board[a], def = s.board[d];
+    if (!att || !def) return null;
+    const ctx = combatCtx(s, a, d, opts || {});
+    return oddsFromCtx(ctx);
+  }
+  function oddsFromCtx(ctx) {
+    const adv = !!ctx.flags.advantage, w = adv ? W2 : W1, den = adv ? 400 : 20;
+    const cnt = { riposte: 0, repelled: 0, clash: 0, hit: 0, cut: 0 };
+    const faces = { riposte: [], repelled: [], clash: [], hit: [], cut: [] };
+    let kill = 0, bleed = 0, attDeath = 0;
+    const att = ctx.att, def = ctx.def, selfWound = ctx.sfx && ctx.sfx.selfWound, sutemi = ctx.skill === 'sutemi';
+    const memo = {};
+    for (let f = 1; f <= 20; f++) {
+      const raw = bandOf(f, ctx.mod, ctx.ichigeki);
+      let m = memo[raw];
+      if (!m) {
+        const o = outcomeOf(ctx, raw);
+        const dh = simHp(def, o.dmgDef, o.destroy);
+        let ah = simHp(att, o.dmgAtt, false);
+        const kd = dh <= 0;
+        let ad = ah <= 0;
+        if (!kd && !ad && selfWound) { ah = simHp(Object.assign({}, att, { hp: ah, armour: att.armour && ah === att.hp }), 1, false); ad = ah <= 0; }
+        if (!kd && sutemi) ad = true;
+        m = memo[raw] = { band: o.band, kd, bleed: ad || ah < att.hp, ad };
+      }
+      cnt[m.band] += w[f - 1];
+      faces[m.band].push(f);
+      if (m.kd) kill += w[f - 1];
+      if (m.bleed) bleed += w[f - 1];
+      if (m.ad) attDeath += w[f - 1];
+    }
+    const p = { riposte: cnt.riposte / den, repelled: cnt.repelled / den, clash: cnt.clash / den, hit: cnt.hit / den, cut: cnt.cut / den };
+    const hit = (cnt.hit + cnt.cut) / den, k = kill / den;
+    return {
+      mod: ctx.mod, rawMod: ctx.rawMod, capped: ctx.rawMod !== ctx.mod,
+      breakdown: ctx.breakdown.map(function (x) { return { label: x.label, value: x.value, kind: x.kind }; }),
+      faces, p, hit, kill: k, bleed: bleed / den, attDeath: attDeath / den,
+      need: U.clamp(7 - ctx.mod, 2, 20),
+      headline: k > 0 ? { kind: 'kill', value: Math.round(k * 100) } : { kind: 'hit', value: Math.round(hit * 100) },
+      ranged: ctx.ranged, advantage: adv, ichigeki: ctx.ichigeki
+    };
+  }
+  /** Public odds. opts = {strike, fate, skill:'sutemi', shot:true}. Returns null if either square is empty. */
+  function odds(state, from, to, opts) { return oddsIdx(state, I(state, from), I(state, to), opts || {}); }
+  function bandFace(o, band) { const f = o.faces[band]; return f && f.length ? f[0] : null; }
+
+  // ---------------------------------------------------------------- state changes (in place on a working copy)
+  function logLine(s, env, text, kind) {
+    if (env.sim) return;
+    s.log.push({ ply: s.ply, round: s.round, side: s.turn, kind: kind || 'info', text });
+  }
+  function beat(s, env, key, vars) {
+    if (env.sim) return;
+    const v = Object.assign({ round: s.round }, vars);
+    s.chronicle.push(Object.assign({ key, ply: s.ply, text: U.fill(D.CHRONICLE[key], v) }, v));
+  }
+  function spiritAdd(s, side, n, reason, env) {
+    if (!spiritOn(s)) return;
+    const P = s.players[side], v = U.clamp(P.spirit + n, 0, D.SPIRIT_CAP), dlt = v - P.spirit;
+    P.spirit = v;
+    env.ev.push({ t: 'spirit', side, delta: dlt, value: v, reason });
+  }
+  /** paying for a card always deducts (also in the Tier-1 tutorial, where Dawn/Vengeance Spirit is off) */
+  function pay(s, side, cost, env) {
+    if (!cost) return;
+    const P = s.players[side];
+    P.spirit = Math.max(0, P.spirit - cost);
+    env.ev.push({ t: 'spirit', side, delta: -cost, value: P.spirit, reason: 'spent' });
+  }
+  function wound(s, i, amount, destroy, source, env, by) {
+    const p = s.board[i];
+    if (!p || (!destroy && amount <= 0)) return 0;
+    const hp0 = p.hp;
+    let hp = destroy ? 0 : hp0 - amount;
+    let cracked = false;
+    if (p.armour) { hp = Math.max(1, hp); if (hp < hp0) { p.armour = false; cracked = true; } }
+    else if (env.shield && env.shield[p.id]) hp = Math.max(1, hp);   // Royal Armour covers the whole attack it cracked in
+    let saved = false;
+    if (hp <= 0 && p.lastStand) {
+      hp = 1; saved = true;
+      removeEffects(s, function (e) { return e.kind === 'lastStand' && e.data.pieceId === p.id; }, env);
+      p.lastStand = false;
+    }
+    p.hp = Math.max(0, hp);
+    env.ev.push({ t: 'damage', sq: S(s, i), id: p.id, side: p.side, amount: hp0 - p.hp, hp: p.hp, source });
+    if (cracked) {
+      env.ev.push({ t: 'armourCrack', sq: S(s, i), id: p.id, side: p.side });
+      beat(s, env, 'armour', { name: by || 'A blow', target: pieceName(p), sq: S(s, i), army: armyName(p.army) });
+    }
+    if (saved) {
+      env.ev.push({ t: 'status', sq: S(s, i), id: p.id, status: 'lastStand', on: false, saved: true });
+      beat(s, env, 'lastStand', { target: pieceName(p), sq: S(s, i) });
+    }
+    return hp0 - p.hp;
+  }
+  function kill(s, i, source, env) {
+    const p = s.board[i];
+    if (!p) return;
+    s.board[i] = null;
+    const captor = other(p.side), C = s.players[captor];
+    const wp = (D.WP[p.cls] || 0) + p.stars;
+    C.captured.push({ cls: p.cls, stars: p.stars, wp });
+    C.wp += wp;
+    env.ev.push({ t: 'death', sq: S(s, i), id: p.id, side: p.side, cls: p.cls, by: captor, wp, source, name: pieceName(p) });
+    logLine(s, env, pieceName(p) + ' falls at ' + S(s, i) + (wp ? ' (+' + wp + ' WP)' : '') + '.', 'death');
+    spiritAdd(s, p.side, 1, 'vengeance', env);
+    if (s.effects.length) removeEffects(s, function (e) { return e.data && e.data.pieceId === p.id; }, env);
+  }
+  /** non-blow damage (cards, pushes, effects): WP to the other side, no star */
+  function hurt(s, i, amount, source, env, by) {
+    const p = s.board[i];
+    if (!p) return { dealt: 0, killed: false };
+    const dealt = wound(s, i, amount, false, source, env, by);
+    if (p.hp <= 0) { kill(s, i, source, env); return { dealt, killed: true }; }
+    return { dealt, killed: false };
+  }
+  function heal(s, i, n, source, env) {
+    const p = s.board[i];
+    if (!p) return 0;
+    const v = Math.min(p.maxHp, p.hp + n), dlt = v - p.hp;
+    if (dlt <= 0) return 0;
+    p.hp = v;
+    env.ev.push({ t: 'heal', sq: S(s, i), id: p.id, amount: dlt, hp: v, source });
+    return dlt;
+  }
+  function relocate(s, from, to) { const p = s.board[from]; s.board[from] = null; s.board[to] = p; }
+  /** Push rule (§5.4): steps in direction (dc, dr); off-board / any piece / water → stop and take 1 damage */
+  function push(s, i, dc, dr, steps, source, env, by) {
+    const p = s.board[i];
+    if (!p) return null;
+    const N = s.size, T = terrain(s), start = i;
+    let cur = i, blocked = false;
+    for (let k = 0; k < steps; k++) {
+      const c = cur % N + dc, r = Math.floor(cur / N) + dr;
+      if (c < 0 || r < 0 || c >= N || r >= N) { blocked = true; break; }
+      const t = r * N + c;
+      if (s.board[t] || T.water[t]) { blocked = true; break; }
+      relocate(s, cur, t); cur = t;
+    }
+    if (cur !== start && p.cls === 'P') p.moved = true;
+    env.ev.push({ t: 'push', from: S(s, start), to: S(s, cur), id: p.id, blocked });
+    let res = { from: start, to: cur, blocked, killed: false };
+    if (blocked) res.killed = hurt(s, cur, 1, source, env, by).killed;
+    return res;
+  }
+  function roll(s, env, info) {
+    let f;
+    if (env.faces && env.faces.length) f = env.faces.shift();
+    else f = RNG.d20(s.cfg.seed, s.ply, s.dieK);
+    s.dieK++;
+    s.lastRollPly = s.ply;
+    if (info) env.ev.push(Object.assign({ t: 'roll', face: f }, info));
+    return f;
+  }
+  function promote(s, i, cls, env) {
+    const p = s.board[i];
+    p.promoted = cls; p.cls = cls;
+    p.maxHp = baseHp(cls, p.army, s.cfg.tier) + (p.stars >= D.STAR_CAP ? 1 : 0) + (p.hpBonus || 0);
+    p.hp = p.maxHp;
+    env.ev.push({ t: 'promote', sq: S(s, i), id: p.id, cls });
+    logLine(s, env, pieceName(p) + ' is promoted to ' + D.CLASSES[cls].name + ' at ' + S(s, i) + '.', 'promote');
+  }
+  function addStars(s, i, n, wasPawn, env) {
+    const p = s.board[i];
+    if (!p) return;
+    if (p.stars < D.STAR_CAP) {
+      const before = p.stars;
+      p.stars = Math.min(D.STAR_CAP, p.stars + n);
+      env.ev.push({ t: 'star', sq: S(s, i), id: p.id, stars: p.stars, delta: p.stars - before });
+      if (before < D.STAR_CAP && p.stars >= D.STAR_CAP) {
+        p.maxHp += 1; p.hp = Math.min(p.maxHp, p.hp + 1);
+        env.ev.push({ t: 'legend', sq: S(s, i), id: p.id, name: pieceName(p), hp: p.hp, maxHp: p.maxHp });
+        beat(s, env, 'legend', { name: pieceName(p), army: armyName(p.army), sq: S(s, i) });
+      }
+    }
+    if (wasPawn && !p.fieldName) {
+      const names = D.FIELD_NAMES[p.army];
+      if (names) {
+        const P = s.players[p.side];
+        p.fieldName = names[P.fieldNameIdx % names.length];
+        P.fieldNameIdx++;
+        env.ev.push({ t: 'fieldName', sq: S(s, i), id: p.id, name: p.fieldName });
+        beat(s, env, 'fieldName', { sq: S(s, i), name: p.fieldName, 'class': className(p), army: armyName(p.army) });
+      }
+    }
+  }
+  function flipSide(s, i, toSide, env) {
+    const p = s.board[i];
+    removeEffects(s, function (e) { return e.data && e.data.pieceId === p.id; }, env);
+    p.side = toSide; p.army = s.players[toSide].army; p.turncoat = true; p.exhausted = true; p.moved = true;
+    p.status.stun = false; p.status.pacified = false;
+    env.ev.push({ t: 'turncoat', sq: S(s, i), id: p.id, side: toSide });
+    beat(s, env, 'turncoat', { sq: S(s, i), 'class': className(p), name: pieceName(p), army: armyName(p.army) });
+    logLine(s, env, pieceName(p) + ' turns his coat at ' + S(s, i) + '.', 'turncoat');
+  }
+
+  // ---------------------------------------------------------------- turn flow
+  function turnStart(s, side, ev, env) {
+    env = env.ev ? env : { ev, sim: env.sim };
+    s.turn = side;
+    const P = s.players[side];
+    if (spiritOn(s)) spiritAdd(s, side, 1, 'dawn', env);
+    removeEffects(s, function (e) { return e.owner === side && e.expires === 'ownerNextTurn'; }, env);
+    P.cardPlayed = false;
+    env.ev.push({ t: 'turn', side, round: s.round, ply: s.ply });
+    if (!env.sim) {
+      const threats = perilFor(s, side);
+      if (threats.length) {
+        const a = D.ARMIES[P.army], top = threats[0], cls = D.CLASSES[s.board[I(s, top.from)].cls].name;
+        env.ev.push({ t: 'peril', side, threats, text: (a ? a.perilText : 'King in peril') + ' · ' + cls + ' ' + Math.round(top.hit * 100) + '%' });
+      }
+    }
+  }
+  function endTurn(s, env, action) {
+    const side = s.turn, opp = other(side);
+    const b = s.board;
+    for (let i = 0; i < b.length; i++) {
+      const p = b[i];
+      if (!p || p.side !== side) continue;
+      if (p.status.stun) { p.status.stun = false; env.ev.push({ t: 'status', sq: S(s, i), id: p.id, status: 'stun', on: false }); }
+      if (p.status.pacified) { p.status.pacified = false; env.ev.push({ t: 'status', sq: S(s, i), id: p.id, status: 'pacified', on: false }); }
+      p.exhausted = false;
+    }
+    for (let k = s.effects.length - 1; k >= 0; k--) {
+      const e = s.effects[k];
+      if (e.expires === 'twoOpponentTurns' && e.owner === opp) {
+        e.data.left = (e.data.left == null ? 2 : e.data.left) - 1;
+        if (e.data.left <= 0) removeEffectAt(s, k, env);
+      }
+    }
+    const P = s.players[side];
+    if (cardsOn(s)) while (P.hand.length < D.HAND_SIZE && P.deck.length) P.hand.push(P.deck.shift());
+    s.pending = null; s.turnFlags = {};
+    ['p1', 'p2'].forEach(function (x) { s.trail[x] = Math.max(s.trail[x], s.players[other(x)].wp - s.players[x].wp); });
+    if (side === 'p2') {
+      s.round++;
+      const B = boardDef(s);
+      if (isSkirmish(s)) {
+        const cap = s.cfg.skirmish.cap || B.roundCap || 12;
+        if (s.round > cap) { capEnd(s, env); return; }
+      } else if (B.dusk && s.round > B.dusk) { duskEnd(s, env, action); return; }
+    }
+    s.ply++; s.dieK = 0;
+    turnStart(s, opp, env.ev, env);
+  }
+  function duskScore(state, side) {
+    const P = state.players[side];
+    let v = P.wp;
+    if (!tierOf(state).duskExtras) return v;
+    const T = terrain(state), opp = other(side);
+    for (let i = 0; i < state.board.length; i++) {
+      const p = state.board[i];
+      if (!p) continue;
+      if (p.side === side && T.fort[i] && tierOf(state).forts) v++;
+      if (p.side === opp && p.cls === 'K') v += p.maxHp - p.hp;
+    }
+    return v;
+  }
+  function finish(s, winner, reason, env, extra) {
+    s.over = Object.assign({ winner, reason }, extra || {});
+    const army = armyName(s.players[winner].army);
+    if (reason === 'wp') beat(s, env, 'wpWin', { army });
+    if (reason === 'dusk' || reason === 'duel') beat(s, env, 'dusk', { army });
+    if (s.trail[winner] >= 4) beat(s, env, 'comeback', { army });
+    env.ev.push({ t: 'win', winner, reason });
+    logLine(s, env, 'The ' + army + ' win (' + reason + ').', 'win');
+  }
+  function duskEnd(s, env, action) {
+    const a = duskScore(s, 'p1'), b = duskScore(s, 'p2');
+    if (a !== b) { finish(s, a > b ? 'p1' : 'p2', 'dusk', env, { score: { p1: a, p2: b } }); return; }
+    const faces = action && action.duel ? action.duel.slice() : [];
+    const k1 = kingIdx(s, 'p1'), k2 = kingIdx(s, 'p2');
+    const st1 = k1 >= 0 ? s.board[k1].stars : 0, st2 = k2 >= 0 ? s.board[k2].stars : 0;
+    const rolls = [];
+    let winner = null;
+    for (let n = 0; n < 100 && !winner; n++) {
+      const f1 = faces.length ? faces.shift() : RNG.d20(s.cfg.seed, s.ply, s.dieK); s.dieK++;
+      const f2 = faces.length ? faces.shift() : RNG.d20(s.cfg.seed, s.ply, s.dieK); s.dieK++;
+      rolls.push({ p1: f1, p2: f2 });
+      if (f1 + st1 !== f2 + st2) winner = f1 + st1 > f2 + st2 ? 'p1' : 'p2';
+    }
+    s.lastRollPly = s.ply;
+    env.ev.push({ t: 'duel', rolls, stars: { p1: st1, p2: st2 }, winner: winner || 'p2' });
+    finish(s, winner || 'p2', 'duel', env, { score: { p1: a, p2: b }, duel: rolls });
+  }
+  function capEnd(s, env) {
+    const a = s.players.p1.wp, b = s.players.p2.wp;
+    const init = s.cfg.skirmish.initiator || 'p1';
+    finish(s, a !== b ? (a > b ? 'p1' : 'p2') : other(init), 'cap', env, { score: { p1: a, p2: b } });
+  }
+  function leaderLost(s, side) {
+    const ids = s.leaders[side];
+    for (let k = 0; k < ids.length; k++) {
+      const i = findId(s, ids[k]);
+      if (i < 0 || s.board[i].side !== side) return true;
+    }
+    return false;
+  }
+  function checkWin(s, actor, env) {
+    if (s.over) return;
+    const def = other(actor), sk = isSkirmish(s);
+    const kd1 = s.kings.p1 && kingIdx(s, 'p1') < 0, kd2 = s.kings.p2 && kingIdx(s, 'p2') < 0;
+    if (kd1 || kd2) {
+      const w = kd1 && kd2 ? def : (kd1 ? 'p2' : 'p1');
+      if (!sk) beat(s, env, 'regicide', { name: env.lastAttacker || armyName(s.players[w].army), target: env.lastTarget || 'the King', sq: env.lastSq || '' });
+      finish(s, w, sk ? 'leader' : 'regicide', env);
+      return;
+    }
+    const tgt = boardDef(s).wpTarget;
+    if (tgt) {
+      const r1 = s.players.p1.wp >= tgt, r2 = s.players.p2.wp >= tgt;
+      if (r1 || r2) {
+        let w;
+        if (r1 && r2) { const a = s.players.p1.wp, b = s.players.p2.wp; w = a === b ? def : (a > b ? 'p1' : 'p2'); }
+        else w = r1 ? 'p1' : 'p2';
+        finish(s, w, 'wp', env);
+        return;
+      }
+    }
+    if (sk) {
+      const l1 = leaderLost(s, 'p1'), l2 = leaderLost(s, 'p2');
+      if (l1 || l2) { finish(s, l1 && l2 ? def : (l1 ? 'p2' : 'p1'), 'leader', env); return; }
+      const rt1 = s.players.p2.captured.length >= Math.ceil(s.start.p1 / 2);   // p1 routed
+      const rt2 = s.players.p1.captured.length >= Math.ceil(s.start.p2 / 2);
+      if (rt1 || rt2) finish(s, rt1 && rt2 ? def : (rt1 ? 'p2' : 'p1'), 'rout', env);
+    }
+  }
+
+  // ---------------------------------------------------------------- validation helpers
+  function sameTargets(a, b) {
+    if ((a || []).length !== (b || []).length) return false;
+    const x = (a || []).slice().sort().join(','), y = (b || []).slice().sort().join(',');
+    return x === y;
+  }
+  function targetsLegal(sets, targets) {
+    for (let k = 0; k < sets.length; k++) if (sameTargets(sets[k], targets)) return true;
+    return false;
+  }
+  function anyMoveOrAttack(s, side) {
+    for (let i = 0; i < s.board.length; i++) {
+      const p = s.board[i];
+      if (p && p.side === side && pendingFilter(s, i, moveGen(s, i, false)).length) return true;
+    }
+    return false;
+  }
+  function fail(msg) { throw new Error('Illegal action: ' + msg); }
+
+  // ---------------------------------------------------------------- actions
+  function doCommand(s, act, env) {
+    const side = s.turn, P = s.players[side];
+    if (s.pending) fail('finish the current action first');
+    if (P.cardPlayed) fail('one card per turn');
+    const F = FX();
+    let fx, cost = 0, id = act.id, name;
+    if (act.type === 'card') {
+      if (!cardsOn(s)) fail('cards are off at this tier');
+      const c = D.card(id);
+      if (!c || P.hand.indexOf(id) < 0) fail('card not in hand');
+      if (c.type === 'strike') fail('a Strike is declared with its attack');
+      if (c.cost > P.spirit) fail('not enough Spirit');
+      fx = F.CARD_FX[id]; cost = c.cost; name = c.name;
+    } else if (act.type === 'commander') {
+      if (!tierOf(s).commander) fail('Commander Powers are Tier 3');
+      if (P.cpUsed) fail('Commander Power already used');
+      id = D.ARMIES[P.army] && D.ARMIES[P.army].commander;
+      if (!id) fail('no Commander Power');
+      cost = D.COMMANDERS[id].cost;
+      if (cost > P.spirit) fail('not enough Spirit');
+      fx = F.COMMANDER_FX[id]; name = D.COMMANDERS[id].name;
+    } else {
+      if (P.stratagems.indexOf(id) < 0) fail('stratagem not held');
+      fx = F.STRAT_FX[id];
+      name = (BC.region1 && BC.region1.STRATAGEMS && BC.region1.STRATAGEMS[id] && BC.region1.STRATAGEMS[id].name) || id;
+    }
+    const targets = act.targets || [];
+    if (!targetsLegal(fx.targets(s, side), targets)) fail('bad targets for ' + id);
+    if (act.type === 'card') {
+      P.hand.splice(P.hand.indexOf(id), 1);
+      P.deck.push(id);
+    } else if (act.type === 'commander') P.cpUsed = true;
+    else P.stratagems.splice(P.stratagems.indexOf(id), 1);
+    P.cardPlayed = true;
+    env.ev.push({ t: 'card', side, id, kind: act.type, targets: targets.slice(), cost });
+    pay(s, side, cost, env);
+    logLine(s, env, armyName(P.army) + ' play ' + name + (targets.length ? ' (' + targets.join(', ') + ')' : '') + '.', 'card');
+    fx.play(s, side, targets, env);
+  }
+
+  function doMove(s, act, env) {
+    const side = s.turn, a = I(s, act.from), b = I(s, act.to);
+    const p = a >= 0 ? s.board[a] : null;
+    if (!p || p.side !== side) fail('no piece of yours on ' + act.from);
+    const m = pendingFilter(s, a, moveGen(s, a, false)).find(function (x) { return x.to === b && x.type !== 'attack'; });
+    if (!m) fail(act.from + '→' + act.to + ' is not a legal move');
+    const N = s.size;
+    if (m.type === 'castle') {
+      const r = Math.floor(a / N), kc = b % N, dir = kc > a % N ? 1 : -1;
+      const rf = r * N + (dir > 0 ? N - 1 : 0), rt = b - dir;
+      relocate(s, a, b); relocate(s, rf, rt);
+      p.moved = true; s.board[rt].moved = true;
+      env.ev.push({ t: 'castle', side, king: { from: act.from, to: act.to }, rook: { from: S(s, rf), to: S(s, rt) } });
+      logLine(s, env, pieceName(p) + ' castles (' + act.from + '→' + act.to + ').', 'move');
+      return b;
+    }
+    relocate(s, a, b);
+    p.moved = true;
+    env.ev.push({ t: 'move', from: act.from, to: act.to, id: p.id, side });
+    logLine(s, env, pieceName(p) + ' ' + act.from + '→' + act.to + '.', 'move');
+    if (m.promo) promote(s, b, act.promo === 'N' ? 'N' : 'Q', env);
+    return b;
+  }
+
+  /** the attack resolver (§5.4). Returns {to: attacker index after, killed} */
+  function doAttack(s, act, env, shot) {
+    const side = s.turn, a = I(s, act.from), d = I(s, act.to);
+    const att = a >= 0 ? s.board[a] : null, def = d >= 0 ? s.board[d] : null;
+    if (!att || att.side !== side) fail('no piece of yours on ' + act.from);
+    if (!def || def.side === side) fail('no enemy on ' + act.to);
+    const P = s.players[side], tier = tierOf(s), F = FX();
+    // 1 validate
+    if (shot) {
+      if (s.pending) fail('finish the current action first');
+      if (!skillReady(s, att, 'arquebus')) fail('no arquebus shot');
+      if (arquebusTargets(s, a).indexOf(d) < 0) fail('target not in the line of fire');
+    } else {
+      const ok = pendingFilter(s, a, moveGen(s, a, false)).some(function (x) { return x.to === d && x.type === 'attack'; });
+      if (!ok) fail(act.from + '→' + act.to + ' is not a legal attack');
+    }
+    // 2 strike / fate / skill checks
+    let strike = null;
+    if (act.strike) {
+      strike = D.card(act.strike);
+      if (!cardsOn(s) || !strike || strike.type !== 'strike') fail('not a Strike card');
+      if (P.hand.indexOf(strike.id) < 0) fail('Strike card not in hand');
+      if (P.cardPlayed || s.pending) fail('one card per turn');
+      if (strike.cost > P.spirit) fail('not enough Spirit');
+      if (strike.target.attackerCls && strike.target.attackerCls.indexOf(att.cls) < 0) fail(strike.name + ' cannot be used by this piece');
+    }
+    if (act.fate && (!tier.fate || P.fate < 1)) fail('no Fate to spend');
+    if (act.skill && (act.skill !== 'sutemi' || !skillReady(s, att, 'sutemi') || att.cls !== 'P')) fail('skill not available');
+    const ctx = combatCtx(s, a, d, { strike: act.strike, fate: act.fate, skill: act.skill, shot });
+    const od = oddsFromCtx(ctx);
+    env.shield = {};
+    if (att.armour) env.shield[att.id] = true;
+    if (def.armour) env.shield[def.id] = true;
+    if (strike) {
+      P.hand.splice(P.hand.indexOf(strike.id), 1);
+      P.deck.push(strike.id);
+      P.cardPlayed = true;
+      env.ev.push({ t: 'card', side, id: strike.id, kind: 'strike', targets: [act.from, act.to], cost: strike.cost });
+      pay(s, side, strike.cost, env);
+    }
+    if (act.fate) { P.fate -= 1; env.ev.push({ t: 'fate', side, delta: -1, value: P.fate, reason: 'spent' }); }
+    if (act.skill) useSkill(s, att, act.skill);
+    if (shot) useSkill(s, att, 'arquebus');
+    if (s.pending && s.pending.kind === 'niten') useSkill(s, att, 'niten');
+    // 4 roll
+    const table = act.face != null;
+    const f1 = table ? act.face : RNG.d20(s.cfg.seed, s.ply, s.dieK); s.dieK++;
+    let f2 = null;
+    if (ctx.flags.advantage) { f2 = act.face2 != null ? act.face2 : RNG.d20(s.cfg.seed, s.ply, s.dieK); s.dieK++; }
+    const face = f2 == null ? f1 : Math.max(f1, f2);
+    s.lastRollPly = s.ply;
+    if (ctx.flags.peach) removeEffects(s, function (e) { return e.kind === 'advantageNext' && e.owner === side; }, env);
+    // 5–7 band + outcome hooks
+    const raw = bandOf(face, ctx.mod, ctx.ichigeki);
+    const o = outcomeOf(ctx, raw);
+    if (o.nw) useSkill(s, def, 'ninetyWinters');
+    const band = o.band;
+    const cev = { t: 'combat', side, from: act.from, to: act.to, attId: att.id, defId: def.id,
+      faces: f2 == null ? [f1] : [f1, f2], face, mod: ctx.mod, breakdown: od.breakdown, band, rawBand: raw, ranged: ctx.ranged,
+      dmgAtt: 0, dmgDef: 0, dmgRolled: o.destroy ? 'destroy' : o.dmgDef, killedAtt: false, killedDef: false, movedIn: false, table,
+      need: od.need, kill: od.kill, hit: od.hit,
+      strike: strike ? strike.id : null, fate: !!act.fate, ninetyWinters: o.nw };
+    env.ev.push(cev);
+    env.lastAttacker = pieceName(att); env.lastTarget = pieceName(def); env.lastSq = act.to;
+    // 8–9 damage + protections
+    const attName = pieceName(att), defName = pieceName(def), defWasPawn = def.cls === 'P', attWasPawn = att.cls === 'P';
+    cev.dmgDef = wound(s, d, o.dmgDef, o.destroy, 'combat', env, attName);
+    cev.dmgAtt = wound(s, a, o.dmgAtt, false, 'combat', env, defName);
+    const defDead = def.hp <= 0, attDead = att.hp <= 0;
+    cev.killedDef = defDead; cev.killedAtt = attDead;
+    if (band === 'cut') beat(s, env, 'cut', { name: attName, target: defName, sq: act.to });
+    // 10 deaths
+    if (defDead) kill(s, d, 'combat', env);
+    if (attDead) kill(s, a, 'combat', env);
+    // 11 move-in
+    let at = attDead ? -1 : a;
+    if (defDead && !attDead && (band === 'hit' || band === 'cut' || band === 'clash') && !hasSkill(att, 'palanquin') && !shot) {
+      relocate(s, a, d); at = d; att.moved = true; cev.movedIn = true;
+      env.ev.push({ t: 'move', from: act.from, to: act.to, id: att.id, side, capture: true });
+      const far = side === 'p1' ? s.size - 1 : 0;
+      if (att.cls === 'P' && Math.floor(d / s.size) === far && !att.turncoat) promote(s, d, act.promo === 'N' ? 'N' : 'Q', env);
+    }
+    // 12 stars
+    if (defDead && !attDead) addStars(s, at, 1 + (ctx.flags.starBonus || 0), attWasPawn, env);
+    if (attDead && !defDead && (band === 'riposte' || band === 'clash')) addStars(s, d, 1, defWasPawn, env);
+    // 13 fate (the attacking side earns it even if the attacker fell to a Riposte)
+    if (tier.fate && cev.dmgDef === 0 && (band === 'repelled' || band === 'riposte') && !ctx.ranged && P.fate < D.FATE_CAP) {
+      P.fate++; env.ev.push({ t: 'fate', side, delta: 1, value: P.fate, reason: 'repelled' });
+    }
+    logLine(s, env, attName + ' (' + act.from + ') attacks ' + defName + ' (' + act.to + '): ' + face + (ctx.mod >= 0 ? '+' : '') + ctx.mod +
+      ' → ' + band.toUpperCase() + (table ? ' (table die)' : '') + '.', 'combat');
+    // 14 after hooks
+    const actx = { state: s, side, att, def, a, d, at, from: act.from, to: act.to, band, raw, defDead, attDead, movedIn: cev.movedIn,
+      ctx, act, env, strikeTargets: act.strikeTargets || null, skillTarget: act.skillTarget || null };
+    if (ctx.sfx && ctx.sfx.after) ctx.sfx.after(actx);
+    if (act.skill === 'sutemi') F.SKILL_FX.sutemi.after(actx);
+    const atNow = findId(s, att.id);
+    actx.at = atNow;
+    if (atNow >= 0) {
+      if (hasSkill(att, 'yabusame')) F.SKILL_FX.yabusame.after(actx);
+      actx.at = findId(s, att.id);
+      if (hasSkill(att, 'ironClub')) F.SKILL_FX.ironClub.after(actx);
+    }
+    s.pending = null;
+    if (findId(s, att.id) >= 0 && hasSkill(att, 'niten')) F.SKILL_FX.niten.after(actx);
+    env.shield = null;
+    return { at: findId(s, att.id), killed: defDead };
+  }
+
+  function doRest(s, act, env) {
+    const i = I(s, act.sq), p = i >= 0 ? s.board[i] : null;
+    if (s.pending) fail('finish the current action first');
+    if (!p || p.side !== s.turn || p.hp >= p.maxHp) fail('Rest needs one of your wounded pieces');
+    heal(s, i, 1, 'rest', env);
+    logLine(s, env, pieceName(p) + ' rests at ' + act.sq + ' (+1♥).', 'rest');
+  }
+  function doSkill(s, act, env) {
+    const a = I(s, act.from), p = a >= 0 ? s.board[a] : null;
+    if (!p || p.side !== s.turn) fail('no piece of yours on ' + act.from);
+    if (act.id === 'arquebus') { doAttack(s, act, env, true); return; }
+    if (act.id !== 'kabukiSwap') fail('unknown skill ' + act.id);
+    if (s.pending) fail('finish the current action first');
+    if (!skillReady(s, p, 'kabukiSwap')) fail('Kabuki Swap already used');
+    const b = I(s, act.to);
+    if (kabukiTargets(s, a).indexOf(b) < 0) fail('swap target must be a friendly piece within 2 squares');
+    const q = s.board[b];
+    s.board[a] = q; s.board[b] = p;
+    useSkill(s, p, 'kabukiSwap');
+    env.ev.push({ t: 'swap', a: act.from, b: act.to, ids: [p.id, q.id], source: 'kabukiSwap' });
+    logLine(s, env, pieceName(p) + ' swaps places with ' + pieceName(q) + '.', 'move');
+  }
+
+  function apply(state, action, io) {
+    io = io || {};
+    if (!action || !action.type) fail('missing action');
+    if (state.over) fail('the match is over');
+    const s = cloneState(state, !!io.sim);
+    const env = { ev: [], sim: !!io.sim, faces: action.faces ? action.faces.slice() : null };
+    const side = s.turn, P = s.players[side];
+    let ends = true;
+    switch (action.type) {
+      case 'card': case 'commander': case 'stratagem':
+        doCommand(s, action, env); ends = false; break;
+      case 'move': {
+        const smoke = s.turnFlags.smoke && !s.pending;
+        const at = doMove(s, action, env);
+        if (smoke && setSmoke(s, at, false)) ends = false;
+        break;
+      }
+      case 'attack': {
+        const smoke = s.turnFlags.smoke && !s.pending;
+        const r = doAttack(s, action, env, false);
+        if (s.pending) ends = false;
+        else if (smoke && r.at >= 0 && setSmoke(s, r.at, true)) ends = false;
+        break;
+      }
+      case 'skill': doSkill(s, action, env); if (s.pending && s.pending.kind === 'niten') ends = false; break;
+      case 'rest': doRest(s, action, env); break;
+      case 'pass':
+        if (!s.pending && anyMoveOrAttack(s, side)) fail('Pass only when no move or attack exists');
+        logLine(s, env, armyName(P.army) + ' pass.', 'pass');
+        break;
+      case 'surrender':
+        finish(s, other(side), 'surrender', env); ends = false; break;
+      case 'retreat': {
+        if (!isSkirmish(s) || s.pending || P.cardPlayed) fail('Retreat only at the start of a skirmish turn');
+        const h = s.board.findIndex(function (p) { return p && p.side === side && (p.crewUid === 'hero' || p.cls === 'K'); });
+        const home = side === 'p1' ? 0 : s.size - 1;
+        if (h < 0 || Math.floor(h / s.size) !== home) fail('the hero must stand on your first row');
+        finish(s, other(side), 'surrender', env, { retreat: true }); ends = false; break;
+      }
+      default: fail('unknown action type ' + action.type);
+    }
+    if (!s.over) checkWin(s, side, env);
+    if (!s.over && ends) endTurn(s, env, action);
+    return { state: s, events: env.ev };
+  }
+  function setSmoke(s, at, attacked) {
+    const p = s.board[at];
+    if (!p) return false;
+    s.pending = { kind: 'smoke', side: p.side, sq: S(s, at), id: p.id, attacked };
+    s.turnFlags.smoke = false;
+    if (!pendingFilter(s, at, moveGen(s, at, false)).length) { s.pending = null; return false; }
+    return true;
+  }
+  function resolveAttack(state, action, face, face2) {
+    const a = Object.assign({}, action, { type: action.type === 'skill' ? 'skill' : 'attack' });
+    if (face != null) a.face = face;
+    if (face2 != null) a.face2 = face2;
+    return apply(state, a);
+  }
+
+  // ---------------------------------------------------------------- enumeration for AI / tests
+  function legalActions(state, opts) {
+    opts = Object.assign({ cards: true, strikes: true, fate: true, skills: true }, opts || {});
+    const s = state, out = [];
+    if (s.over) return out;
+    const side = s.turn, P = s.players[side], tier = tierOf(s), F = FX();
+    let moveCount = 0;
+    const fateOk = opts.fate && tier.fate && P.fate > 0;
+    // Command step
+    if (!s.pending && !P.cardPlayed && opts.cards) {
+      if (cardsOn(s)) {
+        const seen = {};
+        P.hand.forEach(function (id) {
+          const c = D.card(id);
+          if (seen[id] || !c || c.type === 'strike' || c.cost > P.spirit) return;
+          seen[id] = true;
+          const fx = F.CARD_FX[id];
+          let sets = fx.targets(s, side);
+          if (fx.aiTargets) sets = fx.aiTargets(s, side, sets);
+          sets.forEach(function (t) { out.push({ type: 'card', id, targets: t }); });
+        });
+      }
+      const cid = D.ARMIES[P.army] && D.ARMIES[P.army].commander;
+      if (tier.commander && cid && !P.cpUsed && P.spirit >= D.COMMANDERS[cid].cost) {
+        const fx = F.COMMANDER_FX[cid];
+        let sets = fx.targets(s, side);
+        if (fx.aiTargets) sets = fx.aiTargets(s, side, sets);
+        sets.forEach(function (t) { out.push({ type: 'commander', targets: t }); });
+      }
+      const sSeen = {};
+      P.stratagems.forEach(function (id) {
+        if (sSeen[id]) return;
+        sSeen[id] = true;
+        const fx = F.STRAT_FX[id];
+        let sets = fx.targets(s, side);
+        if (fx.aiTargets) sets = fx.aiTargets(s, side, sets);
+        sets.forEach(function (t) { out.push({ type: 'stratagem', id, targets: t }); });
+      });
+    }
+    const strikes = [];
+    if (opts.strikes && cardsOn(s) && !P.cardPlayed && !s.pending) {
+      const seen = {};
+      P.hand.forEach(function (id) { const c = D.card(id); if (c && c.type === 'strike' && c.cost <= P.spirit && !seen[id]) { seen[id] = true; strikes.push(c); } });
+    }
+    for (let i = 0; i < s.board.length; i++) {
+      const p = s.board[i];
+      if (!p || p.side !== side) continue;
+      const from = S(s, i);
+      const ms = pendingFilter(s, i, moveGen(s, i, false));
+      for (let k = 0; k < ms.length; k++) {
+        const m = ms[k], to = S(s, m.to);
+        moveCount++;
+        if (m.type !== 'attack') {
+          if (m.promo) { out.push({ type: 'move', from, to, promo: 'Q' }); out.push({ type: 'move', from, to, promo: 'N' }); }
+          else out.push({ type: 'move', from, to });
+          continue;
+        }
+        const base = m.promo ? { type: 'attack', from, to, promo: 'Q' } : { type: 'attack', from, to };
+        const variants = [base];
+        strikes.forEach(function (c) {
+          if (c.target.attackerCls && c.target.attackerCls.indexOf(p.cls) < 0) return;
+          variants.push(Object.assign({}, base, { strike: c.id }));
+        });
+        if (opts.skills && p.cls === 'P' && skillReady(s, p, 'sutemi')) variants.push(Object.assign({}, base, { skill: 'sutemi' }));
+        const n = variants.length;
+        for (let v = 0; v < n; v++) {
+          out.push(variants[v]);
+          if (fateOk) out.push(Object.assign({}, variants[v], { fate: true }));
+        }
+      }
+      if (!s.pending && opts.skills) {
+        if (skillReady(s, p, 'kabukiSwap')) kabukiTargets(s, i).forEach(function (t) { out.push({ type: 'skill', id: 'kabukiSwap', from, to: S(s, t) }); });
+        if (skillReady(s, p, 'arquebus')) arquebusTargets(s, i).forEach(function (t) { out.push({ type: 'skill', id: 'arquebus', from, to: S(s, t) }); });
+      }
+      if (!s.pending && p.hp < p.maxHp) out.push({ type: 'rest', sq: from });
+    }
+    if (s.pending || !moveCount) out.push({ type: 'pass' });
+    return out;
+  }
+
+  // ---------------------------------------------------------------- misc public helpers
+  function isOver(state) { return state.over ? { winner: state.over.winner, reason: state.over.reason } : null; }
+  /** stack = [{state, events}] snapshots taken at the start of each human turn (top = last); current = live state */
+  function canUndo(stack, current) {
+    if (!stack || !stack.length) return false;
+    const snap = stack[stack.length - 1];
+    const cur = current || snap.current;
+    if (!cur) return false;
+    return cur.lastRollPly < snap.state.ply;
+  }
+  function perilFor(state, side) {
+    const k = kingIdx(state, side), out = [];
+    if (k < 0) return out;
+    for (let i = 0; i < state.board.length; i++) {
+      const p = state.board[i];
+      if (!p || p.side === side) continue;
+      const ms = moveGen(state, i, false);
+      for (let j = 0; j < ms.length; j++) {
+        if (ms[j].to === k && ms[j].type === 'attack') {
+          const o = oddsIdx(state, i, k, {});
+          out.push({ from: S(state, i), to: S(state, k), kill: o.kill, hit: o.hit, cls: p.cls, name: pieceName(p) });
+          break;
+        }
+      }
+    }
+    out.sort(function (x, y) { return (y.kill - x.kill) || (y.hit - x.hit); });
+    return out;
+  }
+  function coinFlip(seed) { return RNG.hash32(seed >>> 0, 0xC0FF, 1) & 1; }
+  function setHand(state, side, hand, spirit) {
+    const s = clone(state);
+    s.players[side].hand = hand.slice();
+    if (spirit != null) s.players[side].spirit = spirit;
+    return s;
+  }
+  function canPlay(state, id) {
+    const side = state.turn, P = state.players[side], c = D.card(id);
+    if (!c) return { ok: false, reason: 'Unknown card' };
+    if (state.over) return { ok: false, reason: 'The match is over' };
+    if (!cardsOn(state)) return { ok: false, reason: 'Cards unlock at Tier 2' };
+    if (P.hand.indexOf(id) < 0) return { ok: false, reason: 'Not in your hand' };
+    if (P.cardPlayed || state.pending) return { ok: false, reason: 'One card per turn' };
+    if (c.cost > P.spirit) return { ok: false, reason: 'Needs ' + c.cost + ' ' + ((D.ARMIES[P.army] || {}).spiritName || 'Spirit') };
+    if (c.type === 'strike') {
+      const any = state.board.some(function (p, i) {
+        return p && p.side === side && (!c.target.attackerCls || c.target.attackerCls.indexOf(p.cls) >= 0) &&
+          moveGen(state, i, false).some(function (m) { return m.type === 'attack'; });
+      });
+      return any ? { ok: true, strike: true, targets: [] } : { ok: false, reason: 'No attack for this Strike' };
+    }
+    const t = FX().CARD_FX[id].targets(state, side);
+    return t.length ? { ok: true, strike: false, targets: t } : { ok: false, reason: 'No legal target' };
+  }
+  function strikeChoices(state, from, to, id) {
+    const fx = FX().CARD_FX[id];
+    if (!fx || !fx.choices) return { max: 0, squares: [] };
+    return fx.choices(state, I(state, from), I(state, to));
+  }
+
+  // internal helpers for cards.js
+  const _ = {
+    I, S, NB, cheb, other, geo, terrain, tierOf, cardsOn, spiritOn, isSkirmish, hasSkill, skillReady, useSkill, skillUsed, skillLimit,
+    pieceName, className, armyName, findId, kingIdx, activeEffect, addEffect, removeEffects, wound, hurt, kill, heal, push, roll,
+    relocate, spiritAdd, flipSide, logLine, beat, moveGen, oddsIdx, combatCtx, baseHp, DIAG, ORTHO, ALL8
+  };
+
+  return { engine: {
+    newMatch, legalMoves, legalActions, support, odds, resolveAttack, apply, isOver, duskScore, canUndo, perilFor,
+    clone, coinFlip, setHand, canPlay, strikeChoices, kingSq, pieceName, bandFace, _
+  } };
+});
