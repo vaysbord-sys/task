@@ -564,7 +564,7 @@
     const adv = !!ctx.flags.advantage, w = adv ? W2 : W1, den = adv ? 400 : 20;
     const cnt = { riposte: 0, repelled: 0, clash: 0, hit: 0, cut: 0 };
     const faces = { riposte: [], repelled: [], clash: [], hit: [], cut: [] };
-    let kill = 0, bleed = 0, attDeath = 0;
+    let kill = 0, killCut = 0, bleed = 0, attDeath = 0;
     const att = ctx.att, def = ctx.def, selfWound = ctx.sfx && ctx.sfx.selfWound, sutemi = ctx.skill === 'sutemi';
     const memo = {};
     for (let f = 1; f <= 20; f++) {
@@ -582,7 +582,7 @@
       }
       cnt[m.band] += w[f - 1];
       faces[m.band].push(f);
-      if (m.kd) kill += w[f - 1];
+      if (m.kd) { kill += w[f - 1]; if (m.band === 'cut') killCut += w[f - 1]; }
       if (m.bleed) bleed += w[f - 1];
       if (m.ad) attDeath += w[f - 1];
     }
@@ -593,7 +593,8 @@
       breakdown: ctx.breakdown.map(function (x) { return { label: x.label, value: x.value, kind: x.kind }; }),
       faces, p, hit, kill: k, bleed: bleed / den, attDeath: attDeath / den,
       need: U.clamp(7 - ctx.mod, 2, 20),
-      headline: k > 0 ? { kind: 'kill', value: Math.round(k * 100) } : { kind: 'hit', value: Math.round(hit * 100) },
+      // ☠ only when a kill is possible without a natural Cut; a kill that needs Heaven's Cut alone headlines ♥hit (GDD §6.3)
+      headline: kill - killCut > 0 ? { kind: 'kill', value: Math.round(k * 100) } : { kind: 'hit', value: Math.round(hit * 100) },
       ranged: ctx.ranged, advantage: adv, ichigeki: ctx.ichigeki
     };
   }
@@ -795,7 +796,7 @@
       if (isSkirmish(s)) {
         const cap = s.cfg.skirmish.cap || B.roundCap || 12;
         if (s.round > cap) { capEnd(s, env); return; }
-      } else if (B.dusk && s.round > B.dusk) { duskEnd(s, env, action); return; }
+      } else if (B.dusk && s.round > B.dusk) { s.round = B.dusk; duskEnd(s, env, action); return; }   // Dusk ends round 16/24: the counter stays there
     }
     s.ply++; s.dieK = 0;
     turnStart(s, opp, env.ev, env);
@@ -817,7 +818,8 @@
     s.over = Object.assign({ winner, reason }, extra || {});
     const army = armyName(s.players[winner].army);
     if (reason === 'wp') beat(s, env, 'wpWin', { army });
-    if (reason === 'dusk' || reason === 'duel') beat(s, env, 'dusk', { army });
+    if (reason === 'dusk') beat(s, env, 'dusk', { army });
+    if (reason === 'duel') beat(s, env, 'duel', { army });
     if (s.trail[winner] >= 4) beat(s, env, 'comeback', { army });
     env.ev.push({ t: 'win', winner, reason });
     logLine(s, env, 'The ' + army + ' win (' + reason + ').', 'win');
@@ -1012,8 +1014,8 @@
     if (shot) useSkill(s, att, 'arquebus');
     if (s.pending && s.pending.kind === 'niten') useSkill(s, att, 'niten');
     // 4 roll
-    const table = act.face != null;
-    const f1 = table ? act.face : RNG.d20(s.cfg.seed, s.ply, s.dieK); s.dieK++;
+    const table = act.face != null && !act.scripted;      // scripted (tutorial) faces are not "table dice"
+    const f1 = act.face != null ? act.face : RNG.d20(s.cfg.seed, s.ply, s.dieK); s.dieK++;
     let f2 = null;
     if (ctx.flags.advantage) { f2 = act.face2 != null ? act.face2 : RNG.d20(s.cfg.seed, s.ply, s.dieK); s.dieK++; }
     const face = f2 == null ? f1 : Math.max(f1, f2);
@@ -1033,6 +1035,9 @@
     env.lastAttacker = pieceName(att); env.lastTarget = pieceName(def); env.lastSq = act.to;
     // 8–9 damage + protections
     const attName = pieceName(att), defName = pieceName(def), defWasPawn = def.cls === 'P', attWasPawn = att.cls === 'P';
+    // the blow is written before its consequences (wounds, deaths, stars) so the Chronicle reads cause → effect
+    logLine(s, env, attName + ' (' + act.from + ') attacks ' + defName + ' (' + act.to + '): ' + face + (ctx.mod >= 0 ? '+' : '') + ctx.mod +
+      ' → ' + band.toUpperCase() + (table ? ' (table die)' : '') + '.', 'combat');
     cev.dmgDef = wound(s, d, o.dmgDef, o.destroy, 'combat', env, attName);
     cev.dmgAtt = wound(s, a, o.dmgAtt, false, 'combat', env, defName);
     const defDead = def.hp <= 0, attDead = att.hp <= 0;
@@ -1056,8 +1061,6 @@
     if (tier.fate && cev.dmgDef === 0 && (band === 'repelled' || band === 'riposte') && !ctx.ranged && P.fate < D.FATE_CAP) {
       P.fate++; env.ev.push({ t: 'fate', side, delta: 1, value: P.fate, reason: 'repelled' });
     }
-    logLine(s, env, attName + ' (' + act.from + ') attacks ' + defName + ' (' + act.to + '): ' + face + (ctx.mod >= 0 ? '+' : '') + ctx.mod +
-      ' → ' + band.toUpperCase() + (table ? ' (table die)' : '') + '.', 'combat');
     // 14 after hooks
     const actx = { state: s, side, att, def, a, d, at, from: act.from, to: act.to, band, raw, defDead, attDead, movedIn: cev.movedIn,
       ctx, act, env, strikeTargets: act.strikeTargets || null, skillTarget: act.skillTarget || null };

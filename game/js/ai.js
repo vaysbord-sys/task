@@ -39,7 +39,7 @@
   const WIN = 1000;
   /** evaluation weights (BUILD_SPEC §8.1 shapes; tuned by self-play, see GDD §8 notes). plan(…, {weights}) overrides. */
   const WEIGHTS = { king: 4, armour: 1.5, danger: 1, shelter: 0.12, home: 0.25, wp: 1.2, wpScale: 0, near: 3, spirit: 0.15,
-    fate: 0.4, fort: 0.5, dusk: 1.5, tactical: 0.5 };
+    fate: 0.4, fort: 0.5, dusk: 1.5, tactical: 0.5, press: 2, capSwing: 3, brawl: 0.8 };
   let CW = WEIGHTS;
   const LEVELS = {
     rookie:  { id: 'rookie',  names: { tokugawa: 'Ashigaru', maurya: 'Padāti' },   budgetMs: 30 },
@@ -90,6 +90,22 @@
     return d;
   }
 
+  /** skirmish pressure for `side`: rank-and-file closing on the enemy leader (or King), so a 12-round fight is a fight, not a stand-off */
+  function pressure(s, side) {
+    const N = s.size, b = s.board, opp = other(side);
+    let lead = -1;
+    for (let i = 0; i < b.length; i++) { const q = b[i]; if (q && q.side === opp && (q.leader || q.cls === 'K')) { lead = i; if (q.leader) break; } }
+    if (lead < 0) return 0;
+    const lc = lead % N, lr = Math.floor(lead / N);
+    let pr = 0;
+    for (let i = 0; i < b.length; i++) {
+      const p = b[i];
+      if (!p || p.side !== side || p.cls === 'K' || p.leader) continue;
+      const d = Math.max(Math.abs(i % N - lc), Math.abs(Math.floor(i / N) - lr));
+      pr += 0.07 * (N - d) + 0.04 * homeDist(s, i, side);
+    }
+    return pr;
+  }
   function homeDist(s, i, side) { const r = Math.floor(i / s.size); return side === 'p1' ? r : s.size - 1 - r; }
   /** Eval from `side`'s point of view. Terminal ±1000; a King's Duel ending is a coin flip (0). */
   function evaluate(s, side, w) {
@@ -143,7 +159,17 @@
       if (P.wp >= B.wpTarget - 2) v += W.near;
       if (Q.wp >= B.wpTarget - 2) v -= W.near;
     }
-    if (X().isSkirmish(s)) v += 0.6 * (P.captured.length - Q.captured.length);   // rout race
+    if (X().isSkirmish(s)) {
+      v += 0.6 * (P.captured.length - Q.captured.length);   // rout race
+      v += W.press * (pressure(s, side) - pressure(s, opp));  // campaign fights are short brawls: close in on the enemy leader
+      // the round cap looms: whoever would lose on the cap (WP, then the side that started the fight) must force the issue
+      const capN = (s.cfg.skirmish && s.cfg.skirmish.cap) || B.roundCap || 12, left = capN - s.round;
+      if (left <= 6) {
+        const init = (s.cfg.skirmish && s.cfg.skirmish.initiator) || 'p1';
+        const capWinner = P.wp !== Q.wp ? (P.wp > Q.wp ? side : opp) : other(init);
+        v += (capWinner === side ? 1 : -1) * W.capSwing * (6 - Math.max(0, left)) / 6;
+      }
+    }
     // Spirit at the cap wastes the next Dawn, so the 6th point is worth nothing extra
     const cap = D.SPIRIT_CAP - 1;
     v += W.spirit * (Math.min(P.spirit, cap) - Math.min(Q.spirit, cap)) + W.fate * (P.fate - Q.fate);
@@ -349,11 +375,12 @@
 
   /** root ranking of main actions by 1-ply EV (with mobility) */
   function rankMains(s, acts, side, ctx) {
-    const out = [];
+    const out = [], skirm = X().isSkirmish(s);
     for (let k = 0; k < acts.length; k++) {
       const a = acts[k];
       if (isCommand(a)) continue;
-      out.push({ a, v: ev1(s, a, side, ctx, true), k });
+      // campaign skirmishes reward the brawl itself (GDD §4.15: short fights): an attack carries a small aggression bonus
+      out.push({ a, v: ev1(s, a, side, ctx, true) + (skirm && isAttack(a) ? CW.brawl : 0), k });
     }
     out.sort(function (x, y) { return (y.v - x.v) || (x.k - y.k); });
     return out;

@@ -51,7 +51,8 @@
          sentence:'Tetsubō Genba\'s men sleep in the mugwort caves above the tree line under a stolen Oda banner, counting other people\'s armour.',
          onEnter:[{ when:['!flag:denBeaten'], encounter:'denBoss' }] },
     D1:{ name:'North Gate (Hokkoku Kaidō)', owner:'west', kind:'exit', checkpoint:true, icon:'⇧',
-         sentence:'A Western toll-post on the road to Ōmi, where rice carts heading for Ishida\'s men are weighed and taxed twice.' },
+         sentence:'A Western toll-post on the road to Ōmi, where rice carts heading for Ishida\'s men are weighed and taxed twice.',
+         services:[ { verb:'steal', label:'Skim the rice-tax box', dc:14, stat:'shadow', oncePerDay:true, ok:['silver+4','heat+1','west-1'], fail:['heat+2','west-1'] } ] },
     C2:{ name:'Mogusa Herb Terraces', owner:'neutral', kind:'district', icon:'🌿',
          sentence:'Ibuki\'s mountain ascetics dry mugwort on bamboo frames and sell moxa that the whole Nakasendō swears by.',
          services:[ { verb:'buy', label:'Moxa', price:2, ok:['item:moxa'] },
@@ -63,14 +64,17 @@
                     { verb:'bribe', label:'Buy the kilns', price:4, when:['!owned:F2','day<=2'], ok:['district:F2'] },
                     { verb:'fight', label:'Drive out the squatters', when:['!owned:F2','day>=3'], fight:{ lineup:'charcoalSquatters', win:['district:F2'] } } ] },
     B3:{ name:'Mt. Sasao Palisade', owner:'west', kind:'hq', icon:'🏯',
-         sentence:'Shima Sakon\'s double palisade of chestnut stakes, with Ishida\'s banner 大一大万大吉 ("one for all, all for one") over the gate.' },
+         sentence:'Shima Sakon\'s double palisade of chestnut stakes, with Ishida\'s banner 大一大万大吉 ("one for all, all for one") over the gate.',
+         services:[ { verb:'steal', label:'Cut a purse in the camp market', dc:13, stat:'shadow', oncePerDay:true, ok:['silver+3','heat+1'], fail:['heat+2','west-1'] } ] },
     D3:{ name:'Maruyama Signal Hill', owner:'east', kind:'location', icon:'🏯',
          sentence:'Kuroda Nagamasa\'s camp on a bald knoll, dry pine stacked beside a beacon pit for the signal that will start the battle.',
-         services:[ { verb:'buy', label:'Arquebus shot', price:1, when:['has:arquebus'], ok:['item:shot'] } ] },
+         services:[ { verb:'buy', label:'Arquebus shot', price:1, when:['has:arquebus'], ok:['item:shot'] },
+                    { verb:'steal', label:'Pocket a courier\'s purse by the beacon pit', dc:14, stat:'shadow', oncePerDay:true, ok:['silver+3','heat+1'], fail:['heat+2','east-1'] } ] },
     E3:{ name:'Kunitomo Gun-Peddlers', owner:'neutral', kind:'district', icon:'🔫',
          sentence:'Two Ōmi gunsmiths have parked twenty wrapped tanegashima in an ox-cart and are selling to whichever army pays first.',
          services:[ { verb:'buy', label:'Arquebus', price:8, priceOwned:4, when:['!has:arquebus'], ok:['item:arquebus'] },
-                    { verb:'bribe', label:'Pay the gunsmiths a retainer', price:5, when:['!owned:E3'], ok:['district:E3'] } ] },
+                    { verb:'bribe', label:'Pay the gunsmiths a retainer', price:5, when:['!owned:E3'], ok:['district:E3'] },
+                    { verb:'steal', label:'Lift a powder flask off the ox-cart', dc:13, stat:'shadow', oncePerDay:true, when:['!owned:E3'], ok:['silver+3','heat+1'], fail:['heat+2'] } ] },
     C4:{ name:'Shimazu Camp', owner:'west', kind:'location', aloof:true, icon:'⛺', disabledVerbs:['steal','intimidate','fight'],   // Talk and Investigate only
          sentence:'1,500 Satsuma men in black lacquer refuse to share a fire with anyone; they say Ishida left them behind at Sunomata and brushed off their lord\'s night-attack plan at Ōgaki.',
          services:[ { verb:'investigate', label:'Watch the Satsuma fires', dc:12, stat:'eye', oncePerDay:true, ok:['intel:shimazu'] } ] },
@@ -78,7 +82,8 @@
          sentence:'A hilltop shrine where, legend says, Prince Ōama handed peaches to his soldiers in 672 before winning the Jinshin War; peach stones still crunch underfoot.',
          services:[ { verb:'investigate', label:'Read the peach omen', dc:12, stat:'eye', when:['day<=4','!flag:peach'], ok:['insp+1','flag:peach'], crit:['strat:peach','insp+1','flag:peach'] } ] },
     H4:{ name:'Okayama Hill, Akasaka', owner:'east', kind:'hq', icon:'🏯',
-         sentence:'A low hill bristling with hollyhock-crest banners, where Ii Naomasa\'s Red Devils polish their scarlet armour and wait for their master.' },
+         sentence:'A low hill bristling with hollyhock-crest banners, where Ii Naomasa\'s Red Devils polish their scarlet armour and wait for their master.',
+         services:[ { verb:'steal', label:'Walk off with a lacquered Red Devil helmet', dc:15, stat:'shadow', oncePerDay:true, ok:['silver+5','heat+2'], fail:['heat+2','east-1'] } ] },
     A5:{ name:'West Gate (Nakasendō to Ōmi)', owner:'neutral', kind:'exit', icon:'⇦',
          sentence:'Beyond the cedar arch the road climbs to Ōmi; refugees with roof beams on their backs walk out faster than soldiers walk in.',
          services:[ { verb:'rest', label:'Refugee fire (heal 1 Wound)', price:0, oncePerDay:true, ok:['wound+1'] } ] },
@@ -103,6 +108,7 @@
                     { verb:'recruit', label:'Hire a rider', price:5, oncePerDay:'hire', when:['crewCount<7'], ok:['crew:hiredRider@1'] },
                     { verb:'recruit', label:'Hire an archer', price:5, oncePerDay:'hire', when:['crewCount<7'], ok:['crew:hiredArcher@1'] },
                     { verb:'steal', label:'Steal a horse', dc:13, stat:'shadow', when:['!has:horse'], ok:['item:horse','heat+1'], fail:['heat+1','east-1'] },
+                    { verb:'steal', label:'Rob the requisition office', dc:14, stat:'shadow', oncePerDay:true, when:['!owned:F5'], ok:['silver+4','heat+1'], fail:['heat+2','east-1'] },
                     { verb:'talk', label:'Headman Gonbei: sell me the station', dc:14, stat:'tongue', when:['!owned:F5'], ok:['district:F5'] },
                     { verb:'bribe', label:'Bribe Gonbei for the station', price:6, when:['!owned:F5'], ok:['district:F5'] } ],
          onEnter:[{ when:['east>=2','!owned:F5'], effects:['district:F5'] }] },
@@ -133,9 +139,11 @@
                     { verb:'bribe', label:'Grease Hiraoka\'s abacus', price:3, when:['!intel:audience'], ok:['intel:audience'] },
                     { verb:'investigate', label:'Study the sentry rota', dc:14, stat:'eye', when:['!intel:rota'], ok:['intel:rota'] } ] },
     G8:{ name:'Kuise Ford', owner:'neutral', kind:'district', icon:'⛵',
-         sentence:'Waist-deep water over gravel, with a ferryman named Sukezō who charges 1 mon to the living and nothing to the drowned.' },
+         sentence:'Waist-deep water over gravel, with a ferryman named Sukezō who charges 1 mon to the living and nothing to the drowned.',
+         services:[ { verb:'steal', label:'Empty Sukezō\'s fare box', dc:12, stat:'shadow', oncePerDay:true, when:['!owned:G8'], ok:['silver+2','heat+1'], fail:['heat+1'] } ] },
     H9:{ name:'Ōgaki Castle', owner:'west', kind:'hq', icon:'🏯', art:'places/jp-castle-icon.webp',
-         sentence:'Ishida Mitsunari\'s borrowed castle: a moat, a tower and a war council arguing in a room too small for it.' },
+         sentence:'Ishida Mitsunari\'s borrowed castle: a moat, a tower and a war council arguing in a room too small for it.',
+         services:[ { verb:'steal', label:'Lift the war council\'s silver tray', dc:16, stat:'shadow', oncePerDay:true, ok:['silver+6','heat+2','insp+1'], fail:['heat+3','west-1'] } ] },
     D10:{ name:'South Gate (Makita road to Ise)', owner:'neutral', kind:'exit', icon:'⇩',
          sentence:'A narrow track south over the hills to Ise; on 21 October 1600 the Shimazu will cut their way down it.' }
   };
@@ -277,14 +285,20 @@
                      enemy:[ {cls:'N',lvl:2,sq:'d6',leader:true,name:'Eastern rider'}, {cls:'P',lvl:1,sq:'a5'}, {cls:'P',lvl:1,sq:'b5'}, {cls:'P',lvl:1,sq:'c5'}, {cls:'P',lvl:1,sq:'d5'}, {cls:'P',lvl:1,sq:'e5'} ] },
     m4Sakon:       { faction:'west', scale:false, cap:12, terrain:{ water:['a3','b3','e3','f3'], ford:['c3','d3'] },
                      enemy:[ {cls:'R',lvl:3,sq:'d6',leader:true,char:'shimaSakon'}, {cls:'B',lvl:2,sq:'c6'}, {cls:'B',lvl:2,sq:'e6'}, {cls:'P',lvl:2,sq:'c5'}, {cls:'P',lvl:2,sq:'d5'}, {cls:'P',lvl:2,sq:'e5'} ] },
-    finaleA:       { faction:'west', scale:false, cap:14, finale:true,
+    finaleA:       { faction:'west', scale:false, cap:14, finale:true, terrain:{ forest:['a3','f3'] },   // the cedars of Matsuo's slope
                      enemy:[ {cls:'B',lvl:3,sq:'d6',leader:true,char:'otani',skills:['palanquin']}, {cls:'R',lvl:3,sq:'c6',name:'Ōtani\'s bodyguard captain'},
                              {cls:'B',lvl:2,sq:'b6'}, {cls:'B',lvl:2,sq:'e6'}, {cls:'P',lvl:2,sq:'b5'}, {cls:'P',lvl:2,sq:'c5'}, {cls:'P',lvl:2,sq:'d5'},
                              {cls:'P',lvl:2,sq:'e5', replaceUnless:'sakon_wounded', with:{ cls:'R', lvl:3, char:'shimaSakon' } } ] },
-    finaleB:       { faction:'east', scale:false, cap:14, finale:true,
+    finaleB:       { faction:'east', scale:false, cap:14, finale:true, terrain:{ forest:['a3','f3'] },
                      enemy:[ {cls:'N',lvl:3,sq:'d6',leader:true,char:'iiNaomasa'}, {cls:'N',lvl:3,sq:'c6',name:'Eastern rider'}, {cls:'N',lvl:2,sq:'b6'}, {cls:'N',lvl:2,sq:'e6'},
                              {cls:'P',lvl:2,sq:'b5'}, {cls:'P',lvl:2,sq:'c5'}, {cls:'P',lvl:2,sq:'d5'}, {cls:'P',lvl:2,sq:'e5', removeIf:'kuise_west_win'} ] }
   };
+  // display names (Chronicle lines, deploy titles, result banners)
+  const LINEUP_NAMES = { aoiPatrol:'the Aoi patrol', daiichiPatrol:'the Daiichi patrol', banditGang:'the bandit gang', banditToll:'the bandit toll',
+    m1Kanbei:'Kanbei\'s roadblock', charcoalSquatters:'the charcoal squatters', matsuoSentries:'the Matsuo sentries', hunter:'the hunter', eliteSquad:'the elite squad',
+    otaniPicket:'Ōtani\'s picket', denBoss:'Genba\'s Den', battleLineEast:'the Battle Line (East)', battleLineWest:'the Battle Line (West)', m3Ito:'Itō\'s garrison',
+    m3Hiraoka:'Hiraoka\'s assault', m4East:'the Kuise ford (Eastern vanguard)', m4Sakon:'the Kuise ford (Shima Sakon)', finaleA:'the slope into Ōtani', finaleB:'the slope into the Red Devils' };
+  Object.keys(LINEUPS).forEach(function (k) { if (!LINEUPS[k].name) LINEUPS[k].name = LINEUP_NAMES[k] || k; });
   const ENDINGS = {
     A: { title:'Aoi Dawn', renown:150, banner:'Vermilion Seal', codex:'endingA',
          text:'By the Hour of the Sheep it was over. Ōtani Yoshitsugu asked a retainer to hide his head so no one would see his face. The Shimazu cut south down the Makita road and lost a nephew doing it. Ishida Mitsunari was found in a woodcutter\'s hut at Furuhashi six days later, and on 6 November 1600 he was beheaded at Rokujō-gawara. Offered a persimmon on the way, he refused it: bad for the phlegm. Three years later Tokugawa Ieyasu was shogun. The peace lasted 265 years.' },
@@ -376,13 +390,21 @@
       onDeadline:['mission:M2=failed'], deadline:'night',
       macros:{ m2done:['flag:m2delivered','intel-:letterKuroda','intel-:letterSakon','mission:M2=done','stat+1'] } },
   
+    // a lost fight is not the end of the day: the fort can be tried once more before nightfall (the second loss fails M3)
     M3:{ day:3, title:'The Fort on Matsuo', steps:[
-      { id:'choose', at:['C9','B8'], when:['day=3','mission:M3=none'], speaker:'hiraoka', line:'The boy wants Itō\'s men out of his fort by nightfall. Itō wants them in. You want silver. Good: we can do sums.',
+      { id:'choose', at:['C9','B8'], when:['day=3','mission:M3=none','!flag:m3lost'], speaker:'hiraoka', line:'The boy wants Itō\'s men out of his fort by nightfall. Itō wants them in. You want silver. Good: we can do sums.',
         options:[
-          { verb:'fight', label:'Help Hiraoka open the postern', fight:{ lineup:'m3Ito', initiator:'hero', win:['scale+1','matsuo+2','west-1','@m3reward'], lose:['mission:M3=failed'] } },
-          { verb:'fight', label:'Help Itō hold the fort', fight:{ lineup:'m3Hiraoka', initiator:'hero', win:['scale-1','west+2','matsuo-2','heat+2','flag:m3ito','@m3reward'], lose:['mission:M3=failed'] } },
+          { verb:'fight', label:'Help Hiraoka open the postern', fight:{ lineup:'m3Ito', initiator:'hero', win:['scale+1','matsuo+2','west-1','@m3reward'], lose:['flag:m3lost'] } },
+          { verb:'fight', label:'Help Itō hold the fort', fight:{ lineup:'m3Hiraoka', initiator:'hero', win:['scale-1','west+2','matsuo-2','heat+2','flag:m3ito','@m3reward'], lose:['flag:m3lost'] } },
           { verb:'talk', label:'✦ "Your lord would rather have you alive at Ōgaki."', when:['any:matsuo>=1|west>=1'], stat:'tongue', dc:15, insp:true,
-            ok:['matsuo+1','west+1','insp+1','@m3reward'] } ] } ],
+            ok:['matsuo+1','west+1','insp+1','@m3reward'] } ] },
+      { id:'retry', at:['C9','B8'], when:['day=3','mission:M3=none','flag:m3lost'], speaker:'hiraoka', line:'They threw you back down the slope. The sun is still up, and the gate is still a gate. Once more, or let the boy wait.',
+        options:[
+          { verb:'fight', label:'The postern again · last chance today', fight:{ lineup:'m3Ito', initiator:'hero', win:['scale+1','matsuo+2','west-1','@m3reward'], lose:['mission:M3=failed'] } },
+          { verb:'fight', label:'Hold the fort for Itō · last chance today', fight:{ lineup:'m3Hiraoka', initiator:'hero', win:['scale-1','west+2','matsuo-2','heat+2','flag:m3ito','@m3reward'], lose:['mission:M3=failed'] } },
+          { verb:'talk', label:'✦ "Your lord would rather have you alive at Ōgaki."', when:['any:matsuo>=1|west>=1'], stat:'tongue', dc:15, insp:true,
+            ok:['matsuo+1','west+1','insp+1','@m3reward'] },
+          { verb:'leave', label:'Not now' } ] } ],
       onDeadline:['mission:M3=failed'], deadline:'night',
       macros:{ m3reward:['silver+3','chest','mission:M3=done','owner:B8=matsuo'] } },
   

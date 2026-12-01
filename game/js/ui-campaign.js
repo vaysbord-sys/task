@@ -419,7 +419,7 @@
     if (st.phase === 'march') text = st.missions.M5 === 'none' ? 'Choose your part in the night' : (where ? 'Reach ' + where : 'Lie low until dawn') + ' · ' + st.marchLeft + ' night turn' + (st.marchLeft === 1 ? '' : 's') + ' left';
     else if (id === 'M6') text = 'Stand on Matsuo Fort B8 or Hiraoka\'s Camp C9 when the Horse strikes';
     else if (status === 'done') text = 'Done · side jobs and districts until Night';
-    else if (status === 'failed') text = 'History happened without you';
+    else if (status === 'failed') text = st.flags['lost_' + id] ? 'You fought, and lost · history moves on without your banner' : 'History happened without you';
     else if (where) text = (status === 'none' ? 'Start: ' : '') + where;
     else if (id === 'M4' && st.hour >= 5) text = 'Too late to choose a side at the Kuise';
     else text = 'Explore · rumours at the Fuwa-ya';
@@ -518,7 +518,7 @@
     var label = v.label.replace(/^✦\s*/, '');
     var html = '<div class="opt" data-k="' + esc(v.key) + '" data-kind="' + v.kind + '"' + (dis ? ' data-dis="1"' : '') + (v.insp ? ' data-insp="1"' : '') + '>' +
       '<button class="opt-main" data-act="opt" data-key="' + esc(v.key) + '"' + (dis ? ' aria-disabled="true" data-why="' + esc(v.reason || 'Not now') + '"' : '') + '>' +
-      '<span class="opt-ic">' + icon(ic) + (opts.num ? '<kbd>' + opts.num + '</kbd>' : '') + '</span>' +
+      '<span class="opt-ic">' + icon(ic) + (opts.num && opts.num <= 10 ? '<kbd>' + (opts.num % 10) + '</kbd>' : '') + '</span>' +
       '<span class="opt-tx"><b>' + (v.insp ? '<i class="spark">✦</i> ' : '') + esc(label) + '</b><small>' + esc(dis ? v.reason : optText(v)) + '</small>' +
       (!dis && (v.kind === 'roll' || v.kind === 'contest' || v.kind === 'opposed') && failText(v.key) ? '<small class="risk">⚠ on a fail: ' + esc(failText(v.key)) + '</small>' : '') + '</span>' + right + '</button>';
     if ((v.kind === 'roll' || v.kind === 'contest' || v.kind === 'opposed') && !dis) html += '<span class="opt-bar" data-band="' + oddsBand(v.p) + '"><i style="--p:' + v.p + '"></i></span>';
@@ -581,7 +581,9 @@
       (sh.closed ? '<p class="sh-closed">' + icon('i-lock') + ' HQ closed to you · ' + esc(FACTION_SHORT[sh.closed]) + ' Standing −2 or lower</p>' : '') +
       npcChips(sh) +
       (here.length ? '<div class="opts">' + here.map(function (v) { return optRow(v, { num: S.desk ? ++n : 0 }); }).join('') + '</div>' : '') +
-      (shop.length ? '<h4 class="sh-h">' + icon('v-bag') + 'Shop <small>buying is free · it does not use your action</small></h4><div class="opts shop">' + shop.map(function (v) { return optRow(v, { num: S.desk ? ++n : 0 }); }).join('') + '</div>' : '') +
+      (shop.length ? (S.desk
+        ? '<details class="shop-d"' + (S.shopOpen ? ' open' : '') + '><summary class="sh-h">' + icon('v-bag') + 'Shop · ' + shop.length + ' for sale <small>buying does not use your action</small></summary><div class="opts shop">' + shop.map(function (v) { return optRow(v, { num: ++n }); }).join('') + '</div></details>'
+        : '<h4 class="sh-h">' + icon('v-bag') + 'Shop <small>buying is free · it does not use your action</small></h4><div class="opts shop">' + shop.map(function (v) { return optRow(v, { num: 0 }); }).join('') + '</div>') : '') +
       (!here.length && !shop.length ? '<p class="sh-empty">' + esc(emptyLine(sh.tile)) + '</p>' : '') +
       actionRow(st);
     return html;
@@ -597,7 +599,26 @@
     return '<div class="sh-actions">' +
       '<button class="btn ghost sm" data-act="tab" data-v="standing">' + icon('h-scale') + '<span>Standing</span></button>' +
       '<button class="btn ghost sm" data-act="tab" data-v="crew">' + icon('h-crew') + '<span>Crew ' + crewN + '/7</span>' + (decs.length ? '<i class="dotn">' + decs.length + '</i>' : '') + '</button>' +
+      (st.phase === 'day' && st.hour < 7 && !st.encounter ? '<button class="btn sm wait" data-act="wait-night" title="End quiet turns until Night (stops at any encounter)">' + icon('h-moon') + '<span>Until Night</span></button>' : '') +
       '<button class="btn sm end" data-act="end">' + icon('h-end') + '<span>' + endLabel + '</span></button></div>';
+  }
+
+  /** a roll waiting for Reroll / Accept that is not on screen as an animation (after a reload, or after leaving and coming back):
+      draw it statically, so the save can always move on */
+  function pendingHTML(st) {
+    var P = st.pending; if (!P || S.pendingResolve) return '';
+    var res = P.res || {}, face = res.face, need = res.need;
+    var label = 'Your check';
+    if (P.where === 'tent') label = 'The Tent Check · ' + (P.side === 'east' ? 'for the East' : 'for the West');
+    else { var v = (C().options(st) || []).find(function (x) { return x.key === P.key; }); if (v && v.label) label = v.label.replace(/^✦\s*/, ''); }
+    return '<div class="pend" role="group" aria-label="A roll is waiting">' +
+      '<b class="pend-h">' + icon('v-die') + esc(label) + '</b>' +
+      '<span class="opt-roll pend-roll"><span class="dice">' + dieHTML(face, res.nat === 1 ? 'nat1' : '') + '</span>' +
+      '<span class="cr-chips"><i class="ch face">' + esc(face) + '</i>' + (need ? '<i class="ch tot">need ' + need + '+</i>' : '') + '</span>' +
+      '<span class="cr-stamp in"><b class="no">✕ ' + (res.nat === 1 ? 'FUMBLE' : 'FAILED') + '</b></span>' +
+      '<span class="cr-btns">' + (P.canReroll ? '<button class="btn sm reroll" data-act="reroll">✦ Reroll · ' + st.hero.insp + ' left</button>' : '') +
+        (P.canSkill ? '<button class="btn sm reroll" data-act="skill">I Do Not Bargain · Heat +1</button>' : '') +
+        '<button class="btn ghost sm" data-act="accept">Accept</button></span></span></div>';
   }
 
   // =================================================================== encounter sheet
@@ -644,15 +665,25 @@
   }
 
   // =================================================================== decisions (over-full crew/slots/stratagems, stat points, chest XP)
+  /** crew cards that can train right now (enough XP and silver, standing at an owned district or the Fuwa-ya) */
+  function trainHTML(st) {
+    if (st.phase === 'skirmish' || st.encounter) return '';
+    var ready = st.crew.filter(function (c) { return c.lvl < 5 && !C().levelUpBlocked(st, c.uid); });
+    if (!ready.length) return '';
+    return '<div class="dec train"><b>' + icon('h-crew') + 'Your crew can train here</b><span class="dec-row">' + ready.map(function (c) {
+      var nx = R().LEVELS[c.lvl + 1], C_ = crewCard(c), sk = C_.skill && nx.skill ? ' · unlocks ' + skillName(C_.skill) : nx.hp ? ' · +1♥' : '';
+      return '<button class="chipb" data-act="levelup" data-v="' + c.uid + '">' + esc(crewName(c)) + ' → L' + (c.lvl + 1) + ' · ' + nx.silver + ' silver' + esc(sk) + '</button>';
+    }).join('') + '</span></div>';
+  }
   function decisionsHTML(st) {
-    var d = C().decisions(st); if (!d.length) return '';
-    return '<div class="decs">' + d.map(function (x) {
+    var d = C().decisions(st), tr = trainHTML(st); if (!d.length) return tr ? '<div class="decs">' + tr + '</div>' : '';
+    return '<div class="decs">' + tr + d.map(function (x) {
       if (x.kind === 'stat') return '<div class="dec"><b>' + icon('h-insp') + 'A stat point to spend (' + x.points + ')</b><span class="dec-row">' +
         ['steel', 'shadow', 'tongue', 'eye'].map(function (k) { return '<button class="chipb" data-act="stat" data-v="' + k + '">' + k.toUpperCase() + ' ' + sign(st.hero.stats[k]) + '</button>'; }).join('') + '</span></div>';
       if (x.kind === 'xp') return '<div class="dec"><b>' + icon('h-crew') + '+' + x.amount + ' XP from the Mission Chest · give it to</b><span class="dec-row">' +
         st.crew.map(function (c) { return '<button class="chipb" data-act="xp" data-v="' + c.uid + '">' + esc(crewName(c)) + ' L' + c.lvl + '</button>'; }).join('') + '</span></div>';
       if (x.kind === 'releaseCrew') return '<div class="dec warn"><b>' + icon('h-crew') + 'Seven is the most you can feed · release ' + x.over + '</b><span class="dec-row">' +
-        st.crew.map(function (c) { return '<button class="chipb" data-act="release" data-v="' + c.uid + '">' + esc(crewName(c)) + ' L' + c.lvl + '</button>'; }).join('') + '</span></div>';
+        st.crew.map(function (c) { return '<button class="chipb' + (S.armRelease === c.uid ? ' on' : '') + '" data-act="release" data-v="' + c.uid + '">' + (S.armRelease === c.uid ? 'Tap again: ' : '') + esc(crewName(c)) + ' L' + c.lvl + '</button>'; }).join('') + '</span></div>';
       if (x.kind === 'dropItem') return '<div class="dec warn"><b>' + icon('h-bag') + 'Six slots · drop ' + x.over + '</b><span class="dec-row">' +
         st.hero.items.filter(function (i) { return R().ITEMS[i].slot; }).map(function (i) { return '<button class="chipb" data-act="drop" data-v="' + i + '">' + esc(R().ITEMS[i].name) + '</button>'; }).join('') + '</span></div>';
       if (x.kind === 'discardStrat') return '<div class="dec warn"><b>' + icon('i-cloud') + 'Two stratagems at most · discard ' + x.over + '</b><span class="dec-row">' +
@@ -679,10 +710,10 @@
         (next ? '<span class="xps" aria-label="' + c.xp + ' of ' + next.xp + ' XP">' + pips + '<small>' + c.xp + '/' + next.xp + ' XP</small></span>' : '<small class="cc-max">Max level · gold rim</small>') +
         (sk ? '<small class="cc-skill' + (c.lvl >= 3 ? '' : ' locked') + '"><b>' + esc(sk.name) + '</b>' + (c.lvl >= 3 ? ' · ' + esc(sk.text) : ' · unlocks at L3') + '</small>' : '') +
         '</span><span class="cc-acts">' + (next ? '<button class="btn sm" data-act="levelup" data-v="' + c.uid + '"' + (why ? ' aria-disabled="true" data-why="' + esc(why) + '"' : '') + '>L' + (c.lvl + 1) + ' · ' + next.silver + icon('h-mon') + '</button>' : '') +
-        '<button class="link" data-act="release" data-v="' + c.uid + '">Release</button></span></div>';
+        '</span><button class="link cc-release' + (S.armRelease === c.uid ? ' armed' : '') + '" data-act="release" data-v="' + c.uid + '">' + (S.armRelease === c.uid ? 'Tap again to release ' + esc(crewName(c)) : 'Release…') + '</button></div>';
     }).join('');
     var upkeep = Math.max(0, Math.floor(st.crew.length / 2) - (st.districts.C6 === 'player' ? 1 : 0));
-    return decisionsHTML(st) + heroRow + (rows || '<p class="sh-empty">No crew yet. O-Tsuru gives two ashigaru for M1; the Fuwa-ya and Tarui hire more.</p>') +
+    return (S.desk ? '' : decisionsHTML(st)) + heroRow + (rows || '<p class="sh-empty">No crew yet. O-Tsuru gives two ashigaru for M1; the Fuwa-ya and Tarui hire more.</p>') +
       '<p class="sh-note">Upkeep ' + upkeep + ' silver each Night · crew train at an owned district or the Fuwa-ya · +1 XP per capture, +1 each for a won skirmish.</p>';
   }
   function skillName(id) { return (R().SKILLS[id] || { name: id }).name; }
@@ -697,7 +728,7 @@
     if (st.flags.timuraji) intel += '<div class="inv intel relic"><b>' + icon('h-insp') + 'The Timuraji</b><small>An ivory elephant, warm as a hand. Whoever holds it at sunset writes the chronicle.</small></div>';
     var strats = st.stratagems.map(function (id) { var x = R().STRATAGEMS[id]; return '<div class="inv strat"><b>' + icon('i-cloud') + esc(x.name) + '</b><small>' + esc(x.text) + '</small><span class="inv-acts"><button class="link" data-act="discard" data-v="' + id + '">Discard</button></span></div>'; }).join('');
     var invOpts = C().inventoryOptions(st).map(function (o) { return optRow({ key: 'inv:' + o.key, verb: o.verb, kind: 'roll', p: o.p, need: o.need, label: o.label, text: o.text, disabled: o.disabled, reason: o.reason }); }).join('');
-    return decisionsHTML(st) +
+    return (S.desk ? '' : decisionsHTML(st)) +
       '<h4 class="sh-h">' + icon('h-bag') + 'Items <small>' + slots.length + ' / ' + R().INVENTORY_SLOTS + ' slots</small></h4>' + (items || '<p class="sh-empty">Nothing but a sword and a debt.</p>') +
       (invOpts ? '<div class="opts">' + invOpts + '</div>' : '') +
       '<h4 class="sh-h">' + icon('i-cloud') + 'Stratagems <small>' + st.stratagems.length + ' / 2 · played in a skirmish card slot</small></h4>' + (strats || '<p class="sh-empty">None. Charms at Mogusa, blessings at Nangū.</p>') +
@@ -711,7 +742,7 @@
     var M_ = R().MISSIONS, J = R().JOBS;
     var ms = Object.keys(M_).map(function (id) {
       var s = st.missions[id], cur = currentMission(st) === id;
-      return '<li data-status="' + s + '"' + (cur ? ' class="cur"' : '') + '><b>' + id + '</b><span>' + esc(M_[id].title) + '</span><i>' + esc({ none: cur ? 'today' : '—', active: 'active', done: 'done', failed: 'missed' }[s]) + '</i></li>';
+      return '<li data-status="' + s + '"' + (cur ? ' class="cur"' : '') + '><b>' + id + '</b><span>' + esc(M_[id].title) + '</span><i>' + esc({ none: cur ? 'today' : '—', active: 'active', done: 'done', failed: st.flags['lost_' + id] ? 'lost' : 'missed' }[s]) + '</i></li>';
     }).join('');
     var js = Object.keys(J).filter(function (id) { return st.jobs[id] !== 'none' || st.knownJobs[id]; }).map(function (id) {
       var at = J[id].at || (J[id].giverByHero && J[id].giverByHero[st.hero.id]);
@@ -797,8 +828,9 @@
     var slam = null;
     if (S.prevHeat != null && st.heat > S.prevHeat) { slam = [S.prevHeat, st.heat]; heatFlash(); }
     S.prevHeat = st.heat;
-    setHTML(shell.querySelector('.cmp-top'), topHTML(st, slam));
-    setHTML(shell.querySelector('.cmp-trk'), trackerHTML(st));
+    var hud = S.holdHud || st;
+    setHTML(shell.querySelector('.cmp-top'), topHTML(hud, slam));
+    setHTML(shell.querySelector('.cmp-trk'), trackerHTML(hud));
     if (!S.freeze) setHTML(shell.querySelector('.sh-body'), sheetHTML(st));
     if (S.desk) setHTML(shell.querySelector('.cmp-left'), leftRailHTML(st));
     paintMap();
@@ -813,10 +845,11 @@
       var main = st.phase === 'tent' ? tentHTML(st) : st.encounter ? encounterHTML(st) : S.inspect ? inspectHTML(st, S.inspect) : locationHTML(st, 'half');
       var tabs = [['journal', 'Journal', 'h-book'], ['standing', 'Standing', 'h-scale']];
       var dt = S.tab === 'standing' ? 'standing' : 'journal';
-      return '<div class="trk-card">' + trackerHTML(st) + '</div>' + decisionsHTML(st) + '<div class="rail-main">' + main + '</div>' +
+      return '<div class="trk-card">' + trackerHTML(S.holdHud || st) + '</div>' + decisionsHTML(st) + pendingHTML(st) + '<div class="rail-main">' + main + '</div>' +
         '<div class="ctabs mini" role="tablist">' + tabs.map(function (t) { return '<button role="tab" class="ctab' + (dt === t[0] ? ' on' : '') + '" data-act="tab" data-v="' + t[0] + '">' + icon(t[2]) + '<span>' + t[1] + '</span></button>'; }).join('') + '</div>' +
         '<div class="ctab-body">' + (dt === 'standing' ? standingHTML(st) : journalHTML(st)) + '</div>';
     }
+    if (st.pending && !S.pendingResolve) return pendingHTML(st) + (st.phase === 'tent' ? tentHTML(st) : st.encounter ? encounterHTML(st) : locationHTML(st, 'half'));
     if (S.sheet === 'full') return tabsHTML(st);
     if (st.phase === 'tent') return tentHTML(st);
     if (st.encounter) return encounterHTML(st);
@@ -830,6 +863,17 @@
   function unlockPlaces(st) {
     var changed = false;
     Object.keys(R().LOCATIONS).forEach(function (t) { if (st.revealed[t] && A().unlockCodex('place:' + t)) changed = true; });
+    // people: a Codex page opens when you meet them (an encounter speaker) or they join your crew (GDD §5)
+    var met = [];
+    if (st.encounter) { try { var sh = C().sheet(st); if (sh && sh.char) met.push(sh.char); } catch (e) { /* no sheet */ } }
+    if (st.phase === 'tent') met.push('kobayakawa');
+    st.crew.forEach(function (c) { var cc = R().CREW[c.card]; if (cc && cc.char) met.push(cc.char); });
+    met.push(hero().char);
+    var fresh = met.filter(function (id) { var ch = DD().CHARACTERS[id]; return ch && ch.hook && A().unlockCodex('char:' + id); });
+    if (fresh.length) {
+      changed = true;
+      if (st.day > 1 || st.hour > 0 || st.encounter) A().toast('Codex +' + fresh.length + ' · ' + fresh.map(function (id) { return DD().CHARACTERS[id].name; }).join(', '));
+    }
     if (changed) A().saveProgress();
   }
 
@@ -915,8 +959,11 @@
       if (S.st.phase !== 'skirmish' && S.st.phase !== 'ended') render();
       return animateMoves(prev, events);
     });
+    if (events.some(function (e) { return e.t === 'night'; })) S.holdHud = prev;      // do not spoil the dawn behind the ledger
+    var quiet = S.st.phase === 'day' && prev.phase === 'day' && S.st.hour !== prev.hour && !S.st.encounter && !events.some(function (e) { return e.t === 'encounter' || e.t === 'roll' || e.t === 'skirmish'; });
+    if (quiet && !S.waiting) p = p.then(function () { var line = ambientLine(S.st); if (line) A().toast(line, { ms: 2600 }); });
     events.forEach(function (e) {
-      if (e.t === 'night') p = p.then(function () { return nightLedger(e.ledger); });
+      if (e.t === 'night') p = p.then(function () { return nightLedger(e.ledger); }).then(function () { S.holdHud = null; render(); });
       if (e.t === 'fallen') p = p.then(function () { A().sound('defeat'); return banner('FALLEN', 'You wake at ' + C().tileName(e.tile) + ' · half your silver gone · Heat 0', 'fallen', 2200); });
       if (e.t === 'log' && e.kind === 'hunterSpawn') p = p.then(function () { A().toast('Heat ' + S.st.heat + ': ' + e.text, { kind: 'warn', ms: 3000 }); });
       if (e.t === 'log' && (e.kind === 'march' || e.kind === 'dawn5')) p = p.then(function () { return banner(e.kind === 'march' ? 'THE NIGHT MARCH' : 'DAWN · 21 OCTOBER', e.kind === 'march' ? 'Three night turns · move 2 · Sneak +1' : 'Fog fills the valley · Sneak +3', 'night', 1800); });
@@ -925,6 +972,35 @@
       if (e.t === 'turn' && e.phase === 'day' && e.hour === 0 && prev.day !== e.day) p = p.then(function () { return banner('DAY ' + e.day + ' · ' + (DATES[e.day] || ''), dawnLine(e.day), 'dawn', 1800); });
     });
     return p;
+  }
+  /** the valley keeps moving on a quiet hour: a real patrol or hunter position nearby, else a line of the day's history */
+  var AMBIENT = {
+    1: ['Carts of Western rice creak north past the Post Town.', 'A Kunitomo gunsmith haggles with two armies at once.', 'Smoke from the charcoal huts leans east: rain tomorrow, says O-Tsuru.'],
+    2: ['A courier in Kuroda\'s colours rides hard for Matsuo.', 'Somebody has nailed a hand-copied placard to the Fuwa barrier.', 'Shima Sakon\'s men are cutting more chestnut stakes.'],
+    3: ['Banners change on Mt. Matsuo: Kobayakawa has the fort.', 'Itō\'s garrison marches down the slope, cursing.', 'Squatters light a fourth kiln at the charcoal huts.'],
+    4: ['Rain drums on the paddies; the Kuise rises a hand\'s width.', 'Ieyasu\'s litter is seen on the road to Akasaka.', 'Wet arquebus matches hiss all along the line.'],
+    5: ['The fog thins on the Battle Line, then closes again.', 'Drums from Ōtani\'s trenches, answered from Peach Hill.', 'Every eye in the valley is on Mt. Matsuo.']
+  };
+  function ambientLine(st) {
+    var me = tc(st.hero.pos), near = null, best = 9;
+    try {
+      (C().hunterPlans(st) || []).forEach(function (h) { var q = tc(h.pos), d = Math.max(Math.abs(q.c - me.c), Math.abs(q.r - me.r)); if (d <= 3 && d < best) { best = d; near = 'A ' + (h.mounted ? 'mounted ' : '') + 'hunter is ' + d + ' tile' + (d === 1 ? '' : 's') + ' away, at ' + h.pos + '.'; } });
+      if (!near) (C().patrolPositions(st) || []).forEach(function (pp) { var q = tc(pp.tile), d = Math.max(Math.abs(q.c - me.c), Math.abs(q.r - me.r)); if (d <= 2 && d < best) { best = d; near = (pp.faction === 'east' ? 'An Aoi' : 'A Daiichi') + ' patrol passes ' + pp.tile + ', heading for ' + pp.next + (st.heat ? ' · they are looking for you' : '') + '.'; } });
+    } catch (e) { near = null; }
+    if (near) return hourName(st) + ': ' + near;
+    var list = AMBIENT[st.day] || []; if (!list.length) return '';
+    return hourName(st) + ': ' + list[(st.hour + st.day * 3) % list.length];
+  }
+  /** "Wait until Night": end quiet turns one after another; stops at the first encounter, roll or fight */
+  function waitNight() {
+    if (S.busy || !S.st || S.st.phase !== 'day') return;
+    if (S.st.pending) { A().toast('Choose: reroll or accept'); return; }
+    var day = S.st.day; S.waiting = true;
+    (function step() {
+      var st = S.st;
+      if (!S.mounted || !st || st.phase !== 'day' || st.day !== day || st.encounter || st.pending) { S.waiting = false; render(); return; }
+      run('endTurn', []).then(function (ok) { if (ok !== false && S.st && S.st.phase === 'day' && S.st.day === day && !S.st.encounter && !S.st.pending) setTimeout(step, dur(200)); else { S.waiting = false; render(); } });
+    })();
   }
   function dawnLine(day) {
     return { 2: 'Aoi-2 walks its loop · the Matsuo Scale appears', 3: 'Kobayakawa takes Matsuo · squatters at the Charcoal Huts', 4: 'Rain · open-tile checks −1, Sneak +1 · Ieyasu arrives at the Horse', 5: 'Fog until the Dragon · the Battle Line is live' }[day] || '';
@@ -1180,7 +1256,9 @@
     var roster = foes.map(function (p) {
       return '<span class="foe' + (p.leader ? ' lead' : '') + '">' + BC.board.tokenNode(p, { mini: true }).outerHTML + '<small>' + (p.leader ? '♛ ' : '') + 'L' + (p.lvl || 1) + '</small></span>';
     }).join('');
-    var html = '<div class="screen dep" data-started="' + started + '">' + head +
+    if (L.finale) head = head.replace('<header class="dep-head">', '<header class="dep-head"><div class="dep-title-card"><small>21 October 1600 · the Hour of the Horse</small><b>' + (s.lineup === 'finaleA' ? 'Down Matsuo, into Ōtani' : 'Down Matsuo, into the Red Devils') + '</b>' +
+      '<em>' + esc(s.lineup === 'finaleA' ? 'Fifteen thousand men watch from the ridge. The fog is lifting off the cedars.' : 'Below, Ii Naomasa\'s scarlet line turns to meet you. The fog is lifting off the cedars.') + '</em></div>');
+    var html = '<div class="screen dep' + (L.finale ? ' finale' : '') + '" data-lineup="' + esc(s.lineup) + '" data-started="' + started + '">' + head +
       '<div class="dep-board-wrap"><div class="dep-board"></div></div><div class="dep-side">' +
       '<div class="dep-foes"><small>Facing</small>' + roster + '</div>' +
       (started ? '<p class="dep-hint">The fight is under way.</p>' :
@@ -1361,6 +1439,8 @@
     }
     var tt = view.hud.el.title, tw = '<b class="tb-field">Skirmish</b><span class="tb-sub">' + esc(LINEUP_TITLE[s.cfg.skirmish.lineup] || '') + '</span><span class="tb-round">R' + s.round + '<small>/' + (s.cfg.skirmish.cap || 12) + '</small></span>';
     if (tt && tt.innerHTML !== tw) tt.innerHTML = tw;
+    var bk = view.hud.el.top.querySelector('.tb-back');
+    if (bk) { var bs = bk.querySelector('span'); if (bs && bs.textContent !== 'Map') bs.textContent = 'Map'; bk.setAttribute('aria-label', 'Back to the campaign map'); }
     var sun = view.hud.el.sun, pp = Math.min(1, (s.round - 1) / Math.max(1, (s.cfg.skirmish.cap || 12) - 1));
     var sw = '<span class="sun-track"><i class="sun-fill" style="--p:' + pp.toFixed(3) + '"></i><b class="sun-dot" style="--p:' + pp.toFixed(3) + '">' + icon('i-sun') + '</b></span>';
     if (sun && sun.innerHTML !== sw) sun.innerHTML = sw;
@@ -1445,6 +1525,7 @@
       '<span class="en-art">' + portrait(DD().CHARACTERS[hero().char].token, { full: true, alt: '' }) + '</span><small class="en-k">Epilogue</small>' + E_.epilogues.map(function (t) { return '<p class="en-ep">' + esc(t) + '</p>'; }).join(''),
       '<small class="en-k">The Chronicle remembers</small><h2>Renown +' + E_.renown.total + '</h2><ul class="en-ren"><li><span>' + esc(E_.title) + '</span><b>+' + E_.renown.ending + '</b></li>' +
         (E_.renown.timuraji ? '<li><span>The Timuraji found</span><b>+' + E_.renown.timuraji + '</b></li>' : '') + '<li><span>Leftover silver (' + E_.silver + ')</span><b>+' + E_.renown.silver + '</b></li></ul>' +
+        (E_.levelUp ? '<p class="en-unlock">' + icon('i-lock') + 'Tokugawa Renown Lv ' + E_.levelUp.lv + (E_.levelUp.cards.length ? ' · unlocked: ' + E_.levelUp.cards.map(function (id) { var c = DD().card(id); return esc(c ? c.name : id); }).join(', ') + ' (Deck, Tier 3)' : '') + '</p>' : '') +
         (E_.banner ? '<p class="en-banner">Hub banner: <b>' + esc(E_.banner) + '</b></p>' : '') + '<p class="en-codex">' + icon('i-scroll') + 'Codex: ' + esc(E_.title) + (E_.timuraji ? ' · The Elephant at Fuwa' : '') + '</p>'
     ];
     var k = Math.min(S.ending, pages.length - 1);
@@ -1460,7 +1541,8 @@
     if (E_.banner && P.campaign.banners.indexOf(E_.banner) < 0) P.campaign.banners.push(E_.banner);
     if (E_.timuraji) { P.campaign.timuraji = true; A().unlockCodex('place:B5'); }
     A().unlockCodex('ending:' + E_.id);
-    A().addRenown('tokugawa', E_.renown.total);
+    var rr = A().addRenown('tokugawa', E_.renown.total);
+    E_.levelUp = rr.levelAfter > rr.levelBefore ? { lv: rr.levelAfter, cards: rr.unlocks.slice() } : null;
     A().saveProgress();
     E_.recorded = true;
     save();
@@ -1502,6 +1584,7 @@
       case 'sheet': S.sheet = v; S.userHalf = v === 'half'; render(); return;
       case 'tab': S.tab = v; if (!S.desk) S.sheet = 'full'; render(); return;
       case 'end': return endTurn();
+      case 'wait-night': return waitNight();
       case 'opt': return optTap(b.getAttribute('data-key'));
       case 'sake': S.sake = !S.sake; render(); return;
       case 'adv': S.adv = !S.adv; render(); return;
@@ -1516,11 +1599,30 @@
       case 'travel': return travel(b.getAttribute('data-tile'));
       case 'stat': return run('spendStat', [v]);
       case 'xp': return run('assignXp', [v]);
-      case 'release': return run('releaseCrew', [v]);
+      case 'release': {            // two taps: a crew card (named recruits too) is gone for good
+        if (S.armRelease !== v) {
+          S.armRelease = v; clearTimeout(S.armReleaseT);
+          S.armReleaseT = setTimeout(function () { S.armRelease = null; render(); }, 4000);
+          var c0 = S.st.crew.find(function (c) { return c.uid === v; });
+          A().toast('Release ' + (c0 ? crewName(c0) : 'this card') + ' for good? Tap again');
+          render(); return;
+        }
+        S.armRelease = null; clearTimeout(S.armReleaseT);
+        return run('releaseCrew', [v]);
+      }
       case 'drop': return run('dropItem', [v]);
       case 'discard': return run('discardStratagem', [v]);
       case 'use': return run('useItem', [v]);
-      case 'levelup': A().sound('star'); return run('levelUp', [v]);
+      case 'levelup': {
+        var c1 = S.st.crew.find(function (c) { return c.uid === v; }), nx1 = c1 && R().LEVELS[c1.lvl + 1], cc1 = c1 && crewCard(c1);
+        A().sound('star');
+        return run('levelUp', [v]).then(function (ok) {
+          if (!ok || !c1) return;
+          var c2 = S.st.crew.find(function (c) { return c.uid === v; }); if (!c2 || c2.lvl === c1.lvl) return;
+          A().sound('legend');
+          banner('LEVEL ' + c2.lvl, crewName(c2) + (nx1 && nx1.skill && cc1.skill ? ' · skill unlocked: ' + skillName(cc1.skill) : nx1 && nx1.hp ? ' · +1 max heart' : nx1 && nx1.goldRim ? ' · gold rim, skill upgraded' : ' · level edge +1'), 'dawn', 1500);
+        });
+      }
       case 'dep-toggle': {
         var uids = deployedUids(), i = uids.indexOf(v);
         if (i >= 0) uids.splice(i, 1); else if (uids.length < R().CREW_MAX) uids.push(v); else { A().toast('Seven crew at most'); return; }
@@ -1574,6 +1676,7 @@
   }
   function askTravel(t) {
     var st = S.st;
+    if (st.phase === 'march' && t !== st.hero.pos && !(C().reachable(st) || {})[t]) A().toast('No auto-travel at night · move up to 2 steps a turn');
     var plan = st.phase === 'day' && !st.turn.moved && t !== st.hero.pos ? C().planPath(st, t) : null;
     S.travelAsk = plan && plan.turns ? { tile: t, plan: plan } : (plan ? null : { tile: t, plan: null });
   }
@@ -1597,6 +1700,7 @@
   }
   function optTap(key) {
     var st = S.st; if (S.busy) return;
+    if (st.pending) { A().toast('Choose first: reroll or accept'); var pb = S.root.querySelector('.pend, .cr-btns'); if (pb && pb.animate) pb.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'translateX(0)' }], { duration: 260 }); return; }
     if (key.indexOf('tent:') === 0) {
       var k = key.split(':');
       return run('tentCheck', [k[1], k[2], diceOpts()], { rowKey: key });
@@ -1615,7 +1719,8 @@
   }
   function diceOpts() { return {}; }
   function resolvePending(choice) {
-    var key = S.freezeRow;
+    if (!S.st || !S.st.pending) return;
+    var key = S.freezeRow || S.st.pending.key;
     var fin = S.pendingResolve; S.pendingResolve = null;
     S.next = function () {
       var o = S.st.pending && S.st.pending.where === 'tent' ? 'tent:' + S.st.pending.side + ':' + S.st.pending.verb : key;
@@ -1660,9 +1765,9 @@
     if (S.storyResolve && (k === 'Enter' || k === ' ')) { S.storyResolve(); return true; }
     if (S.contResolve && (k === 'Enter' || k === ' ')) { S.contResolve(); return true; }
     if (S.st.phase === 'ended' || S.st.phase === 'skirmish') return false;
-    if (/^[1-9]$/.test(k)) {
+    if (/^[0-9]$/.test(k)) {                    // 1–9 and 0 (= the tenth row)
       var rows = S.root.querySelectorAll('.cmp-sheet .opt .opt-main');
-      var b = rows[+k - 1]; if (b) { b.click(); return true; }
+      var b = rows[k === '0' ? 9 : +k - 1]; if (b) { var det = b.closest('details'); if (det) det.open = true; b.click(); return true; }
       return false;
     }
     if (k === ' ' || k === 'Spacebar') { endTurn(); return true; }
@@ -1686,6 +1791,9 @@
     S.prevHeat = null; S.prevSilver = null;
     S.clickFn = function (e) { if (S.suppressClick) return; A().firstGesture(); onClick(e); };
     root.addEventListener('click', S.clickFn);
+    S.toggleFn = function (e) { if (e.target && e.target.classList && e.target.classList.contains('shop-d')) S.shopOpen = e.target.open; };
+    root.addEventListener('toggle', S.toggleFn, true);
+    S.holdHud = null;
     bindGrip(root);
     S.resizeFn = function () { if (S.st && S.st.phase !== 'skirmish' && S.st.phase !== 'ended') centerMap(); };
     window.addEventListener('resize', S.resizeFn);
@@ -1705,6 +1813,8 @@
     S.mounted = false;
     if (typeTimer) { clearInterval(typeTimer); typeTimer = null; }
     if (S.root && S.clickFn) S.root.removeEventListener('click', S.clickFn);
+    if (S.root && S.toggleFn) S.root.removeEventListener('toggle', S.toggleFn, true);
+    S.holdHud = null;
     if (S.mq && S.mq.removeEventListener) S.mq.removeEventListener('change', S.mqFn);
     window.removeEventListener('resize', S.resizeFn);
     if (S.dawnResolve) S.dawnResolve(); if (S.storyResolve) S.storyResolve(); if (S.contResolve) S.contResolve();

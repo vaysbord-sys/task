@@ -110,7 +110,7 @@ test('26 price forms and generated options', () => {
   let s = fresh(); s.hero.pos = 'E2';
   const lie = C.options(s).find(o => o.label === 'Lie low');
   assert.ok(lie);
-  assert.equal(lie.text, 'Sneak · DC 10 · SHADOW +4 · need 6+ · 75%');    // SHADOW +2, forest +2
+  assert.equal(lie.text, 'Sneak · DC 10 · SHADOW +2 · Forest +2 · need 6+ · 75%');    // every modifier printed (GDD §4.8)
   s.turn.moved = true;
   assert.ok(!C.options(s).some(o => o.label === 'Lie low'));
   // half-price bribe twin: Talk DC 12 with the location's army Standing

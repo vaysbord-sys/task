@@ -45,7 +45,7 @@
     var isCmd = !!D().COMMANDERS[id];
     var army = c.army, type = isCmd ? 'commander' : c.type;
     var art = c.art || (army === 'maurya' ? 'units/in-king.webp' : 'units/jp-young-samurai.webp');
-    var text = opts.full ? c.text : (c.short || c.text);
+    var text = opts.full ? c.text : opts.plain ? (c.plain || c.short || c.text) : (c.short || c.text);
     var cls = 'card t-' + type + (opts.cls ? ' ' + opts.cls : '');
     var tag = opts.button ? 'button' : 'div';
     var attrs = opts.button ? ' type="button" data-act="' + (opts.act || 'card') + '" data-id="' + id + '"' : '';
@@ -82,7 +82,7 @@
       '</header>' +
       '<section class="strip opp" data-area="opp" aria-label="Opponent"></section>' +
       '<div class="lasthour" data-area="lasthour" hidden></div>' +
-      '<div class="board-wrap" data-area="board"><div class="played-card" aria-hidden="true"></div>' +
+      '<div class="board-wrap" data-area="board"><div class="slip" hidden></div>' +
         '<div class="cap-strip top" aria-label="Pieces you have lost"></div><div class="cap-strip bot" aria-label="Pieces you have captured"></div></div>' +
       '<section class="ctx" data-area="ctx" aria-label="Turn"></section>' +
       '<section class="strip me" data-area="me" aria-label="Your army"></section>' +
@@ -97,6 +97,7 @@
       '<div class="menu-sheet" hidden></div>' +
       '<div class="shortcuts" hidden></div>' +
       '<div class="curtain" hidden></div>' +
+      '<div class="played-card" aria-hidden="true"></div>' +
       '<div class="skip-catcher" hidden></div>';
     rootEl.insertAdjacentHTML('beforeend', html);
     var q = this.q = function (sel) { return rootEl.querySelector(sel); };
@@ -105,7 +106,7 @@
       boardWrap: q('.board-wrap'), played: q('.played-card'), ctx: q('.ctx'), me: q('.strip.me'), thumb: q('.thumb'),
       strike: q('.sheet-strike'), inspect: q('.sheet-inspect'), target: q('.sheet-target'), keypad: q('.sheet-keypad'),
       railL: q('.rail-l'), railR: q('.rail-r'), log: q('.log-sheet'), menu: q('.menu-sheet'), shortcuts: q('.shortcuts'),
-      curtain: q('.curtain'), skip: q('.skip-catcher'), capTop: q('.cap-strip.top'), capBot: q('.cap-strip.bot')
+      curtain: q('.curtain'), skip: q('.skip-catcher'), capTop: q('.cap-strip.top'), capBot: q('.cap-strip.bot'), slip: q('.slip')
     };
     this.bind();
   }
@@ -173,6 +174,8 @@
       case 'cancel-card': I().endMode(); return;
       case 'face': I().keypadFace(+id); return;
       case 'close-inspect': u.inspect = null; break;
+      case 'hint-x': u.hint = null; break;
+      case 'promo-pick': u.promoPick = id === 'N' ? 'N' : 'Q'; A().sound('tap'); break;
       case 'odds-from': {           // inspect → "attack odds from your pieces" row
         var from = b.getAttribute('data-from'), to = b.getAttribute('data-to');
         u.inspect = null; I().select(from); I().openStrike(to); return;
@@ -243,7 +246,7 @@
     else kh = '<span class="dead">slain</span>';
     var html = '<button class="ib o-menu" data-act="menu" aria-label="Menu">' + icon('i-menu') + '</button>' +
       '<span class="avatar" data-army="' + P.army + '">' + (K ? miniToken(K, 'av') : '') + '</span>' +
-      '<span class="o-id"><b class="o-name">' + esc(BC.board.displayName(K || { cls: 'K', army: P.army, char: A_.pieces6.K })) + ' <small>· ' + esc(hot ? 'Player' : levelName(level, P.army)) + '</small></b><small>' + esc(name) + '</small></span>' +
+      '<span class="o-id"><b class="o-name">' + nameSpans(BC.board.displayName(K || { cls: 'K', army: P.army, char: A_.pieces6.K }), P.army) + ' <small>· ' + esc(hot ? 'Player' : levelName(level, P.army)) + '</small></b><small>' + esc(name) + '</small></span>' +
       '<span class="o-king" aria-label="King hearts">' + kh + (K && K.armour ? '<i class="armour-chip">' + icon('i-shield') + '</i>' : '') + '</span>' +
       wpChip(s, side) + '<span class="o-res">' +
       (T.cards ? '<span class="o-spirit" title="' + esc(A_.spiritName) + '">' + pips(P.spirit, D().SPIRIT_CAP, spiritIcon(P.army), 'sp') + '</span>' +
@@ -255,6 +258,11 @@
     this.el.opp.setAttribute('data-army', P.army);
     this.set('opp', this.el.opp, html);
   };
+  /** phones show the name a soldier would shout (Ieyasu, Chandragupta); desktop shows the full name */
+  function nameSpans(full, army) {
+    var w = String(full).split(/\s+/), short = w.length > 1 && full.length > 12 ? (army === 'tokugawa' ? w[w.length - 1] : w[0]) : full;
+    return short === full ? esc(full) : '<span class="nm-full">' + esc(full) + '</span><span class="nm-short">' + esc(short) + '</span>';
+  }
   function wpChip(s, side) {
     var P = s.players[side], tgt = wpTarget(s);
     var near = tgt && P.wp >= tgt - 2;
@@ -283,15 +291,19 @@
     var hot = s.cfg.mode === 'hotseat';
     var label = s.over ? 'BATTLE OVER' : !mine ? 'THINKING' : (hot ? A_.short.toUpperCase() + ' MOVE' : 'YOUR MOVE');
     if (mine && s.pending) label = s.pending.kind === 'smoke' ? 'SIGNAL SMOKE' : 'SECOND STRIKE';
-    var mid = '';
+    // alert (hint, else King in peril) and base (selected unit, else the nudge). Phones show the alert in the slip above the
+    // context line (two lines, never truncated); compact phones show the base there too. Desktop/tablet keep both in ctx-mid.
+    var alert = '', alertKind = '', base = '', baseKind = '';
     var peril = E().perilFor(s, s.turn);
-    if (u.hint) mid = '<span class="hint">' + icon('i-info') + esc(u.hint) + '</span>';
-    else if (mine && peril.length) mid = '<span class="perilmsg">' + icon('i-skull') + esc(A_.perilText) + ' · ' + esc(shortName(peril[0])) + ' ' + pct(peril[0].kill || peril[0].hit) + '%</span>';
-    else if (u.sel) {
-      var p = BC.board.pieceAt(s, u.sel);
-      if (p) mid = '<span class="unit"><svg class="ic g"><use href="#g-' + p.cls + '"/></svg><b>' + esc(BC.board.displayName(p)) + '</b>' +
-        '<small>' + icon('i-heart') + p.hp + (p.stars ? ' ' + icon('i-star') + p.stars : '') + '</small></span>';
-    } else if (mine && !s.over) mid = '<span class="nudge">' + (u.armedStrike ? esc(D().card(u.armedStrike).name) + ' ready · pick an attack' : 'Tap a soldier · dots show moves') + '</span>';
+    if (u.hint) { alert = '<span class="hint">' + icon('i-info') + '<span>' + esc(u.hint) + '</span></span>'; alertKind = 'hint'; }
+    else if (mine && peril.length) { alert = '<span class="perilmsg">' + icon('i-skull') + '<span>' + esc(A_.perilText) + ' · ' + esc(shortName(peril[0])) + ' ' + pct(peril[0].kill || peril[0].hit) + '%</span></span>'; alertKind = 'peril'; }
+    var selP = u.sel && BC.board.pieceAt(s, u.sel);
+    if (selP) {
+      base = '<span class="unit"><svg class="ic g"><use href="#g-' + selP.cls + '"/></svg><b>' + esc(BC.board.displayName(selP)) + '</b>' +
+        '<small>' + icon('i-heart') + selP.hp + (selP.stars ? ' ' + icon('i-star') + selP.stars : '') + '</small></span>'; baseKind = 'unit';
+    } else if (mine && !s.over) { base = '<span class="nudge">' + (u.armedStrike ? esc(D().card(u.armedStrike).name) + ' ready · pick an attack' : 'Tap a soldier to move') + '</span>'; baseKind = 'nudge'; }
+    var mid = (alert ? '<span class="cm-alert">' + alert + '</span>' : '') + (base ? '<span class="cm-base">' + base + '</span>' : '');
+    this.renderSlip(alert, alertKind, base, baseKind, selP);
     var ust = M().undoStatus();
     var undoLabel = ust === 'rolled' ? 'Rolls are final' : 'Undo';
     var html = '<span class="turn-chip" data-army="' + army + '">' + (label === 'THINKING' ? 'THINKING<span class="dots"><i></i><i></i><i></i></span>' : esc(label)) + '<i class="wipe"></i></span>' +
@@ -303,6 +315,17 @@
       '<button class="ib ctx-threat' + (u.threat ? ' on' : '') + '" data-act="threat" aria-pressed="' + !!u.threat + '" aria-label="Threat view">' + icon('i-eye') + '</button>';
     this.el.ctx.setAttribute('data-army', army);
     this.set('ctx', this.el.ctx, html);
+  };
+  /** phone slip in the band between the board and the context line: hints / peril (and, on compact phones, the unit line) */
+  Hud.prototype.renderSlip = function (alert, alertKind, base, baseKind, selP) {
+    var node = this.el.slip, kind = alertKind || baseKind;
+    var html = alertKind === 'hint' ? '<button class="slip-in k-hint" data-act="hint-x" aria-label="Hint: ' + esc(M().ui.hint || '') + ' · tap to dismiss">' + alert + '<i class="slip-close">' + icon('i-close') + '</i></button>'
+      : alertKind ? '<div class="slip-in k-' + alertKind + '">' + alert + '</div>'
+      : baseKind ? '<div class="slip-in k-' + baseKind + '">' + base + (selP ? '<button class="ib slip-x" data-act="info" aria-label="Inspect">' + icon('i-info') + '</button>' : '') + '</div>' : '';
+    node.hidden = !html;
+    node.setAttribute('data-kind', kind || 'none');
+    this.el.boardWrap.setAttribute('data-slip', kind || 'none');
+    this.set('slip', node, html);
   };
   /** compact phones merge the player strip into the context line */
   Hud.prototype.compactMe = function (s, u, me) {
@@ -340,12 +363,13 @@
         '<span class="t1-strip">' + stripHTML({ riposte: [1], repelled: [2, 3, 4, 5, 6].slice(0, 5).filter(function (f) { return f <= 4; }), clash: [5, 6], hit: range(7, 19), cut: [20] }, 7, true) + '</span></div>';
     } else {
       var mine = M().isHuman(s.turn) && P === s.players[s.turn];
+      var firstMatches = (A().progress.firstMatchCards || 0) > 0 || s.cfg.mode === 'tutorial';
       var prev = (this.prevHand && this.prevHand.side === side) ? this.prevHand.ids : null, fresh = 0;
       var cards = P.hand.map(function (id, i) {
         var c = D().card(id), afford = mine && !P.cardPlayed && c.cost <= P.spirit && !s.pending;
         var cls = (afford ? '' : 'dim') + (u.armedStrike === id || u.card === id ? ' armed' : '') + (u.strike === id ? ' armed' : '');
         var deal = !prev || prev.indexOf(id) < 0;          // only newly drawn cards are dealt in (90 ms apart)
-        return cardHTML(id, { button: true, cls: cls + (deal ? ' deal' : ''), style: '--i:' + (deal ? fresh++ : 0) });
+        return cardHTML(id, { button: true, plain: firstMatches, cls: cls + (deal ? ' deal' : '') + (firstMatches ? ' plain' : ''), style: '--i:' + (deal ? fresh++ : 0) });
       }).join('');
       this.prevHand = { side: side, ids: P.hand.slice() };
       for (var k = P.hand.length; k < D().HAND_SIZE; k++) cards += '<span class="card slot" aria-hidden="true"></span>';
@@ -418,6 +442,9 @@
     }).join('') + (o.capped ? '<i class="chip capped">capped ±5</i>' : '') + (o.advantage ? '<i class="chip adv">2d20 · best</i>' : '') + (o.ranged ? '<i class="chip ranged">Volley · no bleed</i>' : '') +
       (!o.breakdown || !o.breakdown.length ? '<i class="chip">MOD 0</i>' : '');
     var table = s.cfg.dice === 'table';
+    var mv = (u.moves || []).find(function (m) { return m.to === u.target && m.type === 'attack'; });
+    var promoRow = mv && mv.promo ? '<div class="sk-promo"><small>On a kill, promote to</small>' +
+      ['Q', 'N'].map(function (c) { var on = (u.promoPick || 'Q') === c; return '<button class="chip pr' + (on ? ' on' : '') + '" data-act="promo-pick" data-id="' + c + '" aria-pressed="' + on + '">' + icon('g-' + c) + (c === 'Q' ? 'Queen' : 'Knight') + '</button>'; }).join('') + '</div>' : '';
     var html =
       '<div class="sk-head">' +
         '<span class="vs-tok">' + miniToken(att) + '</span><span class="vs-name"><b>' + esc(BC.board.displayName(att)) + '</b><small>' + D().CLASSES[att.cls].name + ' · ' + icon('i-heart') + att.hp + (att.stars ? ' ' + icon('i-star') + att.stars : '') + '</small></span>' +
@@ -427,14 +454,15 @@
       '</div>' +
       '<div class="sk-line"><b class="need">need <span class="num">' + o.need + '</span>+</b>' +
         '<span class="kv kill' + (hl.kind === 'kill' ? ' main' : '') + '">' + icon('i-skull') + 'KILL <span class="num" data-v="' + kill + '">' + kill + '</span>%</span>' +
-        '<span class="kv hit' + (hl.kind === 'hit' ? ' main' : '') + '">' + icon('i-heart') + 'HIT <span class="num" data-v="' + hit + '">' + hit + '</span>%</span>' +
+        (kill >= hit && hl.kind === 'kill' ? '' :            // every damaging band already kills: HIT would only read as a smaller, contradictory number
+          '<span class="kv hit' + (hl.kind === 'hit' ? ' main' : '') + '">' + icon('i-heart') + 'HIT <span class="num" data-v="' + hit + '">' + hit + '</span>%</span>') +
         '<span class="kv bleed">YOU BLEED <span class="num">' + bleed + '</span>%</span></div>' +
       stripHTML(o.faces, o.need) +
-      '<div class="sk-chips">' + chips + '</div>' +
+      '<div class="sk-chips">' + chips + '</div>' + promoRow +
       '<div class="sk-actions"><div class="sk-strikes">' + strikes + '</div>' + fateBtn +
         '<button class="attack' + (risky ? ' risky' : '') + '" data-act="attack" data-army="' + P.army + '">' +
-          (table ? '<b>ROLL YOUR D20</b><small>table dice</small>' : (risky ? '<b>RISKY</b><small>' + hl.value + '% ' + (hl.kind === 'kill' ? 'kill' : 'hit') + '</small>' :
-          '<b>ATTACK</b><small>' + hl.value + '% ' + (hl.kind === 'kill' ? 'kill' : 'hit') + '</small>')) + icon('i-swords', 'atk-ic') + '</button>' +
+          (table ? '<b>ROLL YOUR D20</b><small>table dice</small>' : (risky ? '<b>RISKY</b><small>' + icon('i-swords', 'atk-ic') + hl.value + '% ' + (hl.kind === 'kill' ? 'kill' : 'hit') + '</small>' :
+          '<b>ATTACK</b><small>' + icon('i-swords', 'atk-ic') + hl.value + '% ' + (hl.kind === 'kill' ? 'kill' : 'hit') + '</small>')) + '</button>' +
       '</div>';
     node.hidden = false;
     if (this.set('strike', node, html)) countUp(node);
@@ -673,16 +701,48 @@
     host.appendChild(b);
     setTimeout(function () { b.remove(); }, 1600);
   };
-  /** AI card plays flip face-up above the opponent strip for 700 ms; the player's own card flies to its target */
-  Hud.prototype.cardPlayed = function (ev, k) {
-    var self = this, mine = M().isHuman(ev.side);
-    var host = this.el.played;
+  /** AI card plays flip face-up as a slip just under the opponent strip (700 ms, 450 ms when an attack follows); the player's own
+      card flies from the hand along a bezier to its target, where ui-fx scatters the ink dots. */
+  Hud.prototype.cardPlayed = function (ev, k, opts) {
+    opts = opts || {};
+    var mine = M().isHuman(ev.side);
     if (!k) return null;
-    host.innerHTML = cardHTML(ev.id, { cls: 'big' + (mine ? ' mine' : ''), full: true });
+    if (mine) return this.flyCard(ev, k, opts.to);
+    var host = this.el.played, c = D().card(ev.id) || D().COMMANDERS[ev.id] || { name: ev.id, text: '' };
+    var bw = this.el.boardWrap.getBoundingClientRect(), r0 = this.root.getBoundingClientRect();
+    if (!this.view.isDesktop()) host.style.top = Math.round(bw.top - r0.top + 2) + 'px'; else host.style.top = '';
+    host.innerHTML = '<div class="pc-slip" data-army="' + c.army + '">' + cardHTML(ev.id, { cls: 'mini' }) +
+      '<span class="pc-text"><small>' + esc(D().ARMIES[c.army] ? D().ARMIES[c.army].short : '') + ' play</small><b>' + esc(c.name) + '</b><em>' + esc(c.plain || c.short || c.text) + '</em></span></div>';
     host.classList.remove('show'); void host.offsetWidth; host.classList.add('show');
-    host.setAttribute('data-who', mine ? 'me' : 'them');
-    var dur = mine ? 520 : 900;
-    return new Promise(function (r) { setTimeout(function () { host.classList.remove('show'); r(); }, (mine ? 360 : 700) * Math.max(k, 0.5)); setTimeout(function () { if (!host.classList.contains('show')) host.innerHTML = ''; }, dur + 300); });
+    var hold = (opts.quick ? 450 : 700) * Math.max(k, 0.5);
+    return new Promise(function (r) {
+      setTimeout(function () { host.classList.remove('show'); r(); }, hold);
+      setTimeout(function () { if (!host.classList.contains('show')) host.innerHTML = ''; }, hold + 320);
+    });
+  };
+  Hud.prototype.flyCard = function (ev, k, toSq) {
+    var src = this.el.thumb.querySelector('.card[data-id="' + ev.id + '"]') || this.el.thumb.querySelector('.cmd');
+    var board = this.view.board, br = board.board.getBoundingClientRect();
+    if (!src || !br.width || A().reducedMotion()) return Promise.resolve();
+    var sr = src.getBoundingClientRect();
+    var sq = toSq || (ev.targets && ev.targets.length ? ev.targets[ev.kind === 'strike' ? 1 : 0] : null);
+    var c = sq && BC.util.sqToIdx(sq, board.N) >= 0 ? board.center(sq) : { x: br.width / 2, y: br.height / 2 };
+    var tx = br.left + c.x, ty = br.top + c.y;
+    var g = src.cloneNode(true);
+    g.classList.remove('armed', 'deal', 'dim'); g.classList.add('fly-card');
+    g.style.left = sr.left + 'px'; g.style.top = sr.top + 'px'; g.style.width = sr.width + 'px'; g.style.height = sr.height + 'px';
+    document.body.appendChild(g);
+    src.style.visibility = 'hidden';
+    var dx = tx - (sr.left + sr.width / 2), dy = ty - (sr.top + sr.height / 2);
+    var mx = dx * 0.35 - 30, my = dy * 0.5 - 60;                       // a bezier-ish arc: out and up, then down onto the square
+    var dur = 380 * Math.max(k, 0.5);
+    var a = g.animate([
+      { transform: 'translate(0,0) rotate(0) scale(1)', opacity: 1 },
+      { transform: 'translate(' + mx.toFixed(0) + 'px,' + my.toFixed(0) + 'px) rotate(-8deg) scale(.8)', opacity: 1, offset: 0.45 },
+      { transform: 'translate(' + dx.toFixed(0) + 'px,' + dy.toFixed(0) + 'px) rotate(6deg) scale(.32)', opacity: 0.2 }
+    ], { duration: dur, easing: 'cubic-bezier(.45,.05,.55,.95)', fill: 'forwards' });
+    var done = function () { if (g.parentNode) g.parentNode.removeChild(g); };
+    return a.finished.then(done, done);
   };
   Hud.prototype.thinking = function (on) { this.root.classList.toggle('ai-thinking', !!on); };
   Hud.prototype.curtain = function (side) {

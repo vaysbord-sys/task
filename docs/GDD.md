@@ -171,7 +171,7 @@ Forts (F) c4, f4, c5, f5: Tokugawa *yagura* watchtowers / Maurya *durga* outpost
  2 [ P ][ P ][ P ][ P ][ P ][ P ]
  1 [ R ][ B ][ Q ][ K ][ N ][ R ]   Player 1
 ```
-Point-symmetric (each side is the other rotated 180°). Forts **b3, e4**. No pawn double-step, no castling, no en passant. Each side: K, Q, R×2, B, N, 6 pawns = 11 pieces, 17 WP of material. WP target **7**, Dusk after round **16**.
+Point-symmetric (each side is the other rotated 180°). Forts **b3, e4**. No pawn double-step, no castling, no en passant. Each side: K, Q, R×2, B, N, 6 pawns = 12 pieces, 17 WP of material (v1.1 fix: was "11 pieces"). WP target **7**, Dusk after round **16**.
 
 **Common:** the local player is always at the bottom. Player 1 is decided by coin flip (digital: seeded). Opponent is always the other army in v1. Player 1 starts with **1 Spirit**, Player 2 with **2**; each gains +1 at their first Dawn, so their first turns are played with 2 and 3.
 
@@ -1038,7 +1038,7 @@ Round tokens, diameter **D = 0.88 × square** (40 px on a 390 px phone at 8×8; 
 - Inlaid wood squares, brass-capped frame (3 px phone, 16 px desktop with outside coordinates); phone coordinates in edge squares, 10 px.
 - **Forts**: stone squares with a *yagura* / *durga* glyph when occupied; hover "Fort: +1 GRD · +1 at Dusk".
 - **Legal move**: dot (28% of square), ripple fade-in 12 ms per square of distance. Castling square shows a rook-hop icon; promotion square a tiny ♛.
-- **Attack target**: a ring hugging the target's rim (solid ≥70 / dashed 55–69 / dotted <55) + an **odds pill** top-right of the square showing the headline: **☠80** when a kill is possible, **♥70** (hit chance) otherwise.
+- **Attack target**: a ring hugging the target's rim (solid ≥70 / dashed 55–69 / dotted <55) + an **odds pill** top-right of the square showing the headline: **☠80** when a kill is possible without a natural Heaven's Cut, **♥70** (hit chance) otherwise — a kill that only a natural 20 can deliver is not a headline (v1.1). The pill and the strike sheet use the same odds, including an armed Strike and the Fate toggle.
 - **Threat view** (T key / 👁 button): crosshatch on every square an enemy can attack next turn; red count badges on threatened pieces. Auto-on for one turn when your King is first threatened.
 - **Last move**: from/to squares tinted + an ink-brush arrow (fades to 25% after 1.2 s). **Combat mark**: a sumi blot where a piece fell, fading over 2 turns.
 - **King in peril**: a pulsing `::after` ring (transform/opacity only) and the banner "Shogun in peril · Elephant 65%".
@@ -1209,7 +1209,7 @@ Faction scales: Tokugawa *in* scale D–E♭–G–A–B♭ (koto pluck); Maurya
 | — | (AI pawn steps to d4, diagonal to yours) | watches | 250 ms AI ring |
 | 3 | "Every attack is a fight. Need 7 or more. Tap him." → "Kill 80%. Attack!" | taps the pawn, taps ATTACK | **forced 14 → Hit, slain** |
 | 4 | "A kill earns a star. Each star adds 5%." | — | star pip ringed |
-| 5 | "Spend Ki on a card. Katana Strike: +10%. Play it, then strike." | taps Katana Strike, attacks the enemy Knight with your Knight | strip 75 → 85; **forced 3 → total 6, Clash** |
+| 5 | "Spend Ki on a card. Katana Strike: +10%. Play it, then strike." (Maurya: "Spend Prāṇa on a card. Garuḍa Kick: +5%. Play it, then strike.") | taps the card, attacks the enemy Knight with your Knight | strip 75 → 85 (Maurya 75 → 80); **forced 3 (Maurya 4) → total 6, Clash** |
 | 6 | "Clash! Both bleed. Attacks can cost you hearts." | — | heart pips pulse on both |
 | 7 | "Slay their King, or take 7 War Points, to win." | — | King + WP race highlighted |
 | 8 | "You command now. Undo is free until a die is rolled." | plays on freely | ↶ pulses once |

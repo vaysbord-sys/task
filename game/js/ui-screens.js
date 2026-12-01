@@ -71,13 +71,13 @@
           '<div class="hub-main">' + primary + '</div>' +
           '<nav class="plaques" aria-label="Modes">' +
             plaque('quick', 'i-swords', 'Quick Battle', quickLabel()) +
-            plaque('campaign', 'i-flag', 'Campaign', 'Five Days to Sekigahara') +
+            plaque('campaign', 'i-flag', 'Campaign', (P.campaign && P.campaign.endings && P.campaign.endings.length) ? 'Endings ' + P.campaign.endings.length + ' / 3 · play again' : 'Five Days to Sekigahara') +
             plaque('custom', 'i-gear', 'Custom Battle', 'Field · army · rules') +
             plaque('hotseat', 'i-hand', 'Hot-seat', 'Two players, one screen') +
             plaque('codex', 'i-scroll', 'Codex', got + ' / ' + entries.length) +
             plaque('rules', 'i-deck', 'Rules & Print', 'The box rulebook') +
           '</nav>' +
-          '<div class="renowns">' + banners + '</div>' +
+          '<div class="renowns">' + banners + '</div>' + honoursHTML(P) +
           (P.tutorialDone ? '<button class="link hub-tut" data-act="tutorial">Replay the 90-second tutorial</button>' : '') +
         '</div>';
       delegate(root, {
@@ -94,6 +94,15 @@
     },
     unmount: function () {}
   };
+  /** campaign honours on the hub: the banners an ending awarded hang as nobori, with the endings seen */
+  function honoursHTML(P) {
+    var C_ = P.campaign || {}, bs = C_.banners || [], es = C_.endings || [];
+    if (!bs.length && !es.length) return '';
+    var E = (BC.region1 && BC.region1.ENDINGS) || {};
+    return '<section class="honours" aria-label="Campaign honours"><h2>' + icon('i-flag') + 'Honours of the Five Days</h2><div class="nobori-row">' +
+      bs.map(function (b) { return '<span class="nobori" title="Campaign banner"><b>' + esc(b) + '</b></span>'; }).join('') +
+      '<span class="hon-ends">' + es.map(function (e) { return '<i class="hon-end">' + esc((E[e] || {}).title || e) + '</i>'; }).join('') + (C_.timuraji ? '<i class="hon-end relic">The Timuraji</i>' : '') + '</span></div></section>';
+  }
   function plaque(act, ic, title, sub) {
     return '<button class="plaque" data-act="' + act + '">' + icon(ic) + '<span><b>' + esc(title) + '</b><small>' + esc(sub) + '</small></span></button>';
   }
@@ -243,6 +252,7 @@
         if (M().pendingHint && !u.hint && M().isHuman(s.turn)) { u.hint = M().pendingHint; M().pendingHint = null; }
         view.board.render(s, u, boardCtx(s, u));
         view.hud.render(s, u);
+        fitPanels(view);
         if (M().script && M().script.render) M().script.render(view);
       };
       /** the action is resolved: drop selection hints and panels on the pre-action board; fx animates from there */
@@ -310,6 +320,17 @@
       return BC.input.key(e);
     }
   };
+  /** phone: the bottom panels may use the space between the board's lower edge and the screen bottom, never more */
+  function fitPanels(view) {
+    if (view.isDesktop()) return;
+    var w = view.root, b = view.board.root.getBoundingClientRect(), r = w.getBoundingClientRect();
+    if (!b.height) return;
+    var px = Math.max(150, Math.floor(r.bottom - b.bottom - 2));
+    if (w._panelMax !== px) { w._panelMax = px; w.style.setProperty('--panel-max', px + 'px'); }
+    var cx = view.hud.el.ctx.getBoundingClientRect();
+    var tb = Math.round(window.innerHeight - (cx.height ? cx.top : b.bottom) + 6);
+    if (w._toastB !== tb) { w._toastB = tb; document.documentElement.style.setProperty('--toast-bottom', tb + 'px'); }
+  }
   function boardCtx(s, u) {
     var hs = s.cfg.human, me = M().isHuman(s.turn) ? s.turn : hs[0];
     var peril = {};
@@ -322,7 +343,23 @@
       if (e.kind === 'modVsPiece' && e.data && e.data.pieceId) warded[e.data.pieceId] = true;
       if (e.kind === 'modVsOwner') s.board.forEach(function (p) { if (p && p.side === e.owner) warded[p.id] = true; });
     });
-    return { flip: M().flipped(), me: me, lastMove: M().meta && M().meta.lastMove, blots: M().meta && M().meta.blots, odds: u.odds || {}, peril: peril, warded: warded };
+    return { flip: M().flipped(), me: me, lastMove: M().meta && M().meta.lastMove, blots: M().meta && M().meta.blots, odds: liveOdds(s, u), peril: peril, warded: warded };
+  }
+  /** the board pills use the same call as the strike sheet: an armed / previewed Strike and the Fate toggle change them */
+  function liveOdds(s, u) {
+    var base = u.odds || {};
+    var att = u.sel && BC.board.pieceAt(s, u.sel);
+    if (!att) return base;
+    var c = u.armedStrike && D().card(u.armedStrike);
+    var armed = c && (!c.target.attackerCls || c.target.attackerCls.indexOf(att.cls) >= 0) ? u.armedStrike : null;
+    if (!armed && !u.strike && !u.fate) return base;
+    var out = {};
+    Object.keys(base).forEach(function (q) {
+      var strike = q === u.target ? u.strike : armed, fate = q === u.target && !!u.fate;
+      if (!strike && !fate) { out[q] = base[q]; return; }
+      try { out[q] = E().odds(s, u.sel, q, { strike: strike || undefined, fate: fate }) || base[q]; } catch (e) { out[q] = base[q]; }
+    });
+    return out;
   }
 
   // =================================================================== RESULTS
@@ -349,6 +386,7 @@
           '<i class="rn-bar"><i style="--w0:' + fracB.toFixed(3) + ';--w:' + frac.toFixed(3) + '"></i></i>' +
           (r.unlocks.length ? '<span class="unlocks">' + icon('i-lock') + 'Unlocked: ' + r.unlocks.map(function (id) { return esc(D().card(id).name); }).join(', ') + '</span>' : '') + '</div>';
       }).join('');
+      var unlockChip = p.tierUp ? '<button class="unlock-chip" data-act="setup">' + icon('i-lock') + '<span><b>New rules unlocked</b><small>' + (p.tierUp >= 3 ? 'Command & Legends · cards, Fate, Commander Powers, deck editor' : 'Command · cards and Fate') + '</small></span>' + icon('i-play') + '</button>' : '';
       var tip = '';
       if (!good && !hot && !tut) tip = A().progress.lossStreak >= 2 ? 'Try the Rookie for a round or two.' : (s.cfg.board === 'sekigahara8' ? 'Try Dhauli 6×6 · 4 min' : 'Odds first: attack where the ring is solid.');
       var army = p.human ? s.players[p.human].army : winArmy;
@@ -357,7 +395,7 @@
         (mvp ? '<div class="mvp"><span class="mvp-tok">' + mvp.html + '</span><span><small>' + (mvp.dead ? 'Fell with honour' : 'Most valuable') + '</small><b>' + esc(mvp.name) + '</b><em>' + esc(mvp.line) + '</em></span></div>' : '') +
         (tut ? '' : '<div class="stats"><i><b>' + (st.attacks || 0) + '</b><small>attacks</small></i><i><b>' + hitPct + '%</b><small>hit</small></i><i><b>' + (st.best || '—') + '</b><small>best roll</small></i><i><b>' + (st.kills || 0) + '</b><small>slain</small></i></div>') +
         '<section class="chron"><h2>' + icon('i-scroll') + 'Chronicle</h2><ol>' + chron + '</ol></section>' +
-        ren +
+        ren + unlockChip +
         (tip ? '<p class="tip">' + icon('i-info') + esc(tip) + '</p>' : '') +
         '<div class="res-btns">' +
           (tut ? '<button class="btn hero" data-act="full">' + icon('i-swords') + '<span><b>PLAY A FULL BATTLE</b><small>Dhauli 6×6 vs Rookie</small></span></button>' :
@@ -385,13 +423,14 @@
     unmount: function () {}
   };
   function pickBeats(list) {
-    var pr = { regicide: 0, wpWin: 0, dusk: 9, armour: 1, legend: 2, cut: 3, fieldName: 4 };
-    var ends = list.filter(function (b) { return b.key === 'regicide' || b.key === 'wpWin' || b.key === 'dusk' || b.key === 'comeback'; });
+    var pr = { regicide: 0, wpWin: 0, dusk: 9, duel: 9, armour: 1, legend: 2, cut: 3, fieldName: 4 };
+    var ends = list.filter(function (b) { return b.key === 'regicide' || b.key === 'wpWin' || b.key === 'dusk' || b.key === 'duel' || b.key === 'comeback'; });
     var rest = list.filter(function (b) { return ends.indexOf(b) < 0; });
     rest.sort(function (a, b) { return (pr[a.key] == null ? 5 : pr[a.key]) - (pr[b.key] == null ? 5 : pr[b.key]) || a.ply - b.ply; });
     var pick = rest.slice(0, Math.max(0, 5 - ends.length));
     pick.sort(function (a, b) { return a.ply - b.ply; });
-    return pick.concat(ends.sort(function (a, b) { return (a.key === 'dusk') - (b.key === 'dusk') || a.ply - b.ply; })).slice(0, 5);
+    var late = function (b) { return b.key === 'dusk' || b.key === 'duel' ? 1 : 0; };
+    return pick.concat(ends.sort(function (a, b) { return late(a) - late(b) || a.ply - b.ply; })).slice(0, 5);
   }
   function fallbackLine(s, over) {
     var A_ = D().ARMIES[s.players[over.winner].army];
@@ -449,6 +488,12 @@
     if (e.cat === 'people') return portrait(e.data.portrait || e.data.token, { alt: '' });
     if (e.cat === 'cards') return e.commander ? portrait(e.data.army === 'maurya' ? 'units/in-king.webp' : 'units/jp-young-samurai.webp', { alt: '' }) : portrait(e.data.art, { alt: '' });
     if (e.cat === 'battles') return portrait(e.data.art, { alt: '' });
+    if (e.cat === 'places') {           // each place shows its own map glyph (or its painted icon), on a ground tinted by kind
+      var d = e.data || {};
+      if (d.art) return '<span class="cx-place" data-kind="' + esc(d.kind || '') + '"><img src="assets/' + esc(d.art) + '" alt="" draggable="false"></span>';
+      return '<span class="cx-place" data-kind="' + esc(d.kind || '') + '"><b>' + esc(d.icon || '·') + '</b></span>';
+    }
+    if (e.cat === 'endings') return '<span class="cx-place" data-kind="ending"><b>' + (e.key === 'A' ? '葵' : e.key === 'B' ? '大' : '杉') + '</b></span>';
     return icon('i-scroll');
   }
   function entrySub(e) {
@@ -619,11 +664,11 @@
       });
     }
   };
-  function coachHTML(army, line, big) {
+  function coachHTML(army, line, big, extra) {
     var who = army === 'maurya' ? D().CHARACTERS.radhagupta : D().CHARACTERS.hondaMasanobu;
     return '<div class="coach-slip' + (big ? ' big' : '') + '" data-army="' + army + '"><span class="coach-tok" data-army="' + army + '">' + portrait(who.token, { alt: who.name }) +
       '<svg class="tk-rim" viewBox="0 0 100 100" aria-hidden="true"><use href="#rim-' + (army === 'maurya' ? 'mr' : 'tk') + '"/></svg></span>' +
-      '<span class="coach-paper"><small>' + esc(who.name) + '</small><b class="coach-line">' + esc(line) + '</b></span></div>';
+      '<span class="coach-paper"><span class="coach-text"><small>' + esc(who.name) + '</small><b class="coach-line">' + esc(line) + '</b></span>' + (extra || '') + '</span></div>';
   }
   function skipTutorial() {
     var P = A().progress;
@@ -631,7 +676,7 @@
     A().go('setup', {});
   }
   function runTutorial(army) {
-    var T = D().TUTORIAL, foe = A().otherArmy(army);
+    var T = D().tutorialFor(army), foe = A().otherArmy(army);
     var steps = T.steps, i = 1;                // step 0 (banner) done by the picker
     var coach = null, finger = null, autoT = null, gateWait = null, showCards = false;
     var cfg = { board: T.board, tier: T.tier, mode: 'tutorial', armies: { p1: army, p2: foe }, ai: { p1: null, p2: 'rookie' }, human: ['p1'],
@@ -643,7 +688,6 @@
       var st = step(); if (!st) return '';
       var txt = st.line || '';
       if (st.id === 'attack' && M().ui && M().ui.target === 'd4' && st.line2) txt = st.line2;
-      if (army === 'maurya') txt = txt.replace(/\bKi\b/g, 'Prāṇa').replace('Katana Strike: +10%', 'Katana Strike: +10%');
       return txt;
     }
     function advance() {
@@ -680,12 +724,12 @@
         if (w.move) return a.type === 'move' && a.from === w.move[0] && a.to === w.move[1] ? true : 'Move the soldier on ' + w.move[0] + ' to ' + w.move[1] + '.';
         if (w.attack) {
           if (a.type !== 'attack' || a.from !== w.attack[0] || a.to !== w.attack[1]) return 'Attack ' + w.attack[1] + ' with the piece on ' + w.attack[0] + '.';
-          if (w.strike && a.strike !== w.strike) return 'Play Katana Strike with this attack: tap the card first.';
+          if (w.strike && a.strike !== w.strike) return 'Play ' + D().card(w.strike).name + ' with this attack: tap the card first.';
           return true;
         }
         return true;
       },
-      decorate: function (a) { var st = step(); if (st && st.forceFace && a.type === 'attack') return Object.assign({}, a, { face: st.forceFace }); return a; },
+      decorate: function (a) { var st = step(); if (st && st.forceFace && a.type === 'attack') return Object.assign({}, a, { face: st.forceFace, scripted: true }); return a; },
       onResolved: function (a) {
         var st = step(); if (!st) return;
         if (st.wait && a.type !== 'card') advance();
@@ -717,14 +761,29 @@
           var b = e.target.closest('[data-act]'); if (!b) return;
           var act = b.getAttribute('data-act');
           if (act === 'skip-tut') { M().script = null; M().state = null; coach.remove(); skipTutorial(); }
-          if (act === 'finish') finishTutorial();
-          if (act === 'playon') { M().script = null; coach.remove(); M().refresh(); if (!M().isHuman(M().state.turn)) M().aiTurn(); }
         });
       }
-      var html = coachHTML(army, lineFor()) +
-        '<div class="coach-btns">' + (st && st.end ? '<button class="btn ghost" data-act="playon">Play on</button><button class="btn primary" data-act="finish">Finish ' + icon('i-play') + '</button>'
-          : '<button class="link" data-act="skip-tut">Skip tutorial</button>') + '</div>';
+      var html = coachHTML(army, lineFor(), false, st && st.end ? '' : '<button class="coach-skip" data-act="skip-tut" aria-label="Skip tutorial">Skip</button>');
       if (coach._h !== html) { coach.innerHTML = html; coach._h = html; }
+      // dock the slip in the band between the opponent strip and the board (phone / tablet)
+      if (!view.isDesktop()) {
+        var r0 = wrap.getBoundingClientRect(), bw = view.hud.el.boardWrap.getBoundingClientRect(), fr = view.board.root.getBoundingClientRect();
+        var band = Math.max(40, Math.floor(fr.top - bw.top - 4));
+        wrap.style.setProperty('--coach-top', Math.round(bw.top - r0.top + 2) + 'px');
+        wrap.style.setProperty('--coach-h', band + 'px');
+      }
+      // the last step: Play on / Finish as real buttons in the thumb zone
+      var th = view.hud.el.thumb;
+      if (st && st.end && !th.querySelector('.tut-end')) {
+        th.innerHTML = '<div class="tut-end"><button class="btn ghost" data-act="tut-playon">Play on</button><button class="btn primary" data-act="tut-finish">Finish ' + icon('i-play') + '</button></div>';
+        view.hud.memo.thumb = null;
+        th.querySelector('.tut-end').addEventListener('click', function (e) {
+          var b = e.target.closest('[data-act]'); if (!b) return;
+          e.stopPropagation();
+          if (b.getAttribute('data-act') === 'tut-finish') finishTutorial();
+          else { M().script = null; coach.remove(); view.hud.memo.thumb = null; wrap.removeAttribute('data-tut'); M().refresh(); if (!M().isHuman(M().state.turn)) M().aiTurn(); }
+        });
+      }
       // ghost finger on the move step; highlight helpers
       var fx = view.board.layerFx;
       if (st && st.id === 'move') {

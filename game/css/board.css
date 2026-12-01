@@ -41,7 +41,7 @@
   linear-gradient(160deg, var(--fort-hi), var(--fort) 55%, var(--fort-edge)); box-shadow: inset 0 0 0 2px var(--fort-edge), inset 0 0 0 3px var(--hi-line-2); }
 .fort-glyph{ position:absolute; left:50%; top:50%; width:46%; height:46%; transform:translate(-50%,-50%); fill:var(--fort-edge); opacity:.55; pointer-events:none; }
 .c-rank, .c-file{ position:absolute; font:700 12px/1 var(--font-ui); pointer-events:none; z-index:1; }
-.c-rank{ left:3px; top:3px; } .c-file{ right:3px; bottom:2px; }
+.c-rank{ left:5px; top:4px; } .c-file{ right:5px; bottom:4px; }   /* inset from the frame so corner labels never clip */
 .sq.light .c-rank, .sq.light .c-file{ color:var(--coord-on-light); }
 .sq.dark .c-rank, .sq.dark .c-file, .sq.fort .c-rank, .sq.fort .c-file{ color:var(--coord-on-dark); }
 
@@ -54,6 +54,8 @@
 .sq.block .sq-fill{ background: repeating-linear-gradient(-45deg, var(--threat-hatch) 0 3px, transparent 3px 8px), var(--threat); box-shadow: inset 0 0 0 2px var(--seal); }
 .sq.cursor::after{ content:""; position:absolute; inset:3px; border:2px dashed var(--ink); border-radius:3px; z-index:4; pointer-events:none; }
 .sq.targeted .sq-fill{ background:rgba(210,69,59,.18); }
+.sq.drop-ok .sq-fill{ background:rgba(255,209,102,.42); box-shadow:inset 0 0 0 3px var(--sel); }
+.sq.drop-bad .sq-fill{ background:rgba(210,69,59,.32); box-shadow:inset 0 0 0 2px var(--peril); }
 .sq.shake{ animation:sqShake .3s linear; }
 @keyframes sqShake{ 25%{ box-shadow:inset 0 0 0 3px var(--peril);} 50%{ box-shadow:inset 0 0 0 1px var(--peril);} 75%{ box-shadow:inset 0 0 0 3px var(--peril);} }
 @keyframes candPulse{ 50%{ opacity:.55; } }
@@ -169,6 +171,8 @@
 .mark.bad .odds-pill{ box-shadow:0 0 0 2px var(--odds-bad), 0 0 0 3.5px var(--ink), 0 2px 4px var(--shadow-2); }
 .mark.ai .ring{ border-color:var(--peril); }
 @keyframes pillIn{ from{ transform:scale(.4); opacity:0; } }
+.mark.changed .odds-pill{ animation:pillBump 260ms var(--ease-spring) both; }
+@keyframes pillBump{ 40%{ transform:scale(1.28); background:var(--brass-lo); } }
 .promo-chip{ position:absolute; left:calc(var(--c) * var(--sq) + var(--sq) / 2); top:calc(var(--r) * var(--sq) + var(--sq) / 2); transform:translate(-50%,-50%);
   display:flex; gap:4px; padding:4px; border-radius:26px; background:var(--paper); box-shadow:0 0 0 2px var(--ink), 0 6px 16px var(--shadow-2); pointer-events:auto; z-index:6; }
 .pc-btn{ width:44px; height:44px; border-radius:50%; border:0; background:radial-gradient(circle at 35% 30%, var(--brass-hi), var(--brass) 60%, var(--brass-lo)); box-shadow:0 0 0 2px var(--ink); cursor:pointer; display:grid; place-items:center; }
@@ -177,15 +181,14 @@
 /* ------------------------------------------------------------------ fx layer: die, stamps, floaters, particles */
 .fx-layer{ position:absolute; inset:0; z-index:10; pointer-events:none; overflow:visible; }
 .die{ position:absolute; left:0; top:0; display:grid; place-items:center; will-change:transform; filter:drop-shadow(0 6px 6px var(--shadow-2)); }
-.die svg{ width:78%; height:78%; overflow:visible; }
-.die .d20-out{ fill:var(--ink); }
-.die .d20-edge{ stroke:var(--ink); stroke-width:2.2; stroke-linejoin:round; }
-.die-tk .d20-f1{ fill:var(--tk-base-2); } .die-tk .d20-f2{ fill:var(--tk-base); } .die-tk .d20-f3{ fill:var(--tk-facet-3); } .die-tk .d20-f4{ fill:var(--tk-facet-4); }
-.die-tk .d20-edge{ stroke:var(--tk-rim); }
-.die-mr .d20-f1{ fill:var(--mr-base-2); } .die-mr .d20-f2{ fill:var(--paper-2); } .die-mr .d20-f3{ fill:var(--mr-base); } .die-mr .d20-f4{ fill:var(--paper-shade); }
-.die-mr .d20-edge{ stroke:var(--mr-rim); }
-.die-n{ position:absolute; left:0; right:0; top:44%; text-align:center; font:900 calc(var(--sq) * .3)/1 var(--font-title); color:var(--tk-pin); text-shadow:0 1px 0 var(--ink), 0 0 2px var(--ink); font-variant-numeric:tabular-nums; }
-.die-mr .die-n{ color:var(--mr-pin); text-shadow:0 1px 0 var(--paper-hi); }
+/* an ivory d20 with the attacker's army rim; numerals in ink, ≥ 16 px (readable on a phone) */
+.die svg{ width:100%; height:100%; overflow:visible; }
+.die .d20-out{ fill:var(--ink); stroke:var(--ink); stroke-width:7; stroke-linejoin:round; }
+.die .d20-edge{ stroke:var(--ink-2); stroke-width:1.6; stroke-linejoin:round; }
+.die .d20-f1{ fill:var(--paper-hi); } .die .d20-f2{ fill:var(--paper-2); } .die .d20-f3{ fill:var(--paper); } .die .d20-f4{ fill:var(--paper-shade); }
+.die-tk .d20-out{ stroke:var(--tk-rim); } .die-mr .d20-out{ stroke:var(--mr-rim); }
+.die-n{ position:absolute; left:0; right:0; top:47%; text-align:center; font:900 max(16px, calc(var(--die, 56px) * .3))/1 var(--font-title); color:var(--ink);
+  text-shadow:0 1px 0 var(--paper-hi); font-variant-numeric:tabular-nums; }
 .die[data-band="hit"] .d20-f1{ fill:var(--band-hit); } .die[data-band="cut"] .d20-f1{ fill:var(--band-cut); }
 .die[data-band="clash"] .d20-f1{ fill:var(--band-clash); } .die[data-band="repelled"] .d20-f1{ fill:var(--band-repelled); } .die[data-band="riposte"] .d20-f1{ fill:var(--band-riposte); }
 .die[data-band] .die-n{ color:var(--white); text-shadow:0 1px 0 var(--ink), 0 0 3px var(--ink); }
@@ -213,12 +216,22 @@
 .floater.fl-heal{ background:var(--band-hit); color:var(--white); }
 .floater.fl-gold{ background:var(--legend); color:var(--ink); }
 .floater.fl-grey{ background:var(--stamp-grey); color:var(--white); }
-.floater.fl-chip{ background:var(--paper); color:var(--ink); font:900 15px/1.2 var(--font-title); padding:3px 8px; }
+.floater.fl-chip{ background:var(--paper); color:var(--ink); font:900 16px/1.2 var(--font-title); padding:3px 9px; }
+/* combat focus: the lamp narrows on the fight while the frame pushes in */
+.board-wrap::after{ content:""; position:absolute; inset:0; pointer-events:none; z-index:0; opacity:0; transition:opacity 160ms ease-out;
+  background:radial-gradient(ellipse 70% 60% at 50% 50%, transparent 55%, rgba(8,4,2,.55)); }
+.board-wrap.cine::after{ opacity:1; }
+.board-frame.cine{ will-change:transform; }
 .ribbon{ position:absolute; z-index:13; transform-origin:50% 50%; pointer-events:none; }
 .ribbon span{ display:block; padding:4px 14px; font:900 13px/1.2 var(--font-title); letter-spacing:.04em; white-space:nowrap;
   background:linear-gradient(180deg, var(--paper-hi), var(--paper-2)); color:var(--ink); box-shadow:0 0 0 2px var(--ink), 0 6px 12px var(--shadow-2);
   clip-path:polygon(0 0, 100% 0, 96% 50%, 100% 100%, 0 100%, 4% 50%); }
 .ribbon.rb-gold span{ background:linear-gradient(180deg, var(--brass-hi), var(--legend)); }
+.ribbon{ display:flex; flex-direction:column; align-items:center; z-index:14; }
+.ribbon small{ margin-bottom:-2px; padding:2px 8px; border-radius:4px 4px 0 0; background:var(--ink); color:var(--brass-hi); font:800 12px/1.1 var(--font-ui); letter-spacing:.08em; text-transform:uppercase; }
+.ribbon.rb-name span{ padding:7px 20px 8px; font:900 17px/1.1 var(--font-title); letter-spacing:.06em; color:var(--ink);
+  background:linear-gradient(180deg, var(--paper-hi), var(--paper) 70%, var(--paper-2));
+  box-shadow:0 0 0 2px var(--ink), 0 0 0 4px var(--brass), 0 0 0 5px var(--ink), 0 10px 22px var(--shadow-3); clip-path:none; border-radius:3px; }
 .pt{ position:absolute; display:block; pointer-events:none; }
 .px-red{ width:6px; height:6px; background:var(--heart); box-shadow:0 0 0 1px var(--ink); }
 .shard{ overflow:hidden; border-radius:50%; background:var(--a-portrait-1); }
@@ -281,6 +294,15 @@ html[data-motion="reduced"] .token.peril .tk-lift::after, html[data-motion="redu
 .ct.rev .ct-fog{ opacity:0; }
 .ct:not(.rev) .ct-loc{ z-index:2; --own:var(--paper-shade); filter:grayscale(.55) contrast(.85); box-shadow:0 0 0 1.5px var(--ink-2), 0 0 0 3px var(--paper-shade); width:calc(var(--tile) * .5); height:calc(var(--tile) * .5); }
 .ct:not(.rev) .ct-name{ display:none !important; }
+/* the tile you stand on: its name drops below the hero token on a paper tag (it was hidden under the token) */
+.ct.here .ct-name{ display:block; z-index:6; left:50%; right:auto; bottom:auto; top:calc(100% - 9px); transform:translateX(-50%); max-width:calc(var(--tile) * 1.6);
+  padding:1px 5px; border-radius:4px; background:var(--paper-hi); box-shadow:0 0 0 1.5px var(--ink), 0 2px 4px var(--shadow-2); text-shadow:none; }
+.cmp-grid .ct.here{ z-index:6; }
+/* phones: revealed places carry a one-line name too (12 px tag under the icon) */
+@media (max-width: 1023px), (orientation: portrait){
+  .ct.rev .ct-name{ display:block; bottom:0; font-size:calc(11px + 1px); letter-spacing:-.02em; }
+  .ct.rev .ct-loc{ top:40%; width:calc(var(--tile) * .56); height:calc(var(--tile) * .56); }
+}
 .ct.burn::after{ content:""; position:absolute; inset:-30%; z-index:2; pointer-events:none; border-radius:50%;
   background:radial-gradient(circle, transparent 35%, rgba(255,150,50,.65) 50%, rgba(200,70,20,.35) 58%, transparent 70%); animation:ember 760ms var(--ease-out) forwards; }
 @keyframes ember{ from{ transform:scale(.25); opacity:1; } to{ transform:scale(1.25); opacity:0; } }
@@ -342,6 +364,20 @@ html[data-motion="reduced"] .token.peril .tk-lift::after, html[data-motion="redu
 .token[data-army="east"] .tk-portrait, .token[data-army="west"] .tk-portrait, .token[data-army="matsuo"] .tk-portrait, .token[data-army="bandit"] .tk-portrait{ background:radial-gradient(circle at 50% 35%, var(--table-3), var(--table-0)); }
 .token[data-army="crew"] .tk-portrait{ background:radial-gradient(circle at 50% 35%, var(--paper-2), var(--paper-shade)); }
 .token.rim-gold .tk-rim{ --rim-fill:var(--legend); }
+/* faction looks on shared renders: bandits weathered, the West cooler, Matsuo's men violet-washed */
+.token[data-army="bandit"] .tk-portrait .art{ filter:sepia(.45) saturate(.8) contrast(1.06); }
+.token[data-army="west"] .tk-portrait .art{ filter:saturate(.9) hue-rotate(-14deg) brightness(.97); }
+.token[data-army="matsuo"] .tk-portrait .art, .token[data-rim="matsuo"] .tk-portrait .art{ filter:hue-rotate(38deg) saturate(.82); }
+/* leaders and named pieces (campaign boards) */
+.token.leader .tk-body{ transform:scale(1.1); }
+.token.leader .tk-rim{ filter:drop-shadow(0 0 3px var(--brass-hi)) drop-shadow(0 0 1px var(--ink)); }
+.tk-plate{ position:absolute; left:50%; top:-12%; z-index:6; transform:translateX(-50%); display:inline-flex; align-items:center; gap:2px; max-width:140%;
+  padding:1px 6px 1px 5px; border-radius:4px; white-space:nowrap; pointer-events:none;
+  font:800 12px/1.15 var(--font-ui); letter-spacing:.01em; color:var(--ink); background:linear-gradient(180deg, var(--paper-hi), var(--paper-2)); box-shadow:0 0 0 1.5px var(--ink), 0 2px 4px var(--shadow-2); }
+.tk-plate span{ overflow:hidden; text-overflow:ellipsis; }
+.tk-plate .ic{ width:12px; height:12px; fill:var(--ink); flex:none; }
+.tk-plate.lead{ background:linear-gradient(180deg, var(--brass-hi), var(--brass)); }
+.board[data-small] .tk-plate span{ display:none; } .board[data-small] .tk-plate{ padding:1px 3px; }
 .token.leader .tk-badge{ background:radial-gradient(circle at 35% 30%, var(--brass-hi), var(--legend) 60%, var(--brass-lo)); }
 /* the skirmish bar (match screen thumb zone during a campaign fight) */
 .match.skirmish .t1-panel{ display:none; }
@@ -376,3 +412,20 @@ html[data-motion="reduced"] .token.peril .tk-lift::after, html[data-motion="redu
   .ct.obj::before{ top:42%; }
   .mt.hero{ --D:calc(var(--tile) * .66); } .mt.patrol{ --D:calc(var(--tile) * .5); } .mt.hunter{ --D:calc(var(--tile) * .54); }
 }
+
+/* ------------------------------------------------------------------ King's Duel (Dusk tie) */
+.duel{ position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); z-index:31; width:min(340px, calc(100% - 24px)); padding:14px 14px 52px; border-radius:var(--r-md);
+  display:flex; flex-direction:column; align-items:center; gap:2px; text-align:center; pointer-events:none;
+  background:linear-gradient(180deg, var(--paper-hi), var(--paper) 70%, var(--paper-2)); color:var(--ink);
+  box-shadow:0 0 0 3px var(--ink), 0 0 0 6px var(--brass), 0 0 0 7px var(--ink), 0 20px 40px var(--shadow-3); }
+.du-title{ font:900 22px/1 var(--font-title); letter-spacing:.08em; }
+.du-sub{ font:700 12px/1.2 var(--font-ui); color:var(--ink-2); text-transform:uppercase; letter-spacing:.06em; }
+.du-row{ display:flex; align-items:center; justify-content:center; gap:10px; margin-top:8px; width:100%; }
+.du-vs{ font:900 18px/1 var(--font-title); font-style:normal; color:var(--seal); }
+.du-side{ flex:1; display:flex; flex-direction:column; align-items:center; gap:4px; padding:6px 4px; border-radius:var(--r-sm); transition:background 200ms, box-shadow 200ms; }
+.du-side.won{ background:rgba(255,209,102,.35); box-shadow:0 0 0 2px var(--sel); }
+.du-tok{ width:56px; height:56px; }
+.du-name{ font:800 12px/1.1 var(--font-ui); text-transform:uppercase; letter-spacing:.04em; }
+.du-die{ position:relative; width:60px; height:60px; --die:60px; }
+.du-total{ font:900 15px/1 var(--font-title); min-height:16px; font-variant-numeric:tabular-nums; }
+.du-stamp{ position:absolute; left:50%; bottom:-30px; top:auto; white-space:nowrap; }

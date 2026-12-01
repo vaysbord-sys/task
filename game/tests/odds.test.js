@@ -117,3 +117,13 @@ test('7. Volley: bishop 3 squares away, face 1 → Repelled, no Fate', () => {
   assert.equal(r.state.players.p1.fate, 0);
   assert.equal(r.state.board[0].hp, 2);
 });
+
+test('headline (GDD §6.3 v1.1): a kill that only Heaven\'s Cut can deliver headlines ♥hit, not ☠5', () => {
+  // Knight → Rook: only a natural 20 kills, so the pill must read the hit chance
+  const o = E.odds(mk([{ sq: 'd4', cls: 'N' }], [{ sq: 'e6', cls: 'R' }]), 'd4', 'e6');
+  assert.equal(o.kill, 0.05);
+  assert.deepEqual(o.headline, { kind: 'hit', value: Math.round(o.hit * 100) });
+  // Pawn → 2♥ Knight: Clash + Hit wound, Cut alone kills → ♥
+  const o2 = E.odds(mk([{ sq: 'd4', cls: 'P' }], [{ sq: 'e5', cls: 'N' }]), 'd4', 'e5');
+  assert.ok(o2.kill > 0 && o2.headline.kind === 'hit', JSON.stringify(o2.headline));
+});

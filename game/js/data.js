@@ -273,7 +273,8 @@
     regicide:   'Round {round}: {name} slew {target} at {sq}.',
     wpWin:      'Round {round}: the {army} took the War Points they needed, and the field.',
     comeback:   'From four War Points behind, the {army} came back.',
-    dusk:       'Dusk fell on round {round}; the {army} held the field on points.'
+    dusk:       'Dusk fell on round {round}; the {army} held the field on points.',
+    duel:       'Dusk fell on round {round} with the field even; the {army} won the King\'s Duel.'
   };
   // Results screen: pick up to 5 beats, priority regicide/wpWin/dusk (always last) > armour > legend > cut > fieldName > others; earliest first.
   const HINTS = [
@@ -303,8 +304,27 @@
       { id:'clash',   line:'Clash! Both bleed. Attacks can cost you hearts.', auto:1800 },
       { id:'king',    line:'Slay their King, or take 7 War Points, to win.', auto:2000 },
       { id:'free',    line:'You command now. Undo is free until a die is rolled.', end:true }   // AI = Rookie from here
-    ]
+    ],
+    // a Maurya player is taught with a Maurya card (Garuḍa Kick is in the Maurya starter deck): +1 MOD → MOD +2, 75%→80%;
+    // forced 4 + 2 = 6 = Clash. Steps not listed keep the base (Tokugawa) record; 'Ki' reads 'Prāṇa'.
+    byArmy:{
+      maurya:{ handAtCardStep:['garudaKick'],
+        steps:{ card:{ line:'Spend Prāṇa on a card. Garuḍa Kick: +5%. Play it, then strike.',
+                       wait:{ strike:'garudaKick', attack:['e2','f4'] }, forceFace:4, expectMod:2, expectHit:0.80 } } }
+    }
   };
+  TUTORIAL.steps.forEach(function (st) { if (st.id === 'card') st.expectHit = 0.85; });
+  /** the tutorial script for the chosen army (base record + that army's overrides) */
+  function tutorialFor(army) {
+    const o = (TUTORIAL.byArmy && TUTORIAL.byArmy[army]) || {};
+    const ki = army === 'maurya' ? function (t) { return t && t.replace(/\bKi\b/g, 'Prāṇa'); } : function (t) { return t; };
+    return Object.assign({}, TUTORIAL, { handAtCardStep: (o.handAtCardStep || TUTORIAL.handAtCardStep).slice(),
+      steps: TUTORIAL.steps.map(function (st) {
+        const m = Object.assign({}, st, (o.steps && o.steps[st.id]) || {});
+        if (m.line) m.line = ki(m.line);
+        return m;
+      }) });
+  }
 
 
   // ===================== derived tables (engine helpers) =====================
@@ -335,8 +355,21 @@
     ]
   };
 
+  // plain-English one-liners for the card face on a player's first two matches (GDD §6.12); shorthand (`short`) after that
+  const CARD_PLAIN = {
+    katanaStrike: '+2 to this attack', kachidoki: 'Kill to gain 2 Ki', naginataSlice: '+1 · Clash hurts only them',
+    samuraiHit: 'A Hit deals 1 more ♥', teppoVolley: 'Your Pawns shoot one foe', sekigaharaFog: 'Enemy attacks −2 for a turn',
+    nagashinoStakes: 'Enemy Knights −4 for a turn', fushimiLastStand: 'One piece cannot fall', hatamotoGuard: 'King +2 guard for a turn',
+    teaCeremony: 'Heal two pieces 1♥', minamotoStrike: 'Ignore their guard and fort', tsunamiBlow: 'Hit pushes 3 foes away',
+    koanGale: 'Blow a foe 2 squares back', igaShinobi: 'Swap two of your pieces', arrowStorm: 'Arrows rain on a 2×2 block',
+    chandashokaRage: '+3 · miss and you bleed', royalRoad: 'A Pawn steps forward again', kautilyaSpies: 'Cancel enemy Spells',
+    arjunaSpirit: 'Bishop rolls 2 dice, best', garudaKick: '+1 · Knight hits harder', lotusBash: 'Hit pushes and stuns',
+    tigerRage: '+2 per heart you lost', samsaraSpin: 'Strike, then step away', lionCapital: '+1 · kill earns a star',
+    striBodyguard: 'King +2 guard, heal 1♥', dhammaShield: 'Shield one piece: −3', gurusBlessing: 'Heal one piece 2♥',
+    elephantStampede: 'Hit tramples 2 more', monsoonKalinga: 'Enemy sliders move ≤2', kaliKill: 'A Hit kills outright'
+  };
   const CARD_BY_ID = {};
-  CARDS.forEach(function (c) { CARD_BY_ID[c.id] = c; });
+  CARDS.forEach(function (c) { CARD_BY_ID[c.id] = c; if (!c.plain && CARD_PLAIN[c.id]) c.plain = CARD_PLAIN[c.id]; });
   function card(id) { return CARD_BY_ID[id] || null; }
   function pool(army) { return CARDS.filter(function (c) { return c.army === army; }).map(function (c) { return c.id; }); }
   function deckAverage(ids) { return ids.reduce(function (s, id) { return s + card(id).cost; }, 0) / ids.length; }
@@ -351,7 +384,7 @@
 
   return { data: {
     CLASSES, MOD_CLAMP, BANDS, STAR_CAP, FATE_CAP, FATE_BONUS, SPIRIT_CAP, HAND_SIZE, DECK_SIZE, SUPPORT_CLAMP, LEVEL_EDGE_CLAMP,
-    TIERS, BOARDS, ARMIES, FIELD_NAMES, CHARACTERS, CARDS, COMMANDERS, TRAITS, RENOWN, CHRONICLE, HINTS, TUTORIAL, CODEX,
+    TIERS, BOARDS, ARMIES, FIELD_NAMES, CHARACTERS, CARDS, COMMANDERS, TRAITS, RENOWN, CHRONICLE, HINTS, TUTORIAL, tutorialFor, CODEX,
     WP, BASE_VALUE, ELEPHANT_VALUE, SPIRIT_START_DEFAULT, COMMANDER_COST, SPELL_TYPES,
     card, pool, deckAverage, renownLevel, unlocked
   } };

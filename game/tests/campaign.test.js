@@ -596,3 +596,13 @@ test('campaign flow: sentry at B8, checkpoint, event markers, hour clock, purity
   assert.ok(s.hero.items.includes('sake'));
   assert.equal(s.turn.acted, false);
 });
+
+test('Chronicle lines never leak internal ids (lineups, missions)', () => {
+  const s = fresh();
+  const names = Object.keys(D.LINEUPS);
+  names.forEach(k => assert.ok(D.LINEUPS[k].name && !/^[a-z]+[A-Z]/.test(D.LINEUPS[k].name), k + ' has a display name'));
+  // every log template that mentions a lineup uses its display name
+  const src = require('fs').readFileSync(path.join(__dirname, '..', 'js', 'campaign.js'), 'utf8');
+  assert.ok(!/'Victory: ' \+ sk\.lineup/.test(src));
+  s.log.forEach(l => assert.ok(!/\b(m\d|lineup)[A-Z]/.test(l), l));
+});

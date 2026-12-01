@@ -97,7 +97,8 @@
   function toggleMute() {
     settings.muted = !settings.muted; saveSettings();
     toast(settings.muted ? 'Sound off' : 'Sound on');
-    if (BC.hud && BC.hud.refreshMute) BC.hud.refreshMute();
+    if (M.view && M.view.hud && M.view.hud.refreshMute) M.view.hud.refreshMute();
+    if (BC.uiCampaign && typeof BC.uiCampaign.refreshMute === 'function') BC.uiCampaign.refreshMute();
   }
 
   // ------------------------------------------------------------------ toasts & announcements
@@ -106,12 +107,19 @@
     opts = opts || {};
     var box = document.getElementById('toasts'); if (!box) return;
     while (box.children.length >= 2) box.removeChild(box.firstChild);
+    // match screen: toasts sit just above the context line (never over the board) and are short-lived
+    if (currentName === 'match' && !opts.ms) opts = Object.assign({}, opts, { ms: 1600 });
     var t = document.createElement('div');
     t.className = 'toast' + (opts.kind ? ' toast-' + opts.kind : '');
     t.textContent = text;
     box.appendChild(t);
     setTimeout(function () { t.classList.add('out'); }, opts.ms || 2200);
     setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, (opts.ms || 2200) + 400);
+  }
+  function clearToasts() {
+    if (!hasDOM) return;
+    var box = document.getElementById('toasts'); if (!box) return;
+    Array.prototype.forEach.call(box.children, function (t) { t.classList.add('out'); setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 300); });
   }
   function announce(text, assertive) {
     if (!hasDOM) return;
@@ -306,8 +314,10 @@
     if (!M.state || M.state.over || M.script) return null;
     var st = M.undo, top = st[st.length - 1];
     if (!top) return null;
-    if (top.state === M.state || (top.state.ply === M.state.ply && !M.state.players[M.state.turn].cardPlayed)) return st.length > 1 ? { snap: st[st.length - 2], idx: st.length - 2 } : null;
-    return { snap: top, idx: st.length - 1 };
+    var t = (top.state === M.state || (top.state.ply === M.state.ply && !M.state.players[M.state.turn].cardPlayed)) ? (st.length > 1 ? { snap: st[st.length - 2], idx: st.length - 2 } : null)
+      : { snap: top, idx: st.length - 1 };
+    if (t && M.state.cfg.mode === 'hotseat' && t.snap.state.turn !== M.state.turn) return null;   // hot-seat: only your own turn rewinds
+    return t;
   };
   /** 'none' | 'ok' | 'rolled' */
   M.undoStatus = function () {
@@ -343,6 +353,7 @@
       action = M.script.decorate ? M.script.decorate(action) : action;
     }
     if (!opts.ai) M.pushSnapshot();
+    clearToasts();
     var prev = M.state, res;
     try { res = E().apply(prev, action); }
     catch (e) {
@@ -404,6 +415,7 @@
     if (s.over) { M.finish(); return; }
     if (!M.isHuman(s.turn)) { M.aiTurn(); return; }
     if (s.cfg.mode === 'hotseat' && M.meta.viewSide !== s.turn && !s.pending) {
+      M.undo = [];                         // the next player may never take back the opponent's move
       if (M.view && M.view.curtain) { M.view.curtain(s.turn).then(function () { M.meta.viewSide = s.turn; M.save(); M.beginHumanTurn(); }); return; }
       M.meta.viewSide = s.turn;
     }
@@ -547,6 +559,7 @@
       var n = (win ? BC.data.RENOWN.win[lvl] || 30 : BC.data.RENOWN.loss) + BC.data.RENOWN.legend * (M.stats.legends || 0);
       renown.push(addRenown(army, n));
     }
+    var tierBefore = progress.tier;
     if (mode !== 'tutorial') {
       progress.matches++;
       if (win || mode === 'hotseat') { progress.wins += win ? 1 : 0; }
@@ -565,7 +578,8 @@
     saveProgress();
     drop(KEYS.match);
     var wait = { standard: 600, fast: 300, instant: 0 }[speed()] || 0;
-    var resultParams = { state: s, human: human, win: win, renown: renown, stats: M.stats, meta: M.meta, tutorial: mode === 'tutorial' };
+    var resultParams = { state: s, human: human, win: win, renown: renown, stats: M.stats, meta: M.meta, tutorial: mode === 'tutorial',
+      tierUp: progress.tier > tierBefore ? progress.tier : 0 };
     if (M.script && M.script.onFinish) M.script.onFinish(resultParams);
     setTimeout(function () { M.script = null; go('results', resultParams, { replace: true }); }, wait);
   };
@@ -633,7 +647,7 @@
     settings: settings, progress: progress, params: function () { return params; },
     load: load, store: store, drop: drop, KEYS: KEYS,
     saveSettings: saveSettings, saveProgress: saveProgress, applySettings: applySettings, reducedMotion: reducedMotion,
-    speed: speed, testMode: testMode, sound: sound, haptic: haptic, toggleMute: toggleMute, toast: toast, announce: announce,
+    speed: speed, testMode: testMode, sound: sound, haptic: haptic, toggleMute: toggleMute, toast: toast, clearToasts: clearToasts, announce: announce,
     renownLevel: renownLevel, addRenown: addRenown, unlockCodex: unlockCodex, codexEntries: codexEntries, seeHint: seeHint, hintText: hintText,
     go: go, back: back, current: function () { return currentName; }, routeParams: function (n) { return routeParams[n] || {}; },
     exportSave: exportSave, importSave: importSave, resetProgress: resetProgress, otherArmy: otherArmy, deckFor: deckFor,

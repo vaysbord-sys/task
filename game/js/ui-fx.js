@@ -222,7 +222,7 @@
     legendFx(ctx, ev);
     return null;
   };
-  H.fieldName = function (ev, ctx) { later(ctx, 520, function () { ribbon(ctx, ev.sq, ev.name, 'name'); }); return null; };
+  H.fieldName = function (ev, ctx) { later(ctx, 560, function () { ribbon(ctx, ev.sq, ev.name, 'name', 'Field name earned'); }); return null; };
   H.status = function (ev, ctx) {
     var p = ctx.shadow.byId(ev.id);
     if (p) { if (ev.status === 'lastStand') p.lastStand = ev.on; else p.status[ev.status] = ev.on; }
@@ -256,7 +256,7 @@
   H.roll = function (ev, ctx) {
     var sq = ev.sq; if (!sq) return null;
     var d = dieNode(ctx, BC.match.state && BC.match.state.players[BC.match.state.turn] ? null : null);
-    placeAt(ctx, d, sq, -0.55);
+    placeDie(ctx, d, sq, -0.55);
     ctx.board.layerFx.appendChild(d);
     setDie(d, ev.face, ev.ok ? 'hit' : 'repelled');
     anim(d, [{ transform: d._base + ' scale(.4) rotate(-200deg)', opacity: 0 }, { transform: d._base + ' scale(1) rotate(0)', opacity: 1 }], { duration: 260 * ctx.k, easing: 'cubic-bezier(.34,1.56,.64,1)' });
@@ -264,18 +264,68 @@
     floater(ctx, sq, ev.face + (ev.bonus ? ' +' + ev.bonus : '') + ' ' + (ev.ok ? '✓' : '✕'), ev.ok ? 'heal' : 'grey');
     return wait(420 * ctx.k).then(function () { fadeOut(d, 200); });
   };
+  /** King's Duel (Dusk tie): both Kings face off, each rolls a d20 (+ its stars); ties reroll; the winner gets a stamp */
   H.duel = function (ev, ctx) {
-    var txt = (ev.rolls || []).map(function (r) { return r.p1 + '–' + r.p2; }).join(' · ');
-    hudCall(ctx, 'bigBanner', "KING'S DUEL", txt);
-    return wait(900 * ctx.k);
+    var host = ctx.view.hud && ctx.view.hud.el.boardWrap; if (!host) return null;
+    var M_ = BC.match, k = ctx.k, me = M_.bottomSide ? M_.bottomSide() : 'p1', foe = me === 'p1' ? 'p2' : 'p1';
+    var st = ctx.state || M_.state, kings = {};
+    Object.keys(ctx.shadow.map).forEach(function (id) { var p = ctx.shadow.map[id]; if (p.cls === 'K') kings[p.side] = p; });
+    var hot = st && st.cfg.mode === 'hotseat';
+    var label = function (side) { var a = BC.data.ARMIES[st.players[side].army]; return hot ? a.short : (side === me ? 'You · ' : 'Them · ') + a.short; };
+    var col = function (side) {
+      var K = kings[side];
+      return '<div class="du-side" data-side="' + side + '" data-army="' + st.players[side].army + '"><span class="du-tok">' + (K ? BC.board.tokenNode(K, { mini: true }).outerHTML : '') + '</span>' +
+        '<b class="du-name">' + label(side) + '</b><span class="du-die die die-' + (st.players[side].army === 'maurya' ? 'mr' : 'tk') + '">' + D20_SVG + '<b class="die-n">?</b></span>' +
+        '<small class="du-total">' + (ev.stars[side] ? '+' + ev.stars[side] + '★' : '&nbsp;') + '</small></div>';
+    };
+    var box = el('div', 'duel', '<b class="du-title">KING\'S DUEL</b><small class="du-sub">Dusk · the field is even</small><div class="du-row">' + col(me) + '<i class="du-vs">VS</i>' + col(foe) + '</div>');
+    host.appendChild(box);
+    var dice = { p1: box.querySelector('.du-side[data-side="p1"] .du-die'), p2: box.querySelector('.du-side[data-side="p2"] .du-die') };
+    var totals = { p1: box.querySelector('.du-side[data-side="p1"] .du-total'), p2: box.querySelector('.du-side[data-side="p2"] .du-total') };
+    anim(box, [{ opacity: 0, transform: 'translate(-50%,-50%) scale(.9)' }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)' }], { duration: 220 * k, fill: 'forwards' });
+    var rolls = ev.rolls || [], chain = wait(260 * k);
+    rolls.forEach(function (r, n) {
+      chain = chain.then(function () {
+        if (skipping) return;
+        ['p1', 'p2'].forEach(function (sd) { dice[sd].removeAttribute('data-band'); anim(dice[sd], [{ transform: 'rotate(0) translateY(-14px)' }, { transform: 'rotate(720deg) translateY(0)' }], { duration: 520 * k, easing: 'cubic-bezier(.2,.8,.2,1)' }); });
+        var fl = setInterval(function () { ['p1', 'p2'].forEach(function (sd) { dice[sd].querySelector('.die-n').textContent = 1 + Math.floor(Math.random() * 20); }); }, 60);
+        A().sound('dice');
+        return wait(520 * k).then(function () {
+          clearInterval(fl);
+          ['p1', 'p2'].forEach(function (sd) {
+            var f = r[sd], t = f + (ev.stars[sd] || 0), other = sd === 'p1' ? r.p2 + (ev.stars.p2 || 0) : r.p1 + (ev.stars.p1 || 0);
+            dice[sd].querySelector('.die-n').textContent = f;
+            dice[sd].setAttribute('data-band', t > other ? 'hit' : t < other ? 'repelled' : 'clash');
+            totals[sd].textContent = (ev.stars[sd] ? f + ' +' + ev.stars[sd] + '★ = ' : '= ') + t;
+          });
+          A().sound('dice-land'); A().haptic('die');
+          return wait((n < rolls.length - 1 ? 520 : 300) * k);
+        });
+      });
+    });
+    return chain.then(function () {
+      var w = ev.winner, A_ = BC.data.ARMIES[st.players[w].army];
+      var win = box.querySelector('.du-side[data-side="' + w + '"]'); if (win) win.classList.add('won');
+      var stp = el('div', 'stamp st-' + (hot || w === me ? 'hit' : 'kill') + ' king du-stamp', '<span class="st-ink"></span><b class="st-main">' + (hot ? A_.short.toUpperCase() + ' WINS' : w === me ? 'YOUR KING WINS' : 'THEIR KING WINS') + '</b><small class="st-sub">THE KING\'S DUEL</small>');
+      box.appendChild(stp);
+      if (stp.animate) stp.animate([{ transform: 'translateX(-50%) scale(1.8) rotate(-7deg)', opacity: 0 }, { transform: 'translateX(-50%) scale(.95) rotate(-4deg)', opacity: 1, offset: 0.55 }, { transform: 'translateX(-50%) scale(1) rotate(-4deg)', opacity: 1 }], { duration: 200, fill: 'forwards', easing: 'cubic-bezier(.17,.89,.32,1.49)' });
+      A().sound('stamp');
+      return wait(900 * k);
+    }).then(function () { var kill = function () { if (box.parentNode) box.parentNode.removeChild(box); }; setTimeout(kill, 1200); });
   };
-  H.card = function (ev, ctx) {
+  H.card = function (ev, ctx, idx) {
     var mine = BC.match.isHuman(ev.side);
-    var p = hudCall(ctx, 'cardPlayed', ev, ctx.k);
+    var attackFollows = ev.kind === 'strike' || ctx.events.slice(idx + 1).some(function (e) { return e.t === 'combat'; });
+    var p = hudCall(ctx, 'cardPlayed', ev, ctx.k, { quick: attackFollows });
     A().sound('card');
-    if (ev.targets && ev.targets.length && ev.kind !== 'strike') inkDots(ctx, ev.targets[0]);
-    if (!mine) return p || wait(700 * ctx.k);
-    return wait(ev.kind === 'strike' ? 0 : 260 * ctx.k);
+    var dotSq = ev.targets && ev.targets.length ? ev.targets[ev.kind === 'strike' ? 1 : 0] : null;
+    if (mine) {
+      // the card lands, then the ink dots; a Strike flies alongside the lunge without holding the combat back
+      var land = (p && p.then ? p : Promise.resolve()).then(function () { if (dotSq && !skipping) inkDots(ctx, dotSq); });
+      return ev.kind === 'strike' ? null : land;
+    }
+    if (dotSq && ev.kind !== 'strike') inkDots(ctx, dotSq);
+    return p || wait((attackFollows ? 450 : 700) * ctx.k);
   };
 
   // ------------------------------------------------------------------ the combat sequence (GDD §6.7, 900 ms at standard)
@@ -305,7 +355,7 @@
     var die = dieNode(ctx, att ? att.army : 'tokugawa');
     return wait(80 * k).then(function () {
       if (skipping) return;
-      placeAt(ctx, die, ev.to, -0.62);
+      placeDie(ctx, die, ev.to, -0.55);
       board.layerFx.appendChild(die);
       var base = die._base, tumble = 400 * k;
       anim(die, [
@@ -328,7 +378,7 @@
         var chip = ev.faces.length > 1 ? ev.faces.join(' | ') + ' → ' + ev.face + (ev.mod ? ' ' + sign(ev.mod) : '') + ' = ' + total
           : ev.face + (ev.mod ? ' ' + sign(ev.mod) + ' = ' + total : '');
         if (ev.table) chip += ' · table';
-        var chipEl = floater(ctx, ev.to, chip, 'chip', { dy: -1.15, life: 900 * Math.max(k, 0.6), noRise: true });
+        var chipEl = floater(ctx, ev.to, chip, 'chip', { dy: -0.55 - (die._size || S) / S * 0.5 - 0.32, life: 900 * Math.max(k, 0.6), noRise: true });
         // 480–660: stamp, target reacts, die slides to the corner
         var st = stampFor(ev, ctx.events.slice(idx));
         stamp(ctx, ev.to, st, { king: kingBlow });
@@ -336,14 +386,14 @@
         if (ev.dmgDef > 0 || ev.killedDef) shake(ctx, ev.defId);
         if (ev.dmgAtt > 0) shake(ctx, ev.attId);
         anim(die, [{ transform: die._base + ' rotate(1080deg) translate(0,0) scale(1)' },
-          { transform: die._base + ' rotate(1080deg) translate(' + (S * 0.36) + 'px,' + (-S * 0.1) + 'px) scale(.46)' }],
-          { duration: 180 * k, delay: 120 * k, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
+          { transform: die._base + ' rotate(1080deg) translate(' + (S * 0.55 * (b.x > board.board.clientWidth / 2 ? -1 : 1)) + 'px,' + (-S * 0.05) + 'px) scale(.62)' }],
+          { duration: 180 * k, delay: 220 * k, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
         return wait(180 * k);
       }).then(function () {
         // 660–900: resolve
         var moves = [], hold = 0;
         sub.forEach(function (e) {
-          if (e.t === 'damage') { var p = ctx.shadow.byId(e.id); if (p) p.hp = e.hp; hurtFx(ctx, e); refreshToken(ctx, e.id); }
+          if (e.t === 'damage') { var p = ctx.shadow.byId(e.id); if (p) p.hp = e.hp; hurtFx(ctx, e, { below: true }); refreshToken(ctx, e.id); }
           else if (e.t === 'armourCrack') { var q = ctx.shadow.byId(e.id); if (q) q.armour = false; crackFx(ctx, e); refreshToken(ctx, e.id); }
           else if (e.t === 'death') { shards(ctx, e.id, e.sq); delete ctx.shadow.map[e.id]; hudCall(ctx, 'captureFx', e); hold = 1; }
           else if (e.t === 'move') moves.push(e);
@@ -391,30 +441,56 @@
   }
 
   // ------------------------------------------------------------------ pieces of juice
+  /** push-in at the target: the whole brass frame scales (coordinates and frame stay with the squares), by at most what still
+      fits inside the board area, around an origin clamped so no edge file ever leaves the screen. */
   function scaleBoard(ctx, sq, s, dur) {
-    var bel = ctx.board.board, c = px(ctx, sq);
-    if (reduced()) return;
-    bel.style.transformOrigin = c.x.toFixed(0) + 'px ' + c.y.toFixed(0) + 'px';
-    bel.classList.add('cine');
-    var from = bel._scale || 1;
-    anim(bel, [{ transform: 'scale(' + from + ')' }, { transform: 'scale(' + s + ')' }], { duration: dur, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
-    bel._scale = s;
+    var fr = ctx.board.root, wrap = fr.parentNode, c = px(ctx, sq);
+    if (reduced() || !wrap) return;
+    var from = fr._scale || 1;
+    if (s > 1) {
+      var R = fr.getBoundingClientRect(), Wr = wrap.getBoundingClientRect();
+      var W = R.width / from, Hh = R.height / from;
+      s = Math.min(s, (Wr.width - 4) / W, (Wr.height - 4) / Hh);
+      if (s <= 1.004) { fr._scale = 1; return; }
+      var bl = ctx.board.board.offsetLeft + fr.clientLeft, bt = ctx.board.board.offsetTop + fr.clientTop;   // board inside the frame
+      var ox = bl + c.x, oy = bt + c.y;
+      var left = R.left - Wr.left, top = R.top - Wr.top;               // frame offset inside the wrap (unscaled at rest)
+      var oxMax = (left - 2) / (s - 1), oxMin = (left + W * s - (Wr.width - 2)) / (s - 1);
+      var oyMax = (top - 2) / (s - 1), oyMin = (top + Hh * s - (Wr.height - 2)) / (s - 1);
+      ox = Math.max(Math.min(ox, oxMax), Math.min(oxMin, oxMax)); oy = Math.max(Math.min(oy, oyMax), Math.min(oyMin, oyMax));
+      fr.style.transformOrigin = ox.toFixed(1) + 'px ' + oy.toFixed(1) + 'px';
+      wrap.classList.add('cine');
+    } else wrap.classList.remove('cine');
+    fr.classList.add('cine');
+    anim(fr, [{ transform: 'scale(' + from + ')' }, { transform: 'scale(' + s + ')' }], { duration: dur, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
+    fr._scale = s;
   }
   function clearScale(ctx) {
-    var bel = ctx.board.board;
-    bel._scale = 1; bel.classList.remove('cine');
-    if (bel.getAnimations) bel.getAnimations().forEach(function (a) { try { a.cancel(); } catch (e) { /* ok */ } });
-    bel.style.transform = '';
+    var fr = ctx.board.root;
+    fr._scale = 1; fr.classList.remove('cine');
+    if (fr.parentNode) fr.parentNode.classList.remove('cine');
+    if (fr.getAnimations) fr.getAnimations().forEach(function (a) { try { a.cancel(); } catch (e) { /* ok */ } });
+    fr.style.transform = '';
   }
-  function placeAt(ctx, node, sq, dy) {
-    var c = px(ctx, sq);
-    node._base = 'translate(' + (c.x - c.size / 2).toFixed(1) + 'px,' + (c.y - c.size / 2 + dy * c.size).toFixed(1) + 'px)';
+  /** the die: 1.2 squares (≥ 52 px on phones), centred over the square, kept inside the board horizontally */
+  function placeDie(ctx, node, sq, dy) {
+    var c = px(ctx, sq), W = ctx.board.board.clientWidth;
+    var size = Math.max(52, Math.min(c.size * 1.2, 96));
+    var x = Math.max(-6, Math.min(W - size + 6, c.x - size / 2)), y = c.y + dy * c.size - size / 2;
+    node._base = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px)';
     node.style.transform = node._base;
-    node.style.width = node.style.height = c.size.toFixed(1) + 'px';
+    node.style.width = node.style.height = size.toFixed(1) + 'px';
+    node.style.setProperty('--die', size.toFixed(1) + 'px');
+    node._size = size;
   }
+  // inline (not <use>): page CSS cannot reach into a <use> shadow tree, and the facets are coloured by army and band
+  var D20_SVG = '<svg viewBox="0 0 100 100" aria-hidden="true"><path class="d20-out" d="M50 3 91 26.5v47L50 97 9 73.5v-47z"/>' +
+    '<path class="d20-f1" d="M50 22 81 69H19z"/><path class="d20-f2" d="M50 3 50 22 19 69 9 26.5z"/><path class="d20-f3" d="M50 3 91 26.5 81 69 50 22z"/>' +
+    '<path class="d20-f4" d="M9 73.5 19 69 81 69 91 73.5 50 97z"/>' +
+    '<path class="d20-edge" fill="none" d="M50 3 91 26.5v47L50 97 9 73.5v-47zM50 22 81 69H19zM50 3v19M9 26.5 50 22 91 26.5M19 69 9 73.5M81 69 91 73.5M19 69 50 97 81 69"/></svg>';
   function dieNode(ctx, army) {
     var d = el('div', 'die die-' + (army === 'maurya' ? 'mr' : 'tk'));
-    d.innerHTML = '<svg viewBox="0 0 100 100" aria-hidden="true"><use href="#d20"/></svg><b class="die-n">20</b>';
+    d.innerHTML = D20_SVG + '<b class="die-n">20</b>';
     return d;
   }
   function setDie(d, n, band) {
@@ -468,16 +544,21 @@
       { duration: life, easing: 'ease-out', fill: 'forwards' }).finished.then(kill, kill);
     return f;
   }
-  function ribbon(ctx, sq, text, kind) {
-    var c = px(ctx, sq), r = el('div', 'ribbon rb-' + kind, '<span>' + text + '</span>');
+  /** a paper banner that unfurls from the centre (≈ 300 ms), holds, and fades; `label` is a small caption above the text */
+  function ribbon(ctx, sq, text, kind, label) {
+    var c = px(ctx, sq), r = el('div', 'ribbon rb-' + kind, (label ? '<small>' + label + '</small>' : '') + '<span>' + text + '</span>');
     ctx.board.layerFx.appendChild(r);
-    var W = ctx.board.board.clientWidth, w = r.offsetWidth || 140;
+    var W = ctx.board.board.clientWidth, w = r.offsetWidth || 140, h = r.offsetHeight || 30;
     r.style.left = Math.max(2, Math.min(W - w - 2, c.x - w / 2)).toFixed(0) + 'px';
-    r.style.top = Math.max(2, c.y + c.size * 0.3).toFixed(0) + 'px';
+    var y = kind === 'name' ? c.y - c.size * 0.5 - h - 4 : c.y + c.size * 0.3;     // a name rises above the piece that earned it
+    if (y < 2) y = c.y + c.size * 0.5 + 4;
+    r.style.top = Math.max(2, Math.min(W - h - 2, y)).toFixed(0) + 'px';
+    var life = kind === 'name' ? 2600 : 1800;
     var kill = function () { if (r.parentNode) r.parentNode.removeChild(r); };
-    if (!r.animate) { setTimeout(kill, 1800); return; }
-    r.animate([{ transform: 'scaleX(0)', opacity: 0 }, { transform: 'scaleX(1)', opacity: 1, offset: 0.17 }, { transform: 'scaleX(1)', opacity: 1, offset: 0.85 }, { opacity: 0 }],
-      { duration: 1800, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' }).finished.then(kill, kill);
+    if (!r.animate || reduced()) { setTimeout(kill, life); return; }
+    r.animate([{ transform: 'scaleX(0.05) scaleY(.6)', opacity: 0 }, { transform: 'scaleX(1.04) scaleY(1)', opacity: 1, offset: 0.1 }, { transform: 'scaleX(1)', opacity: 1, offset: 0.14 },
+      { transform: 'scaleX(1)', opacity: 1, offset: 0.86 }, { transform: 'scaleX(1) translateY(-6px)', opacity: 0 }],
+      { duration: life, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' }).finished.then(kill, kill);
   }
   function shake(ctx, id) {
     var t = tok(ctx, id); if (!t || reduced()) return;
@@ -488,10 +569,10 @@
     var t = tok(ctx, id); if (!t || reduced() || ctx.k === 0) return;
     anim(t.querySelector('.tk-body'), [{ transform: 'scale(1.08,.9)' }, { transform: 'scale(1)' }], { duration: 120, easing: 'ease-out' });
   }
-  function hurtFx(ctx, e) {
+  function hurtFx(ctx, e, o) {
     if (!e.amount) return;
     var c = px(ctx, e.sq), fx = ctx.board.layerFx;
-    floater(ctx, e.sq, '−' + e.amount + '♥', 'dmg', { dy: -0.2 });
+    floater(ctx, e.sq, '−' + e.amount + '♥', 'dmg', { dy: o && o.below ? 0.42 : -0.2 });   // in a combat it sits under the stamp
     if (reduced()) return;
     for (var i = 0; i < 4; i++) {
       var p = particle('px-red');
@@ -554,9 +635,13 @@
     s.style.left = (c.x - 9).toFixed(0) + 'px'; s.style.top = (c.y - 9).toFixed(0) + 'px';
     fx.appendChild(s);
     var a = anim(s, [{ transform: 'translate(0,' + (c.size * 0.4).toFixed(0) + 'px) scale(.4)', opacity: 0 },
-      { transform: 'translate(' + (c.size * 0.25).toFixed(0) + 'px,' + (-c.size * 0.6).toFixed(0) + 'px) scale(1.3)', opacity: 1, offset: 0.55 },
+      { transform: 'translate(' + (c.size * 0.25).toFixed(0) + 'px,' + (-c.size * 0.6).toFixed(0) + 'px) scale(1.5)', opacity: 1, offset: 0.55 },
       { transform: 'translate(0,' + (-c.size * 0.38).toFixed(0) + 'px) scale(.7)', opacity: 0.9 }], { duration: 400 * Math.max(ctx.k, 0.5), easing: 'cubic-bezier(.2,.8,.2,1)' });
-    a.finished.then(function () { release(s); }, function () { release(s); });
+    a.finished.then(function () {
+      release(s);
+      var t = tok(ctx, ev.id), pip = t && t.querySelector('.tk-stars');
+      if (pip && pip.animate) pip.animate([{ filter: 'drop-shadow(0 0 0 var(--star))' }, { filter: 'drop-shadow(0 0 6px var(--star)) brightness(1.4)' }, { filter: 'drop-shadow(0 0 0 var(--star))' }], { duration: 700 });
+    }, function () { release(s); });
   }
   function legendFx(ctx, ev) {
     var c = px(ctx, ev.sq), fx = ctx.board.layerFx;

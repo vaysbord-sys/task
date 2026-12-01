@@ -19,7 +19,7 @@
   --ease-spring:cubic-bezier(.34,1.56,.64,1); --ease-stamp:cubic-bezier(.17,.89,.32,1.49);
   --r-xs:4px; --r-sm:8px; --r-md:12px; --r-lg:20px; --r-frame:6px;
   --font-title:"Cinzel", Georgia, "Times New Roman", serif; --font-ui:"Alegreya Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --text-scale:1;
+  --text-scale:1; --ts:var(--text-scale, 1);   /* Settings → Text size scales every UI font in style.css (board glyphs keep their square-relative sizes) */
 
   /* ---- derived tokens (additions to §10.5; same palette, alpha or shade steps) ---- */
   --lamp-0:#4A3220; --lamp-1:#140D08;

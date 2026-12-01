@@ -76,9 +76,21 @@
         '<span class="tk-badge">' + icon('g-' + p.cls) + '</span>' +
         '<span class="tk-hearts"></span><span class="tk-stars"></span>' +
         '<span class="tk-status"></span><span class="tk-armour">' + icon('i-shield') + '</span>' +
-      '</div></div>';
+      '</div>' + plateHTML(p, ch, opts) + '</div>';
+    if (p.leader && p.cls !== 'K') t.classList.add('leader');
     updateToken(t, p);
     return t;
+  }
+  var CAMPAIGN_ARMIES = { crew: 1, east: 1, west: 1, matsuo: 1, bandit: 1 };
+  /** campaign boards: a skirmish leader wears a crown plate with his name; a named crew card or NPC wears a name plate,
+      so Kanbei the Ear never looks like the two pawns beside him */
+  function plateHTML(p, ch, opts) {
+    if (opts.mini || !CAMPAIGN_ARMIES[p.army]) return '';
+    var named = p.leader || p.fieldName || (ch && ch.hook && /\s/.test(ch.name)) || /\bthe\b|"/i.test(p.name || '');   // not rank-and-file 'Ashigaru'
+    if (!named) return '';
+    var full = displayName(p), w = full.replace(/^(the|a)\s+/i, '').split(/\s+/);
+    var short = full.length <= 13 ? full : / the /i.test(full) ? w[0] : w[w.length - 1].charAt(0).toUpperCase() + w[w.length - 1].slice(1);
+    return '<b class="tk-plate' + (p.leader ? ' lead' : '') + '" title="' + full.replace(/"/g, '&quot;') + '">' + (p.leader && p.cls !== 'K' ? icon('i-crown') : '') + '<span>' + short.replace(/</g, '&lt;') + '</span></b>';
   }
   function updateToken(t, p) {
     var key = [p.cls, p.hp, p.maxHp, p.stars, p.armour, p.promoted, p.turncoat, p.side, p.status.stun, p.status.pacified, p.guard, p.lastStand, p.exhausted].join('|');
@@ -301,14 +313,31 @@
         '<button class="pc-btn" data-promo="Q" aria-label="Promote to Queen">' + icon('g-Q') + '</button>' +
         '<button class="pc-btn" data-promo="N" aria-label="Promote to Knight">' + icon('g-N') + '</button></div>';
     }
-    if (this.layerMarks._m !== marks) { this.layerMarks.innerHTML = marks; this.layerMarks._m = marks; }
+    if (this.layerMarks._m !== marks) { this.layerMarks.innerHTML = marks; this.layerMarks._m = marks; this.rollPills(); }
     this.drawTrail(last);
+  };
+  /** juice 3: pills count up from 0 on select; when a Strike / Fate preview changes a value, the digits roll to it (200 ms) */
+  Board.prototype.rollPills = function () {
+    var prev = this._pills || {}, next = {};
+    var reduced = typeof document !== 'undefined' && document.documentElement.getAttribute('data-motion') === 'reduced';
+    Array.prototype.forEach.call(this.layerMarks.querySelectorAll('.mark[data-sq]'), function (m) {
+      var q = m.getAttribute('data-sq') + (m.classList.contains('ai') ? '!' : ''), n = m.querySelector('.odds-pill .num'); if (!n) return;
+      var v = +n.textContent, from = prev[q] != null ? prev[q] : 0;
+      next[q] = v;
+      if (from === v || reduced || typeof requestAnimationFrame !== 'function') return;
+      if (prev[q] != null) m.classList.add('changed');
+      var t0 = performance.now();
+      n.textContent = from;
+      var step = function (t) { var k = Math.min(1, (t - t0) / 200); n.textContent = Math.round(from + (v - from) * k); if (k < 1) requestAnimationFrame(step); };
+      requestAnimationFrame(step);
+    });
+    this._pills = next;
   };
   function markHTML(self, q, o, active, ai) {
     var v = self.toView(q), hl = o.headline, hitPct = Math.round(o.hit * 100);
     var grade = hitPct >= 70 ? 'good' : hitPct >= 55 ? 'mid' : 'bad';
     var ic = hl.kind === 'kill' ? 'i-skull' : 'i-heart';
-    return '<div class="mark ' + grade + (active ? ' active' : '') + (ai ? ' ai' : '') + '" style="--c:' + v.vc + ';--r:' + v.vr + '">' +
+    return '<div class="mark ' + grade + (active ? ' active' : '') + (ai ? ' ai' : '') + '" data-sq="' + q + '" style="--c:' + v.vc + ';--r:' + v.vr + '">' +
       '<i class="ring"></i><b class="odds-pill" data-v="' + hl.value + '">' + icon(ic) + '<span class="num">' + hl.value + '</span></b></div>';
   }
   Board.prototype.drawTrail = function (last) {

@@ -174,9 +174,12 @@ test('19. Both Kings die in one Clash → the defender\'s side wins', () => {
   assert.deepEqual(E.isOver(r.state), { winner: 'p2', reason: 'regicide' });
 });
 
-test('20. Tutorial script: every scripted move is legal; forced faces give Hit then Clash at MOD +3', () => {
-  const T = D.TUTORIAL;
-  let s = E.newMatch({ board: T.board, tier: T.tier, mode: 'tutorial', seed: T.seed, setup: T.setup, armies: { p1: 'tokugawa', p2: 'maurya' } });
+test('20. Tutorial script (both armies): every scripted move is legal; forced faces give Hit then Clash; each army plays its own card', () => {
+ for (const army of ['tokugawa', 'maurya']) {
+  const T = D.tutorialFor(army);
+  let s = E.newMatch({ board: T.board, tier: T.tier, mode: 'tutorial', seed: T.seed, setup: T.setup, armies: { p1: army, p2: army === 'tokugawa' ? 'maurya' : 'tokugawa' } });
+  T.handAtCardStep.forEach(id => assert.equal(D.card(id).army, army, 'the tutorial card belongs to the player\'s army'));
+  T.steps.forEach(st => assert.ok(!/Katana/.test(st.line || '') || army === 'tokugawa', 'no Tokugawa card named to a Maurya player'));
   const legal = (st, from, to) => E.legalMoves(st, from).some(m => m.to === to);
   for (const step of T.steps) {
     if (step.wait && step.wait.move) {
@@ -193,12 +196,27 @@ test('20. Tutorial script: every scripted move is legal; forced faces give Hit t
       const o = E.odds(s, from, to, { strike: step.wait.strike });
       if (step.expectMod != null) assert.equal(o.mod, step.expectMod);
       if (step.id === 'attack') assert.deepEqual(o.headline, { kind: 'kill', value: 80 });
-      if (step.id === 'card') assert.equal(o.hit, 0.85);
-      const r = E.apply(s, { type: 'attack', from, to, strike: step.wait.strike, face: step.forceFace });
+      if (step.id === 'card') assert.equal(o.hit, step.expectHit);
+      const r = E.apply(s, { type: 'attack', from, to, strike: step.wait.strike, face: step.forceFace, scripted: true });
+      assert.equal(r.events.find(e => e.t === 'combat').table, false, 'a scripted face is not shown as a table die');
       assert.equal(r.events.find(e => e.t === 'combat').band, step.expectBand, step.id);
       if (step.wait.strike) assert.equal(r.state.players.p1.spirit, T.spiritAtCardStep - D.card(step.wait.strike).cost, 'the card is paid for');
       s = r.state;
     }
   }
   assert.equal(s.over, null);
+ }
+});
+
+test('Chronicle reads cause → effect: the attack line comes before the death it caused (and Dusk stays on round 16)', () => {
+  let s = E.newMatch({ board: 'sekigahara8', tier: 1, seed: 3, setup: { p1: { K: 'e1', P: ['d4'] }, p2: { K: 'e8', P: ['e5'] } } });
+  const r = E.apply(s, { type: 'attack', from: 'd4', to: 'e5', face: 14 });
+  const kinds = r.state.log.map(l => l.kind);
+  assert.ok(kinds.indexOf('combat') >= 0 && kinds.indexOf('death') > kinds.indexOf('combat'), kinds.join(','));
+  let d = E.newMatch({ board: 'dhauli6', tier: 1, seed: 5 });
+  d = E.clone(d); d.round = D.BOARDS.dhauli6.dusk; d.turn = 'p2';
+  const q = E.legalActions(d).find(a => a.type === 'move');
+  const end = E.apply(d, q).state;
+  assert.ok(end.over, 'Dusk ends the match');
+  assert.equal(end.round, D.BOARDS.dhauli6.dusk, 'the round counter does not read 17/16');
 });

@@ -772,19 +772,19 @@
       const ps = v.needs.map(pOf);
       v.p = Math.round((ps[0]*ps[1] + ps[0]*ps[2] + ps[1]*ps[2] - 2*ps[0]*ps[1]*ps[2]) * 100) / 100;
       v.bonuses = tr.bonuses;
-      v.text = VERB_LABEL.contest + ' · DC ' + o.dcs.join('/') + ' · ' + STAT_LABEL[o.stat] + ' ' + sign(b) + ' · best ' + o.need + ' of 3 · ' + Math.round(v.p * 100) + '%';
+      v.text = VERB_LABEL.contest + ' · DC ' + o.dcs.join('/') + ' · ' + termsText(tr.bonuses, STAT_LABEL[o.stat]) + ' · best ' + o.need + ' of 3 · ' + Math.round(v.p * 100) + '%';
     } else if (o.verb === 'opposed') {
       v.kind = 'opposed';
       const tr = rollTerms(s, r, opts), b = sumB(tr.bonuses);
       v.p = opposedP(b, o.npcBonus); v.bonuses = tr.bonuses;
-      v.text = 'Opposed · ' + STAT_LABEL[o.stat] + ' ' + sign(b) + ' vs d20 ' + sign(o.npcBonus) + ' · ' + Math.round(v.p * 100) + '%';
+      v.text = 'Opposed · ' + termsText(tr.bonuses, STAT_LABEL[o.stat]) + ' vs d20 ' + sign(o.npcBonus) + ' · ' + Math.round(v.p * 100) + '%';
     } else {
       v.kind = 'roll';
       const tr = rollTerms(s, r, opts), b = sumB(tr.bonuses);
       v.dc = tr.dc; v.bonuses = tr.bonuses; v.stat = tr.stat; v.need = clamp(tr.dc - b, 2, 20); v.p = pOf(v.need);
       v.sakeAvailable = tr.sakeOk;
       if (o.verb === 'roll' && o.flat) v.text = 'Roll · ' + tr.dc + '+ · ' + Math.round(v.p * 100) + '%';
-      else v.text = (VERB_LABEL[o.verb] || o.verb) + ' · DC ' + tr.dc + ' · ' + (tr.stat ? STAT_LABEL[tr.stat] + ' ' : '') + sign(b) + ' · need ' + v.need + '+ · ' + Math.round(v.p * 100) + '%';
+      else v.text = (VERB_LABEL[o.verb] || o.verb) + ' · DC ' + tr.dc + ' · ' + termsText(tr.bonuses, tr.stat ? STAT_LABEL[tr.stat] : null) + ' · need ' + v.need + '+ · ' + Math.round(v.p * 100) + '%';
       if (s.hero.id === 'okuni' && o.verb === 'talk' && !s.hero.skillUsedToday) v.skillAdvantage = true;
     }
     if (v.kind === 'sure' || v.kind === 'leave') v.p = 1;
@@ -1289,7 +1289,7 @@
     ev.push({ t:'skirmishEnd', won:res.won, lineup:sk.lineup });
     if (res.won) {
       s.ledger.won++;
-      log(s, ev, 'Victory: ' + sk.lineup + '.', { kind:'skirmishWon', lineup:sk.lineup });
+      log(s, ev, 'Victory over ' + (L.name || 'the enemy') + '.', { kind:'skirmishWon', lineup:sk.lineup });
       applyEffects(s, sk.context.win, ctx, ev);
       applyEffects(s, sk.context.spoils, ctx, ev);
       if (sk.context.source.patrol) { s.patrolsBeaten[sk.context.source.patrol] = true; log(s, ev, 'The patrol limps back to camp. It will not walk its loop again today.', { kind:'patrolBeaten', id:sk.context.source.patrol }); }
@@ -1306,6 +1306,8 @@
         return;
       }
       s.crew = s.crew.filter(function (c) { return res.capturedCrewUids.indexOf(c.uid) < 0; });
+      log(s, ev, (res.retreat ? 'You fell back from ' : 'Defeat at the hands of ') + (L.name || 'the enemy') + '.', { kind:'skirmishLost', lineup:sk.lineup });
+      if (sk.context.source && sk.context.source.kind === 'step' && D.MISSIONS[sk.context.source.id]) s.flags['lost_' + sk.context.source.id] = true;
       if (res.capturedCrewUids.length) log(s, ev, res.capturedCrewUids.length + ' of your crew were taken.', { kind:'crewLost', uids:res.capturedCrewUids });
       applyEffects(s, sk.context.lose, ctx, ev);
       s.queue = s.queue.filter(function (q) { return q.kind === 'enc' && q.id === 'hunter'; });   // what was waiting on this tile is gone
@@ -1459,7 +1461,7 @@
     if (side === 'east' && s.flags.m3ito) b.push({ label:'You held the fort for Itō', v:2 });
     if (side === 'east' && hasIntel(s, 'kikkawa')) b.push({ label:'Kikkawa\'s pact', v:1 });
     const need = clamp(D.TENT.dc - sumB(b), 2, 20);
-    return { dc:D.TENT.dc, stat:stat, bonuses:b, need:need, p:pOf(need), text:(verb === 'intimidate' ? 'Intimidate' : 'Talk') + ' · DC ' + D.TENT.dc + ' · ' + STAT_LABEL[stat] + ' ' + sign(sumB(b)) + ' · need ' + need + '+ · ' + Math.round(pOf(need) * 100) + '%' };
+    return { dc:D.TENT.dc, stat:stat, bonuses:b, need:need, p:pOf(need), text:(verb === 'intimidate' ? 'Intimidate' : 'Talk') + ' · DC ' + D.TENT.dc + ' · ' + termsText(b, STAT_LABEL[stat]) + ' · need ' + need + '+ · ' + Math.round(pOf(need) * 100) + '%' };
   }
   function doTentCheck(s, side, verb, opts, ev) {
     opts = opts || {};
@@ -1603,6 +1605,12 @@
     if (s.pendingXp && s.crew.length) out.push({ kind:'xp', amount:s.pendingXp });
     return out;
   }
+  /** every modifier printed separately (GDD §4.8): "TONGUE +1 · Rain −1"; the stat always shows, other zero terms are omitted */
+  function termsText(bonuses, statLabel) {
+    const parts = (bonuses || []).filter(function (x) { return x.v || x.label === statLabel; }).map(function (x) { return x.label + ' ' + sign(x.v); });
+    if (!parts.length) return statLabel ? statLabel + ' +0' : '+0';
+    return parts.join(' · ');
+  }
   function inventoryOptions(s) {   // M2 "read the letter by lamplight" lives in the inventory menu
     const out = [];
     Object.keys(D.MISSIONS).forEach(function (id) {
@@ -1612,7 +1620,7 @@
           const key = id + '.' + st.id + '.o' + i;
           const tr = rollTerms(s, { o:o }, {}), b = sumB(tr.bonuses), need = clamp(tr.dc - b, 2, 20);
           out.push({ key:key, verb:o.verb, label:o.label, need:need, p:pOf(need), disabled: !!s.usedToday['inv:' + key], reason: s.usedToday['inv:' + key] ? 'Once per Day' : null,
-                     text:(VERB_LABEL[o.verb]) + ' · DC ' + tr.dc + ' · ' + STAT_LABEL[o.stat] + ' ' + sign(b) + ' · need ' + need + '+ · ' + Math.round(pOf(need) * 100) + '%' });
+                     text:(VERB_LABEL[o.verb]) + ' · DC ' + tr.dc + ' · ' + termsText(tr.bonuses, STAT_LABEL[o.stat]) + ' · need ' + need + '+ · ' + Math.round(pOf(need) * 100) + '%' });
         });
       });
     });

@@ -48,12 +48,13 @@
     refresh();
   }
   function deselect() { var u = ui(); u.sel = null; u.moves = []; u.odds = {}; clearTarget(); u.promo = null; refresh(); }
-  function clearTarget() { var u = ui(); u.target = null; u.strike = null; u.fate = false; u.keypad = null; if (u.mode === 'keypad') u.mode = 'idle'; }
+  function clearTarget() { var u = ui(); u.target = null; u.strike = null; u.fate = false; u.keypad = null; u.promoPick = null; if (u.mode === 'keypad') u.mode = 'idle'; }
   function moveTo(sq) { var u = ui(); return (u.moves || []).find(function (m) { return m.to === sq; }) || null; }
 
   function openStrike(sq) {
     var u = ui();
     u.target = sq; u.targetAt = now(); u.fate = false; u.inspect = null;
+    A().clearToasts();                                   // the sheet itself now explains the attack
     u.strike = null;
     if (u.armedStrike) {
       var a = pieceAt(u.sel), c = BC.data.card(u.armedStrike);
@@ -68,7 +69,7 @@
     var a = { type: 'attack', from: u.sel, to: u.target };
     if (u.strike) a.strike = u.strike;
     if (u.fate) a.fate = true;
-    if (m.promo) a.promo = 'Q';
+    if (m.promo) a.promo = u.promoPick === 'N' ? 'N' : 'Q';         // chosen on the strike sheet (GDD §3.5: Queen or Knight on arrival by kill)
     return a;
   }
   /** ATTACK (button, second tap on the target, Space/Enter) */
@@ -169,7 +170,7 @@
         var a = pieceAt(u.sel);
         if (a && (!c.target.attackerCls || c.target.attackerCls.indexOf(a.cls) >= 0)) u.strike = id;
       } else {
-        A().toast(A().progress.firstMatchCards > 0 ? c.name + ': ' + c.text + ' · choose an attack' : c.name + ' ready · choose an attack', { ms: 3000 });
+        A().toast(A().progress.firstMatchCards > 0 ? c.name + ': ' + String(c.text).replace(/[.\s]+$/, '') + ' · choose an attack' : c.name + ' ready · choose an attack');
         if (u.sel) select(u.sel);
       }
       A().sound('tap');
@@ -308,7 +309,7 @@
           P.state = 'drag'; P.ghost = startGhost(view, p, P.touch);
         } else if (dist > LP_SLOP) P.state = 'cancel';
       }
-      if (P.state === 'drag' && P.ghost) moveGhost(view, P.ghost, e.clientX, e.clientY - (P.touch ? 40 : 0));
+      if (P.state === 'drag' && P.ghost) { moveGhost(view, P.ghost, e.clientX, e.clientY - (P.touch ? 40 : 0)); dropMark(view, board.sqAt(e.clientX, e.clientY - (P.touch ? 40 : 0)), P.sq); }
     });
     function up(e) {
       if (!P || P.id !== e.pointerId) return;
@@ -316,6 +317,7 @@
       var p = P; P = null;
       if (p.state === 'pressed') { tap(p.sq); return; }
       if (p.state === 'drag') {
+        dropMark(view, null);
         var drop = board.sqAt(e.clientX, e.clientY - (p.touch ? 40 : 0));
         var m = drop && moveTo(drop);
         endGhost(view, p.ghost, !!m && m.type !== 'attack');
@@ -326,7 +328,7 @@
       }
     }
     bel.addEventListener('pointerup', up);
-    bel.addEventListener('pointercancel', function (e) { if (P && P.ghost) endGhost(view, P.ghost, false); P = null; refresh(); });
+    bel.addEventListener('pointercancel', function (e) { dropMark(view, null); if (P && P.ghost) endGhost(view, P.ghost, false); P = null; refresh(); });
     bel.addEventListener('pointerleave', function () { if (!P && ui() && ui().hover) { ui().hover = null; } });
   }
   function hover(view, e) {
@@ -336,6 +338,16 @@
     u.hover = sq;
     var m = sq && moveTo(sq);
     if (m && m.type === 'attack' && canAct() && u.mode === 'idle' && u.target !== sq) openStrike(sq);
+  }
+  /** while dragging, the square that will receive the drop is ringed (gold if legal, red if not) */
+  var dropSq = null;
+  function dropMark(view, sq, from) {
+    if (dropSq && view.board.sqByName[dropSq]) view.board.sqByName[dropSq].classList.remove('drop-ok', 'drop-bad');
+    dropSq = null;
+    if (!sq || sq === from) return;
+    var el = view.board.sqByName[sq]; if (!el) return;
+    el.classList.add(moveTo(sq) ? 'drop-ok' : 'drop-bad');
+    dropSq = sq;
   }
   function startGhost(view, p, touch) {
     var t = view.board.tokenEl(p.id); if (!t) return null;

@@ -391,6 +391,7 @@ const TUTORIAL = {
   ]
 };
 ```
+A Maurya player gets `TUTORIAL.byArmy.maurya` (v1.1 fix — a Maurya player was handed Katana Strike, a Tokugawa card): hand `['garudaKick']`, card step line "Spend Prāṇa on a card. Garuḍa Kick: +5%. Play it, then strike.", `forceFace:4`, `expectMod:2` (4 + 2 = 6 = Clash), 75%→80%. `tutorialFor(army)` returns the merged script. Forced faces are sent with `scripted:true`, so the engine does not label them "table dice".
 Every scripted move is validated by `tests/match.test.js` (`legalMoves()` must contain it at that step); the forced faces must produce the stated band.
 
 ### 2.6 Codex categories
@@ -985,7 +986,7 @@ const STRAT_ROLL = { 1:'ibukiFog', 2:'ibukiFog', 3:'nanguBlessing', 4:'signalSmo
 - **Half-price bribe**: every `bribe` option with a price gets a twin `{ verb:'bribe', half:true, label:'Half: '+label, price:ceil(p/2), stat:'tongue', dc:12, faction:<same as the encounter/location>, ok:<same>, fail:[] }` — on a failed Talk the half is lost (GDD §4.8). No twin for `sure:true` shows or for 0-price options.
 - **Lie low**: on any F or M tile, `{ verb:'sneak', label:'Lie low', stat:'shadow', dc:'10+heat', terrain:true, when:['!movedThisTurn'], ok:['heat-2','endTurn'], fail:['endTurn'] }`.
 - **Checkpoint** (B5, D1): `show` West ≥ +1 (sure) · `show` forged pass at Heat ≤ 2 · `bribe` toll `'2|3@2'` · `sneak` DC 14 `army:true`.
-**Check** = `check(stat, dc, mods, face)` → `{ face, total, need, ok, nat }` where `need = dc − statMod − rollBonuses` (clamped 2…20), `p = (21 − need)/20` clamped 0.05…0.95, natural 20 always succeeds, natural 1 always fails. The UI shows `"Talk · DC 12 · TONGUE +3 · need 9+ · 60%"`. Advantage (Okuni's skill, Peach, Arjuna) = two faces, keep the higher.
+**Check** = `check(stat, dc, mods, face)` → `{ face, total, need, ok, nat }` where `need = dc − statMod − rollBonuses` (clamped 2…20), `p = (21 − need)/20` clamped 0.05…0.95, natural 20 always succeeds, natural 1 always fails. The UI shows `"Talk · DC 12 · TONGUE +3 · need 9+ · 60%"`; situational modifiers are printed as separate terms after the stat (GDD §4.8 "always printed"), e.g. `"Sneak · DC 10 · SHADOW +2 · Forest +2 · need 6+ · 75%"` (v1.1 fix: the stat term used to absorb them). Advantage (Okuni's skill, Peach, Arjuna) = two faces, keep the higher.
 **Encounter rule**: each option may be attempted **once per encounter**; the encounter stays open after a failed check (unless the failure effect closes it: `fightNow`, `stepAway`, `endTurn`, `pass`) until a success, **Leave**, or a fight.
 
 ---
@@ -1038,7 +1039,7 @@ odds(state, from, to, opts={strike, fate}) → {
   mod, rawMod, capped:bool, breakdown:[{label,value}],
   faces:{ riposte:[1], repelled:[...], clash:[...], hit:[...], cut:[20]|[19,20] },
   p:{ riposte, repelled, clash, hit, cut },  hit:p.hit+p.cut,  kill, bleed, need:7-mod (clamped 2..20),
-  headline:{ kind:'kill'|'hit', value } }
+  headline:{ kind:'kill'|'hit', value } }   // 'kill' only when a kill is possible on a band other than Heaven's Cut; a kill that needs the Cut alone → {kind:'hit'} (v1.1, GDD §6.3)
 resolveAttack(state, action, face, face2?) → { state, events }   // deterministic
 apply(state, action, io={ clock }) → { state, events }            // the only mutator; validates; rolls via rng unless action.face
 isOver(state) → null | { winner, reason }
@@ -1475,7 +1476,7 @@ Version mismatch (`v !== 1`) → discard that key with the toast "Saved game fro
 17. WP target ends the game immediately at 10 (8×8) / 7 (6×6); simultaneous → higher WP, tie → defender.
 18. Dusk after round 24 / 16: score = WP + forts + enemy King missing hearts (Tier 1: WP only); tie → King's Duel (forced faces).
 19. Both Kings die in one Clash → defender's side wins.
-20. Tutorial: every scripted move is in `legalMoves`; forced faces give `hit` then `clash` at MOD +3.
+20. Tutorial (both armies): every scripted move is in `legalMoves`; forced faces give `hit` then `clash` (MOD +3 Tokugawa / +2 Maurya); each army's card belongs to that army; scripted faces are not table dice.
 
 **cards.test.js** — one fixture per card/commander/skill (35+): legal targets, effect, events; C5 limits (≤1 direct damage per target, ≤4 enemy pieces, never kills an armoured King, Kali Kill the only destroy-on-Hit); deck average 2.125 for both starters; Kobayakawa refuses a 2♥ Knight and a King.
 
