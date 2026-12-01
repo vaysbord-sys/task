@@ -146,8 +146,9 @@
   /** a round portrait disc with a faction rim (map tokens, encounter faces, crew cards) */
   function face(path, rim, opts) {
     opts = opts || {};
-    return '<span class="fc' + (opts.cls ? ' ' + opts.cls : '') + '" data-rim="' + (rim || 'none') + '">' +
-      (path ? '<span class="fc-art">' + portrait(path, { alt: opts.alt || '' }) + '</span>' : '<span class="fc-mono">' + esc(opts.mono || '?') + '</span>') +
+    var flat = path && path.indexOf('flat/') === 0;
+    return '<span class="fc' + (opts.cls ? ' ' + opts.cls : '') + (flat ? ' flat' : '') + '" data-rim="' + (rim || 'none') + '">' +
+      (path ? '<span class="fc-art">' + (flat ? '<img class="art" src="assets/' + path + '" alt="' + esc(opts.alt || '') + '" draggable="false">' : portrait(path, { alt: opts.alt || '' })) + '</span>' : '<span class="fc-mono">' + esc(opts.mono || '?') + '</span>') +
       (opts.badge ? '<i class="fc-badge">' + icon('g-' + opts.badge) + '</i>' : '') + '</span>';
   }
   function crest(f) { return f && f !== 'player' && f !== 'neutral' && f !== 'contested' ? '<svg class="ic crest" data-f="' + f + '" aria-hidden="true"><use href="#cr-' + f + '"/></svg>' : ''; }
@@ -254,13 +255,14 @@
     var st = S.st, host = S.root.querySelector('.cmp-map'); if (!host) return;
     var reach = (!S.presenting && canMove()) ? C().reachable(st) : {};
     var obj = objectiveTiles(st), horse = st.hero.items.indexOf('horse') >= 0, base = 2 + (horse ? 1 : 0);
+    var bline = st.day === 5 && st.phase === 'day';
     var travel = {};
     if (S.travelAsk && S.travelAsk.plan) S.travelAsk.plan.path.forEach(function (t) { travel[t] = true; });
     C().tiles().forEach(function (t) {
       var e = document.getElementById('ct-' + t); if (!e) return;
       var rev = !!st.revealed[t];
       var cls = 'ct' + (rev ? ' rev' : '') + (reach[t] ? ' reach' : '') + (obj.main.indexOf(t) >= 0 ? ' obj' : obj.side.indexOf(t) >= 0 ? ' obj side' : '') +
-        (t === st.hero.pos ? ' here' : '') + (S.inspect === t ? ' insp' : '') + (travel[t] ? ' path' : '') + (S.travelAsk && S.travelAsk.tile === t ? ' dest' : '');
+        (t === st.hero.pos ? ' here' : '') + (S.inspect === t ? ' insp' : '') + (bline && R().REGION1.battleLine.indexOf(t) >= 0 ? ' bline' : '') + (travel[t] ? ' path' : '') + (S.travelAsk && S.travelAsk.tile === t ? ' dest' : '');
       if (e.className !== cls) {
         if (rev && e.classList.contains('ct') && !e.classList.contains('rev') && e._seen) e.classList.add('burn');
         e.className = cls;
@@ -278,6 +280,7 @@
     paintTokens();
     paintArrows();
     centerMap();
+    clearTimeout(S.panT); S.panT = setTimeout(function () { if (S.root) centerMap(); }, 280);
   }
   function canMove() { var st = S.st; return (st.phase === 'day' || st.phase === 'march') && !st.turn.moved && !st.encounter && !st.pending; }
 
@@ -293,20 +296,24 @@
     var list = [];
     st.markers.forEach(function (t) { list.push(mtok('mk-' + t, t, '<svg class="coin" viewBox="0 0 24 24"><use href="#m-coin"/></svg>', 'mk')); });
     Object.keys(st.districts).forEach(function (t) { if (st.districts[t] === 'player') list.push(mtok('fl-' + t, t, icon('v-banner'), 'flag')); else if (st.districts[t] === 'bandit') list.push(mtok('fl-' + t, t, icon('cr-bandit'), 'flag bandit')); });
-    R().REGION1.sentries.forEach(function (t) { list.push(mtok('se-' + t, t, pieceTok({ id: 'se-' + t, army: 'matsuo', cls: 'P', skin: 'units/jp-ashigaru.webp' }), 'unit sentry')); });
+    R().REGION1.sentries.forEach(function (t) { list.push(mtok('se-' + t, t, pieceTok({ id: 'se-' + t, army: 'matsuo', cls: 'P', skin: 'units/jp-ashigaru.webp' }), 'u sentry')); });
     C().patrolPositions(st).forEach(function (p) {
-      list.push(mtok('pa-' + p.id, p.tile, pieceTok({ id: p.id, army: p.faction, cls: 'P', skin: 'units/jp-ashigaru.webp' }), 'unit patrol' + (st.revealed[p.tile] ? '' : ' fogged')));
+      list.push(mtok('pa-' + p.id, p.tile, pieceTok({ id: p.id, army: p.faction, cls: 'P', skin: 'units/jp-ashigaru.webp' }), 'u patrol' + (st.revealed[p.tile] ? '' : ' fogged')));
     });
     st.hunters.forEach(function (h) {
-      list.push(mtok('hu-' + h.id, h.pos, pieceTok({ id: h.id, army: h.faction, cls: h.mounted ? 'N' : 'P', skin: 'units/jp-ashigaru.webp' }) + '<i class="pulse"></i>', 'unit hunter'));
+      list.push(mtok('hu-' + h.id, h.pos, pieceTok({ id: h.id, army: h.faction, cls: h.mounted ? 'N' : 'P', skin: 'units/jp-ashigaru.webp' }) + '<i class="pulse"></i>', 'u hunter'));
     });
     var hp = { id: 'hero', army: 'crew', cls: 'K', char: hero().char };
-    list.push(mtok('hero', st.hero.pos, pieceTok(hp) + (st.hero.items.indexOf('horse') >= 0 ? '<i class="horse">' + icon('g-N') + '</i>' : ''), 'unit hero'));
+    list.push(mtok('hero', st.hero.pos, pieceTok(hp) + (st.hero.items.indexOf('horse') >= 0 ? '<i class="horse">' + icon('g-N') + '</i>' : ''), 'u hero'));
     var seen = {};
     list.forEach(function (m) {
       var e = layer.querySelector('[data-k="' + m.key + '"]');
-      if (!e) { e = el('div', 'mt ' + m.cls); e.setAttribute('data-k', m.key); e.innerHTML = m.html; layer.appendChild(e); if (m.key.indexOf('hu-') === 0) e.classList.add('drop'); }
-      else if (e.className !== 'mt ' + m.cls) e.className = 'mt ' + m.cls;
+      if (!e) { e = el('div', 'mt ' + m.cls); e.setAttribute('data-k', m.key); e.innerHTML = '<div class="mt-in">' + m.html + '</div>'; layer.appendChild(e); if (m.key.indexOf('hu-') === 0) e.classList.add('drop'); }
+      else {
+        if (e.className !== 'mt ' + m.cls) e.className = 'mt ' + m.cls;
+        if (e._h !== m.html && e._h != null) e.firstChild.innerHTML = m.html;
+      }
+      e._h = m.html;
       var p = tc(m.t);
       e.style.setProperty('--c', p.c); e.style.setProperty('--r', p.r);
       e.dataset.t = m.t;
@@ -315,7 +322,7 @@
     Array.prototype.slice.call(layer.children).forEach(function (e) { if (!seen[e.getAttribute('data-k')]) e.remove(); });
     // two units on one tile: nudge them apart
     var byTile = {};
-    Array.prototype.slice.call(layer.querySelectorAll('.mt.unit')).forEach(function (e) { (byTile[e.dataset.t] = byTile[e.dataset.t] || []).push(e); });
+    Array.prototype.slice.call(layer.querySelectorAll('.mt.u')).forEach(function (e) { (byTile[e.dataset.t] = byTile[e.dataset.t] || []).push(e); });
     Object.keys(byTile).forEach(function (t) {
       var arr = byTile[t];
       arr.forEach(function (e, i) { e.style.setProperty('--dx', arr.length > 1 ? ((i - (arr.length - 1) / 2) * 0.32).toFixed(2) : 0); e.style.setProperty('--dy', arr.length > 1 ? (i % 2 ? 0.12 : -0.12) : 0); });
@@ -360,11 +367,17 @@
     var cover = sheet ? Math.max(0, sheet.getBoundingClientRect().top < wrap.getBoundingClientRect().bottom ? wrap.getBoundingClientRect().bottom - sheet.getBoundingClientRect().top : 0) : 0;
     var visible = wrapH - cover, tile = tilePx();
     var focus = S.inspect || (S.st.encounter && S.st.encounter.tile) || S.st.hero.pos;
-    var y = (tc(focus).r + 0.5) * tile + (wrapH - mapH) / 2;
+    var off = map.offsetTop, y = (tc(focus).r + 0.5) * tile + off;
     var pan = 0;
-    if (mapH > visible - 4 || y > visible - tile * 0.8) pan = Math.max(Math.min(0, visible / 2 - y), visible - mapH - (wrapH - mapH) / 2);
+    if (off + mapH > visible) pan = Math.max(Math.min(0, visible / 2 - y), visible - mapH - off - 4);
     if (pan > 0) pan = 0;
     map.style.setProperty('--pan', Math.round(pan) + 'px');
+    var capEl = wrap.querySelector('.map-cap');
+    if (capEl) {
+      var show = off + pan > 34;
+      capEl.textContent = show ? 'Mino · ' + (DATES[S.st.day] || '') + ' · ' + weatherLine(S.st) : '';
+      capEl.style.top = Math.max(4, (off + pan) / 2 - 9) + 'px';
+    }
   }
 
   // =================================================================== objectives (mission tracker, ⌖ and map rings)
@@ -392,10 +405,16 @@
     });
     return { id: id, main: main, side: side.filter(function (t) { return main.indexOf(t) < 0; }) };
   }
+  function objLabel(st, id, t) {
+    if (SHORT[t]) return SHORT[t];
+    var Q = R().MISSIONS[id] || R().JOBS[id], step = Q && (Q.steps || []).find(function (s) { return s.at === t; });
+    if (step && step.speaker) return R().NPCS[step.speaker] ? R().NPCS[step.speaker].name : step.speaker;
+    return TERRAIN_NAME[C().terrainAt(t)];
+  }
   function trackerInfo(st) {
     var id = currentMission(st); if (!id) return null;
     var Q = R().MISSIONS[id], status = st.missions[id], o = objectiveTiles(st);
-    var where = o.main.map(function (t) { return (SHORT[t] || t) + ' ' + t; }).join(' or ');
+    var where = o.main.map(function (t) { return objLabel(st, id, t) + ' ' + t; }).join(' or ');
     var text;
     if (st.phase === 'march') text = st.missions.M5 === 'none' ? 'Choose your part in the night' : (where ? 'Reach ' + where : 'Lie low until dawn') + ' · ' + st.marchLeft + ' night turn' + (st.marchLeft === 1 ? '' : 's') + ' left';
     else if (id === 'M6') text = 'Stand on Matsuo Fort B8 or Hiraoka\'s Camp C9 when the Horse strikes';
@@ -435,12 +454,20 @@
     for (var k = 0; k < R().INSP_MAX; k++) insp += '<i class="ins' + (k < h.insp ? ' on' : '') + '">' + icon('h-insp') + '</i>';
     var ti = trackerInfo(st);
     return '<button class="ib cmp-menu" data-act="menu" aria-label="Campaign menu">' + icon('i-menu') + '</button>' +
-      '<span class="cmp-clock" title="' + esc(DATES[st.day] || '') + '">' + hourRing(st) + '<span class="clk-tx"><b>DAY ' + st.day + '</b><small>' + phaseLbl + '</small></span></span>' +
-      (ti ? '<button class="ib cmp-trk-btn" data-act="tracker" aria-label="Mission: ' + esc(ti.title) + '">' + icon('i-scroll') + '</button>' : '') +
+      '<span class="cmp-region"><b>Five Days to Sekigahara</b><small>' + esc(DATES[st.day] || '') + ' · ' + esc(weatherLine(st)) + '</small></span>' +
+      '<button class="cmp-clock" data-act="clock" title="' + esc(DATES[st.day] || '') + '" aria-label="Day ' + st.day + ', ' + esc(phaseLbl) + (ti ? '. Mission ' + esc(ti.title) : '') + '">' + hourRing(st) + '<span class="clk-tx"><b>DAY ' + st.day + '</b><small>' + phaseLbl + '</small></span></button>' +
       '<span class="silver" aria-label="' + st.silver + ' silver">' + icon('h-mon') + '<b>' + st.silver + '</b></span>' +
       heatPips(st, slam) +
-      '<span class="wounds" aria-label="Wounds ' + h.wounds + ' of ' + h.maxWounds + '">' + wounds + '</span>' +
-      '<span class="insp" aria-label="Inspiration ' + h.insp + ' of 3">' + insp + '</span>';
+      '<span class="wounds" aria-label="Wounds ' + h.wounds + ' of ' + h.maxWounds + '">' + wounds + '<b class="cnt-n">' + icon('i-heart') + h.wounds + '</b></span>' +
+      '<span class="insp" aria-label="Inspiration ' + h.insp + ' of 3">' + insp + '<b class="cnt-n">' + icon('h-insp') + h.insp + '</b></span>';
+  }
+  function weatherLine(st) {
+    if (st.phase === 'march') return 'night march in the rain';
+    if (st.phase === 'night') return 'night';
+    if (C().fogNow(st)) return 'fog in the valley';
+    if (st.day === 4) return 'rain';
+    if (st.day === 5) return 'the fog lifts';
+    return 'clear, cold';
   }
   function trackerHTML(st) {
     var ti = trackerInfo(st); if (!ti) return '';
@@ -458,6 +485,26 @@
     if (v.kind === 'bet') return 'even doubles it, odd loses it · 50%';
     return v.text;
   }
+  /** the printed failure consequence of a roll option (GDD §6.13 risk tag), read from the option's data record */
+  function rawOption(key) {
+    var st = S.st, m = /^([os])(\d+)$/.exec(key || ''); if (!m || !st) return null;
+    var i = +m[2], enc = st.encounter;
+    if (m[1] === 's') { var L = R().LOCATIONS[st.hero.pos]; return L && L.services ? L.services[i] : null; }
+    if (!enc) return null;
+    if (enc.kind === 'enc') return (R().ENCOUNTERS[enc.id] || { options: [] }).options[i] || null;
+    if (enc.kind === 'event') return (R().EVENTS[enc.id] || { options: [] }).options[i] || null;
+    if (enc.kind === 'step') { var Q = R().MISSIONS[enc.id] || R().JOBS[enc.id], stp = Q && (Q.steps || []).find(function (x) { return x.id === enc.stepId; }); return stp ? stp.options[i] : null; }
+    return null;
+  }
+  function failText(key) {
+    var o = rawOption(key); if (!o || !o.fail || !o.fail.length) return '';
+    var out = [];
+    o.fail.forEach(function (e) {
+      if (e === 'fightNow') { out.push('a fight'); return; }
+      for (var k = 0; k < EFFECT_LABEL.length; k++) { var m = EFFECT_LABEL[k][0].exec(e); if (m) { out.push(EFFECT_LABEL[k][1](m)[0]); return; } }
+    });
+    return out.join(', ');
+  }
   function optRow(v, opts) {
     opts = opts || {};
     var dis = v.disabled, ic = VERB_ICON[v.kind === 'open' ? 'open' : v.verb] || 'i-info';
@@ -472,7 +519,8 @@
     var html = '<div class="opt" data-k="' + esc(v.key) + '" data-kind="' + v.kind + '"' + (dis ? ' data-dis="1"' : '') + (v.insp ? ' data-insp="1"' : '') + '>' +
       '<button class="opt-main" data-act="opt" data-key="' + esc(v.key) + '"' + (dis ? ' aria-disabled="true" data-why="' + esc(v.reason || 'Not now') + '"' : '') + '>' +
       '<span class="opt-ic">' + icon(ic) + (opts.num ? '<kbd>' + opts.num + '</kbd>' : '') + '</span>' +
-      '<span class="opt-tx"><b>' + (v.insp ? '<i class="spark">✦</i> ' : '') + esc(label) + '</b><small>' + esc(dis ? v.reason : optText(v)) + '</small></span>' + right + '</button>';
+      '<span class="opt-tx"><b>' + (v.insp ? '<i class="spark">✦</i> ' : '') + esc(label) + '</b><small>' + esc(dis ? v.reason : optText(v)) + '</small>' +
+      (!dis && (v.kind === 'roll' || v.kind === 'contest' || v.kind === 'opposed') && failText(v.key) ? '<small class="risk">⚠ on a fail: ' + esc(failText(v.key)) + '</small>' : '') + '</span>' + right + '</button>';
     if ((v.kind === 'roll' || v.kind === 'contest' || v.kind === 'opposed') && !dis) html += '<span class="opt-bar" data-band="' + oddsBand(v.p) + '"><i style="--p:' + v.p + '"></i></span>';
     var extras = '';
     if (!dis && v.sakeAvailable) extras += '<button class="chipb' + (S.sake ? ' on' : '') + '" data-act="sake" aria-pressed="' + S.sake + '">Sake +2</button>';
@@ -508,7 +556,7 @@
       else if (st.turn.acted) sub.push('You have acted · end the turn');
       else sub.push(C().isSanctuary(t) ? 'Sanctuary · no fighting, no hunters' : 'One action, then end the turn');
     }
-    return '<div class="sh-head"><span class="sh-tile">' + t + '</span><span class="sh-name"><b>' + esc(name) + '</b>' + (L ? ownerChip(sh.owner) : '<i class="own">' + esc(TERRAIN_NAME[C().terrainAt(t)]) + '</i>') + '</span>' +
+    return '<div class="sh-head"><span class="sh-tile">' + t + '</span><span class="sh-name"><b>' + esc(name) + '</b>' + (L ? ownerChip(sh.owner) : '') + '</span>' +
       '<small class="sh-sub">' + esc(sub.join(' · ')) + '</small></div>';
   }
   function npcChips(sh) {
@@ -516,14 +564,15 @@
     return '<div class="npcs">' + sh.npcs.map(function (n) {
       var art = charArt(n.char), rim = n.faction || 'none';
       return '<button class="npc" data-act="npc" data-id="' + n.id + '">' + face(art, rim, { mono: n.name.replace(/^(Headman|Priest|O-)\s*/, '').charAt(0), alt: n.name }) +
-        '<span><b>' + esc(n.name) + '</b><small>' + esc(n.role || (n.tic ? 'tic: ' + n.tic : '')) + '</small></span></button>';
+        '<span class="npc-tx"><b>' + esc(n.name) + '</b><small>' + esc(n.role || (n.tic ? 'tic: ' + n.tic : '')) + '</small></span></button>';
     }).join('') + '</div>';
   }
   function locationHTML(st, mode) {
     var sh = C().sheet(st);
     var L = R().LOCATIONS[sh.tile];
     if (mode === 'peek') {
-      return locHead(sh, st) + '<div class="pks">' + peekOptions(sh).join('') + '</div>' + actionRow(st);
+      var cards = peekOptions(sh);
+      return locHead(sh, st) + (cards.length ? '<div class="pks">' + cards.join('') + '</div>' : '<p class="pk-empty">' + esc(sh.closed ? 'HQ closed to you.' : emptyLine(sh.tile)) + '</p>') + actionRow(st);
     }
     var opts = sh.options || [], shop = shopGroup(opts), here = opts.filter(function (v) { return shop.indexOf(v) < 0; });
     var n = 0;
@@ -556,6 +605,7 @@
     var art = charArt(sh.char), rim = sh.faction || 'none';
     if (!art && sh.speaker && sh.faction) art = 'units/jp-ashigaru.webp';
     if (sh.kind === 'event') return '<span class="enc-ev">' + icon('v-die') + '</span>';
+    if (!art && !sh.speaker) return '<span class="enc-ev">' + icon(S.st.phase === 'march' ? 'h-moon' : 'i-scroll') + '</span>';
     return face(art, rim, { cls: 'big', mono: (sh.speaker || '?').charAt(0), alt: sh.speaker || '' });
   }
   function encounterHTML(st) {
@@ -589,7 +639,7 @@
     return '<div class="enc tent"><div class="enc-head">' + face(charArt('kobayakawa'), 'matsuo', { cls: 'big', alt: 'Kobayakawa Hideaki' }) +
       '<span class="enc-id"><small class="enc-title">The Tent Scene · Matsuo Scale ' + sign(st.scale) + '</small><b>Kobayakawa Hideaki</b><span class="enc-meta">' + ownerChip('matsuo') + '<i class="std">DC 14</i></span></span></div>' +
       '<p class="enc-line">' + esc(R().TENT.intro) + ' "' + esc(R().LINES['hideaki.tent']) + '"</p>' +
-      '<p class="sh-sub">Argue for a side. Success: you choose the finale. Failure: Hideaki freezes and history decides.</p>' +
+      '<p class="sh-note">Argue for a side. Success: you choose the finale. Failure: Hideaki freezes and history decides.</p>' +
       '<div class="opts">' + opts + '</div></div>';
   }
 
@@ -676,8 +726,8 @@
     var bars = ['east', 'west', 'matsuo'].filter(function (f) { return st.standingSeen[f]; }).map(function (f) {
       var v = st.standing[f], cells = '';
       for (var i = -3; i <= 3; i++) cells += '<i class="sc' + (i === 0 ? ' z' : '') + (v !== 0 && ((v > 0 && i > 0 && i <= v) || (v < 0 && i < 0 && i >= v)) ? ' on' : '') + '"></i>';
-      var tag = v >= 2 ? 'trusted' : v <= -3 ? 'bounty · Heat floor 2' : v <= -2 ? 'enemy · HQ closed' : '';
-      return '<div class="stb" data-f="' + f + '">' + crest(f) + '<b>' + esc(FACTION_SHORT[f]) + '</b><span class="stb-cells">' + cells + '</span><i class="stb-v">' + sign(v) + '</i>' + (tag ? '<small>' + tag + '</small>' : '') + '</div>';
+      var tag = v >= 2 ? 'trusted · free checkpoints, −1 at their shops' : v <= -3 ? 'bounty · Heat never below 2' : v <= -2 ? 'enemy · patrols attack, HQ closed' : '';
+      return '<div class="stb" data-f="' + f + '">' + crest(f) + '<b>' + esc(FACTION_SHORT[f]) + '</b><span class="stb-cells">' + cells + '</span><i class="stb-v">' + sign(v) + '</i>' + (tag ? '<small class="' + (v > 0 ? 'pos' : 'neg') + '">' + tag + '</small>' : '') + '</div>';
     }).join('') || '<p class="sh-empty">No faction has noticed you yet. Standing bars appear when one moves.</p>';
     var beam = st.day >= 2 ? beamHTML(st.scale) : '<p class="sh-note">The Matsuo Scale appears on Day 2.</p>';
     var owned = R().DISTRICTS.filter(function (d) { return st.districts[d.tile] === 'player'; });
@@ -696,8 +746,8 @@
   function tabsHTML(st) {
     var tabs = [['crew', 'Crew', 'h-crew'], ['inventory', 'Inventory', 'h-bag'], ['journal', 'Journal', 'h-book'], ['standing', 'Standing', 'h-scale']];
     var body = S.tab === 'inventory' ? inventoryHTML(st) : S.tab === 'journal' ? journalHTML(st) : S.tab === 'standing' ? standingHTML(st) : crewHTML(st);
-    return '<div class="tabs" role="tablist">' + tabs.map(function (t) { return '<button role="tab" class="tab' + (S.tab === t[0] ? ' on' : '') + '" aria-selected="' + (S.tab === t[0]) + '" data-act="tab" data-v="' + t[0] + '">' + icon(t[2]) + '<span>' + t[1] + '</span></button>'; }).join('') +
-      '<button class="ib tab-x" data-act="sheet" data-v="peek" aria-label="Close">' + icon('i-close') + '</button></div><div class="tab-body">' + body + '</div>';
+    return '<div class="ctabs" role="tablist">' + tabs.map(function (t) { return '<button role="tab" class="ctab' + (S.tab === t[0] ? ' on' : '') + '" aria-selected="' + (S.tab === t[0]) + '" data-act="tab" data-v="' + t[0] + '">' + icon(t[2]) + '<span>' + t[1] + '</span></button>'; }).join('') +
+      '<button class="ib ctab-x" data-act="sheet" data-v="peek" aria-label="Close">' + icon('i-close') + '</button></div><div class="ctab-body">' + body + '</div>';
   }
   function inspectHTML(st, t) {
     var L = R().LOCATIONS[t], rev = st.revealed[t];
@@ -718,7 +768,7 @@
       '<header class="cmp-top" data-area="top"></header>' +
       '<div class="cmp-trk" data-area="trk"></div>' +
       '<aside class="cmp-left" data-area="left"></aside>' +
-      '<main class="cmp-mapwrap" data-area="map"><div class="cmp-map"></div><div class="cmp-dim"></div></main>' +
+      '<main class="cmp-mapwrap" data-area="map"><b class="map-cap" aria-hidden="true"></b><div class="cmp-map"></div><div class="cmp-dim"></div></main>' +
       '<section class="cmp-sheet" data-area="sheet" aria-label="Map sheet"><button class="grip" data-act="grip" aria-label="Resize sheet"><i></i></button><div class="sh-body"></div></section>' +
       '<div class="cmp-menu-sheet" hidden></div>' +
       '<div class="cmp-overlay" hidden></div>' +
@@ -764,8 +814,8 @@
       var tabs = [['journal', 'Journal', 'h-book'], ['standing', 'Standing', 'h-scale']];
       var dt = S.tab === 'standing' ? 'standing' : 'journal';
       return '<div class="trk-card">' + trackerHTML(st) + '</div>' + decisionsHTML(st) + '<div class="rail-main">' + main + '</div>' +
-        '<div class="tabs mini" role="tablist">' + tabs.map(function (t) { return '<button role="tab" class="tab' + (dt === t[0] ? ' on' : '') + '" data-act="tab" data-v="' + t[0] + '">' + icon(t[2]) + '<span>' + t[1] + '</span></button>'; }).join('') + '</div>' +
-        '<div class="tab-body">' + (dt === 'standing' ? standingHTML(st) : journalHTML(st)) + '</div>';
+        '<div class="ctabs mini" role="tablist">' + tabs.map(function (t) { return '<button role="tab" class="ctab' + (dt === t[0] ? ' on' : '') + '" data-act="tab" data-v="' + t[0] + '">' + icon(t[2]) + '<span>' + t[1] + '</span></button>'; }).join('') + '</div>' +
+        '<div class="ctab-body">' + (dt === 'standing' ? standingHTML(st) : journalHTML(st)) + '</div>';
     }
     if (S.sheet === 'full') return tabsHTML(st);
     if (st.phase === 'tent') return tentHTML(st);
@@ -870,7 +920,7 @@
       if (e.t === 'fallen') p = p.then(function () { A().sound('defeat'); return banner('FALLEN', 'You wake at ' + C().tileName(e.tile) + ' · half your silver gone · Heat 0', 'fallen', 2200); });
       if (e.t === 'log' && e.kind === 'hunterSpawn') p = p.then(function () { A().toast('Heat ' + S.st.heat + ': ' + e.text, { kind: 'warn', ms: 3000 }); });
       if (e.t === 'log' && (e.kind === 'march' || e.kind === 'dawn5')) p = p.then(function () { return banner(e.kind === 'march' ? 'THE NIGHT MARCH' : 'DAWN · 21 OCTOBER', e.kind === 'march' ? 'Three night turns · move 2 · Sneak +1' : 'Fog fills the valley · Sneak +3', 'night', 1800); });
-      if (e.t === 'log' && e.kind === 'tent') p = p.then(function () { return storyCard('The Tent Scene', e.text); });
+      if (e.t === 'log' && e.kind === 'tent') p = p.then(function () { return storyCard('The Tent Scene', e.text, 'kobayakawa'); });
       if (e.t === 'skirmishEnd') p = p.then(function () { return skirmishResultBanner(e); });
       if (e.t === 'turn' && e.phase === 'day' && e.hour === 0 && prev.day !== e.day) p = p.then(function () { return banner('DAY ' + e.day + ' · ' + (DATES[e.day] || ''), dawnLine(e.day), 'dawn', 1800); });
     });
@@ -892,7 +942,7 @@
     return p;
   }
   function slide(key, path, tile) {
-    var e = S.root && S.root.querySelector('.mt[data-k="' + key + '"]'); if (!e || path.length < 2 || !e.animate) return Promise.resolve();
+    var e = S.root && S.root.querySelector('.mt[data-k="' + key + '"] .mt-in'); if (!e || path.length < 2 || !e.animate) return Promise.resolve();
     var end = tc(path[path.length - 1]);
     var frames = path.map(function (t) { var q = tc(t); return { transform: 'translate(' + ((q.c - end.c) * tile) + 'px,' + ((q.r - end.r) * tile) + 'px)' }; });
     var a = e.animate(frames, { duration: dur(Math.min(140 + 120 * (path.length - 1), 520)), easing: 'cubic-bezier(.65,0,.35,1)' });
@@ -934,7 +984,7 @@
     return v ? { dc: v.dc, bonuses: v.bonuses || [], dcs: v.dcs } : { dc: null, bonuses: [] };
   }
   function dieHTML(face, kind) {
-    return '<span class="die' + (kind ? ' ' + kind : '') + '"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#v-die"/></svg><b>' + (face == null ? '' : face) + '</b></span>';
+    return '<span class="cdie' + (kind ? ' ' + kind : '') + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.2l9.4 5.4v10.8L12 22.8l-9.4-5.4V6.6z"/><path class="facet" d="M12 4.6l6.1 10.3H5.9z"/></svg><b>' + (face == null ? '' : face) + '</b></span>';
   }
   function rowRoll(key, events, opts) {
     var row = S.root.querySelector('.opt[data-k="' + cssEsc(key) + '"]');
@@ -951,17 +1001,17 @@
     var ok = ev.verb === 'contest' ? ev.ok : ev.ok;
     var faces = ev.verb === 'contest' ? ev.results.map(function (r) { return r.face; }) : ev.verb === 'opposed' ? [ev.face, ev.npcFace] : (ev.faces || [ev.face]);
     var dice = faces.map(function (f, i) { return dieHTML('', ev.verb === 'opposed' && i === 1 ? 'npc' : ''); }).join('');
-    box.innerHTML = '<span class="dice">' + dice + '</span><span class="rl-chips"></span><span class="rl-stamp"></span><span class="rl-cq"></span><span class="rl-btns"></span>';
+    box.innerHTML = '<span class="dice">' + dice + '</span><span class="cr-chips"></span><span class="cr-stamp"></span><span class="cr-cq"></span><span class="cr-btns"></span>';
     A().sound('dice');
     var t0 = dur(600);
     var flick = null;
     if (t0) {
-      flick = setInterval(function () { box.querySelectorAll('.die b').forEach(function (b) { b.textContent = 1 + Math.floor(Math.random() * 20); }); }, 70);
-      box.querySelectorAll('.die').forEach(function (d) { d.classList.add('tumble'); });
+      flick = setInterval(function () { box.querySelectorAll('.cdie b').forEach(function (b) { b.textContent = 1 + Math.floor(Math.random() * 20); }); }, 70);
+      box.querySelectorAll('.cdie').forEach(function (d) { d.classList.add('tumble'); });
     }
     return wait(t0).then(function () {
       if (flick) clearInterval(flick);
-      box.querySelectorAll('.die').forEach(function (d, i) {
+      box.querySelectorAll('.cdie').forEach(function (d, i) {
         d.classList.remove('tumble');
         d.querySelector('b').textContent = faces[i];
         var kept = ev.face === faces[i] && (ev.verb !== 'contest');
@@ -971,7 +1021,7 @@
         if (faces[i] === 1 && ev.verb !== 'opposed') d.classList.add('nat1');
       });
       A().sound('dice-land');
-      var chips = box.querySelector('.rl-chips'), parts = [];
+      var chips = box.querySelector('.cr-chips'), parts = [];
       if (ev.verb === 'bet') parts = ['<i class="ch">' + ev.face + (ev.face % 2 ? ' · odd' : ' · even') + '</i>'];
       else if (ev.verb === 'opposed') parts = ['<i class="ch">' + ev.face + ' ' + sign(ev.bonus) + ' = ' + (ev.face + ev.bonus) + '</i>', '<i class="ch vs">vs</i>', '<i class="ch">' + ev.npcFace + ' ' + sign(ev.npcBonus) + ' = ' + (ev.npcFace + ev.npcBonus) + '</i>'];
       else if (ev.verb === 'contest') parts = ev.results.map(function (r, i) { return '<i class="ch ' + (r.ok ? 'ok' : 'no') + '">' + r.face + ' → ' + r.total + ' vs ' + terms.dcs[i] + '</i>'; });
@@ -980,17 +1030,18 @@
         parts.push('<i class="ch face">' + ev.face + '</i>');
         b.forEach(function (x) { if (x.v) { parts.push('<i class="ch">' + esc(x.label) + ' ' + sign(x.v) + '</i>'); total += x.v; } });
         var dc = ev.dc != null ? ev.dc : terms.dc;
-        parts.push('<i class="ch tot">= ' + total + (dc != null ? ' vs ' + dc : '') + '</i>');
+        if (dc == null && ev.need) parts.push('<i class="ch tot">need ' + ev.need + '+</i>');
+        else parts.push('<i class="ch tot">= ' + total + (dc != null ? ' vs ' + dc : '') + '</i>');
       }
       return seqChips(chips, parts);
     }).then(function () {
-      var stamp = box.querySelector('.rl-stamp');
+      var stamp = box.querySelector('.cr-stamp');
       var nat = ev.nat === 20 ? 'CRITICAL' : ev.nat === 1 ? 'FUMBLE' : '';
       stamp.innerHTML = '<b class="' + (ok ? 'ok' : 'no') + '">' + (ok ? '✓ ' : '✕ ') + (ok ? (nat || 'SUCCESS') : (nat || 'FAILED')) + '</b>';
       stamp.classList.add('in');
       A().sound(ok ? 'check-ok' : 'check-fail'); A().haptic(ok ? 'hit' : 'riposte');
-      box.querySelector('.rl-cq').innerHTML = effectChips(events, idxRes).join('');
-      var btns = box.querySelector('.rl-btns');
+      box.querySelector('.cr-cq').innerHTML = effectChips(events, idxRes).join('');
+      var btns = box.querySelector('.cr-btns');
       if (pending) {
         var P = S.st.pending || {};
         btns.innerHTML = (P.canReroll ? '<button class="btn sm reroll" data-act="reroll">✦ Reroll · ' + S.st.hero.insp + ' left</button>' : '') +
@@ -1069,10 +1120,11 @@
       if (speedK() === 0 && A().testMode() && A().params().ledger !== 'hold') setTimeout(function () { if (S.dawnResolve) S.dawnResolve(); }, 60);
     });
   }
-  function storyCard(title, text) {
+  function storyCard(title, text, who) {
     var ov = S.root && S.root.querySelector('.cmp-overlay'); if (!ov) return wait(0);
     ov.hidden = false; ov.className = 'cmp-overlay story';
-    ov.innerHTML = '<div class="story-card" role="dialog" aria-label="' + esc(title) + '"><small>' + esc(title) + '</small><p>' + esc(text) + '</p><button class="btn" data-act="story">Continue ▸</button></div>';
+    ov.innerHTML = '<div class="story-card" role="dialog" aria-label="' + esc(title) + '">' + (who ? '<span class="story-face">' + face(charArt(who), 'matsuo', { cls: 'big', alt: '' }) + '</span>' : '') +
+      '<small>' + esc(title) + '</small><p>' + esc(text) + '</p><button class="btn" data-act="story">Continue ▸</button></div>';
     return new Promise(function (resolve) {
       S.storyResolve = function () { S.storyResolve = null; ov.hidden = true; ov.innerHTML = ''; ov.className = 'cmp-overlay'; resolve(); };
       if (speedK() === 0) setTimeout(function () { if (S.storyResolve) S.storyResolve(); }, 60);
@@ -1120,18 +1172,22 @@
     var crewCards = st.crew.map(function (c) {
       var C_ = crewCard(c), on = uids.indexOf(c.uid) >= 0;
       return '<button class="dc' + (on ? ' on' : '') + '" data-act="dep-toggle" data-v="' + c.uid + '" aria-pressed="' + on + '">' + face(crewArt(c), 'hero', { badge: C_.cls, alt: crewName(c) }) +
-        '<span><b>' + esc(crewName(c)) + '</b><small>L' + c.lvl + ' ' + esc(DD().CLASSES[C_.cls].name) + (C_.skill && c.lvl >= 3 ? ' · ' + esc(skillName(C_.skill)) : '') + '</small></span><i class="dc-chk">' + icon(on ? 'i-check' : 'i-close') + '</i></button>';
+        '<span class="dc-tx"><b>' + esc(crewName(c)) + '</b><small>L' + c.lvl + ' ' + esc(DD().CLASSES[C_.cls].name) + (C_.skill && c.lvl >= 3 ? ' · ' + esc(skillName(C_.skill)) : '') + '</small></span><i class="dc-chk">' + icon(on ? 'i-check' : 'i-close') + '</i></button>';
     }).join('');
     var leader = foes.find(function (p) { return p.leader; });
     var head = '<header class="dep-head"><span class="dep-k">' + icon('i-swords') + (L.finale ? 'Finale · round cap 14' : 'Skirmish · round cap ' + (L.cap || 12)) + (L.ambush ? ' · ambush' : '') + '</span>' +
       '<h2>' + esc(title) + '</h2><p>' + ownerChip(s.faction) + (leader ? '<span>Capture ♛ ' + esc(BC.board.displayName(leader)) + ' or rout ' + Math.ceil(foes.length / 2) + ' of ' + foes.length + '</span>' : '') + '</p>' + (terr ? '<p class="dep-terr">' + terr + '</p>' : '') + '</header>';
+    var roster = foes.map(function (p) {
+      return '<span class="foe' + (p.leader ? ' lead' : '') + '">' + BC.board.tokenNode(p, { mini: true }).outerHTML + '<small>' + (p.leader ? '♛ ' : '') + 'L' + (p.lvl || 1) + '</small></span>';
+    }).join('');
     var html = '<div class="screen dep" data-started="' + started + '">' + head +
-      '<div class="dep-board-wrap"><div class="dep-board"></div></div>' +
+      '<div class="dep-board-wrap"><div class="dep-board"></div></div><div class="dep-side">' +
+      '<div class="dep-foes"><small>Facing</small>' + roster + '</div>' +
       (started ? '<p class="dep-hint">The fight is under way.</p>' :
         '<p class="dep-hint">' + (S.depSel ? 'Now tap a square on your first two rows.' : 'Tap one of your pieces, then a square on rows 1–2 to move it. Tap a card to bench or field it.') + '</p>' +
         '<div class="dep-crew">' + (crewCards || '<p class="sh-empty">No crew · the hero fights alone.</p>') + '</div>') +
       '<div class="dep-actions">' + (started ? '' : '<button class="btn ghost" data-act="dep-auto">' + icon('i-undo') + '<span>Auto-deploy</span></button>') +
-      '<button class="btn fight" data-act="dep-fight">' + icon('i-swords') + '<span>' + (started ? 'RESUME THE FIGHT' : 'FIGHT') + '</span></button></div></div>';
+      '<button class="btn fight" data-act="dep-fight">' + icon('i-swords') + '<span>' + (started ? 'RESUME THE FIGHT' : 'FIGHT') + '</span></button></div></div></div>';
     S.root.innerHTML = html;
     if (m) {
       registerArmies();
@@ -1213,7 +1269,6 @@
       unmount: function () {
         if (bar && bar.node) bar.node.remove();
         if (bar && bar.ov) bar.ov.remove();
-        if (bar && bar.coach) bar.coach.remove();
         bar = null;
         var self = me;
         setTimeout(function () {
@@ -1261,7 +1316,12 @@
     var sel = M().ui && M().ui.sel, selP = sel ? BC.board.pieceAt(s, sel) : null;
     var sutemiReady = selP && selP.side === 'p1' && acts.some(function (a) { return a.type === 'attack' && a.from === sel && a.skill === 'sutemi'; });
     var foes = s.board.filter(function (p) { return p && p.side === 'p2'; }).length;
-    var html = '<div class="skb-head"><b>' + esc(LINEUP_TITLE[s.cfg.skirmish.lineup] || 'Skirmish') + '</b><small>Round ' + s.round + ' / ' + (s.cfg.skirmish.cap || 12) +
+    var coachHTML = '';
+    if (coachOn) {
+      var cstep = Math.min(2, (S.st && S.st.skirmish && S.st.skirmish.coachStep) || 0);
+      coachHTML = '<div class="skb-coach">' + face('flat/jp-queen.webp', 'none', { alt: 'O-Tsuru' }) + '<span class="skb-ctx"><small>O-Tsuru\'s paper slip</small><b>' + esc(R().COACH_M1.lines[cstep]) + '</b></span></div>';
+    }
+    var html = coachHTML + '<div class="skb-head"><b>' + esc(LINEUP_TITLE[s.cfg.skirmish.lineup] || 'Skirmish') + '</b><small>Round ' + s.round + ' / ' + (s.cfg.skirmish.cap || 12) +
       ' · rout ' + P.captured.length + ' / ' + Math.ceil((s.start && s.start.p2 || foes) / 2) + (L.finale ? ' · finale' : '') + '</small></div><div class="skb-row">';
     P.stratagems.forEach(function (id) {
       var ok = mine && strat[id] && !P.cardPlayed;
@@ -1304,9 +1364,25 @@
     var sun = view.hud.el.sun, pp = Math.min(1, (s.round - 1) / Math.max(1, (s.cfg.skirmish.cap || 12) - 1));
     var sw = '<span class="sun-track"><i class="sun-fill" style="--p:' + pp.toFixed(3) + '"></i><b class="sun-dot" style="--p:' + pp.toFixed(3) + '">' + icon('i-sun') + '</b></span>';
     if (sun && sun.innerHTML !== sw) sun.innerHTML = sw;
+    // desktop left rail: the Sun track counts to the round cap, and the empty Chronicle explains the skirmish
+    var rl = view.hud.el.railL;
+    if (rl) {
+      var capN = s.cfg.skirmish.cap || 12, need = Math.ceil((s.start && s.start.p2 || foes) / 2);
+      var sl = rl.querySelector('.sun-line'), sw2 = '<b>R' + s.round + '</b> of ' + capN + ' · rout <b>' + P.captured.length + ' / ' + need + '</b>';
+      if (sl && sl.innerHTML !== sw2) sl.innerHTML = sw2;
+      var le = rl.querySelector('.log-empty');
+      if (le && !le._c) {
+        le._c = 1;
+        le.innerHTML = '<b>' + esc(LINEUP_TITLE[s.cfg.skirmish.lineup] || 'Skirmish') + '</b><small>' + esc(DISPLAY_ARMIES[s.players.p2.army] ? DISPLAY_ARMIES[s.players.p2.army].name : '') + '</small>' +
+          '<em>Capture the ♛ leader or rout half their pieces. After round ' + capN + ' the higher War Points win; a tie goes to the side that did not start the fight.</em><small>Lose, and the hero takes a Wound; crew taken in a lost fight are gone.</small>';
+      }
+    }
     // targeting overlay for stratagems and skills
     renderTargets(view);
-    if (coachOn) renderCoach(view);
+    var mtier = view.hud.el.me.querySelector('.m-tier small');
+    if (mtier && mtier.textContent !== 'Skirmish · level edge') mtier.textContent = 'Skirmish · level edge';
+    var orr = view.hud.el.opp.querySelector('.o-round'), ow = 'R' + s.round + '<small>/' + (s.cfg.skirmish.cap || 12) + '</small>';
+    if (orr && orr.innerHTML !== ow) orr.innerHTML = ow;
   }
   function barAction(kind, b) {
     var s = M().state; if (!s) return;
@@ -1333,15 +1409,22 @@
     if (bar.ov && (!bar.mode || !bar.ov.isConnected)) { bar.ov.remove(); bar.ov = null; }
     if (!bar.mode) return;
     var board = view.board.board;
-    if (!bar.ov) { bar.ov = el('div', 'skb-ov'); board.appendChild(bar.ov); bar.ov.addEventListener('click', function (e) {
+    if (!bar.ov) { bar.ov = el('div', 'skb-ov'); board.appendChild(bar.ov);
+      ['pointerdown', 'pointerup', 'touchstart'].forEach(function (n) { bar.ov.addEventListener(n, function (e) { if (e.target.closest('[data-sq],[data-skbx]')) e.stopPropagation(); }); });
+      bar.ov.addEventListener('click', function (e) {
       var c = e.target.closest('[data-sq]'); if (!c || !bar || !bar.mode) return;
-      var sq = c.getAttribute('data-sq'), a = bar.mode.acts.find(function (x) { return targetSqOf(x) === sq; });
+      var sq = c.getAttribute('data-sq'), a = bar.mode.map[sq];
       if (!a) return;
       bar.mode = null;
       M().act(a);
     }); }
     var sqs = {};
-    bar.mode.acts.forEach(function (a) { var q = targetSqOf(a); if (q) sqs[q] = a; });
+    bar.mode.acts.forEach(function (a) {
+      var q = targetSqOf(a); if (!q) return;
+      if (a.type === 'stratagem' && a.id === 'kunitomoVolley') { for (var f = 0; f < s.size; f++) sqs['abcdef'.charAt(f) + q.slice(1)] = a; }   // a row: every square of it
+      else sqs[q] = a;
+    });
+    bar.mode.map = sqs;
     var html = '';
     Object.keys(sqs).forEach(function (q) {
       var c = view.board.center(q), a = sqs[q], pill = '';
@@ -1352,21 +1435,14 @@
     html = '<div class="skb-msg"><b>' + esc(name) + '</b> · choose a glowing square <button class="link" data-skbx="1">Cancel</button></div>' + html;
     if (bar.ov._h !== html) { bar.ov._h = html; bar.ov.innerHTML = html; var x = bar.ov.querySelector('[data-skbx]'); if (x) x.addEventListener('click', function (e) { e.stopPropagation(); bar.mode = null; M().refresh(); }); }
   }
-  function renderCoach(view) {
-    var s = sk(); if (!s) return;
-    var step = Math.min(2, s.coachStep || 0), lines = R().COACH_M1.lines;
-    if (!bar.coach || !bar.coach.isConnected) { bar.coach = el('div', 'coach cmp-coach'); view.root.appendChild(bar.coach); }
-    var html = '<div class="coach-slip"><span class="coach-tok fc-wrap">' + face('flat/jp-queen.webp', 'none', { alt: 'O-Tsuru' }) + '</span><span class="coach-paper"><small>O-Tsuru\'s paper slip</small><b class="coach-line">' + esc(lines[step]) + '</b></span></div>';
-    if (bar.coach._h !== html) { bar.coach._h = html; bar.coach.innerHTML = html; }
-  }
-
   // =================================================================== endings
   function renderEnding() {
     var st = S.st, E_ = st.ending; if (!E_) { renderTitle(S.root); return; }
     recordEnding(st);
+    var art = E_.id === 'B' ? 'units/jp-king.webp' : E_.id === 'A' ? 'units/jp-shogun-ieyasu.webp' : DD().CHARACTERS[hero().char].token;
     var pages = [
-      '<small class="en-k">' + esc(E_.id === 'bystander' ? 'Soft fail' : E_.id === 'A' ? 'Ending A · historical' : 'Ending B · counterfactual') + '</small><h2>' + esc(E_.title) + '</h2><p class="en-text">' + esc(E_.text) + '</p>' + (E_.coda ? '<p class="en-coda">' + esc(E_.coda) + '</p>' : ''),
-      '<small class="en-k">Epilogue</small>' + E_.epilogues.map(function (t) { return '<p class="en-ep">' + esc(t) + '</p>'; }).join(''),
+      '<span class="en-art">' + portrait(art, { full: true, alt: '' }) + '</span><small class="en-k">' + esc(E_.id === 'bystander' ? 'Soft fail' : E_.id === 'A' ? 'Ending A · historical' : 'Ending B · counterfactual') + '</small><h2>' + esc(E_.title) + '</h2><p class="en-text">' + esc(E_.text) + '</p>' + (E_.coda ? '<p class="en-coda">' + esc(E_.coda) + '</p>' : ''),
+      '<span class="en-art">' + portrait(DD().CHARACTERS[hero().char].token, { full: true, alt: '' }) + '</span><small class="en-k">Epilogue</small>' + E_.epilogues.map(function (t) { return '<p class="en-ep">' + esc(t) + '</p>'; }).join(''),
       '<small class="en-k">The Chronicle remembers</small><h2>Renown +' + E_.renown.total + '</h2><ul class="en-ren"><li><span>' + esc(E_.title) + '</span><b>+' + E_.renown.ending + '</b></li>' +
         (E_.renown.timuraji ? '<li><span>The Timuraji found</span><b>+' + E_.renown.timuraji + '</b></li>' : '') + '<li><span>Leftover silver (' + E_.silver + ')</span><b>+' + E_.renown.silver + '</b></li></ul>' +
         (E_.banner ? '<p class="en-banner">Hub banner: <b>' + esc(E_.banner) + '</b></p>' : '') + '<p class="en-codex">' + icon('i-scroll') + 'Codex: ' + esc(E_.title) + (E_.timuraji ? ' · The Elephant at Fuwa' : '') + '</p>'
@@ -1401,7 +1477,7 @@
     if (b.getAttribute('aria-disabled') === 'true') { var why = b.getAttribute('data-why'); if (why) A().toast(why); A().haptic('illegal'); shake(b); return; }
     act(b.getAttribute('data-act'), b, e);
   }
-  function shake(n) { n.classList.remove('shake'); void n.offsetWidth; n.classList.add('shake'); }
+  function shake(n) { n.classList.remove('cshake'); void n.offsetWidth; n.classList.add('cshake'); }
   function act(name, b) {
     var v = b.getAttribute('data-v');
     switch (name) {
@@ -1416,7 +1492,11 @@
         if (!S.armAbandon) { S.armAbandon = true; b.classList.add('armed'); b.querySelector('span').textContent = 'Tap again: abandon this campaign'; return; }
         S.armAbandon = false; A().drop(SAVE_KEY); S.st = null; toggleMenu(false); render(); return;
       }
-      case 'tracker': { var trk = S.root.querySelector('.cmp-trk'); if (trk) trk.classList.toggle('open'); return; }
+      case 'clock': {
+        var trk = S.root.querySelector('.cmp-trk');
+        if (S.compact && trk) { trk.classList.toggle('open'); return; }
+        S.tab = 'journal'; if (!S.desk) S.sheet = 'full'; render(); return;
+      }
       case 'center': { var t = b.getAttribute('data-tile'); if (t) { S.inspect = t === S.st.hero.pos ? null : t; askTravel(t); render(); flashTile(t); } return; }
       case 'grip': S.sheet = S.sheet === 'peek' ? 'half' : S.sheet === 'half' ? 'full' : 'peek'; S.userHalf = S.sheet === 'half'; render(); return;
       case 'sheet': S.sheet = v; S.userHalf = v === 'half'; render(); return;
@@ -1602,7 +1682,7 @@
     S.desk = S.mq.matches;
     S.mqFn = function () { S.desk = S.mq.matches; if (S.root) { S.root.innerHTML = ''; render(); } };
     if (S.mq.addEventListener) S.mq.addEventListener('change', S.mqFn);
-    if (!S.st) S.st = load();
+    if (!S.pendingEvents) S.st = load();     // storage is the source of truth (a reset elsewhere clears the campaign)
     S.prevHeat = null; S.prevSilver = null;
     S.clickFn = function (e) { if (S.suppressClick) return; A().firstGesture(); onClick(e); };
     root.addEventListener('click', S.clickFn);
