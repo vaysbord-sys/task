@@ -726,14 +726,14 @@ const ENCOUNTERS = {
               { verb:'intimidate', label:'"Step aside."', stat:'steel', dc:12, army:true, ok:['pass','east-1'], fail:['heat+1','fightNow'] },
               { verb:'sneak', label:'Slip into the stubble', stat:'shadow', dc:12, army:true, terrain:true, ok:['pass','stepAway'] },
               { verb:'show', label:'Forged travel pass', when:['has:pass','heat<=2'], sure:true, ok:['pass','item-:pass'] },
-              { verb:'fight', label:'Fight', fight:{ lineup:'aoiPatrol', initiator:'hero', win:['heat+2'] } } ] },
+              { verb:'fight', label:'Fight', fight:{ lineup:'aoiPatrol', initiator:'hero', start:['heat+2'] } } ] },
   patrolWest: { speaker:'Daiichi sergeant', char:'ashigaru', faction:'west', line:'Pass, rōnin. Or a reason I shouldn\'t take that sword for Lord Jibu\'s armoury.',
     options:[ { verb:'talk', label:'"Shima Sakon is expecting me."', stat:'tongue', dc:10, army:true, faction:'west', autoIf:['intel:letterSakon'], ok:['pass'] },
               { verb:'bribe', label:'Pay the sergeant', price:'1+heat', ok:['pass'] },
               { verb:'intimidate', label:'"Take it, then."', stat:'steel', dc:12, army:true, ok:['pass','west-1'], fail:['heat+1','fightNow'] },
               { verb:'sneak', label:'Slip away', stat:'shadow', dc:12, army:true, terrain:true, ok:['pass','stepAway'] },
               { verb:'show', label:'Forged travel pass', when:['has:pass','heat<=2'], sure:true, ok:['pass','item-:pass'] },
-              { verb:'fight', label:'Fight', fight:{ lineup:'daiichiPatrol', initiator:'hero', win:['heat+2'] } } ] },
+              { verb:'fight', label:'Fight', fight:{ lineup:'daiichiPatrol', initiator:'hero', start:['heat+2'] } } ] },
   hunter:     { speaker:'Hunter', charByFaction:true, line:'Your face is on the board at the crossroads. It\'s a poor likeness.',
     options:[ { verb:'bribe', label:'Buy your face back', price:'2*heat|6@5', ok:['hunterLeaves'] },
               { verb:'talk', label:'"You have the wrong man."', stat:'tongue', dc:'12+heat', when:['heat<=4'], ok:['hunterLeaves'] },
@@ -757,7 +757,8 @@ const ENCOUNTERS = {
 };
 // Reserved effects used above: pass (encounter ends, hero stays), stepAway (hero moves 1 tile away from the source, free),
 // fightNow (start that encounter's fight option), hunterLeaves (hunter despawns until Heat rises again), enterB8,
-// hunterRemoved (heat+1; that hunter slot is marked beaten and respawns only after Heat first drops below its spawn level and then rises to it again).
+// hunterRemoved (that hunter slot is marked beaten and respawns only after Heat first drops below its spawn level and then rises to it again; the +1 Heat is the hunter lineup's spoils, applied once).
+// v1.1 audit note (campaign build): patrol fights moved Heat +2 from win:[] to start:[] — GDD §4.10 charges it for *starting* a fight with an army patrol.
 
 const MISSIONS = {
   M1:{ day:1, title:'A Ronin\'s Price', steps:[
@@ -958,7 +959,7 @@ const STRAT_ROLL = { 1:'ibukiFog', 2:'ibukiFog', 3:'nanguBlessing', 4:'signalSmo
 | `rumour` | reveal one undiscovered built job's giver tile (and its rumour line) |
 | `rumoursUnlocked` | enables the Fuwa-ya rumour service |
 | `secondLetter` | add whichever M2 letter the hero lacks |
-| `pass` / `stepAway` / `fightNow` / `hunterLeaves` / `hunterRemoved` / `hunterEncounter:faction` | encounter control (§5.7) |
+| `pass` / `stepAway` / `fightNow` / `hunterLeaves` / `hunterRemoved` / `hunterEncounter:faction` | encounter control (§5.7); `hunterRemoved` adds no Heat itself (the hunter lineup's spoils carry the single +1, GDD §4.11) |
 | `nextMove1` / `fogbank` / `guide` | next turn 1 step / invisible to patrols & hunters until next turn + 1 step / next turn forest costs 1 |
 | `betWin` / `betLose` | event 15 (stake chosen 1–3) |
 | `roadblock:TILE` / `roadblock-:TILE` | visual roadblock token |
@@ -976,7 +977,7 @@ const STRAT_ROLL = { 1:'ibukiFog', 2:'ibukiFog', 3:'nanguBlessing', 4:'signalSmo
   army?:true (DC += Heat), faction?:'east'|'west'|'matsuo' (Talk/Bribe roll += Standing), terrain?:true (Flee/Sneak terrain bonus),
   mods?:[{ when:[cond], v:dcDelta }], autoIf?:[cond], flat?:true (no stat), npcBonus?:n (opposed),
   ok:[effect], fail?:[effect], crit?:[effect] (nat 20; default ok + insp+1), fumble?:[effect] (nat 1; default fail + heat+1),
-  fight?:{ lineup, initiator:'hero'|'enemy', win?:[effect], lose?:[effect] },
+  fight?:{ lineup, initiator:'hero'|'enemy', start?:[effect] (applied when the fight begins), win?:[effect], lose?:[effect] },
   oncePerDay?:true|key, perDay?:n, freeIfOwned?:true, freeOncePerRegion?:true }
 ```
 **Price forms**: a number; `'A+heat'`; `'2*heat'`; and `'X|Y@N'` = Y when Heat ≥ N, else X (`'2*heat|6@5'` = 6 at Heat 5; `'2|3@2'` = 3 at Heat ≥ 2). Prices are paid up front, before any roll.
@@ -1150,7 +1151,7 @@ WORLD: patrols step +1 along loop (active from fromDay); patrol now on hero tile
        heat5Streak = (heat===5 && hero in open) ? +1 : 0 ; hideout → heat −1   (Lie low resolves in ACT, §4)
        hour += 1 ; M4 deadline check ; if hour === turnsPerDay[day] → NIGHT (day 1–4) or TENT (day 5)
 NIGHT: raid d8 (skip if takenToday or flag:denBeaten; a raided district flips to 'bandit' before income)
-       → income Σ districts (owned) → upkeep floor(crew/2) (Kozeki −1; can't pay → desert lowest) → heal 1 if on owned district/sanctuary
+       → income Σ districts (owned) → upkeep floor(crew/2) (Kozeki −1; can't pay → the lowest-level card deserts, one per Night, and the rest is paid as far as silver goes — GDD §4.12/§4.22 singular) → heal 1 if on owned district/sanctuary
        → heat −1 (floor 2 if east or west standing is −3) → Matsuo drift (scale>0 && east<2 → −1 ; scale<0 && west<2 → +1)
        → missions with deadline:'night' and day===today still 'none' → apply onDeadline → 2 markers (d8 col, d10 row, reroll L/W)
        → takenToday=[] ; usedToday={} ; rumoursToday=0 ; skillUsedToday=false ; intel 'shimazu' expires → autosave
@@ -1302,6 +1303,8 @@ Expected value of an action = Σ over the 5 bands of `p(band) × Eval(state afte
 
 The AI never reads hidden information (the opponent's hand order); it uses the same `odds()` and the same dice keys.
 
+*Note 2026-12-01 (ai.js as built):* Warlord's beams are **16 own × 12 replies** (not 12 × 8): the P9 knob "search depth"; Warlord vs Veteran measured 62 % (6×6 T3, n = 400) and decisions take ~25 ms median, so the 250 ms cap holds. Replies are searched **without the opponent's cards or Strikes** (their hand is hidden; Fate is public); a depth-2 leaf adds ½ × the side to move's best capture (quick EV) as a horizon patch. Non-Strike cards, the Commander and stratagems are enumerated per id with `aiScore`'s targets, each followed (per dice branch: success/failure from the roll's need) by its 2 best 1-ply actions and the 3 best plain actions, all at depth 2. Eval additions to §8.1 (small): pawn advance, minor-piece development and centre, King shelter 0.12 per adjacent ally (≤ 3), King off its home rank −0.25 per rank; Spirit weight 0.15 (not 0.3) and a 6th point counts as 5 (it would waste the next Dawn). `ai.choose(state, level, clock, opts)` and `ai.choose(state, {level, clock, budget, trainingWheels})` both work; a card is returned before the action.
+
 ---
 
 ## 9. Asset mapping (`assets/`)
@@ -1422,6 +1425,7 @@ body{ background: radial-gradient(ellipse 70% 55% at 50% 38%, #4A3220 0%, #2B1D1
 
 ### 10.7 Audio (`audio.js`)
 `AudioContext` on the first `pointerdown`/`keydown`; then synthesise all cues of GDD §6.9 into `AudioBuffer`s in plain JS (Karplus–Strong and FM computed sample-by-sample at 48 kHz, ≤1.5 s each, ≤6 s total ≈ 1.2 MB of mono float), then `play(cue)` creates an `AudioBufferSourceNode` → SFX gain (0.8) → master (0.6) → `DynamicsCompressor` (−18 dB, 3:1). No DelayNode feedback loops. Haptics via `navigator.vibrate` (feature-detected, Settings toggle) with GDD §6.9 patterns.
+*Note 2026-12-01 (audio.js as built):* to fit every §6.9 cue (plus whoosh, card, stamp, shards, promote, undo, illegal, peril, coin, heal) into the 6 s budget, 19 primitives are pre-rendered (5.9 s, 1.1 MB) and cues are composed from them at play time (layering, scheduling, pitch by `playbackRate`, e.g. `kill` = taiko + shatter, `star` = two faction plucks a 5th and an octave up, `dice` = 6–9 scheduled clicks). `play(cue)` also fires the cue's §6.9 haptic pattern.
 
 ---
 
@@ -1465,7 +1469,7 @@ Version mismatch (`v !== 1`) → discard that key with the toast "Saved game fro
 14b. Samurai Hit on a forced face 20 vs a 3♥ cracked King with a Queen → 5 damage (Cut counts as a Hit); Stampede splash fires on a Cut.
 
 **match.test.js**
-15. `newMatch` both boards: piece counts (32 / 22), 6×6 back ranks `RBQKNR` / `RNKQBR`, forts, Spirit start 1/2 → 2/3 after first Dawns, hands of 4.
+15. `newMatch` both boards: piece counts (32 / 24 — 6×6 is 6 back-rank pieces + 6 pawns per side, per the §3.2 diagram and its 17 WP; v1.1 said 22), 6×6 back ranks `RBQKNR` / `RNKQBR`, forts, Spirit start 1/2 → 2/3 after first Dawns, hands of 4.
 15a. Royal Road refuses a pawn whose forward square is the far rank; a Turncoat pawn reaching the far rank does not promote; Arrow Storm offers only blocks within Chebyshev 2 of an own Bishop and is unplayable with no Bishop.
 16. One card per turn; a card after the action is impossible (the action ends the turn); Commander once per match, counts as the card.
 17. WP target ends the game immediately at 10 (8×8) / 7 (6×6); simultaneous → higher WP, tie → defender.
@@ -1497,6 +1501,7 @@ Version mismatch (`v !== 1`) → discard that key with the toast "Saved game fro
 
 ### 12.2 Tools
 - `node tools/selfplay.js --games 2000 --board sekigahara8|dhauli6 --tier 2|3` prints P1–P11 (GDD §8.3; P2 must pass at Tier 2 and Tier 3 on each board) as a table and exits 1 outside a band. Run before every release; not in the fast test suite.
+  *Note 2026-12-01:* also `--workers N` (default 4), `--level`, `--seed`, `--decks starter|random`, `--ladder` (P9), `--json`, `--quiet`. The AI runs without a clock, so a run is reproducible from `--seed`. P11 (campaign finale), P12 (playtest) and P8's deck-share half are not measured by this tool. 1,000 games per board × tier take 2.5–4 min on 4 cores.
 - `node tools/econ.js` runs 20k campaign economy simulations (typical / completionist / outlaw) and prints E1–E2.
 
 ### 12.3 Browser checks (Playwright; Chromium; viewport and `isMobile` as stated; `?seed=7&speed=instant` test hooks)
@@ -1510,6 +1515,7 @@ Version mismatch (`v !== 1`) → discard that key with the toast "Saved game fro
 7. Double-tap on a target within 300 ms of the sheet opening does **not** roll.
 8. Undo after a quiet move vs AI restores the board; after any roll the undo button is disabled and shows "Rolls are final".
 9. All interactive elements ≥ 44×44 px; no computed font-size < 12 px; reload resumes the match (Continue on hub).
+   > Note (UI build): board coordinates render at 12 px, not GDD §6.3's 10 px, because GDD §6.1 (caption ≥ 12, never smaller) and this check both require 12.
 10. Campaign: hero select → map with 80 tiles in an 8-wide grid, Peek sheet ≈160 px, top bar shows Day/Hour, silver, Heat pips; tapping D4 then End advances the Hour; an encounter row shows "need N+ · %".
 11. 360×640: match board 352 px wide, total layout ≤ 640 px tall without vertical page scroll; campaign map tiles ≥ 44 px, Peek 112 px.
 

@@ -1356,6 +1356,22 @@ Every rule resolves with these components and no device: the only arithmetic is 
 
 Card budget for any future card: ~0.25 expected hearts swung per Spirit (1: +2 MOD or a tempo move; 2: +1 damage, a 50% 1-damage roll, heal 1, −2/−3 MOD defence, push/stun; 3: rule-bending Strike, heal 2, swap; 4: multi-target or destroy-on-Hit; Commander 5: army-level, 2.0–3.0 hearts).
 
+**Self-play run, 2026-12-01** (`tools/selfplay.js`, Warlord vs Warlord, starter decks, 1,000 games per board × tier — half the 2,000-per-seat×army contract, for time; ± is the 95 % interval). No balance knob was changed: every candidate below either failed to move P2 or would break the frozen unit tests (starter average 2.125, King GRD in odds #3 / S3, Spirit start 1/2 in match #15).
+
+| | 8×8 T2 | 8×8 T3 | 6×6 T2 | 6×6 T3 |
+|---|---|---|---|---|
+| P1 first player | 47.9 % ±3.1 ✗ (edge) | 50.2 % ✓ | 49.1 % ✓ | 48.1 % ✓ |
+| P2 Tokugawa / Maurya | **67.9 / 32.1 ✗** | 52.6 / 47.4 ✓ | **76.9 / 23.1 ✗** | **64.5 / 35.5 ✗** |
+| P3 median rounds | 14 ✓ | 13 ✓ | 9 ✓ | 10 ✓ |
+| P4 WP / regicide / Dusk | 94 / 5 / 1 | **93.2 / 5.3 / 1.5 ✗** (WP > 92) | 95 / 2 / 4 | 88 / 7 / 5 ✓ |
+| P5 first kill wins · lead wins | 64 · 90 ✗ | 55 · 80 ✓ | 43 · 87 ✗ | 46 · 80 ✗ (edge) |
+| P6 Queen deaths by Pawns · Legend | 35 · 41 ✓ | 27 · 51 ✓ | 38 · 8 ✗ | 33 · 17 ✗ |
+| P7 cards/side · Spirit wasted | 6.8 · 2.8 ✗ | 6.7 · 1.15 ✓ | (4.7 · 0.9) | (4.9 · 0.4) |
+| P10 King-initiated attacks | 1.0 % ✓ | 1.3 % ✓ | 3.6 % ✓ | 4.2 % ✓ |
+
+P9 (6×6 T3, n = 400 each): Veteran beats Rookie 81 % ✓; Warlord beats Veteran 62 % ✓. P11/P12 are not measured by the tool.
+**P2 diagnosis:** swapping the two starter decks flips 6×6 T2 from Tokugawa 76 % to 24 %, so the Tier-2 gap is the decks; at Tier 3 Gajasena closes it on 8×8 but not on 6×6 (one elephant). The Tier-2 knobs were measured in scratch (240–400 games): (2) + (3) → 75.5 % on 6×6; (4) → 76.5 % on 6×6 and 74 % on 8×8 with (2)+(3); cost-neutral Tokugawa re-costs (Katana 2, Teppō 3, Minamoto 2, Arrow Storm 3) → 66–76 %. The stronger the AI, the larger the gap (8×8 T2: 56 % with 12 × 8 beams, 68–70 % with 16 × 12). The Maurya starter needs a Tier-2 answer to Teppō Volley / Arrow Storm (its Strikes depend on the lone Knight/Bishop on 6×6); that is a card-design change outside the knob list, left to the design owner. P4 (8×8 T3) and P5 have code-side knobs (King GRD → odds tests; Vengeance → engine).
+
 ### 8.4 Economy contract
 | # | Metric | Band |
 |---|---|---|
