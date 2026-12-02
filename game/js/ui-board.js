@@ -20,9 +20,9 @@
     opts = opts || {};
     var h = ui().h;
     var el = h('div.board', { 'data-testid': 'board', role: 'grid', 'aria-label': ui().T('a11y.board') });
-    /* layers, bottom to top: squares · figures (each with its own health bar, stacked by view row) · move dots ·
-       name tag and % chips. A health bar lives inside its unit, so the troop standing in front covers the bar behind
-       it instead of the bar cutting across that troop's face. */
+    /* layers, bottom to top: squares · figures (stacked by view row) · status (per unit: HP bar, badges, "!", Hybrid disc —
+       always above every square and figure, kept in the thin strip under the unit's own feet) · move dots · fx ·
+       name tag and % chips. */
     var sqLayer = h('div.b-squares'), unitLayer = h('div.b-units'), stLayer = h('div.b-status', { 'aria-hidden': 'true' }),
       dotLayer = h('div.b-dots', { 'aria-hidden': 'true' }), fxLayer = h('div.b-fx', { 'aria-hidden': 'true' }), over = h('div.b-over');
     el.appendChild(sqLayer); el.appendChild(unitLayer); el.appendChild(stLayer); el.appendChild(dotLayer); el.appendChild(fxLayer); el.appendChild(over);
@@ -130,13 +130,15 @@
       u.mark = h('div.u-mark');
       u.hpw = h('div.u-hpw', { 'data-id': p.id, 'aria-hidden': 'true' }, u.hp, u.alert, u.mark);
       u.cls = h('div.u-cls');                                   // Classic: the Staunton glyph
-      u.el.appendChild(u.shadow); u.el.appendChild(u.fig); u.el.appendChild(u.cls); u.el.appendChild(u.hpw);
+      u.el.appendChild(u.shadow); u.el.appendChild(u.fig); u.el.appendChild(u.cls);
       u.el.style.setProperty('--ph', String(Math.random() * -3.4).slice(0, 5) + 's');
       unitLayer.appendChild(u.el);
-      // status box = exactly the square, overflow hidden: badge row + the Hybrid chess-sign disc
+      // V42 (owner: "badges must sit on top of the board, they sink under the squares"): the status box is the unit's square
+      // in the status layer, ABOVE every figure and square, and it does not clip. It holds the HP-bar row (bar, King "!",
+      // objective marker), the badge pills and the Hybrid chess-sign disc, all kept in the strip under the feet.
       u.bdgs = h('div.u-bdgs');
       u.gly = h('div.u-gly');
-      u.st = h('div.u-st', { 'data-id': p.id }, u.bdgs, u.gly);
+      u.st = h('div.u-st', { 'data-id': p.id }, u.hpw, u.bdgs, u.gly);
       stLayer.appendChild(u.st);
       u.counts = {};
       return u;
@@ -146,7 +148,7 @@
       var p = V.xy(u.sqName), tr = 'translate(' + p.x + 'px,' + p.y + 'px)';
       u.el.style.transform = tr;
       u.el.style.zIndex = String(10 + p.r);
-      if (u.st) u.st.style.transform = tr;
+      if (u.st) { u.st.style.transform = tr; u.st.style.zIndex = String(10 + p.r); }
       u.x = p.x; u.y = p.y;
     }
     function updUnit(u, p, sq, state) {

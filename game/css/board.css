@@ -1075,3 +1075,15 @@ html[data-motion="reduced"] .u-alert{ animation:none; }
 }
 @media (max-width:380px){ .cine-v4 .ch-b{ font-size:14px; padding:0 8px; } .cine-v4 .ch-b small{ font-size:11px; } }
 /* ===== /V41:fixer (2) ===== */
+/* ===== V42:badges ===== */
+/* owner: "the badges must sit on top of the board — they sink under the squares". Cause: the badge pills lived in a status box
+   that clipped (overflow:hidden) at the square's edge, so their lower half vanished at the line to the next square, and the HP
+   bar sat inside its figure, so the troop / square row in front drew over it. Now the HP-bar row (.u-hpw) and the badge pills
+   share the unit's status box in .b-status (above every square and figure), nothing clips, and the row is pulled up so the
+   bar ends on the square's bottom edge — still under the feet, never over the body. */
+.u-st{ overflow:visible; }
+.u-hp{ top:calc(100% - 6px); }
+.match.desk .u-hp{ top:calc(100% - 8px); }
+.u-bdgs, html[data-view="classic"] .u-bdgs, html[data-view="hybrid"] .u-bdgs{ top:calc(100% - 3px); }
+.match.desk .u-bdgs, html[data-view="classic"] .match.desk .u-bdgs, html[data-view="hybrid"] .match.desk .u-bdgs{ top:calc(100% - 4px); }
+/* ===== /V42:badges ===== */
