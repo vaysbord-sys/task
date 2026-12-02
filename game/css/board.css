@@ -1177,6 +1177,7 @@ html[data-motion="reduced"] .quip{ transition:opacity .15s; }
 .sup-b .sb-t{ display:flex; flex-direction:column; gap:3px; min-width:0; flex:1 1 auto; }
 .sup-b.s-plain .sb-t{ align-items:center; }
 .sup-b .sb-n{ font:900 13px/1 var(--f-display); text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sup-b .sb-n.two{ white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; font-size:10.5px; line-height:1.04; overflow-wrap:anywhere; hyphens:auto; }
 .sup-b .sb-s{ display:flex; align-items:center; gap:4px; min-width:0; font:800 11px/1 var(--f-ui); color:var(--gold); white-space:nowrap; }
 .sup-b .sb-s b{ font-weight:800; overflow:hidden; text-overflow:ellipsis; }
 .sup-b .pips{ display:inline-flex; gap:2px; flex:none; }
@@ -1204,7 +1205,7 @@ html[data-motion="reduced"] .quip{ transition:opacity .15s; }
   .cine-v4.has-sups .hold-zone{ top:calc(min(64.2%, 100% - var(--tray-h) - var(--below)) + 14px); }
   .cine-v4.has-sups .sup-row{ position:absolute; left:50%; top:calc(var(--tray-h) - 2px); translate:-50% 0; }
   .cine-v4.has-sups .hold-zone:has(.stop-btn) .hold-hint{ display:none; }
-  .sup-b .sb-n{ font-size:15px; } .sup-b .sb-s{ font-size:13px; }
+  .sup-b .sb-n{ font-size:15px; } .sup-b .sb-s{ font-size:13px; } .sup-b .sb-n.two{ font-size:13px; }
   .sup-b .pips i{ width:8px; height:11px; }
   .sup-b .vfx-art{ width:32px; height:32px; }
 }
@@ -1238,7 +1239,7 @@ html[data-motion="reduced"] .pl-elx i{ animation:none !important; }
 .sup-banner.hold{ transform:scale(.7); }
 .sup-banner.out{ opacity:0; transform:scale(.6); }
 @media (min-width:1000px) and (min-height:600px){ .sup-banner{ padding:8px 20px 8px 10px; gap:12px; } .sup-banner .vfx-art{ width:52px; height:52px; } .sup-banner b{ font-size:26px; } .sup-banner small{ font-size:15px; } }
-body:has(.sup-banner[data-on="1"]) .toasts{ opacity:0; transition:opacity .15s; }      /* a board toast never covers the banner */
+body:has(.sup-banner[data-on="1"]) .toasts, body:has(.cine:not(.out)) .toasts{ opacity:0; transition:opacity .15s; }      /* a board toast never covers the banner */
 .plate4 .pchip.sup-armed{ background:linear-gradient(180deg, #FFE58A, #FFC93C); color:var(--ink); box-shadow:0 0 0 2px var(--ink), 0 0 10px rgba(255,201,60,.7); }
 .cine-v4 .pf-chip.sup{ background:linear-gradient(180deg, #C084FC, #7C3AED); color:#fff; max-width:calc(100% - 24px); overflow:hidden; text-overflow:ellipsis; }
 .cine-v4 .slot.big .pf-chip.sup{ opacity:0; transition:opacity .15s; }      /* the read beat's margin chip takes the tray's top edge */

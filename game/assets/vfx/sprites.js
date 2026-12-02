@@ -5,6 +5,6 @@
  * logs no missing-image errors. */
 window.BC = window.BC || {};
 BC.VFX_SPRITES = [
-  // 'fx_charge', 'fx_pierce', 'fx_volley', 'fx_wind', 'fx_drum', 'fx_stomp', 'fx_shieldwall', 'fx_incense',
-  // 'fx_bullseye', 'fx_fate', 'fx_smoke', 'fx_cleave', 'fx_dragon', 'fx_thunder', 'fx_hunt'
+  'fx_charge', 'fx_pierce', 'fx_volley', 'fx_wind', 'fx_drum', 'fx_stomp', 'fx_shieldwall', 'fx_incense',
+  'fx_bullseye', 'fx_fate', 'fx_smoke', 'fx_cleave', 'fx_dragon', 'fx_thunder', 'fx_hunt'
 ];

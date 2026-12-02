@@ -905,6 +905,7 @@
     var rel = function (r) { return { l: r.left - rr.left, t: r.top - rr.top, r: r.right - rr.left, b: r.bottom - rr.top }; };
     var measure = function (w) { b.style.width = w + 'px'; return b.offsetHeight; };
     var top = S.root.querySelector('.m-top'), avoid = top && !desk ? [rel(top.getBoundingClientRect())] : [];
+    if (!desk && S.viewBar && S.viewBar.offsetWidth) avoid.push(rel(S.viewBar.getBoundingClientRect()));   // never over the view toggle under the board
     var o = { w: rr.width, h: Math.min(rr.height, window.innerHeight - rr.top), board: rel(br), med: rel(mr), slot: b.dataset.slot, desk: desk, maxW: desk ? 300 : 340, measure: measure, avoid: avoid };
     b.classList.remove('tight');
     var p = genPlace(o);

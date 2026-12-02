@@ -497,6 +497,7 @@ html[lang="ru"] .seg-wide .seg-b{ font-size:clamp(10px, 3vw, 13px); letter-spaci
 }
 /* per-art bust focus: frame the face, not a raised sword */
 .bust[data-art="jp-ronin-kenshin"]{ background-size:200% auto; background-position:24% 31%; }
+.bust[data-art="jp-cavalry-shingen"]{ background-size:250% auto; background-position:47% 20%; }   /* Honda on horseback: frame the face, not the horse */
 .bust[data-art="jp-queen"]{ background-size:150% auto; background-position:52% 6%; }   /* wide crouching pose: frame the face, not the fan */
 /* readable minimum: 12 px captions */
 .tile-title, .cp-tile-sub, .lg span, .cp-wlabel, .cp-opt-out .chip{ font-size:12px; }

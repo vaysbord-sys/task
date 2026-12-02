@@ -481,7 +481,7 @@
   /* A runner sweeps round the dial FAST (one lap = DIAL.lap ms at every speed setting: Fast does not make it easier); a gold
      arc (DIAL.gold of the circle, a random place each throw) is the "golden section". STOP inside the gold = PERFECT (+1 to
      the attacker's die, exactly the declared bonus — the die face itself is never touched). Idle → auto-STOP, no bonus. */
-  var DIAL = { lap: 750, gold: 0.11, idle: 3000 };
+  var DIAL = { lap: 750, gold: 0.11, idle: 3000, idleSup: 6000 };   // idleSup: with the super row to read (3 options + quips), the auto-STOP waits longer
   /** pure: where the runner stands (0..1 of the lap) t ms after the dial started */
   function dialPos(t, lap) { lap = lap || DIAL.lap; var f = (t % lap) / lap; return f < 0 ? f + 1 : f; }
   /** pure: is position f inside the gold arc that starts at g0 (wraps round 1) */
@@ -533,7 +533,7 @@
       var first = false; try { first = localStorage.getItem('bc41.tip.stop') !== '1'; localStorage.setItem('bc41.tip.stop', '1'); } catch (e) { first = false; }
       if (first) C.hint.classList.add('on');
       hintT = setTimeout(function () { C.hint.classList.add('on'); }, 1500);
-      function armIdle() { clearTimeout(idleT); if (!coachHand) idleT = setTimeout(function () { stop(C.ring.f, true); }, DIAL.idle); }
+      function armIdle() { clearTimeout(idleT); if (!coachHand) idleT = setTimeout(function () { stop(C.ring.f, true); }, C.supRow ? Math.max(DIAL.idle, DIAL.idleSup || 0) : DIAL.idle); }
       armIdle();
       function ghost() {
         var on = !C.maxed();
@@ -1477,6 +1477,8 @@
 
     // ================= t = 0: the throw
     C.setPhase('die-att');
+    // the attacker lunges at the throw: a pre-throw line in lane B (small phones, just over the heads) leaves now
+    (C.quips || []).forEach(function (q) { if (q._phase === 'pre' && q.dataset.lane === 'B') quipHide(q); });
     C.hz.classList.add('thrown');
     if (C.chooser) C.chooser.classList.add('gone');
     if (C.supRow) C.supRow.classList.add('gone');
@@ -1578,7 +1580,8 @@
       C.margin.dataset.band = ev.band;
       // both dice grow a little; each die's own strip lights the zone it fell in, in plain words
       C.sAtt.el.classList.add('big'); C.sDef.el.classList.add('big');
-      [C.sAtt, C.sDef].forEach(function (S) { if (S.die && S.die.grow) S.die.grow(1.18); });
+      var gk = C.geo && C.geo.desk && C.geo.H < 800 ? 1.08 : 1.18;        // short desktops (1280×720): the grown die must not sit on its label
+      [C.sAtt, C.sDef].forEach(function (S) { if (S.die && S.die.grow) S.die.grow(gk); });
       if (o && o.kindGrid) {
         for (var fa = 1; fa <= 20; fa++) {
           var kd = LETTER_KIND[o.kindGrid.charAt((fa - 1) * 20 + fD - 1)] || 'none';
@@ -1621,6 +1624,7 @@
       C.word.dataset.kind = ev.band;
       C.word.className = 'cine-word stroke on b-' + ev.band;
       fitWord(C.word);
+      placeWord(C);
       if (ev.band === 'crit' && !rm) C.rays.classList.add('on');
       C.tray.classList.add('back');
       C.skipHint.classList.add('on');
@@ -1637,6 +1641,7 @@
         C.root.classList.add('trade', 'trade-' + trade); C.root.dataset.trade = trade;
         C.trade = h('div.trade-tag.stroke-sm', { 'data-testid': 'trade' }, h('b', T('fx.trade')), h('span', T(trade === 'even' ? 'fx.tradeEven' : 'fx.tradeBack')));
         C.stage.appendChild(C.trade);
+        placeWord(C);
         if (!fast && !rm) { var seam = h('div.trade-seam'); C.fx.appendChild(seam); setTimeout(function () { seam.remove(); }, 900 * kAnim); }
       }
     });
@@ -1684,6 +1689,7 @@
       var d = deathDef || deathAtt, pts = d && d.pts != null ? d.pts : (d && d.wp) || 0;
       TL.at(koAt, function (fast) {
         C.sub.textContent = T(koWord(victor === 'att' ? def : att, C.s)); C.sub.classList.add('on');
+        placeWord(C);
         losFig.classList.add('gone4');
         if (fast || rm) { losFig._body.style.opacity = '0'; }
         else {
@@ -1716,8 +1722,10 @@
         var vf = attWins ? C.fAtt : C.fDef;
         if (!rm) vf._body.animate([{ transform: 'translateY(0) scale(1)' }, { transform: 'translateY(-18px) scale(1.06)', offset: 0.5 }, { transform: 'translateY(0) scale(1)' }], { duration: 320, easing: 'cubic-bezier(.34,1.56,.64,1)' });
       }, true);
-      TL.at(R + 450 * kAnim, function () { postSay(winWho, 'win', false); }, true);
-      TL.at(R + 1650 * kAnim, function () { postSay(loseWho, 'lose', true); }, true);
+      // the loser must speak BEFORE TAP (TAP clears every pending timer): a minor result's TAP is only ~1.3 s after R
+      var loseAt = Math.min(R + 1650 * kAnim, T2.tap - 450 * kAnim), winAt = Math.min(R + 450 * kAnim, loseAt - 600 * kAnim);
+      TL.at(Math.max(R, winAt), function () { postSay(winWho, 'win', false); }, true);
+      TL.at(Math.max(R + 150 * kAnim, loseAt), function () { postSay(loseWho, 'lose', true); }, true);
     }
     // ================= final frame (also what a skip lands on): HP + badges = the post-apply state
     function finalFrame() {
@@ -1936,6 +1944,23 @@
     C.geo = g;
     return g;
   }
+  /** V5 fixer: the result word (and the K.O. line / TRADE tag under it) sits UNDER both faces — on the chests, above the
+      dice tray — instead of at a fixed % that stamped it across the heads on phones and at 1280×720 */
+  function placeWord(C) {
+    var g = C.geo; if (!g || !g.fig || !C.word) return;
+    var fa = faceBox(g.fig.att), fd = faceBox(g.fig.def), faceBot = Math.max(fa[3], fd[3]);
+    var wh = C.word.offsetHeight || 48, sh = C.sub && C.sub.textContent ? C.sub.offsetHeight : 0;
+    var th = C.trade && C.trade.parentNode ? C.trade.offsetHeight : 0;
+    var below = (th ? th + 6 : 0) + (sh ? sh + 4 : 0);
+    var floor = (g.tray ? g.tray[1] : g.H) - 4;
+    var y = faceBot + wh / 2 + 2;
+    if (y + wh / 2 + below > floor) y = Math.max(wh / 2 + 4, floor - below - wh / 2);
+    C.word.style.top = Math.round(y) + 'px';
+    if (C.rays) C.rays.style.top = Math.round(y) + 'px';
+    var yy = y + wh / 2 + 4;
+    if (th) { C.trade.style.top = Math.round(yy) + 'px'; yy += th + 4; }
+    if (C.sub) C.sub.style.top = Math.round(yy + sh / 2) + 'px';
+  }
   /** the face box of a fighter (no-draw zone for VFX): the upper 45 % of its box, inner 70 % of its width */
   function faceBox(b) { var w = b[2] - b[0], hh = b[3] - b[1]; return [b[0] + w * 0.15, b[1], b[2] - w * 0.15, b[1] + hh * 0.45]; }
 
@@ -1960,7 +1985,7 @@
     var g = C.geo, lanes = o.post ? ['A', 'C', 'B'] : ['A', 'B'];
     var fig = g.fig[who], team = who === 'att' ? C.tmAtt : C.tmDef, cx = (fig[0] + fig[2]) / 2;
     if (C.banner && C.banner.dataset.on === '1' && !o.post) return null;          // the super banner owns the top lane
-    quipClear(C, o.post ? null : 'pre');
+    if (!o.retry) quipClear(C, 'pre');                    // post lines keep each other: the next one finds a free lane
     var el = h('div.quip', { 'data-testid': 'quip', 'data-kind': kind, 'data-who': who, 'data-team': team, role: 'status' });
     var nm = h('b.q-name', (who === 'att' ? C.chAtt : C.chDef).name);
     el.appendChild(nm); el.appendChild(h('span.q-txt', text));
@@ -1969,10 +1994,12 @@
     C.stage.appendChild(el);
     var maxW = Math.min(g.desk ? 380 : g.W - 20, g.W - 20);
     el.style.maxWidth = maxW + 'px';
-    var placed = null;
+    var placed = null, others = (C.quips || []).filter(function (q) { return !q._gone && q._box; }).map(function (q) { return q._box; });
+    var blocked = false;
     for (var i = 0; i < lanes.length && !placed; i++) {
       var L = lanes[i] === 'A' ? g.laneA : lanes[i] === 'B' ? g.laneB : g.laneC;
       if (!L) continue;
+      if (lanes[i] === 'B' && o.post && blocked) continue;   // lane B hugs the heads (the victor's hop reaches it): replace the older line instead
       el.classList.toggle('lane-c', lanes[i] === 'C');
       var w = el.offsetWidth, hh = el.offsetHeight;
       if (lanes[i] !== 'B' && L[1] - L[0] < hh) continue;
@@ -1981,9 +2008,15 @@
       var box = [x, y, x + w, y + hh];
       if (g.x && hit(box, g.x, -2) && !o.post) { x = Math.max(8, g.x[0] - 8 - w); box = [x, y, x + w, y + hh]; }
       if (hit(box, g.fig.att, 2) || hit(box, g.fig.def, 2)) { if (lanes[i] !== 'B') continue; y = Math.min(g.fig.att[1], g.fig.def[1]) - 2 - hh; box = [x, y, x + w, y + hh]; }
+      if (others.some(function (b) { return hit(box, b, -3); })) { blocked = true; continue; }   // never on top of a bubble still showing
       placed = { lane: lanes[i], x: x, y: y, w: w, h: hh };
     }
+    if (!placed && others.length && o.post && !o.retry) {           // no free lane: the older bubble yields to the new speaker
+      el.remove(); (C.quips || []).forEach(function (q) { if (q._box) quipHide(q); });
+      return quip(C, who, kind, Object.assign({}, o, { retry: true }));
+    }
     if (!placed) { el.remove(); return null; }
+    el._box = [placed.x, placed.y, placed.x + placed.w, placed.y + placed.h];
     el.dataset.lane = placed.lane;
     el.style.left = Math.round(placed.x) + 'px'; el.style.top = Math.round(placed.y) + 'px';
     el.style.setProperty('--tail', Math.round(Math.max(14, Math.min(placed.w - 14, cx - placed.x))) + 'px');
@@ -2054,6 +2087,11 @@
       b._op = op;
       C.supBtn[op.slot] = b; row.appendChild(b);
     });
+    // a long hero super name («НИКТО НЕ ПРОЙДЁТ», "DRAGONFLY CHARGE") wraps onto two smaller lines instead of «НИКТО Н…»
+    var fitNames = function () {
+      Array.prototype.forEach.call(row.querySelectorAll('.sb-n'), function (n) { n.classList.remove('two'); if (n.scrollWidth > n.clientWidth + 1) n.classList.add('two'); });
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(function () { fitNames(); setTimeout(fitNames, 250); });
     return row;
   }
   function bannerEl(C, op, team) {
@@ -2073,7 +2111,14 @@
     // still fading in and nothing can be measured yet
     var L = g.laneA || g.laneB;
     var bh = b.offsetHeight || (g.desk ? 66 : 50);
-    b.style.top = Math.round(L ? Math.max(L[1] - 4, bh + 2) : bh + 2) + 'px';
+    var bTop = L ? Math.max(L[1] - 4, bh + 2) : bh + 2;
+    if (!g.laneA && (!L || L[1] - L[0] < bh) && g.fig && g.tray) {
+      // small phones: no room between the plates and the heads — the banner would cover both elixir strips and the odds chip;
+      // it goes on the fighters' bodies instead (under the faces, over the tray), where the result word lands later
+      var faceBot = Math.max(faceBox(g.fig.att)[3], faceBox(g.fig.def)[3]), floor = g.tray[1] - 4;
+      bTop = Math.min(floor, Math.max(faceBot + bh + 2, (faceBot + floor) / 2 + bh / 2));
+    }
+    b.style.top = Math.round(bTop) + 'px';
     b.dataset.on = '1';
     if (!reduced() && b.animate) b.animate([{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'scale(1.08)', offset: 0.7 }, { opacity: 1, transform: 'scale(1)' }], { duration: 360, easing: 'cubic-bezier(.34,1.56,.64,1)' });
     b._t = setTimeout(function () { b.classList.add('hold'); }, 600);
@@ -2124,8 +2169,16 @@
   function pillTo(row, txt, cls) { if (!row) return null; var p = h('span.bdg.v5p' + (cls ? '.' + cls : ''), h('b', txt)); row.appendChild(p); if (!reduced() && p.animate) p.animate([{ transform: 'scale(0)' }, { transform: 'scale(1.25)', offset: 0.6 }, { transform: 'scale(1)' }], { duration: 260 }); return p; }
   function textFly(C, txt, x, y, cls, k) {
     var f = h('div.v5-fly.stroke' + (cls ? '.' + cls : ''), txt);
-    f.style.left = Math.round(x) + 'px'; f.style.top = Math.round(y) + 'px';
     C.fx.appendChild(f);
+    // keep the whole line on screen (a long «Королей не оглушают» at 360 px used to run off the right edge)
+    var W = (C.geo && C.geo.W) || (C.stage && C.stage.clientWidth) || 0;
+    if (W) {
+      f.style.maxWidth = (W - 16) + 'px';
+      if (f.offsetWidth >= W - 16) { f.style.whiteSpace = 'normal'; f.style.textAlign = 'center'; f.style.width = (W - 16) + 'px'; }
+      var hw = f.offsetWidth * 0.58;                                   // half width × the 1.15 pop
+      x = Math.max(8 + hw, Math.min(W - 8 - hw, x));
+    }
+    f.style.left = Math.round(x) + 'px'; f.style.top = Math.round(y) + 'px';
     if (reduced() || !f.animate) { setTimeout(function () { f.remove(); }, 900); return f; }
     var an = f.animate([{ transform: 'translate(-50%,-50%) scale(.4)', opacity: 0 }, { transform: 'translate(-50%,-50%) scale(1.15)', opacity: 1, offset: 0.2 }, { transform: 'translate(-50%,-90%) scale(1)', opacity: 1, offset: 0.8 }, { transform: 'translate(-50%,-120%) scale(1)', opacity: 0 }], { duration: 1100 * (k || 1), easing: 'ease-out' });
     an.onfinish = function () { f.remove(); };
@@ -2153,7 +2206,7 @@
         C.fx.appendChild(stars);
         pillTo(C.pDef._bdgs, '💫', 'stun');
         textFly(C, T('sup.stunned'), P.def.x, P.def.y, 'stun', k);
-      } else if (ev.stunImmune) textFly(C, T('sup.kingImmune'), P.def.x, P.def.y, 'immune', k);
+      } else if (ev.stunImmune) textFly(C, T('sup.kingImmune'), P.def.x, P.def.y + P.size * 0.3, 'immune', k);   // low on the body, off the face
     }
     if (t === 'pierce') C.sDef.ro.classList.add('cracked');
   }

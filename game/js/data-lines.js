@@ -502,7 +502,7 @@
   // ---------------------------------------------------------------------------------------------------------------
   var GENERAL = {
     tokugawa: {
-      id: 'hondaTadakatsu', art: 'jp-kabuto-warlord',
+      id: 'hondaTadakatsu', art: 'jp-cavalry-shingen',
       name: ['Honda Tadakatsu', 'Хонда Тадакацу'], title: ['General of the vanguard', 'Генерал авангарда'],
       lines: {
         matchStart:  [['Battle fifty-eight. Try not to embarrass me.', 'Битва пятьдесят восьмая. Не опозорьте меня.'],
