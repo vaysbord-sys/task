@@ -235,7 +235,9 @@
     root.appendChild(stage);
     var dots = h('div.hub-dots');
     function paintDots() { dots.innerHTML = ''; ids.forEach(function (id) { dots.appendChild(h('i' + (id === st.army ? '.on' : ''))); }); }
-    root.appendChild(h('div.hub-names', h('div.hub-me', nameEl, dots), h('div.hub-vsline', vsChip)));
+    // V5:board — the BOARD switch [V1 | V2] next to the rival line (phone) / under the difficulty, beside PLAY (desktop)
+    var bmode = h('div.hub-bm', { 'data-testid': 'hub-board-mode' }, h('span.hub-bm-l.stroke-sm', T('bm.title')), ui().boardSeg('hub-bm-seg'));
+    root.appendChild(h('div.hub-names', h('div.hub-me', nameEl, dots), h('div.hub-vsline', vsChip, isDesktop() ? null : bmode)));
     paintRival();
     var _layout = layout; layout = function () { _layout(); paintDots(); };
     layout();
@@ -281,6 +283,7 @@
     var center = h('div.hub-center.hub-thumb',
       diff,
       play,
+      isDesktop() ? bmode : null,
       saved ? h('button.textbtn.new-game', { type: 'button', 'data-testid': 'new-battle', onClick: function () { A().sound('tap'); M().discard(); hub.onLang(); } }, T('hub.newBattle')) : null,
       h('div.hub-modes', tut, camp, friend));
     root.appendChild(center);
@@ -671,6 +674,17 @@
       startMatch(st, hot ? 'friend' : 'quick');
     }, { class: 'big', 'data-testid': 'play-again' }));
     col.appendChild(h('button.textbtn.home', { type: 'button', onClick: function () { A().sound('tap'); A().go('hub', {}, { replace: true }); } }, T('btn.home')));
+    // V5:board — the general has the last word: yours after an AI battle, the winner's after a friend battle (no line on a trade)
+    try {
+      var rk = r.kind || 'quick';
+      if (!draw && A().settings.advisor !== false && BC.lines && BC.hud && BC.hud.advisorNode && (rk === 'quick' || rk === 'friend')) {
+        var gSide = hot ? winSide : meSide, gArmy = s.players[gSide].army, gEv = hot || won ? 'victory' : 'defeat';
+        var gTxt = BC.lines.say(gArmy, gEv, (s.cfg.seed || 0) + ':' + s.ply + ':' + gEv, ui().lang());
+        var gK = finalKing(gSide), gArt = BC.lines.general(gArmy).src ? null : (gK ? charOfQ(gK).art : kingArt(gArmy));
+        var gN = gTxt ? BC.hud.advisorNode(gArmy, gSide, gTxt, ui().team(gSide, s), { cls: 'adv-res', testid: 'res-advisor', art: gArt }) : null;
+        if (gN) { gN.dataset.event = gEv; col.appendChild(gN); requestAnimationFrame(function () { gN.classList.add('on'); }); }
+      }
+    } catch (e) { console.warn(e); }
     A().sound(won || draw ? 'victory' : 'defeat', { army: s.players[meSide].army });
   };
   results.unmount = function () {};
@@ -695,6 +709,8 @@
     return h('div.set-panel',
       row(T('set.volume'), vol),
       row(T('set.view'), view, 'wrap'),
+      row(T('bm.set'), ui().boardSeg('set-bm'), 'wrap'),
+      row(T('adv.set'), onOff(S.advisor !== false, function (v) { A().setAdvisor(v); })),
       row(T('set.cries'), onOff(S.cries !== false, function (v) { A().setCries(v); })),
       row(T('set.speed'), ui().seg([{ v: 'normal', label: T('set.speedNormal') }, { v: 'fast', label: T('set.speedFast') }], S.speed === 'fast' ? 'fast' : 'normal',
         function (v) { S.speed = v; A().saveSettings(); })),

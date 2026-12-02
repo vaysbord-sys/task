@@ -1674,6 +1674,103 @@
   })();
   /* === /V3:army:china === */
 
+  /* === V5:supers (engine) — docs/V5-supers.md §1–§2: one signature super per roster hero === */
+  /** the ten effect types + the «Натиск» fallback (§1). Every number is added to a TOTAL, to DAMAGE, or remaps a BAND;
+   *  no type ever touches a face. aim = added to the attacker's total · exec = extra aim vs a wounded defender ·
+   *  noBf = a backfire becomes a miss · pierce = the defender's DEF/Guard/Fort/Forest/Palisade lines are ignored ·
+   *  dmg = +❤ on graze/hit/heavy (and a King crit) · sure = miss → graze, backfire → miss · reroll = a none/backfire
+   *  first exchange is thrown again (two new seeded dice) · heal = attacker +❤ on a landing blow · ward = Guard +v until
+   *  the owner's next turn · volley = the best other adjacent enemy with ≥ 2 ❤ loses 1 ❤ on a landing blow ·
+   *  stun = a wounded surviving non-King defender skips its owner's next turn. */
+  const SUPER_TYPES = {
+    charge: { cost:5, aim:3, dmg:1, noBf:true },
+    aim:    { cost:2, aim:3, noBf:true },
+    pierce: { cost:2, aim:1, pierce:true, noBf:true },
+    dmg:    { cost:4, aim:1, dmg:1 },
+    sure:   { cost:2, aim:0, sure:true, noBf:true },
+    reroll: { cost:2, aim:0, reroll:true },
+    exec:   { cost:1, aim:1, exec:4, noBf:true },
+    heal:   { cost:3, aim:2, heal:1, noBf:true },
+    ward:   { cost:3, aim:1, ward:2, noBf:true },
+    volley: { cost:3, aim:2, volley:1, noBf:true },
+    stun:   { cost:3, aim:2, stun:true, noBf:true }
+  };
+  /** VFX sheet cells (§7), reading order of the 5×3 grid */
+  const SUPER_VFX = ['fx_charge', 'fx_pierce', 'fx_cleave', 'fx_thunder', 'fx_bullseye', 'fx_fate', 'fx_hunt', 'fx_incense',
+    'fx_shieldwall', 'fx_volley', 'fx_drum', 'fx_stomp', 'fx_smoke', 'fx_dragon', 'fx_wind'];
+  function hs(type, en, ru, vfx, len, lru) { return { type, name:{ en, ru }, line:{ en:len, ru:lru }, vfx }; }
+  /** HERO_SUPER['<army>.<slot>'] (§2): type, name, one-liner, VFX cell. RU names ≤ 14 characters, no Latin. */
+  const HERO_SUPER = {
+    'tokugawa.K':  hs('exec',   'Worth the Wait',     'Дождался!',      'fx_hunt',       'Waited sixty years. Can wait one more turn.', 'Ждал шестьдесят лет. Подождёт и ход.'),
+    'tokugawa.Q':  hs('ward',   'We\'re Closed',      'Закрыто!',       'fx_shieldwall', 'Not even for my father-in-law.', 'Даже свёкру не открыла.'),
+    'tokugawa.N1': hs('dmg',    'Red Devil',          'Красный чёрт',   'fx_cleave',     'Red armour hides the bruises.', 'В красных доспехах синяков не видно.'),
+    'tokugawa.N2': hs('pierce', 'Dragonfly Cutter',   'Тонбокири',      'fx_pierce',     'A dragonfly landed on it. Once.', 'На него села стрекоза. Один раз.'),
+    'tokugawa.B1': hs('sure',   'Still Got It',       'Глаз-алмаз',     'fx_bullseye',   'Ninety-three. Glasses not invented yet.', 'Девяносто три. Очки ещё не изобрели.'),
+    'tokugawa.B2': hs('reroll', 'Nobody Saw That',    'Никто не видел', 'fx_smoke',      'That miss? A ninja was never here.', 'Промах? Ниндзя здесь не было.'),
+    'tokugawa.R1': hs('dmg',    'Last Stand',         'Последний бой',  'fx_thunder',    'Fushimi held. To the last man. Literally.', 'Фусими стоял. До последнего. Буквально.'),
+    'tokugawa.R2': hs('stun',   'Shrimp Dance',       'Танец креветки', 'fx_drum',       'The enemy stops to watch. Mistake.', 'Враг засмотрелся. Зря.'),
+    'tokugawa.P1': hs('aim',    'First Spear',        'Первое копьё',   'fx_charge',     'First at Shizugatake. First here too.', 'Первый при Сидзугатакэ. И тут первый.'),
+    'tokugawa.P2': hs('aim',    'No Orders Needed',   'Без приказа',    'fx_charge',     'Started Sekigahara early. In the fog.', 'Начал Сэкигахару раньше всех. В тумане.'),
+    'tokugawa.P3': hs('exec',   'Told You So',        'Я же говорил!',  'fx_hunt',       'Wrote it all down. Will remind you.', 'Всё записал. Ещё напомнит.'),
+    'tokugawa.P4': hs('stun',   'Join Our Side',      'Переходи к нам', 'fx_drum',       'Kobayakawa said yes. Eventually.', 'Кобаякава согласился. В итоге.'),
+    'tokugawa.P5': hs('ward',   'Built It Myself',    'Сам построил',   'fx_shieldwall', 'Changed masters seven times. Walls, never.', 'Сменил семь хозяев. Стены — ни разу.'),
+    'tokugawa.P6': hs('heal',   'Tea Break',          'Чайная пауза',   'fx_incense',    'War can wait. The tea cannot.', 'Война подождёт. Чай — нет.'),
+    'tokugawa.P7': hs('volley', 'Storm by Lunch',     'Штурм к обеду',  'fx_volley',     'Gifu took a day. You take a turn.', 'Гифу взял за день. Тебя — за ход.'),
+    'tokugawa.P8': hs('reroll', 'Change of Heart',    'Я передумал',    'fx_fate',       'Er… whose side am I on? Again!', 'Э-э… а я за кого? Ещё раз!'),
+    'maurya.K':    hs('ward',   'Peace Treaty',       'Мирный договор', 'fx_shieldwall', 'Peace, carved in stone. After Kalinga.', 'Мир, высеченный в камне. После Калинги.'),
+    'maurya.Q':    hs('pierce', 'Subtle Hint',        'Тонкий намёк',   'fx_pierce',     'The chief queen does not repeat herself.', 'Старшая царица не повторяет дважды.'),
+    'maurya.N1':   hs('stun',   '500 Elephants',      'Пятьсот слонов', 'fx_stomp',      'Gave Seleucus 500. Kept the angry ones.', 'Селевку отдал пятьсот. Злых оставил.'),
+    'maurya.N2':   hs('dmg',    'Foe-Slayer',         'Амитрагхата',    'fx_cleave',     'It\'s literally his title.', 'Это буквально его титул.'),
+    'maurya.B1':   hs('reroll', 'Plan B',             'План Б',         'fx_fate',       'Also wrote plans C through Z.', 'Планы от В до Я тоже готовы.'),
+    'maurya.B2':   hs('exec',   'Just Doing My Job',  'Долг службы',    'fx_hunt',       'Crowned one prince. Finishes the rest.', 'Одного царевича короновал. Остальных добьёт.'),
+    'maurya.R1':   hs('ward',   'The Dam Holds',      'Плотина держит', 'fx_shieldwall', 'Sudarshana lake. Built to last centuries.', 'Озеро Сударшана. Строил на века.'),
+    'maurya.R2':   hs('volley', 'Open the Sluices',   'Открыть шлюзы',  'fx_volley',     'Irrigation, but aggressive.', 'Орошение, но агрессивное.'),
+    'maurya.P1':   hs('sure',   'The Middle Way',     'Срединный путь', 'fx_bullseye',   'Not a miss. Not a crit. Enlightened graze.', 'Не промах, не крит. Просветлённое ранение.'),
+    'maurya.P2':   hs('heal',   'Bodhi Sapling',      'Росток Бодхи',   'fx_incense',    'Carried a tree to Lanka. Carries you too.', 'Донесла дерево до Ланки. Донесёт и тебя.'),
+    'maurya.P3':   hs('stun',   'Lullaby',            'Колыбельная',    'fx_drum',       'Sings so well, enemies forget to move.', 'Поёт так, что враг забывает ходить.'),
+    'maurya.P4':   hs('aim',    'Quiet Poke',         'Тихий тычок',    'fx_charge',     'The only prince named in stone. Pokes hard.', 'Единственный царевич в надписи. Тычет больно.'),
+    'maurya.P5':   hs('volley', 'Gifts for All',      'Дары всем',      'fx_volley',     'Her edict lists the gifts. And the neighbours.', 'В её указе — дары. И соседям достанется.'),
+    'maurya.P6':   hs('reroll', 'Back to the Cave',   'Назад в пещеру', 'fx_smoke',      'Gave away caves. Keeps one for retries.', 'Раздарил пещеры. Одну оставил для повтора.'),
+    'maurya.P7':   hs('aim',    'Ahimsa, Mostly',     'Ахимса… почти',  'fx_charge',     'Non-violence. With exceptions.', 'Ненасилие. С исключениями.'),
+    'maurya.P8':   hs('dmg',    'King for a Week',    'Царь на неделю', 'fx_thunder',    'Seven days on the throne. Make them count.', 'Семь дней на троне. Надо успеть.'),
+    'china.K':     hs('heal',   'Tears of Liu Bei',   'Слёзы Лю Бэя',   'fx_incense',    'Wept his way to an empire. Works on wounds.', 'Слезами взял царство. И раны лечит.'),
+    'china.Q':     hs('pierce', 'I Am Zhao Zilong',   'Я Чжао Цзылун',  'fx_pierce',     'Through Cao Cao\'s army. With a baby.', 'Сквозь войско Цао Цао. С младенцем.'),
+    'china.N1':    hs('dmg',    'Green Dragon',       'Зелёный дракон', 'fx_dragon',     'Eighty-two catties of polearm. Plus beard.', 'Восемьдесят два цзиня алебарды. И борода.'),
+    'china.N2':    hs('aim',    'Liang Gallop',       'Лянский галоп',  'fx_charge',     'Made Cao Cao cut his own beard to escape.', 'Цао Цао бороду сбрил, лишь бы удрать.'),
+    'china.B1':    hs('volley', 'Borrowed Arrows',    'Стрелы взаймы',  'fx_volley',     'Borrowed 100 000 from Cao Cao. Returning now.', 'Занял у Цао Цао сто тысяч. Возвращаю.'),
+    'china.B2':    hs('reroll', 'From the Ashes',     'Из пепла',       'fx_wind',       'Phoenixes get a second try.', 'Фениксу положена вторая попытка.'),
+    'china.R1':    hs('stun',   'Bridge Roar',        'Рык на мосту',   'fx_drum',       'One shout at Changban. Army reconsidered.', 'Один крик у Чанбаня — войско передумало.'),
+    'china.R2':    hs('sure',   'Old, Not Blind',     'Стар, не слеп',  'fx_bullseye',   'Seventy at Dingjun. Still hits.', 'Под Динцзюнем ему семьдесят. Попадает.'),
+    'china.P1':    hs('pierce', 'Shortcut',           'Короткий путь',  'fx_pierce',     'The Ziwu plan, finally approved.', 'План через Цзыу наконец одобрен.'),
+    'china.P2':    hs('reroll', 'Ninth Time Lucky',   'Девятый поход',  'fx_fate',       'Eight northern campaigns. One more!', 'Восемь походов на север. Ещё один!'),
+    'china.P3':    hs('ward',   'Father\'s Shadow',   'Тень отца',      'fx_shieldwall', 'Dad\'s got the beard. I\'ve got his back.', 'У отца борода. У меня — его спина.'),
+    'china.P4':    hs('exec',   'I Dare!',            'Я посмею!',      'fx_hunt',       'Someone asked who dares. He did.', 'Кто-то спросил, кто посмеет. Он посмел.'),
+    'china.P5':    hs('aim',    'Vanguard by Default', 'Я за главного', 'fx_charge',     'No great generals left. So: Liao Hua.', 'Великих не осталось. Значит, Ляо Хуа.'),
+    'china.P6':    hs('stun',   'Fake Ambush',        'Ложная засада',  'fx_drum',       'Drums at Jieting. Nobody behind them.', 'Барабаны у Цзетина. За ними — никого.'),
+    'china.P7':    hs('dmg',    'One Last March',     'Ещё один марш',  'fx_thunder',    'Sick, old, marching anyway.', 'Больной, старый — и всё равно в поход.'),
+    'china.P8':    hs('sure',   'Words Land Too',     'Слово в цель',   'fx_bullseye',   'Talked Wu into peace. Talks you into a wound.', 'Уговорил У на мир. Уговорит и на ранение.')
+  };
+  const SUPER_CACHE = {};
+  /** the full super record of a type: {id, type, cost, aim, …effect fields, name, line, vfx, rid} (frozen) */
+  function superRecord(id, type, name, line, vfx, rid) {
+    return Object.freeze(Object.assign({ id, type, rid: rid || null }, SUPER_TYPES[type], { name, line, vfx }));
+  }
+  /** the super a piece uses (§1.2): the roster hero's own super by piece.rid (a promoted pawn keeps it), else «Натиск».
+   *  Accepts a piece object, a rid string ('china.Q') or a type id ('aim', for AI tables). */
+  function superFor(piece) {
+    const rid = typeof piece === 'string' ? piece : (piece && piece.rid) || null;
+    const key = rid || 'charge';
+    if (SUPER_CACHE[key]) return SUPER_CACHE[key];
+    let r;
+    const h = rid && HERO_SUPER[rid];
+    if (h) r = superRecord(rid.replace('.', '_'), h.type, h.name, h.line, h.vfx, rid);
+    else if (rid && SUPER_TYPES[rid] && rid !== 'charge') r = superRecord(rid, rid, { en: rid, ru: rid }, { en: '', ru: '' }, 'fx_charge', null);
+    else r = superRecord('charge', 'charge', { en: 'Charge', ru: 'Натиск' },
+      { en: '+3 to your die · +1 ❤ · no backfire', ru: '+3 к броску · +1 ❤ · без осечки' }, 'fx_charge', null);
+    return (SUPER_CACHE[key] = r);
+  }
+  /* === /V5:supers (engine) === */
+
   /** stamps every army (including the block above): roster ids / cries / voices / bio alias, specials, army defaults, ARMY_IDS */
   const ARMY_IDS = [];
   (function finalize() {
@@ -1695,6 +1792,7 @@
         if (c) { if (!e.cry) e.cry = c.cry; if (!e.voice) e.voice = c.voice; }
         if (!e.cry) e.cry = (CRY_CLASS[e.cls] || CRY_CLASS.P).cry;
         e.special = specialFor(army, e.cls).id;
+        if (HERO_SUPER[e.id]) e.super = HERO_SUPER[e.id];      // V5 (docs/V5-supers.md §1.2)
       });
     });
     extendI18n();
@@ -1711,7 +1809,7 @@
   return { data: {
     CLASSES, MOD_CLAMP, BANDS, STAR_CAP, FATE_CAP, FATE_BONUS, SPIRIT_CAP, HAND_SIZE, DECK_SIZE, SUPPORT_CLAMP, LEVEL_EDGE_CLAMP,
     TIERS, BOARDS, ARMIES, FIELD_NAMES, CHARACTERS, CARDS, COMMANDERS, TRAITS, RENOWN, CHRONICLE, HINTS, LESSONS, lessonCfg, tutorialFor, CODEX, ROSTER, rosterSlot, rosterFor, slotsFor, pieceInfo,
-    MATERIAL, DUEL_PRIZE, MATCH_MS, ROUND_CAP_V3, COMBAT4, ELIXIR, POWER_MOD, SPECIAL_MOD, PERKS, SP_FX4, SPECIALS, specialFor, ARMY_IDS, CRIES, CRY_CLASS, voiceFor,
+    MATERIAL, DUEL_PRIZE, MATCH_MS, ROUND_CAP_V3, COMBAT4, ELIXIR, POWER_MOD, SPECIAL_MOD, PERKS, SP_FX4, SPECIALS, specialFor, SUPER_TYPES, SUPER_VFX, HERO_SUPER, superFor, ARMY_IDS, CRIES, CRY_CLASS, voiceFor,
     WP, BASE_VALUE, ELEPHANT_VALUE, SPIRIT_START_DEFAULT, COMMANDER_COST, SPELL_TYPES,
     card, pool, deckAverage, renownLevel, unlocked
   } };

@@ -29,7 +29,7 @@
     host.appendChild(el);
 
     var V = { el: el, N: 0, sq: 48, flipped: false, bottom: 'p1', state: null, units: {}, squares: {}, chips: {}, tag: null,
-      tagTimer: 0, lastKey: '', bsPx: 0, deco: {}, focusSq: null };
+      tagTimer: 0, lastKey: '', bsPx: 0, deco: {}, focusSq: null, dualOn: false, dualSide: null };
 
     // ---------------------------------------------------------------- geometry
     V.vc = function (sq) {           // square → view {c, r}
@@ -169,6 +169,7 @@
         u.gly.innerHTML = BC.glyphs.svg(p.cls, tm);
       }
       u.st.dataset.team = tm;
+      dualMark(u, p);
       u.el.style.setProperty('--k', FIG_K[p.cls] || 1.1);
       u.el.style.setProperty('--kw', FIG_W[p.cls] || 1.2);
       u.hpw.style.setProperty('--k', FIG_K[p.cls] || 1.1);
@@ -232,6 +233,25 @@
         }
       });
     }
+    /* V5:board — board mode V2: the side to move shows Classic chess pieces, the other side stays historical (Heroes /
+       Hybrid). The figure and the glyph cross-fade (~250 ms, css .board.v2 / .unit.v2c); nothing moves, so no layout jump. */
+    function dualMark(u, p) {
+      var on = !!(V.dualOn && V.dualSide && p && p.side === V.dualSide);
+      if (u.v2c === on) return;
+      u.v2c = on;
+      u.el.classList.toggle('v2c', on);
+      u.st.classList.toggle('v2c', on);
+    }
+    /** V.setDual(on, side): V2 on/off and whose pieces are Classic right now (null = nobody, e.g. the match is over) */
+    V.setDual = function (on, side) {
+      on = !!on; side = on ? (side || null) : null;
+      if (V.dualOn === on && V.dualSide === side) return;
+      V.dualOn = on; V.dualSide = side;
+      el.classList.toggle('v2', on);
+      if (on) el.dataset.dual = side || ''; else delete el.dataset.dual;
+      Object.keys(V.units).forEach(function (id) { var u = V.units[id]; if (u.piece) dualMark(u, u.piece); });
+    };
+    V.dual = function () { return V.dualOn ? V.dualSide : undefined; };
     /** rect of a unit's badge slot (cinematic flyers end there) */
     V.badgeRect = function (id, kind) {
       var u = V.units[id]; if (!u) return null;

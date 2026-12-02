@@ -411,8 +411,12 @@
   function drop(key) { try { win().localStorage.removeItem(key); } catch (e) { /* private mode */ } }
 
   var VIEWS = ['cinematic', 'hybrid', 'classic'];
-  var SETTINGS0 = { v: 1, volume: 0.7, muted: false, vibration: true, speed: 'normal', reducedMotion: false, view: 'cinematic', cries: false, battleAuto: 0 };
+  var SETTINGS0 = { v: 1, volume: 0.7, muted: false, vibration: true, speed: 'normal', reducedMotion: false, view: 'cinematic', cries: false, battleAuto: 0,
+    boardMode: 'v1', advisor: true };
   function normView(v) { return VIEWS.indexOf(v) >= 0 ? v : 'cinematic'; }
+  /* V5:board — board mode V1 (one view for everyone) / V2 (the side to move turns into chess pieces, the rest stay heroes) */
+  var BOARD_MODES = ['v1', 'v2'];
+  function normBoardMode(v) { return BOARD_MODES.indexOf(v) >= 0 ? v : 'v1'; }
   var LESSON_IDS = ['move', 'fight', 'special', 'win'];
   function progress0() {
     return { v: 1, matches: 0, wins: 0, draws: 0, lossStreak: 0, career: {}, cardsUnlocked: false, tutorialDone: false, lastSetup: null, hints: {},
@@ -440,6 +444,8 @@
     if (settings.reducedMotion || sys) html.setAttribute('data-motion', 'reduced'); else html.removeAttribute('data-motion');
     settings.view = normView(settings.view);
     if (html.getAttribute('data-view') !== settings.view) html.setAttribute('data-view', settings.view);
+    settings.boardMode = normBoardMode(settings.boardMode);
+    if (html.getAttribute('data-board') !== settings.boardMode) html.setAttribute('data-board', settings.boardMode);
     audioCall('setVolume', settings.volume);
     audioCall('setHaptics', !!settings.vibration);
     audioCall('setMuted', !!settings.muted);
@@ -452,6 +458,19 @@
     settings.view = v; saveSettings();
     if (hasDOM) document.dispatchEvent(new CustomEvent('bc:view', { detail: { view: v } }));
     if (!quiet) toast(T('view.toast', { name: T('view.' + v) }));
+  }
+  /** V5:board — BOARD toggle V1 / V2, live, persisted in bc1.settings.boardMode; fires 'bc:boardmode' */
+  function setBoardMode(v, quiet) {
+    v = normBoardMode(v);
+    if (settings.boardMode === v) return;
+    settings.boardMode = v; saveSettings();
+    if (hasDOM) document.dispatchEvent(new CustomEvent('bc:boardmode', { detail: { mode: v } }));
+    if (!quiet) toast(T(v === 'v2' ? 'bm.toast2' : 'bm.toast1'));
+  }
+  /** V5:board — the general's advice on / off (bc1.settings.advisor) */
+  function setAdvisor(on) {
+    settings.advisor = !!on; saveSettings();
+    if (hasDOM) document.dispatchEvent(new CustomEvent('bc:advisor', { detail: { on: settings.advisor } }));
   }
   function setCries(on) { settings.cries = !!on; settings.criesV41 = true; saveSettings(); }
   function reducedMotion() { return hasDOM && document.documentElement.getAttribute('data-motion') === 'reduced'; }
@@ -1410,6 +1429,18 @@
     live(el, 'bc:view', function () { Array.prototype.forEach.call(el.children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.v === settings.view)); }); });
     return el;
   }
+  /** V5:board — the BOARD segment [V1] [V2] (hub, settings): V2 = the side to move shows chess pieces, the rest stay heroes */
+  function boardSeg(cls) {
+    var opts = BOARD_MODES.map(function (v) {
+      var ic = v === 'v2' ? h('span.vs-two', icon('pawn'), icon('hero', 'vs-small')) : icon('hero');
+      return { v: v, node: h('span.bm-in', ic, h('b.bm-l', v.toUpperCase())) };
+    });
+    var el = seg(opts, settings.boardMode, function (v) { setBoardMode(v); }, 'board-seg' + (cls ? ' ' + cls : ''));
+    el.setAttribute('aria-label', T('bm.title')); el.setAttribute('data-testid', 'board-seg');
+    Array.prototype.forEach.call(el.children, function (b) { var d = T('bm.' + b.dataset.v + '.d'); b.setAttribute('title', d); b.setAttribute('aria-label', b.dataset.v.toUpperCase() + ': ' + d); });
+    live(el, 'bc:boardmode', function () { Array.prototype.forEach.call(el.children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.v === settings.boardMode)); }); });
+    return el;
+  }
   function openHowto() { try { if (BC.screens && BC.screens.howtoCarousel) BC.screens.howtoCarousel(); } catch (e) { console.warn(e); } }
   function openSettings(inMatch) {
     if (inMatch && BC.screens && BC.screens.settingsSheet) { BC.screens.settingsSheet(); return; }
@@ -1559,6 +1590,8 @@
       /* V41 N3: synthetic battle cries default OFF — one-time reset of the v3-era stored `cries:true` */
       if (typeof settings.cries !== 'boolean' || !settings.criesV41) { settings.cries = false; settings.criesV41 = true; }
       if ([0, 2, 4].indexOf(settings.battleAuto) < 0) settings.battleAuto = 0;   // V4 §3.5: Tap (default) / Auto 2 s / Auto 4 s
+      settings.boardMode = normBoardMode(settings.boardMode);                    // V5:board
+      if (typeof settings.advisor !== 'boolean') settings.advisor = true;
       progress = migrateProgress(Object.assign(progress0(), load(KEYS.progress) || {}));
       api.progress = progress;
       if (params.reset) { resetProgress(); settings = Object.assign({}, SETTINGS0); api.settings = settings; drop(KEYS.settings); }
@@ -1592,7 +1625,7 @@
   var ui = { h: h, icon: icon, cut: cut, btn: btn, iconBtn: iconBtn, langToggle: langToggle, seg: seg, hearts: hearts, hpBar: hpBar, badgeRow: badgeRow, stars: stars, sheet: sheet,
     T: T, TX: TX, lang: lang, setLang: setLang, charOf: charOf, team: team, armyLabel: armyLabel, audioArmy: audioArmy, rankOf: rankOf,
     CAREER_RANKS: CAREER_RANKS, FALLBACK_ART: FALLBACK_ART, fill: fill,
-    topBar: topBar, menuPanel: menuPanel, menuButton: menuButton, clockChip: clockChip, viewSeg: viewSeg, soundBtn: soundBtn, teamOf: teamOf, armyIds: armyIds, isDesk: isDesk, live: live };
+    topBar: topBar, menuPanel: menuPanel, menuButton: menuButton, clockChip: clockChip, viewSeg: viewSeg, boardSeg: boardSeg, soundBtn: soundBtn, teamOf: teamOf, armyIds: armyIds, isDesk: isDesk, live: live };
   var api = {
     settings: settings, progress: progress, params: function () { return params; },
     load: load, store: store, drop: drop, KEYS: KEYS,
@@ -1600,7 +1633,7 @@
     speed: speed, speedK: speedK, sound: sound, haptic: haptic, toggleMute: toggleMute, toast: toast, clearToasts: clearToasts, announce: announce,
     go: go, back: back, current: function () { return currentName; }, routeParams: function (n) { return routeParams[n] || {}; },
     resetProgress: resetProgress, otherArmy: otherArmy, randomRival: randomRival, armyIds: armyIds, delay: delay, raf2: raf2, firstGesture: firstGesture, ui: ui,
-    setView: setView, setCries: setCries, VIEWS: VIEWS, SETTINGS0: SETTINGS0, normView: normView, migrateProgress: migrateProgress, LESSON_IDS: LESSON_IDS, MATCH_V: MATCH_V,
+    setView: setView, setCries: setCries, VIEWS: VIEWS, setBoardMode: setBoardMode, setAdvisor: setAdvisor, BOARD_MODES: BOARD_MODES, normBoardMode: normBoardMode, SETTINGS0: SETTINGS0, normView: normView, migrateProgress: migrateProgress, LESSON_IDS: LESSON_IDS, MATCH_V: MATCH_V,
     openSettings: openSettings, openHowto: openHowto
   };
   if (hasDOM) win().BCT = { app: api, match: M, state: function () { return M.state; }, lang: lang, clock: clock };

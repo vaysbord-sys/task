@@ -1251,3 +1251,28 @@ html[data-motion="reduced"] .qm-node.cur .qm-disc, html[data-motion="reduced"] .
   .results.v41 .res-title{ font-size:clamp(32px, 10vw, 44px); }
 }
 /* ===== /V41:fixer ===== */
+/* ===== V5:board ===== */
+/* the BOARD switch on the hub [V1 | V2]: next to the rival line on phones, under the difficulty beside PLAY on desktop */
+.hub-vsline{ display:flex; align-items:center; justify-content:center; gap:10px; flex-wrap:wrap; }
+.hub-bm{ display:inline-flex; align-items:center; gap:6px; }
+.hub-bm-l{ font:900 11px/1 var(--f-display); color:var(--text-2, #D9CCFF); letter-spacing:.5px; }
+.board-seg{ height:34px; padding:2px; border-radius:12px; }
+.board-seg .seg-b{ height:30px; padding:0 9px; border-radius:10px; }
+.bm-in{ display:inline-flex; align-items:center; gap:4px; }
+.bm-in .ic{ font-size:15px; }
+.bm-in .vs-two .vs-small{ font-size:11px; }
+.bm-l{ font:900 13px/1 var(--f-display); letter-spacing:.3px; }
+.set-bm{ height:44px; }
+.set-bm .seg-b{ height:38px; padding:0 14px; }
+@media (min-width:1000px) and (min-height:600px){
+  .hub.v41 .hub-thumb > .hub-bm{ grid-column:1; grid-row:2; justify-self:center; }
+  .hub.v41 .hub-thumb > .hub-bm .board-seg{ height:38px; }
+  .hub.v41 .hub-thumb > .hub-bm .seg-b{ height:34px; padding:0 14px; }
+  .hub-bm-l{ font-size:13px; }
+}
+/* the general's last word on the results screen */
+.adv.adv-res{ width:100%; max-width:400px; margin-top:6px; transform:translateY(12px); }
+.adv.adv-res.on{ transform:none; }
+.adv.adv-res .adv-por{ width:70px; height:84px; }
+@media (min-width:1000px) and (min-height:600px){ .adv.adv-res{ max-width:440px; } .adv.adv-res .adv-line{ font-size:16px; } }
+/* ===== /V5:board ===== */

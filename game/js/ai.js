@@ -15,6 +15,9 @@
  *   (special: C §1.5 pre-pass / post-pass; power: a seeded PERFECT rate per level); material uses Q 9; the late clock
  *   makes a leader careful and a trailer bold; a mission runner (p.runner) heads for rank 1 first.
  *   special(state, action, level) → bool   the post-pass rule, exposed for tests and the UI telegraph
+ * V5 (docs/V5-supers.md §5): on tier v4 (two dice + elixir) plan() ends with superPick(): the chosen attack gets exactly
+ *   one of plain / {super:true} (the hero's own super) / {special:true} («Натиск»), by exact odds minus an elixir price.
+ *   superPick(state, action, level) → action is public (tests, UI telegraph); plan(…, {supers:false}) skips it.
  * V4 (docs/V4-combat.md §8): on tier v4 Quick / vs-AI positions plan() runs the expectimax search below (plan4): K4 board,
  *   chance rows from E.combat4, node-budgeted iterative deepening (Easy 1 ply 1.5k nodes / Normal 2 plies 15k / Hard 3–4
  *   plies 40k), wall cap 80 / 250 / 500 ms only when a clock is passed (opts.deterministic:true ignores it). In v4 the
@@ -1376,11 +1379,15 @@
       // V4 (docs/V4-combat.md §8): Quick / vs-AI positions go to the expectimax search; missions keep the V3 search
       if (X().opposed(state) && K4.simple(state)) {
         r = plan4(state, level, opts, clock);
-        if (r) { r.level = level; r.ms = ctx.ms(); return r; }
+        if (r) {
+          if (opts.supers !== false && X().elixirOn(state)) r.action = superPick(state, r.action, level);
+          r.level = level; r.ms = ctx.ms(); return r;
+        }
       }
       r = runnerPlan(state, opts, ctx) || CHOOSERS[level](state, opts, ctx);
       if (X().elixirOn(state)) r.action = v3Attack(state, r.action, level, opts, ctx);
     } finally { CW = saved; LATE = savedLate; }
+    if (opts.supers !== false && X().opposed(state) && X().elixirOn(state)) r.action = superPick(state, r.action, level);
     r.level = level; r.nodes = ctx.nodes; r.ms = ctx.ms(); r.timedOut = !!r.timedOut || ctx.timedOut;
     return r;
   }
@@ -1456,10 +1463,61 @@
     delete out.face; delete out.face2; delete out.faces;
     return out;
   }
+  // ------------------------------------------------------------------ V5 supers (docs/V5-supers.md §5)
+  const SUPER_LAMBDA = 0.30, SUPER_FULL = 0.4, EASY_SUPER = 0.35, EASY_GAIN = 0.10;
+  /** value(o) of one battle option from its exact odds (§5): K.O. and wound on the target, minus backfire and the
+   *  attacker's death, plus the deterministic after-effect of heal / ward / volley / stun (never a %) */
+  function superValue(s, att, def, d, o, su) {
+    const Vt = SPV[def.cls], Va = SPV[att.cls];
+    let v = o.ko * Vt + o.wound * 0.3 * Vt - o.backfire * 0.3 * Va - o.attDeath * 0.7 * Va;
+    if (!su) return v;
+    const land = o.ko + o.wound;
+    if (su.heal && att.hp < att.maxHp) v += land * 0.45 * Va / att.maxHp;
+    if (su.ward) v += 0.15 * Va;
+    if (su.volley) {
+      const N = s.size, dc = d % N, dr = (d - dc) / N;
+      let best = 0;
+      for (let y = dr - 1; y <= dr + 1; y++) for (let x = dc - 1; x <= dc + 1; x++) {
+        if (x < 0 || y < 0 || x >= N || y >= N || (x === dc && y === dr)) continue;
+        const q = s.board[y * N + x];
+        if (q && q.side !== att.side && q.hp >= 2) best = Math.max(best, 0.45 * SPV[q.cls] / q.maxHp);
+      }
+      v += land * best;
+    }
+    if (su.stun && def.cls !== 'K') v += o.wound * 0.35 * Vt;           // S9: no stun on a King
+    return v;
+  }
+  /** §5 post-pass on an attack the search already chose: plain / the hero's super / «Натиск», by exact odds minus an
+   *  elixir price (λ 0.30 per drop, ×0.4 with ≥ 4 drops). Easy: the first non-plain option on a seeded 35 % coin when it
+   *  adds ≥ 10 K.O. points. Deterministic per seed and ply; ≤ 3 odds() calls; never sets a face. */
+  function superPick(s, a, level) {
+    if (!a || a.type !== 'attack' || !X().opposed(s) || !X().elixirOn(s)) return a;
+    const I = X().I, ai = I(s, a.from), di = I(s, a.to), att = s.board[ai], def = s.board[di];
+    const base = Object.assign({}, a, { special: false, super: false });
+    if (!att || !def) return base;
+    const el = s.players[s.turn].elixir || 0, pw = !!a.power, su = D.superFor(att);
+    const opts = [{ act: base, o: E().odds(s, a.from, a.to, { power: pw }), cost: 0, su: null }];
+    if (su.type !== 'charge' && el >= su.cost) opts.push({ act: Object.assign({}, base, { super: true }), o: E().odds(s, a.from, a.to, { super: true, power: pw }), cost: su.cost, su });
+    if (el >= D.ELIXIR.cost) opts.push({ act: Object.assign({}, base, { special: true }), o: E().odds(s, a.from, a.to, { special: true, power: pw }), cost: D.ELIXIR.cost, su: null });
+    if (opts.length === 1) return base;
+    if (level === 'rookie') {
+      const c = opts[1];
+      return mul(s, 0x5C2E)() < EASY_SUPER && c.o.ko - opts[0].o.ko >= EASY_GAIN ? c.act : base;
+    }
+    const lam = SUPER_LAMBDA * (el >= 4 ? SUPER_FULL : 1);
+    let best = opts[0], bv = superValue(s, att, def, di, opts[0].o, null);
+    for (let k = 1; k < opts.length; k++) {
+      const v = superValue(s, att, def, di, opts[k].o, opts[k].su) - lam * opts[k].cost;
+      if (v > bv + 1e-9) { bv = v; best = opts[k]; }
+    }
+    return best.act;
+  }
+
   /** the next action (a card first when the AI plays one; call again for the action) — never carries forced dice */
   function choose(state, level, clock, opts) { return plan(state, level, clock, opts).action; }
 
   return { ai: { choose, plan, evaluate, WEIGHTS, outcomes, special: function (state, action, level) { return special(state, action, level || 'veteran'); },
+    superPick: function (state, action, level) { return superPick(state, action, level || 'veteran'); }, superValue,
     PERFECT_RATE, SPV, ev1: function (s, a, side) { return ev1(s, a, side || s.turn, null, false); },
     quickAttack, kingDanger, LEVELS, L4, _v4: { K4, plan4, akey, Search4, set: function (k, v) { if (k === 'press') PRESS = v; else TUNE[k] = v; }, TUNE }, levelName: function (level, army) { const L = LEVELS[level]; return L ? (L.names[army] || level) : level; } } };
 });

@@ -1087,3 +1087,62 @@ html[data-motion="reduced"] .u-alert{ animation:none; }
 .u-bdgs, html[data-view="classic"] .u-bdgs, html[data-view="hybrid"] .u-bdgs{ top:calc(100% - 3px); }
 .match.desk .u-bdgs, html[data-view="classic"] .match.desk .u-bdgs, html[data-view="hybrid"] .match.desk .u-bdgs{ top:calc(100% - 4px); }
 /* ===== /V42:badges ===== */
+/* ===== V5:board ===== */
+/* (a) the Classic / Historical view toggle: bottom-right corner, directly under the board (phone and desktop). The phone
+   board keeps a row for it (ui-hud layout() reserves the height), so it never sits on a square or a banner. */
+.m-viewbar{ position:absolute; right:0; top:calc(100% + 10px); z-index:20; display:flex; justify-content:flex-end; }
+.m-view.view-seg{ height:42px; padding:3px; border-radius:14px; background:rgba(26,8,64,.82); box-shadow:inset 0 0 0 1px rgba(255,255,255,.08); }
+.m-view .seg-b{ height:36px; min-width:46px; padding:0 9px; border-radius:11px; }
+.m-view .vs-l{ display:none; }
+.match:not(.desk) .m-board, .match.compact:not(.desk) .m-board{ margin-bottom:56px; }
+.match.desk .m-viewbar{ top:calc(100% + 18px); }
+.match.desk .m-view .seg-b{ min-width:52px; padding:0 12px; }
+@media (min-width:1200px){ .match.desk .m-view .vs-l{ display:inline; } }
+body:has(.cine) .m-viewbar{ visibility:hidden; }
+/* (b) board mode V2: the side to move shows Classic pieces, the other side stays historical; a ~250 ms cross-fade + scale
+   (the `scale` property, so the hop / lift / select transforms keep working). Classic view = every piece Classic, as before. */
+html:not([data-view="classic"]) .board.v2 .u-cls{ display:block; opacity:0; scale:.55; transform-origin:50% 90%;
+  transition:opacity .25s ease, scale .25s cubic-bezier(.34,1.56,.64,1), transform var(--t-m) var(--ease-spring); }
+html:not([data-view="classic"]) .board.v2 .u-fig{ transition:opacity .25s ease, scale .25s ease, transform var(--t-m) var(--ease-spring); }
+html:not([data-view="classic"]) .board.v2 .u-shadow, html:not([data-view="classic"]) .board.v2 .u-gly{ transition:opacity .25s ease; }
+html:not([data-view="classic"]) .board.v2 .unit.v2c .u-fig{ opacity:0; scale:.6; }
+html:not([data-view="classic"]) .board.v2 .unit.v2c .u-shadow{ opacity:0; }
+html:not([data-view="classic"]) .board.v2 .unit.v2c .u-cls{ opacity:1; scale:1; }
+html:not([data-view="classic"]) .board.v2 .unit.v2c.sel .u-cls{ animation:selBobG 1.6s ease-in-out infinite; }
+html:not([data-view="classic"]) .board.v2 .unit.v2c.lift .u-cls{ transform:translateY(-6px) scale(1.1); }
+html:not([data-view="classic"]) .board.v2 .u-st.v2c .u-gly{ opacity:0; }
+html[data-motion="reduced"] .board.v2 .u-cls, html[data-motion="reduced"] .board.v2 .u-fig{ transition:none !important; }
+/* (c) the general advisor: a cutout portrait + a speech panel at the edge of the HUD. Phone: the bottom strip (under your
+   banner and the elixir row, never over the board); desktop: the foot of the right column. Taps pass through. */
+.adv{ display:flex; align-items:flex-end; gap:8px; pointer-events:none; opacity:0; transition:transform .34s cubic-bezier(.34,1.56,.64,1), opacity .22s ease; }
+.adv[data-team="tk"]{ --team:var(--tk); --team-hi:var(--tk-hi); }
+.adv[data-team="mr"]{ --team:var(--mr); --team-hi:var(--mr-hi); }
+.adv[data-team="cn"]{ --team:var(--cn); --team-hi:var(--cn-hi); }
+.adv.on{ opacity:1; transform:none; }
+.adv-por{ position:relative; flex:none; width:58px; height:68px; }
+.adv-por::before{ content:''; position:absolute; left:4px; right:4px; bottom:0; height:62%; border-radius:18px 18px 14px 14px;
+  background:radial-gradient(120% 100% at 50% 100%, var(--team, #7C3AED) 0%, rgba(26,8,64,.0) 75%); opacity:.85; }
+.adv-bust{ position:absolute; inset:0; background-size:190% auto; background-position:50% 4%; }
+.adv-say{ position:relative; flex:1 1 auto; min-width:0; margin-bottom:4px; padding:7px 12px 8px; border-radius:16px 16px 16px 6px; background:rgba(20,6,52,.94);
+  box-shadow:inset 0 0 0 2px var(--team, #7C3AED), 0 8px 20px rgba(0,0,0,.4); }
+.adv-say::before{ content:''; position:absolute; left:-7px; bottom:10px; width:10px; height:12px; background:var(--team, #7C3AED); clip-path:polygon(100% 0, 100% 100%, 0 70%); }
+.adv-name{ display:flex; align-items:baseline; gap:6px; font:900 12px/1.1 var(--f-display); color:var(--team-hi, #C4B5FD); text-transform:uppercase; letter-spacing:.3px; white-space:nowrap; overflow:hidden; }
+.adv-name small{ font:700 10px/1 var(--f-ui); color:var(--text-3, #A99BD6); text-transform:none; letter-spacing:0; overflow:hidden; text-overflow:ellipsis; }
+.adv-line{ margin:2px 0 0; font:800 13.5px/1.22 var(--f-ui); color:var(--text, #fff); }
+.adv.adv-phone{ position:absolute; left:10px; right:10px; bottom:max(8px, env(safe-area-inset-bottom)); z-index:48; transform:translateY(calc(100% + 16px)); max-width:420px; margin:0 auto; }
+.adv.adv-phone.on{ transform:none; }
+.adv.adv-phone.out{ transform:translateY(calc(100% + 16px)); opacity:0; }
+/* short phones: the bottom strip is your elixir row, so the general speaks from the top, over the rival's banner instead */
+.match.compact .adv.adv-phone{ bottom:auto; top:max(54px, calc(env(safe-area-inset-top) + 50px)); transform:translateY(-24px); }
+.match.compact .adv.adv-phone.on{ transform:none; }
+.match.compact .adv.adv-phone.out{ transform:translateY(-24px); opacity:0; }
+.adv.adv-desk{ position:relative; margin-top:auto; width:312px; transform:translateX(40px); }
+.adv.adv-desk.on{ transform:none; }
+.adv.adv-desk.out{ transform:translateX(40px); opacity:0; }
+.adv.adv-desk .adv-por{ width:96px; height:116px; }
+.adv.adv-desk .adv-line{ font-size:16px; }
+.adv.adv-desk .adv-name{ font-size:14px; flex-direction:column; align-items:flex-start; gap:2px; white-space:normal; }
+.adv.adv-desk .adv-name small{ font-size:11px; }
+body:has(.cine) .adv-phone, body:has(.cine) .adv-desk{ visibility:hidden; }
+html[data-motion="reduced"] .adv{ transition:opacity .2s; transform:none !important; }
+/* ===== /V5:board ===== */

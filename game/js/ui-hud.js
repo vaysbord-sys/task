@@ -250,6 +250,10 @@
     S.board = BC.board.create(S.boardWrap, { onTag: function (pid) { openCard(pid); },
       onKeyTap: function (sq) { if (S && S.input) S.input.tapAt(sq); } });
     S.board.setState(m.state);
+    // V5:board — the Classic / Historical view toggle sits in the bottom-right corner directly under the board
+    S.viewBar = h('div.m-viewbar', { 'data-testid': 'match-viewbar' }, ui().viewSeg('m-view'));
+    S.boardWrap.appendChild(S.viewBar);
+    advMount();
     S.view = {
       root: root, board: S.board, refresh: refresh, refreshChrome: refreshChrome, lock: lock, thinking: thinking, aiPreview: aiPreview, clearSelection: clearSelection,
       cardFx: function () { return Promise.resolve(); }, floatText: floatText, crownTarget: scoreTarget, scoreTarget: scoreTarget, elixirTarget: elixirTarget,
@@ -261,6 +265,12 @@
     S.onView = function () { if (!S) return; S.board.refreshBadges(); layout(); };
     window.addEventListener('resize', S.onResize);
     document.addEventListener('bc:view', S.onView);
+    S.onBoardMode = function () { if (S) refresh(); };
+    S.onClock = function (e) { advClock(e); };
+    S.onAdvisor = function () { if (S && A().settings.advisor === false) advHide(true); };
+    document.addEventListener('bc:boardmode', S.onBoardMode);
+    document.addEventListener('bc:clock', S.onClock);
+    document.addEventListener('bc:advisor', S.onAdvisor);
     layout();
     refresh();
     // default left panel: your King (V3 §4.6: never blank)
@@ -281,12 +291,17 @@
     }
     if (m.script && m.script.objective) S.timers.push(setTimeout(function () { if (S) S.board.pulseMarks(); }, m.script.twist ? 2300 : 500));
     setTimeout(function () { if (S && M().view === S.view) M().after(); }, 60);
+    if (m.state.ply <= 1 && !m.state.over) S.timers.push(setTimeout(function () { advSay('matchStart', advHome(), true); }, 900));
   }
   function unmount() {
     if (!S) return;
     S.timers.forEach(clearTimeout);
     window.removeEventListener('resize', S.onResize);
     document.removeEventListener('bc:view', S.onView);
+    document.removeEventListener('bc:boardmode', S.onBoardMode);
+    document.removeEventListener('bc:clock', S.onClock);
+    document.removeEventListener('bc:advisor', S.onAdvisor);
+    if (S.adv) clearTimeout(S.adv.timer);
     if (S.input) S.input.detach();
     if (M().view === S.view) M().view = null;
     M()._aiToken++; M().unpause();
@@ -310,7 +325,7 @@
     if (desk) bs = Math.min(720, H - 150, W - 2 * 330 - 40);
     else {
       /* top bar 60 + opp banner + your banner + elixir row + gaps */
-      var reserve = H <= 700 ? 236 : (H <= 740 ? 262 : 300);
+      var reserve = (H <= 700 ? 236 : (H <= 740 ? 262 : 300)) + 46;     // V5:board: + the view-toggle row under the board
       bs = Math.min(W - 6, H - reserve);
     }
     bs = Math.max(240, bs);
@@ -336,10 +351,31 @@
     }
     if (m.lesson && m.lesson.flag && !m.lesson.done) deco.flag = m.lesson.flag;
     S.board.decorate(deco);
+    dualSync();
     drawFlag(deco.flag);
     if (!m.ui.sel && S.board.tagPid() && m.myTurn() && !S.tagTimed) S.board.hideTag();
     refreshChrome();
     guideUpdate();
+    advCheck();
+  }
+  // ---------------------------------------------------------------- V5:board — board mode V2 (strategic + historical at once)
+  /* V2: the side to move sees ITS pieces as Classic chess pieces (the strategy read), the other side stays historical.
+     The mover's pieces stay Classic until its move has fully resolved (fx done → M.refresh), then morph back; the new side
+     to move morphs to Classic. AI and hot-seat alike. Quick and friend battles only (lessons and the campaign keep V1). */
+  function v2On() {
+    var m = M();
+    if (A().settings.boardMode !== 'v2' || !m.state || m.lesson || m.script) return false;
+    var k = m.kind ? m.kind() : 'quick';
+    return k === 'quick' || k === 'friend';
+  }
+  /** pure: whose pieces are Classic now. undefined = keep the current side (the move is still resolving) */
+  function dualSide(o) { return o.playing ? undefined : (o.over ? null : o.turn); }
+  function dualSync() {
+    if (!S) return;
+    var m = M(), s = m.state;
+    if (!v2On()) { S.board.setDual(false); return; }
+    var side = dualSide({ playing: !!m._playing, over: !!s.over, turn: s.turn });
+    if (side !== undefined) S.board.setDual(true, side);     // while the move resolves, the mover stays Classic
   }
   function drawFlag(sq) {
     var old = S.board.overlay.querySelector('.sq-flag');
@@ -632,6 +668,131 @@
     }
   }
 
+  // ---------------------------------------------------------------- V5:board — the GENERAL ADVISOR
+  /* A small cutout of the army's general (BC.lines.general(army), js/data-lines.js) slides in at the edge of the HUD —
+     phone: the bottom strip under your banner (never over the board squares); desktop: the foot of the right column —
+     says one short line for an event, and hides after ~2.5 s. Rate limit: at most one line per 3 plies (matchStart and
+     the API's force flag aside). Settings: «General's advice» on / off. Quick and friend battles only. */
+  var ADV_MS = 2600, ADV_GAP = 3;
+  function advLines() { return BC.lines && typeof BC.lines.say === 'function' && typeof BC.lines.general === 'function' ? BC.lines : null; }
+  function advOn() {
+    var m = M();
+    if (A().settings.advisor === false || !advLines() || !m.state || m.lesson || m.script) return false;
+    var k = m.kind ? m.kind() : 'quick';
+    return k === 'quick' || k === 'friend';
+  }
+  /** whose general talks by default: yours (AI match) or the side to move (hot-seat) */
+  function advHome() { var m = M(); return m.hotseat() ? m.state.turn : m.bottomSide(); }
+  function advMount() {
+    S.adv = { node: null, timer: 0, last: -99, ply: null, snap: null, firsts: {}, peril: {}, elFull: {}, timeLow: false, timePending: false };
+    S.adv.snap = advSnap(M().state);
+    ['p1', 'p2'].forEach(function (sd) {
+      try { S.adv.peril[sd] = BC.engine.perilFor(M().state, sd).length > 0; } catch (e) { S.adv.peril[sd] = false; }
+      var P = M().state.players[sd]; S.adv.elFull[sd] = !!(P && P.elixir != null && P.elixir >= elixirCost());
+    });
+    S.adv.ply = M().state.ply;
+  }
+  function advSnap(s) {
+    var o = { p1: {}, p2: {} };
+    s.board.forEach(function (p) { if (p && o[p.side]) o[p.side][p.id] = p.cls; });
+    return o;
+  }
+  /** the portrait art: the general's cutout, else the side's King (an army without its own general) */
+  function advArt(side, g) {
+    if (g && g.src) return 'assets/' + g.src;
+    if (!M().state) return '';
+    var k = kingOf(M().state, side);
+    try { return k ? ui().charOf(k, M().state).art : ''; } catch (e) { return ''; }
+  }
+  /** build the advisor node: portrait + speech panel (name / title, the line) — shared by the match and the results */
+  function advNode(army, side, text, team, opts) {
+    opts = opts || {};
+    var L = advLines(), g = L.general(army), lang = ui().lang();
+    var art = opts.art || advArt(side, g);
+    var por = h('div.adv-por', bust(art, 'adv-bust', !!opts.mirror));
+    var name = h('div.adv-name.stroke-sm', ui().TX(g.name), h('small', ui().TX(g.title)));
+    var box = h('div.adv' + (opts.cls ? '.' + opts.cls : ''), { 'data-testid': opts.testid || 'advisor', 'data-team': team || 'tk', 'data-army': army, role: 'status', 'aria-live': 'polite', lang: lang },
+      por, h('div.adv-say', name, h('p.adv-line', { 'data-testid': 'advisor-line' }, text)));
+    return box;
+  }
+  function advHide(now) {
+    if (!S || !S.adv || !S.adv.node) return;
+    var n = S.adv.node; S.adv.node = null; clearTimeout(S.adv.timer);
+    n.classList.remove('on'); n.classList.add('out');
+    setTimeout(function () { if (n.parentNode) n.parentNode.removeChild(n); }, now ? 0 : 320);
+  }
+  /** advSay(event, side, force): one line from `side`'s general (rate-limited unless force); → true when shown */
+  function advSay(event, side, force) {
+    if (!S || !S.adv || !advOn()) return false;
+    var m = M(), s = m.state; if (!s || (s.over && !force)) return false;
+    side = side || advHome();
+    if (!advGate(s.ply, S.adv.last, force)) return false;
+    if (document.querySelector('.cine')) return false;          // never over the battle screen
+    var army = s.players[side] && s.players[side].army; if (!army) return false;
+    var text = '';
+    try { text = advLines().say(army, event, (s.cfg.seed || 0) + ':' + s.ply + ':' + event + ':' + side, ui().lang()); } catch (e) { text = ''; }
+    if (!text) return false;
+    advHide(true);
+    var desk = isDesktop();
+    var n = advNode(army, side, text, ui().team(side, s), { mirror: desk ? false : side !== M().bottomSide(), cls: desk ? 'adv-desk' : 'adv-phone' });
+    n.dataset.event = event; n.dataset.side = side;
+    (desk ? S.right : S.root).appendChild(n);
+    S.adv.node = n; S.adv.last = s.ply;
+    void n.offsetWidth; n.classList.add('on');
+    S.adv.timer = setTimeout(function () { if (S && S.adv && S.adv.node === n) advHide(); }, ADV_MS);
+    return true;
+  }
+  function advClock(e) {
+    if (!S || !S.adv || S.adv.timeLow) return;
+    var l = e && e.detail ? e.detail.left : null;
+    if (l != null && l > 0 && l <= 60000) { S.adv.timeLow = true; S.adv.timePending = true; }
+  }
+  /** pure: may a (non-forced) line be said at `ply` when the last one was at `last`? (≤ 1 line per ADV_GAP plies) */
+  function advGate(ply, last, force) { return !!force || ply - last >= ADV_GAP; }
+  /** pure: the advisor's candidate events for one resolved ply, most important first.
+      prev / cur: {p1:{id:cls}, p2:{id:cls}} board snapshots; now: {peril:{side:bool}, full:{side:bool}};
+      mem (updated): {firsts, peril, elFull, lostAt}; o: {ply, elixir, timePending, home, only (side or null = both)} */
+  function advEvents(prev, cur, now, mem, o) {
+    o = o || {}; var cand = [], MAT = (D() && D().MATERIAL) || { P: 1, N: 3, B: 3, R: 5, Q: 9, K: 0 };
+    ['p1', 'p2'].forEach(function (sd) {
+      var foe = sd === 'p1' ? 'p2' : 'p1';
+      var lost = Object.keys(prev[sd] || {}).filter(function (id) { return !(cur[sd] || {})[id]; });
+      var took = Object.keys(prev[foe] || {}).filter(function (id) { return !(cur[foe] || {})[id]; });
+      var big = took.some(function (id) { return (MAT[prev[foe][id]] || 0) >= 5; });
+      var peril = !!(now.peril && now.peril[sd]), full = !!(now.full && now.full[sd]);
+      if (peril && !mem.peril[sd]) cand.push({ e: 'kingInDanger', side: sd, pr: 6 });
+      mem.peril[sd] = peril;
+      if (took.length && !mem.firsts[sd]) { mem.firsts[sd] = true; cand.push({ e: 'firstBlood', side: sd, pr: 5 }); }
+      else if (big) cand.push({ e: 'bigCapture', side: sd, pr: 4 });
+      // a lost piece: always for an officer; a lost pawn at most once per 8 plies (the general sighs, he does not nag)
+      var officer = lost.some(function (id) { return prev[sd][id] !== 'P'; });
+      mem.lostAt = mem.lostAt || {};
+      if (lost.length && (officer || o.ply == null || o.ply - (mem.lostAt[sd] == null ? -99 : mem.lostAt[sd]) >= 8)) {
+        mem.lostAt[sd] = o.ply; cand.push({ e: 'lostPiece', side: sd, pr: officer ? 3 : 1 });
+      }
+      if (full && !mem.elFull[sd] && o.elixir) cand.push({ e: 'elixirReady', side: sd, pr: 2 });
+      mem.elFull[sd] = full;
+    });
+    if (o.timePending) cand.push({ e: 'timeLow', side: o.home || 'p1', pr: 2.5, time: true });
+    if (o.only) cand = cand.filter(function (c) { return c.side === o.only; });
+    return cand.sort(function (a, b) { return b.pr - a.pr; });
+  }
+  /** after each resolved ply: diff the board, pick the most important event, say it (≤ 1 line per 3 plies) */
+  function advCheck() {
+    if (!S || !S.adv) return;
+    var m = M(), s = m.state;
+    if (!s || m._playing || s.ply === S.adv.ply) return;
+    var prev = S.adv.snap, cur = advSnap(s), now = { peril: {}, full: {} };
+    S.adv.ply = s.ply; S.adv.snap = cur;
+    ['p1', 'p2'].forEach(function (sd) {
+      try { now.peril[sd] = BC.engine.perilFor(s, sd).length > 0; } catch (e) { now.peril[sd] = false; }
+      var P = s.players[sd]; now.full[sd] = !!(P && P.elixir != null && P.elixir >= elixirCost());
+    });
+    var cand = advEvents(prev, cur, now, S.adv, { ply: s.ply, elixir: v3(), timePending: S.adv.timePending, home: advHome(), only: m.hotseat() ? null : m.bottomSide() });
+    if (!cand.length || s.over) return;
+    if (advSay(cand[0].e, cand[0].side) && cand[0].time) S.adv.timePending = false;
+  }
+
   // ---------------------------------------------------------------- keys / language
   function onKey(e) {
     if (e.key === 'Escape') {
@@ -651,5 +812,9 @@
 
   return { hud: { mount: mount, unmount: unmount, onKey: onKey, onLang: onLang, layout: layout, charCardContent: charCardContent,
     openCharCard: openCharCard, infoForPiece: infoForPiece, bust: bust, moveDiagram: moveDiagram, roleText: roleText, statsOf: statsOf,
-    refresh: function () { refresh(); }, openCard: function (p) { openCard(p && p.id ? p.id : p); }, view: function () { return S && S.view; } } };
+    refresh: function () { refresh(); }, openCard: function (p) { openCard(p && p.id ? p.id : p); }, view: function () { return S && S.view; },
+    /* V5:board — the general advisor: advisor(event, side?, force?) → shown?; advisorNode(army, side, text, team, opts) for other screens */
+    advisor: function (ev, side, force) { return advSay(ev, side, force); }, advisorNode: function (a, sd, t, tm, o) { return advLines() ? advNode(a, sd, t, tm, o) : null; },
+    advisorHide: function () { advHide(); },
+    _v5: { advEvents: advEvents, advGate: advGate, dualSide: dualSide, ADV_GAP: ADV_GAP, ADV_MS: ADV_MS } } };
 });

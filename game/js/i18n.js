@@ -892,6 +892,44 @@
     ['fx.tap', 'TAP TO CONTINUE', 'НАЖМИ — ДАЛЕЕ']
   ]);
   // ===== /V42:ru-review =====
+  // ===== V5:board (view toggle under the board, board mode V1 / V2, the general advisor) =====
+  rows([
+    ['bm.title', 'BOARD', 'ПОЛЕ'],
+    ['bm.set', 'Board mode', 'Режим поля'],
+    ['bm.v1.d', 'One view for every piece', 'Один вид для всех фигур'],
+    ['bm.v2.d', 'Whoever moves sees chess pieces; the rest stay heroes', 'Кто ходит — видит шахматные фигуры, остальные — герои'],
+    ['bm.toast1', 'Board 1: one view for everyone', 'Поле 1: один вид для всех'],
+    ['bm.toast2', 'Board 2: the side to move turns into chess pieces', 'Поле 2: кто ходит — тот в шахматных фигурах'],
+    ['adv.set', 'General\'s advice', 'Советы генерала']
+  ]);
+  // ===== /V5:board =====
+  // ===== V5:engine (docs/V5-supers.md §1, §3.7: super type names and effect lines; hero names/lines live in data.js HERO_SUPER) =====
+  rows([
+    ['sup.t.aim', 'Thrust', 'Выпад'],
+    ['sup.t.pierce', 'Pierce', 'Пробой'],
+    ['sup.t.dmg', 'Heavy Hand', 'Тяжёлая рука'],
+    ['sup.t.sure', 'Sure Hit', 'Наверняка'],
+    ['sup.t.reroll', 'Second Try', 'Вторая попытка'],
+    ['sup.t.exec', 'Finisher', 'Добивание'],
+    ['sup.t.heal', 'Second Wind', 'Второе дыхание'],
+    ['sup.t.ward', 'Ward', 'Заслон'],
+    ['sup.t.volley', 'Volley', 'Залп'],
+    ['sup.t.stun', 'Stun', 'Оглушение'],
+    ['sup.t.charge', 'Charge', 'Натиск'],
+    ['sup.fx.aim', '+3 to your die · no backfire', '+3 к броску · без осечки'],
+    ['sup.fx.pierce', 'Ignores their defence · +1 · no backfire', 'Сквозь защиту · +1 · без осечки'],
+    ['sup.fx.dmg', '+1 to your die · +1 ❤ damage', '+1 к броску · +1 ❤ урона'],
+    ['sup.fx.sure', 'Misses become wounds · no backfire', 'Промах станет ранением · без осечки'],
+    ['sup.fx.reroll', 'Miss or backfire? Both dice throw again, once', 'Промах или осечка? Оба кубика ещё раз, один раз'],
+    ['sup.fx.exec', '+1 · +5 against a wounded foe · no backfire', '+1 · по раненому +5 · без осечки'],
+    ['sup.fx.heal', '+2 · no backfire · land it: you +1 ❤', '+2 · без осечки · попал — тебе +1 ❤'],
+    ['sup.fx.ward', '+1 · no backfire · defence +2 until your next turn', '+1 · без осечки · защита +2 до твоего хода'],
+    ['sup.fx.volley', '+2 · no backfire · land it: a neighbour −1 ❤', '+2 · без осечки · попал — соседу −1 ❤'],
+    ['sup.fx.stun', '+2 · no backfire · wounded foe skips its turn', '+2 · без осечки · раненый враг пропустит ход'],
+    ['sup.fx.charge', '+3 to your die · +1 ❤ · no backfire', '+3 к броску · +1 ❤ · без осечки'],
+    ['sup.kingImmune', 'Kings don\'t get stunned', 'Королей не оглушают']
+  ]);
+  // ===== /V5:engine =====
   // ------------------------------------------------------------------ language state
   const listeners = [];
   function store() { try { return typeof localStorage !== 'undefined' ? localStorage : (root && root.localStorage) || null; } catch (e) { return null; } }

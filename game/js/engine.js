@@ -692,6 +692,13 @@
       ctx.special = sp;
       ctx.breakdown.push({ label: sp.name.en, value: C4.SPECIAL_AIM, kind: 'special', id: sp.id });
     }
+    if (opts.super && !opts.special) {     // V5 (docs/V5-supers.md §1): the hero's own super — totals / damage / bands only
+      const su = D.superFor(att);
+      ctx.sup = su;
+      const aim = (su.aim || 0) + (su.exec && def.hp < def.maxHp ? su.exec : 0);
+      if (aim) ctx.breakdown.push({ label: su.name.en, value: aim, kind: 'special', id: su.id });
+      if (su.pierce) ctx.flags.ignoreGrd = true;      // DEF / Guard / Fort / Forest / Palisade lines; Royal Armour still works
+    }
     if (opts.power) ctx.add('Perfect', C4.POWER_AIM, 'power');
     if (ctx.shot) ctx.add('Arquebus', 2, 'skill');
     if (opts.fate) ctx.add('Fate', D.FATE_BONUS, 'fate');
@@ -732,11 +739,12 @@
   }
   /** what a band does (no state change): ctx needs {att, def, ranged, special} → {band, raw, dmgDef, dmgAtt, destroy} */
   function outcome4(ctx, raw) {
-    const o = { raw, band: raw, dmgDef: 0, dmgAtt: 0, destroy: false };
-    if (raw === 'backfire' && (ctx.ranged || ctx.special)) o.band = 'miss';       // R4 / R9
+    const o = { raw, band: raw, dmgDef: 0, dmgAtt: 0, destroy: false }, su = ctx.sup || null;
+    if (su && su.sure) { if (raw === 'miss') o.band = 'graze'; else if (raw === 'backfire') o.band = 'miss'; }   // V5 sure
+    if (o.band === 'backfire' && (ctx.ranged || ctx.special || (su && su.noBf))) o.band = 'miss';       // R4 / R9 / V5 no backfire
     if (o.band === 'miss') return o;
     if (o.band === 'backfire') { o.dmgAtt = C4.BACKFIRE_DMG; return o; }
-    const bonus = ctx.special ? C4.SPECIAL_DMG : 0;
+    const bonus = ctx.special ? C4.SPECIAL_DMG : ((su && su.dmg) || 0);
     if (o.band === 'crit') { if (ctx.def.cls === 'K') o.dmgDef = C4.KING_CRIT + bonus; else o.destroy = true; }
     else o.dmgDef = C4.BASE_DMG[o.band] + (C4.CLS[ctx.att.cls] || C4.CLS.P).pow + bonus;
     return o;
@@ -755,12 +763,12 @@
   /** the exact V4 table for a context (memoised by classes, HP, armour, Last Stand, both modifiers, special, ranged):
    *  counts over the 400 face pairs, kinds, expected damage, the two 400-char grids and the ≤ 6 merged result rows */
   function table4(ctx) {
-    const att = ctx.att, def = ctx.def, sp = !!ctx.special, rg = !!ctx.ranged;
+    const att = ctx.att, def = ctx.def, sp = !!ctx.special, rg = !!ctx.ranged, su = (!sp && ctx.sup) || null;
     const key = att.cls + att.hp + (att.armour ? 'a' : '') + (att.lastStand ? 'l' : '') + '|' + def.cls + def.hp + (def.armour ? 'a' : '') +
-      (def.lastStand ? 'l' : '') + '|' + ctx.atkMod + '|' + ctx.defMod + (sp ? 's' : '') + (rg ? 'r' : '');
+      (def.lastStand ? 'l' : '') + '|' + ctx.atkMod + '|' + ctx.defMod + (sp ? 's' : '') + (rg ? 'r' : '') + (su ? '|' + su.type : '');
     let t = T4 && T4.get(key);
     if (t) return t;
-    const off = ctx.atkMod - ctx.defMod, oc = { att, def, special: sp, ranged: rg };
+    const off = ctx.atkMod - ctx.defMod, oc = { att, def, special: sp, ranged: rg, sup: su };
     const byDiff = new Array(39);
     for (let k = -19; k <= 19; k++) {
       const o = outcome4(oc, bandOf4(k + off));
@@ -775,11 +783,18 @@
     }
     const counts = { backfire: 0, miss: 0, graze: 0, hit: 0, heavy: 0, crit: 0 }, kc = { ko: 0, wound: 0, none: 0, backfire: 0 };
     let eD = 0, eA = 0, bleed = 0, ad = 0;
+    // V5 reroll: the same sums over the "landed" first exchanges only (ko / wound stand; none / backfire are thrown again)
+    const good = { counts: { backfire: 0, miss: 0, graze: 0, hit: 0, heavy: 0, crit: 0 }, eD: 0, eA: 0, bleed: 0, ad: 0 };
     for (let k = 0; k < 39; k++) {
       const r = byDiff[k], n = T4_DIFF[k];
       counts[r.band] += n; kc[r.kind] += n; eD += n * r.dmgDef; eA += n * r.dmgAtt;
       if (r.attHp < att.hp) bleed += n;
       if (r.attHp <= 0) ad += n;
+      if (r.kind === 'ko' || r.kind === 'wound') {
+        good.counts[r.band] += n; good.eD += n * r.dmgDef; good.eA += n * r.dmgAtt;
+        if (r.attHp < att.hp) good.bleed += n;
+        if (r.attHp <= 0) good.ad += n;
+      }
     }
     const bg = new Array(400), kg = new Array(400), rows = [], byKey = {};
     for (let fa = 1; fa <= 20; fa++) for (let fd = 1; fd <= 20; fd++) {
@@ -796,28 +811,63 @@
     rows.sort(function (x, y) { return y.n - x.n; });     // stable: ties keep index order
     rows.forEach(function (r) { r.p = r.n / 400; Object.freeze(r.bands); Object.freeze(r.rep); Object.freeze(r); });
     t = { key, off, counts, kc, eDmg: eD / 400, eDmgAtt: eA / 400, bleed: bleed / 400, attDeath: ad / 400,
-      bandGrid: bg.join(''), kindGrid: kg.join(''), rows: Object.freeze(rows), byDiff };
+      bandGrid: bg.join(''), kindGrid: kg.join(''), rows: Object.freeze(rows), byDiff, reroll: !!(su && su.reroll), rr: null };
+    if (t.reroll) rerollMerge(t, good);
     if (T4) { if (T4.size > 20000) T4.clear(); T4.set(key, t); }
     return t;
+  }
+  /** V5 reroll (docs/V5-supers.md §1.1): a none / backfire first exchange is cancelled and both dice are thrown again
+   *  (two new seeded faces); the second result stands. Exact over the 160 000 four-face sequences:
+   *  X = (Σ_landed n·X · 400 + bad · Σ_all n·X) / 160000. Result rows carry den 160000 and rep [fA, fD] (a landed first
+   *  pair) or [fA, fD, fA2, fD2] (first pair bad, then the second pair). bandGrid / kindGrid stay the first-throw grids. */
+  function rerollMerge(t, good) {
+    const k = t.kc, c = t.counts, bad = k.none + k.backfire, D2 = 160000;
+    const kc = { ko: k.ko * 400 + bad * k.ko, wound: k.wound * 400 + bad * k.wound, none: bad * k.none, backfire: bad * k.backfire };
+    const counts = {};
+    Object.keys(c).forEach(function (b) { counts[b] = good.counts[b] * 400 + bad * c[b]; });
+    let badRep = null;
+    for (let fa = 1; fa <= 20 && !badRep; fa++) for (let fd = 1; fd <= 20; fd++) {
+      const kd = t.byDiff[fa - fd + 19].kind;
+      if (kd === 'none' || kd === 'backfire') { badRep = [fa, fd]; break; }
+    }
+    const rows = [];
+    t.rows.forEach(function (r) {
+      const landed = r.kind === 'ko' || r.kind === 'wound', w = (landed ? 400 : 0) + bad;
+      const n = r.n * w;
+      if (!n) return;
+      const bands = {};
+      Object.keys(r.bands).forEach(function (b) { bands[b] = r.bands[b] * w; });
+      rows.push(Object.freeze({ n, p: n / D2, den: D2, kind: r.kind, bands: Object.freeze(bands), defHp: r.defHp, defArmour: r.defArmour,
+        attHp: r.attHp, attArmour: r.attArmour, rep: Object.freeze(landed ? r.rep.slice() : badRep.concat(r.rep)) }));
+    });
+    rows.sort(function (x, y) { return y.n - x.n; });
+    t.rr = { bad, kc, counts, rows: Object.freeze(rows),
+      eDmg: (good.eD * 400 + bad * t.eDmg * 400) / D2, eDmgAtt: (good.eA * 400 + bad * t.eDmgAtt * 400) / D2,
+      bleed: (good.bleed * 400 + bad * t.bleed * 400) / D2, attDeath: (good.ad * 400 + bad * t.attDeath * 400) / D2 };
   }
   /** public v4 odds (§2.2) from a context — the only source of every % the UI shows */
   function odds4(ctx, t) {
     t = t || table4(ctx);
-    const c = t.counts, k = t.kc, oc = { att: ctx.att, def: ctx.def, special: !!ctx.special, ranged: !!ctx.ranged };
-    const p = { backfire: c.backfire / 400, miss: c.miss / 400, graze: c.graze / 400, hit: c.hit / 400, heavy: c.heavy / 400, crit: c.crit / 400 };
-    const kinds = { ko: k.ko / 400, wound: k.wound / 400, none: k.none / 400, backfire: k.backfire / 400 };
+    const rr = t.rr, su = (!ctx.special && ctx.sup) || null, den = rr ? 160000 : 400;
+    const c = rr ? rr.counts : t.counts, k = rr ? rr.kc : t.kc;
+    const oc = { att: ctx.att, def: ctx.def, special: !!ctx.special, ranged: !!ctx.ranged, sup: su };
+    const p = { backfire: c.backfire / den, miss: c.miss / den, graze: c.graze / den, hit: c.hit / den, heavy: c.heavy / den, crit: c.crit / den };
+    const kinds = { ko: k.ko / den, wound: k.wound / den, none: k.none / den, backfire: k.backfire / den };
+    const ex = rr || t;
     const dmg = {};
     ['graze', 'hit', 'heavy', 'crit'].forEach(function (b) { const o = outcome4(oc, b); dmg[b] = o.destroy ? 'ko' : o.dmgDef; });
     const cp = function (l) { const b = { label: l.label, value: l.value, kind: l.kind }; if (l.id) b.id = l.id; return b; };
     return {
       v: 4, opposed: true, p, kinds,
       ko: kinds.ko, kill: kinds.ko, wound: kinds.wound, none: kinds.none, backfire: kinds.backfire,
-      hit: kinds.ko + kinds.wound, bleed: t.bleed, attDeath: t.attDeath, eDmg: t.eDmg, eDmgAtt: t.eDmgAtt, dmg,
+      hit: kinds.ko + kinds.wound, bleed: ex.bleed, attDeath: ex.attDeath, eDmg: ex.eDmg, eDmgAtt: ex.eDmgAtt, dmg,
       atk: { mod: ctx.atkMod, lines: ctx.atkLines.map(cp) }, def: { mod: ctx.defMod, lines: ctx.defLines.map(cp) },
       mod: ctx.mod, rawMod: ctx.mod, capped: false, breakdown: ctx.breakdown.map(cp),
       bandGrid: t.bandGrid, kindGrid: t.kindGrid,
       headline: kinds.ko > 0 ? { kind: 'ko', value: Math.round(kinds.ko * 100) } : { kind: 'wound', value: Math.round(kinds.wound * 100) },
-      special: ctx.special ? ctx.special.id : null, power: !!ctx.power, ranged: !!ctx.ranged, advantage: false, ichigeki: false
+      special: ctx.special ? ctx.special.id : null, power: !!ctx.power, ranged: !!ctx.ranged, advantage: false, ichigeki: false,
+      // V5: the chosen super (null = plain or «Натиск» via special); reroll = the chance of seeing the second throw
+      super: su ? su.id : null, superType: su ? su.type : null, reroll: rr ? rr.bad / 400 : null, den
     };
   }
   /** public, pure: the exact V4 table for two piece objects (no board), e.g. for AI evaluation tables.
@@ -826,15 +876,19 @@
   function combat4(att, def, mo) {
     mo = mo || {};
     const ca = C4.CLS[att.cls] || C4.CLS.P, cd = C4.CLS[def.cls] || C4.CLS.P;
+    // V5: mo.super = a type id ('pierce') or a super record (D.superFor(piece)); ignored together with mo.special
+    const su = mo.super && !mo.special ? (typeof mo.super === 'string' ? D.superFor(mo.super) : mo.super) : null;
+    const dhp = def.hp != null ? def.hp : cd.hp, dmax = def.maxHp != null ? def.maxHp : cd.hp;
     const ctx = { att: { cls: att.cls, hp: att.hp != null ? att.hp : ca.hp, armour: !!att.armour, lastStand: !!att.lastStand },
-      def: { cls: def.cls, hp: def.hp != null ? def.hp : cd.hp, armour: def.armour != null ? !!def.armour : def.cls === 'K', lastStand: !!def.lastStand },
-      special: !!mo.special, ranged: !!mo.ranged,
-      atkMod: ca.atk + Math.min(att.stars || 0, D.STAR_CAP) + (mo.power ? C4.POWER_AIM : 0) + (mo.special ? C4.SPECIAL_AIM : 0) + (mo.atkExtra || 0),
-      defMod: cd.def + (mo.defExtra || 0) };
-    const t = table4(ctx), k = t.kc;
-    const kinds = { ko: k.ko / 400, wound: k.wound / 400, none: k.none / 400, backfire: k.backfire / 400 };
-    return { counts: t.counts, kinds, ko: kinds.ko, eDmg: t.eDmg, eDmgAtt: t.eDmgAtt, bleed: t.bleed, attDeath: t.attDeath,
-      rows: t.rows, bandGrid: t.bandGrid, kindGrid: t.kindGrid, atkMod: ctx.atkMod, defMod: ctx.defMod };
+      def: { cls: def.cls, hp: dhp, armour: def.armour != null ? !!def.armour : def.cls === 'K', lastStand: !!def.lastStand },
+      special: !!mo.special, ranged: !!mo.ranged, sup: su,
+      atkMod: ca.atk + Math.min(att.stars || 0, D.STAR_CAP) + (mo.power ? C4.POWER_AIM : 0) + (mo.special ? C4.SPECIAL_AIM : 0) + (mo.atkExtra || 0) +
+        (su ? (su.aim || 0) + (su.exec && dhp < dmax ? su.exec : 0) : 0),
+      defMod: su && su.pierce ? 0 : cd.def + (mo.defExtra || 0) };
+    const t = table4(ctx), rr = t.rr, den = rr ? 160000 : 400, k = rr ? rr.kc : t.kc, ex = rr || t;
+    const kinds = { ko: k.ko / den, wound: k.wound / den, none: k.none / den, backfire: k.backfire / den };
+    return { counts: rr ? rr.counts : t.counts, kinds, ko: kinds.ko, eDmg: ex.eDmg, eDmgAtt: ex.eDmgAtt, bleed: ex.bleed, attDeath: ex.attDeath,
+      rows: ex.rows, bandGrid: t.bandGrid, kindGrid: t.kindGrid, atkMod: ctx.atkMod, defMod: ctx.defMod, den, reroll: rr ? rr.bad / 400 : null };
   }
   /** legacy tiers: the same merged rows from the single die (20 faces, or 400 advantage pairs); rep = [face] */
   function outcomesLegacy(ctx) {
@@ -860,7 +914,9 @@
     const a = I(state, from), d = I(state, to);
     if (a < 0 || d < 0 || !state.board[a] || !state.board[d]) return null;
     const ctx = combatCtx(state, a, d, opts || {});
-    return ctx.v4 ? table4(ctx).rows : outcomesLegacy(ctx);
+    if (!ctx.v4) return outcomesLegacy(ctx);
+    const t = table4(ctx);
+    return t.rr ? t.rr.rows : t.rows;
   }
 
   function oddsIdx(s, a, d, opts) {
@@ -1495,7 +1551,17 @@
     if (act.fate && (!tier.fate || P.fate < 1)) fail('no Fate to spend');
     if (act.skill && (act.skill !== 'sutemi' || !skillReady(s, att, 'sutemi') || att.cls !== 'P')) fail('skill not available');
     if (act.special && (!elixirOn(s) || (P.elixir || 0) < D.ELIXIR.cost)) fail('not enough elixir');
-    const ctx = combatCtx(s, a, d, { strike: act.strike, fate: act.fate, skill: act.skill, shot, special: !!act.special, power: !!act.power });
+    if (act.super) {          // V5 (docs/V5-supers.md §1.2): one super per attack, paid first; never with «Натиск»
+      if (act.special) fail('a super and the special cannot be combined');
+      if (!opposed(s) || !elixirOn(s)) fail('supers need the two-dice tier');
+      if ((P.elixir || 0) < D.superFor(att).cost) fail('not enough elixir');
+    }
+    const ctx = combatCtx(s, a, d, { strike: act.strike, fate: act.fate, skill: act.skill, shot, special: !!act.special, power: !!act.power, super: !!act.super });
+    if (ctx.sup) {
+      P.elixir -= ctx.sup.cost;
+      P.supers = (P.supers || 0) + 1; P.fullTurns = 0;
+      env.ev.push({ t: 'elixir', side, delta: -ctx.sup.cost, value: P.elixir, reason: 'super', id: ctx.sup.id });
+    }
     if (act.special) {
       P.elixir -= D.ELIXIR.cost;
       P.specials = (P.specials || 0) + 1; P.fullTurns = 0;
@@ -1598,9 +1664,20 @@
   function attack4(s, act, env, shot, ctx, att, def, a, d, side) {
     const t = table4(ctx), od = odds4(ctx, t);
     const fq = env.faces && env.faces.length ? env.faces : null;      // tests / AI simulation only
-    const fA = fq ? fq.shift() : RNG.d20(s.cfg.seed, s.ply, s.dieK);
-    const fD = fq && fq.length ? fq.shift() : RNG.d20(s.cfg.seed, s.ply, s.dieK + 1);
+    let fA = fq ? fq.shift() : RNG.d20(s.cfg.seed, s.ply, s.dieK);
+    let fD = fq && fq.length ? fq.shift() : RNG.d20(s.cfg.seed, s.ply, s.dieK + 1);
     s.dieK += 2;
+    const su = ctx.sup || null;
+    let rerolled = null;
+    if (su && su.reroll) {           // V5 reroll: a none / backfire first exchange is cancelled; two NEW seeded dice (dieK+2, +3)
+      const k0 = t.byDiff[fA - fD + 19].kind;
+      if (k0 === 'none' || k0 === 'backfire') {
+        rerolled = [fA, fD];
+        fA = fq && fq.length ? fq.shift() : RNG.d20(s.cfg.seed, s.ply, s.dieK);
+        fD = fq && fq.length ? fq.shift() : RNG.d20(s.cfg.seed, s.ply, s.dieK + 1);
+        s.dieK += 2;
+      }
+    }
     s.lastRollPly = s.ply;
     const TA = fA + ctx.atkMod, TD = fD + ctx.defMod, margin = TA - TD;
     const raw = bandOf4(margin), o = outcome4(ctx, raw), band = o.band;
@@ -1612,6 +1689,7 @@
       lines: { att: ctx.atkLines.map(cp), def: ctx.defLines.map(cp) }, band, rawBand: raw, kind: 'none',
       dmgDef: 0, dmgAtt: 0, killedDef: false, killedAtt: false, armourCrack: null, movedIn: false, ranged: !!ctx.ranged, table: false,
       special: ctx.special ? ctx.special.id : null, power: !!act.power,
+      super: su ? su.id : null, superType: su ? su.type : null, rerolled, volley: null,
       defHpBefore, defMax, attHpBefore, attMax, p: od.p, kinds: od.kinds, ko: od.ko,
       // legacy readers (v3 battle screen, stats): same meaning as before
       mod: ctx.mod, breakdown: od.breakdown, kill: od.ko, hit: od.hit, dmgRolled: o.destroy ? 'destroy' : o.dmgDef, blocked: false,
@@ -1645,9 +1723,48 @@
     }
     if (defDead && !attDead) { att.kos = (att.kos || 0) + 1; addStars(s, at, 1 + (ctx.flags.starBonus || 0), attWasPawn, env); }
     if (attDead && !defDead) { def.kos = (def.kos || 0) + 1; addStars(s, d, 1, defWasPawn, env); }
+    if (su) superAfter(s, su, cev, att, def, side, env);
     s.pending = null;
     env.shield = null;
     return { at: findId(s, att.id), killed: defDead };
+  }
+
+  /** V5 after-effects (docs/V5-supers.md §1), after star / legend: heal · ward · volley · stun. Deterministic (no dice). */
+  const SUPER_VAL = { P: 1, N: 3, B: 3, R: 5, Q: 9, K: 10 };
+  function superAfter(s, su, cev, att, def, side, env) {
+    const landed = cev.kind === 'ko' || cev.kind === 'wound', ai = findId(s, att.id);
+    if (su.heal && landed && ai >= 0) heal(s, ai, su.heal, 'super', env);
+    if (su.ward && ai >= 0) addEffect(s, { kind: 'guard', owner: side, expires: 'ownerNextTurn', card: 'super:' + su.id, data: { pieceId: att.id, v: su.ward } }, env);
+    if (su.volley && landed) {
+      const j = volleyTarget(s, I(s, cev.to), side);
+      if (j >= 0) {
+        const q = s.board[j], amt = Math.min(su.volley, q.hp - 1);     // never K.O.s, never touches armour
+        if (amt > 0) {
+          q.hp -= amt; q.wounds = (q.wounds || 0) + 1;
+          env.ev.push({ t: 'damage', sq: S(s, j), id: q.id, side: q.side, amount: amt, hp: q.hp, source: 'super' });
+          cev.volley = S(s, j);
+        }
+      }
+    }
+    if (su.stun && !cev.killedDef && cev.dmgDef > 0) {
+      const di = findId(s, def.id);
+      if (def.cls === 'K') cev.stunImmune = true;                      // S9: Kings cannot be stunned
+      else if (di >= 0) { def.status.stun = true; cev.stunned = S(s, di); env.ev.push({ t: 'status', sq: S(s, di), id: def.id, status: 'stun', on: true, source: 'super' }); }
+    }
+  }
+  /** the volley splash square: the most valuable OTHER enemy (of `side`) on the 8 squares around `d` with ≥ 2 ❤
+   *  (P1 N3 B3 R5 Q9 K10; tie → lowest board index), or −1 */
+  function volleyTarget(s, d, side) {
+    const N = s.size, dc = d % N, dr = (d - dc) / N;
+    let best = -1, bv = -1;
+    for (let y = dr - 1; y <= dr + 1; y++) for (let x = dc - 1; x <= dc + 1; x++) {
+      if (x < 0 || y < 0 || x >= N || y >= N || (x === dc && y === dr)) continue;
+      const j = y * N + x, q = s.board[j];
+      if (!q || q.side === side || q.hp < 2) continue;
+      const v = SUPER_VAL[q.cls] || 1;
+      if (v > bv) { bv = v; best = j; }
+    }
+    return best;
   }
 
   function doRest(s, act, env) {
@@ -1740,7 +1857,7 @@
 
   // ---------------------------------------------------------------- enumeration for AI / tests
   function legalActions(state, opts) {
-    opts = Object.assign({ cards: true, strikes: true, fate: true, skills: true, specials: false }, opts || {});
+    opts = Object.assign({ cards: true, strikes: true, fate: true, skills: true, specials: false, supers: false }, opts || {});
     const s = state, out = [];
     if (s.over) return out;
     const side = s.turn, P = s.players[side], tier = tierOf(s), F = FX();
@@ -1748,6 +1865,7 @@
     const rest = restOn(s), autoQ = !!tier.autoQueen;
     const fateOk = opts.fate && tier.fate && P.fate > 0;
     const spOk = opts.specials && tier.elixir && (P.elixir || 0) >= D.ELIXIR.cost;     // V3: {…attack, special:true} variants
+    const suOk = opts.supers && tier.elixir && opposed(s);                              // V5: {…attack, super:true} when affordable
     // Command step
     if (!s.pending && !P.cardPlayed && opts.cards) {
       if (cardsOn(s)) {
@@ -1805,6 +1923,7 @@
         });
         if (opts.skills && p.cls === 'P' && skillReady(s, p, 'sutemi')) variants.push(Object.assign({}, base, { skill: 'sutemi' }));
         if (spOk) variants.push(Object.assign({}, base, { special: true }));
+        if (suOk) { const su = D.superFor(p); if (su.type !== 'charge' && (P.elixir || 0) >= su.cost) variants.push(Object.assign({}, base, { super: true })); }
         const n = variants.length;
         for (let v = 0; v < n; v++) {
           out.push(variants[v]);
@@ -1818,6 +1937,31 @@
       if (!s.pending && rest && p.hp < p.maxHp) out.push({ type: 'rest', sq: from });
     }
     if (s.pending || !moveCount) out.push({ type: 'pass' });
+    return out;
+  }
+
+  /** V5 (docs/V5-supers.md §1.2, §3): the battle window's options for from → to, in display order:
+   *  plain (⚔), the hero's own super (only for roster heroes, i.e. type ≠ charge) and «Натиск» (action {special:true}).
+   *  Each: {slot:'plain'|'hero'|'charge', id, type, cost, affordable, missing, name {en,ru}, line {en,ru}, vfx, fx (i18n key),
+   *  action (the fields to merge into the attack), odds (exact, the same opts.power as the STOP ghost), ko, wound, backfire,
+   *  delta {ko, wound, backfire} vs plain}. Returns null when a square is empty or the tier has no two-dice elixir. */
+  function supersFor(state, from, to, opts) {
+    const a = I(state, from), d = I(state, to);
+    if (a < 0 || d < 0 || !state.board[a] || !state.board[d] || !opposed(state) || !elixirOn(state)) return null;
+    opts = opts || {};
+    const att = state.board[a], el = state.players[att.side].elixir || 0, pw = !!opts.power;
+    const base = oddsIdx(state, a, d, { power: pw });
+    const mk = function (slot, su, action, o) {
+      const cost = su ? su.cost : 0;
+      return { slot, id: su ? su.id : null, type: su ? su.type : null, cost, affordable: el >= cost, missing: Math.max(0, cost - el),
+        name: su ? su.name : null, line: su ? su.line : null, vfx: su ? su.vfx : null, fx: su ? 'sup.fx.' + su.type : null,
+        action, odds: o, ko: o.ko, wound: o.wound, backfire: o.backfire,
+        delta: { ko: o.ko - base.ko, wound: o.wound - base.wound, backfire: o.backfire - base.backfire } };
+    };
+    const out = [mk('plain', null, { super: false, special: false }, base)];
+    const su = D.superFor(att);
+    if (su.type !== 'charge') out.push(mk('hero', su, { super: true, special: false }, oddsIdx(state, a, d, { power: pw, super: true })));
+    out.push(mk('charge', D.superFor(null), { super: false, special: true }, oddsIdx(state, a, d, { power: pw, special: true })));
     return out;
   }
 
@@ -1893,7 +2037,9 @@
     relocate, spiritAdd, flipSide, logLine, beat, moveGen, oddsIdx, combatCtx, baseHp, DIAG, ORTHO, ALL8,
     elixirOn, materialOn, clockTier, elixirAdd, goalOf, endByTime,
     // V4 (§2.2): the AI's helpers
-    opposed, bandOf4, outcome4, simHp4, table4, odds4, combatCtx4, oddsFromCtx
+    opposed, bandOf4, outcome4, simHp4, table4, odds4, combatCtx4, oddsFromCtx,
+    // V5
+    volleyTarget
   };
 
   return { engine: {
@@ -1906,6 +2052,9 @@
     elixir: function (state, side) { return state.players[side].elixir || 0; },
     canSpecial: function (state, side) { return !!tierOf(state).elixir && !state.over && (state.players[side || state.turn].elixir || 0) >= D.ELIXIR.cost; },
     special: function (state, sq) { const i = I(state, sq), p = i >= 0 ? state.board[i] : null; return p ? D.specialFor(p.army, p.cls) : null; },
+    // V5 (docs/V5-supers.md §1.2): the super of the piece on sq (roster hero's own, else «Натиск»), and the battle options
+    superOf: function (state, sq) { const i = I(state, sq), p = i >= 0 ? state.board[i] : null; return p ? D.superFor(p) : null; },
+    supersFor,
     /** display info for a piece object, a square ('e4') or a piece id ('p1-e2'); see data.pieceInfo */
     pieceInfo: function (state, piece, lang) {
       if (typeof piece === 'string') { const i = piece.indexOf('-') > 0 ? findId(state, piece) : I(state, piece); piece = i >= 0 ? state.board[i] : null; }
