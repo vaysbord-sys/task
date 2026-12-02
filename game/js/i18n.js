@@ -532,6 +532,15 @@
     ['hist.army.china', 'Liu Bei\'s companions and the Shu Han state, 184–264', 'Соратники Лю Бэя и царство Шу-Хань, 184–264']
   ]);
   // ===== /V3:army:china =====
+  // ===== V4 (docs/V4-combat.md §6): two-dice combat. Edit ONLY inside your own block; never rewrite this file. =====
+  // ===== V4:engine (combat outcomes, specials, lessons, coach, missions, help text) =====
+  rows([
+  ]);
+  // ===== /V4:engine =====
+  // ===== V4:ui (battle screen, dice tray, TAP TO CONTINUE, HP bar, badges, settings) =====
+  rows([
+  ]);
+  // ===== /V4:ui =====
 
   // ------------------------------------------------------------------ language state
   const listeners = [];
