@@ -961,3 +961,117 @@ html[data-view="classic"] .u-bdgs{ right:6%; bottom:calc(9% + 7px); }
 /* V4 §3.8: the time-up tally and King's Duel sit on the same opaque arena as the battle screen */
 .cine.timeup .cine-scrim{ background:radial-gradient(120% 80% at 50% 30%, #3B1A86 0%, #1A0840 55%, #0F0424 100%); }
 .cine-v4[data-phase="sequence"] .plate4 .pl-chips, .cine-v4[data-phase="tap"] .plate4 .pl-chips{ opacity:0; transition:opacity .2s; }
+/* ===== V41:battle — STOP dial (N6), badges under the feet (N5), win glow under the sprite (N7), trade moment ===== */
+.stop-dial .hr-track{ stroke:rgba(15,4,36,.82); stroke-width:11; }
+.stop-dial .hr-gold{ stroke:var(--gold); stroke-width:11; filter:drop-shadow(0 0 3px rgba(255,201,60,.8)); }
+.stop-dial .hr-gold.max{ stroke:#8D80B5; filter:none; }
+.stop-dial.in-arc .hr-gold{ stroke:#FFF3B0; }
+.stop-dial .dl-tail{ fill:none; stroke:rgba(255,255,255,.45); stroke-width:5; stroke-linecap:round; }
+.stop-dial .dl-dot{ fill:#FFF; stroke:var(--ink); stroke-width:2; }
+.stop-dial .dl-arrow{ fill:#FFF; stroke:var(--ink); stroke-width:2; stroke-linejoin:round; }
+.stop-dial.in-arc .dl-dot, .stop-dial.in-arc .dl-arrow{ fill:#FFF3B0; }
+.stop-dial.hit-gold .hr-gold{ stroke:#FFF; filter:drop-shadow(0 0 10px var(--gold)); }
+.stop-dial.missed .hr-gold{ opacity:.45; }
+.stop-btn .hold-txt{ top:50%; bottom:auto; translate:0 -50%; font-size:24px; letter-spacing:.04em; }
+.stop-btn{ overflow:visible; }
+.cine-v4 .stop-btn::before{ inset:12px; }
+@media (min-width:1000px) and (min-height:600px){ .stop-btn .hold-txt{ font-size:28px; } }
+.cine-v4 .hit-ghost.on{ white-space:nowrap; }
+/* N7: the winner's glow sits UNDER the fighter — its ground shadow turns into a gold halo at the feet */
+.cine-v4 .fighter.victor .f-shadow{ left:2%; right:2%; bottom:-9%; height:20%; transform:scaleX(1); background:radial-gradient(closest-side, rgba(255,226,120,.95), rgba(255,170,60,.55) 55%, rgba(255,140,40,0));
+  animation:haloPulse 1.1s ease-in-out infinite alternate; }
+@keyframes haloPulse{ from{ opacity:.75; scale:.92; } to{ opacity:1; scale:1.06; } }
+html[data-motion="reduced"] .cine-v4 .fighter.victor .f-shadow, .cine-v4.rm .fighter.victor .f-shadow{ animation:none; }
+/* N5: the wound number pops at the HP bar it drains, not over the body */
+.dmg-float.at-bar{ font-size:30px !important; z-index:9; }
+@media (min-width:1000px) and (min-height:600px){ .dmg-float.at-bar{ font-size:40px !important; } }
+.flyer.star.ground{ font-size:18px; }
+/* trade ("размен"): both team glows meet in a split, a seam flashes between the heroes, a TRADE! tag under the word */
+.cine-v4.trade .cine-scrim{ background:linear-gradient(100deg, var(--glow-you, rgba(124,58,237,.5)) 0%, rgba(26,8,64,.9) 48%, rgba(26,8,64,.9) 52%, var(--glow-foe, rgba(255,159,28,.4)) 100%),
+  radial-gradient(120% 80% at 50% 30%, #3B1A86 0%, #1A0840 55%, #0F0424 100%); }
+.trade-seam{ position:absolute; left:50%; top:16%; width:10px; height:46%; translate:-50% 0; rotate:10deg; border-radius:6px; pointer-events:none; z-index:4;
+  background:linear-gradient(180deg, transparent, #FFF3B0 20%, #FFF 50%, #FFF3B0 80%, transparent); box-shadow:0 0 18px 6px rgba(255,214,102,.7); animation:seamIn .9s var(--ease-out) forwards; }
+@keyframes seamIn{ 0%{ opacity:0; scale:1 .2; } 20%{ opacity:1; scale:1 1.05; } 70%{ opacity:.9; } 100%{ opacity:0; scale:1 1; } }
+.trade-tag{ position:absolute; left:50%; top:calc(25% + 34px); translate:-50% 0; display:flex; gap:8px; align-items:baseline; white-space:nowrap; padding:5px 12px; border-radius:14px;
+  background:rgba(15,4,36,.78); box-shadow:inset 0 0 0 2px var(--gold); color:var(--text); font:900 13px/1 var(--f-display); z-index:7; pointer-events:none; animation:wordStamp .24s var(--ease-stamp); }
+.trade-tag b{ color:var(--gold); font-size:17px; letter-spacing:.04em; }
+.cine-v4.trade .cine-sub.on{ top:calc(31.5% + 34px); }
+@media (min-width:1000px) and (min-height:600px){ .trade-tag{ top:calc(22% + 52px); font-size:16px; padding:7px 16px; } .trade-tag b{ font-size:22px; } .cine-v4.trade .cine-sub.on{ top:calc(31% + 44px); } }
+.cine-v4 .vs[data-dir="even"]{ color:var(--gold); }
+/* N5 board units: badges are small pills in the HP-bar row under the feet; the bar shortens to make room */
+.board{ --ubs:clamp(10px, calc(var(--sq) * .22), 16px); }
+.u-bdgs{ left:auto; right:3%; top:calc(91% + 3px); bottom:auto; translate:0 -50%; height:var(--ubs, 12px); justify-content:flex-end; align-items:center; gap:1px; }
+.u-bdg{ width:var(--ubs, 12px); height:var(--ubs, 12px); margin-left:0; }
+.match.desk .u-bdgs{ top:calc(91% + 4px); }
+.u-hpw[data-nb] .u-hp{ left:4%; width:calc(93% - var(--nb) * (var(--ubs, 12px) + 1px) - 3px); }
+html[data-view="classic"] .u-bdgs{ right:3%; bottom:auto; }
+html[data-view="hybrid"] .u-bdgs{ left:auto; right:calc(6% + var(--sq) * .32); justify-content:flex-end; }
+html[data-view="hybrid"] .u-hpw[data-nb] .u-hp{ left:4%; width:calc(100% - 10% - var(--sq) * .32 - var(--nb) * (var(--ubs, 12px) + 1px) - 4px); }
+/* N7 board winner: glow + rays are flat ellipses on the ground under the winner (inserted under its sprite) */
+.win-glow.under{ height:calc(var(--s) * .8); margin-top:calc(var(--s) * -.4); pointer-events:none; }
+.win-glow.under.mini{ height:calc(var(--s) * .6); margin-top:calc(var(--s) * -.3); }
+.win-rays.under{ opacity:.85; }
+.win-pulse.at-feet{ width:22px; height:22px; margin:-11px 0 0 -11px; }
+/* V41 dial polish: a bigger, brighter dial in the thumb zone; the hint sits beside it (never over the odds row) */
+.cine-v4 .stop-btn{ width:136px; height:136px; }
+.stop-dial .hr-track{ stroke:rgba(255,255,255,.2); stroke-width:13; }
+.stop-dial .hr-gold{ stroke-width:14; }
+.stop-dial .dl-tail{ stroke-width:7; }
+.cine-v4 .stop-btn::before{ inset:16px; }
+.cine-v4 .hold-zone .hold-hint{ bottom:auto; top:auto; }
+.cine-v4 .hold-zone:has(.stop-btn) .hold-hint{ position:absolute; left:calc(50% + 76px); right:auto; top:auto; bottom:44px; translate:0 0; width:max-content; max-width:min(150px, calc(50vw - 84px));
+  white-space:normal; text-align:left; font-size:12px; line-height:1.2; display:block; }
+.cine-v4.has-chooser .hold-zone:has(.stop-btn) .hold-hint{ display:block; }
+.trade-tag{ top:calc(25% - 50px); }
+.cine-v4.trade .cine-sub.on{ top:31.5%; }
+@media (max-height:700px) and (max-width:999px){ .cine-v4 .stop-btn{ width:112px; height:112px; } .cine-v4 .hold-zone:has(.stop-btn) .hold-hint{ left:calc(50% + 64px); bottom:34px; } .trade-tag{ top:calc(29% - 46px); } }
+@media (min-width:1000px) and (min-height:600px){
+  .cine-v4 .stop-btn{ width:150px; height:150px; }
+  .cine-v4 .hold-zone:has(.stop-btn) .hold-hint{ left:calc(50% + 86px); bottom:52px; max-width:220px; font-size:14px; }
+  .trade-tag{ top:calc(22% - 64px); } .cine-v4.trade .cine-sub.on{ top:31%; }
+}
+@media (min-width:1000px) and (min-height:600px){
+  .cine-v4 .hold-zone:has(.stop-btn) .hold-hint{ left:50%; translate:-50% 0; top:calc(100% + 8px); bottom:auto; max-width:320px; text-align:center; white-space:nowrap; }
+}
+/* ===== V41:fixer ===== */
+/* N5: the King-in-danger "!" sits at the left end of his HP bar, under the feet — never over his head or a piece in front */
+.u-alert{ left:clamp(2px, 12%, 14px); bottom:calc(9% + 4px); margin-left:0; width:clamp(14px, calc(var(--sq) * .26), 20px); height:clamp(14px, calc(var(--sq) * .26), 20px);
+  font-size:clamp(11px, calc(var(--sq) * .2), 15px); line-height:clamp(14px, calc(var(--sq) * .26), 20px); border-radius:6px; box-shadow:0 0 0 2px var(--ink); animation:alertPulse41 .9s ease-in-out infinite; z-index:3; }
+@keyframes alertPulse41{ 0%,100%{ transform:scale(1); } 50%{ transform:scale(1.18); } }
+html[data-motion="reduced"] .u-alert{ animation:none; }
+/* N6 phone: the STOP dial keeps clear of the bottom edge / home indicator */
+.cine-v4 .hold-zone{ bottom:calc(max(14px, env(safe-area-inset-bottom)) + 10px); }
+@media (max-height:700px) and (max-width:999px){ .cine-v4 .hold-zone{ bottom:max(14px, calc(env(safe-area-inset-bottom) + 4px)); } }
+/* after the throw, odds chips and the STOP button vanish at once (do not wait for a transition) */
+.cine-v4 .tray.thrown .odds-chips{ visibility:hidden; transition:none; }
+/* PERFECT / SPECIAL tags ride on the tray's top edge — never over the die */
+.cine-v4 .pf-chip{ top:-11px; left:12px; }
+.cine-v4 .pf-chip.sp{ top:-11px; left:auto; right:12px; }
+.cine-v4 .s-foe .pf-chip{ left:auto; right:12px; }
+.cine-v4 .s-foe .pf-chip.sp{ right:auto; left:12px; }
+/* desktop: the STOP dial sits in the middle of the dice tray (between the two dice), not between the fighters' bodies */
+@media (min-width:1000px) and (min-height:600px){
+  .cine-v4 .hold-zone{ top:calc(min(64.2%, 100% - var(--tray-h) - var(--below)) + 14px); bottom:auto; translate:-50% 0; }
+  .cine-v4.has-chooser .hold-zone{ top:calc(min(64.2%, 100% - var(--tray-h) - var(--below)) + 14px - 58px); }
+  .cine-v4 .hold-zone:has(.stop-btn) .hold-hint{ left:50%; translate:-50% 0; top:auto; bottom:calc(100% + 8px); max-width:none; white-space:nowrap; }
+  .cine-v4.has-chooser .hold-zone:has(.stop-btn) .hold-hint{ display:none; }
+  .cine-v4.show-h:not(.rolling) .vs{ opacity:0; }
+}
+/* desktop, short screens (1280×720): smaller tray so the fighters' feet and the win halo stay above it */
+@media (min-width:1000px) and (min-height:600px) and (max-height:820px){
+  .cine-v4{ --tray-h:200px; --die:84px; }
+  .cine-v4 .f-you, .cine-v4 .f-foe{ top:min(63%, calc(100% - var(--tray-h) - var(--below) - 6px)); height:min(430px, 46vh, calc(100% - var(--tray-h) - var(--below) - 116px)); }
+  .cine-v4 .stop-btn{ width:132px; height:132px; }
+}
+/* ===== /V41:fixer ===== */
+/* ===== V41:fixer (2) ===== */
+.cine-v4 .hold-zone.thrown:has(.stop-btn) .hold-hint{ display:none; }
+/* phone chooser: both buttons fit the width; ATTACK takes what it needs, SPECIAL gets the rest (no "НОКАУ…" cut) */
+@media (max-width:999px){
+  .cine-v4 .chooser{ max-width:calc(100vw - 20px); gap:6px; }
+  .cine-v4 .ch-b{ min-width:0; flex:0 1 auto; padding:0 10px; }
+  .cine-v4 .ch-special{ flex:1 1 auto; }
+  .cine-v4 .ch-b small{ max-width:100%; }
+}
+@media (max-width:380px){ .cine-v4 .ch-b{ font-size:14px; padding:0 8px; } .cine-v4 .ch-b small{ font-size:11px; } }
+/* ===== /V41:fixer (2) ===== */

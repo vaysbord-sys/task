@@ -9,22 +9,23 @@ const FX = require('../js/ui-fx.js').fx;
 const D20 = require('../js/d20.js').d20;
 const E = BC.engine;
 
-test('fx4 1: BC.fx.timeline — Normal A 1200 · D 2550 · R 2700 · TAP 4200 / 4800 / 6200; AI throws at O+600', () => {
+test('fx4 1 (V41 N4): BC.fx.timeline — Normal A 800 · D 1500 · R 1640 · TAP 3100 / 3700 / 4950; AI throws at O+600', () => {
   const n = FX.timeline('minor', 'normal');
-  assert.equal(n.A, 1200); assert.equal(n.dStart, 1350); assert.equal(n.D, 2550); assert.equal(n.cmp, 2600); assert.equal(n.R, 2700);
+  assert.equal(n.A, 800); assert.equal(n.dStart, 850); assert.equal(n.D, 1500); assert.equal(n.cmp, 1540); assert.equal(n.R, 1640);
   assert.equal(n.aiThrow, 600);
-  assert.deepEqual(n.tapAll, { minor: 4200, wound: 4800, ko: 6200 });
-  assert.equal(FX.timeline('wound', 'normal').tap, 4800);
-  assert.equal(FX.timeline('ko', 'normal').tap, 6200);
-  // the owner's "5 s sequence" from the first die landing: 3.0 / 3.6 / 5.0 s; AI open → TAP ≤ 6.8 s
-  assert.deepEqual(['minor', 'wound', 'ko'].map(g => FX.timeline(g).tap - n.A), [3000, 3600, 5000]);
-  assert.ok(n.aiThrow + n.tapAll.ko <= 6800);
+  assert.deepEqual(n.tapAll, { minor: 3100, wound: 3700, ko: 4950 });
+  assert.equal(FX.timeline('wound', 'normal').tap, 3700);
+  assert.equal(FX.timeline('ko', 'normal').tap, 4950);
+  // ~1 s quicker than V4 at every step (≈2 s quicker than the v3 build); K.O. TAP within 5 s of the throw (P4)
+  assert.ok(n.tapAll.ko <= 5000);
+  assert.ok(n.aiThrow + n.tapAll.ko <= 5600);
+  assert.ok(n.D - n.A >= 600, 'the second die still has its own beat');
 });
 
-test('fx4 2: Fast = ×0.5 (A 600, D 1275, R 1350, TAP 2100 / 2400 / 3100); reduced motion A 400, D 900, R 1000, TAP 2000 / 2300 / 2800', () => {
+test('fx4 2: Fast = ×0.5 (A 400, D 750, R 820, TAP 1550 / 1850 / 2475); reduced motion A 400, D 900, R 1000, TAP 2000 / 2300 / 2800', () => {
   const f = FX.timeline('minor', 'fast');
-  assert.equal(f.A, 600); assert.equal(f.D, 1275); assert.equal(f.R, 1350); assert.equal(f.aiThrow, 300);
-  assert.deepEqual(f.tapAll, { minor: 2100, wound: 2400, ko: 3100 });
+  assert.equal(f.A, 400); assert.equal(f.D, 750); assert.equal(f.R, 820); assert.equal(f.aiThrow, 300);
+  assert.deepEqual(f.tapAll, { minor: 1550, wound: 1850, ko: 2475 });
   const r = FX.timeline('ko', 'rm');
   assert.equal(r.A, 400); assert.equal(r.dStart, 500); assert.equal(r.D, 900); assert.equal(r.R, 1000);
   assert.deepEqual(r.tapAll, { minor: 2000, wound: 2300, ko: 2800 });
@@ -33,7 +34,7 @@ test('fx4 2: Fast = ×0.5 (A 600, D 1275, R 1350, TAP 2100 / 2400 / 3100); reduc
 });
 
 test('fx4 3: the dice land exactly where the timeline says (d20 timing2 at Normal, Fast and reduced motion)', () => {
-  [['normal', 1], ['fast', 0.5]].forEach(([sp, k]) => {
+  [['normal', 1], ['fast', 0.5], ['turbo', 0.1]].forEach(([sp, k]) => {
     const tl = FX.timeline('minor', sp);
     assert.equal(D20.timing2('att', k).land, tl.A, sp + ' attacker lands at A');
     assert.equal(tl.dStart + D20.timing2('def', k).land, tl.D, sp + ' defender lands at D');

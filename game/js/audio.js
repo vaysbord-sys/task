@@ -26,6 +26,9 @@
  *   gait(o) → gait name · cryRender(voice|id, sr) → {data, lastAt} · prerender(voiceIds) · setCries(bool) · criesOn()
  *   A voice is the 5th element `offset` (seconds into the buffer: the army answers the King's last syllable). New armies need
  *   no code: unknown armies use the Tokugawa (wood / taiko / rin / koto) tints. Cries Off keeps every other sound.
+ * V41 (N3): hit / clash / miss / crit (and ko / armour / victory / defeat, unchanged) use the v2 mix again: no impactBody /
+ *   woundDrip / whoosh layers; voice grunts (hit, crit, winSting, hurt) only with Battle cries On, which now defaults Off.
+ *   The dice and TAP cues are kept but quieter (≈ −4 dB) and less busy.
  */
 (function (root, factory) {
   var api = factory(root.BC || {});
@@ -804,25 +807,25 @@
     } },
     tick: { v: function (o, r) { return A(o) === 'maurya' ? [['tablaTin', 0, 0.9, 0.96 + 0.08 * r()]] : [['wood', 0, 0.9, 0.94 + 0.12 * r()]]; } },
     land: { v: function () { return [['land', 0, 1, 1]]; }, h: 'land' },
+    // V41 (N3): the battle impact family is the v2 mix again — one clean army drum / steel / flute per outcome; the
+    // synthetic voice layers (victim grunts) only when Battle cries are On (default Off).
     hit: { v: function (o) {
-      const g0 = o.soft ? 0.6 : 1, r0 = o.soft ? 1.12 : (o.heavy ? 0.9 : 1);        // V4: graze = soft, heavy blow = heavy
-      const out = [['impactBody', 0, g0, r0], A(o) === 'maurya' ? ['tablaDha', 0, 0.6 * g0, r0] : ['taikoBig', 0, 0.6 * g0, r0]];
-      if (o.heavy) out.push(['impactBody', 0.07, 0.6, 0.8], [A(o) === 'maurya' ? 'tablaDha' : 'taikoBig', 0.07, 0.5, 0.85]);
-      if (o.victim) { const g = grunt(o.victim, 'uh'); out.push([g[0], 0.02, 0.45 * g0, g[1]]); }
+      const M = A(o) === 'maurya', d = M ? 'tablaDha' : 'taikoBig';
+      const g0 = o.soft ? 0.6 : 1, r0 = o.soft ? 1.12 : 1;                          // V4: graze = soft (same v2 drum)
+      const out = [[d, 0, g0, r0]];                                                // v2 hit
+      if (o.heavy) out.push([M ? 'bayan' : 'taikoDon', 0.075, 0.55, 0.9]);         // heavy blow: a second, lower v2 drum
+      if (o.victim && S.cries) { const g = grunt(o.victim, 'uh'); out.push([g[0], 0.02, 0.35 * g0, g[1]]); }
       return out;
     }, h: 'hit' },
-    clash: { v: function (o) {
-      const out = A(o) === 'maurya' ? [['manjira', 0, 1, 1], ['manjira', 0.05, 0.8, 1.04]] : [['steel', 0, 1, 1], ['steel', 0.06, 0.8, 1.03]];
-      out.push(['woundDrip', 0.08, 0.5, 1], ['woundDrip', 0.16, 0.5, 1.06]);
-      return out;
+    clash: { v: function (o) {                                                     // v2 clash
+      return A(o) === 'maurya' ? [['manjira', 0, 1, 1], ['manjira', 0.05, 0.8, 1.04]] : [['steel', 0, 1, 1], ['steel', 0.06, 0.8, 1.03]];
     }, h: 'clash' },
-    miss: { v: function (o) {
+    miss: { v: function (o) {                                                      // v2 miss (+ the plate when a block is asked for)
       const out = [A(o) === 'maurya' ? ['bansuri', 0, 1, 1] : ['shaku', 0, 1, 1]];
-      if (o.block) { out.push(['shieldClang', 0, 1, A(o) === 'maurya' ? 0.9 : 1]); if (A(o) === 'maurya') out.push(['manjira', 0, 0.15, 1]); }
-      else out.push(['whoosh', 0, 0.7, 1.3]);
+      if (o.block) out.push(['shieldClang', 0, 0.6, A(o) === 'maurya' ? 0.9 : 1]);
       return out;
     } },
-    crit: { v: function (o) {
+    crit: { v: function (o) {                                                      // v2 crit
       let out;
       if (A(o) === 'maurya') {
         out = [['conch', 0, 1, 1]];
@@ -832,8 +835,7 @@
         [0, 1, 5, 7, 8, 12].forEach(function (n, k) { out.push(['koto', 0.04 + k * 0.045, 0.55 + 0.05 * k, st(n)]); });
         out.push(['rin', 0.34, 0.6, 1]);
       }
-      out.push(['impactBody', 0, 1, 0.85]);
-      if (o.victim) { const g = grunt(o.victim, 'uh'); out.push([g[0], 0.02, 0.55, g[1]]); }
+      if (o.victim && S.cries) { const g = grunt(o.victim, 'uh'); out.push([g[0], 0.02, 0.4, g[1]]); }
       return out;
     }, h: 'crit' },
     ko: { v: function (o) {
@@ -895,22 +897,25 @@
     // ---- V3 battle screen (§3), cries (§6.2), clock and King's Duel (§3.7)
     cry: { v: function (o) { return cryVoices(o.voice, o, 0.55, 0); } },
     cryWin: { v: function (o) { const g = grunt(o.voice, 'ha'); return [[g[0], 0, 0.8, g[1]]]; } },
-    hurt: { v: function (o) { const g = grunt(o.voice, 'uh'); return [[g[0], 0, 0.8, g[1]]]; } },
+    hurt: { v: function (o) {                                                      // V41: Cries Off → a soft v2 drum instead of a voice
+      if (!S.cries) return [[A(o) === 'maurya' ? 'bayan' : 'taikoDon', 0.04, 0.5, 0.85]];
+      const g = grunt(o.voice, 'uh'); return [[g[0], 0, 0.7, g[1]]];
+    } },
     shield: { v: function (o) { const out = [['shieldClang', 0, 1, A(o) === 'maurya' ? 0.9 : 1]]; if (A(o) === 'maurya') out.push(['manjira', 0, 0.15, 1]); return out; }, h: 'block' },
     wound: { v: function () { return [['woundDrip', 0, 0.6, 1]]; }, h: 'wound' },
     charge: { v: function () { return [['charge', 0, 0.22, 1]]; } },
     perfect: { v: function () { return [['spirit', 0, 1, 1.12], ['crown', 0, 0.6, 1]]; } },
     dieTick: { v: function (o) {
       const i = Math.max(0, Math.min(13, o.i == null ? 0 : o.i)), rate = (1.25 - 0.45 * i / 13) * dieRole(o);
-      return [['dieTick', 0, 0.85 - 0.35 * i / 13, rate], [tintTick(o), 0, 0.3, rate]];
+      return [['dieTick', 0, 0.5 - 0.22 * i / 13, rate], [tintTick(o), 0, 0.15, rate]];          // V41: quieter
     }, h: 'tick' },
-    dieClack: { v: function (o) { const k = Math.max(0, o.k || 0); return [['dieClack', 0, 0.9 * (1 - k / 5) + 0.1, (1 + 0.03 * k) * dieRole(o)]]; } },
-    dieTeeter: { v: function (o) { return [['dieTeeter', 0, 0.5, dieRole(o)]]; } },
-    dieTip: { v: function (o) { return [['dieTick', 0, 0.6, 0.7 * dieRole(o)]]; } },
-    dieSettle: { v: function (o) { const r = dieRole(o); return [['land', 0, 1, r], ['dieClack', 0, 1, 0.85 * r], ['dieClack', 0.07, 0.35, 0.95 * r], ['dieClack', 0.12, 0.15, r]]; }, h: 'dieLand' },
+    dieClack: { v: function (o) { const k = Math.max(0, o.k || 0); return [['dieClack', 0, 0.55 * Math.max(0, 1 - k / 5) + 0.08, (1 + 0.03 * k) * dieRole(o)]]; } },
+    dieTeeter: { v: function (o) { return [['dieTeeter', 0, 0.3, dieRole(o)]]; } },
+    dieTip: { v: function (o) { return [['dieTick', 0, 0.4, 0.7 * dieRole(o)]]; } },
+    dieSettle: { v: function (o) { const r = dieRole(o); return [['land', 0, 0.55, r], ['dieClack', 0, 0.6, 0.85 * r], ['dieClack', 0.07, 0.2, 0.95 * r], ['dieClack', 0.12, 0.08, r]]; }, h: 'dieLand' },
     // V4 §3.7: each die leaves the hand with a short whoosh; TAP TO CONTINUE arms with a soft two-note chime
-    dieThrow: { v: function (o) { const r = dieRole(o); return [['whoosh', 0, 0.5, 1.7 * r], ['dieClack', 0.02, 0.25, 1.2 * r]]; } },
-    tapReady: { v: function () { return [['koto', 0, 0.4, st(7)], ['koto', 0.1, 0.42, st(12)]]; } },
+    dieThrow: { v: function (o) { const r = dieRole(o); return [['whoosh', 0, 0.3, 1.7 * r], ['dieClack', 0.02, 0.15, 1.2 * r]]; } },
+    tapReady: { v: function () { return [['koto', 0, 0.28, st(7)], ['koto', 0.1, 0.3, st(12)]]; } },
     winSting: { v: function (o) {
       const out = [], m = o.mini ? 0.6 : 1, M = A(o) === 'maurya', p = M ? 'sitar' : 'koto', notes = M ? [0, 4, 7, 12] : [0, 5, 7, 12];
       notes.forEach(function (n, k) { out.push([p, k * 0.07, (0.6 + 0.2 * k / 3) * m, st(n)]); });
@@ -918,7 +923,7 @@
       if (M) out.push(['tablaDha', 0, 1, 1], ['ghanta', 0.28, 0.3, 1], ['ghungroo', 0.30, 0.3, 1]);
       else out.push(['taikoBig', 0, 0.8, 1], ['rin', 0.28, 0.35, 1]);
       out.push(['confettiPop', 0, 0.8, 1]);
-      if (o.voice) { const g = grunt(o.voice, 'ha'); out.push([g[0], 0.05, 0.5, g[1]]); }
+      if (o.voice && S.cries) { const g = grunt(o.voice, 'ha'); out.push([g[0], 0.05, 0.5, g[1]]); }
       return out;
     }, h: 'confetti' },
     confetti: { v: function () { return [['confettiPop', 0, 0.8, 1]]; }, h: 'confetti' },
@@ -992,13 +997,13 @@
   // ------------------------------------------------------------------ runtime
   const S = {
     ctx: null, master: null, sfx: null, comp: null, buffers: {}, volume: 0.6, muted: false, haptics: true, army: 'tokugawa',
-    voices: [], playCount: 0, bound: false, cries: true, reduced: false
+    voices: [], playCount: 0, bound: false, cries: false, reduced: false
   };
-  (function readSettings() {       // bc1.settings.cries (default on) — the shell writes it; setCries() keeps us in sync
+  (function readSettings() {       // bc1.settings.cries (V41: default Off) — the shell writes it; setCries() keeps us in sync
     try {
       const ls = typeof localStorage !== 'undefined' ? localStorage : null, raw = ls && ls.getItem('bc1.settings');
       const s = raw ? JSON.parse(raw) : null;
-      if (s && s.cries === false) S.cries = false;
+      if (s && s.cries === true && s.criesV41) S.cries = true;   // V41: a v3-era stored cries:true (no criesV41 mark) is reset to Off
       if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) S.reduced = true;
     } catch (e) { /* storage blocked */ }
   })();
@@ -1078,7 +1083,7 @@
     opts = opts || {};
     const id = cueId(cue);
     if (!id) return 0;
-    if (id === 'cry' && !S.cries) return 0;            // Battle cries: Off keeps the bubble (UI) and drops only the voice
+    if ((id === 'cry' || id === 'cryWin') && !S.cries) return 0;   // Battle cries: Off keeps the bubble (UI) and drops only the voice
     const def = CUES[id];
     if (opts.haptic !== false && def.h) haptic(typeof def.h === 'function' ? def.h(cueOpts(opts)) : def.h);
     if (!S.ctx || S.muted) return 0;

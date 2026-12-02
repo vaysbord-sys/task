@@ -49,18 +49,20 @@ test('teeterFor picks the neighbour whose zone differs most from the result zone
   assert.deepStrictEqual(D.plan(7, 3, { zones }), D.plan(7, 3, { zones }), 'deterministic');
 });
 
-/* V4 (docs/V4-combat.md §3.2): two dice, each a PURE pose of time. The attacker die lands at 1200 ms; the defender die
-   (thrown at 1350) takes 1200 ms with a longer teeter (it decides). Faces stay an input. */
-test('V4 timing2: att fly 150 · tumble 700 (7 faces) · teeter 200 · tip 150 → land 1200; def tumble 650 (6) · teeter 300 · tip 100 → 1200; Fast ×0.5', () => {
+/* V4 (docs/V4-combat.md §3.2) + V41 (owner N4): two dice, each a PURE pose of time, ~2 s quicker than the v3 build — the
+   attacker die lands at 800 ms; the defender die (thrown at 850) takes 650 ms with a longer teeter (it decides). Faces stay
+   an input. The tumble is a free spin about a random 3D axis (different per seed) that only comes to rest at the end. */
+test('V41 timing2: att fly 110 · tumble 490 · teeter 120 · tip 80 → land 800; def fly 100 · tumble 340 · teeter 150 · tip 60 → 650; Fast ×0.5', () => {
   const a = D.timing2('att', 1), d = D.timing2('def', 1);
-  assert.deepEqual([a.fly, a.tumble, a.teeter, a.tip, a.n, a.land], [150, 700, 200, 150, 7, 1200]);
-  assert.deepEqual([d.fly, d.tumble, d.teeter, d.tip, d.n, d.land], [150, 650, 300, 100, 6, 1200]);
+  assert.deepEqual([a.fly, a.tumble, a.teeter, a.tip, a.land], [110, 490, 120, 80, 800]);
+  assert.deepEqual([d.fly, d.tumble, d.teeter, d.tip, d.land], [100, 340, 150, 60, 650]);
   assert.ok(d.teeter > a.teeter, 'the second die teeters longer');
-  assert.equal(D.timing2('att', 0.5).land, 600);
+  assert.equal(D.timing2('att', 0.5).land, 400);
+  assert.equal(D.timing2('def', 0.5).land, 325);
   assert.equal(D.timing2('att', 1, true).land, 400, 'reduced motion: 4 faces × 100 ms');
 });
 
-test('V4 plan2/poseAt: adjacent walk ending on the teeter face, face changes at 150 + 700·(i/7)^1.7, phases fly→tumble→teeter→tip→settle→settled, ends on the face', () => {
+test('V41 plan2/poseAt: phases fly→tumble→teeter→tip→settle→settled, ends exactly on the face, pure; walk adjacent (reduced-motion fade)', () => {
   for (let seed = 1; seed <= 40; seed++) for (const role of ['att', 'def']) {
     const face = 1 + (seed * 7) % 20;
     const P = D.plan2({ face, seed: seed * 7919, role, size: 64 });
@@ -71,15 +73,31 @@ test('V4 plan2/poseAt: adjacent walk ending on the teeter face, face changes at 
     for (let t = 0; t <= P.tm.total; t += 5) { const ph = D.poseAt(P, t).phase; if (seen[seen.length - 1] !== ph) seen.push(ph); }
     assert.deepEqual(seen, ['fly', 'tumble', 'teeter', 'tip', 'settle', 'settled'], role + ' ' + seed);
     const end = D.poseAt(P, P.tm.total);
-    assert.equal(end.phase, 'settled'); assert.equal(end.ty, 0); assert.equal(end.sx, 1);
-    assert.deepEqual(D.poseAt(P, 777), D.poseAt(P, 777), 'pure');
+    assert.equal(end.phase, 'settled'); assert.equal(end.ty, 0); assert.equal(end.sx, 1); assert.equal(end.blur, 0);
+    assert.deepEqual(D.poseAt(P, 377), D.poseAt(P, 377), 'pure');
   }
   const A = D.plan2({ face: 13, seed: 5, role: 'att' });
-  for (let i = 0; i <= 7; i++) assert.ok(Math.abs(A.times[i] - (150 + 700 * Math.pow(i / 7, 1.7))) <= 1);
-  // at least 2 hops (ground contacts after the throw lands) and squash at contact
   assert.ok(A.contacts.length >= 3);
   const sq = D.poseAt(A, A.contacts[0] + 25);
   assert.ok(sq.sy < 0.95 && sq.sx > 1, 'squash on landing');
+});
+
+test('V41 N4: a random 3D tumble — the axis differs between throws, the die is blurred and far from its rest pose mid-air, at rest only at the end', () => {
+  const qd = (a, b) => 1 - Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]);     // 0 = same orientation
+  const axes = new Set();
+  for (let seed = 1; seed <= 30; seed++) {
+    const P = D.plan2({ face: 7, seed: seed * 104729, role: 'att' });
+    axes.add(P.axis.map(x => x.toFixed(2)).join(','));
+    assert.ok(Math.abs(P.turns) >= 3 * 2 * Math.PI, 'at least 3 turns');
+    const rest = D.poseAt(P, P.tm.total).q;
+    const mid = D.poseAt(P, P.tm.fly + P.tm.tumble * 0.4);
+    assert.ok(mid.blur > 0.5, 'motion blur mid-air');
+    // early in the tumble the orientation keeps changing fast (no readable face): poses 20 ms apart differ clearly
+    const a1 = D.poseAt(P, 150).q, a2 = D.poseAt(P, 170).q;
+    assert.ok(qd(a1, a2) > 1e-3, 'spinning fast at t=150 (seed ' + seed + ')');
+    assert.ok(qd(D.poseAt(P, P.tm.land).q, rest) < 0.02, 'lands on the face');
+  }
+  assert.ok(axes.size >= 25, 'a different spin axis nearly every throw: ' + axes.size);
 });
 
 test('V4 teeterFor understands the result kinds (ko / wound / none / backfire): it rocks between two different colours when it can', () => {

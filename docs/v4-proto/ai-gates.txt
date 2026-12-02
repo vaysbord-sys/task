@@ -1,0 +1,18 @@
+V4 gates (docs/V4-combat.md §8.4) · tier v4 · 5:00 clock · 4 s per action
+PASS Hard beats v3-Hard                            86.8% (n=400)                               ≥ 70%
+PASS Hard beats Normal                             67.3% (n=400)                               ≥ 60%
+PASS Normal beats Easy                             91.3% (n=400)                               ≥ 80%
+PASS Hard beats Easy                               92.0% (n=200)                               ≥ 90%
+PASS Easy mirror: captures / attacks per turn      19.4 / 0.48                                 ≥ 12 / ≥ 0.25
+PASS First move, Normal mirror (p1 score)          56.4%                                       42–58%
+PASS First move, Hard mirror (p1 score)            56.8%                                       42–58%
+PASS Pace, Normal mirror: captures                 15.5                                        14–22
+PASS Pace, Normal mirror: wounded alive            0.89                                        ≤ 1.5
+PASS Pace, Normal mirror: no-change attacks        17.3%                                       ≤ 20%
+PASS Pace, Normal mirror: real time P50 / P90 (min)7.98 / 8.68                                 P90 ≤ 9.6
+PASS Think time Node p50/p95: Hard                 85.6 / 118.5 ms (n=200)                     p95 ≤ 150 ms
+PASS Think time Node p50/p95: Normal               4.6 / 13.5 ms                               p95 ≤ 60 ms
+PASS Think time Node p50/p95: Easy                 0.4 / 0.9 ms                                p95 ≤ 20 ms
+PASS Determinism (positions × levels, 2 runs)      150 / 150                                   all identical
+info greedy vs random 100.0% · Normal vs random 100.0% · Normal mirror specials/match 8.0 · backfire 2.2% · regicide 18.0% · Hard mirror captures 15.6 · 19.2 min
+exit 0

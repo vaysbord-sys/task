@@ -625,6 +625,41 @@
     ['howto.c8.b', 'Hold the button. Let go on gold: +1 to your die.', 'Держи кнопку. Отпусти на золоте: +1 к броску.']
   ]);
   // ===== /V4:ui =====
+  // ===== V41:battle (STOP dial, trade moment) =====
+  rows([
+    ['fx.stop', 'STOP', 'СТОП'],
+    ['fx.stopHint', 'Tap STOP when the arrow is on gold: +1 to your die', 'Жми «СТОП», когда стрелка на золоте: +1 к броску'],
+    ['fx.goldGhost', 'Gold → {t}', 'Золото → {t}'],
+    ['tut.hold4', 'Tap STOP when the arrow is on gold: +1 to your die', 'Жми «СТОП», когда стрелка на золоте: +1 к броску'],
+    ['howto.c8.b', 'An arrow runs round the dial. Tap STOP on gold: +1 to your die.', 'Стрелка бежит по кругу. Жми «СТОП» на золоте: +1 к броску.'],
+    ['fx.trade', 'TRADE!', 'РАЗМЕН!'],
+    ['fx.tradeEven', 'Even dice', 'Ровные броски'],
+    ['fx.tradeBack', 'It bounced back', 'Удар вернулся']
+  ]);
+  // ===== /V41:battle =====
+  // ===== V41:hub (hub carousel + rival dice, results podium: Winner / MVP / Trade) =====
+  rows([
+    ['hub.vsMark', 'VS', '⚔'],
+    ['hub.reroll', 'Roll another rival', 'Другой соперник'],
+    ['res.role.winner', 'Winner', 'Победитель'],
+    ['res.role.second', 'Runner-up hero', 'Второй герой'],
+    ['res.role.yourBest', 'Your best fighter', 'Твой лучший боец'],
+    ['res.role.rivalMvp', 'Rival MVP', 'MVP соперника'],
+    ['res.rival', 'Rival', 'Соперник'],
+    ['res.blocksN', '{n} blocks', 'блоков: {n}'],
+    ['res.trade', 'TRADE!', 'РАЗМЕН!'],
+    ['res.tradeSub', 'Even fight: nobody gave way', 'Равный бой: никто не уступил']
+  ]);
+  // ===== /V41:hub =====
+  // ===== V41:fixer (final-screen fallbacks, plural) =====
+  rows([
+    ['res.blocks1', '1 block', 'блоков: 1'],
+    ['res.role.yourKing', 'Your King', 'Твой король'],
+    ['res.role.beaten', 'Defeated', 'Побеждён'],
+    ['res.guardKing', 'Guard your King: a ! at his feet means danger', 'Береги Короля: «!» у его ног — опасность'],
+    ['fx.stopHint', 'Tap STOP on gold: +1 to your die', 'Жми «СТОП» на золоте: +1 к броску']
+  ]);
+  // ===== /V41:fixer =====
 
   // ------------------------------------------------------------------ language state
   const listeners = [];

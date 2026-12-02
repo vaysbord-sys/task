@@ -58,7 +58,8 @@
   }
   function startMatch(st, kind) {
     saveSetup(st);
-    M().start({ kind: kind || 'quick', opponent: st.opponent, army: st.army, rival: st.rival });
+    var rv = st.rival === 'random' && st.shown && st.shown !== st.army ? st.shown : st.rival;   // V41 N1: the rival you saw
+    M().start({ kind: kind || 'quick', opponent: st.opponent, army: st.army, rival: rv });
     A().go('match', {}, { replace: false });
   }
   function startLesson(id, army) {
@@ -76,68 +77,173 @@
     return w;
   }
 
-  // ================================================================== HUB = PLAY mode (V3 §4.2, U §2)
+  // ================================================================== HUB = PLAY mode (V3 §4.2, U §2; V41 N1/N2)
+  /* V41: the characters are the hero in the CENTRE — a swipe/drag/scroll carousel of every army's King (neighbours
+     peek in at the sides), the rival King faces you on desktop — and every action lives in the bottom thumb zone.
+     Nobody hides behind a "?": a 🎲 rival is a real, randomly picked army shown in full colour (re-picked on every
+     visit and on a tap of the dice chip); the match is played against exactly the rival you saw. */
+  function pickRival(army, not) {
+    var pool = armies().filter(function (x) { return x !== army; });
+    if (pool.length > 1 && not) pool = pool.filter(function (x) { return x !== not; });
+    if (!pool.length) return A().otherArmy(army);
+    return pool[Math.floor(Math.random() * pool.length) % pool.length];   // UI-only pick (not engine randomness)
+  }
   var hub = {};
   hub.mount = function (el, p) {
     hub._el = el; hub._p = p;
     var st = setup(), ids = armies();
-    var root = h('div.hub');
+    st.shown = pickRival(st.army);
+    var rivalShown = function () { return st.rival === 'random' ? st.shown : st.rival; };
+    var root = h('div.hub.v41');
     el.appendChild(root);
     root.appendChild(ui().topBar({ menu: { kind: 'hub' } }));
     root.appendChild(h('div.hub-logo', h('div.logo-glow'), h('img.logo', { src: 'assets/ui/logo.webp', alt: 'TIMURAJI · Battle Chess' })));
-    // the King stage: your army's King, big, breathing; ‹ › (or swipe) cycle every playable army
-    var kingBox = h('div.hub-kings');
-    var mine = figure(kingArt(st.army), 'hub-king');
-    var rivalShown = function () { return st.rival === 'random' ? A().otherArmy(st.army) : st.rival; };
-    var rival = figure(kingArt(rivalShown()), 'hub-rival', true);
+
+    // ---- the stage: your King carousel (+ the rival King on desktop)
+    var stage = h('div.hub-kings.hub-stage', { 'data-testid': 'hub-stage' });
+    var car = h('div.hub-car', { 'data-testid': 'hub-car' });
+    var items = ids.map(function (id) {
+      var f = figure(kingArt(id), 'car-item');
+      f.dataset.army = id;
+      f.setAttribute('aria-label', ui().armyLabel(id));
+      car.appendChild(f);
+      return f;
+    });
+    var mine = items[ids.indexOf(st.army)] || items[0];
     var nameEl = h('div.hub-army.stroke', { 'data-testid': 'hub-army' }, ui().armyLabel(st.army).toUpperCase());
+    var rival = figure(kingArt(rivalShown()), 'hub-rival', true);
+    rival.setAttribute('data-testid', 'hub-rival');
+    var rivalName = h('div.rv-name.stroke-sm');
+    var rivalPlate = h('button.rv-plate', { type: 'button', 'data-testid': 'rival-plate', 'aria-label': T('hub.vs', { army: '' }).trim(), onClick: function () { cycleRival(); } }, rivalName, ui().icon('next', 'rv-go'));
+    var vsMark = h('div.hub-vs.stroke', T('hub.vsMark'));
+    var vsChip = h('button.vs-chip', { type: 'button', 'data-testid': 'vs-chip', onClick: function () { cycleRival(); } });
+    var dice = h('button.dice-chip', { type: 'button', 'data-testid': 'rival-dice', 'aria-label': T('hub.reroll'), title: T('hub.reroll'),
+      onClick: function (e) { e.stopPropagation(); reroll(); } }, ui().icon('dice'));
+
+    function spacing() {
+      var w = car.clientWidth || window.innerWidth;
+      return isDesktop() ? Math.min(210, w * 0.36) : Math.min(190, w * 0.44);
+    }
+    var dragDx = 0;
+    function layout() {
+      var cur = ids.indexOf(st.army), n = ids.length, sp = spacing();
+      items.forEach(function (f, i) {
+        var o = i - cur;
+        if (o > n / 2) o -= n; if (o < -n / 2) o += n;
+        var x = o + dragDx / sp, a = Math.min(1, Math.abs(x));
+        f.style.transform = 'translateX(-50%) translateX(' + (x * sp).toFixed(1) + 'px) scale(' + (1 - 0.4 * a).toFixed(3) + ')';
+        f.style.opacity = Math.abs(x) > 1.55 ? '0' : String(1 - 0.45 * a);
+        f.style.zIndex = String(10 - Math.round(Math.abs(x) * 3));
+        f.classList.toggle('cur', o === 0);
+        f.classList.toggle('side', o !== 0);
+        f.setAttribute('aria-hidden', String(o !== 0));
+      });
+      mine = items[cur];
+    }
     function paintRival() {
-      var r = rivalShown();
+      var r = rivalShown(), rnd = st.rival === 'random';
       rival.querySelector('img').src = kingArt(r);
-      rival.classList.toggle('random', st.rival === 'random');
+      rival.classList.toggle('random', rnd);
+      rival.dataset.army = r;
+      rivalName.textContent = ui().armyLabel(r);
+      rivalPlate.classList.toggle('rnd', rnd);
+      if (rnd) rivalPlate.insertBefore(dice, rivalName); else if (dice.parentNode) dice.remove();
       vsChip.innerHTML = '';
-      vsChip.appendChild(st.rival === 'random' ? h('span.vs-dice', ui().icon('dice')) : BC.hud.bust(kingArt(st.rival), 'vs-head', true));
-      vsChip.appendChild(h('span', T('hub.vs', { army: st.rival === 'random' ? T('army.random') : ui().armyLabel(st.rival) })));
+      var head = h('span.vs-headwrap', BC.hud.bust(kingArt(r), 'vs-head', true));
+      if (rnd) head.appendChild(h('span.vs-dice-mini', ui().icon('dice')));
+      vsChip.appendChild(head);
+      vsChip.appendChild(h('span', T('hub.vs', { army: ui().armyLabel(r) })));
       vsChip.appendChild(ui().icon('next', 'vs-go'));
+      vsChip.dataset.rival = r; vsChip.classList.toggle('rnd', rnd);
+    }
+    function bump(node) {
+      if (A().reducedMotion() || !node.animate) return;
+      node.animate([{ transform: 'translateY(0) scale(1)' }, { transform: 'translateY(-14px) scale(1.04)', offset: 0.45 }, { transform: 'translateY(0) scale(1)' }],
+        { duration: 380, easing: 'cubic-bezier(.34,1.56,.64,1)' });
     }
     function switchArmy(dir) {
       var i = ids.indexOf(st.army);
       st.army = ids[(i + dir + ids.length) % ids.length];
       if (st.rival === st.army) st.rival = 'random';
+      if (st.shown === st.army) st.shown = pickRival(st.army);
       saveSetup(st);
-      mine.querySelector('img').src = kingArt(st.army);
       nameEl.textContent = ui().armyLabel(st.army).toUpperCase();
-      paintRival();
+      dragDx = 0; layout(); paintRival();
       A().sound('select', { army: st.army });
-      if (!A().reducedMotion()) {
-        mine.animate([{ transform: 'translateX(' + (dir * 40) + 'px) translateY(0)', opacity: 0 }, { transform: 'translateY(-30px)', opacity: 1, offset: 0.5 }, { transform: 'translateY(0)' }],
-          { duration: 420, easing: 'cubic-bezier(.34,1.56,.64,1)' });
-      }
+      var img = mine.querySelector('.fg-img'); if (img) bump(img);
+    }
+    function goTo(army) { var d = ids.indexOf(army) - ids.indexOf(st.army), n = ids.length; if (d > n / 2) d -= n; if (d < -n / 2) d += n; if (d) switchArmy(d); }
+    function reroll() {
+      if (st.rival !== 'random') st.rival = 'random';
+      st.shown = pickRival(st.army, st.shown);
+      saveSetup(st); paintRival();
+      A().sound('select', { army: st.shown });
+      var img = rival.querySelector('.fg-img'); if (img) bump(img);
     }
     function cycleRival() {
       var pool = ['random'].concat(ids.filter(function (x) { return x !== st.army; }));
       st.rival = pool[(pool.indexOf(st.rival) + 1) % pool.length];
+      if (st.rival === 'random') st.shown = pickRival(st.army, st.shown);
       saveSetup(st); paintRival();
-      A().sound('select', { army: st.rival === 'random' ? st.army : st.rival });
+      A().sound('select', { army: rivalShown() });
+      var img = rival.querySelector('.fg-img'); if (img) bump(img);
     }
-    var swiped = false;
-    mine.addEventListener('click', function () { if (swiped) { swiped = false; return; } A().sound('tap'); A().go('army', { army: st.army }); });
-    rival.addEventListener('click', function () { cycleRival(); });
-    var sx = null;
-    kingBox.addEventListener('pointerdown', function (e) { sx = e.clientX; });
-    kingBox.addEventListener('pointerup', function (e) {
-      if (sx != null && Math.abs(e.clientX - sx) > 50) { swiped = true; setTimeout(function () { swiped = false; }, 400); switchArmy(e.clientX < sx ? 1 : -1); }   // a drag is not a click
-      sx = null;
+    // drag / swipe (pointer), wheel / trackpad scroll, tap a neighbour to bring it to the centre
+    var sx = null, sy = 0, moved = false, swallow = false;
+    car.addEventListener('pointerdown', function (e) { sx = e.clientX; sy = e.clientY; moved = false; });
+    car.addEventListener('pointermove', function (e) {
+      if (sx == null) return;
+      var dx = e.clientX - sx;
+      if (!moved && Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(e.clientY - sy)) { moved = true; car.classList.add('dragging'); try { car.setPointerCapture(e.pointerId); } catch (er) { /* synthetic */ } }
+      if (moved) { dragDx = Math.max(-spacing() * 1.2, Math.min(spacing() * 1.2, dx)); layout(); }
     });
-    kingBox.appendChild(rival); kingBox.appendChild(mine);
-    kingBox.appendChild(ui().iconBtn('back', T('a11y.prevArmy'), function () { switchArmy(-1); }, { class: 'chev chev-l', 'data-testid': 'army-prev' }));
-    kingBox.appendChild(ui().iconBtn('next', T('a11y.nextArmy'), function () { switchArmy(1); }, { class: 'chev chev-r', 'data-testid': 'army-next' }));
-    kingBox.appendChild(ui().iconBtn('friends', T('hub.seeArmy'), function () { A().go('army', { army: st.army }); }, { class: 'hub-roster', 'data-testid': 'see-army' }));
-    root.appendChild(kingBox);
-
-    var vsChip = h('button.vs-chip', { type: 'button', 'data-testid': 'vs-chip', onClick: function () { cycleRival(); } });
+    function endDrag(e) {
+      if (sx == null) return;
+      var dx = e && e.clientX != null ? e.clientX - sx : dragDx;
+      car.classList.remove('dragging');
+      sx = null;
+      if (moved) {
+        swallow = true; setTimeout(function () { swallow = false; }, 300);   // a drag is not a click
+        if (Math.abs(dx) > Math.min(60, spacing() * 0.28)) switchArmy(dx < 0 ? 1 : -1); else { dragDx = 0; layout(); }
+      }
+      moved = false;
+    }
+    car.addEventListener('pointerup', endDrag);
+    car.addEventListener('pointercancel', function () { car.classList.remove('dragging'); sx = null; moved = false; dragDx = 0; layout(); });
+    var wheelAt = 0;
+    stage.addEventListener('wheel', function (e) {
+      var d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (Math.abs(d) < 12) return;
+      e.preventDefault();
+      var now = Date.now(); if (now - wheelAt < 380) return; wheelAt = now;
+      switchArmy(d > 0 ? 1 : -1);
+    }, { passive: false });
+    items.forEach(function (f) {
+      f.addEventListener('click', function () {
+        if (swallow) return;
+        if (f.dataset.army !== st.army) { goTo(f.dataset.army); return; }
+        A().sound('tap'); A().go('army', { army: st.army });
+      });
+    });
+    rival.addEventListener('click', function () { cycleRival(); });
+    stage.appendChild(car);
+    stage.appendChild(h('div.hub-rival-wrap', rival, rivalPlate));
+    stage.appendChild(vsMark);
+    stage.appendChild(ui().iconBtn('back', T('a11y.prevArmy'), function () { switchArmy(-1); }, { class: 'chev chev-l', 'data-testid': 'army-prev' }));
+    stage.appendChild(ui().iconBtn('next', T('a11y.nextArmy'), function () { switchArmy(1); }, { class: 'chev chev-r', 'data-testid': 'army-next' }));
+    stage.appendChild(ui().iconBtn('friends', T('hub.seeArmy'), function () { A().go('army', { army: st.army }); }, { class: 'hub-roster', 'data-testid': 'see-army' }));
+    root.appendChild(stage);
+    var dots = h('div.hub-dots');
+    function paintDots() { dots.innerHTML = ''; ids.forEach(function (id) { dots.appendChild(h('i' + (id === st.army ? '.on' : ''))); }); }
+    root.appendChild(h('div.hub-names', h('div.hub-me', nameEl, dots), h('div.hub-vsline', vsChip)));
     paintRival();
-    // difficulty: always visible (point 23)
+    var _layout = layout; layout = function () { _layout(); paintDots(); };
+    layout();
+    hub._onResize = function () { layout(); };
+    window.addEventListener('resize', hub._onResize);
+    requestAnimationFrame(function () { layout(); });
+
+    // ---- the thumb zone: difficulty, PLAY, modes
     var diff = ui().seg(OPPS.map(function (o) {
       return { v: o, node: h('span.df-in', ui().icon(OPP_ICON[o]), h('span', T(OPP_KEY[o]))) };
     }), st.opponent, function (v) { st.opponent = v; st.picked = true; saveSetup(st); }, 'seg-wide diff-seg');
@@ -172,20 +278,19 @@
     friend.innerHTML = '';
     friend.appendChild(ui().icon('friends', 'mode-ic'));
     friend.appendChild(h('span.btn-label.stroke', T('hub.friend')));
-    var center = h('div.hub-center',
-      nameEl, vsChip,
-      h('div.diff-label', T('hub.difficulty')), diff,
+    var center = h('div.hub-center.hub-thumb',
+      diff,
       play,
       saved ? h('button.textbtn.new-game', { type: 'button', 'data-testid': 'new-battle', onClick: function () { A().sound('tap'); M().discard(); hub.onLang(); } }, T('hub.newBattle')) : null,
-      h('div.hub-modes', tut, camp, friend),
-      h('button.textbtn.see-army', { type: 'button', onClick: function () { A().sound('tap'); A().go('army', { army: st.army }); } }, T('hub.seeArmy')));
+      h('div.hub-modes', tut, camp, friend));
     root.appendChild(center);
     if (tutNew && !A().reducedMotion() && !A().progress.hints.hubTutHand) {
       A().progress.hints.hubTutHand = true; A().saveProgress();
       tut.appendChild(h('span.tut-hand', ui().icon('hand')));
     }
+    hub._st = st;
   };
-  hub.unmount = function () {};
+  hub.unmount = function () { if (hub._onResize) window.removeEventListener('resize', hub._onResize); hub._onResize = null; };
   hub.onLang = rerender(hub);
 
   /** first PLAY with 0 lessons: "New here?" (U §2.3) */
@@ -453,19 +558,89 @@
     var won = draw ? false : (hot ? true : !!r.win);
     var winSide = over.winner || 'p1';
     var meSide = hot ? (draw ? 'p1' : winSide) : r.human;
-    var root = h('div.results' + (draw ? '.draw' : won ? '.won' : '.lost'));
+    var root = h('div.results.v41' + (draw ? '.draw' : won ? '.won' : '.lost'));
     el.appendChild(root);
     root.appendChild(ui().topBar({ left: 'home', menu: { kind: 'other' }, onBack: function () { A().go('hub', {}, { replace: true }); } }));
     root.appendChild(h('div.rays'));
     var titleTxt = draw ? T('res.draw') : won ? T('res.victory') : T('res.defeat');
     root.appendChild(h('div.res-head', hot && !draw ? h('div.res-army.stroke', ui().armyLabel(s.players[winSide].army).toUpperCase()) : null,
-      h('h1.res-title.stroke', { 'data-testid': 'res-title' }, titleTxt)));
+      h('h1.res-title.stroke', { 'data-testid': 'res-title' }, titleTxt),
+      draw ? h('div.res-trade-desk.stroke', ui().icon('swords'), h('span', T('res.trade')), ui().icon('swords')) : null));
     var oppWas = (r.meta && r.meta.opponent) || 'veteran';
-    // the winning King (or a gloating rival)
+    // V41 N8: a podium — the winning King on the LEFT, the MVP on the RIGHT, each with a plate (name + role);
+    // an even result is a РАЗМЕН / TRADE: both Kings face each other across crossed swords
+    var foeOf = function (side) { return side === 'p1' ? 'p2' : 'p1'; };
     var finalKing = function (side) { return s.board.filter(function (q) { return q && q.side === side && (q.cls === 'K' || q.leader); })[0]; };
-    var king = finalKing(draw ? meSide : winSide) || finalKing(meSide);
-    var art = king ? ui().charOf(king, s).art : kingArt(s.players[draw ? meSide : winSide].army);
-    root.appendChild(figure(art, 'res-king' + (won ? '.hop' : '.gloat'), (draw ? meSide : winSide) !== M().bottomSide()));
+    var kos = (r.stats && r.stats.kos) || {};
+    var sideOfId = function (id) { return String(id).split('-')[0] === 'p2' ? 'p2' : 'p1'; };
+    var pieceById = function (id) {
+      var q = s.board.filter(function (x) { return x && x.id === id; })[0];
+      if (q) return q;
+      try { var st0 = BC.engine.newMatch(s.cfg); var p0 = st0.board.filter(function (x) { return x && x.id === id; })[0]; if (p0) return p0; } catch (e) { /* custom board */ }
+      return { id: id, side: sideOfId(id), army: s.players[sideOfId(id)].army, cls: 'P', hp: 0, maxHp: 1, stars: 0 };
+    };
+    /** the heroes of a side, best first: K.O.s this match, then blocks, then rank */
+    var heroes = function (side) {
+      var byId = {}, list = [];
+      Object.keys(kos).forEach(function (id) { if (id.indexOf(side + '-') === 0 && kos[id] > 0) { byId[id] = { p: pieceById(id), k: kos[id], b: 0 }; list.push(byId[id]); } });
+      s.board.forEach(function (q) {
+        if (!q || q.side !== side) return;
+        if (byId[q.id]) { byId[q.id].b = q.blocks || 0; return; }
+        if ((q.kos || 0) > 0 || (q.blocks || 0) > 0) list.push({ p: q, k: q.kos || 0, b: q.blocks || 0 });
+      });
+      list.sort(function (x, y) { return (y.k - x.k) || (y.b - x.b) || (matVal(y.p.cls) - matVal(x.p.cls)); });
+      return list;
+    };
+    var kingPiece = function (side) { return finalKing(side) || { id: side + '-K', side: side, army: s.players[side].army, cls: 'K', hp: 1, maxHp: 1 }; };
+    var charOfQ = function (q) {
+      var c = null; try { c = ui().charOf(q, s); } catch (e) { c = null; }
+      return c || { name: T('cls.' + q.cls), art: kingArt(s.players[q.side].army) };
+    };
+    var statLine = function (x) {
+      var bits = [];
+      if (x.k) bits.push(T('char.kos', { n: x.k }));
+      if (x.b) bits.push(x.b === 1 ? T('res.blocks1') : T('res.blocksN', { n: x.b }));
+      return bits.join(' · ');
+    };
+    /** one hero: the figure, a glow UNDER the feet, and a plate with the role and the name */
+    var hero = function (q, role, extra, cls, testid) {
+      var c = charOfQ(q), side = q.side;
+      var fig = figure(c.art, 'rh-fig', side !== M().bottomSide());
+      return h('div.res-hero' + (cls ? '.' + cls : ''), { 'data-testid': testid, 'data-team': ui().team(side, s), 'data-side': side },
+        h('div.rh-stage', h('div.rh-glow'), fig),
+        h('div.rh-plate', h('div.rh-role.stroke-sm', role), h('div.rh-name.stroke', c.name), extra ? h('div.rh-line', extra) : null));
+    };
+    var podium = h('div.res-podium' + (draw ? '.trade' : ''), { 'data-testid': 'res-podium' });
+    if (draw) {
+      var rvSide = foeOf(meSide);
+      var meLbl = hot ? ui().armyLabel(s.players[meSide].army) : T('match.you') + ' · ' + ui().armyLabel(s.players[meSide].army);
+      podium.appendChild(hero(kingPiece(meSide), meLbl, null, 'rh-left.rh-king', 'res-trade-me'));
+      podium.appendChild(h('div.res-trade-mark', { 'data-testid': 'res-trade' },
+        h('div.rt-swords', ui().icon('swords')), h('div.rt-word.stroke', T('res.trade')), h('div.rt-sub', T('res.tradeSub'))));
+      podium.appendChild(hero(kingPiece(rvSide), (hot ? '' : T('res.rival') + ' · ') + ui().armyLabel(s.players[rvSide].army), null, 'rh-right.rh-king', 'res-trade-rival'));
+    } else {
+      var wk = kingPiece(winSide), wh = heroes(winSide);
+      var kingIsMvp = !!(wh.length && wh[0].p.id === wk.id);
+      var winRole = kingIsMvp ? T('res.role.winner') + ' · MVP' : T('res.role.winner') + ' · ' + ui().armyLabel(s.players[winSide].army);
+      podium.appendChild(hero(wk, winRole, kingIsMvp ? statLine(wh[0]) : null, 'rh-left.rh-king' + (won || hot ? '.hop' : '.gloat'), 'res-winner'));
+      var right = null, rightRole = '';
+      if (won || hot) {
+        if (kingIsMvp) { if (wh[1]) { right = wh[1]; rightRole = T('res.role.second'); } }
+        else if (wh[0]) { right = wh[0]; rightRole = T('res.mvp'); }
+      } else {
+        var mineH = heroes(meSide);                        // you lost: your own best piece, clearly labelled as yours
+        if (mineH[0]) { right = mineH[0]; rightRole = T('res.role.yourBest'); }
+        else if (wh[0] && !kingIsMvp) { right = wh[0]; rightRole = T('res.role.rivalMvp'); }
+      }
+      if (right) podium.appendChild(hero(right.p, rightRole, statLine(right), 'rh-right.rh-mvp' + (won || hot ? '.hop' : ''), 'res-mvp'));
+      else {
+        // V41 fixer: nobody scored (time-up / King's Duel with no captures) — never leave the right half empty:
+        // the other King stands there, labelled (your King when you lost, the beaten King when you won)
+        var loseSide = foeOf(winSide);
+        var rRole = (won || hot ? T('res.role.beaten') : T('res.role.yourKing')) + ' · ' + ui().armyLabel(s.players[loseSide].army);
+        podium.appendChild(hero(kingPiece(loseSide), rRole, null, 'rh-right.rh-king.rh-loser', 'res-mvp'));
+      }
+    }
     var reason = { regicide: 'res.king', time: 'res.time', surrender: 'res.surrender', duel: won ? 'res.duel' : 'res.duelLost',
       leader: 'res.reasonLeader', rout: 'res.reasonRout' }[over.reason] || (over.reason ? 'res.king' : 'res.king');
     var info = h('div.res-info',
@@ -473,6 +648,7 @@
       !won && !draw && !hot && over.reason === 'regicide' ? h('div.res-coach.stroke-sm', T('res.guardKing')) : null,
       won && !hot && A().progress.wins === 2 && !(A().progress.lastSetup || {}).picked ? h('div.res-coach.stroke-sm', T('res.nextNormal')) : null);
     root.appendChild(info);
+    root.appendChild(podium);
     var col = h('div.res-col');
     root.appendChild(col);
     var T0 = BC.data.TIERS[s.cfg.tier] || {};
@@ -482,30 +658,13 @@
         A().sound('tap'); var st = setup(); st.opponent = 'rookie'; st.picked = true; startMatch(st);
       } }, T('res.tryEasy')));
     }
-    // MVP strip
-    var kos = (r.stats && r.stats.kos) || {};
-    var allMine = [];
-    Object.keys(kos).forEach(function (id) { if (id.indexOf(meSide + '-') === 0 && kos[id] > 0) allMine.push(id); });
-    allMine.sort(function (a, b) { return kos[b] - kos[a]; });
-    var pieceById = function (id) {
-      var q = s.board.filter(function (x) { return x && x.id === id; })[0];
-      if (q) return q;
-      try { var st0 = BC.engine.newMatch(s.cfg); var p0 = st0.board.filter(function (x) { return x && x.id === id; })[0]; if (p0) return p0; } catch (e) { /* custom board */ }
-      return { id: id, side: meSide, army: s.players[meSide].army, cls: 'P', hp: 0, maxHp: 1, stars: 0 };
-    };
-    if (allMine.length && !hot) {
-      var mvp = pieceById(allMine[0]), mch = ui().charOf(mvp, s);
-      col.appendChild(h('div.mvp', BC.hud.bust(mch.art, 'mvp-bust'),
-        h('div.mvp-txt', h('div.mvp-name.stroke', mch.name), h('div.mvp-line', kos[mvp.id] + ' K.O.' + (mvp.stars ? ' · ' + '★★★'.slice(0, mvp.stars) : ''))),
-        h('div.mvp-tag.stroke-sm', T('res.mvp'))));
-      if ((r.rankUps || []).length) {
-        var strip = h('div.ko-strip');
-        r.rankUps.forEach(function (ru) {
-          var nm = ui().charOf(pieceById(ru.id), s).name;
-          strip.appendChild(h('span.chip.rankup', T('res.rankUp', { name: nm, rank: T('rank.' + ru.rank).toUpperCase() })));
-        });
-        col.appendChild(strip);
-      }
+    if ((r.rankUps || []).length && !hot) {
+      var strip = h('div.ko-strip');
+      r.rankUps.forEach(function (ru) {
+        var nm = charOfQ(pieceById(ru.id)).name;
+        strip.appendChild(h('span.chip.rankup', T('res.rankUp', { name: nm, rank: T('rank.' + ru.rank).toUpperCase() })));
+      });
+      col.appendChild(strip);
     }
     col.appendChild(ui().btn('orange', T('btn.playAgain'), function () {
       var st = setup();

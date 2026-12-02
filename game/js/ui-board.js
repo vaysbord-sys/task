@@ -205,7 +205,8 @@
       if (p.kos) kinds.push(['star', p.kos]);
       if (p.blocks) kinds.push(['shield', p.blocks]);
       if (p.wounds) kinds.push(['drop', p.wounds]);
-      var max = hybrid() ? 2 : 3, b = Math.max(12, Math.min(22, V.sq * 0.28)), digits = b >= 18;
+      // V41 (owner N5): small pills in the HP-bar row under the feet (never over the body); the bar shortens to make room
+      var max = hybrid() ? 2 : 3, b = Math.max(10, Math.min(16, V.sq * 0.22)), digits = b >= 15;
       var shown = kinds.length > max ? kinds.slice(0, max - 1).concat([['plus', kinds.length - max + 1]]) : kinds;
       var key = shown.map(function (k) { return k[0] + (digits || k[0] === 'plus' ? k[1] : ''); }).join(',') + '|' + max;
       var grew = [];
@@ -217,6 +218,7 @@
       if (u.bdgKey === key) return;
       u.bdgKey = key;
       u.bdgs.innerHTML = '';
+      if (shown.length) { u.hpw.dataset.nb = String(shown.length); u.hpw.style.setProperty('--nb', shown.length); } else { delete u.hpw.dataset.nb; u.hpw.style.removeProperty('--nb'); }
       shown.forEach(function (k) {
         var d = h('span.u-bdg.k-' + k[0], { 'data-kind': k[0] });
         d.innerHTML = BC.glyphs.badge(k[0], k[0] === 'plus' ? k[1] : (digits ? k[1] : 0));

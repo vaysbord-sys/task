@@ -187,3 +187,49 @@ test('audio V4: dieThrow {role} and tapReady render finite, peak ≤ .9; the def
   assert.ok(peak(SY.renderCue('hit', { soft: true }, SR)) < peak(SY.renderCue('hit', {}, SR)), 'graze is softer');
   assert.ok(SY.voices('hit', { heavy: true }).length > SY.voices('hit', {}).length, 'heavy blow layers a second impact');
 });
+
+// ---------------------------------------------------------------- V41 (N3): the v2 battle sounds are back
+test('audio V41: hit / clash / miss / crit / ko / armour / victory are the v2 mix (Cries Off): no impactBody / woundDrip / whoosh layers', () => {
+  const path = require.resolve('../js/audio.js'), keep = require.cache[path];
+  delete require.cache[path];
+  assert.equal(require('../js/audio.js').audio.criesOn(), false, 'battle cries default Off in a fresh runtime');
+  require.cache[path] = keep;
+  AU.setCries(false);
+  const V2 = {      // the v2 (879e9e8) voice lists: [prim, t, gain, rate]
+    tokugawa: { hit: [['taikoBig', 0, 1, 1]], clash: [['steel', 0, 1, 1], ['steel', 0.06, 0.8, 1.03]], miss: [['shaku', 0, 1, 1]], armour: [['gong', 0, 1, 1]] },
+    maurya: { hit: [['tablaDha', 0, 1, 1]], clash: [['manjira', 0, 1, 1], ['manjira', 0.05, 0.8, 1.04]], miss: [['bansuri', 0, 1, 1]], armour: [['ghanta', 0, 1, 1], ['gong', 0, 0.35, 1.12]] }
+  };
+  ['tokugawa', 'maurya'].forEach(army => {
+    Object.keys(V2[army]).forEach(c => assert.deepEqual(SY.voices(c, { army, victim: 'tokugawa.P1' }), V2[army][c], army + ' ' + c));
+    ['hit', 'clash', 'miss', 'crit', 'ko', 'victory'].forEach(c => {
+      const names = SY.voices(c, { army, victim: 'tokugawa.P1', voice: 'tokugawa.K' }).map(v => v[0]);
+      assert.ok(!names.some(n => /^(impactBody|woundDrip|whoosh|grunt:|cry:)/.test(n)), army + ' ' + c + ': ' + names);
+      const x = SY.renderCue(c, { army, victim: 'tokugawa.P1' }, SR), p = peak(x);
+      assert.ok(x.every(Number.isFinite) && p > 0.1 && p <= 1.0, army + ' ' + c + ' peak ' + p + ' (no clipping)');
+    });
+  });
+  assert.equal(SY.voices('crit', { army: 'maurya' })[0][0], 'conch');
+  assert.equal(SY.voices('crit', { army: 'tokugawa' }).filter(v => v[0] === 'koto').length, 6, 'the v2 koto run');
+  // graze / heavy keep the v2 drum (softer / a second, lower drum)
+  assert.equal(SY.voices('hit', { army: 'tokugawa', soft: true })[0][0], 'taikoBig');
+  assert.deepEqual(SY.voices('hit', { army: 'maurya', heavy: true }).map(v => v[0]), ['tablaDha', 'bayan']);
+  // backfire's hurt: a soft drum while cries are Off, the character's grunt when On
+  assert.ok(/^(taikoDon|bayan)$/.test(SY.voices('hurt', { army: 'maurya', voice: 'maurya.P1' })[0][0]));
+  AU.setCries(true);
+  assert.ok(SY.voices('hit', { army: 'tokugawa', victim: 'tokugawa.P1' }).some(v => /^grunt:/.test(v[0])), 'Cries On: victim grunt');
+  assert.ok(/^grunt:/.test(SY.voices('hurt', { voice: 'maurya.P1' })[0][0]));
+  AU.setCries(false);
+  assert.equal(AU.play('cryWin', { voice: 'tokugawa.K' }), 0);
+});
+
+test('audio V41: dice / TAP cues are quieter than the impacts (≤ −3 dBFS peak, RMS well under the hit)', () => {
+  const rms = x => { let s = 0; for (let i = 0; i < x.length; i++) s += x[i] * x[i]; return Math.sqrt(s / x.length); };
+  ['tokugawa', 'maurya'].forEach(army => {
+    const hit = rms(SY.renderCue('hit', { army }, SR));
+    [['dieTick', { i: 2 }], ['dieClack', { k: 0 }], ['dieSettle', {}], ['dieThrow', {}], ['dieTeeter', {}], ['dieTip', {}], ['tapReady', {}]].forEach(([c, o]) => {
+      const x = SY.renderCue(c, Object.assign({ army }, o), SR), p = peak(x);
+      assert.ok(p <= 0.75, army + ' ' + c + ' peak ' + p);
+      assert.ok(rms(x) < hit * 0.6, army + ' ' + c + ' louder than a hit');
+    });
+  });
+});

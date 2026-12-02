@@ -132,10 +132,10 @@
   // ================================================================== V4: pure pose rolls (§3.2)
   function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
   function easeOut(p, e) { return 1 - Math.pow(1 - clamp(p, 0, 1), e || 2.2); }
-  /** Normal-speed presets (ms). 'att' lands at 1200 after the throw; 'def' takes 1200 too (thrown at 1350 → lands 2550). */
-  var PRESET = {
-    att: { fly: 150, tumble: 700, teeter: 200, tip: 150, settle: 120, n: 7, bounces: [0.55, 0.22], squash: [0.18, 0.08, 0.04] },
-    def: { fly: 150, tumble: 650, teeter: 300, tip: 100, settle: 120, n: 6, bounces: [0.5, 0.2], squash: [0.16, 0.07, 0.035] }
+  /** Normal-speed presets (ms). 'att' lands at 800 after the throw; 'def' takes 650 (thrown at 850 → lands 1500). */
+  var PRESET = {   // V41 (owner N4): ~2 s quicker overall — attacker lands at 800 after the throw, defender (thrown at 850) at 1500
+    att: { fly: 110, tumble: 490, teeter: 120, tip: 80, settle: 100, n: 7, bounces: [0.5, 0.2], squash: [0.18, 0.08, 0.04] },
+    def: { fly: 100, tumble: 340, teeter: 150, tip: 60, settle: 100, n: 6, bounces: [0.45, 0.18], squash: [0.16, 0.07, 0.035] }
   };
   /** timing at speed k (Normal 1, Fast .5, turbo .1); rm = reduced motion (cross-fade through 4 faces, 100 ms each) */
   function timing2(role, k, rm) {
@@ -146,6 +146,7 @@
     o.roll = o.fly + o.tumble; o.land = o.roll + o.teeter + o.tip; o.total = o.land + o.settle; o.rm = !!rm;
     return o;
   }
+  function randAxis(R) { var z = 2 * R() - 1, a = 2 * Math.PI * R(), r = Math.sqrt(1 - z * z); return [r * Math.cos(a), r * Math.sin(a), z]; }
   /** pure plan: the face walk (adjacent faces, ends on the teeter face), face-change times and ground contacts */
   function plan2(o) {
     o = o || {};
@@ -159,11 +160,14 @@
     var contacts = tm.rm ? [] : [tm.fly, tm.fly + Math.round(0.42 * T), tm.fly + Math.round(0.72 * T)];   // throw lands, hop 1, hop 2
     return { face: o.face, teeter: teeter, path: path, times: times, tm: tm, contacts: contacts, size: size, role: o.role || 'att',
       x0: o.x0 || 0, x1: o.x1 || 0, y0: o.y0 == null ? size * 1.5 : o.y0, arc: o.arc == null ? size * 0.9 : o.arc, k: o.k == null ? 1 : o.k,
-      spin: (R() < 0.5 ? -1 : 1) * (0.9 + 0.5 * R()) };
+      spin: (R() < 0.5 ? -1 : 1) * (0.9 + 0.5 * R()),
+      // V41 (owner N4): a free tumble about a random 3D axis (different every throw), ~3–4.5 turns decaying to rest on the
+      // teeter face, plus a smaller wobble about a second random axis — no face is readable mid-air
+      axis: randAxis(R), axis2: randAxis(R), turns: (3 + 1.5 * R()) * 2 * Math.PI * (R() < 0.5 ? -1 : 1), wob: (0.6 + 0.6 * R()) * (R() < 0.5 ? -1 : 1) };
   }
   /** pure pose at t ms after the throw */
   function poseAt(P, t) {
-    var tm = P.tm, size = P.size, q, ty = 0, sx = 1, sy = 1, phase, step = 0, contact = -1;
+    var tm = P.tm, size = P.size, q, ty = 0, sx = 1, sy = 1, phase, step = 0, contact = -1, blur = 0;
     if (tm.rm) {                                   // reduced motion: in place, the walk's last faces, then the result
       if (t >= tm.land) return { q: QF[BYNUM[P.face]], tx: P.x1, ty: 0, sx: 1, sy: 1, shadow: { s: 1, o: 0.5 }, phase: 'settled', step: P.path.length, contact: -1 };
       var ri = clamp(Math.floor(t / 100), 0, P.path.length - 1);
@@ -176,10 +180,10 @@
       phase = t < tm.fly ? 'fly' : 'tumble';
       var i = 0; while (i < P.times.length - 2 && P.times[i + 1] <= t) i++;
       step = t < P.times[0] ? 0 : i + 1;
-      var a = P.times[i], b = P.times[i + 1], u = t < a ? 0 : (b > a ? clamp((t - a) / (b - a), 0, 1) : 1);
-      q = slerp(QF[BYNUM[P.path[i]]], QF[BYNUM[P.path[i + 1]]], u * u * (3 - 2 * u));
-      var sp = P.spin * Math.pow(1 - t / tm.roll, 2) * 2.4;                 // decaying extra roll about the view axis
-      q = qmul(quatAxis([0, 0, 1], sp * Math.sin(t / 80)), q);
+      var rest = 1 - clamp(t / tm.roll, 0, 1), dec = Math.pow(rest, 2.4);   // angular "distance to rest": fast → slow
+      q = qmul(quatAxis(P.axis, P.turns * dec), QF[BYNUM[P.teeter]]);
+      q = qmul(quatAxis(P.axis2, P.wob * Math.sin(t / 55) * Math.pow(rest, 1.5)), q);
+      blur = +(2.4 * Math.pow(rest, 1.3)).toFixed(2);                         // motion blur while it spins fast
       if (t < C[0]) { var w = t / Math.max(1, C[0]); ty = P.y0 * (1 - w) + P.arc * 4 * w * (1 - w); }   // the throw: an arc from the hand
       else for (var hI = 0; hI < 2; hI++) if (t >= C[hI] && t < C[hI + 1]) { var w2 = (t - C[hI]) / (C[hI + 1] - C[hI]); ty = 4 * w2 * (1 - w2) * tm.bounces[hI] * size; }
       for (var g = 0; g < C.length; g++) {                                  // squash at each contact: 60 ms down, 60 ms rebound
@@ -206,7 +210,7 @@
       if (w5 >= 1) { q = QF[BYNUM[P.face]]; sx = sy = 1; }
     }
     var hn = clamp(ty / (size * 0.9), 0, 1);
-    return { q: q, tx: x, ty: -ty, sx: sx, sy: sy, shadow: { s: 1 - 0.55 * hn, o: 0.5 - 0.32 * hn }, phase: phase, step: step, contact: contact };
+    return { q: q, tx: x, ty: -ty, sx: sx, sy: sy, shadow: { s: 1 - 0.55 * hn, o: 0.5 - 0.32 * hn }, phase: phase, step: step, contact: contact, blur: blur };
   }
 
   // ---- DOM
@@ -346,6 +350,7 @@
       sqw.style.transform = 'translate(' + p.tx.toFixed(1) + 'px,' + p.ty.toFixed(1) + 'px) scale(' + p.sx.toFixed(3) + ',' + p.sy.toFixed(3) + ')';
       sh.style.transform = 'translateX(' + p.tx.toFixed(1) + 'px) scale(' + p.shadow.s.toFixed(3) + ')';
       sh.style.opacity = p.shadow.o.toFixed(2);
+      sqw.style.filter = p.blur > 0.15 ? 'blur(' + p.blur + 'px)' : '';
       var fi = frontIdx();
       faces.forEach(function (d, i) { d.classList.toggle('front', i === fi); });
       api.front = FACES[fi].num;

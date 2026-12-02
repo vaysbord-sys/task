@@ -658,9 +658,7 @@ html[data-motion="reduced"] .menu-layer.in .sheet{ opacity:1; }
 .tut-hand{ position:absolute; right:-10px; bottom:-18px; font-size:30px; color:var(--text); filter:drop-shadow(0 3px 0 var(--ink)); animation:tapPulse 1.2s ease-in-out 4; pointer-events:none; }
 .see-army{ display:none; }
 .new-game{ margin-top:-6px; }
-.hub-rival.random .fg-img{ filter:brightness(.25) saturate(0); }
-.hub-rival.random::after{ content:'?'; position:absolute; left:50%; top:38%; transform:translate(-50%, -50%); font:900 120px/1 var(--f-display); color:var(--orange-hi);
-  text-shadow:0 6px 0 var(--ink), 0 0 30px rgba(255,122,26,.5); }
+/* V41 N1: the 🎲 rival is never a dark "?" silhouette any more */
 @media (max-height:700px){
   .hub-logo{ width:clamp(56px, 11vh, 72px); }
   .hub-kings{ height:clamp(130px, 25vh, 180px); }
@@ -1088,3 +1086,168 @@ html[data-motion="reduced"] .qm-node.cur .qm-disc, html[data-motion="reduced"] .
 .set-row.wrap .set-auto{ width:100%; flex-wrap:wrap; height:auto; }
 .set-auto .seg-b{ flex:1 1 auto; padding:0 10px; min-height:40px; }
 @media (max-width:599px){ .set-auto .seg-b:first-child{ flex-basis:100%; } }
+
+/* ===== V41:hub ===== hub = characters in the centre (carousel), every action in the bottom thumb zone; results = Winner King + MVP */
+.hub.v41{ justify-content:flex-start; padding-bottom:max(14px, env(safe-area-inset-bottom)); }
+.hub.v41 .hub-logo{ margin-top:2px; width:clamp(64px, 11vh, 104px); flex:none; }
+.hub.v41 .hub-stage{ position:relative; flex:1 1 auto; width:100%; height:auto; min-height:190px; max-height:420px; margin:-4px 0 0; display:block; touch-action:pan-y; }
+.hub.v41 .hub-stage::before{ bottom:2%; }
+.hub-car{ position:absolute; inset:0 0 6px; overflow:visible; touch-action:pan-y; user-select:none; -webkit-user-select:none; }
+.hub-car .car-item{ position:absolute; left:50%; bottom:0; height:100%; transform-origin:50% 100%; cursor:pointer; will-change:transform;
+  transition:transform .36s cubic-bezier(.34,1.3,.64,1), opacity .3s ease, filter .3s ease; }
+.hub-car.dragging .car-item{ transition:none; }
+.hub-car .car-item.side{ filter:saturate(.75) brightness(.72); }
+.hub-car .car-item.side .fg-img{ animation:none; }
+.hub-car .car-item .fg-img{ pointer-events:none; }
+.hub.v41 .chev{ top:auto; bottom:42%; z-index:12; }
+.hub.v41 .hub-roster{ z-index:12; bottom:10px; }
+.hub-rival-wrap, .hub-vs{ display:none; }
+.hub-names{ display:flex; flex-direction:column; align-items:center; gap:8px; flex:none; margin-top:4px; z-index:3; }
+.hub-me{ display:flex; flex-direction:column; align-items:center; gap:6px; }
+.hub-dots{ display:flex; gap:6px; }
+.hub-dots i{ width:7px; height:7px; border-radius:50%; background:rgba(255,255,255,.28); transition:all .25s; }
+.hub-dots i.on{ width:20px; border-radius:4px; background:var(--orange-hi); }
+.vs-headwrap{ position:relative; display:inline-flex; }
+.vs-dice-mini{ position:absolute; right:-6px; bottom:-4px; width:16px; height:16px; border-radius:5px; background:var(--orange); color:#fff; font-size:12px;
+  display:inline-flex; align-items:center; justify-content:center; box-shadow:0 2px 0 var(--orange-lo); }
+.hub.v41 .vs-chip{ height:34px; padding:0 12px 0 4px; margin:0; font-size:14px; }
+.hub.v41 .vs-head{ width:28px; height:28px; }
+.hub.v41 .hub-thumb{ position:relative; flex:none; margin:12px 0 0; gap:10px; width:100%; max-width:360px; padding:0 16px; box-sizing:border-box; transform:none; top:auto; left:auto; }
+.hub.v41 .hub-thumb .diff-seg, .hub.v41 .hub-thumb .play-btn, .hub.v41 .hub-thumb .hub-modes{ width:100%; max-width:none; }
+.hub.v41 .see-army{ display:none; }
+@media (max-height:700px){
+  .hub.v41 .hub-logo{ width:52px; }
+  .hub.v41 .hub-stage{ min-height:150px; }
+  .hub.v41 .hub-thumb{ gap:7px; margin-top:8px; }
+  .hub-dots{ display:none; }
+}
+@media (min-width:1000px) and (min-height:600px){
+  .hub.v41{ padding:0 24px 22px; }
+  .hub.v41 .hub-logo{ width:min(150px, 16vh); margin-top:-6px; }
+  .hub.v41 .hub-stage{ position:relative; left:auto; right:auto; bottom:auto; pointer-events:auto; flex:1 1 auto; min-height:300px; max-height:none; width:min(1240px, 100%); margin-top:-10px; }
+  .hub.v41 .hub-stage::before{ display:none; }
+  .hub.v41 .hub-car{ left:0; right:50%; inset-block:0 4px; }
+  .hub-car .car-item.side{ filter:saturate(.6) brightness(.55); }
+  .hub-rival-wrap{ display:block; position:absolute; left:50%; right:0; top:0; bottom:4px; }
+  .hub.v41 .hub-rival{ display:flex; position:absolute; left:50%; transform:translateX(-50%); bottom:0; height:100%; opacity:1; filter:none; cursor:pointer; pointer-events:auto; }
+  .hub.v41 .hub-rival.random .fg-img{ filter:none; }
+  .hub.v41 .hub-rival.random::after{ display:none; content:none; }
+  .rv-plate{ position:absolute; left:50%; bottom:-10px; transform:translateX(-50%); z-index:5; display:inline-flex; align-items:center; gap:8px; height:40px; padding:0 16px 0 6px;
+    border:0; border-radius:999px; background:rgba(26,8,64,.88); color:var(--text); cursor:pointer; box-shadow:0 4px 0 rgba(10,2,30,.5); white-space:nowrap; }
+  .rv-plate:not(.rnd){ padding-left:16px; }
+  .rv-name{ font:900 20px/1 var(--f-display); text-transform:uppercase; letter-spacing:.5px; }
+  .dice-chip{ width:30px; height:30px; border:0; border-radius:9px; background:var(--grad-orange, var(--orange)); color:#fff; font-size:19px; display:inline-flex; align-items:center; justify-content:center;
+    box-shadow:inset 0 2px 0 rgba(255,255,255,.4), 0 3px 0 var(--orange-lo); cursor:pointer; }
+  .dice-chip:active{ transform:translateY(2px); }
+  .hub-vs{ display:block; position:absolute; left:50%; top:46%; transform:translate(-50%, -50%) rotate(-6deg); z-index:11; font:900 68px/1 var(--f-display); color:var(--orange-hi);
+    text-shadow:0 5px 0 var(--ink), 0 0 30px rgba(255,122,26,.55); pointer-events:none; }
+  .hub.v41 .chev{ bottom:44%; width:56px; height:56px; }
+  .hub.v41 .chev-l{ left:calc(25% - 250px); right:auto; }
+  .hub.v41 .chev-r{ left:calc(25% + 196px); right:auto; }
+  .hub.v41 .hub-roster{ display:none; }
+  .hub-names{ flex-direction:row; justify-content:flex-start; gap:0; margin-top:14px; width:min(1240px, 100%); height:42px; }
+  .hub-me{ flex-direction:row; justify-content:center; gap:14px; width:50%; }
+  .hub.v41 .rv-plate{ bottom:-56px; }
+  .rv-go{ font-size:16px; color:var(--orange-hi); margin-left:2px; }
+  .hub.v41 .hub-army{ font-size:30px; }
+  .hub.v41 .vs-chip{ display:none; }
+  .hub.v41 .hub-thumb{ display:grid; grid-template-columns:330px 300px 1fr; grid-template-rows:auto; align-items:center; column-gap:18px; row-gap:6px; max-width:1180px; margin:14px auto 0;
+    padding:16px 18px; border-radius:28px; background:rgba(22,6,58,.55); box-shadow:inset 0 1px 0 rgba(255,255,255,.08); }
+  .hub.v41 .diff-seg .seg-b{ height:50px; }
+  .hub.v41 .play-btn{ width:100%; height:84px; }
+  .hub.v41 .new-game{ grid-column:2; grid-row:2; margin:0; }
+  .hub.v41 .hub-modes{ grid-template-columns:repeat(3, minmax(0, 1fr)); gap:12px; margin:0; }
+  .hub.v41 .friend-btn{ grid-column:auto; order:0; height:64px; }
+  .hub.v41 .mode-btn{ height:64px; flex-direction:row; gap:8px; }
+  .hub.v41 .mode-btn .btn-label{ font-size:17px; }
+}
+/* ===== /V41:hub ===== */
+/* ===== V41:hub results ===== */
+.results.v41{ justify-content:flex-start; padding:0 16px max(14px, env(safe-area-inset-bottom)); }
+.results.v41 .res-head{ margin-top:0; }
+.results.v41 .res-title{ font-size:clamp(38px, 11vw, 52px); }
+.results.v41 .res-info{ margin-top:2px; }
+.res-podium{ position:relative; display:flex; justify-content:center; align-items:flex-end; gap:10px; width:100%; max-width:420px; margin-top:8px; flex:none; }
+.res-hero{ position:relative; flex:1 1 0; min-width:0; display:flex; flex-direction:column; align-items:center; }
+.rh-stage{ position:relative; width:100%; height:clamp(120px, 21vh, 190px); display:flex; justify-content:center; }
+.rh-fig{ height:100%; z-index:1; }
+.rh-fig .fg-shadow{ display:none; }
+/* the glow sits UNDER the hero: a ground halo at the feet, behind the sprite */
+.rh-glow{ position:absolute; left:50%; bottom:-6%; width:118%; height:34%; transform:translateX(-50%); z-index:0; pointer-events:none; border-radius:50%;
+  background:radial-gradient(closest-side, rgba(255,196,64,.75), rgba(255,140,26,.35) 55%, transparent); filter:blur(2px); animation:rhGlow 2.6s ease-in-out infinite; }
+.res-hero.rh-mvp .rh-glow{ background:radial-gradient(closest-side, rgba(255,228,120,.7), rgba(180,120,255,.3) 60%, transparent); }
+.res-hero.gloat .rh-glow{ background:radial-gradient(closest-side, rgba(255,90,110,.55), rgba(120,20,60,.25) 60%, transparent); }
+.res-podium.trade .rh-glow{ background:radial-gradient(closest-side, rgba(255,214,90,.6), rgba(255,214,90,.2) 60%, transparent); }
+@keyframes rhGlow{ 0%,100%{ opacity:.75; transform:translateX(-50%) scale(.94); } 50%{ opacity:1; transform:translateX(-50%) scale(1.04); } }
+.res-hero.hop .fg-img{ animation:celebrate 2.4s var(--ease-out) .3s 1 both, breathe 3.4s ease-in-out 2.7s infinite; }
+.rh-plate{ position:relative; z-index:2; margin-top:6px; max-width:100%; display:flex; flex-direction:column; align-items:center; gap:2px; padding:6px 12px 7px; border-radius:16px;
+  background:rgba(22,6,58,.86); box-shadow:0 4px 0 rgba(10,2,30,.5), inset 0 1px 0 rgba(255,255,255,.08); text-align:center; }
+.rh-role{ font:900 11px/1.1 var(--f-display); color:var(--gold); text-transform:uppercase; letter-spacing:.6px; }
+.rh-name{ font:900 clamp(14px, 4.2vw, 19px)/1.08 var(--f-display); color:var(--text); max-width:100%; overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.rh-line{ font:800 12px/1.1 var(--f-ui); color:var(--text-2); }
+.res-hero.rh-king .rh-plate{ box-shadow:0 4px 0 rgba(10,2,30,.5), inset 0 0 0 2px rgba(255,196,64,.55); }
+.res-hero.gloat .rh-role{ color:#FF9FB0; }
+.res-podium.solo .res-hero{ flex:0 1 60%; }
+.res-trade-mark{ position:absolute; left:50%; top:30%; transform:translate(-50%, -50%); z-index:3; display:flex; flex-direction:column; align-items:center; gap:2px; pointer-events:none; }
+.rt-swords{ font-size:40px; color:var(--gold); filter:drop-shadow(0 3px 0 var(--ink)); animation:stampIn .4s var(--ease-stamp) .2s backwards; }
+.rt-word{ font:900 clamp(24px, 7.4vw, 34px)/1 var(--f-display); color:var(--gold); transform:rotate(-6deg); text-shadow:0 4px 0 var(--ink), 0 0 22px rgba(255,200,60,.55); animation:stampIn .4s var(--ease-stamp) .35s backwards; white-space:nowrap; }
+.rt-sub{ font:800 11px/1.2 var(--f-ui); color:var(--text-2); background:rgba(22,6,58,.8); padding:3px 8px; border-radius:8px; margin-top:4px; max-width:150px; text-align:center; }
+.res-podium.trade .res-hero{ flex:0 1 40%; }
+.res-podium.trade{ gap:90px; }
+.results.v41 .res-col{ margin-top:12px; }
+@media (max-height:700px){
+  .rh-stage{ height:clamp(84px, 15vh, 120px); }
+  .rh-line{ display:none; }
+  .results.v41 .res-col{ margin-top:6px; }
+}
+@media (min-width:1000px) and (min-height:600px){
+  .results.v41{ padding:0 32px 24px; }
+  .results.v41 .res-title{ font-size:68px; }
+  .res-podium{ position:absolute; left:0; right:0; bottom:6vh; max-width:none; margin:0; height:min(500px, 58vh); pointer-events:none; display:block; }
+  .res-hero{ position:absolute; bottom:0; width:340px; height:100%; justify-content:flex-end; }
+  .res-hero.rh-left{ left:calc(50% - 300px - 340px); }
+  .res-hero.rh-right{ right:calc(50% - 300px - 340px); }
+  .res-podium.solo .res-hero{ width:340px; }
+  .rh-stage{ height:calc(100% - 96px); flex:1 1 auto; }
+  .rh-plate{ padding:9px 20px 10px; border-radius:20px; margin-top:10px; min-width:200px; }
+  .rh-role{ font-size:14px; }
+  .rh-name{ font-size:26px; }
+  .rh-line{ font-size:15px; }
+  .res-trade-mark{ display:none; }
+  .res-podium.trade .res-hero{ width:340px; }
+  .results.v41.draw .res-head::after{ content:none; }
+  .results.v41 .res-col{ max-width:520px; margin-top:14px; z-index:2; }
+}
+/* desktop trade caption lives in the head, between the two Kings */
+.res-trade-desk{ display:none; }
+@media (min-width:1000px) and (min-height:600px){
+  .res-trade-desk{ display:flex; align-items:center; gap:10px; font:900 30px/1 var(--f-display); color:var(--gold); text-shadow:0 4px 0 var(--ink); margin-top:4px; }
+  .res-trade-desk .ic{ font-size:34px; }
+}
+@media (max-width:999px), (max-height:599px){
+  .res-trade-mark{ top:auto; bottom:62px; }
+  .rt-swords{ font-size:30px; }
+  .rt-sub{ display:none; }
+  .res-podium.trade .res-hero{ flex:0 1 38%; }
+}
+@media (min-width:1000px) and (min-height:600px){
+  .results.v41 .res-col{ margin-block:auto; padding-bottom:4vh; }
+}
+/* ===== /V41:hub results ===== */
+/* V41 fixer: the beaten / losing King on the podium's right when nobody scored */
+.res-hero.rh-loser .rh-glow{ background:radial-gradient(closest-side, rgba(150,140,200,.45), rgba(60,40,110,.2) 60%, transparent); }
+.res-hero.rh-loser .rh-role{ color:var(--text-2); }
+.res-hero.rh-loser .rh-fig{ filter:saturate(.75) brightness(.92); }
+/* ===== V41:fixer ===== */
+/* hub (desktop): the ‹ › arrows sit low, beside the King's legs over the dimmed neighbours — never across his arms */
+@media (min-width:1000px) and (min-height:600px){
+  .hub.v41 .chev{ bottom:27%; }
+  .hub.v41 .chev-l{ left:calc(25% - 262px); }
+  .hub.v41 .chev-r{ left:calc(25% + 206px); }
+}
+/* results (small phones): the title clears the Home / Menu buttons */
+@media (max-height:700px) and (max-width:999px){
+  .results.v41 .res-head{ margin-top:10px; }
+  .results.v41 .res-title{ font-size:clamp(32px, 10vw, 44px); }
+}
+/* ===== /V41:fixer ===== */

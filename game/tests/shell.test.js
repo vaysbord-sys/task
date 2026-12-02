@@ -16,7 +16,7 @@ test('shell 1: VIEW defaults to Heroes (cinematic), unknown values normalise, th
   assert.equal(A.normView('classic'), 'classic');
   assert.equal(A.normView('chess'), 'cinematic');
   assert.equal(A.normView(undefined), 'cinematic');
-  assert.equal(A.SETTINGS0.cries, true);
+  assert.equal(A.SETTINGS0.cries, false);   // V41 (N3): synthetic battle cries default Off
 });
 
 test('shell 2: progress migration — an old tutorialDone marks all four lessons; new players start with none', () => {

@@ -75,14 +75,16 @@
     if (reduced() || !from || !to) return Promise.resolve();
     var el = h('div.flyer.stroke' + (cls ? '.' + cls : ''), text);
     document.body.appendChild(el);
-    var dx = to.x - from.x, dy = to.y - from.y;
+    var dx = to.x - from.x, dy = to.y - from.y, lift = cls && cls.indexOf('ground') >= 0 ? 16 : 60;
     var an = el.animate([
       { transform: 'translate(' + from.x + 'px,' + from.y + 'px) translate(-50%,-50%) scale(.6)', opacity: 0 },
-      { transform: 'translate(' + (from.x + dx * 0.3) + 'px,' + (from.y + dy * 0.3 - 60) + 'px) translate(-50%,-50%) scale(1.2)', opacity: 1, offset: 0.3 },
+      { transform: 'translate(' + (from.x + dx * 0.3) + 'px,' + (from.y + dy * 0.3 - lift) + 'px) translate(-50%,-50%) scale(1.2)', opacity: 1, offset: 0.3 },
       { transform: 'translate(' + to.x + 'px,' + to.y + 'px) translate(-50%,-50%) scale(.7)', opacity: 0.9 }
     ], { duration: ms || 420, easing: 'cubic-bezier(.45,0,.55,1)' });
     return an.finished.catch(function () {}).then(function () { if (el.parentNode) el.parentNode.removeChild(el); });
   }
+  /** a point just under a fighter's feet (V41 N5: flyers start/end there) */
+  function feetOf(fig) { var r = (fig._img || fig).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.bottom - Math.min(14, r.height * 0.03) }; }
   function centerOf(el) {
     if (!el) return null;
     var r = el.getBoundingClientRect ? el.getBoundingClientRect() : el;
@@ -475,6 +477,130 @@
     api.setMax = function (on) { svg.classList.toggle('max', !!on); gold.classList.toggle('max', !!on); };
     return api;
   }
+  // ================================================================== V41 (owner N6): PERFECT STRIKE = the STOP dial
+  /* A runner sweeps round the dial FAST (one lap = DIAL.lap ms at every speed setting: Fast does not make it easier); a gold
+     arc (DIAL.gold of the circle, a random place each throw) is the "golden section". STOP inside the gold = PERFECT (+1 to
+     the attacker's die, exactly the declared bonus — the die face itself is never touched). Idle → auto-STOP, no bonus. */
+  var DIAL = { lap: 750, gold: 0.11, idle: 3000 };
+  /** pure: where the runner stands (0..1 of the lap) t ms after the dial started */
+  function dialPos(t, lap) { lap = lap || DIAL.lap; var f = (t % lap) / lap; return f < 0 ? f + 1 : f; }
+  /** pure: is position f inside the gold arc that starts at g0 (wraps round 1) */
+  function inGold(f, g0, w) { w = w == null ? DIAL.gold : w; var d = f - g0; if (d < 0) d += 1; return d <= w; }
+  function dialEl(g0) {
+    var NS = 'http://www.w3.org/2000/svg', R = 54, Cc = 2 * Math.PI * R;
+    var svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 120 120'); svg.setAttribute('class', 'hold-ring stop-dial'); svg.setAttribute('aria-hidden', 'true');
+    function circ(cls, dash, off) {
+      var c = document.createElementNS(NS, 'circle');
+      c.setAttribute('cx', 60); c.setAttribute('cy', 60); c.setAttribute('r', R); c.setAttribute('class', cls);
+      if (dash) c.setAttribute('stroke-dasharray', dash);
+      if (off != null) c.setAttribute('stroke-dashoffset', off);
+      svg.appendChild(c); return c;
+    }
+    circ('hr-track');
+    var gold = circ('hr-gold', (DIAL.gold * Cc) + ' ' + Cc, -g0 * Cc);
+    var g = document.createElementNS(NS, 'g'); g.setAttribute('class', 'dl-run');
+    var tail = document.createElementNS(NS, 'circle');                     // a short comet tail behind the runner
+    tail.setAttribute('cx', 60); tail.setAttribute('cy', 60); tail.setAttribute('r', R); tail.setAttribute('class', 'dl-tail');
+    tail.setAttribute('stroke-dasharray', (0.09 * Cc) + ' ' + Cc); tail.setAttribute('stroke-dashoffset', (0.09 * Cc));
+    var arrow = document.createElementNS(NS, 'path');                       // the needle: an arrow head on the ring, pointing in
+    arrow.setAttribute('d', 'M ' + (60 + R + 10) + ' 52 L ' + (60 + R - 9) + ' 60 L ' + (60 + R + 10) + ' 68 Z'); arrow.setAttribute('class', 'dl-arrow');
+    var dot = document.createElementNS(NS, 'circle'); dot.setAttribute('cx', 60 + R); dot.setAttribute('cy', 60); dot.setAttribute('r', 6); dot.setAttribute('class', 'dl-dot');
+    g.appendChild(tail); g.appendChild(dot); g.appendChild(arrow); svg.appendChild(g);
+    var api = { el: svg, f: 0, g0: g0 };
+    api.set = function (f) { api.f = f; g.setAttribute('transform', 'rotate(' + (f * 360).toFixed(1) + ' 60 60)'); svg.classList.toggle('in-arc', inGold(f, g0)); };
+    api.setMax = function (on) { svg.classList.toggle('max', !!on); gold.classList.toggle('max', !!on); };
+    api.result = function (ok) { svg.classList.add(ok ? 'hit-gold' : 'missed'); };
+    api.set(0);
+    return api;
+  }
+  /** the human's STOP phase (v4): chooser + dial; resolves {special, power} (or {cancel:true}) at the STOP moment */
+  function stopPhase(C) {
+    C.phase = 'hold'; C.root.dataset.phase = 'hold';
+    return new Promise(function (resolve) {
+      var t0 = performance.now(), raf = 0, done = false, idleT = 0, hintT = 0, coachHand = null, ghostOn = null;
+      function lessonPointer() {
+        try {
+          var st = BC.match.lessonCoach && BC.match.lessonCoach();
+          if (st && st.target === 'special' && C.bS && !C.special) {
+            coachHand = h('div.cine-hand', ui().icon('hand'));
+            C.hz.appendChild(coachHand);
+            C.hz.appendChild(h('div.cine-coach.stroke-sm', T('fx.tapSpecial')));
+          }
+        } catch (e) { /* no coach */ }
+      }
+      lessonPointer();
+      var first = false; try { first = localStorage.getItem('bc41.tip.stop') !== '1'; localStorage.setItem('bc41.tip.stop', '1'); } catch (e) { first = false; }
+      if (first) C.hint.classList.add('on');
+      hintT = setTimeout(function () { C.hint.classList.add('on'); }, 1500);
+      function armIdle() { clearTimeout(idleT); if (!coachHand) idleT = setTimeout(function () { stop(C.ring.f, true); }, DIAL.idle); }
+      armIdle();
+      function ghost() {
+        var on = !C.maxed();
+        if (on !== ghostOn || on) { C.ghost.textContent = on ? T('fx.goldGhost', { t: headTxt(C.oddsNow(true)) }) : ''; C.ghost.classList.toggle('on', on); ghostOn = on; }
+      }
+      ghost();
+      C.fAtt.classList.add('crouch');
+      function frame() {
+        if (done) return;
+        C.ring.set(dialPos(performance.now() - t0));
+        raf = requestAnimationFrame(frame);
+      }
+      raf = requestAnimationFrame(frame);
+      function stop(f, idle) {
+        if (done) return;
+        done = true;
+        cancelAnimationFrame(raf); clearTimeout(idleT); clearTimeout(hintT);
+        C.ring.set(f);
+        var power = !idle && inGold(f, C.ring.g0) && !C.maxed();
+        C.ring.result(power);
+        C.hold.classList.add('down');
+        C.power = power; C.holdF = f; C.idleStop = !!idle;
+        if (!idle && !power) A().sound('tap');
+        cleanup();
+        resolve({ special: !!C.special, power: power });
+      }
+      function press(e) {
+        if (e) { e.preventDefault(); e.stopPropagation(); }
+        stop(dialPos(performance.now() - t0), false);
+      }
+      function key(e) {
+        if (done) return;
+        if ((e.key === 's' || e.key === 'S') && C.bS) { e.preventDefault(); e.stopPropagation(); C.setSpecial(!C.special); ghost(); armIdle(); return; }
+        if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) press(); return; }
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); }
+      }
+      function cancel() {
+        if (done) return;
+        done = true; cancelAnimationFrame(raf); clearTimeout(idleT); clearTimeout(hintT);
+        cleanup(); closeCur();
+        resolve({ cancel: true });
+      }
+      function cleanup() {
+        C.hold.removeEventListener('pointerdown', press);
+        document.removeEventListener('keydown', key, true);
+        C.fAtt.classList.remove('tremble', 'crouch'); C.ghost.classList.remove('on'); C.hint.classList.remove('on');
+        if (coachHand) { var cc = C.hz.querySelector('.cine-coach'); coachHand.remove(); if (cc) cc.remove(); coachHand = null; }
+        TEST.release = null; TEST.holdF = null; TEST.stopAt = null; TEST.dial = null;
+      }
+      C.hold.addEventListener('pointerdown', press);
+      document.addEventListener('keydown', key, true);
+      if (C.bN) C.bN.addEventListener('click', function (e) { e.stopPropagation(); if (!done && C.special) { A().sound('tap'); C.setSpecial(false); ghost(); armIdle(); } });
+      if (C.bS) C.bS.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (done || C.special) return;
+        A().sound('tap'); C.setSpecial(true); ghost();
+        if (coachHand) { var cc = C.hz.querySelector('.cine-coach'); coachHand.remove(); coachHand = null; if (cc) cc.remove(); }
+        armIdle();
+      });
+      C.x.addEventListener('click', function (e) { e.stopPropagation(); A().sound('tap'); cancel(); });
+      // test hooks: stopAt(pos) stops the runner at pos; release(f) keeps the V3 meaning (f in the old gold window → a gold STOP)
+      TEST.stopAt = function (pos) { stop(pos, false); return { special: !!C.special, power: C.power }; };
+      TEST.release = function (f) { var g = C.ring.g0, pos = f >= ARC[0] && f <= ARC[1] ? (g + DIAL.gold / 2) % 1 : (g + 0.5) % 1; return TEST.stopAt(pos); };
+      TEST.holdF = function () { return dialPos(performance.now() - t0); };
+      TEST.dial = function () { return { pos: dialPos(performance.now() - t0), gold: [C.ring.g0, (C.ring.g0 + DIAL.gold) % 1], lap: DIAL.lap, idle: DIAL.idle }; };
+    });
+  }
   function fOf(ms) { var p = (ms % PERIOD) / (PERIOD / 2); return p <= 1 ? p : 2 - p; }
   function kOf() { var k = A().speedK(); return k || 0; }
 
@@ -488,7 +614,7 @@
     var C = (isV4(s) ? build4 : build)(s, ctx.from, ctx.to, ctx.view, { chooser: canSp, human: true });
     if (!C) return Promise.resolve({ special: false, power: false });
     CUR = C; C.human = true; C.openedAt = performance.now();
-    return intro(C).then(function () { return holdPhase(C); });
+    return intro(C).then(function () { return C.v4 ? stopPhase(C) : holdPhase(C); });
   }
   /** intro: squash, scrim, fighters slide in, plates, cry bubble, strip rises; chooser + HOLD at 600 */
   function intro(C, auto) {
@@ -703,7 +829,7 @@
       rolled = true;
       if (!C.die) return wait(skipped ? 0 : 3070 * k);
       if (skipped) { C.die.show(ev.face, travel / 2); return null; }
-      var seed = ((ctx.state.cfg.seed >>> 0) ^ (ctx.prev.ply * 2654435761) ^ 0xD20) >>> 0;
+      var seed = ((ctx.state.cfg.seed >>> 0) ^ (ctx.prev.ply * 2654435761) ^ 0xD20 ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;   // V41: a new tumble every throw (cosmetic)
       return C.die.roll({ face: ev.face, seed: seed, travel: travel, zones: o ? zonesOf(o) : null, k: k || 1, reduced: rm,
         onFace: function (f) { C.SC.lift(f); },
         onStep: function (i) { A().sound('dieTick', { i: i, army: armyAtt }); },
@@ -939,7 +1065,9 @@
   /* Throw t = 0 (human: HOLD released; AI: O+600). The attacker die lands at A, the defender die is thrown at dStart and lands
      at D, the totals are compared at cmp, the result sequence starts at R and the TAP TO CONTINUE button appears at tap[group].
      The promise of play() resolves only after the tap and the fade-out, so the shell keeps the clock paused until then. */
-  var BASE_T = { aiThrow: 600, A: 1200, roAtt: 1250, dStart: 1350, D: 2550, cmp: 2600, R: 2700, fade: 240, tap: { minor: 4200, wound: 4800, ko: 6200 } };
+  // V41 (owner N4): both dice ~2 s quicker than the v3 build — attacker lands 0.8 s after the throw, defender 1.5 s; the result
+  // sequence and the TAP move earlier by the same amount (K.O. TAP < 5 s after the throw at Normal; Fast ×0.5)
+  var BASE_T = { aiThrow: 600, A: 800, roAtt: 830, dStart: 850, D: 1500, cmp: 1540, R: 1640, fade: 240, tap: { minor: 3100, wound: 3700, ko: 4950 } };
   var RM_T = { aiThrow: 400, A: 400, roAtt: 450, dStart: 500, D: 900, cmp: 950, R: 1000, fade: 200, tap: { minor: 2000, wound: 2300, ko: 2800 } };
   var SPEED_K = { normal: 1, fast: 0.5, turbo: 0.1 };
   /** the §3.2 table for a result group ('minor' | 'wound' | 'ko') at a speed ('normal' | 'fast' | 'turbo' | 'rm') — pure */
@@ -956,6 +1084,16 @@
     if (!ev) return 'minor';
     if (ev.killedDef || ev.killedAtt) return 'ko';
     return ev.band === 'hit' || ev.band === 'heavy' || ev.band === 'crit' ? 'wound' : 'minor';
+  }
+  /** V41 "размен" (trade) on the battle screen — pure: 'even' (equal totals), 'both' (both fighters lose ❤), 'back' (the blow
+      bounced back: backfire), else null */
+  function tradeOf(ev) {
+    if (!ev) return null;
+    if (ev.dmgAtt && ev.dmgDef) return 'both';
+    var tot = ev.totals || null, m = ev.margin != null ? ev.margin : (tot ? tot.att - tot.def : null);
+    if (m === 0) return 'even';
+    if (ev.band === 'backfire' || ev.kind === 'backfire') return 'back';
+    return null;
   }
   var LETTER_KIND = { K: 'ko', W: 'wound', N: 'none', F: 'backfire' };
   /** the defender strip once the attacker die shows fA: 20 kinds + the caption numbers (§3.3) — pure */
@@ -1088,10 +1226,10 @@
       hz.appendChild(chooser);
       rootEl.classList.add('has-chooser');
     }
-    var ring = ringEl();
-    var hold = h('button.hold-btn', { type: 'button', 'data-testid': 'hold', 'aria-label': T('fx.hold') }, ring.el, h('span.hold-die', '🎲'), h('span.hold-txt.stroke-sm', T('fx.hold')));
+    var ring = dialEl(0.12 + Math.random() * 0.76);          // V41: the STOP dial (gold arc at a random place each throw; cosmetic RNG)
+    var hold = h('button.hold-btn.stop-btn', { type: 'button', 'data-testid': 'hold', 'aria-label': T('fx.stop') }, ring.el, h('span.hold-txt.stroke-sm', T('fx.stop')));
     hz.appendChild(hold);
-    var hint = h('div.hold-hint', T('fx.holdHint'));
+    var hint = h('div.hold-hint', T('fx.stopHint'));
     hz.appendChild(hint);
     if (!opts.human) hz.classList.add('ai');
     var x = h('button.cine-x', { type: 'button', 'data-testid': 'cine-cancel', 'aria-label': T('btn.close') }, ui().icon('close'));
@@ -1159,8 +1297,9 @@
     var qAtt = postPiece(pidAtt), qDef = postPiece(pidDef);
     var attWins = ev.kind === 'ko' || ev.kind === 'wound';
     var victor = deathDef ? 'att' : deathAtt ? 'def' : null;
+    var trade = tradeOf(ev);
     var C0 = C;
-    LAST = { faces: [fA, fD], mods: [mA, mD], kind: ev.kind, band: ev.band, group: group, openedAt: C.openedAt || null, throwAt: performance.now(), tapAt: null, timeline: TT };
+    LAST = { faces: [fA, fD], mods: [mA, mD], kind: ev.kind, band: ev.band, group: group, power: !!ev.power, special: !!ev.special, openedAt: C.openedAt || null, throwAt: performance.now(), tapAt: null, timeline: TT };
     // ---------------- dice plans: the attacker die flies from HOLD (human) or its own outer edge; the defender's from its edge
     var trayR = C.tray.getBoundingClientRect(), boxA = C.sAtt.box.getBoundingClientRect();
     var size = C.dieSize, outA = C.sAtt.el.classList.contains('s-you') ? -1 : 1;
@@ -1169,7 +1308,7 @@
       var hr = C.hold.getBoundingClientRect();
       if (hr.width) { x0A = (hr.left + hr.width / 2) - (boxA.left + boxA.width / 2); y0A = -((hr.top + hr.height / 2) - (boxA.top + boxA.height / 2)); }
     }
-    var seed = ((ctx.state.cfg.seed >>> 0) ^ (ctx.prev.ply * 2654435761) ^ 0xD20) >>> 0;
+    var seed = ((ctx.state.cfg.seed >>> 0) ^ (ctx.prev.ply * 2654435761) ^ 0xD20 ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;   // V41: a new tumble every throw (cosmetic)
     var zonesD = SI.cells;
     var zonesA = [];
     for (var fa = 1; fa <= 20; fa++) { var cnt = { ko: 0, wound: 0, none: 0, backfire: 0 }; stripInfo(o, fa).cells.forEach(function (c) { cnt[c]++; }); zonesA.push(Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; })[0]); }
@@ -1201,6 +1340,8 @@
     C.setPhase('die-att');
     C.hz.classList.add('thrown');
     if (C.chooser) C.chooser.classList.add('gone');
+    // V41 fixer: STOP and the chooser are gone for sure once their fade-out is over (even if a CSS transition stalls)
+    setTimeout(function () { if (C.hold) C.hold.style.visibility = 'hidden'; if (C.chooser) C.chooser.style.visibility = 'hidden'; }, 300);
     C.root.classList.add('rolling');
     C.tray.classList.add('thrown');
     C.skipHint.classList.add('on');
@@ -1215,7 +1356,7 @@
     if (!rm && C.fAtt._body.animate) C.fAtt._body.animate([{ transform: 'translate(0,0) rotate(0)' }, { transform: 'translate(' + (C.youIsAtt ? -14 : 14) + 'px,0) rotate(' + (C.youIsAtt ? -5 : 5) + 'deg)', offset: 0.55 }, { transform: 'translate(0,0) rotate(0)' }], { duration: 360 * kAnim });
     C.fAtt.classList.remove('crouch');
     var rollA = C.sAtt.die ? C.sAtt.die.roll2({ face: fA, seed: seed, role: 'att', k: k || 1, rm: rm, size: size, x0: x0A, x1: 0, y0: y0A, zones: zonesA,
-      onStep: function (i) { if (!skipped) A().sound('dieTick', { i: i, army: armyAtt }); },
+      onStep: function (i) { if (!skipped && i % 2 === 0) A().sound('dieTick', { i: i, army: armyAtt }); },   // V41: fewer, quieter ticks
       onBounce: function (n) { if (!skipped) A().sound('dieClack', { k: n }); },
       onPhase: function (p) { if (skipped) return; if (p === 'teeter') A().sound('dieTeeter'); if (p === 'tip') A().sound('dieTip'); } }) : null;
     void rollA;
@@ -1245,7 +1386,7 @@
       if (C.sDef.die) {
         C.sDef.die.el.classList.remove('waiting');
         rollD = C.sDef.die.roll2({ face: fD, seed: (seed ^ 0x9E37) >>> 0, role: 'def', k: k || 1, rm: rm, size: size, x0: outD * Math.min(trayR.width * 0.2, 90), x1: 0, y0: size * 1.3, zones: zonesD,
-          onStep: function (i) { if (!skipped) { A().sound('dieTick', { i: i, army: armyDef, role: 'def' }); var fr = C.sDef.die.front; C.sDef.cells.forEach(function (c, j) { c.classList.toggle('up', j === fr - 1); }); } },
+          onStep: function (i) { if (!skipped && i % 2 === 0) A().sound('dieTick', { i: i, army: armyDef, role: 'def' }); },
           onBounce: function (n) { if (!skipped) A().sound('dieClack', { k: n, role: 'def' }); },
           onPhase: function (p) {
             if (skipped) return;
@@ -1271,6 +1412,10 @@
       C.margin.className = 'margin-chip stroke-sm on b-' + ev.band;
       C.margin.dataset.band = ev.band;
       var winSlot = attWins ? C.sAtt : C.sDef, loseSlot = attWins ? C.sDef : C.sAtt;
+      if (trade === 'even') {                       // V41: equal totals — both slots ringed, "=" in the VS disc
+        C.sAtt.el.classList.add('win'); C.sDef.el.classList.add('win'); C.vs.textContent = '='; C.vs.dataset.dir = 'even';
+        return;
+      }
       winSlot.el.classList.add('win'); loseSlot.el.classList.add('lose');
       winSlot.el.dataset.win = '1'; loseSlot.el.dataset.win = '0';
       var loserLeft = loseSlot.el.classList.contains('s-you');
@@ -1304,6 +1449,16 @@
       if (ev.band === 'backfire') A().sound('hurt', { army: armyAtt });
       A().haptic(BAND_HAPTIC[ev.band] || 20);
       if (!fast && !rm) choreo(C, ev, I, stop, kAnim);
+      // V41 (N7): the winner's glow is a ground halo UNDER the fighter (its shadow turns gold), never over the body
+      if (trade === 'even') { C.fAtt.classList.add('victor'); C.fDef.classList.add('victor'); }
+      else (attWins ? C.fAtt : C.fDef).classList.add('victor');
+      // V41 "размен": a two-sided split with both heroes and a TRADE! line (even dice / the blow bounced back / both hurt)
+      if (trade) {
+        C.root.classList.add('trade', 'trade-' + trade); C.root.dataset.trade = trade;
+        C.trade = h('div.trade-tag.stroke-sm', { 'data-testid': 'trade' }, h('b', T('fx.trade')), h('span', T(trade === 'even' ? 'fx.tradeEven' : 'fx.tradeBack')));
+        C.stage.appendChild(C.trade);
+        if (!fast && !rm) { var seam = h('div.trade-seam'); C.fx.appendChild(seam); setTimeout(function () { seam.remove(); }, 900 * kAnim); }
+      }
     });
     // HP drain (right-most segment first), floater, badges
     if (lost) {
@@ -1354,14 +1509,14 @@
       TL.at(koAt + 250 * kAnim, function () {
         var pill = vicPl._bdgs._pill('star');
         if (pill) { pill.hidden = false; }
-        flyer('⭐', centerOf(losFig._img), centerOf(pill || vicPl), 280 * kAnim, 'star small');
+        flyer('⭐', feetOf(losFig), feetOf(vicFig), 380 * kAnim, 'star small ground');     // V41 (N5): along the ground, never across a face
       }, true);
       TL.at(koAt + 530 * kAnim, function (fast) {
         vicPl._bdgs._earn('star', vicP ? (vicP.kos || 0) : 1, fast || rm);
         if (!fast) A().sound('star', { army: victor === 'att' ? armyAtt : armyDef });
       });
       if (pts && V && V.scoreTarget) TL.at(koAt + 700 * kAnim, function () {
-        flyer(T('score.plus', { n: pts }), centerOf(losFig._img), centerOf(V.scoreTarget(vicSide)), 900 * kAnim, 'pts');
+        flyer(T('score.plus', { n: pts }), feetOf(losFig), centerOf(V.scoreTarget(vicSide)), 900 * kAnim, 'pts');
         A().sound('crown');
       }, true);
       TL.at(koAt + 900 * kAnim, function () {
@@ -1487,11 +1642,12 @@
   }
   function floater(C, fig, txt, band, toAtt) {
     if (reduced()) return;
-    var r = fig._img.getBoundingClientRect(), rr = C.root.getBoundingClientRect();
-    var out = toAtt === C.youIsAtt ? -1 : 1;
-    var f = h('div.dmg-float.stroke.b-' + band, { 'data-testid': 'dmg-float', 'data-n': txt.replace(/\D/g, ''), 'data-target': toAtt ? 'att' : 'def' }, txt);
-    f.style.left = (r.left - rr.left + r.width / 2 + out * r.width * 0.12) + 'px';
-    f.style.top = (r.top - rr.top + r.height * 0.58) + 'px';
+    // V41 (owner N5): the wound shows at the HP bar it drains (never over the fighter's body)
+    var pl = toAtt ? C.pAtt : C.pDef, bar = pl && pl._bar ? pl._bar : fig._img;
+    var r = bar.getBoundingClientRect(), rr = C.root.getBoundingClientRect();
+    var f = h('div.dmg-float.at-bar.stroke.b-' + band, { 'data-testid': 'dmg-float', 'data-n': txt.replace(/\D/g, ''), 'data-target': toAtt ? 'att' : 'def' }, txt);
+    f.style.left = (r.left - rr.left + r.width / 2) + 'px';
+    f.style.top = (r.bottom - rr.top + 26) + 'px';
     C.fx.appendChild(f);
     var an = f.animate([{ transform: 'translate(-50%,-50%) scale(.4)', opacity: 0 }, { transform: 'translate(-50%,-50%) scale(1.25)', opacity: 1, offset: 0.15 }, { transform: 'translate(-50%,-80%) scale(1)', opacity: 1, offset: 0.75 }, { transform: 'translate(-50%,-110%) scale(1)', opacity: 0 }], { duration: 900 * (kOf() || 1), easing: 'ease-out' });
     an.onfinish = function () { f.remove(); };
@@ -1511,19 +1667,24 @@
     if (kind === 'miss' || kind === 'clash') {
       (o.ids || [id]).forEach(function (pid) {
         var sq2 = pid && B.unitSq ? B.unitSq(pid) : sq; if (!sq2) return;
-        var q = B.xy(sq2), pu = h('div.win-pulse.k-' + (kind === 'miss' ? 'shield' : 'drop'));
+        var q = B.xy(sq2), pu = h('div.win-pulse.at-feet.k-' + (kind === 'miss' ? 'shield' : 'drop'));
         pu.innerHTML = BC.glyphs ? BC.glyphs.badge(kind === 'miss' ? 'shield' : 'drop', 0) : '';
-        pu.style.left = (q.x + S / 2) + 'px'; pu.style.top = (q.y + S * 0.35) + 'px';
+        pu.style.left = (q.x + S / 2) + 'px'; pu.style.top = (q.y + S * 0.93) + 'px';          // V41 (N5): under the feet, not over the body
         layer.appendChild(pu);
         setTimeout(function () { pu.remove(); }, rm ? 400 : 650);
       });
       return wait(rm ? 400 : 600);
     }
-    var glow = h('div.win-glow' + (kind === 'ko' ? '' : '.mini'));
-    glow.style.left = cx + 'px'; glow.style.top = cy + 'px';
-    glow.style.setProperty('--s', S + 'px');
-    layer.appendChild(glow);
     var fig = id && B.unitFig ? B.unitFig(id) : null, ue = id && B.unitEl ? B.unitEl(id) : null;
+    // V41 (owner N7): the glow and the rays sit UNDER the winner — a ground halo at the feet, behind the sprite (same layer as
+    // the units, just before the winner's element, so the winner draws on top of it)
+    function under(el, z) {
+      if (ue && ue.parentNode) { el.style.zIndex = ue.style.zIndex || String(z); ue.parentNode.insertBefore(el, ue); } else layer.appendChild(el);   // the winner's row: rows in front still draw over it
+    }
+    var glow = h('div.win-glow.under' + (kind === 'ko' ? '' : '.mini'));
+    glow.style.left = cx + 'px'; glow.style.top = (p.y + S * 0.9) + 'px';
+    glow.style.setProperty('--s', S + 'px');
+    under(glow, 38);
     if (rm) {
       setTimeout(function () { glow.remove(); }, 450);
       return wait(400);
@@ -1539,10 +1700,10 @@
       setTimeout(function () { if (ue) ue.classList.remove('winning'); }, dur);
     }
     if (kind === 'ko') {
-      var rays = h('div.win-rays');
-      rays.style.left = cx + 'px'; rays.style.top = cy + 'px';
+      var rays = h('div.win-rays.under');
+      rays.style.left = cx + 'px'; rays.style.top = (p.y + S * 0.72) + 'px';
       rays.style.setProperty('--s', S + 'px');
-      layer.appendChild(rays);
+      under(rays, 37);
       var tag = h('div.win-tag.stroke-sm', T('fx.winner'));
       tag.style.left = cx + 'px'; tag.style.top = (p.y - S * 0.12) + 'px';
       layer.appendChild(tag);
@@ -1550,9 +1711,11 @@
       for (var i = 0; i < 28; i++) {
         var c = h('i.confetti' + (i % 5 === 0 ? '.star' : ''));
         c.style.background = i % 5 === 0 ? '' : cols[i % cols.length];
-        c.style.left = cx + 'px'; c.style.top = cy + 'px';
+        // V41 fixer (N5/N7): a ground burst — confetti and ⭐ start AT THE FEET and fan out sideways, low and falling, never across the body
+        c.style.left = cx + 'px'; c.style.top = (p.y + S * 0.94) + 'px';
         layer.appendChild(c);
-        var ang = (-60 - Math.random() * 60) * Math.PI / 180, v = 380 + Math.random() * 240, life = 950 + Math.random() * 200, g = 1500, frames = [];
+        var side = i % 2 ? 1 : -1, up = Math.random() * 14;                       // at most 14° above the horizon: peaks a few px over the feet
+        var ang = (side > 0 ? -up : -180 + up) * Math.PI / 180, v = 160 + Math.random() * 200, life = 950 + Math.random() * 200, g = 600, frames = [];
         var spin = (Math.random() * 2 - 1) * 900;
         for (var f = 0; f <= 10; f++) {
           var t = (f / 10) * life / 1000;
@@ -1855,6 +2018,6 @@
   }
 
   return { fx: { play: play, preRoll: preRoll, timeUp: timeUp, winner: winner, cinematic: cinematic, scaleRoll: scaleRoll, buildScale: buildScale, stamp: stamp,
-    burst: burst, shake: shake, flyer: flyer, hopPlan: hopPlan, zonesFor: zonesFor, zonesOf: zonesOf, ARC: ARC, PERIOD: PERIOD, fOf: fOf, _test: TEST,
-    current: function () { return CUR; }, timeline: timeline, groupOf: groupOf, stripInfo: stripInfo, chipsOf: chipsOf, headOf: headOf } };
+    burst: burst, shake: shake, flyer: flyer, DIAL: DIAL, dialPos: dialPos, inGold: inGold, hopPlan: hopPlan, zonesFor: zonesFor, zonesOf: zonesOf, ARC: ARC, PERIOD: PERIOD, fOf: fOf, _test: TEST,
+    current: function () { return CUR; }, timeline: timeline, groupOf: groupOf, tradeOf: tradeOf, stripInfo: stripInfo, chipsOf: chipsOf, headOf: headOf } };
 });

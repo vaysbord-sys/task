@@ -634,16 +634,16 @@
    *   alpha-beta on max nodes, ordering (TT move, winning attacks, escapes, killers), a per-call transposition table,
    *   capture quiescence, beams below the root. Missions and other rich positions keep the V3 search (legacy path). */
   const L4 = {
-    rookie:  { depth: 1, q: 1, nodes: 1500,  cap: 80,  beam: [99, 10, 6, 5, 4], qcaps: 2 },
+    rookie:  { depth: 1, q: 0, nodes: 1500,  cap: 80,  beam: [99, 10, 6, 5, 4], qcaps: 2 },
     veteran: { depth: 2, q: 1, nodes: 15000, cap: 250, beam: [99, 12, 8, 6, 5], qcaps: 2 },
-    warlord: { depth: 4, q: 2, nodes: 40000, cap: 500, beam: [99, 12, 8, 6, 5], qcaps: 1 }
+    warlord: { depth: 4, q: 2, nodes: 30000, cap: 500, beam: [99, 16, 8, 6, 5], qcaps: 2 }
   };
   /* A won match in V4 pawn units. Calibrated, not 1000: nearly every match ends at 0:00 where a lead of 6+ is already a
      win, so a sure regicide is worth about as much as a big material edge; with 1000 the search traded a Rook for a 6 %
      King hunt. (The legacy search keeps WIN = 1000; evaluate() too.) */
   const WIN4 = 50;
   let PRESS = 0.1;                    // tuning hook (tools/selfplay.js experiments): weight of the contact-pressure term
-  const TUNE = { adv: 0.06 };          // evaluation knobs read at run time (tools/selfplay.js experiments: AI_TUNE='{"adv":0.1}')
+  const TUNE = { adv: 0.06, duel: 1, easyTac: 0.2 };          // evaluation knobs read at run time (tools/selfplay.js experiments: AI_TUNE='{"adv":0.1}')
   const K4 = (function () {
     const CL = ['', 'P', 'N', 'B', 'R', 'Q', 'K'], CODE = { P: 1, N: 2, B: 3, R: 4, Q: 5, K: 6 };
     const MAT = [0, 1, 3, 3, 5, 9, 0];
@@ -1037,7 +1037,7 @@
       v -= 0.5 * mx2[meI];
       v += 0.3 * mx2[opI];
       v += o.press * (sm[opI] - sm[meI]);                             // pressure: pieces in contact (keeps the board thinning)
-      if (leafTac) v += 0.5 * mx1[opI];
+      if (leafTac) v += o.tacW * mx1[opI];
       // elixir, score (captured material: what the clock reads), the Duel lean
       const eMe = me > 0 ? p.e1 : p.e2, eOp = me > 0 ? p.e2 : p.e1;
       v += 0.12 * (Math.min(4, eMe) - Math.min(4, eOp));            // a full bar stops filling: the 5th drop is spent, not saved
@@ -1082,7 +1082,8 @@
     this.clock = o.clock || null; this.t0 = this.clock ? this.clock() : 0; this.cap = o.cap;
     this.late = o.late || 0;
     this.tt = new Map(); this.ec = new Map(); this.evals = 0; this.hits = 0; this.killers = []; this.bufs = [];
-    this.eo = { late: this.late, press: o.press != null ? o.press : PRESS, duel: level === 'warlord' };
+    this.eo = { late: this.late, press: o.press != null ? o.press : PRESS, duel: level === 'warlord' && !!TUNE.duel,
+      tacW: level === 'rookie' ? TUNE.easyTac : 0.5 };   // Easy half-sees the reply that punishes a loose piece (a beginner's eye)
   }
   Search4.prototype.tick = function () {
     this.nodes++;

@@ -410,7 +410,7 @@
   function drop(key) { try { win().localStorage.removeItem(key); } catch (e) { /* private mode */ } }
 
   var VIEWS = ['cinematic', 'hybrid', 'classic'];
-  var SETTINGS0 = { v: 1, volume: 0.7, muted: false, vibration: true, speed: 'normal', reducedMotion: false, view: 'cinematic', cries: true, battleAuto: 0 };
+  var SETTINGS0 = { v: 1, volume: 0.7, muted: false, vibration: true, speed: 'normal', reducedMotion: false, view: 'cinematic', cries: false, battleAuto: 0 };
   function normView(v) { return VIEWS.indexOf(v) >= 0 ? v : 'cinematic'; }
   var LESSON_IDS = ['move', 'fight', 'special', 'win'];
   function progress0() {
@@ -452,7 +452,7 @@
     if (hasDOM) document.dispatchEvent(new CustomEvent('bc:view', { detail: { view: v } }));
     if (!quiet) toast(T('view.toast', { name: T('view.' + v) }));
   }
-  function setCries(on) { settings.cries = !!on; saveSettings(); }
+  function setCries(on) { settings.cries = !!on; settings.criesV41 = true; saveSettings(); }
   function reducedMotion() { return hasDOM && document.documentElement.getAttribute('data-motion') === 'reduced'; }
 
   // ================================================================== params (?test=1&speed=instant&seed=7)
@@ -1555,7 +1555,8 @@
       if (settings.vibration == null) settings.vibration = settings.haptics !== false;
       api.settings = settings;
       settings.view = normView(settings.view);
-      if (typeof settings.cries !== 'boolean') settings.cries = true;
+      /* V41 N3: synthetic battle cries default OFF — one-time reset of the v3-era stored `cries:true` */
+      if (typeof settings.cries !== 'boolean' || !settings.criesV41) { settings.cries = false; settings.criesV41 = true; }
       if ([0, 2, 4].indexOf(settings.battleAuto) < 0) settings.battleAuto = 0;   // V4 §3.5: Tap (default) / Auto 2 s / Auto 4 s
       progress = migrateProgress(Object.assign(progress0(), load(KEYS.progress) || {}));
       api.progress = progress;
