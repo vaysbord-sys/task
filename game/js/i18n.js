@@ -845,6 +845,7 @@
   rows([
     // one form of the instant-kill band everywhere (chip, big word, legend); owner still picks the final word
     ['band.crit', 'Critical', 'Сокрушение'],
+    ['fx.koF', 'K.O.!', 'СРАЖЕНА!'],
     ['fx.legend.crit', 'CRIT · K.O.', 'СОКРУШЕНИЕ · сражён'],
     // rules: «как» of manner takes no comma; hit+heavy (2–7) is a wound, not only a «тяжкая рана»; one tense
     ['howto.r1', 'Troops move like chess pieces', 'Бойцы ходят как шахматные фигуры'],

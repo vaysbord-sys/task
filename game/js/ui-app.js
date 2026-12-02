@@ -363,7 +363,8 @@
       bio: d && d.bio ? TX(d.bio) : (r && r.bio ? TX(r.bio) : ''),
       dates: r && r.real && r.dates ? TX(r.dates) : null,
       slot: rosterSlot(state, p), extra: d && d.extra ? d.extra : null, shade: p.rim === 'shade',
-      rival: !!(sc && sc.twins && sc.twins[p.id])
+      rival: !!(sc && sc.twins && sc.twins[p.id]),
+      fem: !!(r && ((r.trait && /(ая|яя)$/.test(r.trait.ru || '')) || /queen|maiden/.test(r.art || '')) && r.name && r.name.ru !== 'Чжао Юнь')
     };
   }
   /** a state of the running match (the live one, or a snapshot the cinematic replays from) */

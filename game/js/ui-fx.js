@@ -763,6 +763,16 @@
     });
   }
 
+  /** shrink the big result word until it fits the battle screen (long RU words such as «ТЯЖКИЙ УДАР!») */
+  function fitWord(el) {
+    if (!el) return;
+    el.style.fontSize = '';
+    var box = el.parentElement, max = (box ? box.clientWidth : innerWidth) * 0.92, w = el.scrollWidth;
+    if (w > max && w > 0) el.style.fontSize = Math.floor(parseFloat(getComputedStyle(el).fontSize) * max / w) + 'px';
+  }
+  /** the K.O. word: «СРАЖЁН!» or, for a heroine, «СРАЖЕНА!» */
+  function koWord(p, s) { var ch = null; try { ch = ui().charOf(p, s); } catch (e) { ch = null; } return ch && ch.fem ? 'fx.koF' : 'fx.ko'; }
+
   /** the roll/result half: a pure function of the combat event */
   function rollAndResult(C, ev, ctx, related) {
     var k = kOf(), rm = reduced(), V = ctx.view;
@@ -854,6 +864,7 @@
     }).then(function () {
       C.word.textContent = T(WORD[zone]);
       C.word.className = 'cine-word stroke z-' + zone + ' on';
+      fitWord(C.word);
       A().sound(OUT_CUE[zone], { army: armyAtt, piece: att, victim: armyDef }); A().haptic(HAPTIC[zone]);
       C.resultAt = performance.now();
       return at(70);
@@ -871,7 +882,7 @@
     }).then(function () {
       if (lethal) {
         var fk = deathDef ? C.fDef : C.fAtt, d = deathDef || deathAtt;
-        C.sub.textContent = T('fx.ko'); C.sub.classList.add('on');
+        C.sub.textContent = T(koWord(deathDef ? def : att, C.s)); C.sub.classList.add('on');
         fk.classList.add('ko');
         if (!rm) sparkAt(C, fk, 16, 'dust');
         A().sound('ko', { army: deathDef ? armyDef : armyAtt, victim: deathDef ? armyDef : armyAtt }); A().haptic([30, 30, 60]);
@@ -1441,6 +1452,7 @@
       C.word.textContent = T('fx.word.' + ev.band);
       C.word.dataset.kind = ev.band;
       C.word.className = 'cine-word stroke on b-' + ev.band;
+      fitWord(C.word);
       if (ev.band === 'crit' && !rm) C.rays.classList.add('on');
       C.tray.classList.add('back');
       C.skipHint.classList.add('on');
@@ -1497,7 +1509,7 @@
       var vicPl = victor === 'att' ? C.pAtt : C.pDef, vicP = victor === 'att' ? qAtt : qDef, vicSide = victor === 'att' ? att.side : def.side;
       var d = deathDef || deathAtt, pts = d && d.pts != null ? d.pts : (d && d.wp) || 0;
       TL.at(koAt, function (fast) {
-        C.sub.textContent = T('fx.ko'); C.sub.classList.add('on');
+        C.sub.textContent = T(koWord(victor === 'att' ? def : att, C.s)); C.sub.classList.add('on');
         losFig.classList.add('gone4');
         if (fast || rm) { losFig._body.style.opacity = '0'; }
         else {
@@ -2018,6 +2030,6 @@
   }
 
   return { fx: { play: play, preRoll: preRoll, timeUp: timeUp, winner: winner, cinematic: cinematic, scaleRoll: scaleRoll, buildScale: buildScale, stamp: stamp,
-    burst: burst, shake: shake, flyer: flyer, DIAL: DIAL, dialPos: dialPos, inGold: inGold, hopPlan: hopPlan, zonesFor: zonesFor, zonesOf: zonesOf, ARC: ARC, PERIOD: PERIOD, fOf: fOf, _test: TEST,
+    burst: burst, shake: shake, flyer: flyer, DIAL: DIAL, dialPos: dialPos, inGold: inGold, hopPlan: hopPlan, zonesFor: zonesFor, zonesOf: zonesOf, ARC: ARC, PERIOD: PERIOD, fOf: fOf, fitWord: fitWord, _test: TEST,
     current: function () { return CUR; }, timeline: timeline, groupOf: groupOf, tradeOf: tradeOf, stripInfo: stripInfo, chipsOf: chipsOf, headOf: headOf } };
 });
