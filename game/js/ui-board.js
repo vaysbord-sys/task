@@ -125,7 +125,7 @@
       u.fig = h('div.u-fig');
       u.img = h('img.u-img', { alt: '', draggable: 'false', decoding: 'async' });
       u.fig.appendChild(u.img);
-      u.hp = h('div.u-hp');
+      u.hp = h('div.u-hp', { 'data-testid': 'unit-hp' });
       u.alert = h('div.u-alert', '!');
       u.mark = h('div.u-mark');
       u.hpw = h('div.u-hpw', { 'data-id': p.id, 'aria-hidden': 'true' }, u.hp, u.alert, u.mark);
@@ -184,6 +184,8 @@
       if (u.hpKey !== key) {
         u.hpKey = key; u.hp.innerHTML = '';
         if (p.cls === 'K' || p.promoted) u.hp.appendChild(h('span.u-pip.crown', ui().icon('crown')));
+        u.hp.classList.toggle('one', p.hp === 1 && p.maxHp >= 2);      // V4: the last heart gets a red outline ("one more blow")
+        u.hp.dataset.hp = String(p.hp); u.hp.dataset.max = String(p.maxHp);
         var bar = h('span.u-bar');
         for (var i = 0; i < p.maxHp; i++) bar.appendChild(h('i' + (i < p.hp ? '.on' : '')));
         u.hp.appendChild(bar);
@@ -203,7 +205,7 @@
       if (p.kos) kinds.push(['star', p.kos]);
       if (p.blocks) kinds.push(['shield', p.blocks]);
       if (p.wounds) kinds.push(['drop', p.wounds]);
-      var max = hybrid() ? 2 : 3, b = Math.max(12, Math.min(26, V.sq * 0.30)), digits = b >= 18;
+      var max = hybrid() ? 2 : 3, b = Math.max(12, Math.min(22, V.sq * 0.28)), digits = b >= 18;
       var shown = kinds.length > max ? kinds.slice(0, max - 1).concat([['plus', kinds.length - max + 1]]) : kinds;
       var key = shown.map(function (k) { return k[0] + (digits || k[0] === 'plus' ? k[1] : ''); }).join(',') + '|' + max;
       var grew = [];

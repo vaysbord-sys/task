@@ -172,3 +172,18 @@ test('audio V3 7: die — 14 tick rates strictly decrease; the settle has 3 clac
   assert.ok(SY.voices('timeUp', { armies: ['tokugawa', 'china'] }).some(v => v[0] === 'shaku'));
   assert.equal(AU.play('charge', { loop: true }), 0, 'Node: silent no-op');
 });
+
+test('audio V4: dieThrow {role} and tapReady render finite, peak ≤ .9; the defender die sounds lower; graze soft / heavy heavier', () => {
+  ['tokugawa', 'maurya'].forEach(army => ['dieThrow', 'tapReady'].forEach(c => {
+    [{ army }, { army, role: 'def' }].forEach(o => {
+      const x = SY.renderCue(c, o, SR), p = peak(x);
+      assert.ok(x.every(Number.isFinite), c + ' finite');
+      assert.ok(p > 0.02 && p <= 0.9, army + ' ' + c + ' peak ' + p);
+    });
+  }));
+  assert.ok(AU.cues().indexOf('dieThrow') >= 0 && AU.cues().indexOf('tapReady') >= 0);
+  const att = SY.voices('dieTick', { i: 3 }), def = SY.voices('dieTick', { i: 3, role: 'def' });
+  assert.ok(Math.abs(def[0][3] / att[0][3] - Math.pow(2, -3 / 12)) < 1e-9, 'def die −3 semitones');
+  assert.ok(peak(SY.renderCue('hit', { soft: true }, SR)) < peak(SY.renderCue('hit', {}, SR)), 'graze is softer');
+  assert.ok(SY.voices('hit', { heavy: true }).length > SY.voices('hit', {}).length, 'heavy blow layers a second impact');
+});

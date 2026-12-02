@@ -38,7 +38,12 @@ const DYNAMIC = [].concat(
   ['tut.tapTroop', 'tut.tapDot', 'tut.knightL', 'tut.flag', 'tut.pct', 'tut.hit', 'tut.miss', 'tut.clash', 'tut.hold', 'tut.rare',
     'tut.armour', 'tut.beatKing', 'elixir.tipFull', 'menu.soundOn', 'menu.soundOff', 'save.old', 'res.time', 'res.draw'],
   ['res.king', 'res.crowns', 'res.limit', 'res.duel', 'res.duelLost', 'res.surrender', 'res.reasonLeader', 'res.reasonRout'],
-  ['obj.leader', 'obj.courier', 'obj.escort', 'cardKind.boost', 'cardKind.instant', 'cardKind.pick']
+  ['obj.leader', 'obj.courier', 'obj.escort', 'cardKind.boost', 'cardKind.instant', 'cardKind.pick'],
+  // V4 (docs/V4-combat.md §4.4): the battle screen reads these by band / kind / role
+  ['backfire', 'miss', 'graze', 'hit', 'heavy', 'crit'].reduce((a, b) => a.concat(['fx.word.' + b, 'band.' + b]), []),
+  ['ko', 'wound', 'miss', 'backfire'].map(k => 'fx.chip.' + k),
+  ['fx.slot.att', 'fx.slot.def', 'fx.strip', 'fx.stripNone', 'fx.stripAll', 'fx.stripW', 'fx.stripMe', 'fx.stripMeNone', 'fx.stripMeAll', 'fx.stripMeW',
+    'fx.tap', 'fx.continue', 'tut.pct4', 'tut.hold4', 'tut.ko', 'tut.wound', 'tut.backfire', 'tut.armour4', 'badge.star', 'badge.drop', 'badge.shield']
 );
 
 test('i18n-ui 1: every EN key has a non-empty RU key and vice versa, with the same {placeholders}', () => {
@@ -72,4 +77,20 @@ test('i18n-ui 4: the UI\'s draft keys never override the dictionary, and loading
   Object.keys(before.ru).forEach(k => assert.equal(I.DICT.ru[k], before.ru[k], 'ui-app.js overrode ru ' + k));
   Object.keys(before.en).forEach(k => assert.equal(I.DICT.en[k], before.en[k], 'ui-app.js overrode en ' + k));
   assert.deepEqual(Object.keys(I.DICT.en).sort(), Object.keys(I.DICT.ru).sort());
+});
+
+test('i18n-ui V4: every §4.4 battle-screen key is in EN and RU (RU without Latin words), placeholders match', () => {
+  const keys = ['fx.slot.att', 'fx.slot.def', 'fx.ko', 'fx.margin', 'fx.strip', 'fx.stripNone', 'fx.tap', 'fx.continue', 'fx.enter', 'fx.skip',
+    'set.battleAuto', 'set.battleAuto.tap', 'set.battleAuto.a2', 'set.battleAuto.a4']
+    .concat(['backfire', 'miss', 'graze', 'hit', 'heavy', 'crit'].map(b => 'fx.word.' + b))
+    .concat(['ko', 'wound', 'miss', 'backfire'].map(k => 'fx.chip.' + k));
+  keys.forEach(k => {
+    assert.ok(I.DICT.en[k] && I.DICT.ru[k], 'missing ' + k);
+    assert.equal(vars(I.DICT.ru[k]), vars(I.DICT.en[k]), k);
+    const latin = String(I.DICT.ru[k]).replace(/\{\w+\}/g, '').match(/[A-Za-z]{2,}/g);
+    assert.equal(latin, null, 'Latin in RU ' + k + ' = ' + I.DICT.ru[k]);
+  });
+  assert.equal(I.DICT.en['fx.tap'], 'TAP TO CONTINUE');
+  assert.equal(I.DICT.ru['fx.tap'], 'НАЖМИ — ДАЛЬШЕ');
+  assert.equal(I.DICT.ru['fx.chip.ko'], 'Нокаут {p}%');
 });

@@ -281,11 +281,12 @@
       b.style.animationDelay = (i * 0.12) + 's';
       heads.appendChild(h('div.ht-hd', b, h('span.glyph', GLYPH[c])));
     });
-    var zones = []; for (var f = 1; f <= 20; f++) zones.push(f === 20 ? 'crit' : f <= 4 ? 'miss' : f <= 6 ? 'clash' : 'hit');
-    var S = BC.fx && BC.fx.buildScale ? BC.fx.buildScale(zones, { team: teamOf(army), cls: 'ht-scale' }) : null;
+    // V4: an even fight seen from your die — backfire · miss · wound · K.O. (the legend names the four result kinds)
+    var zones = []; for (var f = 1; f <= 20; f++) zones.push(f <= 2 ? 'clash' : f <= 7 ? 'miss' : f <= 14 ? 'hit' : 'crit');
+    var S = BC.fx && BC.fx.buildScale ? BC.fx.buildScale(zones, { team: teamOf(army), cls: 'ht-scale', plain: true }) : null;
     var legend = h('div.ht-legend');
-    var LEG = [{ z: 'miss', t: 'howto.lgMiss' }, { z: 'clash', t: 'howto.lgClash' }, { z: 'hit', t: 'howto.lgHit' }, { z: 'crit', t: 'howto.lgCrit' }];
-    LEG.forEach(function (l) { legend.appendChild(h('div.lg.lg-' + l.z, { 'data-z': l.z }, h('b', T('zone.' + l.z)), h('span', T(l.t)))); });
+    var LEG = [{ z: 'miss', k: 'kind.none', t: 'howto.lgMiss' }, { z: 'clash', k: 'kind.backfire', t: 'howto.lgClash' }, { z: 'hit', k: 'kind.wound', t: 'howto.lgHit' }, { z: 'crit', k: 'kind.ko', t: 'howto.lgCrit' }];
+    LEG.forEach(function (l) { legend.appendChild(h('div.lg.lg-' + l.z, { 'data-z': l.z }, h('b', T(l.k)), h('span', T(l.t)))); });
     var demo = h('div.ht-demo', h('div.ht-tap', BC.hud.bust(kingArt(foe), 'ht-foe', true), h('div.ht-hand', ui().icon('hand'))), S ? S.el : null, legend);
     var row3 = h('div.ht-goal', BC.hud.bust(kingArt(foe), 'ht-foe2', true), h('div.ht-crown.stroke', '⏱ 5:00'));
     root.appendChild(h('div.ht-rows',
@@ -296,7 +297,7 @@
     var fight = ui().btn('orange', T('btn.fight'), function () { startMatch(setup()); }, { class: 'big', 'data-testid': 'fight' });
     root.appendChild(h('div.ht-foot', fight, h('button.textbtn', { type: 'button', onClick: function () { A().sound('tap'); howtoCarousel(); } }, T('howto.more'))));
     if (!S) return;
-    var LAND = [14, 5, 3, 20], ZONE = { 14: 'hit', 5: 'clash', 3: 'miss', 20: 'crit' };
+    var LAND = [12, 5, 2, 18], ZONE = { 12: 'hit', 5: 'miss', 2: 'clash', 18: 'crit' };
     var hops = [3, 9, 16, 5, 12, 18, 8];
     var i = 0, round = 0;
     function lightLegend(z) { Array.prototype.forEach.call(legend.children, function (c) { c.classList.toggle('on', c.dataset.z === z); }); }
@@ -327,8 +328,8 @@
     for (var n = 1; n <= N; n++) {
       var picEl;
       if (n === 2) {
-        var z = []; for (var f = 1; f <= 20; f++) z.push(f === 20 ? 'crit' : f <= 4 ? 'miss' : f <= 6 ? 'clash' : 'hit');
-        picEl = BC.fx && BC.fx.buildScale ? BC.fx.buildScale(z, { cls: 'car-scale' }).el : h('div.car-pic.stroke', '🎲');
+        var z = []; for (var f = 1; f <= 20; f++) z.push(f <= 2 ? 'clash' : f <= 7 ? 'miss' : f <= 14 ? 'hit' : 'crit');
+        picEl = BC.fx && BC.fx.buildScale ? BC.fx.buildScale(z, { cls: 'car-scale', plain: true }).el : h('div.car-pic.stroke', '🎲');
       } else if (n === 4) {
         picEl = h('div.car-pic.car-points');
         ['P', 'N', 'B', 'R', 'Q'].forEach(function (c) { picEl.appendChild(h('span.pt-chip', glyphEl(c, team), h('b.stroke-sm', String(matVal(c))))); });
@@ -538,6 +539,9 @@
       row(T('set.cries'), onOff(S.cries !== false, function (v) { A().setCries(v); })),
       row(T('set.speed'), ui().seg([{ v: 'normal', label: T('set.speedNormal') }, { v: 'fast', label: T('set.speedFast') }], S.speed === 'fast' ? 'fast' : 'normal',
         function (v) { S.speed = v; A().saveSettings(); })),
+      // V4 §3.5: every battle ends on TAP TO CONTINUE (default) or closes by itself after 2 / 4 s
+      row(T('set.battleAuto'), ui().seg([{ v: 0, label: T('set.battleAuto.tap') }, { v: 2, label: T('set.battleAuto.a2') }, { v: 4, label: T('set.battleAuto.a4') }], S.battleAuto || 0,
+        function (v) { S.battleAuto = v; A().saveSettings(); }, 'set-auto'), 'wrap'),
       row(T('set.vibration'), onOff(S.vibration, function (v) { S.vibration = v; A().saveSettings(); })),
       row(T('set.language'), ui().langToggle()),
       row(T('set.reducedMotion'), onOff(S.reducedMotion, function (v) { S.reducedMotion = v; A().saveSettings(); })),

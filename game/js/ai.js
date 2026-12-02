@@ -15,6 +15,12 @@
  *   (special: C §1.5 pre-pass / post-pass; power: a seeded PERFECT rate per level); material uses Q 9; the late clock
  *   makes a leader careful and a trailer bold; a mission runner (p.runner) heads for rank 1 first.
  *   special(state, action, level) → bool   the post-pass rule, exposed for tests and the UI telegraph
+ * V4 (docs/V4-combat.md §8): on tier v4 Quick / vs-AI positions plan() runs the expectimax search below (plan4): K4 board,
+ *   chance rows from E.combat4, node-budgeted iterative deepening (Easy 1 ply 1.5k nodes / Normal 2 plies 15k / Hard 3–4
+ *   plies 40k), wall cap 80 / 250 / 500 ms only when a clock is passed (opts.deterministic:true ignores it). In v4 the
+ *   legacy opts.budget, opts.casual / slack / kingSafePly are ignored (the owner asked for a strong Normal); opts.budgetMs
+ *   lowers the cap, opts.nodes overrides the node budget, opts.onlyCls and opts.timeLeftMs are honoured. plan() adds
+ *   {v4:true, depth, nodes, ranked}. Missions (cfg.skirmish) and every other tier keep the search below.
  * Warlord: own beam 16 by 1-ply EV (≤ 3 Strike/Fate variants per attack) + every playable card / Commander followed by its
  * best actions → chance → the opponent's best reply (beam 12, ordered by a quick EV) → chance → leaf + ½ × the mover's best
  * capture. (BUILD_SPEC §8.2 says 12 × 8; widened inside the 250 ms budget for the P9 ladder — see the dated note there.)
@@ -56,7 +62,8 @@
   };
 
   function other(side) { return side === 'p1' ? 'p2' : 'p1'; }
-  function strOf(p) { return D.CLASSES[p.cls].str; }
+  /** a "typical hit" in hearts (move ordering / King danger). V4: the HIT band's damage (2 + POW) */
+  function strIn(s, p) { return X().opposed(s) ? D.COMBAT4.BASE_DMG.hit + D.COMBAT4.CLS[p.cls].pow : D.CLASSES[p.cls].str; }
 
   // ------------------------------------------------------------------ evaluation (§8.1)
   /** material value of a non-King piece; skirmish leaders count as small Kings */
@@ -93,7 +100,7 @@
       if (!q || q.side === side) continue;
       if (!attacks(s, i, k)) continue;
       const o = X().oddsIdx(s, i, k, {});
-      d += o.hit * strOf(q) * (K.armour ? 1 : 3) + (K.armour ? 0 : o.kill * 4);
+      d += o.hit * strIn(s, q) * (K.armour ? 1 : 3) + (K.armour ? 0 : o.kill * 4);
     }
     return d;
   }
@@ -206,6 +213,15 @@
   const SIM = { sim: true };
   /** [{p, state}] — the children the AI is allowed to see */
   function outcomes(s, a) {
+    if (isAttack(a) && X().opposed(s)) {        // V4 (docs/V4-combat.md §2.2): exact result rows, each forced by its rep pair
+      const rows = E().outcomes(s, a.from, a.to, a.type === 'skill' ? { shot: true } : { strike: a.strike, fate: a.fate, skill: a.skill, special: !!a.special, power: !!a.power });
+      const out = [];
+      for (let k = 0; k < rows.length; k++) {
+        const r = rows[k];
+        out.push({ p: r.p, state: E().apply(s, Object.assign({}, a, { faces: r.rep.concat(FAIL_FACES) }), SIM).state, band: r.kind, kind: r.kind });
+      }
+      return out;
+    }
     if (isAttack(a)) {
       const o = attackOdds(s, a), out = [];
       for (let k = 0; k < BANDS.length; k++) {
@@ -274,8 +290,8 @@
     if (!att || !def) return 0;
     const CC = C();
     let g;
-    if (def.cls === 'K') g = o.kill * 200 + (o.hit - o.kill) * CC.dmgValue(def, strOf(att));
-    else g = o.kill * (pieceVal(s, def) + 1.2 * wpOf(s, def)) + Math.max(0, o.hit - o.kill) * CC.dmgValue(def, strOf(att)) * 0.8;
+    if (def.cls === 'K') g = o.kill * 200 + (o.hit - o.kill) * CC.dmgValue(def, strIn(s, att));
+    else g = o.kill * (pieceVal(s, def) + 1.2 * wpOf(s, def)) + Math.max(0, o.hit - o.kill) * CC.dmgValue(def, strIn(s, att)) * 0.8;
     const aV = att.cls === 'K' ? 12 : pieceVal(s, att) + 1.2 * wpOf(s, att);
     g -= o.attDeath * aV + Math.max(0, o.bleed - o.attDeath) * (att.cls === 'K' ? 4 : 0.5 * CC.val(att) / att.maxHp);
     if (a.fate) g -= 0.4;
@@ -606,6 +622,740 @@
       ranked: order.filter(function (c) { return c.d2 != null; }).sort(function (x, y) { return y.d2 - x.d2; }) };
   }
 
+  // ================================================================== V4 search (docs/V4-combat.md §8, owner point O6)
+  /* Quick / vs-AI matches on tier v4 ("simple" positions: no mission rules, terrain, effects or campaign skills) are
+   * searched on a compact copy of the board (K4 below) that mirrors the engine's v4 rules exactly: moves, castling, the
+   * opposed-roll result rows of E.combat4 (≤ 6 per attack, each a set of resulting hearts/armour), K.O. move-in, promotion,
+   * stars and Legend, elixir (+1 per own turn, +1 per loss, special −5) and regicide. tests/ai-v4.test.js replays random
+   * games through both and compares every square.
+   *   expectimax: max nodes = the side to move; chance nodes = the attack's result rows (p from 400 face pairs).
+   *   iterative deepening bounded by a NODE budget (deterministic: same state + seed ⇒ same move on any machine); a wall
+   *   clock (browser only, when plan() gets a clock) only trims a search that runs over on a slow phone.
+   *   alpha-beta on max nodes, ordering (TT move, winning attacks, escapes, killers), a per-call transposition table,
+   *   capture quiescence, beams below the root. Missions and other rich positions keep the V3 search (legacy path). */
+  const L4 = {
+    rookie:  { depth: 1, q: 1, nodes: 1500,  cap: 80,  beam: [99, 10, 6, 5, 4], qcaps: 2 },
+    veteran: { depth: 2, q: 1, nodes: 15000, cap: 250, beam: [99, 12, 8, 6, 5], qcaps: 2 },
+    warlord: { depth: 4, q: 2, nodes: 40000, cap: 500, beam: [99, 12, 8, 6, 5], qcaps: 1 }
+  };
+  /* A won match in V4 pawn units. Calibrated, not 1000: nearly every match ends at 0:00 where a lead of 6+ is already a
+     win, so a sure regicide is worth about as much as a big material edge; with 1000 the search traded a Rook for a 6 %
+     King hunt. (The legacy search keeps WIN = 1000; evaluate() too.) */
+  const WIN4 = 50;
+  let PRESS = 0.1;                    // tuning hook (tools/selfplay.js experiments): weight of the contact-pressure term
+  const TUNE = { adv: 0.06 };          // evaluation knobs read at run time (tools/selfplay.js experiments: AI_TUNE='{"adv":0.1}')
+  const K4 = (function () {
+    const CL = ['', 'P', 'N', 'B', 'R', 'Q', 'K'], CODE = { P: 1, N: 2, B: 3, R: 4, Q: 5, K: 6 };
+    const MAT = [0, 1, 3, 3, 5, 9, 0];
+    const VAL = [0, 1, 3.25, 3.25, 5, 9, 0];      // eval value: minors a touch above 3 (no forks in a dice game, but they fight like 3s)
+    const D_PRIZE = D.DUEL_PRIZE || 5, TU_W = 25;
+    // a wounded piece is worth a little less to its side (it dies sooner), but a K.O. still scores its full material,
+    // so the discount stays small (the contract's 0.45 made a 1 ❤ Rook worth 3.5 and hid the finishing blow)
+    const WOUND = 0.2, KHP = 0.6;
+    const KOV = WIN4;                             // what a K.O. on the King is worth in threat terms (the match ends)
+    const T_MOVE = 0, T_ATK = 1, T_CASTLE = 2, T_PASS = 3;
+    const WINV = WIN4;
+
+    // ---------------------------------------------------------------- geometry
+    const GEOS = {};
+    function geom(N) {
+      let g = GEOS[N];
+      if (g) return g;
+      const NN = N * N, kn = [], kg = [], rays = [];
+      const KD = [[1, 2], [2, 1], [2, -1], [1, -2], [-1, -2], [-2, -1], [-2, 1], [-1, 2]];
+      const DIRS = [[1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]];
+      for (let i = 0; i < NN; i++) {
+        const c = i % N, r = (i - c) / N, a = [], b = [];
+        KD.forEach(function (d) { const cc = c + d[0], rr = r + d[1]; if (cc >= 0 && rr >= 0 && cc < N && rr < N) a.push(rr * N + cc); });
+        DIRS.forEach(function (d) { const cc = c + d[0], rr = r + d[1]; if (cc >= 0 && rr >= 0 && cc < N && rr < N) b.push(rr * N + cc); });
+        kn.push(Int16Array.from(a)); kg.push(Int16Array.from(b));
+        const rr8 = [];
+        DIRS.forEach(function (d) {
+          const l = [];
+          for (let k = 1; k < N; k++) { const cc = c + d[0] * k, rq = r + d[1] * k; if (cc < 0 || rq < 0 || cc >= N || rq >= N) break; l.push(rq * N + cc); }
+          rr8.push(Int16Array.from(l));
+        });
+        rays.push(rr8);
+      }
+      const ctr = new Float32Array(NN), m = (N - 1) / 2;
+      for (let i = 0; i < NN; i++) { const c = i % N, r = (i - c) / N; ctr[i] = m - Math.max(Math.abs(c - m), Math.abs(r - m)); }
+      g = GEOS[N] = { N, NN, kn, kg, rays, ctr };
+      return g;
+    }
+
+    // ---------------------------------------------------------------- position (5 planes: piece, hp, max hp, stars, flags)
+    // piece: 0 empty, +1..+6 p1 (P N B R Q K), −1..−6 p2 · flags: 1 armour, 2 moved
+    function Pos() {}
+    function zeros(n) { const z = []; for (let i = 0; i < n; i++) z.push(0); return z; }
+    function copy(p) {
+      const q = new Pos();
+      q.g = p.g; q.a = p.a.slice(); q.t = p.t; q.e1 = p.e1; q.e2 = p.e2; q.w1 = p.w1; q.w2 = p.w2; q.over = p.over; q.ply = p.ply;
+      q.k1 = p.k1; q.k2 = p.k2; q.pd = p.pd; q.cs = p.cs;
+      return q;
+    }
+    /** is this engine state inside what K4 models exactly? */
+    function simple(s) {
+      if (!X().opposed(s) || s.cfg.skirmish || s.pending || (s.effects && s.effects.length) || s.over) return false;
+      const tier = X().tierOf(s);
+      if (tier.support || tier.volley || tier.forts || tier.cards || !tier.autoQueen) return false;
+      const b = s.board;
+      for (let i = 0; i < b.length; i++) {
+        const p = b[i];
+        if (!p) continue;
+        if (!CODE[p.cls] || (p.skills && p.skills.length) || p.guard || p.lastStand || p.hpBonus || p.turncoat || p.leader || p.exhausted ||
+          (p.status && (p.status.stun || p.status.pacified)) || p.hp > 7 || p.maxHp > 7) return false;
+        if (p.maxHp !== D.COMBAT4.CLS[p.cls].hp + ((p.stars || 0) >= D.STAR_CAP ? 1 : 0)) return false;
+      }
+      const T = X().terrain(s);
+      for (let i = 0; i < b.length; i++) if (T.water[i] || T.forest[i] || T.palisade[i] || T.ford[i]) return false;
+      return true;
+    }
+    function fromState(s) {
+      const N = s.size, NN = N * N, g = geom(N), p = new Pos(), a = zeros(5 * NN);   // a packed SMI array: copies 7× faster than a typed one
+      for (let i = 0; i < NN; i++) {
+        const q = s.board[i];
+        if (!q) continue;
+        a[i] = (q.side === 'p1' ? 1 : -1) * CODE[q.cls];
+        a[NN + i] = q.hp; a[2 * NN + i] = q.maxHp; a[3 * NN + i] = Math.min(q.stars || 0, D.STAR_CAP);
+        a[4 * NN + i] = (q.armour ? 1 : 0) | (q.moved ? 2 : 0);
+      }
+      const B = D.BOARDS[s.cfg.board] || {};
+      p.g = g; p.a = a; p.t = s.turn === 'p1' ? 1 : -1;
+      p.e1 = s.players.p1.elixir || 0; p.e2 = s.players.p2.elixir || 0; p.w1 = s.players.p1.wp; p.w2 = s.players.p2.wp;
+      p.over = 0; p.ply = 0; p.k1 = !!(s.kings && s.kings.p1); p.k2 = !!(s.kings && s.kings.p2);
+      p.pd = !!B.pawnDouble; p.cs = !!B.castling;
+      return p;
+    }
+
+    // ---------------------------------------------------------------- combat tables (E.combat4, memoised by an integer key)
+    const CM = new Map();
+    /** {rows, ko, ad (attacker dies), ed (expected hearts lost by the defender, K.O. = all), hit} */
+    function cstat(ac, ah, aa, as, dc, dh, da, sp, pw) {
+      const k = ((((((((ac * 8 + ah) * 2 + aa) * 4 + as) * 8 + dc) * 8 + dh) * 2 + da) * 2 + sp) * 2 + pw);
+      let m = CM.get(k);
+      if (m) return m;
+      const t = E().combat4({ cls: CL[ac], hp: ah, armour: !!aa, stars: as }, { cls: CL[dc], hp: dh, armour: !!da }, { special: !!sp, power: !!pw });
+      let ko = 0, ad = 0, ed = 0, hit = 0;
+      for (let j = 0; j < t.rows.length; j++) {
+        const r = t.rows[j];
+        if (r.defHp <= 0) ko += r.p;
+        if (r.attHp <= 0) ad += r.p;
+        if (r.defHp < dh) hit += r.p;
+        ed += r.p * (dh - r.defHp);
+      }
+      m = { rows: t.rows, ko, ad, ed, hit };
+      CM.set(k, m);
+      return m;
+    }
+    // flat caches of the plain-attack numbers the evaluation reads on every control edge (NaN = not yet computed)
+    const FK = new Float32Array(7 * 8 * 2 * 4 * 7 * 8 * 2).fill(NaN), FE = new Float32Array(FK.length), FA = new Float32Array(FK.length);
+    function fidx(ac, ah, aa, as, dc, dh, da) {
+      const k = (((((ac * 8 + ah) * 2 + aa) * 4 + as) * 7 + dc) * 8 + dh) * 2 + da;
+      if (FK[k] !== FK[k]) { const m = cstat(ac, ah, aa, as, dc, dh, da, 0, 0); FK[k] = m.ko; FE[k] = m.ed; FA[k] = m.ad; }
+      return k;
+    }
+    function statOf(p, from, to, sp, pw) {
+      const a = p.a, NN = p.g.NN;
+      return cstat(Math.abs(a[from]), a[NN + from], a[4 * NN + from] & 1, a[3 * NN + from], Math.abs(a[to]), a[NN + to], a[4 * NN + to] & 1, sp ? 1 : 0, pw ? 1 : 0);
+    }
+
+    // ---------------------------------------------------------------- moves: from | to << 7 | type << 14 | special << 16 | promo << 17
+    function enc(from, to, type, sp, pr) { return from | (to << 7) | (type << 14) | (sp << 16) | (pr << 17); }
+    function mFrom(m) { return m & 127; }
+    function mTo(m) { return (m >> 7) & 127; }
+    function mType(m) { return (m >> 14) & 3; }
+    function mSp(m) { return (m >> 16) & 1; }
+    function mPr(m) { return (m >> 17) & 1; }
+
+    /** all legal actions of the side to move (special variants when the bar is full); capsOnly: attacks only */
+    function gen(p, out, capsOnly) {
+      const g = p.g, N = g.N, NN = g.NN, a = p.a, side = p.t, full = (side > 0 ? p.e1 : p.e2) >= D.ELIXIR.cost;
+      let n = 0;
+      const atk = function (f, t, pr) { out[n++] = enc(f, t, T_ATK, 0, pr); if (full) out[n++] = enc(f, t, T_ATK, 1, pr); };
+      for (let i = 0; i < NN; i++) {
+        const pc = a[i] * side;
+        if (pc <= 0) continue;
+        if (pc === 1) {
+          const c = i % N, r = (i - c) / N, r1 = r + side, far = side > 0 ? N - 1 : 0;
+          if (r1 < 0 || r1 >= N) continue;
+          const pr = r1 === far ? 1 : 0, f = r1 * N + c;
+          if (!capsOnly && a[f] === 0) {
+            out[n++] = enc(i, f, T_MOVE, 0, pr);
+            const startR = side > 0 ? 1 : N - 2, r2 = r + 2 * side;
+            if (p.pd && !(a[4 * NN + i] & 2) && r === startR && r2 >= 0 && r2 < N && a[r2 * N + c] === 0) out[n++] = enc(i, r2 * N + c, T_MOVE, 0, r2 === far ? 1 : 0);
+          }
+          if (c > 0 && a[f - 1] * side < 0) atk(i, f - 1, pr);
+          if (c < N - 1 && a[f + 1] * side < 0) atk(i, f + 1, pr);
+        } else if (pc === 2 || pc === 6) {
+          const L = pc === 2 ? g.kn[i] : g.kg[i];
+          for (let k = 0; k < L.length; k++) {
+            const t = L[k], q = a[t] * side;
+            if (q === 0) { if (!capsOnly) out[n++] = enc(i, t, T_MOVE, 0, 0); }
+            else if (q < 0) atk(i, t, 0);
+          }
+          if (pc === 6 && p.cs && !capsOnly && !(a[4 * NN + i] & 2)) {
+            const c = i % N, r = (i - c) / N;
+            for (let w = 0; w < 2; w++) {
+              const rc = w === 0 ? N - 1 : 0, dir = w === 0 ? 1 : -1, ri = r * N + rc;
+              if (a[ri] * side !== 4 || (a[4 * NN + ri] & 2)) continue;
+              let clear = true;
+              for (let x = Math.min(c, rc) + 1; x < Math.max(c, rc); x++) if (a[r * N + x]) { clear = false; break; }
+              const kc = c + 2 * dir;
+              if (clear && kc >= 0 && kc < N) out[n++] = enc(i, r * N + kc, T_CASTLE, 0, 0);
+            }
+          }
+        } else {
+          const R = g.rays[i], d0 = pc === 4 ? 4 : 0, d1 = pc === 3 ? 4 : 8;
+          for (let d = d0; d < d1; d++) {
+            const L = R[d];
+            for (let k = 0; k < L.length; k++) {
+              const t = L[k], q = a[t] * side;
+              if (q === 0) { if (!capsOnly) out[n++] = enc(i, t, T_MOVE, 0, 0); continue; }
+              if (q < 0) atk(i, t, 0);
+              break;
+            }
+          }
+        }
+      }
+      if (!n && !capsOnly) out[n++] = enc(0, 0, T_PASS, 0, 0);
+      return n;
+    }
+
+    // ---------------------------------------------------------------- make (copy-on-make)
+    function promoteAt(p, i) {
+      const a = p.a, NN = p.g.NN, sg = a[i] > 0 ? 1 : -1;
+      a[i] = 5 * sg;
+      a[2 * NN + i] = D.COMBAT4.CLS.Q.hp + (a[3 * NN + i] >= D.STAR_CAP ? 1 : 0);
+      a[NN + i] = a[2 * NN + i];
+    }
+    function star(p, i) {
+      const a = p.a, NN = p.g.NN;
+      if (a[3 * NN + i] >= D.STAR_CAP) return;
+      a[3 * NN + i]++;
+      if (a[3 * NN + i] >= D.STAR_CAP) { a[2 * NN + i]++; a[NN + i] = Math.min(a[2 * NN + i], a[NN + i] + 1); }
+    }
+    function killAt(p, i) {
+      const a = p.a, NN = p.g.NN, pc = a[i], cls = pc > 0 ? pc : -pc, emax = D.ELIXIR.max;
+      a[i] = 0; a[NN + i] = 0; a[2 * NN + i] = 0; a[3 * NN + i] = 0; a[4 * NN + i] = 0;
+      if (pc > 0) { p.w2 += MAT[cls]; p.e1 = Math.min(emax, p.e1 + D.ELIXIR.onLoss); if (cls === 6 && p.k1) p.over = -1; }
+      else { p.w1 += MAT[cls]; p.e2 = Math.min(emax, p.e2 + D.ELIXIR.onLoss); if (cls === 6 && p.k2) p.over = 1; }
+    }
+    function relocate(p, f, t) {
+      const a = p.a, NN = p.g.NN;
+      for (let k = 0; k < 5; k++) { a[k * NN + t] = a[k * NN + f]; a[k * NN + f] = 0; }
+      a[4 * NN + t] |= 2;
+    }
+    function endTurn(p) {
+      p.t = -p.t; p.ply++;                 // flipped even when the match is over, so every value reads from the side to move
+      if (p.over) return;
+      if (p.t > 0) p.e1 = Math.min(D.ELIXIR.max, p.e1 + D.ELIXIR.perTurn); else p.e2 = Math.min(D.ELIXIR.max, p.e2 + D.ELIXIR.perTurn);
+    }
+    /** child after move m (row = the chance row for an attack) */
+    function make(p, m, row) {
+      const q = copy(p), a = q.a, NN = q.g.NN, N = q.g.N, f = mFrom(m), t = mTo(m), ty = mType(m);
+      if (ty === T_MOVE) { relocate(q, f, t); if (mPr(m)) promoteAt(q, t); }
+      else if (ty === T_CASTLE) {
+        const r = (f - f % N) / N, dir = (t % N) > (f % N) ? 1 : -1, rf = r * N + (dir > 0 ? N - 1 : 0);
+        relocate(q, f, t); relocate(q, rf, t - dir);
+      } else if (ty === T_ATK) {
+        if (mSp(m)) { if (q.t > 0) q.e1 -= D.ELIXIR.cost; else q.e2 -= D.ELIXIR.cost; }
+        a[NN + t] = row.defHp; a[4 * NN + t] = (a[4 * NN + t] & ~1) | (row.defArmour ? 1 : 0);
+        a[NN + f] = row.attHp; a[4 * NN + f] = (a[4 * NN + f] & ~1) | (row.attArmour ? 1 : 0);
+        const dd = row.defHp <= 0, ad = row.attHp <= 0;
+        if (dd) killAt(q, t);
+        if (ad) killAt(q, f);
+        if (dd && !ad) {
+          relocate(q, f, t);
+          const far = q.t > 0 ? N - 1 : 0;
+          if ((a[t] === 1 || a[t] === -1) && (t - t % N) / N === far) promoteAt(q, t);
+          star(q, t);
+        } else if (ad && !dd) star(q, t);
+      }
+      endTurn(q);
+      return q;
+    }
+    /** chance rows of an attack move at p: [{p, row}] (power: the AI's declared PERFECT, root only) */
+    function rowsOf(p, m, pw) { return statOf(p, mFrom(m), mTo(m), mSp(m), pw).rows; }
+
+    // ---------------------------------------------------------------- zobrist
+    const Z = (function () {
+      const r = RNG.mulberry32(0x5EED4A11), n = 100 * 13 * 8 * 4 * 4, hi = new Int32Array(n), lo = new Int32Array(n);
+      for (let i = 0; i < n; i++) { hi[i] = (r() * 4294967296) | 0; lo[i] = (r() * 4294967296) | 0; }
+      return { hi, lo };
+    })();
+    function hash(p) {
+      const a = p.a, NN = p.g.NN;
+      let h = p.t > 0 ? 0x2545F491 : 0x6C078965, l = (p.e1 * 7 + p.e2 * 53 + (p.w1 - p.w2) * 977) | 0;
+      for (let i = 0; i < NN; i++) {
+        const pc = a[i];
+        if (!pc) continue;
+        const k = ((((i * 13 + pc + 6) * 8 + a[NN + i]) * 4 + a[3 * NN + i]) * 4 + a[4 * NN + i]);
+        h ^= Z.hi[k]; l ^= Z.lo[k];
+      }
+      return { h, l };
+    }
+
+    // ---------------------------------------------------------------- evaluation
+    const EV = { edges: new Int16Array(4096), ne: 0 };
+    const thr = new Float32Array(100), defS = new Int16Array(200), kz = new Int8Array(100);
+    /** piece value with hearts (early: wounds cost; late in the clock only captured material scores) */
+    function pval(cls, hp, mx, st, late) {
+      const V = VAL[cls];
+      const hf = 1 - (1 - late) * WOUND * (1 - hp / mx);
+      return V * hf + 0.15 * st * (V >= 3 ? 1 : 0.5);
+    }
+    /** contact edges (attacker square → occupied square it could strike, own or enemy) + mobility and King-zone
+     *  pressure per side (kz must hold the King-zone flags: 1 next to p1's King, 2 next to p2's) */
+    function control(p) {
+      const g = p.g, N = g.N, NN = g.NN, a = p.a, E2 = EV.edges;
+      let ne = 0, m1 = 0, m2 = 0, z1 = 0, z2 = 0;
+      for (let i = 0; i < NN; i++) {
+        const pc = a[i];
+        if (!pc) continue;
+        const side = pc > 0 ? 1 : -1, cls = pc * side, zf = side > 0 ? 2 : 1;
+        let mob = 0, zc = 0;
+        if (cls === 1) {
+          const c = i % N, r1 = (i - c) / N + side;
+          if (r1 >= 0 && r1 < N) {
+            const f = r1 * N + c;
+            if (a[f] === 0) mob++;
+            if (c > 0) { const t = f - 1; if (a[t]) { E2[ne++] = i; E2[ne++] = t; } if (kz[t] & zf) zc++; }
+            if (c < N - 1) { const t = f + 1; if (a[t]) { E2[ne++] = i; E2[ne++] = t; } if (kz[t] & zf) zc++; }
+          }
+        } else if (cls === 2 || cls === 6) {
+          const L = cls === 2 ? g.kn[i] : g.kg[i];
+          for (let k = 0; k < L.length; k++) {
+            const t = L[k], q = a[t];
+            if (q) { E2[ne++] = i; E2[ne++] = t; if (q * side < 0) mob++; } else mob++;
+            if (kz[t] & zf) zc++;
+          }
+        } else {
+          const R = g.rays[i], d0 = cls === 4 ? 4 : 0, d1 = cls === 3 ? 4 : 8;
+          for (let d = d0; d < d1; d++) {
+            const L = R[d];
+            for (let k = 0; k < L.length; k++) {
+              const t = L[k], q = a[t];
+              if (kz[t] & zf) zc++;
+              if (q) { E2[ne++] = i; E2[ne++] = t; if (q * side < 0) mob++; break; }
+              mob++;
+            }
+          }
+        }
+        if (side > 0) { m1 += mob; z2 += zc; } else { m2 += mob; z1 += zc; }
+      }
+      EV.ne = ne; EV.m1 = m1; EV.m2 = m2; EV.z1 = z1; EV.z2 = z2;
+    }
+
+    /** static value for the side to move (pawns). o = {late, w:{…}}; leafTac: add half the mover's best threat */
+    function evaluate4(p, o, leafTac) {
+      if (p.over) return p.over === p.t ? WINV : -WINV;
+      const g = p.g, N = g.N, NN = g.NN, a = p.a, me = p.t, late = o.late;
+      let v = 0, k1 = -1, k2 = -1;
+      for (let i = 0; i < NN; i++) {
+        const pc = a[i];
+        if (!pc) continue;
+        const side = pc > 0 ? 1 : -1, cls = pc * side, sg = side === me ? 1 : -1;
+        if (cls === 6) { if (side > 0) k1 = i; else k2 = i; continue; }
+        let x = pval(cls, a[NN + i], a[2 * NN + i], a[3 * NN + i], late);
+        const c = i % N, r = (i - c) / N;
+        if (cls === 1) {
+          const steps = side > 0 ? r - 1 : N - 2 - r, toGo = N - 1 - (side > 0 ? r : N - 1 - r);
+          x += 0.05 * Math.max(0, steps - 1) + (toGo === 1 ? 0.45 : (toGo === 2 ? 0.15 : 0));
+        } else {
+          if (cls === 2 || cls === 3) x += 0.05 * g.ctr[i] + ((side > 0 ? r !== 0 : r !== N - 1) ? 0.12 : 0);
+          else if (cls === 5) x += 0.02 * g.ctr[i];
+          // space: pieces across the middle line press the enemy (fights start sooner, the board thins out)
+          const fwd = side > 0 ? r - (N >> 1) + 1 : (N >> 1) - r;
+          if (fwd > 0) x += TUNE.adv * Math.min(fwd, 3);
+        }
+        v += sg * x;
+      }
+      // Kings: hearts, armour, shelter, staying home (the Duel and regicide both read the King's hearts)
+      const kt = function (k, side) {
+        if (k < 0) return 0;
+        const hp = a[NN + k], arm = a[4 * NN + k] & 1, st = a[3 * NN + k];
+        // hearts: the Duel bonus and the distance to regicide (the last ones, without armour, cost the most)
+        let x = KHP * hp + 0.6 * arm - (arm ? 0 : (hp <= 1 ? 2 : (hp <= 2 ? 1 : 0)));
+        const L = g.kg[k];
+        let sh = 0;
+        for (let j = 0; j < L.length; j++) if (a[L[j]] * side > 0) sh++;
+        x += 0.1 * Math.min(3, sh);
+        const r = (k - k % N) / N, home = side > 0 ? r : N - 1 - r;
+        x -= 0.2 * home;
+        return x;
+      };
+      v += (me > 0 ? 1 : -1) * (kt(k1, 1) - kt(k2, -1));
+      const kb1 = k1 >= 0 ? a[NN + k1] + a[3 * NN + k1] : 0, kb2 = k2 >= 0 ? a[NN + k2] + a[3 * NN + k2] : 0;
+      // control: mobility, threats (with recapture), King zone pressure
+      kz.fill(0, 0, NN);
+      if (k1 >= 0) { const L = g.kg[k1]; for (let j = 0; j < L.length; j++) kz[L[j]] |= 1; }
+      if (k2 >= 0) { const L = g.kg[k2]; for (let j = 0; j < L.length; j++) kz[L[j]] |= 2; }
+      control(p);
+      v += 0.015 * (me > 0 ? EV.m1 - EV.m2 : EV.m2 - EV.m1);
+      const E2 = EV.edges, ne = EV.ne;
+      for (let i = 0; i < NN; i++) thr[i] = 0;
+      // best defender per square for each side: lowest-value own piece controlling it (recaptures)
+      defS.fill(-1, 0, 2 * NN);
+      for (let e = 0; e < ne; e += 2) {
+        const f = E2[e], t = E2[e + 1], side = a[f] > 0 ? 0 : 1, cur = defS[t * 2 + side];
+        if (cur < 0 || VAL[Math.abs(a[f])] < VAL[Math.abs(a[cur])]) defS[t * 2 + side] = f;
+      }
+      const kz1 = EV.z1, kz2 = EV.z2;       // King-zone pressure: enemy control of squares next to each King
+      for (let e = 0; e < ne; e += 2) {
+        const f = E2[e], t = E2[e + 1], af = a[f], at = a[t];
+        if ((af > 0) === (at > 0)) continue;
+        const ac = af > 0 ? af : -af, dc = at > 0 ? at : -at;
+        const ah = a[NN + f], dh = a[NN + t];
+        const k = fidx(ac, ah, a[4 * NN + f] & 1, a[3 * NN + f], dc, dh, a[4 * NN + t] & 1);
+        const ko = FK[k], ed = FE[k];
+        const vA = ac === 6 ? KOV : pval(ac, ah, a[2 * NN + f], a[3 * NN + f], late);
+        let gn;
+        if (dc === 6) gn = ko * KOV + (ed - ko * dh) * KHP;
+        else gn = ko * pval(dc, dh, a[2 * NN + t], a[3 * NN + t], late) + (ed - ko * dh) * WOUND * VAL[dc] / a[2 * NN + t] * (1 - late);
+        gn -= FA[k] * vA;
+        if (ko > 0) {
+          const dsq = defS[t * 2 + (at > 0 ? 0 : 1)];
+          if (dsq >= 0) {        // the attacker moves in on a K.O. and stands where the defender's friend can strike
+            const dcl = a[dsq] > 0 ? a[dsq] : -a[dsq];
+            gn -= ko * FK[fidx(dcl, a[NN + dsq], a[4 * NN + dsq] & 1, a[3 * NN + dsq], ac, ah, a[4 * NN + f] & 1)] * vA * 0.9;
+          }
+        }
+        if (gn > thr[t]) thr[t] = gn;
+      }
+      v -= 0.12 * (me > 0 ? kz1 - kz2 : kz2 - kz1);
+      // threats per side: the side to move can save one piece (half of the second threat counts); the other side
+      // faces the mover's best capture next (quiescence plays it; leafTac adds half of it at the horizon)
+      let mx1 = [0, 0], mx2 = [0, 0], sm = [0, 0];
+      for (let i = 0; i < NN; i++) {
+        const x = thr[i];
+        if (!(x > 0)) continue;
+        const s = a[i] > 0 ? 0 : 1;
+        sm[s] += x;
+        if (x > mx1[s]) { mx2[s] = mx1[s]; mx1[s] = x; } else if (x > mx2[s]) mx2[s] = x;
+      }
+      const meI = me > 0 ? 0 : 1, opI = 1 - meI;
+      v -= 0.5 * mx2[meI];
+      v += 0.3 * mx2[opI];
+      v += o.press * (sm[opI] - sm[meI]);                             // pressure: pieces in contact (keeps the board thinning)
+      if (leafTac) v += 0.5 * mx1[opI];
+      // elixir, score (captured material: what the clock reads), the Duel lean
+      const eMe = me > 0 ? p.e1 : p.e2, eOp = me > 0 ? p.e2 : p.e1;
+      v += 0.12 * (Math.min(4, eMe) - Math.min(4, eOp));            // a full bar stops filling: the 5th drop is spent, not saved
+      // the 0:00 ending (V3 §2.5–2.6): score = captured material ± the King's Duel prize (5). Inside ±4 the Duel alone
+      // decides, so late in the clock the AI plays for the result: a lead of 6+, or the Duel odds (King ❤ + ★)
+      if (late > 0) {
+        const D0 = me > 0 ? p.w1 - p.w2 : p.w2 - p.w1;
+        const bMe = me > 0 ? kb1 : kb2, bOp = me > 0 ? kb2 : kb1;
+        if (o.duel) v += late * (0.5 * D0 + late * TU_W * timeUpEv(D0, duelP(bMe - bOp)));     // Hard: plays for the result
+        else v += late * (0.8 * D0 + 0.4 * (bMe - bOp));                                      // Easy / Normal: score and King
+      }
+      return v;
+    }
+    // King's Duel: P(win) for a bonus edge b (d20 + b vs d20, ties re-thrown) and the expected result at 0:00
+    const DUELP = (function () {
+      const t = {};
+      for (let b = -12; b <= 12; b++) { let w = 0, l = 0; for (let x = 1; x <= 20; x++) for (let y = 1; y <= 20; y++) { if (x + b > y) w++; else if (x + b < y) l++; } t[b] = w / (w + l); }
+      return t;
+    })();
+    function duelP(b) { return DUELP[b < -12 ? -12 : (b > 12 ? 12 : b)]; }
+    /** expected (win − loss) at 0:00 with material lead D and Duel win chance q (prize D_PRIZE) */
+    function timeUpEv(D, q) {
+      const P = D_PRIZE;
+      if (D > P) return 1;
+      if (D < -P) return -1;
+      if (D === P) return q;
+      if (D === -P) return -(1 - q);
+      return 2 * q - 1;
+    }
+    function cheb1(g, x, y) { const N = g.N, dx = (x % N) - (y % N), dy = ((x - x % N) - (y - y % N)) / N; return dx <= 1 && dx >= -1 && dy <= 1 && dy >= -1 && x !== y; }
+
+    function fq(p, f, t) { const a = p.a, NN = p.g.NN; return fidx(Math.abs(a[f]), a[NN + f], a[4 * NN + f] & 1, a[3 * NN + f], Math.abs(a[t]), a[NN + t], a[4 * NN + t] & 1); }
+    return { simple, fromState, gen, make, rowsOf, statOf, cstat, hash, evaluate4, fq, FK, FE, FA, copy, enc, mFrom, mTo, mType, mSp, mPr,
+      T_MOVE, T_ATK, T_CASTLE, T_PASS, CL, CODE, VAL, MAT, KOV, pval };
+  })();
+
+  // ------------------------------------------------------------------ V4 search driver
+  function Search4(level, o) {
+    const L = L4[level];
+    this.L = L; this.level = level;
+    this.budget = o.nodes || L.nodes; this.nodes = 0; this.abort = false;
+    this.clock = o.clock || null; this.t0 = this.clock ? this.clock() : 0; this.cap = o.cap;
+    this.late = o.late || 0;
+    this.tt = new Map(); this.ec = new Map(); this.evals = 0; this.hits = 0; this.killers = []; this.bufs = [];
+    this.eo = { late: this.late, press: o.press != null ? o.press : PRESS, duel: level === 'warlord' };
+  }
+  Search4.prototype.tick = function () {
+    this.nodes++;
+    if (this.nodes > this.budget) { this.abort = true; return; }
+    if (this.clock && (this.nodes & 255) === 0 && this.clock() - this.t0 > this.cap) this.abort = true;
+  };
+  /** static evaluation through a per-search cache (transpositions are common below chance nodes) */
+  Search4.prototype.evalc = function (p, tac) {
+    const hk = K4.hash(p), key = ((hk.h >>> 0) * 2097152 + (hk.l & 0x1FFFFF)) * 2 + (tac ? 1 : 0);
+    let v = this.ec.get(key);
+    if (v === undefined) { v = K4.evaluate4(p, this.eo, tac); this.ec.set(key, v); this.evals++; } else this.hits++;
+    return v;
+  };
+  Search4.prototype.buf = function (ply) { return this.bufs[ply] || (this.bufs[ply] = new Int32Array(512)); };
+  /** ordering score of move m at p (higher first) */
+  Search4.prototype.score = function (p, m, ttm, ply, thrSq) {
+    if (m === ttm) return 1e7;
+    const ty = K4.mType(m);
+    if (ty === K4.T_ATK) {
+      const f = K4.mFrom(m), t = K4.mTo(m), a = p.a, sp = K4.mSp(m);
+      const dc = Math.abs(a[t]), ac = Math.abs(a[f]);
+      const vT = dc === 6 ? K4.KOV : K4.VAL[dc], vA = ac === 6 ? K4.KOV : K4.VAL[ac];
+      let g;
+      if (sp) { const st = K4.statOf(p, f, t, 1, false); g = st.ko * vT + 0.3 * st.ed - st.ad * vA - 0.5; }
+      else { const k = K4.fq(p, f, t); g = K4.FK[k] * vT + 0.3 * K4.FE[k] - K4.FA[k] * vA; }
+      return g > 0 ? 1e5 + g * 100 : g * 10;
+    }
+    let s = 0;
+    if (ty === K4.T_MOVE) {
+      if (K4.mPr(m)) return 9e4;
+      const k = this.killers[ply];
+      if (k && (k[0] === m || k[1] === m)) s += 5e4;
+      const f = K4.mFrom(m), t = K4.mTo(m);
+      if (thrSq && thrSq[f] > 0) s += 2e4 + thrSq[f] * 100 - (thrSq[t] > 0 ? 1e4 : 0);
+      s += p.g.ctr[t] - p.g.ctr[f];
+    }
+    return s;
+  };
+  /** squares of the side to move that the enemy can strike, by the enemy's best quick gain (escapes first) */
+  const TSQ = { buf: new Int32Array(512) };
+  function threatSq(p) {
+    const a = p.a, g = p.g, NN = g.NN, out = TSQ.out || (TSQ.out = new Float64Array(100)), me = p.t;
+    out.fill(0, 0, NN);
+    const q = K4.copy(p); q.t = -me;
+    const buf = TSQ.buf, n = K4.gen(q, buf, true);
+    for (let k = 0; k < n; k++) {
+      const m = buf[k];
+      if (K4.mSp(m)) continue;
+      const t = K4.mTo(m), fk = K4.fq(q, K4.mFrom(m), t), dc = Math.abs(a[t]);
+      const gn = K4.FK[fk] * (dc === 6 ? K4.KOV : K4.VAL[dc]) + 0.3 * K4.FE[fk];
+      if (gn > out[t]) out[t] = gn;
+    }
+    return out;
+  }
+  Search4.prototype.ordered = function (p, ply, ttm, capsOnly) {
+    const buf = this.buf(ply), n = K4.gen(p, buf, capsOnly);
+    const thrSq = capsOnly ? null : threatSq(p);
+    const list = new Array(n);
+    for (let k = 0; k < n; k++) list[k] = { m: buf[k], s: this.score(p, buf[k], ttm, ply, thrSq), k };
+    list.sort(function (x, y) { return (y.s - x.s) || (x.k - y.k); });
+    return list;
+  };
+  /** value of making move m at p, for the side to move at p (chance node for attacks) */
+  Search4.prototype.child = function (p, m, depth, alpha, beta, ply, pw) {
+    const ty = K4.mType(m);
+    if (ty !== K4.T_ATK) {
+      this.tick();
+      const c = K4.make(p, m, null);
+      return -this.node(c, depth - 1, -beta, -alpha, ply + 1);
+    }
+    const rows = K4.rowsOf(p, m, pw);
+    let v = 0, mass = 0;
+    for (let j = 0; j < rows.length; j++) {
+      const r = rows[j];
+      if (r.p < 0.01 && depth >= 2 && mass > 0) continue;
+      this.tick();
+      if (this.abort) return 0;
+      const c = K4.make(p, m, r);
+      // rare results (p < 12 %) are searched one ply shallower: they move the average little
+      v += r.p * -this.node(c, depth - (r.p < 0.12 && depth >= 2 ? 2 : 1), -Infinity, Infinity, ply + 1);
+      mass += r.p;
+    }
+    return mass > 0 ? v / mass : 0;
+  };
+  Search4.prototype.node = function (p, depth, alpha, beta, ply) {
+    if (p.over) return (p.over === p.t ? 1 : -1) * (WIN4 - 0.01 * ply);
+    if (depth <= 0) return this.qs(p, this.L.q, alpha, beta, ply);
+    if (this.abort) return 0;
+    const hk = K4.hash(p), key = (hk.h >>> 0) * 2097152 + (hk.l & 0x1FFFFF), ent = this.tt.get(key);
+    let ttm = -1;
+    if (ent) {
+      ttm = ent.m;
+      if (ent.d >= depth) {
+        if (ent.f === 0) return ent.v;
+        if (ent.f === 1 && ent.v >= beta) return ent.v;
+        if (ent.f === -1 && ent.v <= alpha) return ent.v;
+      }
+    }
+    const list = this.ordered(p, ply, ttm, false);
+    const W = this.L.beam[Math.min(ply, this.L.beam.length - 1)];
+    const a0 = alpha;
+    let best = -Infinity, bm = -1, quiet = 0;
+    for (let k = 0; k < list.length; k++) {
+      const m = list[k].m, isAtk = K4.mType(m) === K4.T_ATK;
+      if (k >= W && !(isAtk && list[k].s > 1e5)) continue;        // beam (winning attacks always looked at)
+      if (!isAtk) quiet++;
+      let v;
+      if (depth >= 2 && !isAtk && quiet > 4 && list[k].s < 2e4) {         // late quiet moves: reduced first, re-searched if they look good
+        v = this.child(p, m, depth - 1, alpha, beta, ply, false);
+        if (!this.abort && v > alpha) v = this.child(p, m, depth, alpha, beta, ply, false);
+      } else v = this.child(p, m, depth, alpha, beta, ply, false);
+      if (this.abort) return best > -Infinity ? best : 0;
+      if (v > best) { best = v; bm = m; }
+      if (v > alpha) alpha = v;
+      if (alpha >= beta) {
+        if (!isAtk) { const kl = this.killers[ply] || (this.killers[ply] = [0, 0]); if (kl[0] !== m) { kl[1] = kl[0]; kl[0] = m; } }
+        break;
+      }
+    }
+    this.tt.set(key, { d: depth, v: best, f: best <= a0 ? -1 : (best >= beta ? 1 : 0), m: bm });
+    return best;
+  };
+  /** capture quiescence: stand pat or play one of the best few attacks (expected over its rows) */
+  Search4.prototype.qs = function (p, qd, alpha, beta, ply) {
+    if (p.over) return (p.over === p.t ? 1 : -1) * (WIN4 - 0.01 * ply);
+    const stand = this.evalc(p, qd <= 0);
+    if (qd <= 0 || this.abort) return stand;
+    if (stand >= beta) return stand;
+    let best = stand;
+    const list = this.ordered(p, ply, -1, true);
+    const top = qd >= this.L.q, caps = top ? this.L.qcaps : 1;   // deeper quiescence levels: the single best attack, if it clearly gains
+    const minS = top ? 1e5 : 1e5 + 100, minP = top ? 0.03 : 0.08;
+    let tried = 0;
+    for (let k = 0; k < list.length && tried < caps; k++) {
+      if (list[k].s < minS) break;                                // only attacks that gain on a quick look
+      tried++;
+      const m = list[k].m, rows = K4.rowsOf(p, m, false);
+      let v = 0, mass = 0;
+      for (let j = 0; j < rows.length; j++) {
+        if (rows[j].p < minP && mass > 0) continue;
+        this.tick();
+        if (this.abort) return best;
+        v += rows[j].p * -this.qs(K4.make(p, m, rows[j]), qd - 1, -Infinity, Infinity, ply + 1);
+        mass += rows[j].p;
+      }
+      v /= mass;
+      if (v > best) best = v;
+    }
+    return best;
+  };
+
+  /** engine action for a K4 move at state s */
+  function act4(s, m, pw) {
+    const ty = K4.mType(m);
+    if (ty === K4.T_PASS) return { type: 'pass' };
+    const a = { type: ty === K4.T_ATK ? 'attack' : 'move', from: X().S(s, K4.mFrom(m)), to: X().S(s, K4.mTo(m)) };
+    if (K4.mPr(m)) a.promo = 'Q';
+    if (ty === K4.T_ATK) { a.special = !!K4.mSp(m); a.power = !!pw; }
+    return a;
+  }
+  function akey(a) { return a.type + ':' + (a.from || '') + '>' + (a.to || '') + (a.promo ? '=' + a.promo : '') + (a.special ? '!' : ''); }
+
+  /** the V4 decision (simple positions). Returns plan()'s shape or null when K4 disagrees with the engine (legacy path). */
+  function plan4(s, level, opts, clock) {
+    const L = L4[level], side = s.turn, P = s.players[side];
+    const pos = K4.fromState(s);
+    const late = lateOf(s, opts.timeLeftMs);
+    const wall = typeof clock === 'function' && !opts.deterministic;
+    const cap = Math.min(L.cap, opts.budgetMs != null ? opts.budgetMs : Infinity);
+    const S4 = new Search4(level, { nodes: opts.nodes, clock: wall ? clock : null, cap: cap, late });
+    const pw = mul(s, 0x9E37)() < (PERFECT_RATE[level] || 0.55);      // the AI's PERFECT (declared before the throw; never a face)
+    // root moves, checked against the engine's own legal list
+    const legal = {};
+    E().legalActions(s, { cards: false, strikes: false, fate: false, skills: false, specials: true }).forEach(function (a) { legal[akey(a)] = true; });
+    const buf = new Int32Array(512), n = K4.gen(pos, buf, false);
+    let roots = [];
+    for (let k = 0; k < n; k++) {
+      const a = act4(s, buf[k], pw);
+      if (!legal[akey(a)]) return null;                               // K4 out of sync with the engine: let the legacy search decide
+      roots.push({ m: buf[k], a, k });
+    }
+    if (opts.onlyCls && opts.onlyCls.length) {
+      const keep = roots.filter(function (r) { const p = s.board[X().I(s, r.a.from)]; return p && opts.onlyCls.indexOf(p.cls) >= 0; });
+      if (keep.length) roots = keep;
+    }
+    if (roots.length === 1) return { action: roots[0].a, value: 0, depth: 0, v4: true };
+    // root adjustments: late clock (§8.3) and the Rookie's appetite for a fight
+    const lead = P.wp - s.players[other(side)].wp;
+    roots.forEach(function (r) {
+      r.adj = 0;
+      if (r.a.type !== 'attack') return;
+      const f = K4.mFrom(r.m), t = K4.mTo(r.m), st = K4.statOf(pos, f, t, K4.mSp(r.m), pw);
+      const ac = Math.abs(pos.a[f]), dc = Math.abs(pos.a[t]);
+      r.ko = st.ko; r.gain = st.ko * (dc === 6 ? K4.KOV : K4.VAL[dc]) + 0.3 * st.ed - st.ad * (ac === 6 ? K4.KOV : K4.VAL[ac]);
+      if (late > 0 && lead > 0 && st.ko < 0.5) r.adj -= late * 0.5 * K4.VAL[ac === 6 ? 4 : ac];
+      if (late > 0 && lead <= -3) r.adj += late * 0.5 * K4.VAL[dc === 6 ? 5 : dc];
+      if (level === 'rookie') r.adj += 0.35;
+    });
+    // iterative deepening
+    let done = null, depth = 0;
+    const order = roots.slice().sort(function (x, y) { return (S4.score(pos, y.m, -1, 0, null) - S4.score(pos, x.m, -1, 0, null)) || (x.k - y.k); });
+    let itStart = 0, prevUsed = 0;
+    for (let d = 1; d <= L.depth; d++) {
+      let alpha = -Infinity, best = null;
+      const vals = [];
+      for (let k = 0; k < order.length; k++) {
+        const r = order[k];
+        const full = level === 'rookie' || k < 4;                       // exact values for the leaders (and every Rookie move)
+        const lo = full ? -Infinity : alpha - r.adj;
+        let v;
+        if (d >= 3 && k >= 10 && r.a.type !== 'attack') {               // late quiet root moves: a ply shallower first (LMR)
+          v = S4.child(pos, r.m, d - 1, lo, Infinity, 0, pw) + r.adj;
+          if (!S4.abort && v > alpha) v = S4.child(pos, r.m, d, lo, Infinity, 0, pw) + r.adj;
+        } else v = S4.child(pos, r.m, d, lo, Infinity, 0, pw) + r.adj;
+        if (S4.abort) break;
+        r.v = v; vals.push(r);
+        if (!best || v > best.v) best = r;
+        if (v > alpha) alpha = v;
+      }
+      if (S4.abort && d > 1) {
+        // a partial iteration still counts when its first move (the previous best) finished: every move compared at
+        // this depth beat or lost to it on equal terms; the unfinished ones were ordered below it
+        if (vals.length && vals[0] === order[0]) {
+          const seen = {};
+          vals.forEach(function (r) { seen[r.k] = true; });
+          done = { best, vals: vals.concat(done.vals.filter(function (r) { return !seen[r.k]; }).map(function (r) { return r; })), d, partial: true };
+          depth = d;
+        }
+        break;
+      }
+      if (S4.abort && !vals.length) break;
+      done = { best, vals: vals.slice(), d };
+      depth = d;
+      if (S4.abort) break;
+      order.sort(function (x, y) { return ((y.v != null ? y.v : -1e9) - (x.v != null ? x.v : -1e9)) || (x.k - y.k); });
+      const used = S4.nodes - itStart, ratio = prevUsed > 0 ? Math.max(3, used / prevUsed) : 8;
+      prevUsed = used; itStart = S4.nodes;
+      if (d >= 3 && S4.nodes + used * ratio > S4.budget) break;        // the next iteration would not finish: stop here
+    }
+    if (!done) {                                                         // not even depth 1 finished: best quick gain
+      const r = order[0];
+      return { action: r.a, value: 0, depth: 0, nodes: S4.nodes, timedOut: true, v4: true };
+    }
+    const ranked = done.vals.slice().sort(function (x, y) { return (y.v - x.v) || (x.k - y.k); });
+    let pick = ranked[0];
+    if (level === 'rookie') pick = rookiePick4(s, ranked);
+    // the special rule (§8.2): a plain attack whose special twin raises the K.O. on a target worth ≥ 5 or the King
+    let a = pick.a;
+    if (a.type === 'attack' && !a.special && level !== 'rookie' && (P.elixir || 0) >= D.ELIXIR.cost) {
+      const twin = ranked.find(function (r) { return r.a.type === 'attack' && r.a.special && r.a.from === a.from && r.a.to === a.to; });
+      const dc = Math.abs(pos.a[X().I(s, a.to)]);
+      if (twin && (dc === 6 || K4.VAL[dc] >= 5) && twin.ko > (pick.ko || 0) + 0.05 && twin.v > pick.v - 1.5) { pick = twin; a = twin.a; }
+    }
+    return { action: a, value: pick.v, depth, nodes: S4.nodes, evals: S4.evals, hits: S4.hits, timedOut: S4.abort, v4: true,
+      ranked: ranked.slice(0, 12).map(function (r) { return { a: r.a, v: r.v }; }) };
+  }
+  /** Easy (§8.1): softmax (T 0.6) over the 1-ply values; 20 % a pick among the top 3; it fights: when a capture with
+   *  K.O. ≥ 40 % or a positive quick gain exists, it attacks on 65 % of those turns */
+  function rookiePick4(s, ranked) {
+    const rnd = seeded(s, 0x7004);
+    let pool = ranked;
+    const vtop = ranked[0].v;            // …but not a fight that throws the match away (a hanging King, a lost Queen)
+    const fights = ranked.filter(function (r) { return r.a.type === 'attack' && ((r.ko || 0) >= 0.4 || (r.gain || 0) > 0) && r.v >= vtop - 2.5; });
+    if (fights.length && rnd() < 0.65) pool = fights;
+    if (rnd() < 0.2) { const k = Math.floor(rnd() * Math.min(3, pool.length)); return pool[k]; }
+    const vmax = pool[0].v, T = 0.6;
+    let tot = 0;
+    const w = pool.map(function (r) { const x = Math.exp(Math.max(-30, (r.v - vmax) / T)); tot += x; return x; });
+    let u = rnd() * tot;
+    for (let k = 0; k < pool.length; k++) { u -= w[k]; if (u <= 0) return pool[k]; }
+    return pool[pool.length - 1];
+  }
+
   const CHOOSERS = { rookie, veteran, warlord };
 
   /** full result of a decision */
@@ -622,6 +1372,11 @@
     LATE = lateOf(state, opts.timeLeftMs);
     let r;
     try {
+      // V4 (docs/V4-combat.md §8): Quick / vs-AI positions go to the expectimax search; missions keep the V3 search
+      if (X().opposed(state) && K4.simple(state)) {
+        r = plan4(state, level, opts, clock);
+        if (r) { r.level = level; r.ms = ctx.ms(); return r; }
+      }
       r = runnerPlan(state, opts, ctx) || CHOOSERS[level](state, opts, ctx);
       if (X().elixirOn(state)) r.action = v3Attack(state, r.action, level, opts, ctx);
     } finally { CW = saved; LATE = savedLate; }
@@ -705,5 +1460,5 @@
 
   return { ai: { choose, plan, evaluate, WEIGHTS, outcomes, special: function (state, action, level) { return special(state, action, level || 'veteran'); },
     PERFECT_RATE, SPV, ev1: function (s, a, side) { return ev1(s, a, side || s.turn, null, false); },
-    quickAttack, kingDanger, LEVELS, levelName: function (level, army) { const L = LEVELS[level]; return L ? (L.names[army] || level) : level; } } };
+    quickAttack, kingDanger, LEVELS, L4, _v4: { K4, plan4, akey, Search4, set: function (k, v) { if (k === 'press') PRESS = v; else TUNE[k] = v; }, TUNE }, levelName: function (level, army) { const L = LEVELS[level]; return L ? (L.names[army] || level) : level; } } };
 });

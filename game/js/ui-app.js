@@ -196,6 +196,55 @@
     for (var i = 0; i < max; i++) w.appendChild(icon('heart', i < n ? 'on' : 'off'));
     return w;
   }
+  /** V4 §3.6: segmented HP bar (one rounded segment per ❤ up to 8, dense ticks above), data-hp / data-max / data-st.
+      bar._set(hp, max?) redraws; o = {armour: true|false|null, testid, cls, dense: n} */
+  function hpBar(hp, max, o) {
+    o = o || {};
+    var bar = h('div.hpbar' + (o.cls ? '.' + o.cls : ''), { 'data-testid': o.testid || 'hpbar' });
+    bar._set = function (n, mx) {
+      mx = mx == null ? (+bar.dataset.max || max) : mx; n = Math.max(0, Math.min(n, mx));
+      if (bar.children.length !== mx) { bar.innerHTML = ''; for (var i = 0; i < mx; i++) bar.appendChild(h('i')); }
+      bar.classList.toggle('dense', mx > (o.dense || 8));
+      Array.prototype.forEach.call(bar.children, function (c, i) { c.classList.toggle('on', i < n); c.classList.remove('flash', 'ghost'); });
+      var f = mx ? n / mx : 0;
+      bar.dataset.hp = String(n); bar.dataset.max = String(mx);
+      bar.dataset.st = f <= 0.25 || (n === 1 && mx >= 2) ? 'low' : f <= 0.5 ? 'mid' : 'hi';
+    };
+    bar._set(hp, max);
+    if (o.armour != null) bar.classList.toggle('armour', !!o.armour);
+    return bar;
+  }
+  var BADGE_KINDS = [['star', 'kos'], ['drop', 'wounds'], ['shield', 'blocks']];
+  /** V4 §3.6 / O5: small emoji pills ⭐ K.O.s · 🩸 wounds · 🛡 blocks. o.zeros: show zero counts greyed (card / left panel).
+      row._set(piece) redraws; row._earn(kind) pops one pill with a gold glow. */
+  function badgeRow(p, o) {
+    o = o || {};
+    var row = h('div.bdgs' + (o.cls ? '.' + o.cls : ''), { 'data-testid': o.testid || 'plate-badges' });
+    var pills = {};
+    BADGE_KINDS.forEach(function (bk) {
+      var b = h('span.bdg.k-' + bk[0], { 'data-testid': 'badge-' + bk[0], 'data-n': '0', title: T('badge.' + bk[0]) });
+      if (BC.glyphs) b.innerHTML = BC.glyphs.badge(bk[0], 0);
+      b.appendChild(h('b', '0'));
+      pills[bk[0]] = b; row.appendChild(b);
+    });
+    row._set = function (q, counts) {
+      BADGE_KINDS.forEach(function (bk) {
+        var n = counts && counts[bk[0]] != null ? counts[bk[0]] : ((q && q[bk[1]]) || 0), b = pills[bk[0]];
+        b.dataset.n = String(n); b.lastChild.textContent = String(n);
+        b.classList.toggle('zero', !n); b.hidden = !n && !o.zeros;
+      });
+    };
+    row._earn = function (kind, n, rm) {
+      var b = pills[kind]; if (!b) return null;
+      b.dataset.n = String(n); b.lastChild.textContent = String(n); b.hidden = false; b.classList.remove('zero');
+      b.classList.add('new'); setTimeout(function () { b.classList.remove('new'); }, 900);
+      if (!rm && b.animate) b.animate([{ transform: 'scale(0)' }, { transform: 'scale(1.3)', offset: 0.6 }, { transform: 'scale(1)' }], { duration: 260, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+      return b;
+    };
+    row._pill = function (kind) { return pills[kind]; };
+    row._set(p);
+    return row;
+  }
   function stars(n, cap, cls) {
     var w = h('span.stars' + (cls ? '.' + cls : ''));
     for (var i = 0; i < (cap || n); i++) w.appendChild(icon('star', i < n ? 'on' : 'off'));
@@ -346,7 +395,7 @@
 
   // ================================================================== storage (§13.9)
   var KEYS = { settings: 'bc1.settings', progress: 'bc1.progress', match: 'bc2.match', campaign: 'bc2.campaign', lang: 'bc1.lang' };
-  var MATCH_V = 3;                     // V3 §2.9: saves older than v3 (or on a board that no longer exists) are dropped
+  var MATCH_V = 4;                     // V4 §2.4 (was 3, V3 §2.9): saves older than v4 (or not on tier v4, or on a board that no longer exists) are dropped
   var oldSaveCleared = false;
   function load(key, ver) {
     try {
@@ -361,7 +410,7 @@
   function drop(key) { try { win().localStorage.removeItem(key); } catch (e) { /* private mode */ } }
 
   var VIEWS = ['cinematic', 'hybrid', 'classic'];
-  var SETTINGS0 = { v: 1, volume: 0.7, muted: false, vibration: true, speed: 'normal', reducedMotion: false, view: 'cinematic', cries: true };
+  var SETTINGS0 = { v: 1, volume: 0.7, muted: false, vibration: true, speed: 'normal', reducedMotion: false, view: 'cinematic', cries: true, battleAuto: 0 };
   function normView(v) { return VIEWS.indexOf(v) >= 0 ? v : 'cinematic'; }
   var LESSON_IDS = ['move', 'fight', 'special', 'win'];
   function progress0() {
@@ -422,7 +471,8 @@
     if (params.speed === 'fast' || params.speed === 'normal') return params.speed;
     return settings.speed === 'fast' ? 'fast' : 'normal';
   }
-  function speedK() { var s = speed(); return s === 'instant' ? 0 : (s === 'fast' ? 0.6 : 1); }
+  /** V4 §3.2: Fast = ×0.5; ?speed=turbo = ×0.1 (QA, still needs the TAP) */
+  function speedK() { var s = speed(); return s === 'instant' ? 0 : params.speed === 'turbo' ? 0.1 : (s === 'fast' ? 0.5 : 1); }
 
   // ================================================================== audio (degrades to silence)
   function audioCall(fn) {
@@ -584,7 +634,7 @@
   }
   function tierFor() {
     var TI = BC.data.TIERS;
-    return TI.v3 ? 'v3' : (TI.basic ? 'basic' : 1);
+    return TI.v4 ? 'v4' : (TI.v3 ? 'v3' : (TI.basic ? 'basic' : 1));     // V4 §0.2 R12: every new match is tier v4
   }
   function matchMs() {
     if (params.clock != null && isFinite(+params.clock) && +params.clock > 0) return Math.round(+params.clock * 1000);
@@ -648,7 +698,7 @@
     if (clock.live()) M.meta.clockMs = Math.round(clock.left());
     store(KEYS.match, { v: MATCH_V, kind: 'match', tier: M.state.cfg.tier, state: M.state, meta: M.meta, stats: M.stats, savedAt: Date.now() });
   };
-  function validSave(s) { return !!(s && s.state && !s.state.over && s.state.cfg && BC.data.BOARDS[s.state.cfg.board] && (s.state.size || 8) === 8); }
+  function validSave(s) { return !!(s && s.state && !s.state.over && s.state.cfg && (!BC.data.TIERS.v4 || s.state.cfg.tier === 'v4') && BC.data.BOARDS[s.state.cfg.board] && (s.state.size || 8) === 8); }
   M.resume = function () {
     var s = load(KEYS.match, MATCH_V);
     if (!validSave(s)) return false;
@@ -1005,8 +1055,9 @@
         if (a.type !== 'attack') return;
         var d = pieceAtSq(s, a.to); if (!d) return;
         var o = E().odds(s, a.from, a.to);
-        var v = (o ? o.hit : 0) + (d.cls === 'K' ? 2 : 0) + (sel && a.from === sel ? 10 : 0);
-        if (v > bv) { bv = v; best = { from: a.from, to: a.to, hit: o ? o.hit : 0 }; }
+        var p = o ? (o.v === 4 ? o.headline.value / 100 : o.hit) : 0;      // V4: the K.O.% the board chip shows
+        var v = p + (d.cls === 'K' ? 2 : 0) + (sel && a.from === sel ? 10 : 0);
+        if (v > bv) { bv = v; best = { from: a.from, to: a.to, hit: p, v4: !!(o && o.v === 4) }; }
       });
     } catch (e) { best = null; }
     return best;
@@ -1075,6 +1126,7 @@
       }
       if (sel !== ba.from) return coachStep(L.id === 'special' ? 'elixir.tipFull' : 'tut.tapTroop', null, ba.from, { wait: L.id === 'fight' && L.attacks === 0 ? { select: ba.from } : null });
       if (L.id === 'special') return coachStep('elixir.tipFull', null, ba.to, { target: 'special' });
+      if (ba.v4) return coachStep(L.attacks === 0 ? 'tut.pct4' : 'tut.hold4', { p: Math.round(ba.hit * 100) }, ba.to, { target: 'enemy' });
       return coachStep(L.attacks === 0 ? 'tut.pct' : 'tut.hold', { p: Math.round(ba.hit * 100) }, ba.to, { target: 'enemy' });
     }
     return null;
@@ -1112,9 +1164,10 @@
       if (spent) L.specials++;
       var band = cb.band || (cb.killedDef || (cb.dmgDef > 0) ? 'hit' : (cb.dmgAtt > 0 ? 'clash' : 'miss'));
       var key = band === 'miss' ? 'tut.miss' : band === 'clash' ? 'tut.clash' : 'tut.hit';
+      if (cb.v === 4) key = { ko: 'tut.ko', wound: 'tut.wound', none: 'tut.miss', backfire: 'tut.backfire' }[cb.kind] || 'tut.miss';   // V4 §4.2: by ev.kind
       if (L.id === 'special' && spent) key = 'tut.rare';
       var def = pieceAtSq(prev, action.to);
-      if (L.id === 'win' && def && def.cls === 'K') { L.kingHits++; if (!cb.killedDef && (cb.armour || cb.armourSaved || band !== 'miss')) key = 'tut.armour'; }
+      if (L.id === 'win' && def && def.cls === 'K') { L.kingHits++; if (cb.v === 4 ? cb.armourCrack === 'def' : (!cb.killedDef && (cb.armour || cb.armourSaved || band !== 'miss'))) key = cb.v === 4 ? 'tut.armour4' : 'tut.armour'; }
       L.react = { key: key, vars: null, pointer: action.to, until: Date.now() + 2600, pending: hasDOM };
     }
     emitLesson('action', { action: action });
@@ -1503,13 +1556,14 @@
       api.settings = settings;
       settings.view = normView(settings.view);
       if (typeof settings.cries !== 'boolean') settings.cries = true;
+      if ([0, 2, 4].indexOf(settings.battleAuto) < 0) settings.battleAuto = 0;   // V4 §3.5: Tap (default) / Auto 2 s / Auto 4 s
       progress = migrateProgress(Object.assign(progress0(), load(KEYS.progress) || {}));
       api.progress = progress;
       if (params.reset) { resetProgress(); settings = Object.assign({}, SETTINGS0); api.settings = settings; drop(KEYS.settings); }
       try { if (win().localStorage.getItem('bc1.match')) { drop('bc1.match'); oldSaveCleared = true; } } catch (e) { /* storage blocked */ }
       /* V3 §2.9: a v2 save (6×6 boards, crowns race, cards) cannot be resumed under the new rules */
       var old = load(KEYS.match);
-      if (old && (old.v !== MATCH_V || !old.state || !old.state.cfg || !BC.data.BOARDS[old.state.cfg.board] || (old.state.size || 8) !== 8)) { drop(KEYS.match); oldSaveCleared = 'v3'; }
+      if (old && (old.v !== MATCH_V || !old.state || !old.state.cfg || (BC.data.TIERS.v4 && old.state.cfg.tier !== 'v4') || !BC.data.BOARDS[old.state.cfg.board] || (old.state.size || 8) !== 8)) { drop(KEYS.match); oldSaveCleared = 'v3'; }
       applySettings();
     },
     start: function () {
@@ -1533,7 +1587,7 @@
   };
   if (hasDOM) document.addEventListener('DOMContentLoaded', boot.start);
 
-  var ui = { h: h, icon: icon, cut: cut, btn: btn, iconBtn: iconBtn, langToggle: langToggle, seg: seg, hearts: hearts, stars: stars, sheet: sheet,
+  var ui = { h: h, icon: icon, cut: cut, btn: btn, iconBtn: iconBtn, langToggle: langToggle, seg: seg, hearts: hearts, hpBar: hpBar, badgeRow: badgeRow, stars: stars, sheet: sheet,
     T: T, TX: TX, lang: lang, setLang: setLang, charOf: charOf, team: team, armyLabel: armyLabel, audioArmy: audioArmy, rankOf: rankOf,
     CAREER_RANKS: CAREER_RANKS, FALLBACK_ART: FALLBACK_ART, fill: fill,
     topBar: topBar, menuPanel: menuPanel, menuButton: menuButton, clockChip: clockChip, viewSeg: viewSeg, soundBtn: soundBtn, teamOf: teamOf, armyIds: armyIds, isDesk: isDesk, live: live };

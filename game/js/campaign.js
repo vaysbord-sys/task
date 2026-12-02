@@ -171,7 +171,7 @@
     if (opts.runner) x.runner = true;
     return x;
   }
-  /** engine cfg for a mission: tier v3 (elixir, specials, HOLD), skirmish8, no clock, rout off, no levels */
+  /** engine cfg for a mission: tier v4 (V4 §2.3: two-dice combat, elixir, specials, HOLD), skirmish8, no clock, rout off, no levels */
   function buildCfg(id, army, opts) {
     opts = opts || {};
     var m = typeof id === 'object' ? id : mission(id);
@@ -180,7 +180,7 @@
     var a1 = armyFor(m), a2 = m.enemy || 'west';
     var seed = opts.seed != null ? opts.seed >>> 0 : (hash(m.id) >>> 0);
     return {
-      board: 'skirmish8', tier: 'v3', mode: 'mission', armies: { p1: a1, p2: a2 },
+      board: 'skirmish8', tier: 'v4', mode: 'mission', armies: { p1: a1, p2: a2 },
       ai: { p1: null, p2: m.ai || 'veteran' }, human: ['p1'], seed: seed, speed: opts.speed || 'standard', clock: null,
       setup: { p1: m.p1.map(function (e) { return setupEntry(e, 'p1', a1); }), p2: m.p2.map(function (e) { return setupEntry(e, 'p2', a2); }) },
       skirmish: { goal: goalOf(m), rout: false, levels: false, initiator: 'p1', cap: m.rounds, mission: m.id }

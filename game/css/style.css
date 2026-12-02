@@ -1084,3 +1084,7 @@ html[data-motion="reduced"] .qm-node.cur .qm-disc, html[data-motion="reduced"] .
   .menu-layer .mp-in{ gap:9px; }
 }
 .mp-speed{ align-self:flex-start; }
+/* V4 §3.5: "After a battle" — three long options: full-width row, wraps (Tap on its own line on narrow phones) */
+.set-row.wrap .set-auto{ width:100%; flex-wrap:wrap; height:auto; }
+.set-auto .seg-b{ flex:1 1 auto; padding:0 10px; min-height:40px; }
+@media (max-width:599px){ .set-auto .seg-b:first-child{ flex-basis:100%; } }

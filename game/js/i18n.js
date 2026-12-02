@@ -535,10 +535,94 @@
   // ===== V4 (docs/V4-combat.md §6): two-dice combat. Edit ONLY inside your own block; never rewrite this file. =====
   // ===== V4:engine (combat outcomes, specials, lessons, coach, missions, help text) =====
   rows([
+    // bands (§1.3) and result kinds (the four chips, coach, AI)
+    ['band.backfire', 'Backfire', 'Осечка'],
+    ['band.miss', 'Miss', 'Мимо'],
+    ['band.graze', 'Graze', 'Царапина'],
+    ['band.hit', 'Hit', 'Удар'],
+    ['band.heavy', 'Heavy blow', 'Мощный удар'],
+    ['band.crit', 'Critical', 'Крит'],
+    ['kind.ko', 'K.O.', 'Нокаут'],
+    ['kind.wound', 'Wound', 'Рана'],
+    ['kind.none', 'Miss', 'Мимо'],
+    ['kind.backfire', 'Backfire', 'Осечка'],
+    // rules and help (redefines the V3 lines that described the single die)
+    ['rule.oneLine', 'Both fighters throw a die and add their strength. Win big for a K.O.; lose by 6 or more and you miss; by 14 or more it backfires.',
+      'Оба бойца бросают кубик и прибавляют силу. Крупная победа — нокаут; проиграл на 6 и больше — мимо, на 14 и больше — осечка.'],
+    ['howto.r2', 'Tap an enemy: you both throw, the bigger total wins', 'Нажми на врага: бросаете оба, побеждает больший итог'],
+    ['howto.c2.t', 'The dice', 'Кубики'],
+    ['howto.c2.b', 'You throw, then they throw. Win by 8+: K.O. · by 2–7: big wound · close: graze · lose by 6+: miss · by 14+: backfire, you lose 1 ❤.',
+      'Ты бросаешь, потом враг. Выиграл на 8+: нокаут · на 2–7: сильная рана · почти поровну: царапина · проиграл на 6+: мимо · на 14+: осечка, ты теряешь 1 ❤.'],
+    ['howto.c3.b', 'Each ★ adds +1 to your die. The % on an enemy already counts everything.', 'Каждая ★ даёт +1 к броску. Процент над врагом уже учитывает всё.'],
+    ['howto.c6.b', 'A King survives his first deadly blow on 1 ❤.', 'Король переживёт первый смертельный удар — останется 1 ❤.'],
+    ['howto.c7.b', '+1 each turn. Full bar = one ⚡ SPECIAL: +3 to your die, +1 ❤ damage, no backfire.', '+1 за ход. Полная шкала — один ⚡ суперудар: +3 к броску, +1 ❤ урона, без осечки.'],
+    ['howto.lgMiss', 'Nothing', 'Ничего'],
+    ['howto.lgClash', 'You −1 ❤', 'Ты −1 ❤'],
+    ['howto.lgHit', 'Enemy −❤', 'Враг −❤'],
+    ['howto.lgCrit', 'K.O.', 'Нокаут'],
+    ['sp.fx.v4', '+3 to your die · +1 ❤ · no backfire', '+3 к броску · +1 ❤ · без осечки'],
+    // lesson coach (§4.2)
+    ['tut.pct4', '{p}% = your chance to knock it out', '{p}% — шанс выбить врага'],
+    ['tut.dice', 'You throw first, then they throw', 'Сначала бросаешь ты, потом враг'],
+    ['tut.ko', 'K.O.! Your troop earns a ★', 'Нокаут! Твой боец получает ★'],
+    ['tut.wound', 'Wounded! One more blow finishes it', 'Ранен! Ещё удар — и готов'],
+    ['tut.miss', 'Missed! It happens', 'Промах! Так бывает'],
+    ['tut.backfire', 'Backfire! Your troop lost 1 ❤', 'Осечка! Твой боец потерял 1 ❤'],
+    ['tut.hold4', 'Hold, let go on gold: +1 to your die', 'Держи и отпусти на золоте: +1 к броску'],
+    ['tut.armour4', 'Armour! The King survives one deadly blow', 'Броня! Король переживёт один смертельный удар']
   ]);
   // ===== /V4:engine =====
   // ===== V4:ui (battle screen, dice tray, TAP TO CONTINUE, HP bar, badges, settings) =====
   rows([
+    // dice tray (§3.3)
+    ['fx.slot.att', 'ATTACK', 'АТАКА'],
+    ['fx.slot.def', 'DEFENCE', 'ЗАЩИТА'],
+    ['fx.word.backfire', 'BACKFIRE!', 'ОСЕЧКА!'],
+    ['fx.word.miss', 'MISS', 'МИМО'],
+    ['fx.word.graze', 'GRAZE', 'ЦАРАПИНА'],
+    ['fx.word.hit', 'HIT!', 'УДАР!'],
+    ['fx.word.heavy', 'HEAVY BLOW!', 'МОЩНЫЙ УДАР!'],
+    ['fx.word.crit', 'CRITICAL!', 'КРИТ!'],
+    ['fx.ko', 'K.O.!', 'НОКАУТ!'],
+    ['fx.margin', '{s}{n} → {band}', '{s}{n} → {band}'],
+    ['fx.strip', 'Their die: ≤ {f} K.O.', 'Их кубик: до {f} — нокаут'],
+    ['fx.stripNone', 'Their die: no K.O.', 'Их кубик: без нокаута'],
+    ['fx.stripAll', 'Their die: all K.O.', 'Их кубик: всё — нокаут'],
+    ['fx.stripW', 'Their die: ≤ {f} wound', 'Их кубик: до {f} — рана'],
+    ['fx.stripMe', 'Your die: {f}+ = safe', 'Твой кубик: {f}+ — цел'],
+    ['fx.stripMeNone', 'Your die: no K.O.', 'Твой кубик: без нокаута'],
+    ['fx.stripMeAll', 'Your die: all K.O.', 'Твой кубик: всё — нокаут'],
+    ['fx.stripMeW', 'Your die: {f}+ = no wound', 'Твой: {f}+ — без раны'],
+    // chips and chooser (§3.4)
+    ['fx.chip.ko', 'K.O. {p}%', 'Нокаут {p}%'],
+    ['fx.chip.wound', 'Wound {p}%', 'Рана {p}%'],
+    ['fx.chip.miss', 'Miss {p}%', 'Мимо {p}%'],
+    ['fx.chip.backfire', 'Backfire {p}%', 'Осечка {p}%'],
+    ['fx.ch.normal', '⚔ ATTACK', '⚔ АТАКА'],
+    ['fx.ch.special', '⚡ SPECIAL', '⚡ СУПЕР'],
+    ['fx.holdHint', 'Hold, let go on gold: +1 to your die', 'Держи и отпусти на золоте: +1 к броску'],
+    ['fx.perfect', 'PERFECT! +1', 'ИДЕАЛЬНО! +1'],
+    ['fx.perfectChip', 'Perfect +1', 'Идеально +1'],
+    // TAP TO CONTINUE (§3.5)
+    ['fx.tap', 'TAP TO CONTINUE', 'НАЖМИ — ДАЛЬШЕ'],
+    ['fx.continue', 'CONTINUE', 'ДАЛЬШЕ'],
+    ['fx.enter', 'Enter ↵', 'Ввод ↵'],
+    ['fx.skip', 'Tap to skip', 'Нажми — пропустить'],
+    ['fx.pts', '+{n} pts', '+{n} очк.'],
+    ['set.battleAuto', 'After a battle', 'После боя'],
+    ['set.battleAuto.tap', 'Tap to continue', 'Нажать, чтобы продолжить'],
+    ['set.battleAuto.a2', 'Auto after 2 s', 'Само через 2 с'],
+    ['set.battleAuto.a4', 'Auto after 4 s', 'Само через 4 с'],
+    // HP bar, badges, character card (§3.6)
+    ['badge.star', 'K.O.s', 'Нокауты'],
+    ['badge.drop', 'Wounds', 'Раны'],
+    ['badge.shield', 'Blocks', 'Блоки'],
+    ['char.atk', 'Attack', 'Атака'],
+    ['char.def', 'Defence', 'Защита'],
+    ['char.pow', 'Power', 'Сила'],
+    ['char.kos', '{n} K.O.', 'Нокауты: {n}'],
+    ['duel.tot', '{f} + {b} = {t}', '{f} + {b} = {t}'],
+    ['howto.c8.b', 'Hold the button. Let go on gold: +1 to your die.', 'Держи кнопку. Отпусти на золоте: +1 к броску.']
   ]);
   // ===== /V4:ui =====
 

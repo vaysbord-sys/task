@@ -791,6 +791,8 @@
   function tintTick(o) { return A(o) === 'maurya' ? 'tablaTin' : 'wood'; }
 
   /** cue → { v(o, r) → [[prim, t (s), gain, rate, offset?]], h: default haptic (or h(o)) }. o = {army, cls, …}; r() uniform [0, 1) */
+  /** V4 §3.7: the defender's die sounds 3 semitones lower */
+  function dieRole(o) { return o && o.role === 'def' ? Math.pow(2, -3 / 12) : 1; }
   const CUES = {
     // ---- REDESIGN §8 cue names
     select: { v: function (o) { return A(o) === 'maurya' ? [['tablaNa', 0, 1, 1]] : [['hyoshigi', 0, 1, 1]]; }, h: 'select' },
@@ -803,8 +805,10 @@
     tick: { v: function (o, r) { return A(o) === 'maurya' ? [['tablaTin', 0, 0.9, 0.96 + 0.08 * r()]] : [['wood', 0, 0.9, 0.94 + 0.12 * r()]]; } },
     land: { v: function () { return [['land', 0, 1, 1]]; }, h: 'land' },
     hit: { v: function (o) {
-      const out = [['impactBody', 0, 1, 1], A(o) === 'maurya' ? ['tablaDha', 0, 0.6, 1] : ['taikoBig', 0, 0.6, 1]];
-      if (o.victim) { const g = grunt(o.victim, 'uh'); out.push([g[0], 0.02, 0.45, g[1]]); }
+      const g0 = o.soft ? 0.6 : 1, r0 = o.soft ? 1.12 : (o.heavy ? 0.9 : 1);        // V4: graze = soft, heavy blow = heavy
+      const out = [['impactBody', 0, g0, r0], A(o) === 'maurya' ? ['tablaDha', 0, 0.6 * g0, r0] : ['taikoBig', 0, 0.6 * g0, r0]];
+      if (o.heavy) out.push(['impactBody', 0.07, 0.6, 0.8], [A(o) === 'maurya' ? 'tablaDha' : 'taikoBig', 0.07, 0.5, 0.85]);
+      if (o.victim) { const g = grunt(o.victim, 'uh'); out.push([g[0], 0.02, 0.45 * g0, g[1]]); }
       return out;
     }, h: 'hit' },
     clash: { v: function (o) {
@@ -897,13 +901,16 @@
     charge: { v: function () { return [['charge', 0, 0.22, 1]]; } },
     perfect: { v: function () { return [['spirit', 0, 1, 1.12], ['crown', 0, 0.6, 1]]; } },
     dieTick: { v: function (o) {
-      const i = Math.max(0, Math.min(13, o.i == null ? 0 : o.i)), rate = 1.25 - 0.45 * i / 13;
+      const i = Math.max(0, Math.min(13, o.i == null ? 0 : o.i)), rate = (1.25 - 0.45 * i / 13) * dieRole(o);
       return [['dieTick', 0, 0.85 - 0.35 * i / 13, rate], [tintTick(o), 0, 0.3, rate]];
     }, h: 'tick' },
-    dieClack: { v: function (o) { const k = Math.max(0, o.k || 0); return [['dieClack', 0, 0.9 * (1 - k / 5) + 0.1, 1 + 0.03 * k]]; } },
-    dieTeeter: { v: function () { return [['dieTeeter', 0, 0.5, 1]]; } },
-    dieTip: { v: function () { return [['dieTick', 0, 0.6, 0.7]]; } },
-    dieSettle: { v: function () { return [['land', 0, 1, 1], ['dieClack', 0, 1, 0.85], ['dieClack', 0.07, 0.35, 0.95], ['dieClack', 0.12, 0.15, 1.0]]; }, h: 'dieLand' },
+    dieClack: { v: function (o) { const k = Math.max(0, o.k || 0); return [['dieClack', 0, 0.9 * (1 - k / 5) + 0.1, (1 + 0.03 * k) * dieRole(o)]]; } },
+    dieTeeter: { v: function (o) { return [['dieTeeter', 0, 0.5, dieRole(o)]]; } },
+    dieTip: { v: function (o) { return [['dieTick', 0, 0.6, 0.7 * dieRole(o)]]; } },
+    dieSettle: { v: function (o) { const r = dieRole(o); return [['land', 0, 1, r], ['dieClack', 0, 1, 0.85 * r], ['dieClack', 0.07, 0.35, 0.95 * r], ['dieClack', 0.12, 0.15, r]]; }, h: 'dieLand' },
+    // V4 §3.7: each die leaves the hand with a short whoosh; TAP TO CONTINUE arms with a soft two-note chime
+    dieThrow: { v: function (o) { const r = dieRole(o); return [['whoosh', 0, 0.5, 1.7 * r], ['dieClack', 0.02, 0.25, 1.2 * r]]; } },
+    tapReady: { v: function () { return [['koto', 0, 0.4, st(7)], ['koto', 0.1, 0.42, st(12)]]; } },
     winSting: { v: function (o) {
       const out = [], m = o.mini ? 0.6 : 1, M = A(o) === 'maurya', p = M ? 'sitar' : 'koto', notes = M ? [0, 4, 7, 12] : [0, 5, 7, 12];
       notes.forEach(function (n, k) { out.push([p, k * 0.07, (0.6 + 0.2 * k / 3) * m, st(n)]); });

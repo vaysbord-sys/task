@@ -11,6 +11,8 @@ const CONFIGS = [
   // v2 basic / quick tiers; the skirmish moved to skirmish8 with the enemy lineup remapped (file +1, rank +2). No golden hashes
   // are stored here: the checks are replay equality, so nothing had to be re-recorded.
   { board: 'sekigahara8', tier: 'v3', clock: { ms: 300000 } }, { board: 'sekigahara8', tier: 'basic' }, { board: 'sekigahara8', tier: 'v3', clock: { ms: 300000 }, armies: { p1: 'maurya', p2: 'tokugawa' } },
+  // V4 (docs/V4-combat.md §5.1): the opposed two-dice tier, Quick-play shape and a mission-shaped skirmish8 setup
+  { board: 'sekigahara8', tier: 'v4', clock: { ms: 300000 } }, { board: 'sekigahara8', tier: 'v4', clock: { ms: 300000 }, armies: { p1: 'china', p2: 'maurya' } },
   { board: 'skirmish8', tier: 1, mode: 'skirmish', armies: { p1: 'crew', p2: 'west' },
     skirmish: { initiator: 'p2', cap: 12, levels: true, shots: 1, tongue: 2, terrain: { forest: ['b4'], palisade: ['e5'], water: ['a3'], ford: ['d3'] },
       stratagems: ['ibukiFog', 'signalSmoke', 'peach', 'kunitomoVolley'] },
@@ -29,7 +31,7 @@ function randomGame(g) {
     const list = E.legalActions(s, { specials: true });
     const a = Object.assign({}, list[Math.floor(rnd() * list.length)]);
     if ((a.type === 'attack' || (a.type === 'skill' && a.id === 'arquebus')) && rnd() < 0.2) a.face = 1 + Math.floor(rnd() * 20);   // table dice
-    if (a.type === 'attack' && cfg.tier === 'v3' && rnd() < 0.5) a.power = true;     // V3: PERFECT is a trusted MOD flag
+    if (a.type === 'attack' && (cfg.tier === 'v3' || cfg.tier === 'v4') && rnd() < 0.5) a.power = true;     // V3/V4: PERFECT is a trusted MOD flag
     actions.push(a);
     s = E.apply(s, a).state;
   }
@@ -114,3 +116,26 @@ test('undo guard: quiet → AI rolls → refused; quiet → AI quiet → allowed
   assert.equal(f1, f2);
   assert.equal(f1, R.d20(77, u.ply, 0));
 });
+
+/* V4 golden (recorded once on 2026-12-02 with the V4 engine, docs/V4-combat.md §5.1). A seeded v4 game of random legal
+ * actions: the first 12 combat face pairs [attacker, defender], the bands, and the final material must never drift. If a
+ * deliberate rule change moves these, re-record them here and say why in the change notes. */
+test('V4 golden: a seeded v4 game replays the recorded faces, bands and material', () => {
+  const cfg = { board: 'sekigahara8', tier: 'v4', seed: 4242, clock: { ms: 300000 } };
+  const rnd = R.mulberry32(4242);
+  let s = E.newMatch(cfg);
+  const faces = [], bands = [];
+  for (let k = 0; k < 160 && !s.over; k++) {
+    const list = E.legalActions(s, { specials: true });
+    const atks = list.filter(a => a.type === 'attack');
+    const pool = atks.length && rnd() < 0.6 ? atks : list;
+    const a = Object.assign({}, pool[Math.floor(rnd() * pool.length)]);
+    if (a.type === 'attack' && rnd() < 0.5) a.power = true;
+    const r = E.apply(s, a);
+    r.events.filter(e => e.t === 'combat').forEach(e => { faces.push(e.faces); bands.push(e.band); });
+    s = r.state;
+  }
+  const got = { faces: faces.slice(0, 12), bands: bands.slice(0, 12), m1: E.material(s, 'p1').pts, m2: E.material(s, 'p2').pts, ply: s.ply, over: s.over && s.over.reason };
+  assert.deepEqual(got, GOLDEN4);
+});
+const GOLDEN4 = {"faces":[[1,20],[13,9],[13,13],[8,6],[6,20],[13,16],[14,3],[11,19],[8,17],[6,18],[12,6],[18,19]],"bands":["miss","crit","graze","heavy","miss","hit","crit","graze","miss","miss","heavy","graze"],"m1":27,"m2":27,"ply":78,"over":"regicide"};

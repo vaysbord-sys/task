@@ -21,7 +21,8 @@ function strings(o, where, out) {
 }
 /** apply actions in order (tests may force a face; the UI never does, V3 D10) */
 function run(s, actions) { actions.forEach(a => { if (!s.over) s = E.apply(s, a).state; }); return s; }
-const atk = (from, to, face) => ({ type: 'attack', from, to, face: face == null ? 20 : face });
+// V4 (missions on tier v4): faces = [attacker, defender]; face stays for legacy tiers. 20 vs 1 = a CRITICAL
+const atk = (from, to, face) => { const f = face == null ? 20 : face; return { type: 'attack', from, to, face: f, faces: [f, 21 - f] }; };
 const mv = (from, to) => ({ type: 'move', from, to });
 /** a tiny mission object in the Appendix B shape, built through the same buildCfg as the real ones */
 function tiny(over) {
@@ -46,7 +47,7 @@ test('campaign 2: 2 chapters × 8 missions; each builds a legal v3 8×8 match wi
   CD.MISSIONS.forEach(m => {
     const cfg = C.buildCfg(m.id);
     assert.equal(cfg.board, 'skirmish8'); assert.equal(BC.data.BOARDS[cfg.board].size, 8);
-    assert.equal(cfg.tier, 'v3'); assert.equal(cfg.clock, null, m.id + ' has no clock');
+    assert.equal(cfg.tier, 'v4'); assert.equal(cfg.clock, null, m.id + ' has no clock');   // V4 §5.2: missions moved to v4
     assert.equal(cfg.skirmish.rout, false); assert.equal(cfg.skirmish.levels, false);
     assert.equal(cfg.skirmish.goal.kind, m.kind); assert.equal(cfg.skirmish.goal.rounds, m.rounds);
     assert.equal(m.stars.length, 3); assert.deepEqual(m.stars[0], ['win']);

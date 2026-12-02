@@ -42,6 +42,27 @@
   // ---- V3 (docs/V3.md §2.1): every V3 match (Quick, vs Friend, lessons, missions) uses tier 'v3'. No cards / Spirit;
   //      elixir + one special per class; material points; a 5-minute game clock owned by the UI (cfg.clock).
   TIERS.v3 = Object.assign({}, TIERS.basic, { elixir:true, clock:true, material:true, cards:false });
+  // ---- V4 (docs/V4-combat.md §1, §2.1): every V4 match uses tier 'v4' = v3 + the opposed two-dice roll (both fighters
+  //      throw a d20; margin bands BACKFIRE / MISS / GRAZE / HIT / HEAVY / CRITICAL). v3 and older keep the single die.
+  TIERS.v4 = Object.assign({}, TIERS.v3, { opposed:true, rulesV:4 });
+  /** V4 combat table (§1.2–1.3). BANDS = inclusive upper bound of the margin (attacker total − defender total) per band;
+   *  everything above `heavy` is a CRITICAL. Same for every army (no army variations in V4). */
+  const COMBAT4 = {
+    CLS: {
+      P: { hp:2, atk:0, def:0, pow:0 },
+      N: { hp:3, atk:1, def:1, pow:1 },
+      B: { hp:3, atk:1, def:1, pow:1 },
+      R: { hp:3, atk:2, def:2, pow:1 },
+      Q: { hp:3, atk:3, def:3, pow:1 },
+      K: { hp:4, atk:1, def:3, pow:1 }
+    },
+    BANDS: { backfire:-14, miss:-6, graze:1, hit:4, heavy:7 },
+    ORDER: ['backfire', 'miss', 'graze', 'hit', 'heavy', 'crit'],
+    BASE_DMG: { graze:1, hit:2, heavy:3 }, KING_CRIT:4, BACKFIRE_DMG:1, SPECIAL_AIM:3, SPECIAL_DMG:1, POWER_AIM:1,
+    KINDS: ['ko', 'wound', 'none', 'backfire'],
+    CHAR: { backfire:'B', miss:'M', graze:'G', hit:'H', heavy:'V', crit:'C' },          // odds().bandGrid letters
+    KCHAR: { ko:'K', wound:'W', none:'N', backfire:'F' }                                 // odds().kindGrid letters
+  };
 
   // ===================== V3 rules data (docs/V3.md §2) =====================
   /** grandmaster-standard piece values; a promoted pawn counts as what it became (its cls is 'Q') */
@@ -55,6 +76,8 @@
     crit: { critFrom:17, fx:{ en:'+15% to hit · K.O. on 17–20', ru:'+15% к удару · K.O. на 17–20' } },
     safe: { safeClash:true, fx:{ en:'+15% to hit · Clash only hurts them', ru:'+15% к удару · в размене ранен только враг' } }
   };
+  /** V4 (§0.2 R7): one special effect for every army and class (V3 perks are ignored under tier v4) */
+  const SP_FX4 = { en:'+3 to your die · +1 ❤ · no backfire', ru:'+3 к броску · +1 ❤ · без осечки' };
   function sp(id, perk, en, ru, fen, fru) { return { id, perk, name:{ en, ru }, flavour:{ en:fen || '', ru:fru || '' } }; }
   /** SPECIALS[army][cls]: one per class per army (V3 Appendix C.1). Perks by class: K safe · Q dmg · N crit · B dmg · R dmg · P dmg.
    *  finalize() adds aim (= SPECIAL_MOD) and the perk fields (dmg / critFrom / safeClash) to every entry, new armies included. */
@@ -356,35 +379,36 @@
    *  goal (pure check: BC.engine.lessonState): reach {cls, sq[]} · attacks {n} (attacks resolved, any outcome) ·
    *        special {n} (special attacks used) · win (enemy King K.O.). A K.O. of your King fails the lesson ("Try again").
    *  coach: [{on, line, pointer?}] coach bubbles; on = 'start' | 'select' | 'move' | 'cine' (battle screen open) |
-   *        'hit' | 'miss' | 'clash' | 'crit' (the actual result) | 'resolved' (after any result) | 'elixirFull' | 'chooser' |
+   *        V4 (docs/V4-combat.md §4.2): 'ko' | 'wound' | 'miss' | 'backfire' (ev.kind; 'crit' also fires on a crit) |
+   *        legacy tiers: 'hit' | 'miss' | 'clash' | 'crit' (the actual result) | 'resolved' (after any result) | 'elixirFull' | 'chooser' |
    *        'special' | 'armour' (first armour save) | 'done'. Lines are i18n keys; {p} in tut.pct is the real odds() %.
    *  aiOnly: the AI moves only these classes (gentle lessons); elixirStart: cfg.elixirStart. */
   const LESSONS = [
-    { id:'move', n:1, icon:'N', board:'skirmish8', tier:'v3', seed:1601, ai:'rookie', aiOnly:['K'], human:'p1',
+    { id:'move', n:1, icon:'N', board:'skirmish8', tier:'v4', seed:1601, ai:'rookie', aiOnly:['K'], human:'p1',
       setup:{ p1:[{ sq:'e1', cls:'K' }, { sq:'b1', cls:'N' }, { sq:'c1', cls:'B' }, { sq:'d2', cls:'P' }, { sq:'e2', cls:'P' }],
               p2:[{ sq:'e8', cls:'K' }, { sq:'d7', cls:'P' }] },
       flags:['c5'], goal:{ kind:'reach', cls:'N', sq:['c5'] },
       coach:[ { on:'start', line:'tut.tapTroop', pointer:'b1' }, { on:'select', line:'tut.tapDot' },
               { on:'move', line:'tut.knightL' }, { on:'move', line:'tut.flag', pointer:'c5' } ] },
-    { id:'fight', n:2, icon:'die', board:'skirmish8', tier:'v3', seed:1602, ai:'rookie', aiOnly:['K'], human:'p1',
+    { id:'fight', n:2, icon:'die', board:'skirmish8', tier:'v4', seed:1602, ai:'rookie', aiOnly:['K'], human:'p1',
       setup:{ p1:[{ sq:'e1', cls:'K' }, { sq:'d1', cls:'R' }, { sq:'c3', cls:'N' }, { sq:'d4', cls:'P' }],
               p2:[{ sq:'e8', cls:'K' }, { sq:'e5', cls:'P' }, { sq:'c6', cls:'P' }, { sq:'f6', cls:'B' }] },
       goal:{ kind:'attacks', n:2 },
-      coach:[ { on:'start', line:'tut.tapEnemy', pointer:'e5' }, { on:'cine', line:'tut.pct' },
-              { on:'hit', line:'tut.hit' }, { on:'crit', line:'tut.hit' }, { on:'miss', line:'tut.miss' }, { on:'clash', line:'tut.clash' },
-              { on:'resolved', line:'tut.hold' } ] },
-    { id:'special', n:3, icon:'bolt', board:'skirmish8', tier:'v3', seed:1603, ai:'rookie', aiOnly:['K'], human:'p1',
+      coach:[ { on:'start', line:'tut.tapEnemy', pointer:'e5' }, { on:'cine', line:'tut.pct4' }, { on:'cine', line:'tut.dice' },
+              { on:'ko', line:'tut.ko' }, { on:'crit', line:'tut.ko' }, { on:'wound', line:'tut.wound' }, { on:'miss', line:'tut.miss' },
+              { on:'backfire', line:'tut.backfire' }, { on:'resolved', line:'tut.hold4' } ] },
+    { id:'special', n:3, icon:'bolt', board:'skirmish8', tier:'v4', seed:1603, ai:'rookie', aiOnly:['K'], human:'p1',
       elixirStart:{ p1:3, p2:0 },
       setup:{ p1:[{ sq:'e1', cls:'K' }, { sq:'d1', cls:'Q' }, { sq:'f3', cls:'N' }, { sq:'e4', cls:'P' }],
               p2:[{ sq:'e8', cls:'K' }, { sq:'e6', cls:'R' }, { sq:'d6', cls:'P' }] },
       goal:{ kind:'special', n:1 },
       coach:[ { on:'start', line:'tut.special.b' }, { on:'elixirFull', line:'elixir.tipFull' },
               { on:'chooser', line:'elixir.howto', pointer:'choose-special' }, { on:'special', line:'tut.rare' } ] },
-    { id:'win', n:4, icon:'crown', board:'skirmish8', tier:'v3', seed:1604, ai:'rookie', aiOnly:['K'], human:'p1',
+    { id:'win', n:4, icon:'crown', board:'skirmish8', tier:'v4', seed:1604, ai:'rookie', aiOnly:['K'], human:'p1',
       setup:{ p1:[{ sq:'g1', cls:'K' }, { sq:'d4', cls:'Q' }, { sq:'a1', cls:'R' }, { sq:'f2', cls:'P' }, { sq:'g2', cls:'P' }, { sq:'h2', cls:'P' }],
               p2:[{ sq:'e8', cls:'K' }, { sq:'e7', cls:'P' }] },
       goal:{ kind:'win' },
-      coach:[ { on:'start', line:'tut.beatKing', pointer:'e8' }, { on:'armour', line:'tut.armour' } ] }
+      coach:[ { on:'start', line:'tut.beatKing', pointer:'e8' }, { on:'armour', line:'tut.armour4' } ] }
   ];
   /** engine cfg for a lesson (index, id or the lesson object); army = the hub army (p1), rival = p2's army */
   function lessonCfg(which, army, rival, seed) {
@@ -1178,7 +1202,7 @@
     const spc = specialFor(piece.army, piece.cls), cry = (e && e.cry) || (CRY_CLASS[piece.cls] || CRY_CLASS.P).cry;
     const hist = e && e.history ? (e.history[L] || e.history.en || []) : [];
     const art = piece.skin || (piece.art ? 'cut/' + piece.art + '.webp' : (e && e.art ? 'cut/' + e.art + '.webp' : null));
-    return {
+    const out = {
       id: piece.id, rid: piece.rid || (e && e.id ? e.id : null), slot: e ? (e.slot || null) : null, army: piece.army, side: piece.side,
       cls: piece.cls, clsName, glyph: C.glyph,
       name: piece.name ? tx(piece.name) : (e ? tx(e.name) : clsName),
@@ -1197,6 +1221,13 @@
       king: piece.cls === 'K', armour: !!piece.armour, armourBroken: piece.cls === 'K' && !piece.armour, promoted: !!piece.promoted,
       stats: { health: piece.maxHp, damage: C.str, aim: 5 * C.atk, guard: 5 * C.grd }
     };
+    if (state && state.cfg && TIERS[state.cfg.tier] && TIERS[state.cfg.tier].opposed) {   // V4 §1.2: the opposed-roll numbers
+      const c4 = COMBAT4.CLS[piece.cls] || COMBAT4.CLS.P;
+      out.combat4 = { hp: piece.maxHp, atk: c4.atk, def: c4.def, pow: c4.pow };     // the v3 `stats` (aim/guard in %) stay for the old card
+      out.special.effect = tx(SP_FX4); out.special.aim = COMBAT4.SPECIAL_AIM; out.special.dmg = COMBAT4.SPECIAL_DMG;
+      out.special.critFrom = 20; out.special.safeClash = false;
+    }
+    return out;
   }
   // the roster's {en,ru} strings also live in the i18n dictionary as roster.<army>.<slot>.<field> (for tests and tools)
   function extendI18n() {
@@ -1680,7 +1711,7 @@
   return { data: {
     CLASSES, MOD_CLAMP, BANDS, STAR_CAP, FATE_CAP, FATE_BONUS, SPIRIT_CAP, HAND_SIZE, DECK_SIZE, SUPPORT_CLAMP, LEVEL_EDGE_CLAMP,
     TIERS, BOARDS, ARMIES, FIELD_NAMES, CHARACTERS, CARDS, COMMANDERS, TRAITS, RENOWN, CHRONICLE, HINTS, LESSONS, lessonCfg, tutorialFor, CODEX, ROSTER, rosterSlot, rosterFor, slotsFor, pieceInfo,
-    MATERIAL, DUEL_PRIZE, MATCH_MS, ROUND_CAP_V3, ELIXIR, POWER_MOD, SPECIAL_MOD, PERKS, SPECIALS, specialFor, ARMY_IDS, CRIES, CRY_CLASS, voiceFor,
+    MATERIAL, DUEL_PRIZE, MATCH_MS, ROUND_CAP_V3, COMBAT4, ELIXIR, POWER_MOD, SPECIAL_MOD, PERKS, SP_FX4, SPECIALS, specialFor, ARMY_IDS, CRIES, CRY_CLASS, voiceFor,
     WP, BASE_VALUE, ELEPHANT_VALUE, SPIRIT_START_DEFAULT, COMMANDER_COST, SPELL_TYPES,
     card, pool, deckAverage, renownLevel, unlocked
   } };

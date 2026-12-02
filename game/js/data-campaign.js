@@ -14,6 +14,8 @@
  *   1-3 14 rounds (★ in 10), no Gifu bishop · 1-4 two Sanada spearmen · 1-7 Shimazu starts e8 with 2 ❤, Toyohisa d7,
  *   one more spearman on g2, ★ in 4 rounds · 1-8 20 rounds, Ukita (met at Fushimi) and two spearmen stay home, Sakon
  *   without the extra ❤, an Eastern archer on f1 · 2-1 16 rounds (★ in 12), a war elephant on g1.
+ * V4 round-limit check (docs/V4-combat.md §2.3, tools/missions4.js: Hard AI as p1, 40 seeds, v3 vs v4 clear rate):
+ *   1-7 10 → 12, 1-8 20 → 22, 2-7 12 → 14 rounds (each lost > 15 points under v4; no goal text names these numbers).
  *   Capture / king targets hold their ground (BC.campaign.missionAI). ENEMIES get id, cry and voice from BC.data.CRIES in BC.campaign (campaign.js). */
 (function (root, factory) {
   var api = factory(root.BC || {});
@@ -150,7 +152,7 @@
          ['@otaniSpear','P','b6'], ['@otaniSpear','P','c6'], ['@otaniSpear','P','d6'] ],
     stars:[ ['win'], ['alive','tokugawa.P5'], ['ko','west.otani'] ], reward:{ cards:['tokugawa.P8','tokugawa.P5','tokugawa.N2'] } },
 
-  { id:'1-7', ch:1, kind:'stop', ai:'veteran', rounds:10, icon:'hand', enemy:'west', place:'seki', target:{ who:'west.yoshihiro', escape:'rank1' },
+  { id:'1-7', ch:1, kind:'stop', ai:'veteran', rounds:12, icon:'hand', enemy:'west', place:'seki', target:{ who:'west.yoshihiro', escape:'rank1' },
     title:{ en:'The Shimazu Breakout', ru:'Прорыв Симадзу' },
     goal:{ en:'Knock out Shimazu before he reaches your back row.', ru:'Выбей Симадзу, пока он не дошёл до твоего последнего ряда.' },
     chip:{ en:'Stop Shimazu', ru:'Останови Симадзу' },
@@ -164,7 +166,7 @@
          ['@shimazuSpear','P','d6'], ['@shimazuSpear','P','e6'], ['@shimazuSpear','P','f6'] ],
     stars:[ ['win'], ['alive','tokugawa.N1'], ['roundsMax',4] ], reward:{ cards:[] } },
 
-  { id:'1-8', ch:1, kind:'king', ai:'veteran', rounds:20, icon:'crown', enemy:'west', place:'seki', target:{ who:'west.ishida' },
+  { id:'1-8', ch:1, kind:'king', ai:'veteran', rounds:22, icon:'crown', enemy:'west', place:'seki', target:{ who:'west.ishida' },
     title:{ en:'Ishida\'s Last Stand', ru:'Последний бой Исиды' },
     goal:{ en:'Knock out Ishida Mitsunari. Keep Ieyasu safe.', ru:'Выбей Исиду Мицунари. Береги Иэясу.' },
     chip:{ en:'Knock out Ishida', ru:'Выбей Исиду' },
@@ -261,7 +263,7 @@
          ['@kalingaSpear','P','a6'], ['@kalingaSpear','P','c6'], ['@kalingaSpear','P','e6'], ['@kalingaSpear','P','g6'], ['@kalingaSpear','P','h6'] ],
     stars:[ ['win'], ['unhurt','maurya.K'], ['lostMax',2] ], reward:{ cards:[] } },
 
-  { id:'2-7', ch:2, kind:'capture', ai:'veteran', rounds:12, icon:'target', enemy:'kalinga', place:'dhauli', target:{ who:'kalinga.commander' },
+  { id:'2-7', ch:2, kind:'capture', ai:'veteran', rounds:14, icon:'target', enemy:'kalinga', place:'dhauli', target:{ who:'kalinga.commander' },
     title:{ en:'The Walls of Tosali', ru:'Стены Тосали' },
     goal:{ en:'Knock out Kalinga\'s commander.', ru:'Выбей полководца Калинги.' },
     chip:{ en:'Knock out the commander', ru:'Выбей полководца' },

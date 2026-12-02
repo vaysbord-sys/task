@@ -1,0 +1,281 @@
+/* d20.js — BC.d20: a real-looking 3D d20 in plain CSS 3D (20 clip-path triangles), docs/V3.md §3.3.
+ * Purely visual: the engine decides the face before the roll; this only animates towards it.
+ *   var die = BC.d20.create({ size: 64, team: 'tk' });   host.appendChild(die.el)
+ *   die.show(face)                 snap a face to the viewer (reduced motion / skip)
+ *   die.roll({ face, seed, travel, zones, k, reduced, onFace(f, t), onStep(i), onBounce(n), onPhase(p) }) → Promise
+ *        fast → slower → slower (face change i at T·(i/14)²) → teeter on an edge → slow cubic tip onto `face` → settle
+ *   die.snap()                     finish the running roll now (skip): lands on its face, resolves its promise
+ *   die.frontFace()                the face currently looking at the viewer
+ *   BC.d20.neighbours(face) → [a,b,c]   faces sharing an edge
+ *   BC.d20.plan(face, seed, opts) → [{t, face, phase}]   the face walk and its timing (pure; tested in node)
+ *   BC.d20.teeterFor(face, zones, seed)   the neighbour whose zone differs most from the result's zone
+ */
+(function (root, factory) {
+  var api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.BC = Object.assign(root.BC || {}, api);
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+  var PHI = (1 + Math.sqrt(5)) / 2;
+  // ---- geometry (pure)
+  var V = [[-1, PHI, 0], [1, PHI, 0], [-1, -PHI, 0], [1, -PHI, 0], [0, -1, PHI], [0, 1, PHI], [0, -1, -PHI], [0, 1, -PHI],
+    [PHI, 0, -1], [PHI, 0, 1], [-PHI, 0, -1], [-PHI, 0, 1]];
+  function sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+  function add(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
+  function mul(a, k) { return [a[0] * k, a[1] * k, a[2] * k]; }
+  function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+  function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+  function norm(a) { var l = Math.sqrt(dot(a, a)) || 1; return mul(a, 1 / l); }
+  var F = [];
+  (function () {
+    for (var i = 0; i < 12; i++) for (var j = i + 1; j < 12; j++) for (var k = j + 1; k < 12; k++) {
+      var e = function (a, b) { return Math.abs(Math.sqrt(dot(sub(V[a], V[b]), sub(V[a], V[b]))) - 2) < 1e-6; };
+      if (e(i, j) && e(j, k) && e(i, k)) F.push([i, j, k]);
+    }
+  })();
+  var FACES = F.map(function (f) {
+    var c = mul(add(add(V[f[0]], V[f[1]]), V[f[2]]), 1 / 3), n = norm(c);
+    var up = norm(sub(V[f[0]], c)), right = cross(n, up);
+    return { v: f, c: c, n: n, up: up, right: right };
+  });
+  // numbers: opposite faces sum to 21
+  (function () {
+    var used = {}, k = 1;
+    FACES.forEach(function (f, i) {
+      if (used[i]) return;
+      var opp = FACES.findIndex(function (g) { return dot(g.n, f.n) < -0.999; });
+      f.num = k; FACES[opp].num = 21 - k; used[i] = used[opp] = true; k++;
+    });
+  })();
+  var BYNUM = {}; FACES.forEach(function (f, i) { BYNUM[f.num] = i; });
+  function shares(a, b) { var n = 0; a.v.forEach(function (x) { if (b.v.indexOf(x) >= 0) n++; }); return n === 2; }
+  function neighbours(num) { var f = FACES[BYNUM[num]]; return FACES.filter(function (g) { return g !== f && shares(f, g); }).map(function (g) { return g.num; }); }
+
+  function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  var ZRANK = { miss: 0, clash: 1, hit: 2, crit: 3, plain: 0 };
+  /** the teeter face: of the result's 3 neighbours, the one whose zone differs most from the result's (max suspense) */
+  function teeterFor(face, zones, seed) {
+    var nb = neighbours(face), R = mulberry32(((seed >>> 0) ^ 0x7EE7) || 1);
+    if (!zones || zones.length < 20) return nb[Math.floor(R() * 3)];
+    var zr = ZRANK[zones[face - 1]] || 0, best = -1, pick = [];
+    nb.forEach(function (n) { var d = Math.abs((ZRANK[zones[n - 1]] || 0) - zr); if (d > best) { best = d; pick = [n]; } else if (d === best) pick.push(n); });
+    return pick[Math.floor(R() * pick.length)];
+  }
+  /** the roll's timing (ms from the throw) at speed factor k (Normal 1, Fast 0.6) */
+  function timing(k) {
+    k = k == null ? 1 : k;
+    var T = Math.round(2200 * k), te = Math.round(450 * k), tip = Math.round(260 * k), st = Math.round(160 * k);
+    return { tumble: T, teeter: te, tip: tip, settle: st, land: T + te + tip, total: T + te + tip + st };
+  }
+  /** face walk: N=14 tumbles (a random walk over neighbouring faces) on t_i = T·(i/N)^2, then teeter face, then the final face */
+  function plan(face, seed, opts) {
+    opts = opts || {};
+    var R = mulberry32((seed >>> 0) || 1), N = opts.n || 14, tm = timing(opts.k), T = opts.tumbleMs || tm.tumble;
+    var teeter = opts.teeter || teeterFor(face, opts.zones, seed);
+    // walk backwards from the teeter face so the last tumble lands next to it
+    var path = [teeter], cur = teeter;
+    for (var i = 0; i < N; i++) { var nb = neighbours(cur).filter(function (x) { return x !== path[1] && x !== face; }); cur = nb[Math.floor(R() * nb.length)]; path.unshift(cur); }
+    var out = [];
+    for (var j = 0; j <= N; j++) out.push({ t: Math.round(T * Math.pow(j / N, 2)), face: path[j], phase: 'tumble' });
+    out[out.length - 1].phase = 'teeter';
+    out.push({ t: T + (opts.teeterMs || tm.teeter) + (opts.tipMs || tm.tip), face: face, phase: 'land' });
+    return out;
+  }
+
+  // ---- quaternion helpers (rotation that brings face i to the viewer, apex up)
+  function matFor(f) {           // rows = where the face frame must go: right→+x, up→−y (screen up), n→+z
+    // R * right = x, R * up = -y, R * n = z  → R = [x -y z] * [right up n]^T
+    var r = f.right, u = f.up, n = f.n;
+    return [[r[0], r[1], r[2]], [-u[0], -u[1], -u[2]], [n[0], n[1], n[2]]];
+  }
+  function quatFromMat(m) {
+    var tr = m[0][0] + m[1][1] + m[2][2], q;
+    if (tr > 0) { var s = Math.sqrt(tr + 1) * 2; q = [(m[2][1] - m[1][2]) / s, (m[0][2] - m[2][0]) / s, (m[1][0] - m[0][1]) / s, s / 4]; }
+    else if (m[0][0] > m[1][1] && m[0][0] > m[2][2]) { var s1 = Math.sqrt(1 + m[0][0] - m[1][1] - m[2][2]) * 2; q = [s1 / 4, (m[0][1] + m[1][0]) / s1, (m[0][2] + m[2][0]) / s1, (m[2][1] - m[1][2]) / s1]; }
+    else if (m[1][1] > m[2][2]) { var s2 = Math.sqrt(1 + m[1][1] - m[0][0] - m[2][2]) * 2; q = [(m[0][1] + m[1][0]) / s2, s2 / 4, (m[1][2] + m[2][1]) / s2, (m[0][2] - m[2][0]) / s2]; }
+    else { var s3 = Math.sqrt(1 + m[2][2] - m[0][0] - m[1][1]) * 2; q = [(m[0][2] + m[2][0]) / s3, (m[1][2] + m[2][1]) / s3, s3 / 4, (m[1][0] - m[0][1]) / s3]; }
+    return q;
+  }
+  function slerp(a, b, t) {
+    var d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+    if (d < 0) { b = b.map(function (x) { return -x; }); d = -d; }
+    if (d > 0.9995) { var r = a.map(function (x, i) { return x + (b[i] - x) * t; }); var l = Math.sqrt(r.reduce(function (s, x) { return s + x * x; }, 0)); return r.map(function (x) { return x / l; }); }
+    var th = Math.acos(d), s = Math.sin(th);
+    var wa = Math.sin((1 - t) * th) / s, wb = Math.sin(t * th) / s;
+    return a.map(function (x, i) { return x * wa + b[i] * wb; });
+  }
+  function quatAxis(axis, ang) { var s = Math.sin(ang / 2); return [axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(ang / 2)]; }
+  function qmul(a, b) {
+    return [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+      a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+  }
+  function rotv(q, v) {
+    var x = q[0], y = q[1], z = q[2], w = q[3];
+    var ix = w * v[0] + y * v[2] - z * v[1], iy = w * v[1] + z * v[0] - x * v[2], iz = w * v[2] + x * v[1] - y * v[0], iw = -x * v[0] - y * v[1] - z * v[2];
+    return [ix * w + iw * -x + iy * -z - iz * -y, iy * w + iw * -y + iz * -x - ix * -z, iz * w + iw * -z + ix * -y - iy * -x];
+  }
+  var QF = FACES.map(function (f) { return quatFromMat(matFor(f)); });
+  function cssMatrix(q) {
+    var x = q[0], y = q[1], z = q[2], w = q[3];
+    var m = [1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 0,
+      2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 0,
+      2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y), 0, 0, 0, 0, 1];
+    return 'matrix3d(' + m.map(function (v) { return +v.toFixed(5); }).join(',') + ')';
+  }
+
+  // ======================================================================================
+  // V4 PROPOSAL (battle-flow UX designer) — everything below replaces the V3 DOM/roll part.
+  // A roll is a PURE pose function of time:  P = plan2(o);  pose = poseAt(P, t)  → die.setPose(pose)
+  // so skip = setPose(poseAt(P, P.total)), tests can seek any ms, and a slow frame never desyncs.
+  // ======================================================================================
+  var CSS = '.d20{position:relative;}' +
+    '.d20-sq{position:absolute;inset:0;transform-origin:50% 92%;perspective:600px;}' +          // squash/stretch wrapper (2D, outside the 3D body)
+    '.d20-body{position:absolute;left:50%;top:50%;width:0;height:0;transform-style:preserve-3d;}' +
+    '.d20-f{position:absolute;clip-path:polygon(50% 0,100% 100%,0 100%);display:flex;align-items:flex-end;justify-content:center;' +
+    'background:var(--d20-c,#7C3AED);font:900 var(--d20-fs,20px)/1 var(--f-display,"Arial Black",sans-serif);color:#fff;' +
+    '-webkit-text-stroke:var(--d20-st,3px) #150630;paint-order:stroke fill;-webkit-backface-visibility:hidden;backface-visibility:hidden;}' +
+    '.d20-f b{display:block;margin-bottom:22%;transition:transform .16s cubic-bezier(.34,1.56,.64,1), color .16s;}' +
+    '.d20.landed .d20-f.front b{transform:scale(1.28);color:#FFF6C8;}' +
+    '.d20.landed .d20-f:not(.front){filter:brightness(.78);}' +
+    '.d20-shadow{position:absolute;left:14%;right:14%;bottom:-10%;height:16%;border-radius:50%;background:rgba(21,6,48,.5);filter:blur(4px);transform-origin:50% 50%;}';
+  var injected = false;
+  function inject() { if (injected || typeof document === 'undefined') return; injected = true; var s = document.createElement('style'); s.textContent = CSS; document.head.appendChild(s); }
+  var TEAM = { tk: [124, 58, 237], mr: [255, 159, 28], cn: [31, 164, 99] };
+  function teamRgb(team) { return TEAM[team] || TEAM.tk; }
+  function raf(f) { return typeof requestAnimationFrame === 'function' ? requestAnimationFrame(f) : setTimeout(function () { f(Date.now()); }, 16); }
+  function now() { return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now(); }
+  function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
+  function easeOut(p, e) { return 1 - Math.pow(1 - clamp(p, 0, 1), e || 2.2); }
+
+  /** V4 timing presets (ms) at speed k. role 'att' = first die, 'def' = second die (longer teeter: it decides). */
+  var PRESET = {
+    att: { fly: 180, tumble: 1000, teeter: 260, tip: 160, settle: 150, n: 9, bounces: [0.62, 0.30, 0.12] },
+    def: { fly: 180, tumble: 850, teeter: 340, tip: 160, settle: 150, n: 8, bounces: [0.55, 0.26, 0.10] }
+  };
+  function timing2(role, k) {
+    var p = PRESET[role] || PRESET.att; k = k == null ? 1 : k;
+    var o = {}; Object.keys(p).forEach(function (x) { o[x] = typeof p[x] === 'number' && x !== 'n' ? Math.round(p[x] * k) : p[x]; });
+    o.roll = o.fly + o.tumble; o.land = o.roll + o.teeter + o.tip; o.total = o.land + o.settle;
+    return o;
+  }
+  /** pure plan: face walk + contacts. o = {face, seed, role, k, zones, size, x0, x1, y0}
+   *  x0 → x1: horizontal start/rest (px, relative to the die's rest box), y0: start height (px above ground, >0) */
+  function plan2(o) {
+    var tm = timing2(o.role, o.k), R = mulberry32((o.seed >>> 0) || 1), N = tm.n;
+    var teeter = o.teeter || teeterFor(o.face, o.zones, o.seed || 1);
+    var path = [teeter], cur = teeter;
+    for (var i = 0; i < N; i++) { var nb = neighbours(cur).filter(function (x) { return x !== path[1] && x !== o.face; }); cur = nb[Math.floor(R() * nb.length)]; path.unshift(cur); }
+    var times = []; for (var j = 0; j <= N; j++) times.push(Math.round(tm.roll * Math.pow(j / N, 1.7)));   // fast → slower → slower
+    var T = tm.tumble, c = [tm.fly, tm.fly + 0.36 * T, tm.fly + 0.62 * T, tm.fly + 0.82 * T];          // ground contacts: throw lands, 3 hops
+    return { face: o.face, teeter: teeter, path: path, times: times, tm: tm, contacts: c, size: o.size || 64,
+      x0: o.x0 || 0, x1: o.x1 || 0, y0: o.y0 == null ? (o.size || 64) * 1.4 : o.y0, bounces: tm.bounces, k: o.k == null ? 1 : o.k,
+      // a small extra spin about the screen axis while airborne, decays to 0 (keeps fast frames from looking like a slideshow)
+      spin: (R() < 0.5 ? -1 : 1) * (0.9 + 0.5 * R()) };
+  }
+  /** pure pose at t ms: {q, tx, ty, sx, sy, shadow:{s,o}, phase, front} */
+  function poseAt(P, t) {
+    var tm = P.tm, size = P.size, q, ty = 0, sx = 1, sy = 1, phase, k = P.k || 1;
+    var x = P.x0 + (P.x1 - P.x0) * easeOut(t / tm.roll, 2.4);
+    if (t >= tm.roll) x = P.x1;
+    if (t < tm.roll) {
+      phase = t < tm.fly ? 'fly' : 'tumble';
+      var i = 0; while (i < P.times.length - 2 && P.times[i + 1] <= t) i++;
+      var a = P.times[i], b = P.times[i + 1], u = b > a ? clamp((t - a) / (b - a), 0, 1) : 1;
+      q = slerp(QF[BYNUM[P.path[i]]], QF[BYNUM[P.path[i + 1]]], u);
+      var sp = P.spin * Math.pow(1 - t / tm.roll, 2) * 2.2;                 // decaying extra roll about Z
+      q = qmul(quatAxis([0, 0, 1], sp * Math.sin(t / 90)), q);
+      // height: throw arc then 3 shrinking hops, then rolling on the table
+      var C = P.contacts;
+      if (t < C[0]) { var w = t / C[0]; ty = P.y0 * (1 - w * w); }
+      else {
+        for (var h = 0; h < 3; h++) if (t >= C[h] && t < C[h + 1]) { var w2 = (t - C[h]) / (C[h + 1] - C[h]); ty = 4 * w2 * (1 - w2) * P.bounces[h] * size; }
+      }
+      // squash at each ground contact (70 ms down, 70 ms rebound), amplitude shrinks with each hop
+      var AMP = [0.22, 0.14, 0.08, 0.05];
+      for (var g = 0; g < 4; g++) { var d = t - C[g], L = 140 * k; if (d >= 0 && d < L) { var s = Math.sin(Math.PI * d / (L / 2)); var aa = d < L / 2 ? AMP[g] * s : -AMP[g] * 0.35 * Math.abs(s); sy = 1 - aa; sx = 1 + aa * 0.6; } }
+    } else if (t < tm.roll + tm.teeter) {
+      phase = 'teeter';
+      var w3 = (t - tm.roll) / tm.teeter, f;
+      if (w3 < 0.25) f = 0.45 * easeOut(w3 / 0.25, 2);                       // rolls up onto the edge
+      else f = 0.45 + 0.13 * Math.sin((w3 - 0.25) / 0.75 * Math.PI * 3) * (1 - (w3 - 0.25) / 0.75);   // two damped rocks
+      q = slerp(QF[BYNUM[P.teeter]], QF[BYNUM[P.face]], f);
+      ty = size * 0.07 * Math.sin(Math.PI / 2 * clamp(f / 0.45, 0, 1));          // balanced on the edge = slightly higher
+    } else if (t < tm.land) {
+      phase = 'tip';
+      var w4 = (t - tm.roll - tm.teeter) / tm.tip;
+      q = slerp(QF[BYNUM[P.teeter]], QF[BYNUM[P.face]], 0.45 + 0.55 * w4 * w4 * w4);
+      ty = size * 0.07 * (1 - w4);
+    } else {
+      var w5 = clamp((t - tm.land) / Math.max(1, tm.settle), 0, 1);
+      phase = w5 < 1 ? 'settle' : 'settled';
+      // tiny damped rock about screen X (the die "thunks" flat), thump, small squash
+      q = qmul(quatAxis([1, 0, 0], 0.10 * Math.sin(w5 * Math.PI * 2) * (1 - w5)), QF[BYNUM[P.face]]);
+      var th = Math.sin(w5 * Math.PI); sy = 1 - 0.07 * th * (w5 < 0.5 ? 1 : -0.4); sx = 1 + 0.05 * th;
+      if (w5 >= 1) { q = QF[BYNUM[P.face]]; sx = sy = 1; }
+    }
+    var hn = clamp(ty / (size * 0.9), 0, 1);
+    return { q: q, tx: x, ty: -ty, sx: sx, sy: sy, shadow: { s: 1 - 0.55 * hn, o: 0.5 - 0.32 * hn }, phase: phase };
+  }
+
+  function create(opts) {
+    inject();
+    opts = opts || {};
+    var size = opts.size || 84, edge = size * 0.62, hh = edge * Math.sqrt(3) / 2, R = edge * 0.7558;
+    var rgb = teamRgb(opts.team);
+    var el = document.createElement('div'); el.className = 'd20'; el.style.width = el.style.height = size + 'px';
+    el.setAttribute('data-testid', opts.testid || 'd20');
+    el.style.setProperty('--d20-fs', Math.round(size * 0.2) + 'px'); el.style.setProperty('--d20-st', Math.max(2, Math.round(size / 28)) + 'px');
+    var sh = document.createElement('div'); sh.className = 'd20-shadow'; el.appendChild(sh);
+    var sq = document.createElement('div'); sq.className = 'd20-sq'; el.appendChild(sq);
+    var body = document.createElement('div'); body.className = 'd20-body'; sq.appendChild(body);
+    var faces = FACES.map(function (f) {
+      var d = document.createElement('div'); d.className = 'd20-f';
+      d.style.width = edge + 'px'; d.style.height = hh + 'px'; d.style.left = (-edge / 2) + 'px'; d.style.top = (-2 * hh / 3) + 'px';
+      d.style.transformOrigin = (edge / 2) + 'px ' + (2 * hh / 3) + 'px';
+      var r = f.right, u = f.up, n = f.n, c = mul(f.c, R / Math.sqrt(dot(f.c, f.c)));
+      d.style.transform = 'matrix3d(' + [r[0], r[1], r[2], 0, -u[0], -u[1], -u[2], 0, n[0], n[1], n[2], 0, c[0], c[1], c[2], 1].map(function (v) { return +v.toFixed(5); }).join(',') + ') scale(1.02)';
+      var b = document.createElement('b'); b.textContent = String(f.num); if (f.num === 6 || f.num === 9) b.style.textDecoration = 'underline';
+      d.appendChild(b); body.appendChild(d);
+      return d;
+    });
+    var q = QF[BYNUM[20]], light = norm([-0.45, -0.7, 0.75]);
+    function shade() {
+      var best = 0, bz = -2;
+      FACES.forEach(function (f, i) {
+        var nn = rotv(q, f.n), L = Math.max(0, dot(nn, light)), kk = 0.48 + 0.62 * L;
+        faces[i].style.setProperty('--d20-c', 'rgb(' + rgb.map(function (v) { return Math.min(255, Math.round(v * kk + (L > 0.92 ? 40 : 0))); }).join(',') + ')');
+        if (nn[2] > bz) { bz = nn[2]; best = i; }
+      });
+      faces.forEach(function (d, i) { d.classList.toggle('front', i === best); });
+      return FACES[best].num;
+    }
+    var api = { el: el, size: size, front: 20 };
+    api.setPose = function (p) {
+      q = p.q;
+      body.style.transform = cssMatrix(q);
+      sq.style.transform = 'translate(' + p.tx.toFixed(1) + 'px,' + p.ty.toFixed(1) + 'px) scale(' + p.sx.toFixed(3) + ',' + p.sy.toFixed(3) + ')';
+      sh.style.transform = 'translateX(' + p.tx.toFixed(1) + 'px) scale(' + p.shadow.s.toFixed(3) + ')';
+      sh.style.opacity = p.shadow.o.toFixed(2);
+      el.dataset.phase = p.phase;
+      el.classList.toggle('landed', p.phase === 'settled');
+      api.front = shade();
+      el.dataset.face = String(api.front);
+    };
+    api.show = function (face, tx) { api.setPose({ q: QF[BYNUM[face]], tx: tx || 0, ty: 0, sx: 1, sy: 1, shadow: { s: 1, o: 0.5 }, phase: 'settled' }); };
+    api.idle = function (t) { api.setPose({ q: qmul(quatAxis(norm([0.3, 1, 0.2]), t / 900), QF[BYNUM[20]]), tx: 0, ty: -4 - 3 * Math.sin(t / 300), sx: 1, sy: 1, shadow: { s: 0.9, o: 0.35 }, phase: 'idle' }); };
+    /** live roll (rAF), returns Promise; ctl.snap() lands now */
+    api.roll = function (o) {
+      var P = plan2(Object.assign({ size: size }, o)), t0 = null, done = false, res;
+      api.snap = function () { if (!done) { done = true; api.setPose(poseAt(P, P.tm.total)); res(); } };
+      return new Promise(function (r) {
+        res = r;
+        function fr() { if (done) return; var t = now() - t0; api.setPose(poseAt(P, Math.min(t, P.tm.total))); if (t < P.tm.total) raf(fr); else { done = true; r(); } }
+        raf(function () { t0 = now(); fr(); });
+      });
+    };
+    api.show(20);
+    return api;
+  }
+  return { d20: { create: create, neighbours: neighbours, plan: plan, plan2: plan2, poseAt: poseAt, timing2: timing2, PRESET: PRESET, teeterFor: teeterFor,
+    FACES: FACES.map(function (f) { return f.num; }), OPP: function (n) { return 21 - n; } } };
+});

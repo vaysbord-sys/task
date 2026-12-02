@@ -9,6 +9,11 @@
  *   BC.d20.neighbours(face) → [a,b,c]   faces sharing an edge
  *   BC.d20.plan(face, seed, opts) → [{t, face, phase}]   the face walk and its timing (pure; tested in node)
  *   BC.d20.teeterFor(face, zones, seed)   the neighbour whose zone differs most from the result's zone
+ * V4 (docs/V4-combat.md §3.2, two dice): a roll is a PURE pose of time, so skip = seek(total) and tests can read any ms.
+ *   BC.d20.timing2(role, k, rm) → {fly, tumble, teeter, tip, settle, n, bounces, squash, roll, land, total}   role 'att'|'def'
+ *   BC.d20.plan2({face, seed, role, k, rm, size, x0, x1, y0, zones?, teeter?}) → P            (pure)
+ *   BC.d20.poseAt(P, t) → {q, tx, ty, sx, sy, shadow:{s,o}, phase, step, contact}         (pure, any t)
+ *   die.setPose(pose) · die.idle(t) · die.roll2(o) → Promise · die.seek(t) · die.snap() · die.front
  */
 (function (root, factory) {
   var api = factory();
@@ -52,7 +57,7 @@
   function neighbours(num) { var f = FACES[BYNUM[num]]; return FACES.filter(function (g) { return g !== f && shares(f, g); }).map(function (g) { return g.num; }); }
 
   function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
-  var ZRANK = { miss: 0, clash: 1, hit: 2, crit: 3, plain: 0 };
+  var ZRANK = { miss: 0, clash: 1, hit: 2, crit: 3, plain: 0, ko: 3, wound: 2, none: 0, backfire: -1 };
   /** the teeter face: of the result's 3 neighbours, the one whose zone differs most from the result's (max suspense) */
   function teeterFor(face, zones, seed) {
     var nb = neighbours(face), R = mulberry32(((seed >>> 0) ^ 0x7EE7) || 1);
@@ -123,6 +128,87 @@
     return 'matrix3d(' + m.map(function (v) { return +v.toFixed(5); }).join(',') + ')';
   }
 
+
+  // ================================================================== V4: pure pose rolls (§3.2)
+  function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
+  function easeOut(p, e) { return 1 - Math.pow(1 - clamp(p, 0, 1), e || 2.2); }
+  /** Normal-speed presets (ms). 'att' lands at 1200 after the throw; 'def' takes 1200 too (thrown at 1350 → lands 2550). */
+  var PRESET = {
+    att: { fly: 150, tumble: 700, teeter: 200, tip: 150, settle: 120, n: 7, bounces: [0.55, 0.22], squash: [0.18, 0.08, 0.04] },
+    def: { fly: 150, tumble: 650, teeter: 300, tip: 100, settle: 120, n: 6, bounces: [0.5, 0.2], squash: [0.16, 0.07, 0.035] }
+  };
+  /** timing at speed k (Normal 1, Fast .5, turbo .1); rm = reduced motion (cross-fade through 4 faces, 100 ms each) */
+  function timing2(role, k, rm) {
+    var p = PRESET[role] || PRESET.att; k = k == null ? 1 : k;
+    var o = { n: p.n, bounces: p.bounces, squash: p.squash };
+    if (rm) { o.fly = 0; o.tumble = 400; o.teeter = 0; o.tip = 0; o.settle = 0; o.n = 3; o.bounces = [0, 0]; o.squash = [0, 0, 0]; }
+    else ['fly', 'tumble', 'teeter', 'tip', 'settle'].forEach(function (x) { o[x] = Math.round(p[x] * k); });
+    o.roll = o.fly + o.tumble; o.land = o.roll + o.teeter + o.tip; o.total = o.land + o.settle; o.rm = !!rm;
+    return o;
+  }
+  /** pure plan: the face walk (adjacent faces, ends on the teeter face), face-change times and ground contacts */
+  function plan2(o) {
+    o = o || {};
+    var tm = timing2(o.role, o.k, o.rm), R = mulberry32((o.seed >>> 0) || 1), N = tm.n;
+    var teeter = o.teeter || teeterFor(o.face, o.zones, o.seed || 1);
+    var path = [teeter], cur = teeter;
+    for (var i = 0; i < N; i++) { var nb = neighbours(cur).filter(function (x) { return x !== path[1] && x !== o.face; }); cur = nb[Math.floor(R() * nb.length)]; path.unshift(cur); }
+    var times = [];
+    for (var j = 0; j <= N; j++) times.push(tm.rm ? j * 100 : Math.round(tm.fly + tm.tumble * Math.pow(j / N, 1.7)));   // fast → slower → slower
+    var T = tm.tumble, size = o.size || 64;
+    var contacts = tm.rm ? [] : [tm.fly, tm.fly + Math.round(0.42 * T), tm.fly + Math.round(0.72 * T)];   // throw lands, hop 1, hop 2
+    return { face: o.face, teeter: teeter, path: path, times: times, tm: tm, contacts: contacts, size: size, role: o.role || 'att',
+      x0: o.x0 || 0, x1: o.x1 || 0, y0: o.y0 == null ? size * 1.5 : o.y0, arc: o.arc == null ? size * 0.9 : o.arc, k: o.k == null ? 1 : o.k,
+      spin: (R() < 0.5 ? -1 : 1) * (0.9 + 0.5 * R()) };
+  }
+  /** pure pose at t ms after the throw */
+  function poseAt(P, t) {
+    var tm = P.tm, size = P.size, q, ty = 0, sx = 1, sy = 1, phase, step = 0, contact = -1;
+    if (tm.rm) {                                   // reduced motion: in place, the walk's last faces, then the result
+      if (t >= tm.land) return { q: QF[BYNUM[P.face]], tx: P.x1, ty: 0, sx: 1, sy: 1, shadow: { s: 1, o: 0.5 }, phase: 'settled', step: P.path.length, contact: -1 };
+      var ri = clamp(Math.floor(t / 100), 0, P.path.length - 1);
+      return { q: QF[BYNUM[P.path[ri]]], tx: P.x1, ty: 0, sx: 1, sy: 1, shadow: { s: 1, o: 0.5 }, phase: 'tumble', step: ri, contact: -1 };
+    }
+    var x = t >= tm.roll ? P.x1 : P.x0 + (P.x1 - P.x0) * easeOut(t / tm.roll, 2.4);
+    var C = P.contacts;
+    for (var c = 0; c < C.length; c++) if (t >= C[c]) contact = c;
+    if (t < tm.roll) {
+      phase = t < tm.fly ? 'fly' : 'tumble';
+      var i = 0; while (i < P.times.length - 2 && P.times[i + 1] <= t) i++;
+      step = t < P.times[0] ? 0 : i + 1;
+      var a = P.times[i], b = P.times[i + 1], u = t < a ? 0 : (b > a ? clamp((t - a) / (b - a), 0, 1) : 1);
+      q = slerp(QF[BYNUM[P.path[i]]], QF[BYNUM[P.path[i + 1]]], u * u * (3 - 2 * u));
+      var sp = P.spin * Math.pow(1 - t / tm.roll, 2) * 2.4;                 // decaying extra roll about the view axis
+      q = qmul(quatAxis([0, 0, 1], sp * Math.sin(t / 80)), q);
+      if (t < C[0]) { var w = t / Math.max(1, C[0]); ty = P.y0 * (1 - w) + P.arc * 4 * w * (1 - w); }   // the throw: an arc from the hand
+      else for (var hI = 0; hI < 2; hI++) if (t >= C[hI] && t < C[hI + 1]) { var w2 = (t - C[hI]) / (C[hI + 1] - C[hI]); ty = 4 * w2 * (1 - w2) * tm.bounces[hI] * size; }
+      for (var g = 0; g < C.length; g++) {                                  // squash at each contact: 60 ms down, 60 ms rebound
+        var d = t - C[g], L = Math.max(40, 120 * P.k);
+        if (d >= 0 && d < L) { var s2 = Math.sin(Math.PI * d / (L / 2)); var aa = d < L / 2 ? tm.squash[g] * s2 : -tm.squash[g] * 0.35 * Math.abs(s2); sy = 1 - aa; sx = 1 + aa * 0.6; }
+      }
+    } else if (t < tm.roll + tm.teeter) {
+      phase = 'teeter'; step = P.path.length;
+      var w3 = (t - tm.roll) / Math.max(1, tm.teeter), f;
+      if (w3 < 0.25) f = 0.45 * easeOut(w3 / 0.25, 2);                       // rolls up onto the edge
+      else f = 0.45 + 0.13 * Math.sin((w3 - 0.25) / 0.75 * Math.PI * 3) * (1 - (w3 - 0.25) / 0.75);   // damped rocks
+      q = slerp(QF[BYNUM[P.teeter]], QF[BYNUM[P.face]], f);
+      ty = size * 0.07 * Math.sin(Math.PI / 2 * clamp(f / 0.45, 0, 1));
+    } else if (t < tm.land) {
+      phase = 'tip'; step = P.path.length;
+      var w4 = (t - tm.roll - tm.teeter) / Math.max(1, tm.tip);
+      q = slerp(QF[BYNUM[P.teeter]], QF[BYNUM[P.face]], 0.45 + 0.55 * w4 * w4 * w4);
+      ty = size * 0.07 * (1 - w4);
+    } else {
+      var w5 = clamp((t - tm.land) / Math.max(1, tm.settle), 0, 1);
+      phase = w5 < 1 ? 'settle' : 'settled'; step = P.path.length;
+      q = qmul(quatAxis([1, 0, 0], 0.12 * Math.sin(w5 * Math.PI * 2) * (1 - w5)), QF[BYNUM[P.face]]);   // the "thunk"
+      var th = Math.sin(w5 * Math.PI); sy = 1 - 0.08 * th * (w5 < 0.5 ? 1 : -0.4); sx = 1 + 0.05 * th;
+      if (w5 >= 1) { q = QF[BYNUM[P.face]]; sx = sy = 1; }
+    }
+    var hn = clamp(ty / (size * 0.9), 0, 1);
+    return { q: q, tx: x, ty: -ty, sx: sx, sy: sy, shadow: { s: 1 - 0.55 * hn, o: 0.5 - 0.32 * hn }, phase: phase, step: step, contact: contact };
+  }
+
   // ---- DOM
   var CSS = '.d20{position:relative;perspective:600px;}' +
     '.d20-body{position:absolute;left:50%;top:50%;width:0;height:0;transform-style:preserve-3d;}' +
@@ -130,7 +216,11 @@
     'background:var(--d20-c,#7C3AED);font:900 var(--d20-fs,20px)/1 var(--f-display,"Arial Black",sans-serif);color:#fff;' +
     '-webkit-text-stroke:var(--d20-st,3px) #150630;paint-order:stroke fill;-webkit-backface-visibility:hidden;backface-visibility:hidden;}' +
     '.d20-f b{display:block;margin-bottom:22%;}' +
-    '.d20-shadow{position:absolute;left:12%;right:12%;bottom:-14%;height:18%;border-radius:50%;background:rgba(21,6,48,.45);filter:blur(4px);}';
+    '.d20-shadow{position:absolute;left:12%;right:12%;bottom:-14%;height:18%;border-radius:50%;background:rgba(21,6,48,.45);filter:blur(4px);}' +
+    '.d20-sq{position:absolute;inset:0;transform-origin:50% 92%;perspective:600px;}' +
+    '.d20-f b{transition:transform .16s cubic-bezier(.34,1.56,.64,1),color .16s;}' +
+    '.d20.landed .d20-f.front b{transform:scale(1.28);color:#FFF6C8;}' +
+    '.d20.landed .d20-f:not(.front){filter:brightness(.78);}';
   var injected = false;
   function inject() { if (injected || typeof document === 'undefined') return; injected = true; var s = document.createElement('style'); s.textContent = CSS; document.head.appendChild(s); }
   var TEAM = { tk: [124, 58, 237], mr: [255, 159, 28], cn: [31, 164, 99] };
@@ -152,10 +242,11 @@
     var size = opts.size || 84, edge = size * 0.62, h = edge * Math.sqrt(3) / 2, R = edge * 0.7558;
     var rgb = teamRgb(opts.team);
     var el = document.createElement('div'); el.className = 'd20'; el.style.width = el.style.height = size + 'px';
-    el.setAttribute('data-testid', 'd20');
+    el.setAttribute('data-testid', opts.testid || 'd20');
     el.style.setProperty('--d20-fs', Math.round(size * 0.2) + 'px'); el.style.setProperty('--d20-st', Math.max(2, Math.round(size / 28)) + 'px');
     var sh = document.createElement('div'); sh.className = 'd20-shadow'; el.appendChild(sh);
-    var body = document.createElement('div'); body.className = 'd20-body'; el.appendChild(body);
+    var sqw = document.createElement('div'); sqw.className = 'd20-sq'; el.appendChild(sqw);   // 2D squash wrapper (keeps the 3D body unskewed)
+    var body = document.createElement('div'); body.className = 'd20-body'; sqw.appendChild(body);
     var faces = FACES.map(function (f) {
       var d = document.createElement('div'); d.className = 'd20-f';
       d.style.width = edge + 'px'; d.style.height = h + 'px'; d.style.left = (-edge / 2) + 'px'; d.style.top = (-2 * h / 3) + 'px';
@@ -181,7 +272,7 @@
     function frontFace() { var best = 0, bv = -2; FACES.forEach(function (f, i) { var z = rotv(q, f.n)[2]; if (z > bv) { bv = z; best = i; } }); return FACES[best].num; }
     setQ(q);
     var api = { el: el, frontFace: frontFace, size: size }, cur = null;
-    api.show = function (face, tx) { setQ(QF[BYNUM[face]], tx || 0, 0, 1); };
+    api.show = function (face, tx) { sqw.style.transform = ''; setQ(QF[BYNUM[face]], tx || 0, 0, 1); el.dataset.face = String(face); };
     api.snap = function () { if (cur) cur.snap(); };
     api.spin = function (on) { el.classList.toggle('d20-idle', !!on); };
     /** fast → slower → slower → teeter on an edge → slowly tip onto `face` */
@@ -248,7 +339,43 @@
         raf(function () { t0 = now(); frame(); setTimeout(function () { if (!done) finish(); }, total + 10); });   // lands on time even when frames are slow
       });
     };
+    // ---- V4 pose API
+    function frontIdx() { var best = 0, bv = -2; FACES.forEach(function (f, i) { var z = rotv(q, f.n)[2]; if (z > bv) { bv = z; best = i; } }); return best; }
+    api.setPose = function (p) {
+      setQ(p.q, 0, 0, 0);
+      sqw.style.transform = 'translate(' + p.tx.toFixed(1) + 'px,' + p.ty.toFixed(1) + 'px) scale(' + p.sx.toFixed(3) + ',' + p.sy.toFixed(3) + ')';
+      sh.style.transform = 'translateX(' + p.tx.toFixed(1) + 'px) scale(' + p.shadow.s.toFixed(3) + ')';
+      sh.style.opacity = p.shadow.o.toFixed(2);
+      var fi = frontIdx();
+      faces.forEach(function (d, i) { d.classList.toggle('front', i === fi); });
+      api.front = FACES[fi].num;
+      el.dataset.phase = p.phase; el.dataset.face = String(api.front);
+      el.classList.toggle('landed', p.phase === 'settled');
+    };
+    api.idle = function (t) {
+      api.setPose({ q: qmul(quatAxis(norm([0.3, 1, 0.2]), t / 900), QF[BYNUM[20]]), tx: 0, ty: -4 - 3 * Math.sin(t / 300), sx: 1, sy: 1, shadow: { s: 0.9, o: 0.35 }, phase: 'idle' });
+    };
+    /** V4 live roll: rAF over poseAt(P, t). o = plan2 opts + {onStep(i), onBounce(n), onPhase(p)}. seek(t)/snap() jump (skip). */
+    api.roll2 = function (o) {
+      var P = plan2(Object.assign({ size: size }, o)), t0 = null, done = false, res = null, lastStep = -1, lastC = -1, lastPh = '';
+      api.plan = P;
+      function show(t) {
+        var p = poseAt(P, t); api.setPose(p);
+        if (p.step !== lastStep) { if (p.step > 0 && p.step <= P.path.length - 1 && o.onStep) o.onStep(p.step - 1); lastStep = p.step; }
+        if (p.contact !== lastC) { if (p.contact >= 0 && o.onBounce) o.onBounce(p.contact); lastC = p.contact; }
+        if (p.phase !== lastPh) { lastPh = p.phase; if (o.onPhase) o.onPhase(p.phase); }
+      }
+      function end() { if (done) return; done = true; cur = null; lastStep = 1e9; lastC = 1e9; show(P.tm.total); if (res) res(); }
+      cur = { snap: end };
+      api.seek = function (t) { if (t >= P.tm.total) end(); else show(t); };
+      return new Promise(function (r) {
+        res = r;
+        function fr() { if (done) return; var t = now() - t0; if (t >= P.tm.total) { end(); return; } show(t); raf(fr); }
+        raf(function () { t0 = now(); fr(); });
+        setTimeout(function () { if (!done) end(); }, P.tm.total + 60);       // lands on time even when frames are slow
+      });
+    };
     return api;
   }
-  return { d20: { create: create, neighbours: neighbours, plan: plan, teeterFor: teeterFor, timing: timing, FACES: FACES.map(function (f) { return f.num; }), OPP: function (n) { return 21 - n; } } };
+  return { d20: { plan2: plan2, poseAt: poseAt, timing2: timing2, PRESET: PRESET, create: create, neighbours: neighbours, plan: plan, teeterFor: teeterFor, timing: timing, FACES: FACES.map(function (f) { return f.num; }), OPP: function (n) { return 21 - n; } } };
 });

@@ -195,8 +195,9 @@ test('20. Lessons (V3 §4.3, both armies): legal positions, roster names, goals 
   assert.equal(E.lessonState(s, 'move').done, true);
   // lesson 2: two attacks resolved, whatever the outcome (true seeded faces: no face is forced)
   s = E.newMatch(cfg('fight'));
-  const hit = Math.round(E.odds(s, 'd4', 'e5').hit * 100);
-  assert.equal(hit, 70, 'the coach line tut.pct shows the real 70%');
+  // V4 §4.2 (lessons moved to tier v4): the coach line tut.pct4 shows the real K.O. % of an even Pawn fight (171/400)
+  const ko = Math.round(E.odds(s, 'd4', 'e5').ko * 100);
+  assert.equal(ko, 43, 'the coach line tut.pct4 shows the real 43%');
   s = E.apply(s, { type: 'attack', from: 'd4', to: 'e5' }).state;
   assert.equal(E.lessonState(s, 'fight').have, 1);
   if (!s.over) s = kingMove(s);
@@ -215,7 +216,7 @@ test('20. Lessons (V3 §4.3, both armies): legal positions, roster names, goals 
   assert.equal(s.players.p1.elixir, 0); assert.equal(E.lessonState(s, 'special').done, true);
   // lesson 4: the enemy King starts armoured; your King K.O.'d fails the lesson
   s = E.newMatch(cfg('win'));
-  assert.equal(at(s, 'e8').armour, true); assert.equal(at(s, 'e8').hp, 3);
+  assert.equal(at(s, 'e8').armour, true); assert.equal(at(s, 'e8').hp, 4);   // V4 §1.2: King 4 ❤
   const dead = E.clone(s); dead.board[ix(dead, 'g1')] = null;
   assert.equal(E.lessonState(dead, 'win').failed, true);
  }

@@ -20,6 +20,10 @@
       if (m.type === 'attack') {
         var def = pieceAt(s, m.to), o = null;
         try { o = E().odds(s, sq, m.to, {}); } catch (e) { o = null; }
+        if (o && o.v === 4) {             // V4 §3.4: the board chip = odds().headline (K.O.%, or Wound% on an armoured King)
+          out.targets.push({ sq: m.to, pct: o.headline.value, ko: o.headline.kind === 'ko' });
+          return;
+        }
         var dmg = o && o.dmgDef != null ? o.dmgDef : 1;
         out.targets.push({ sq: m.to, pct: o ? Math.round(o.hit * 100) : 70, ko: !!(def && !def.armour && def.hp <= dmg) });
       } else out.dots.push(m.to);

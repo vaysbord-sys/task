@@ -106,14 +106,14 @@ test('boards, tiers, classes and constants match GDD §3', () => {
   assert.equal(D.renownLevel(260), 2);
 });
 
-test('LESSONS (V3 §4.3): 4 lessons on 8×8 skirmish8, tier v3, squares a1–h8, valid goals, no forced faces, coach keys', () => {
+test('LESSONS (V3 §4.3, V4 §2.1): 4 lessons on 8×8 skirmish8, tier v4, squares a1–h8, valid goals, no forced faces, coach keys', () => {
   const ok = q => /^[a-h][1-8]$/.test(q);
   assert.deepEqual(D.LESSONS.map(l => l.id), ['move', 'fight', 'special', 'win']);
   assert.equal(D.TUTORIAL, undefined, 'the 6×6 guided match is gone');
   assert.equal(D.tutorialFor('maurya').id, 'move');
-  const planned = /^(tut\.(tapTroop|tapDot|knightL|flag|tapEnemy|pct|hit|miss|clash|hold|rare|beatKing|armour|special\.b)|elixir\.(tipFull|howto))$/;
+  const planned = /^(tut\.(tapTroop|tapDot|knightL|flag|tapEnemy|pct4|dice|ko|wound|miss|backfire|hold4|rare|beatKing|armour4|special\.b)|elixir\.(tipFull|howto))$/;   // V4 §4.2 coach keys
   D.LESSONS.forEach(L => {
-    assert.equal(L.board, 'skirmish8'); assert.equal(D.BOARDS[L.board].size, 8); assert.equal(L.tier, 'v3');
+    assert.equal(L.board, 'skirmish8'); assert.equal(D.BOARDS[L.board].size, 8); assert.equal(L.tier, 'v4');   // V4 §5.2: lessons moved to v4
     const sqs = L.setup.p1.concat(L.setup.p2).map(e => e.sq).concat(L.flags || [], (L.goal.sq || []));
     sqs.forEach(q => assert.ok(ok(q), L.id + ' ' + q));
     assert.equal(new Set(L.setup.p1.concat(L.setup.p2).map(e => e.sq)).size, L.setup.p1.length + L.setup.p2.length, L.id + ' squares unique');

@@ -85,6 +85,15 @@
     st = st || { health: p.maxHp, damage: C.str, aim: 5 * (C.atk || 0), guard: 5 * (C.grd || 0) };
     return st;
   }
+  /** V4: the class's opposed-roll numbers when the match runs on an opposed tier, else null */
+  function combat4Of(info) {
+    var p = info.piece || {};
+    try {
+      var s = M().state, C4 = D().COMBAT4;
+      if (!C4 || !s || !(BC.engine._ && BC.engine._.opposed && BC.engine._.opposed(s))) return null;
+      return C4.CLS[p.cls] || null;
+    } catch (e) { return null; }
+  }
   /** info = {ch, piece:{cls,hp,maxHp,stars,armour,army,side,kos,blocks,wounds,rid}, team, matchKos?, career?, extra?}
       opts = {inline: desktop left panel, onStory()} — the order is fixed (V3 §4.6). */
   function charCardContent(info, opts) {
@@ -117,7 +126,18 @@
     var stat = function (ic, val, label, key) {
       return h('div.cc-stat', { 'data-stat': key, 'aria-label': label + ' ' + val }, h('span.cs-top', ui().icon(ic), h('b', val)), h('small', label));
     };
-    root.appendChild(h('div.lp-stats.cc-stats',
+    var c4 = combat4Of(info);
+    if (c4) {
+      // V4 §3.6: the same segmented HP bar as the battle plate + the class's die bonuses (ATK / DEF / POW from COMBAT4)
+      var hpN = p.hp != null ? p.hp : c4.hp, hpM = p.maxHp || c4.hp;
+      var bar = ui().hpBar(hpN, hpM, { testid: 'cc-hpbar', armour: cls === 'K' ? p.armour !== false : null });
+      var sgn = function (n) { return (n > 0 ? '+' : n < 0 ? '−' : '±') + Math.abs(n); };
+      root.appendChild(h('div.cc-hp4', bar, h('b.hpn', hpN + '/' + hpM)));
+      root.appendChild(h('div.lp-stats.cc-stats.cc-stats4',
+        stat('sword', sgn(c4.atk), T('char.atk'), 'attack'),
+        stat('shield', sgn(c4.def), T('char.def'), 'defence'),
+        stat('heart', sgn(c4.pow), T('char.pow'), 'power')));
+    } else root.appendChild(h('div.lp-stats.cc-stats',
       stat('heart', (p.hp != null ? p.hp : st.health) + '/' + (p.maxHp || st.health), T('char.health'), 'health'),
       stat('sword', String(st.damage), T('char.damage'), 'damage'),
       stat('aim', '+' + st.aim + '%', T('char.accuracy'), 'accuracy'),
@@ -126,9 +146,12 @@
     // 5 achievements
     var ach = h('div.lp-ach.cc-ach');
     var kos = p.kos != null ? p.kos : (info.matchKos || 0);
-    if (kos) ach.appendChild(h('span.ach', badgeEl('star', 0), h('b', T('char.kos', { n: kos }))));
-    if (p.blocks) ach.appendChild(h('span.ach', badgeEl('shield', 0), h('b', T('char.blocks', { n: p.blocks }))));
-    if (p.wounds) ach.appendChild(h('span.ach', badgeEl('drop', 0), h('b', T('char.wounds', { n: p.wounds }))));
+    if (c4) ach.appendChild(ui().badgeRow({ kos: kos, wounds: p.wounds || 0, blocks: p.blocks || 0 }, { zeros: true, testid: 'cc-badges', cls: 'cc-bdgs' }));   // all three, zeros greyed
+    else {
+      if (kos) ach.appendChild(h('span.ach', badgeEl('star', 0), h('b', T('char.kos', { n: kos }))));
+      if (p.blocks) ach.appendChild(h('span.ach', badgeEl('shield', 0), h('b', T('char.blocks', { n: p.blocks }))));
+      if (p.wounds) ach.appendChild(h('span.ach', badgeEl('drop', 0), h('b', T('char.wounds', { n: p.wounds }))));
+    }
     if (cls === 'K') ach.appendChild(h('span.ach.armour' + (p.armour === false ? '.broken' : ''), ui().icon('shield'), h('b', p.armour === false ? T('char.armourBroken') : T('char.armour'))));
     if (info.career && info.career.kos) { var rk = ui().rankOf(info.career.kos); if (rk !== 'recruit') ach.appendChild(h('span.ach.rank.r-' + rk, h('b', T('rank.' + rk)))); }
     if (info.extra && info.extra.level) ach.appendChild(h('span.ach', h('b', T('char.level', { n: info.extra.level }))));

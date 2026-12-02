@@ -25,6 +25,14 @@
  *   (+5), draws allowed (winner null); objective missions (cfg.skirmish.goal); 8×8 boards only. New public helpers:
  *   material(s, side), duelOdds(s), goalState(s), lessonState(s, lesson), canSpecial, elixir, special, wpTarget, duskRound.
  *   The face of every roll stays RNG.d20(seed, ply, dieK): special / power change only MOD and perks.
+ * V4 (docs/V4-combat.md §1–§2, tier 'v4' = v3 + opposed): BOTH fighters throw a d20 — the attacker first
+ *   (RNG.d20(seed, ply, dieK)), then the defender (dieK + 1); dieK += 2. margin = (fA + ATK + ★ + PERFECT + special)
+ *   − (fD + DEF) → BACKFIRE ≤ −14 · MISS ≤ −6 · GRAZE ≤ +1 · HIT ≤ +4 · HEAVY ≤ +7 · CRITICAL. Small HP (P2 N3 B3 R3 Q3
+ *   K4), Royal Armour = the first blow that would K.O. the King leaves him on 1 ❤. odds() returns the v4 shape (exact
+ *   counts over the 400 face pairs: p, kinds, eDmg, bandGrid/kindGrid, atk/def breakdowns); new outcomes(s, from, to,
+ *   opts) → ≤ 6 result rows with a representative face pair `rep` (every tier), for the AI's expectimax; new
+ *   combat4(att, def, mo) → the same exact table for two piece objects (no board). Action {…attack, faces:[fA, fD]}
+ *   forces both faces (tests / AI simulation only; no UI flow may set it). Legacy tiers are unchanged.
  */
 (function (root, factory) {
   var api = factory(root.BC || (typeof require === 'function' ? requireAll() : {}));
@@ -96,6 +104,9 @@
   function elixirOn(s) { return !!tierOf(s).elixir; }
   function materialOn(s) { return !!tierOf(s).material; }
   function clockTier(s) { return !!tierOf(s).clock; }
+  // ---- V4 (docs/V4-combat.md §1): the opposed two-dice roll
+  function opposed(s) { return !!tierOf(s).opposed; }
+  function tierOpposed(tier) { const t = tier != null ? D.TIERS[tier] : null; return !!(t && t.opposed); }
   function elixirAdd(s, side, n, reason, env) {
     if (!elixirOn(s) || !n) return;
     const P = s.players[side], v = U.clamp((P.elixir || 0) + n, 0, D.ELIXIR.max), dlt = v - (P.elixir || 0);
@@ -110,6 +121,7 @@
   function traitOfArmy(army) { const a = D.ARMIES[army]; return a ? a.trait : null; }
   function boardDef(s) { return D.BOARDS[s.cfg.board]; }
   function baseHp(cls, army, tier) {
+    if (tierOpposed(tier)) return D.COMBAT4.CLS[cls].hp;          // V4 §1.2: same for every army
     if (cls === 'N' && typeof tier === 'number' && tier >= 3 && D.TIERS[tier].traits && traitOfArmy(army) === 'gajasena') return 3;
     return D.CLASSES[cls].hp;
   }
@@ -274,6 +286,7 @@
       pending: null, turnFlags: {}, effSeq: 0,
       start: { p1: 0, p2: 0 }, kings: { p1: false, p2: false }, leaders: { p1: [], p2: [] }, trail: { p1: 0, p2: 0 }, started: {}
     };
+    if (opposed(s)) s.rulesV = 4;                                   // V4 §2.4: the save version of the rules
     s.players = { p1: newPlayer(s, 'p1', cfg.armies.p1), p2: newPlayer(s, 'p2', cfg.armies.p2) };
     ['p1', 'p2'].forEach(function (side) {
       const spec = cfg.setup && cfg.setup[side];
@@ -338,7 +351,7 @@
   function cloneState(st, sim) {
     const b = st.board, nb = new Array(b.length);
     for (let i = 0; i < b.length; i++) nb[i] = b[i] ? clonePiece(b[i]) : null;
-    return {
+    const out = {
       v: st.v, kind: st.kind, cfg: st.cfg, size: st.size, board: nb,
       turn: st.turn, round: st.round, ply: st.ply, dieK: st.dieK, lastRollPly: st.lastRollPly,
       players: { p1: clonePlayer(st.players.p1), p2: clonePlayer(st.players.p2) },
@@ -348,6 +361,8 @@
       pending: st.pending ? Object.assign({}, st.pending) : null, turnFlags: Object.assign({}, st.turnFlags), effSeq: st.effSeq,
       start: st.start, kings: st.kings, leaders: st.leaders, trail: { p1: st.trail.p1, p2: st.trail.p2 }, started: st.started
     };
+    if (st.rulesV !== undefined) out.rulesV = st.rulesV;
+    return out;
   }
   function clone(st) { return cloneState(st, false); }
 
@@ -557,6 +572,7 @@
 
   /** builds the combat context shared by odds() and the resolver */
   function combatCtx(s, a, d, opts) {
+    if (opposed(s)) return combatCtx4(s, a, d, opts);
     const att = s.board[a], def = s.board[d], T = terrain(s), tier = tierOf(s);
     const strike = opts.strike ? D.card(opts.strike) : null;
     const sfx = strike ? FX().CARD_FX[strike.id] : null;
@@ -646,6 +662,207 @@
   }
   const W1 = faceWeights(false), W2 = faceWeights(true);
 
+  // ---------------------------------------------------------------- V4 combat core (docs/V4-combat.md §1–§2)
+  const C4 = D.COMBAT4;
+  /** the V4 context: two breakdowns. Attack lines (ATK, ★, special +3, Perfect +1, Ford, cards…) keep their sign; defence
+   *  lines (DEF, Guard, Fort, Forest, Palisade: kinds def/grd/fort) are stored as magnitudes on the defender's side. */
+  function combatCtx4(s, a, d, opts) {
+    opts = opts || {};
+    const att = s.board[a], def = s.board[d], T = terrain(s), tier = tierOf(s);
+    const strike = opts.strike ? D.card(opts.strike) : null;
+    const sfx = strike ? FX().CARD_FX[strike.id] : null;
+    const ctx = {
+      state: s, att, def, a, d, from: S(s, a), to: S(s, d), side: att.side, strike, sfx, skill: opts.skill || null,
+      shot: !!opts.shot, flags: {}, breakdown: [], v4: true, special: null, power: !!opts.power,
+      add: function (label, v, kind) { if (v) ctx.breakdown.push({ label, value: v, kind: kind || 'card' }); }
+    };
+    const dist = cheb(s, a, d);
+    const orth = (a % s.size) === (d % s.size) || Math.floor(a / s.size) === Math.floor(d / s.size);
+    ctx.ranged = ctx.shot || (att.cls === 'B' && dist >= 2 && (tier.volley || (hasSkill(att, 'longShaft') && orth)));
+    ctx.ichigeki = false; ctx.noRiposte = true; ctx.critFrom = 20; ctx.nwReady = false;
+    const ca = C4.CLS[att.cls] || C4.CLS.P, cd = C4.CLS[def.cls] || C4.CLS.P;
+    ctx.add('ATK', ca.atk, 'atk');
+    ctx.add('★', Math.min(att.stars || 0, D.STAR_CAP), 'stars');
+    ctx.add('Support', supportIdx(s, a, d), 'support');
+    if (isSkirmish(s) && s.cfg.skirmish.levels !== false) ctx.add('Level edge', U.clamp((att.lvl || 1) - (def.lvl || 1), -D.LEVEL_EDGE_CLAMP, D.LEVEL_EDGE_CLAMP), 'level');
+    if (sfx && sfx.modify) sfx.modify(ctx);
+    if (ctx.skill === 'sutemi') FX().SKILL_FX.sutemi.modify(ctx);
+    if (opts.special) {           // R7: one effect for every army and class: +3 to the die, +1 ❤, no backfire
+      const sp = D.specialFor(att.army, att.cls);
+      ctx.special = sp;
+      ctx.breakdown.push({ label: sp.name.en, value: C4.SPECIAL_AIM, kind: 'special', id: sp.id });
+    }
+    if (opts.power) ctx.add('Perfect', C4.POWER_AIM, 'power');
+    if (ctx.shot) ctx.add('Arquebus', 2, 'skill');
+    if (opts.fate) ctx.add('Fate', D.FATE_BONUS, 'fate');
+    ctx.add('DEF', -cd.def, 'def');
+    ctx.add('Guard', -(def.guard || 0), 'grd');
+    if (tier.forts && T.fort[d]) ctx.add('Fort', -1, 'fort');
+    if (T.forest[d]) ctx.add('Forest', -1, 'grd');
+    if (T.palisade[d]) ctx.add('Palisade', -2, 'grd');
+    if (T.ford[a]) ctx.add('Ford', -1, 'terrain');
+    for (let k = 0; k < s.effects.length; k++) {
+      const e = s.effects[k], c = e.card ? D.card(e.card) : null, lbl = c ? c.name : e.kind;
+      if (e.kind === 'modVsOwner' && e.owner === def.side && e.owner !== att.side && (!e.data.attackerCls || e.data.attackerCls.indexOf(att.cls) >= 0)) ctx.add(lbl, e.data.v, 'spell');
+      else if (e.kind === 'modVsPiece' && e.data.pieceId === def.id && e.owner !== att.side) ctx.add(lbl, e.data.v, 'spell');
+    }
+    if (ctx.flags.ignoreGrd) ctx.breakdown = ctx.breakdown.filter(function (x) { return !(x.kind === 'grd' || x.kind === 'fort' || x.kind === 'def' || (x.kind === 'support' && x.value < 0)); });
+    const atkLines = [], defLines = [];
+    let am = 0, dm = 0;
+    for (let k = 0; k < ctx.breakdown.length; k++) {
+      const x = ctx.breakdown[k], dfn = x.kind === 'def' || x.kind === 'grd' || x.kind === 'fort';
+      const l = { label: x.label, value: dfn ? -x.value : x.value, kind: x.kind };
+      if (x.id) l.id = x.id;
+      if (dfn) { defLines.push(l); dm += l.value; } else { atkLines.push(l); am += l.value; }
+    }
+    ctx.atkLines = atkLines; ctx.defLines = defLines; ctx.atkMod = am; ctx.defMod = dm;
+    ctx.breakdown = atkLines.concat(defLines.map(function (l) { const b = { label: l.label, value: -l.value, kind: l.kind }; if (l.id) b.id = l.id; return b; }));
+    ctx.mod = ctx.rawMod = am - dm;
+    return ctx;
+  }
+  /** margin → band name (§1.3) */
+  function bandOf4(margin) {
+    const B = C4.BANDS;
+    if (margin <= B.backfire) return 'backfire';
+    if (margin <= B.miss) return 'miss';
+    if (margin <= B.graze) return 'graze';
+    if (margin <= B.hit) return 'hit';
+    if (margin <= B.heavy) return 'heavy';
+    return 'crit';
+  }
+  /** what a band does (no state change): ctx needs {att, def, ranged, special} → {band, raw, dmgDef, dmgAtt, destroy} */
+  function outcome4(ctx, raw) {
+    const o = { raw, band: raw, dmgDef: 0, dmgAtt: 0, destroy: false };
+    if (raw === 'backfire' && (ctx.ranged || ctx.special)) o.band = 'miss';       // R4 / R9
+    if (o.band === 'miss') return o;
+    if (o.band === 'backfire') { o.dmgAtt = C4.BACKFIRE_DMG; return o; }
+    const bonus = ctx.special ? C4.SPECIAL_DMG : 0;
+    if (o.band === 'crit') { if (ctx.def.cls === 'K') o.dmgDef = C4.KING_CRIT + bonus; else o.destroy = true; }
+    else o.dmgDef = C4.BASE_DMG[o.band] + (C4.CLS[ctx.att.cls] || C4.CLS.P).pow + bonus;
+    return o;
+  }
+  /** V4 Royal Armour (§1.4): a blow that would leave an armoured piece at ≤ 0 leaves it on 1 and spends the armour */
+  function simHp4(p, dmg, destroy) {
+    if (!destroy && dmg <= 0) return { hp: p.hp, armour: !!p.armour, crack: false };
+    let hp = destroy ? 0 : p.hp - dmg, armour = !!p.armour, crack = false;
+    if (armour && hp <= 0) { hp = 1; armour = false; crack = true; }
+    if (hp <= 0 && p.lastStand) hp = 1;
+    return { hp: Math.max(0, hp), armour, crack };
+  }
+  const T4 = typeof Map === 'function' ? new Map() : null;
+  const T4_DIFF = [];
+  for (let k = -19; k <= 19; k++) T4_DIFF.push(20 - Math.abs(k));
+  /** the exact V4 table for a context (memoised by classes, HP, armour, Last Stand, both modifiers, special, ranged):
+   *  counts over the 400 face pairs, kinds, expected damage, the two 400-char grids and the ≤ 6 merged result rows */
+  function table4(ctx) {
+    const att = ctx.att, def = ctx.def, sp = !!ctx.special, rg = !!ctx.ranged;
+    const key = att.cls + att.hp + (att.armour ? 'a' : '') + (att.lastStand ? 'l' : '') + '|' + def.cls + def.hp + (def.armour ? 'a' : '') +
+      (def.lastStand ? 'l' : '') + '|' + ctx.atkMod + '|' + ctx.defMod + (sp ? 's' : '') + (rg ? 'r' : '');
+    let t = T4 && T4.get(key);
+    if (t) return t;
+    const off = ctx.atkMod - ctx.defMod, oc = { att, def, special: sp, ranged: rg };
+    const byDiff = new Array(39);
+    for (let k = -19; k <= 19; k++) {
+      const o = outcome4(oc, bandOf4(k + off));
+      const hd = simHp4(def, o.dmgDef, o.destroy), ha = simHp4(att, o.dmgAtt, false);
+      let kind;
+      if (hd.hp <= 0) kind = 'ko';
+      else if (o.band === 'backfire') kind = 'backfire';
+      else if (hd.hp < def.hp || hd.crack) kind = 'wound';
+      else kind = 'none';
+      byDiff[k + 19] = { band: o.band, kind, dmgDef: def.hp - hd.hp, dmgAtt: att.hp - ha.hp, defHp: hd.hp, defArmour: hd.armour,
+        attHp: ha.hp, attArmour: ha.armour, crack: hd.crack ? 'def' : (ha.crack ? 'att' : null) };
+    }
+    const counts = { backfire: 0, miss: 0, graze: 0, hit: 0, heavy: 0, crit: 0 }, kc = { ko: 0, wound: 0, none: 0, backfire: 0 };
+    let eD = 0, eA = 0, bleed = 0, ad = 0;
+    for (let k = 0; k < 39; k++) {
+      const r = byDiff[k], n = T4_DIFF[k];
+      counts[r.band] += n; kc[r.kind] += n; eD += n * r.dmgDef; eA += n * r.dmgAtt;
+      if (r.attHp < att.hp) bleed += n;
+      if (r.attHp <= 0) ad += n;
+    }
+    const bg = new Array(400), kg = new Array(400), rows = [], byKey = {};
+    for (let fa = 1; fa <= 20; fa++) for (let fd = 1; fd <= 20; fd++) {
+      const r = byDiff[fa - fd + 19], i = (fa - 1) * 20 + fd - 1;
+      bg[i] = C4.CHAR[r.band]; kg[i] = C4.KCHAR[r.kind];
+      const rk = r.defHp + '|' + (r.defArmour ? 1 : 0) + '|' + r.attHp + '|' + (r.attArmour ? 1 : 0);
+      let row = byKey[rk];
+      if (!row) {
+        row = byKey[rk] = { n: 0, p: 0, kind: r.kind, bands: {}, defHp: r.defHp, defArmour: r.defArmour, attHp: r.attHp, attArmour: r.attArmour, rep: [fa, fd] };
+        rows.push(row);
+      }
+      row.n++; row.bands[r.band] = (row.bands[r.band] || 0) + 1;
+    }
+    rows.sort(function (x, y) { return y.n - x.n; });     // stable: ties keep index order
+    rows.forEach(function (r) { r.p = r.n / 400; Object.freeze(r.bands); Object.freeze(r.rep); Object.freeze(r); });
+    t = { key, off, counts, kc, eDmg: eD / 400, eDmgAtt: eA / 400, bleed: bleed / 400, attDeath: ad / 400,
+      bandGrid: bg.join(''), kindGrid: kg.join(''), rows: Object.freeze(rows), byDiff };
+    if (T4) { if (T4.size > 20000) T4.clear(); T4.set(key, t); }
+    return t;
+  }
+  /** public v4 odds (§2.2) from a context — the only source of every % the UI shows */
+  function odds4(ctx, t) {
+    t = t || table4(ctx);
+    const c = t.counts, k = t.kc, oc = { att: ctx.att, def: ctx.def, special: !!ctx.special, ranged: !!ctx.ranged };
+    const p = { backfire: c.backfire / 400, miss: c.miss / 400, graze: c.graze / 400, hit: c.hit / 400, heavy: c.heavy / 400, crit: c.crit / 400 };
+    const kinds = { ko: k.ko / 400, wound: k.wound / 400, none: k.none / 400, backfire: k.backfire / 400 };
+    const dmg = {};
+    ['graze', 'hit', 'heavy', 'crit'].forEach(function (b) { const o = outcome4(oc, b); dmg[b] = o.destroy ? 'ko' : o.dmgDef; });
+    const cp = function (l) { const b = { label: l.label, value: l.value, kind: l.kind }; if (l.id) b.id = l.id; return b; };
+    return {
+      v: 4, opposed: true, p, kinds,
+      ko: kinds.ko, kill: kinds.ko, wound: kinds.wound, none: kinds.none, backfire: kinds.backfire,
+      hit: kinds.ko + kinds.wound, bleed: t.bleed, attDeath: t.attDeath, eDmg: t.eDmg, eDmgAtt: t.eDmgAtt, dmg,
+      atk: { mod: ctx.atkMod, lines: ctx.atkLines.map(cp) }, def: { mod: ctx.defMod, lines: ctx.defLines.map(cp) },
+      mod: ctx.mod, rawMod: ctx.mod, capped: false, breakdown: ctx.breakdown.map(cp),
+      bandGrid: t.bandGrid, kindGrid: t.kindGrid,
+      headline: kinds.ko > 0 ? { kind: 'ko', value: Math.round(kinds.ko * 100) } : { kind: 'wound', value: Math.round(kinds.wound * 100) },
+      special: ctx.special ? ctx.special.id : null, power: !!ctx.power, ranged: !!ctx.ranged, advantage: false, ichigeki: false
+    };
+  }
+  /** public, pure: the exact V4 table for two piece objects (no board), e.g. for AI evaluation tables.
+   *  att/def = {cls, hp, armour?, stars?, lastStand?}; mo = {special, power, ranged, atkExtra, defExtra} →
+   *  {counts, kinds, ko, eDmg, eDmgAtt, bleed, attDeath, rows, bandGrid, kindGrid} */
+  function combat4(att, def, mo) {
+    mo = mo || {};
+    const ca = C4.CLS[att.cls] || C4.CLS.P, cd = C4.CLS[def.cls] || C4.CLS.P;
+    const ctx = { att: { cls: att.cls, hp: att.hp != null ? att.hp : ca.hp, armour: !!att.armour, lastStand: !!att.lastStand },
+      def: { cls: def.cls, hp: def.hp != null ? def.hp : cd.hp, armour: def.armour != null ? !!def.armour : def.cls === 'K', lastStand: !!def.lastStand },
+      special: !!mo.special, ranged: !!mo.ranged,
+      atkMod: ca.atk + Math.min(att.stars || 0, D.STAR_CAP) + (mo.power ? C4.POWER_AIM : 0) + (mo.special ? C4.SPECIAL_AIM : 0) + (mo.atkExtra || 0),
+      defMod: cd.def + (mo.defExtra || 0) };
+    const t = table4(ctx), k = t.kc;
+    const kinds = { ko: k.ko / 400, wound: k.wound / 400, none: k.none / 400, backfire: k.backfire / 400 };
+    return { counts: t.counts, kinds, ko: kinds.ko, eDmg: t.eDmg, eDmgAtt: t.eDmgAtt, bleed: t.bleed, attDeath: t.attDeath,
+      rows: t.rows, bandGrid: t.bandGrid, kindGrid: t.kindGrid, atkMod: ctx.atkMod, defMod: ctx.defMod };
+  }
+  /** legacy tiers: the same merged rows from the single die (20 faces, or 400 advantage pairs); rep = [face] */
+  function outcomesLegacy(ctx) {
+    const att = ctx.att, def = ctx.def, adv = !!ctx.flags.advantage, w = adv ? W2 : W1, den = adv ? 400 : 20;
+    const rows = [], byKey = {};
+    for (let f = 1; f <= 20; f++) {
+      const o = outcomeOf(ctx, bandOf(f, ctx.mod, ctx.ichigeki, ctx.noRiposte, ctx.critFrom));
+      const dh = simHp(def, o.dmgDef, o.destroy), ah = simHp(att, o.dmgAtt, false);
+      const da = !!def.armour && dh >= def.hp, aa = !!att.armour && ah >= att.hp;
+      const kind = dh <= 0 ? 'ko' : (dh < def.hp ? 'wound' : (ah < att.hp ? 'backfire' : 'none'));
+      const rk = dh + '|' + (da ? 1 : 0) + '|' + ah + '|' + (aa ? 1 : 0);
+      let row = byKey[rk];
+      if (!row) { row = byKey[rk] = { n: 0, p: 0, kind, bands: {}, defHp: Math.max(0, dh), defArmour: da, attHp: Math.max(0, ah), attArmour: aa, rep: adv ? [f, f] : [f] }; rows.push(row); }
+      row.n += w[f - 1]; row.bands[o.band] = (row.bands[o.band] || 0) + w[f - 1];
+    }
+    rows.sort(function (x, y) { return y.n - x.n; });
+    rows.forEach(function (r) { r.p = r.n / den; });
+    return rows;
+  }
+  /** public: the result rows of an attack (§2.2), sorted by n desc, ≤ 6 on v4; apply(s, {…attack, faces: row.rep})
+   *  reproduces each row. opts = {special, power, strike, fate, skill, shot}. null if a square is empty. */
+  function outcomes(state, from, to, opts) {
+    const a = I(state, from), d = I(state, to);
+    if (a < 0 || d < 0 || !state.board[a] || !state.board[d]) return null;
+    const ctx = combatCtx(state, a, d, opts || {});
+    return ctx.v4 ? table4(ctx).rows : outcomesLegacy(ctx);
+  }
+
   function oddsIdx(s, a, d, opts) {
     const att = s.board[a], def = s.board[d];
     if (!att || !def) return null;
@@ -653,6 +870,7 @@
     return oddsFromCtx(ctx);
   }
   function oddsFromCtx(ctx) {
+    if (ctx.v4) return odds4(ctx);
     const adv = !!ctx.flags.advantage, w = adv ? W2 : W1, den = adv ? 400 : 20;
     const cnt = { riposte: 0, repelled: 0, clash: 0, hit: 0, cut: 0 };
     const faces = { riposte: [], repelled: [], clash: [], hit: [], cut: [] };
@@ -698,7 +916,7 @@
   /** Public odds — the ONLY source for every % the UI shows. opts = {special, power, strike, fate, skill:'sutemi', shot:true}.
    *  Returns null if either square is empty. With MOD m: P(hit incl. crit) = 5·(14 + m) % (cap 95, floor 45). */
   function odds(state, from, to, opts) { return oddsIdx(state, I(state, from), I(state, to), opts || {}); }
-  function bandFace(o, band) { const f = o.faces[band]; return f && f.length ? f[0] : null; }
+  function bandFace(o, band) { const f = o && o.faces && o.faces[band]; return f && f.length ? f[0] : null; }
 
   // ---------------------------------------------------------------- state changes (in place on a working copy)
   function logLine(s, env, text, kind) {
@@ -729,7 +947,8 @@
     const hp0 = p.hp;
     let hp = destroy ? 0 : hp0 - amount;
     let cracked = false;
-    if (p.armour) { hp = Math.max(1, hp); if (hp < hp0) { p.armour = false; cracked = true; } }
+    if (opposed(s)) { if (p.armour && hp <= 0) { hp = 1; p.armour = false; cracked = true; } }    // V4 §1.4
+    else if (p.armour) { hp = Math.max(1, hp); if (hp < hp0) { p.armour = false; cracked = true; } }
     else if (env.shield && env.shield[p.id]) hp = Math.max(1, hp);   // Royal Armour covers the whole attack it cracked in
     let saved = false;
     if (hp <= 0 && p.lastStand) {
@@ -1298,11 +1517,13 @@
     if (act.skill) useSkill(s, att, act.skill);
     if (shot) useSkill(s, att, 'arquebus');
     if (s.pending && s.pending.kind === 'niten') useSkill(s, att, 'niten');
+    if (ctx.v4) { env.shield = null; return attack4(s, act, env, shot, ctx, att, def, a, d, side); }
     // 4 roll
     const table = act.face != null && !act.scripted;      // scripted (tutorial) faces are not "table dice"
-    const f1 = act.face != null ? act.face : RNG.d20(s.cfg.seed, s.ply, s.dieK); s.dieK++;
+    const fq = act.face == null && env.faces && env.faces.length ? env.faces : null;     // outcomes() rep: {faces:[face]}
+    const f1 = act.face != null ? act.face : (fq ? fq.shift() : RNG.d20(s.cfg.seed, s.ply, s.dieK)); s.dieK++;
     let f2 = null;
-    if (ctx.flags.advantage) { f2 = act.face2 != null ? act.face2 : RNG.d20(s.cfg.seed, s.ply, s.dieK); s.dieK++; }
+    if (ctx.flags.advantage) { f2 = act.face2 != null ? act.face2 : (fq && fq.length ? fq.shift() : RNG.d20(s.cfg.seed, s.ply, s.dieK)); s.dieK++; }
     const face = f2 == null ? f1 : Math.max(f1, f2);
     s.lastRollPly = s.ply;
     if (ctx.flags.peach) removeEffects(s, function (e) { return e.kind === 'advantageNext' && e.owner === side; }, env);
@@ -1368,6 +1589,63 @@
     }
     s.pending = null;
     if (findId(s, att.id) >= 0 && hasSkill(att, 'niten')) F.SKILL_FX.niten.after(actx);
+    env.shield = null;
+    return { at: findId(s, att.id), killed: defDead };
+  }
+
+  /** V4 resolver (§1, §2.2): attacker die first, defender die second; events combat → damage/armourCrack → death →
+   *  move (move-in) → promote → star/legend. Returns {at, killed} like doAttack. */
+  function attack4(s, act, env, shot, ctx, att, def, a, d, side) {
+    const t = table4(ctx), od = odds4(ctx, t);
+    const fq = env.faces && env.faces.length ? env.faces : null;      // tests / AI simulation only
+    const fA = fq ? fq.shift() : RNG.d20(s.cfg.seed, s.ply, s.dieK);
+    const fD = fq && fq.length ? fq.shift() : RNG.d20(s.cfg.seed, s.ply, s.dieK + 1);
+    s.dieK += 2;
+    s.lastRollPly = s.ply;
+    const TA = fA + ctx.atkMod, TD = fD + ctx.defMod, margin = TA - TD;
+    const raw = bandOf4(margin), o = outcome4(ctx, raw), band = o.band;
+    const defHpBefore = def.hp, attHpBefore = att.hp, defMax = def.maxHp, attMax = att.maxHp, defArm0 = !!def.armour, attArm0 = !!att.armour;
+    const attName = pieceName(att), defName = pieceName(def), defWasPawn = def.cls === 'P', attWasPawn = att.cls === 'P';
+    const cp = function (l) { const b = { label: l.label, value: l.value, kind: l.kind }; if (l.id) b.id = l.id; return b; };
+    const cev = { t: 'combat', v: 4, side, from: act.from, to: act.to, attId: att.id, defId: def.id, attCls: att.cls, defCls: def.cls,
+      faces: [fA, fD], face: fA, totals: { att: TA, def: TD }, margin, mods: { att: ctx.atkMod, def: ctx.defMod },
+      lines: { att: ctx.atkLines.map(cp), def: ctx.defLines.map(cp) }, band, rawBand: raw, kind: 'none',
+      dmgDef: 0, dmgAtt: 0, killedDef: false, killedAtt: false, armourCrack: null, movedIn: false, ranged: !!ctx.ranged, table: false,
+      special: ctx.special ? ctx.special.id : null, power: !!act.power,
+      defHpBefore, defMax, attHpBefore, attMax, p: od.p, kinds: od.kinds, ko: od.ko,
+      // legacy readers (v3 battle screen, stats): same meaning as before
+      mod: ctx.mod, breakdown: od.breakdown, kill: od.ko, hit: od.hit, dmgRolled: o.destroy ? 'destroy' : o.dmgDef, blocked: false,
+      strike: null, fate: false, ninetyWinters: false, perk: null };
+    env.ev.push(cev);
+    env.lastAttacker = attName; env.lastTarget = defName; env.lastSq = act.to;
+    const sg = function (m) { return (m >= 0 ? '+' : '') + m; };
+    logLine(s, env, attName + ' (' + act.from + ') attacks ' + defName + ' (' + act.to + '): ' + fA + sg(ctx.atkMod) + ' vs ' + fD + sg(ctx.defMod) +
+      ' → ' + sg(margin) + ' ' + band.toUpperCase() + '.', 'combat');
+    cev.dmgDef = wound(s, d, o.dmgDef, o.destroy, 'combat', env, attName);
+    cev.dmgAtt = wound(s, a, o.dmgAtt, false, 'combat', env, defName);
+    const defDead = def.hp <= 0, attDead = att.hp <= 0;
+    cev.killedDef = defDead; cev.killedAtt = attDead;
+    cev.armourCrack = defArm0 && !def.armour ? 'def' : (attArm0 && !att.armour ? 'att' : null);
+    cev.kind = defDead ? 'ko' : (band === 'backfire' ? 'backfire' : (cev.dmgDef > 0 || cev.armourCrack === 'def' ? 'wound' : 'none'));
+    // §1.5 counters (badges): wounds = lost ≥ 1 ❤; blocks = the defender lost 0 and survived
+    if (cev.dmgDef >= 1) def.wounds = (def.wounds || 0) + 1;
+    else if (!defDead) def.blocks = (def.blocks || 0) + 1;
+    if (cev.dmgAtt >= 1) att.wounds = (att.wounds || 0) + 1;
+    cev.blocked = cev.dmgDef === 0 && !defDead;
+    if (band === 'crit') beat(s, env, 'cut', { name: attName, target: defName, sq: act.to });
+    if (defDead) kill(s, d, 'combat', env);
+    if (attDead) kill(s, a, 'combat', env);
+    // move-in on a melee K.O. (any band); ranged / Arquebus / palanquin stay
+    let at = attDead ? -1 : a;
+    if (defDead && !attDead && !ctx.ranged && !shot && !hasSkill(att, 'palanquin')) {
+      relocate(s, a, d); at = d; att.moved = true; cev.movedIn = true;
+      env.ev.push({ t: 'move', from: act.from, to: act.to, id: att.id, side, capture: true });
+      const far = side === 'p1' ? s.size - 1 : 0;
+      if (att.cls === 'P' && Math.floor(d / s.size) === far && !att.turncoat) promote(s, d, promoClass(s, act.promo), env);
+    }
+    if (defDead && !attDead) { att.kos = (att.kos || 0) + 1; addStars(s, at, 1 + (ctx.flags.starBonus || 0), attWasPawn, env); }
+    if (attDead && !defDead) { def.kos = (def.kos || 0) + 1; addStars(s, d, 1, defWasPawn, env); }
+    s.pending = null;
     env.shield = null;
     return { at: findId(s, att.id), killed: defDead };
   }
@@ -1454,6 +1732,7 @@
   }
   function resolveAttack(state, action, face, face2) {
     const a = Object.assign({}, action, { type: action.type === 'skill' ? 'skill' : 'attack' });
+    if (face != null && opposed(state)) { a.faces = face2 != null ? [face, face2] : [face]; return apply(state, a); }
     if (face != null) a.face = face;
     if (face2 != null) a.face2 = face2;
     return apply(state, a);
@@ -1612,12 +1891,16 @@
     I, S, NB, cheb, other, geo, terrain, tierOf, cardsOn, spiritOn, riposteOn, restOn, isSkirmish, hasSkill, skillReady, useSkill, skillUsed, skillLimit,
     pieceName, className, armyName, findId, kingIdx, activeEffect, addEffect, removeEffects, wound, hurt, kill, heal, push, roll,
     relocate, spiritAdd, flipSide, logLine, beat, moveGen, oddsIdx, combatCtx, baseHp, DIAG, ORTHO, ALL8,
-    elixirOn, materialOn, clockTier, elixirAdd, goalOf, endByTime
+    elixirOn, materialOn, clockTier, elixirAdd, goalOf, endByTime,
+    // V4 (§2.2): the AI's helpers
+    opposed, bandOf4, outcome4, simHp4, table4, odds4, combatCtx4, oddsFromCtx
   };
 
   return { engine: {
     newMatch, legalMoves, legalActions, support, odds, resolveAttack, apply, isOver, duskScore, duskParts, canUndo, perilFor,
     clone, coinFlip, setHand, canPlay, strikeChoices, kingSq, pieceName, bandFace,
+    // V4 (docs/V4-combat.md §2.2)
+    outcomes, combat4,
     // V3 (docs/V3.md §9.2)
     material, duelOdds, goalState, lessonState, wpTarget, duskRound,
     elixir: function (state, side) { return state.players[side].elixir || 0; },
