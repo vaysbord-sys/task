@@ -955,6 +955,13 @@
     ['v5b.armour', 'Armour cracked', 'Броня треснула']
   ]);
   // ===== /V5:battle =====
+  // ===== V5:generals (owner: the RU bullseye idiom is gone from the perfect-throw chips; the generals' banter lives in js/data-generals.js) =====
+  rows([
+    ['fx.perfect', 'PERFECT +1', '+1'],
+    ['fx.perfectChip', 'Perfect +1', 'Точно +1'],
+    ['pow.label', 'Perfect', 'Точный бросок']
+  ]);
+  // ===== /V5:generals =====
   // ------------------------------------------------------------------ language state
   const listeners = [];
   function store() { try { return typeof localStorage !== 'undefined' ? localStorage : (root && root.localStorage) || null; } catch (e) { return null; } }

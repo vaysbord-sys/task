@@ -1276,3 +1276,54 @@ html[data-motion="reduced"] .qm-node.cur .qm-disc, html[data-motion="reduced"] .
 .adv.adv-res .adv-por{ width:70px; height:84px; }
 @media (min-width:1000px) and (min-height:600px){ .adv.adv-res{ max-width:440px; } .adv.adv-res .adv-line{ font-size:16px; } }
 /* ===== /V5:board ===== */
+/* ===== V5:generals ===== */
+/* each side's banner carries its general's medallion; his speech bubble opens over it (js/ui-hud.js genPlace):
+   phone — above it (or beside it) inside that side's strip, never over the board squares; desktop — beside it. */
+.gen-med{ position:relative; flex:none; width:40px; height:40px; border-radius:50%; overflow:hidden; align-self:center;
+  border:2px solid var(--gold); background:radial-gradient(circle at 50% 35%, #5B3FB8 0%, #241060 75%);
+  box-shadow:0 3px 8px rgba(0,0,0,.4); transition:transform .25s cubic-bezier(.34,1.56,.64,1), box-shadow .25s; --gb-c:var(--gold); }
+.gen-bust{ position:absolute; inset:-2px; background-size:205% auto; background-position:50% 5%; background-repeat:no-repeat; }
+.gen-med.speaking{ transform:scale(1.14); box-shadow:0 0 0 3px var(--gb-c), 0 0 16px 2px var(--gb-c); border-color:#fff; }
+.match.compact .gen-med{ width:36px; height:36px; }
+.match.desk .gen-med{ position:absolute; top:10px; right:10px; width:56px; height:56px; }
+.match.desk .banner:has(.gen-med) .b-name{ padding-right:58px; }
+.gen-med[data-mood="gloat"], .gen-bub[data-mood="gloat"]{ --gb-c:#FFC93C; --gb-bg:rgba(70,44,6,.97); }
+.gen-med[data-mood="despair"], .gen-bub[data-mood="despair"]{ --gb-c:#93A6CC; --gb-bg:rgba(24,30,58,.97); }
+.gen-med[data-mood="rage"], .gen-bub[data-mood="rage"]{ --gb-c:#FF5A4E; --gb-bg:rgba(70,10,26,.97); }
+.gen-med[data-mood="deadpan"], .gen-bub[data-mood="deadpan"]{ --gb-c:#B9ABE6; --gb-bg:rgba(24,8,58,.97); }
+.gen-med[data-mood="heroic"], .gen-bub[data-mood="heroic"]{ --gb-c:#FFE27A; --gb-bg:rgba(64,30,128,.97); }
+.gen-med[data-mood="panic"], .gen-bub[data-mood="panic"]{ --gb-c:#FF9A3D; --gb-bg:rgba(72,32,6,.97); }
+.gen-bub{ position:absolute; left:0; top:0; z-index:58; box-sizing:border-box; padding:5px 10px 7px; border-radius:14px; cursor:pointer;
+  background:linear-gradient(180deg, var(--gb-bg, rgba(24,8,58,.97)) 0%, rgba(18,6,44,.97) 100%); border:2px solid var(--gb-c, #B9ABE6);
+  box-shadow:0 8px 20px rgba(0,0,0,.45); opacity:0; transform:scale(.86); transition:opacity .18s ease, transform .26s cubic-bezier(.34,1.56,.64,1);
+  -webkit-user-select:none; user-select:none; }
+.gen-bub.pl-above{ transform-origin:var(--tail, 70%) 100%; }
+.gen-bub.pl-left{ transform-origin:100% var(--tail, 50%); }
+.gen-bub.on{ opacity:1; transform:none; }
+.gen-bub.out{ opacity:0; transform:scale(.92); pointer-events:none; transition-duration:.18s; }
+.gb-name{ font:900 10.5px/1.15 var(--f-display); color:var(--gb-c, #B9ABE6); text-transform:uppercase; letter-spacing:.4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.gb-line{ margin:1px 0 0; font:800 13.5px/1.24 var(--f-ui); color:var(--text, #fff); overflow-wrap:break-word; }
+.gen-bub.tight{ padding:4px 8px 5px; }
+.gen-bub.tight .gb-line{ font-size:12.5px; line-height:1.18; }
+.gb-tail{ position:absolute; background:var(--gb-c, #B9ABE6); pointer-events:none; }
+.gen-bub.pl-above .gb-tail{ left:var(--tail, 70%); bottom:-10px; width:18px; height:10px; translate:-50% 0; clip-path:polygon(0 0, 100% 0, 50% 100%); }
+.gen-bub.pl-left .gb-tail{ top:var(--tail, 50%); right:-10px; width:10px; height:18px; translate:0 -50%; clip-path:polygon(0 0, 100% 50%, 0 100%); }
+.gen-bub[data-mood="heroic"]{ box-shadow:0 0 0 1px rgba(255,255,255,.35) inset, 0 0 18px rgba(255,226,122,.35), 0 8px 20px rgba(0,0,0,.45); }
+.gen-bub[data-mood="panic"].on{ animation:genShake .42s ease-in-out .1s 1; }
+@keyframes genShake{ 0%,100%{ translate:0 0; } 20%{ translate:-3px 0; } 40%{ translate:3px 0; } 60%{ translate:-2px 0; } 80%{ translate:2px 0; } }
+.match.desk .gen-bub{ padding:7px 12px 9px; border-radius:16px; }
+.match.desk .gb-name{ font-size:12px; }
+.match.desk .gb-line{ font-size:15.5px; line-height:1.25; }
+body:has(.cine:not(.out)) .gen-bub{ visibility:hidden; }
+html[lang="ru"] .gb-line{ font-size:13px; }
+html[lang="ru"] .match.desk .gb-line{ font-size:15px; }
+html[data-motion="reduced"] .gen-bub, html[data-motion="reduced"] .gen-med{ transition:opacity .15s; transform:none !important; animation:none !important; }
+/* narrow phones: the medallion takes the room of the score's 'pts' word (the chip keeps its aria-label); the difficulty chip
+   may shrink rather than slide under the medallion */
+.banner:has(.gen-med) .chip.diff{ flex:0 1 auto; min-width:0; overflow:hidden; white-space:nowrap; }
+@media (max-width:400px){
+  .match:not(.desk) .banner:has(.gen-med) .b-score small{ display:none; }
+  .match:not(.desk) .banner:has(.gen-med) .b-score{ padding-right:7px; }
+  .match:not(.desk) .banner:has(.gen-med) .b-hearts .ic{ width:13px; height:13px; }
+}
+/* ===== /V5:generals ===== */

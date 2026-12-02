@@ -774,6 +774,8 @@
     if (M.view && M.view.clearSelection) M.view.clearSelection();
     if (M.lesson) lessonNote(action, res.events, prev);
     M.play(prev, res.events, action, !!opts.ai).then(function () {
+      // V5:generals — both generals comment on the resolved ply (moves and battles alike), after the battle screen closed
+      if (BC.hud && BC.hud.generals) { try { BC.hud.generals(prev, res.events); } catch (e) { console.warn(e); } }
       if (M.script && M.script.onResolved) { try { M.script.onResolved(action, res.events); } catch (e) { console.warn(e); } }
       if (M.lesson && lessonCheck()) return;
       M.after();

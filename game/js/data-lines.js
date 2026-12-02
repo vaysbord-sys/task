@@ -484,7 +484,7 @@
          lose:  [['The horse had other plans.', 'У коня были другие планы.'], ['I\'ll walk back.', 'Обратно пойду пешком.']] },
     B: { pre:   [['Loose! Aiming first, ideally.', 'Залп! Желательно прицелившись.'], ['Hold still. It helps.', 'Не дёргайся. Так проще.']],
          preDef:[['You\'re in my sights.', 'Ты на прицеле.'], ['I never miss. Often.', 'Я не промахиваюсь. Часто.']],
-         win:   [['Bullseye.', 'В яблочко.'], ['Right where I aimed.', 'Куда целился.']],
+         win:   [['Told you: aim first, then loose.', 'Говорил же: сначала целюсь.'], ['Right where I aimed.', 'Куда целился.']],
          lose:  [['The wind. Definitely the wind.', 'Ветер. Точно ветер.'], ['Out of arrows. And luck.', 'Кончились стрелы. И удача.']] },
     R: { pre:   [['Walls can walk. Surprise.', 'Стены тоже ходят. Сюрприз.'], ['Here comes the masonry.', 'Каменная кладка идёт.']],
          preDef:[['Knock all you like. Nobody\'s home.', 'Стучи. Никого нет дома.'], ['I am the wall.', 'Я и есть стена.']],

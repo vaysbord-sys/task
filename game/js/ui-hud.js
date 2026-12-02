@@ -267,7 +267,7 @@
     document.addEventListener('bc:view', S.onView);
     S.onBoardMode = function () { if (S) refresh(); };
     S.onClock = function (e) { advClock(e); };
-    S.onAdvisor = function () { if (S && A().settings.advisor === false) advHide(true); };
+    S.onAdvisor = function () { if (!S) return; if (A().settings.advisor === false) { advHide(true); genClear(true); } refreshChrome(); };
     document.addEventListener('bc:boardmode', S.onBoardMode);
     document.addEventListener('bc:clock', S.onClock);
     document.addEventListener('bc:advisor', S.onAdvisor);
@@ -331,6 +331,7 @@
     bs = Math.max(240, bs);
     S.root.style.setProperty('--bs', bs + 'px');
     S.board.layout(bs);
+    genRelayout();
   }
 
   // ---------------------------------------------------------------- render
@@ -427,6 +428,7 @@
     if (!isYou && !m.hotseat() && !m.script) sub.appendChild(h('span.chip.diff', m.oppLabel()));
     if (sub.firstChild) mid.appendChild(sub);
     el.appendChild(mid);
+    if (genOn()) el.appendChild(genMed(side));                  // V5:generals: the general's medallion (his bubble's anchor)
     el.appendChild(h('div.think', { 'aria-label': T('match.thinking') }, h('i'), h('i'), h('i')));
     var sc = m.script;
     if (sc && sc.objective && !isYou) {
@@ -691,6 +693,7 @@
       var P = M().state.players[sd]; S.adv.elFull[sd] = !!(P && P.elixir != null && P.elixir >= elixirCost());
     });
     S.adv.ply = M().state.ply;
+    S.gen = { tok: 0, timers: [], speak: {} };                 // V5:generals
   }
   function advSnap(s) {
     var o = { p1: {}, p2: {} };
@@ -733,6 +736,13 @@
     try { text = advLines().say(army, event, (s.cfg.seed || 0) + ':' + s.ply + ':' + event + ':' + side, ui().lang()); } catch (e) { text = ''; }
     if (!text) return false;
     advHide(true);
+    if (genOn()) {                                              // V5:generals: the same bubble over the speaker's medallion
+      genClear(true);
+      var gb = genBubble({ role: 'line', side: side, army: army, mood: ADV_MOOD[event] || 'deadpan', text: { en: text, ru: text }, ttlMs: ADV_MS + 400 });
+      if (!gb) return false;
+      gb.dataset.event = event; S.adv.last = s.ply;
+      return true;
+    }
     var desk = isDesktop();
     var n = advNode(army, side, text, ui().team(side, s), { mirror: desk ? false : side !== M().bottomSide(), cls: desk ? 'adv-desk' : 'adv-phone' });
     n.dataset.event = event; n.dataset.side = side;
@@ -777,9 +787,12 @@
     if (o.only) cand = cand.filter(function (c) { return c.side === o.only; });
     return cand.sort(function (a, b) { return b.pr - a.pr; });
   }
-  /** after each resolved ply: diff the board, pick the most important event, say it (≤ 1 line per 3 plies) */
-  function advCheck() {
+  /** after each resolved ply: diff the board, pick the most important event, say it (≤ 1 line per 3 plies).
+      V5:generals: while the generals' banter runs, refresh() leaves this to genSay(), which calls advCheck(true, silent)
+      after BC.generals.react(): silent (an exchange was shown) = update the diff memory, say nothing. */
+  function advCheck(fromGen, silent) {
     if (!S || !S.adv) return;
+    if (!fromGen && genOn()) return;
     var m = M(), s = m.state;
     if (!s || m._playing || s.ply === S.adv.ply) return;
     var prev = S.adv.snap, cur = advSnap(s), now = { peril: {}, full: {} };
@@ -789,8 +802,176 @@
       var P = s.players[sd]; now.full[sd] = !!(P && P.elixir != null && P.elixir >= elixirCost());
     });
     var cand = advEvents(prev, cur, now, S.adv, { ply: s.ply, elixir: v3(), timePending: S.adv.timePending, home: advHome(), only: m.hotseat() ? null : m.bottomSide() });
-    if (!cand.length || s.over) return;
+    if (!cand.length || s.over || silent) return;
     if (advSay(cand[0].e, cand[0].side) && cand[0].time) S.adv.timePending = false;
+  }
+
+  // ---------------------------------------------------------------- V5:generals — both generals' banter (js/data-generals.js)
+  /* docs/V5-generals.md §5. Each side's HUD banner carries its general's medallion (BC.lines.general(army) art). After
+     every resolved ply (moves and battles: ui-app.js M.act → BC.hud.generals(prev, events)) BC.generals.react() may
+     return a line from one general and a retort from the other ~1.2 s later. Each opens a speech bubble with its tail on
+     the speaker's medallion: phone — above it (or beside it) inside that side's strip, never over the board squares;
+     desktop — beside it, in the right column. ~3 s each, tap to dismiss; a new exchange replaces the old one; never over
+     the battle screen (.cine): the bubble waits until it closes. The old advisor (advCheck) speaks only on plies without
+     an exchange and through the same bubble. Same switch and scope as the advisor (advOn). */
+  var GEN_TAIL = 9, GEN_PAD = 6, GEN_CINE_WAIT = 8000, GEN_RETORT_MS = 1200;
+  var ADV_MOOD = { matchStart: 'heroic', firstBlood: 'heroic', bigCapture: 'gloat', lostPiece: 'despair', kingInDanger: 'panic',
+    elixirReady: 'heroic', superUsed: 'gloat', timeLow: 'panic', victory: 'heroic', defeat: 'despair' };
+  function genOn() { return !!(BC.generals && typeof BC.generals.react === 'function' && typeof BC.generals.general === 'function') && advOn(); }
+  /** one memory per match: a new match / rematch (M.begin) or a load (M.resume) brings a new M.meta object */
+  function genMem() {
+    var m = M();
+    if (!m._genMem || m._genMeta !== m.meta) { m._genMeta = m.meta; m._genMem = BC.generals.newMemory(); }
+    return m._genMem;
+  }
+  /** pure: which HUD section a speaker's bubble belongs to — the bottom banner is the home side (you / p1 in hot-seat) */
+  function genSlot(side, bottom) { return side === bottom ? 'bottom' : 'top'; }
+  /** pure: react() output → the display plan [{side, slot, role, mood, at}] (at = ms after the exchange starts) */
+  function genPlan(out, bottom) {
+    return (out || []).filter(function (x) { return x && (x.side === 'p1' || x.side === 'p2'); }).map(function (x) {
+      return { side: x.side, slot: genSlot(x.side, bottom), role: x.role || 'line', mood: x.mood || 'deadpan', at: x.delayMs || 0, ttl: x.ttlMs || 3000 };
+    });
+  }
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  /** pure: where a bubble goes. o = {w, h: the screen; board, med: {l,t,r,b}; slot 'top'|'bottom'; desk; maxW;
+      measure(width) → height; avoid: [{l,t,r,b}] (the clock / menu bar)}. Phone: the bubble stays in its side's band (above
+      the board for 'top', below it for 'bottom'), preferably ABOVE the medallion (tail down) when that clears `avoid`, else
+      BESIDE it on the left (tail right). Desktop: beside, never
+      left of the board's right edge. → {pl:'above'|'left', left, top, w, h, tail, fit} (tail: px along the tail edge) */
+  function genPlace(o) {
+    var T = o.tail || GEN_TAIL, P = o.pad || GEN_PAD, b = o.board, m = o.med, W = o.w, H = o.h;
+    var mcx = (m.l + m.r) / 2, mcy = (m.t + m.b) / 2;
+    var zone = o.desk ? { t: P, b: H - P } : (o.slot === 'top' ? { t: P, b: b.t - P } : { t: b.b + P, b: H - P });
+    var w, hh, left, top;
+    if (!o.desk) {
+      w = Math.min(o.maxW || 340, W - 2 * P); hh = o.measure(w);
+      top = m.t - T - hh;
+      left = clamp(mcx - w * 0.7, P, W - P - w);
+      var box = { l: left, t: top, r: left + w, b: top + hh };
+      var hit = (o.avoid || []).some(function (a) { return a && box.l < a.r && box.r > a.l && box.t < a.b && box.b > a.t; });
+      if (top >= zone.t && top + hh <= zone.b && !hit) {
+        return { pl: 'above', left: left, top: top, w: w, h: hh, tail: clamp(mcx - left, 14, w - 14), fit: true };
+      }
+    }
+    var minL = o.desk ? Math.max(P, b.r + P) : P;
+    w = Math.max(120, Math.min(o.maxW || 340, m.l - T - minL)); hh = o.measure(w);
+    left = m.l - T - w;
+    top = clamp(mcy - hh / 2, zone.t, zone.b - hh);
+    return { pl: 'left', left: left, top: top, w: w, h: hh, tail: clamp(mcy - top, 12, hh - 12), fit: hh <= zone.b - zone.t };
+  }
+  function genArmy(side) { var s = M().state; return s && s.players[side] ? s.players[side].army : null; }
+  /** the medallion in a banner: the general's portrait (else the side's King), glowing while he speaks */
+  function genMed(side) {
+    var army = genArmy(side), g = BC.generals.general(army), L = advLines(), lg = L ? L.general(army) : null;
+    var art = advArt(side, lg);
+    var med = h('div.gen-med', { 'data-testid': 'gen-med-' + side, 'data-side': side, 'aria-label': ui().TX(g.name) + (g.title && g.title.en ? ' · ' + ui().TX(g.title) : ''), title: ui().TX(g.name) },
+      bust(art, 'gen-bust', false));
+    var sp = S && S.gen && S.gen.speak[side];
+    if (sp) { med.classList.add('speaking'); med.dataset.mood = sp; }
+    return med;
+  }
+  function genMedEl(side) {
+    if (!S) return null;
+    var el = S.oppBanner.dataset.side === side ? S.oppBanner : S.youBanner;
+    return el.querySelector('.gen-med');
+  }
+  function genSpeak(side, mood) {
+    if (!S || !S.gen) return;
+    if (mood) S.gen.speak[side] = mood; else delete S.gen.speak[side];
+    var med = genMedEl(side); if (!med) return;
+    med.classList.toggle('speaking', !!mood);
+    if (mood) med.dataset.mood = mood; else delete med.dataset.mood;
+  }
+  /** remove one bubble (tap, time-out or replacement) */
+  function genDrop(b, now) {
+    if (!b || b._gone) return;
+    b._gone = true; clearTimeout(b._t);
+    b.dataset.gone = '1'; b.classList.remove('on'); b.classList.add('out');
+    var sd = b.dataset.side;
+    if (S && S.gen && !S.root.querySelector('.gen-bub[data-side="' + sd + '"]:not([data-gone])')) genSpeak(sd, null);
+    setTimeout(function () { if (b.parentNode) b.parentNode.removeChild(b); }, now ? 0 : 240);
+  }
+  /** a new exchange replaces the old one: cancel the pending retort, drop every bubble */
+  function genClear(now) {
+    if (!S || !S.gen) return;
+    S.gen.tok++;
+    S.gen.timers.forEach(clearTimeout); S.gen.timers = [];
+    Array.prototype.forEach.call(S.root.querySelectorAll('.gen-bub'), function (b) { genDrop(b, now); });
+    genSpeak('p1', null); genSpeak('p2', null);
+  }
+  function genPlaceEl(b) {
+    var med = genMedEl(b.dataset.side); if (!med || !S) return false;
+    var rr = S.root.getBoundingClientRect(), br = S.board.el.getBoundingClientRect(), mr = med.getBoundingClientRect(), desk = isDesktop();
+    var rel = function (r) { return { l: r.left - rr.left, t: r.top - rr.top, r: r.right - rr.left, b: r.bottom - rr.top }; };
+    var measure = function (w) { b.style.width = w + 'px'; return b.offsetHeight; };
+    var top = S.root.querySelector('.m-top'), avoid = top && !desk ? [rel(top.getBoundingClientRect())] : [];
+    var o = { w: rr.width, h: Math.min(rr.height, window.innerHeight - rr.top), board: rel(br), med: rel(mr), slot: b.dataset.slot, desk: desk, maxW: desk ? 300 : 340, measure: measure, avoid: avoid };
+    b.classList.remove('tight');
+    var p = genPlace(o);
+    if (!p.fit) { b.classList.add('tight'); p = genPlace(o); }
+    b.classList.remove('pl-above', 'pl-left'); b.classList.add('pl-' + p.pl);
+    b.style.width = p.w + 'px'; b.style.left = Math.round(p.left) + 'px'; b.style.top = Math.round(p.top) + 'px';
+    b.style.setProperty('--tail', Math.round(p.tail) + 'px');
+    return true;
+  }
+  /** show one bubble: x = a react() item {side, army, mood, role, text:{en,ru}, ttlMs} */
+  function genBubble(x) {
+    var s = M().state; if (!S || !s || !genOn()) return null;
+    var slot = genSlot(x.side, M().bottomSide());
+    Array.prototype.forEach.call(S.root.querySelectorAll('.gen-bub[data-side="' + x.side + '"]'), function (o) { genDrop(o, true); });
+    var g = BC.generals.general(x.army || genArmy(x.side)), lang = ui().lang();
+    var text = x.text ? (x.text[lang] || x.text.en || '') : '';
+    if (!text) return null;
+    var mood = BC.generals.MOODS && BC.generals.MOODS.indexOf(x.mood) >= 0 ? x.mood : 'deadpan';
+    var b = h('div.gen-bub', { 'data-testid': 'gen-bubble', 'data-side': x.side, 'data-slot': slot, 'data-mood': mood, 'data-role': x.role || 'line',
+      'data-team': ui().team(x.side, s), role: 'status', 'aria-live': 'polite', lang: lang },
+      h('div.gb-name.stroke-sm', ui().TX(g.name)), h('p.gb-line', { 'data-testid': 'gen-line' }, text), h('i.gb-tail', { 'aria-hidden': 'true' }));
+    if (x.scenario) b.dataset.scenario = x.scenario;
+    b.addEventListener('click', function (e) { e.stopPropagation(); A().sound('tap'); genDrop(b); });
+    S.root.appendChild(b);
+    if (!genPlaceEl(b)) { b.remove(); return null; }
+    genSpeak(x.side, mood);
+    void b.offsetWidth; b.classList.add('on');
+    b._t = setTimeout(function () { genDrop(b); }, x.ttlMs || 3000);
+    S.timers.push(b._t);
+    return b;
+  }
+  /** play an exchange: the line now (or when the battle screen closes), each next item its delay after the previous */
+  function genShow(out) {
+    if (!S || !S.gen || !out || !out.length) return;
+    genClear(true);
+    var tok = S.gen.tok;
+    var step = function (i, ms, waited) {
+      var t = setTimeout(function () {
+        if (!S || S.gen.tok !== tok) return;
+        if (document.querySelector('.cine:not(.out)')) { if (waited < GEN_CINE_WAIT) step(i, 200, waited + 200); return; }
+        genBubble(out[i]);
+        if (out[i + 1]) step(i + 1, Math.max(0, (out[i + 1].delayMs != null ? out[i + 1].delayMs : GEN_RETORT_MS) - (out[i].delayMs || 0)), 0);
+      }, ms);
+      S.gen.timers.push(t); S.timers.push(t);
+    };
+    step(0, out[0].delayMs || 0, 0);
+  }
+  function genClockLeft() {
+    try { var c = M().clock; return c && c.live() ? Math.round(c.left()) : undefined; } catch (e) { return undefined; }
+  }
+  /** after every resolved ply (ui-app.js M.act, once the battle screen has closed) */
+  function genSay(prev, events) {
+    if (!S || !S.adv || !prev) return [];
+    var m = M(), s = m.state;
+    if (!s || !genOn()) return [];
+    var out = [];
+    try {
+      out = BC.generals.react({ prev: prev, next: s, events: events || [], side: m.hotseat() ? undefined : m.bottomSide(), mover: prev.turn,
+        armies: { p1: s.players.p1.army, p2: s.players.p2.army }, memory: genMem(), timeLeftMs: genClockLeft() }) || [];
+    } catch (e) { console.warn(e); out = []; }
+    advCheck(true, out.length > 0);              // the old advisor speaks only on a ply without an exchange
+    if (out.length) { S.adv.last = s.ply; genShow(out); }
+    return out;
+  }
+  function genRelayout() {
+    if (!S || !S.gen) return;
+    Array.prototype.forEach.call(S.root.querySelectorAll('.gen-bub:not([data-gone])'), function (b) { if (!genPlaceEl(b)) genDrop(b, true); });
   }
 
   // ---------------------------------------------------------------- keys / language
@@ -805,6 +986,7 @@
     if (!S) return;
     Array.prototype.forEach.call(S.boardWrap.querySelectorAll('.hint-bubble'), function (x) { x.remove(); });
     S.stageKey = null; S.elKey = null; S.spKey = null;
+    genClear(true);
     var pid = S.board.tagPid();
     refresh();
     if (pid) S.board.showTag(pid, 0);
@@ -816,5 +998,8 @@
     /* V5:board — the general advisor: advisor(event, side?, force?) → shown?; advisorNode(army, side, text, team, opts) for other screens */
     advisor: function (ev, side, force) { return advSay(ev, side, force); }, advisorNode: function (a, sd, t, tm, o) { return advLines() ? advNode(a, sd, t, tm, o) : null; },
     advisorHide: function () { advHide(); },
-    _v5: { advEvents: advEvents, advGate: advGate, dualSide: dualSide, ADV_GAP: ADV_GAP, ADV_MS: ADV_MS } } };
+    /* V5:generals — generals(prev, events) after each resolved ply (ui-app.js M.act) → the react() output shown */
+    generals: function (prev, events) { return genSay(prev, events); }, generalsClear: function () { genClear(true); },
+    _v5: { advEvents: advEvents, advGate: advGate, dualSide: dualSide, ADV_GAP: ADV_GAP, ADV_MS: ADV_MS,
+      genSlot: genSlot, genPlan: genPlan, genPlace: genPlace, ADV_MOOD: ADV_MOOD, GEN_TAIL: GEN_TAIL } } };
 });
