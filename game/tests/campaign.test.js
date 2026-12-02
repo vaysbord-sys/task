@@ -174,9 +174,9 @@ test('campaign 8: star lines read from the Appendix B table in both languages', 
   assert.equal(T(['lostMax', 0], 'en'), 'Lose nobody');
   assert.equal(T(['lostMax', 2], 'ru'), 'Потеряй не больше 2');
   assert.equal(T(['unhurt', 'tokugawa.R1'], 'en'), 'Torii Mototada keeps full health');
-  assert.equal(T(['ko', 'west.yukimura'], 'ru'), 'Выбей: Санада Юкимура');
+  assert.equal(T(['ko', 'west.yukimura'], 'ru'), 'Срази: Санада Юкимура');   // V42:ru-review — K.O. is «сразить» across the game
   assert.equal(T(['kosMax', 0], 'en'), 'Knock out nobody');
-  assert.equal(T(['kosMin', 3], 'ru'), 'Выбей хотя бы 3');
+  assert.equal(T(['kosMin', 3], 'ru'), 'Срази хотя бы 3');
   BC.i18n.setLang('en');
 });
 

@@ -698,7 +698,7 @@
     ['fx.stripMeAll', 'Your die: all K.O.', 'Твой кубик: не устоять'],
     ['sp.short.crit', 'K.O. on 17–20', 'Сражает на 17–20'],
     // battle screen
-    ['fx.ch.special', '⚡ SPECIAL', '⚡ НАТИСК'],
+    ['fx.ch.special', '⚡ SPECIAL', 'НАТИСК'],
     ['fx.choose.special', 'SPECIAL {p}%', 'НАТИСК {p}%'],
     ['fx.special', 'SPECIAL!', 'НАТИСК!'],
     ['fx.tapSpecial', 'Pick ⚡ SPECIAL', 'Выбери ⚡ НАТИСК'],
@@ -730,7 +730,6 @@
     ['tut.duelRule', 'Then the Kings duel: winner\u00a0+5', 'Затем поединок королей: победителю\u00a0+5'],
     // rules and help
     ['rule.oneLine', 'Both fighters throw a die and add their strength. Win big for a K.O.; lose by 6 or more and you miss; by 14 or more it backfires.', 'Оба бойца бросают кубик и прибавляют свою силу. Крупный перевес — враг сражён; отстал на 6 и больше — промах, на 14 и больше — враг даёт отпор.'],
-    ['howto.title', 'HOW TO WIN', 'КАК ПОБЕДИТЬ'],
     ['howto.r1', 'Troops move like chess pieces', 'Бойцы ходят, как шахматные фигуры'],
     ['howto.r2', 'Tap an enemy: you both throw, the bigger total wins', 'Нажми на врага: бросают оба, больший итог побеждает'],
     ['howto.r3', 'Defeat the King, or lead when time runs out', 'Сокруши короля или веди в счёте, когда выйдет время'],
@@ -842,6 +841,53 @@
     ['camp.objCourierLeft', 'Catch {name} · {n} rounds left', 'Поймай: {name} · осталось ходов: {n}']
   ]);
   // ===== /V42:ru =====
+  // ===== V42:ru-review (RU copy edit after V42:ru: one term per concept, grammar, gender-neutral lines). EN copied verbatim. =====
+  rows([
+    // one form of the instant-kill band everywhere (chip, big word, legend); owner still picks the final word
+    ['band.crit', 'Critical', 'Сокрушение'],
+    ['fx.legend.crit', 'CRIT · K.O.', 'СОКРУШЕНИЕ · сражён'],
+    // rules: «как» of manner takes no comma; hit+heavy (2–7) is a wound, not only a «тяжкая рана»; one tense
+    ['howto.r1', 'Troops move like chess pieces', 'Бойцы ходят как шахматные фигуры'],
+    ['howto.r2', 'Tap an enemy: you both throw, the bigger total wins', 'Нажми на врага: бросают оба, побеждает больший итог'],
+    ['howto.c1.b', 'Troops move like chess pieces. A pawn on the far row becomes a Queen.', 'Бойцы ходят как шахматные фигуры. Пешка, дошедшая до последнего ряда, становится ферзём.'],
+    ['howto.c2.b', 'You throw, then they throw. Win by 8+: K.O. · by 2–7: big wound · close: graze · lose by 6+: miss · by 14+: backfire, you lose 1 ❤.', 'Ты бросаешь, затем враг. Перевес 8+: враг сражён · 2–7: рана · почти поровну: царапина · отстаёшь на 6+: промах · на 14+: отпор, ты теряешь 1 ❤.'],
+    ['rule.oneLine', 'Both fighters throw a die and add their strength. Win big for a K.O.; lose by 6 or more and you miss; by 14 or more it backfires.', 'Оба бойца бросают кубик и прибавляют свою силу. Большой перевес — враг сражён; отстаёшь на 6 и больше — промах; на 14 и больше — враг даёт отпор.'],
+    ['howto.lgCrit', 'K.O.', 'Снят с доски'],   // the legend head already reads «СРАЖЁН»; «Выбит» was the campaign's other K.O. verb
+    ['howto.r3b', 'Defeat the King, or get 7 👑', 'Сокруши короля или набери 7 👑'],
+    ['guide.goal', 'Get {n} 👑 or beat the King', 'Набери {n} 👑 или сокруши короля'],
+    // the special button reads «НАТИСК» with no ⚡, so the hints quote the button as it is
+    ['fx.tapSpecial', 'Pick ⚡ SPECIAL', 'Выбери «НАТИСК»'],
+    ['elixir.howto', 'Full? Attack and pick ⚡ SPECIAL', 'Шкала полна? Атакуй и выбери «НАТИСК»'],
+    ['elixir.tipFull', 'Elixir full! Attack an enemy and pick ⚡ SPECIAL.', 'Эликсир полон! Атакуй врага и выбери «НАТИСК».'],
+    // lessons
+    ['tut.charge', 'Move to fill elixir: +1 each turn', 'Каждый ход — +1 к эликсиру'],
+    ['tut.clockRule', 'No King down in 5:00? Captured pieces score points', 'Короли выстояли 5:00? Считаем трофеи'],
+    ['tut.armour', 'Armour! The King needs 2 hits', 'Броня! Короля не сразить одним ударом'],
+    // battle strips (nowrap, 130 px at 360×640, 10 px font): «всё — сражён» / «не сразить» read as broken Russian; «Твой кубик: 12+ — без раны» measured 134 px
+    ['fx.stripNone', 'Their die: no K.O.', 'Их кубик: сразить нельзя'],
+    ['fx.stripAll', 'Their die: all K.O.', 'Их кубик: не спасёт'],
+    ['fx.stripMe', 'Your die: {f}+ = safe', 'Твой кубик: {f}+ — жив'],
+    ['fx.stripMeW', 'Your die: {f}+ = no wound', 'Твой кубик: {f}+ — цел'],
+    // K.O. is «сразить» across the game (the campaign said «выбей»); kosNone says it the epic way
+    ['camp.kind.capture', 'Capture', 'Срази'],
+    ['camp.star.ko', 'Knock out {name}', 'Срази: {name}'],
+    ['camp.star.kosNone', 'Knock out nobody', 'Пощади всех врагов'],
+    ['camp.star.kosMax', 'Knock out {n} or fewer', 'Срази не больше {n}'],
+    ['camp.star.kosMin', 'Knock out {n} or more', 'Срази хотя бы {n}'],
+    // a fallen hero may be a woman (Komatsu-hime): no masculine «Пал»
+    ['camp.end.fallen', '{name} has fallen.', 'Не уберегли: {name}'],
+    ['camp.whyFell', '{name} fell', 'Не уберегли: {name}'],
+    ['camp.wantedInfo', 'Wanted: the higher it climbs, the more bounty hunters join your fights', 'Розыск: чем выше награда, тем больше охотников за головами в твоих боях'],
+    // one word per concept: a match is «бой», the leader is «предводитель», a deadly blow is «смертельный»
+    ['char.career', 'Career: {b} battles · {k} K.O.', 'Боёв: {b} · сражено: {k}'],
+    ['res.reasonLeader', 'The leader has fallen', 'Предводитель пал'],
+    ['obj.leader', 'Defeat {name} or half their army', 'Цель: {name} или половина войска'],
+    ['card.fushimiLastStand.fx', 'Survives one K.O.', 'Переживёт смертельный удар'],
+    // «ДАЛЕЕ» everywhere (tut.next, camp.continue); «НАЖМИ, ЧТОБЫ ПРОДОЛЖИТЬ» wraps to two lines in the 328 px button
+    ['fx.continue', 'CONTINUE', 'ДАЛЕЕ'],
+    ['fx.tap', 'TAP TO CONTINUE', 'НАЖМИ — ДАЛЕЕ']
+  ]);
+  // ===== /V42:ru-review =====
   // ------------------------------------------------------------------ language state
   const listeners = [];
   function store() { try { return typeof localStorage !== 'undefined' ? localStorage : (root && root.localStorage) || null; } catch (e) { return null; } }

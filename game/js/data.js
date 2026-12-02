@@ -73,11 +73,11 @@
   /** perk vocabulary (C §1.2): dmg = +1 ❤ on HIT (and King CRIT) · crit = natural 17–20 is a CRIT · safe = a CLASH hurts only them */
   const PERKS = {
     dmg:  { dmg:1,       fx:{ en:'+15% to hit · +1 ❤ damage', ru:'+15% к удару · +1 ❤ урона' } },
-    crit: { critFrom:17, fx:{ en:'+15% to hit · K.O. on 17–20', ru:'+15% к удару · K.O. на 17–20' } },
+    crit: { critFrom:17, fx:{ en:'+15% to hit · K.O. on 17–20', ru:'+15% к удару · сражает на 17–20' } },
     safe: { safeClash:true, fx:{ en:'+15% to hit · Clash only hurts them', ru:'+15% к удару · в размене ранен только враг' } }
   };
   /** V4 (§0.2 R7): one special effect for every army and class (V3 perks are ignored under tier v4) */
-  const SP_FX4 = { en:'+3 to your die · +1 ❤ · no backfire', ru:'+3 к броску · +1 ❤ · без осечки' };
+  const SP_FX4 = { en:'+3 to your die · +1 ❤ · no backfire', ru:'+3 к броску · +1 ❤ · без отпора' };
   function sp(id, perk, en, ru, fen, fru) { return { id, perk, name:{ en, ru }, flavour:{ en:fen || '', ru:fru || '' } }; }
   /** SPECIALS[army][cls]: one per class per army (V3 Appendix C.1). Perks by class: K safe · Q dmg · N crit · B dmg · R dmg · P dmg.
    *  finalize() adds aim (= SPECIAL_MOD) and the perk fields (dmg / critFrom / safeClash) to every entry, new armies included. */

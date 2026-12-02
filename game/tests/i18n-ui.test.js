@@ -91,6 +91,6 @@ test('i18n-ui V4: every §4.4 battle-screen key is in EN and RU (RU without Lati
     assert.equal(latin, null, 'Latin in RU ' + k + ' = ' + I.DICT.ru[k]);
   });
   assert.equal(I.DICT.en['fx.tap'], 'TAP TO CONTINUE');
-  assert.equal(I.DICT.ru['fx.tap'], 'НАЖМИ — ДАЛЬШЕ');
+  assert.equal(I.DICT.ru['fx.tap'], 'НАЖМИ — ДАЛЕЕ');   // V42:ru-review — «ДАЛЕЕ» as in tut.next / camp.continue
   assert.equal(I.DICT.ru['fx.chip.ko'], 'Сражён {p}%');   // V42:ru — «нокаут» replaced by «сражён»
 });
