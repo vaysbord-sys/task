@@ -52,7 +52,7 @@ test('1. every class pair × MOD −8…+8: hit chance, strip faces, multiples o
 
 test('2. Pawn → Pawn at MOD 0', () => {
   const o = E.odds(mk([{ sq: 'd4', cls: 'P' }], [{ sq: 'e5', cls: 'P' }]), 'd4', 'e5');
-  assert.deepEqual(o.p, { riposte: 0.05, repelled: 0.15, clash: 0.10, hit: 0.65, cut: 0.05 });
+  assert.deepEqual(o.p, { riposte: 0.05, repelled: 0.15, clash: 0.10, hit: 0.65, cut: 0.05, miss: 0.2 });   // V3 adds p.miss (riposte + repelled)
   assert.equal(o.kill, 0.80);
   assert.equal(o.bleed, 0.15);
   assert.equal(o.need, 7);

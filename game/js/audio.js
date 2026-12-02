@@ -18,6 +18,14 @@
  *   BC.audio.setVolume(0..1) · getVolume() · mute(bool?) · isMuted() · setHaptics(bool) · haptic(name|pattern)
  *   BC.audio.setArmy(army) (default army) · unlock() · ready() · cues()
  *   BC.audio.synth = { PRIMS, render(prim, sr), renderCue(cue, opts, sr) → Float32Array, voices(cue, opts), CUES, SCALES }
+ * V3 (docs/V3.md §6, Appendix E; contract §9.2):
+ *   cues  move {cls, art, army, dur, first, reduced} (per-piece gaits) · cry {voice, army, tail?} · cryWin {voice} · hurt {voice}
+ *         attack {cls:'B' → bow} · hit/crit {victim} · clash · miss {block} · shield · wound · charge {loop:true} → {stop()}
+ *         perfect · dieTick {i} · dieClack {k} · dieTeeter · dieTip · dieSettle · winSting {army, mini, voice} · confetti
+ *         clockTick {last} · timeUp {armies} · tallyTick {k} · duelStart {voices:[id1, id2]} · victory {voice} · defeat
+ *   gait(o) → gait name · cryRender(voice|id, sr) → {data, lastAt} · prerender(voiceIds) · setCries(bool) · criesOn()
+ *   A voice is the 5th element `offset` (seconds into the buffer: the army answers the King's last syllable). New armies need
+ *   no code: unknown armies use the Tokugawa (wood / taiko / rin / koto) tints. Cries Off keeps every other sound.
  */
 (function (root, factory) {
   var api = factory(root.BC || {});
@@ -353,18 +361,318 @@
       mix(x, noiseBurst(sr, 0.012, 0.002, 73, [['bp', 2500, 1.0]]), 0.15, 0, sr);
       return fadeOut(fadeIn(x, sr, 1), sr, 140);
     }]
+    ,
+    // ================= V3 (docs/V3.md §6, Appendix E): gaits, archer, die, HOLD charge, impacts, rewards, clock =================
+    stepSoft: [0.08, function (sr) {                               // heel + sandal grit (people, archer)
+      const x = drum(sr, 0.08, 140, 80, 0.012, 0.018, { lp: 1200, tau: 0.008, g: 0.6 }, 81);
+      mix(x, noiseBurst(sr, 0.05, 0.012, 82, [['bp', 2500, 1.2], ['hp', 800, 0.7]]), 0.35, 0.008, sr);
+      return fadeOut(fadeIn(x, sr, 1.5), sr, 8);
+    }],
+    stepLight: [0.045, function (sr) {                             // a quick light patter (pawns, the queen's run)
+      const x = drum(sr, 0.045, 220, 150, 0.008, 0.010, { lp: 2000, tau: 0.005, g: 0.5 }, 83);
+      mix(x, noiseBurst(sr, 0.03, 0.006, 84, [['bp', 3200, 1.5]]), 0.30, 0.004, sr);
+      return fadeOut(fadeIn(x, sr, 1.5), sr, 6);
+    }],
+    stomp: [0.28, function (sr) {                                  // a heavy rook stomp + sub + debris + armour clank
+      const x = drum(sr, 0.28, 95, 48, 0.03, 0.09, { lp: 600, tau: 0.02, g: 1 }, 85);
+      partial(x, sr, 42, 0.6, 0.12);
+      mix(x, noiseBurst(sr, 0.18, 0.05, 86, [['bp', 900, 0.8], ['lp', 2500, 0.7]]), 0.25, 0.02, sr);
+      partial(x, sr, 1180, 0.12, 0.05, 0.01); partial(x, sr, 1730, 0.08, 0.04, 0.01); partial(x, sr, 2610, 0.05, 0.03, 0.01);
+      return fadeOut(fadeIn(x, sr, 1.5), sr, 20);
+    }],
+    tread: [0.36, function (sr) {                                  // the king's powerful tread: scuff, strike, sub, lamellar rattle
+      const x = buf(sr, 0.36), sc = noiseBurst(sr, 0.09, 10, 120, [['bp', 1500, 0.9]]);
+      for (let i = 0; i < sc.length; i++) sc[i] *= Math.sin(Math.PI * (i / sr) / 0.09);
+      mix(x, sc, 0.3, 0, sr);
+      mix(x, drum(sr, 0.3, 110, 55, 0.025, 0.11, { lp: 700, tau: 0.015, g: 0.9 }, 87), 1, 0.04, sr);
+      partial(x, sr, 50, 0.5, 0.15, 0.04);
+      [0.06, 0.085, 0.105, 0.13, 0.16, 0.19].forEach(function (t, k) { mix(x, noiseBurst(sr, 0.008, 0.002, 88 + k, [['bp', 4200, 3]]), [0.25, 0.22, 0.18, 0.15, 0.11, 0.08][k], t, sr); });
+      return fadeOut(fadeIn(x, sr, 1.5), sr, 25);
+    }],
+    hoof: [0.05, function (sr) {                                   // a hollow clop
+      const x = buf(sr, 0.05);
+      partial(x, sr, 420, 1, 0.012); partial(x, sr, 1150, 0.5, 0.008);
+      mix(x, noiseBurst(sr, 0.03, 0.006, 89, [['bp', 1800, 2]]), 0.5, 0, sr);
+      mix(x, drum(sr, 0.05, 120, 90, 0.01, 0.02), 0.4, 0, sr);
+      return fadeOut(fadeIn(x, sr, 1.5), sr, 6);
+    }],
+    snort: [0.2, function (sr) {                                   // a horse snort: noise band 700 → 400 Hz with a 25 Hz flutter
+      const x = noiseBurst(sr, 0.2, 0.07, 90, [['bp', 700, 1.5, 400]]);
+      for (let i = 0; i < x.length; i++) x[i] *= 0.7 + 0.3 * Math.sin(TAU * 25 * i / sr);
+      return fadeOut(fadeIn(x, sr, 1.5), sr, 20);
+    }],
+    eleStomp: [0.45, function (sr) {                               // an elephant stomp: deep drum, sub, ground rumble, dust
+      const x = drum(sr, 0.45, 70, 34, 0.05, 0.16, { lp: 400, tau: 0.03, g: 1 }, 91);
+      partial(x, sr, 30, 0.8, 0.2);
+      mix(x, noiseBurst(sr, 0.35, 0.12, 92, [['lp', 220, 0.7], ['lp', 300, 0.7]]), 0.6, 0, sr);
+      mix(x, noiseBurst(sr, 0.1, 0.04, 93, [['bp', 1200, 1]]), 0.15, 0.03, sr);
+      return fadeOut(fadeIn(x, sr, 1.5), sr, 30);
+    }],
+    bowTwang: [0.26, function (sr) {                               // the bowstring
+      const x = ks(sr, 98, 0.26, { bright: 0.9, decay: 0.985, pos: 0.5, seed: 94 });
+      partial(x, sr, 196, 0.3, 0.05);
+      biquad(x, sr, 'hp', 80, 0.7);
+      return fadeOut(fadeIn(x, sr, 1.5), sr, 20);
+    }],
+    arrowWhizz: [0.32, function (sr) {                             // an arrow in flight: Doppler-falling band + a faint whistle
+      const d = 0.32, x = buf(sr, d), r = rng(95);
+      for (let i = 0; i < x.length; i++) x[i] = r();
+      biquad(x, sr, 'bp', 2400, 4, 900);
+      for (let i = 0; i < x.length; i++) { const t = i / sr; x[i] *= t < 0.6 * d ? t / (0.6 * d) : (d - t) / (0.4 * d); }
+      normalize(x, 0.6);
+      partial(x, sr, 3200, 0.05, 0.3, 0, 2600, 0.1);
+      return fadeOut(fadeIn(x, sr, 1.5), sr, 10);
+    }],
+    arrowThunk: [0.1, function (sr) {                              // the arrow lands in wood / straw
+      const x = drum(sr, 0.1, 260, 180, 0.01, 0.02, { lp: 3000, tau: 0.004, g: 0.7 }, 96);
+      partial(x, sr, 900, 0.3, 0.015);
+      return fadeOut(fadeIn(x, sr, 1.5), sr, 10);
+    }],
+    silk: [0.5, function (sr) {                                    // a robe swish (the queen)
+      const x = noiseBurst(sr, 0.5, 10, 97, [['bp', 3500, 1.2, 2000]]);
+      for (let i = 0; i < x.length; i++) x[i] *= Math.pow(Math.sin(Math.PI * (i / sr) / 0.5), 1.5);
+      return fadeOut(fadeIn(x, sr, 1.5), sr, 10);
+    }],
+    dieTick: [0.025, function (sr) {                               // the resin d20 flips one face
+      const x = buf(sr, 0.025);
+      partial(x, sr, 2400, 1, 0.004); partial(x, sr, 3700, 0.5, 0.003);
+      mix(x, noiseBurst(sr, 0.02, 0.003, 101, [['hp', 3000, 0.7]]), 0.4, 0, sr);
+      return fadeOut(fadeIn(x, sr, 1), sr, 6);
+    }],
+    dieClack: [0.07, function (sr) {                               // the die bounces on the table
+      const x = buf(sr, 0.07);
+      partial(x, sr, 1750, 1, 0.012); partial(x, sr, 2650, 0.5, 0.008); partial(x, sr, 4100, 0.25, 0.005);
+      mix(x, drum(sr, 0.07, 300, 240, 0.005, 0.015), 0.35, 0, sr);
+      mix(x, noiseBurst(sr, 0.02, 0.004, 102, [['hp', 2500, 0.7]]), 0.5, 0, sr);
+      return fadeOut(fadeIn(x, sr, 1), sr, 8);
+    }],
+    dieTeeter: [0.45, function (sr) {                              // the held breath while the die rocks on an edge
+      const d = 0.45;
+      const env = function (t) { return Math.min(1, t / 0.08) * (0.25 + 0.75 * t / d) * (1 - 0.35 * (0.5 + 0.5 * Math.cos(TAU * 4.4 * t))); };
+      const x = tone(sr, d, function (t) { return 196 * Math.pow(2, (t / d) * 3 / 12); }, [1, 0, 0.3], env);
+      normalize(x, 0.8);
+      mix(x, breath(sr, d, 1800, 3200, 103, 1.2, env), 0.15, 0, sr);
+      return fadeOut(fadeIn(x, sr, 2), sr, 40);
+    }],
+    charge: [2.0, function (sr) {                                  // the HOLD hum: pitch follows the ring's triangle wave (loops)
+      const fill = function (t) { const u = t % 2; return u < 1 ? u : 2 - u; };
+      const x = tone(sr, 2.0, function (t) { return 330 * Math.pow(2, fill(t)); }, [1, 0.25], function () { return 1; });
+      normalize(x, 0.8);
+      mix(x, breath(sr, 2.0, 2000, 2000, 121, 2, function () { return 1; }), 0.05, 0, sr);
+      return fadeOut(fadeIn(x, sr, 10), sr, 20);          // the short dip at the loop point sits where the ring turns
+    }],
+    impactBody: [0.2, function (sr) {                              // a body blow
+      const x = drum(sr, 0.2, 92, 48, 0.02, 0.06, { lp: 1600, tau: 0.01, g: 0.9 }, 104);
+      mix(x, noiseBurst(sr, 0.05, 0.012, 105, [['bp', 2600, 0.9]]), 0.55, 0, sr);
+      partial(x, sr, 61, 0.5, 0.09);
+      return fadeOut(fadeIn(x, sr, 1), sr, 15);
+    }],
+    shieldClang: [0.7, function (sr) {                             // 🛡 an iron plate takes the blow
+      const x = buf(sr, 0.7);
+      mix(x, noiseBurst(sr, 0.012, 0.003, 106, [['hp', 2500, 0.7]]), 0.7, 0, sr);
+      bellPartials(x, sr, [[392, 1, 0.42], [1012, 0.55, 0.30], [1019, 0.30, 0.30], [1790, 0.42, 0.22], [2650, 0.28, 0.16], [3470, 0.18, 0.11]]);
+      mix(x, drum(sr, 0.1, 160, 120, 0.01, 0.03), 0.35, 0, sr);
+      return fadeOut(fadeIn(x, sr, 1), sr, 30);
+    }],
+    woundDrip: [0.26, function (sr) {                              // 🩸 two drops
+      const x = buf(sr, 0.26);
+      partial(x, sr, 820, 1, 0.035, 0, 1650, 0.012);
+      mix(x, noiseBurst(sr, 0.02, 0.01, 107, [['lp', 600, 0.7]]), 0.3, 0, sr);
+      partial(x, sr, 1000, 0.45, 0.03, 0.13, 1900, 0.012);
+      return fadeOut(fadeIn(x, sr, 1), sr, 15);
+    }],
+    confettiPop: [0.6, function (sr) {                             // the winner's confetti: pop, paper clicks, whoosh
+      const x = buf(sr, 0.6), r = rng(109);
+      mix(x, drum(sr, 0.06, 200, 90, 0.008, 0.018), 0.7, 0, sr);
+      mix(x, noiseBurst(sr, 0.03, 0.006, 108, [['hp', 1200, 0.7]]), 1, 0, sr);
+      for (let k = 0; k < 12; k++) partial(x, sr, 5200 + 1500 * (r() + 1) / 2, 0.22 * (1 - k / 12) + 0.04, 0.003, 0.04 + 0.5 * Math.pow(k / 12, 1.4));
+      mix(x, noiseBurst(sr, 0.4, 0.12, 110, [['bp', 2500, 0.8]]), 0.2, 0, sr);
+      return fadeOut(fadeIn(x, sr, 1), sr, 40);
+    }],
+    clockTick: [0.03, function (sr) {                              // the last ten seconds
+      const x = buf(sr, 0.03);
+      partial(x, sr, 1000, 0.6, 0.006);
+      mix(x, noiseBurst(sr, 0.015, 0.003, 111, [['hp', 2500, 0.7]]), 0.3, 0, sr);
+      return fadeOut(fadeIn(x, sr, 1), sr, 6);
+    }]
+
   };
   const PRIM_LEVEL = {                       // loudness after peak normalisation (kept gentle: nothing shrill is loud)
     tap: 0.4, land: 0.7, cardLift: 0.45, spirit: 0.4, crown: 0.45, heartBreak: 0.45, whoosh: 0.45, stamp: 0.85,
     hyoshigi: 0.55, taikoDon: 0.85, taikoBig: 1, koto: 0.6, katana: 0.6, wood: 0.4, steel: 0.5, shaku: 0.45, shakuLong: 0.42, rin: 0.45, gong: 0.9,
     tablaNa: 0.6, tablaTin: 0.4, bayan: 0.8, tablaDha: 0.9, sitar: 0.6, ghungroo: 0.3, whooshUp: 0.45, trumpet: 0.6, manjira: 0.4,
-    bansuri: 0.45, bansuriLong: 0.42, conch: 0.6, ghanta: 0.45
+    bansuri: 0.45, bansuriLong: 0.42, conch: 0.6, ghanta: 0.45,
+    stepSoft: 0.8, stepLight: 0.6, stomp: 0.95, tread: 0.95, hoof: 0.8, snort: 0.5, eleStomp: 0.95, bowTwang: 0.8, arrowWhizz: 0.6,
+    arrowThunk: 0.75, silk: 0.35, dieTick: 0.7, dieClack: 0.85, dieTeeter: 0.5, charge: 0.5, impactBody: 0.95, shieldClang: 0.9,
+    woundDrip: 0.7, confettiPop: 0.8, clockTick: 0.6
   };
   const CACHE = {};
+  // ------------------------------------------------------------------ V3 battle cries: one formant synth, 45+ voices (V3 Appendix C.3)
+  /** voice data lives in BC.data (ROSTER[army][slot].voice, CRIES[id].voice, CRY_CLASS); Node loads data.js on demand */
+  function DATA() {
+    if (BC.data) return BC.data;
+    if (typeof module === 'object' && typeof require === 'function') { try { const m = require('./data.js'); if (m && m.data) return m.data; } catch (e) { /* no data */ } }
+    return null;
+  }
+  function voiceOf(id) {
+    if (!id) return null;
+    if (typeof id === 'object') return id;
+    const D = DATA();
+    return D && D.voiceFor ? D.voiceFor(id) : null;
+  }
+  const VTYPE = {                    // formant scale, breath, vibrato rate / depth, jitter, base f0 of the grunt prims
+    man:   { fs: 1.00, br: 0.08, vr: 5.5, vd: 0.030, jit: 0.020, base: 120 },
+    old:   { fs: 0.97, br: 0.20, vr: 6.5, vd: 0.045, jit: 0.035, base: 104 },
+    woman: { fs: 1.17, br: 0.10, vr: 5.5, vd: 0.025, jit: 0.015, base: 225 },
+    boy:   { fs: 1.25, br: 0.10, vr: 6.0, vd: 0.020, jit: 0.015, base: 260 },
+    giant: { fs: 0.92, br: 0.12, vr: 4.5, vd: 0.030, jit: 0.030, base: 88 }
+  };
+  const VOWEL = { a: [730, 1090, 2440], e: [530, 1840, 2480], i: [270, 2290, 3010], o: [570, 840, 2410], u: [300, 870, 2240] };
+  const FQ = [8, 12, 14], FG = [1, 0.5, 0.25];
+  function hash32s(str) { let h = 0x811C9DC5; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h >>> 0; }
+  /** a syllable → { on (onset class), v0, v1 (vowels; a glide when they differ), tail ('n' hum) } */
+  function parseSyl(syl) {
+    const m = /^([^aeiou]*)([aeiou]+)([^aeiou]*)$/.exec(syl);
+    if (!m) return { on: syl === 'n' || syl === 'ng' || syl === 'm' ? 'hum' : onsetClass(syl), v0: 'u', v1: 'u', hum: true, tail: false };
+    const vs = m[2];
+    return { on: onsetClass(m[1]), v0: vs[0], v1: vs[vs.length - 1], hum: false, tail: /^(n|ng|m)$/.test(m[3]) };
+  }
+  function onsetClass(c) {
+    if (!c) return null;
+    if (c === 'dh' || c === 'bh') return 'gdb';
+    if (c === 'pt') return 'ktp';
+    if (c === 'tr' || c === 'mr') return 'r';
+    if (c === 'ch' || c === 'j' || c === 'ts' || c === 'q') return 'chj';
+    if (c === 'sh' || c === 'x') return 'sh';
+    if (c === 's' || c === 'z' || c === 'f') return 's';
+    if (c === 'ng' || c === 'm' || c === 'n') return 'hum';
+    const k = c[c.length - 1];
+    if ('ktpc'.indexOf(k) >= 0) return 'ktp';
+    if ('gdb'.indexOf(k) >= 0) return 'gdb';
+    if (k === 'h') return 'h';
+    if (k === 'r') return 'r';
+    if ('lvwy'.indexOf(k) >= 0) return 'glide:' + k;
+    return null;
+  }
+  const ONSET_SEC = { ktp: 0.025, gdb: 0.05, chj: 0.05, s: 0.12, sh: 0.11, h: 0.04, r: 0, hum: 0.06 };
+  function onsetSec(on) { return !on ? 0 : (/^glide/.test(on) ? 0.04 : (ONSET_SEC[on] || 0)); }
+  /** pure render: cryRender(voice | id, sr = 22050) → { data: Float32Array, lastAt } (deterministic, ≤ 1.4 s, peak .9) */
+  function cryRender(voice, sr) {
+    const id = typeof voice === 'string' ? voice : null;
+    const v = voiceOf(voice);
+    if (!v) return null;
+    sr = sr || 22050;
+    const T = VTYPE[v.type] || VTYPE.man, syl = String(v.syl || 'a').split(/\s+/).filter(Boolean), N = syl.length;
+    const P = syl.map(parseSyl);
+    const rise = v.rise != null ? v.rise : 0.20, fall = v.fall != null ? v.fall : 0.25;
+    const vd = v.vib != null ? v.vib : T.vd, br = v.breath != null ? v.breath : T.br, rough = v.rough || 0;
+    let len = v.len || 1;
+    const total = function (L) {
+      let t = 0;
+      for (let k = 0; k < N; k++) t += onsetSec(P[k].on) + (k < N - 1 ? 0.22 : 0.38) * L + (P[k].tail ? 0.06 : 0) + (k < N - 1 ? 0.09 * L : 0);
+      return t + 0.08;
+    };
+    while (total(len) > 1.38 && len > 0.3) len *= 0.95;            // trim len so the cry fits 1.4 s
+    const dur = Math.min(1.4, total(len));
+    const x = buf(sr, dur), seed = hash32s(id || (v.type + v.f0 + v.syl)), nr = rng(seed), ar = rng(seed + 1), cr = rng(seed + 2);
+    let jn = 0, ph = 0, ph2 = 0, t0 = 0, lastAt = 0;
+    const jA = 1 - Math.exp(-TAU * 20 / sr), hp = { x1: 0, y1: 0 }, hpA = Math.exp(-TAU * 1500 / sr);
+    for (let k = 0; k < N; k++) {
+      const p = P[k], last = k === N - 1, hes = v.hes && k === 0;
+      if (last) lastAt = t0;
+      const on = onsetSec(p.on), d = (last ? 0.38 : 0.22) * len, f0 = v.f0 * ((v.steps && v.steps[k]) || 1) * (hes ? 0.9 : 1);
+      const fl = hes ? 0.4 : fall, rs = last ? rise * 1.2 : rise, gk = (hes ? 0.5 : 1) * (last ? 1.41 : 1);
+      const fsA = (VOWEL[p.v0] || VOWEL.a).map(function (f) { return f * T.fs; }), fsB = (VOWEL[p.v1] || VOWEL.a).map(function (f) { return f * T.fs; });
+      const glideIn = /^glide:/.test(p.on) ? (/[ly]/.test(p.on) ? VOWEL.i : VOWEL.u).map(function (f) { return f * T.fs; }) : null;
+      // 1) consonant onset (before the vowel)
+      const s0 = Math.round(t0 * sr), onN = Math.round(on * sr);
+      if (onN > 0 && p.on) {
+        let c = null;
+        if (p.on === 'ktp') c = noiseBurst(sr, on, 0.012, cr() * 1e6 >>> 0, [['bp', 3000, 1]]);
+        else if (p.on === 'gdb') { c = noiseBurst(sr, 0.02, 0.008, cr() * 1e6 >>> 0, [['bp', 1500, 1]]); const bz = buf(sr, on); for (let i = 0; i < bz.length; i++) bz[i] = Math.sin(TAU * f0 * i / sr) * 0.5; biquad(bz, sr, 'lp', 400, 0.7); mix(bz, c, 1, 0, sr); c = bz; }
+        else if (p.on === 'chj') c = noiseBurst(sr, on, 0.03, cr() * 1e6 >>> 0, [['bp', 3000, 2]]);
+        else if (p.on === 's') c = noiseBurst(sr, on, 0.06, cr() * 1e6 >>> 0, [['hp', 4500, 0.7]]);
+        else if (p.on === 'sh') c = noiseBurst(sr, on, 0.06, cr() * 1e6 >>> 0, [['bp', 2500, 1.5]]);
+        else if (p.on === 'h') c = noiseBurst(sr, on, 10, cr() * 1e6 >>> 0, [['bp', fsA[1], 1]]);
+        else if (p.on === 'hum') { c = buf(sr, on); for (let i = 0; i < c.length; i++) c[i] = Math.sin(TAU * f0 * i / sr) + 0.3 * Math.sin(TAU * 2 * f0 * i / sr); biquad(c, sr, 'lp', 300, 0.7); }
+        if (c) { normalize(c, 0.35); for (let i = 0; i < c.length; i++) { const u = i / c.length; c[i] *= Math.min(1, u * 8) * Math.min(1, (1 - u) * 6); } mix(x, c, 1, t0, sr); }
+      }
+      // 2) the voiced vowel: source → 3 formant bandpasses → growl → envelope
+      const vs = s0 + onN, n = Math.round(d * sr), src = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const t = i / sr, u = t / d;
+        let f = f0 * (1 + rs * Math.min(1, u / 0.3)) * (u > 0.7 ? 1 - fl * (u - 0.7) / 0.3 : 1);
+        f *= 1 + vd * Math.sin(TAU * T.vr * (t0 + t)) * Math.min(1, t / 0.08);
+        jn += jA * (nr() - jn); f *= 1 + T.jit * jn * 4;
+        const dt = f / sr; ph += dt; if (ph >= 1) ph -= 1;
+        let saw = 2 * ph - 1;
+        if (ph < dt) { const q = ph / dt; saw -= q + q - q * q - 1; } else if (ph > 1 - dt) { const q = (ph - 1) / dt; saw -= q * q + q + q + 1; }
+        ph2 += dt / 2; if (ph2 >= 1) ph2 -= 1;
+        const sub = (ph2 < 0.5 ? 1 : -1) * rough * 0.3;
+        const a = ar(), hpY = hpA * (hp.y1 + a - hp.x1); hp.x1 = a; hp.y1 = hpY;
+        src[i] = saw + sub + hpY * br * 2.2;
+      }
+      const vow = new Float32Array(n);
+      for (let k2 = 0; k2 < 3; k2++) {
+        const c = src.slice(), fA = glideIn ? glideIn[k2] : fsA[k2];
+        biquad(c, sr, 'bp', fA, FQ[k2], glideIn ? fsA[k2] : fsB[k2]);
+        for (let i = 0; i < n; i++) vow[i] += c[i] * FG[k2];
+      }
+      if (p.hum) biquad(vow, sr, 'lp', 600, 0.7);
+      for (let i = 0; i < n; i++) {
+        const t = i / sr, u = t / d;
+        let e = Math.min(1, t / 0.015) * Math.min(1, (d - t) / 0.06) * (1 + 0.3 * Math.sin(Math.PI * u)) * gk;
+        if (p.on === 'r' && t < 0.02) e *= 0.3;
+        e *= 1 - rough * 0.35 * (0.5 + 0.5 * Math.sin(TAU * 28 * t));
+        const j = vs + i;
+        if (j < x.length) x[j] += vow[i] * e * 4;
+      }
+      let tEnd = on + d;
+      // 3) a trailing n / ng: a 60 ms hum
+      if (p.tail) {
+        const h = buf(sr, 0.06);
+        for (let i = 0; i < h.length; i++) h[i] = (Math.sin(TAU * f0 * i / sr) + 0.3 * Math.sin(TAU * 2 * f0 * i / sr)) * (1 - i / h.length);
+        biquad(h, sr, 'lp', 300, 0.7); normalize(h, 0.3);
+        mix(x, h, 1, t0 + tEnd, sr);
+        tEnd += 0.06;
+      }
+      t0 += tEnd + (last ? 0 : 0.09 * len);
+    }
+    normalize(x, 0.9); fadeIn(x, sr, 3); fadeOut(x, sr, 20);
+    return { data: x, lastAt };
+  }
+  const CRY_CACHE = {};
+  /** cached render of a cry / grunt prim name ('cry:<id>', 'grunt:<type>:ha|uh') at sr */
+  function dynPrim(name, sr) {
+    const key = name + '@' + sr;
+    if (CRY_CACHE[key]) return CRY_CACHE[key];
+    let r = null;
+    if (name.indexOf('cry:') === 0) r = cryRender(name.slice(4), sr);
+    else if (name.indexOf('grunt:') === 0) {
+      const q = name.split(':'), T = VTYPE[q[1]] || VTYPE.man, ha = q[2] === 'ha';
+      r = cryRender({ type: q[1], f0: T.base, syl: ha ? 'ha' : 'u', rough: 0.2, len: (ha ? 0.16 : 0.14) / 0.38, rise: ha ? 0.3 : 0, fall: ha ? 0.1 : 0.5 }, sr);
+    }
+    if (r) CRY_CACHE[key] = r;
+    return r;
+  }
+  function cryInfo(id) { const r = dynPrim('cry:' + id, 22050); return r ? { lastAt: r.lastAt, sec: r.data.length / 22050 } : null; }
+  /** the army whose echo a voice uses: the id prefix (roster), else campaign enemy region */
+  function voiceArmy(id, o) {
+    if (o && (o.army === 'maurya' || o.army === 'tokugawa')) return o.army;
+    const p = String(id || '').split('.')[0];
+    return p === 'maurya' || p === 'nanda' || p === 'legend' || p === 'kalinga' ? 'maurya' : 'tokugawa';
+  }
+  /** grunt prim + rate for a voice (each character keeps their own pitch) */
+  function grunt(id, kind) {
+    const v = voiceOf(id) || { type: 'man', f0: 120 }, T = VTYPE[v.type] || VTYPE.man;
+    return ['grunt:' + (VTYPE[v.type] ? v.type : 'man') + ':' + kind, Math.max(0.8, Math.min(1.25, v.f0 / T.base))];
+  }
+
   function renderPrim(name, sr) {
     const key = name + '@' + sr;
     if (CACHE[key]) return CACHE[key];
     const p = PRIMS[name];
+    if (!p) { const d = dynPrim(name, sr); return d ? d.data : null; }
     return (CACHE[key] = normalize(p[1](sr), 0.95 * (PRIM_LEVEL[name] || 0.6)));
   }
   function totalSeconds() { return Object.keys(PRIMS).reduce(function (a, k) { return a + PRIMS[k][0]; }, 0); }
@@ -381,36 +689,147 @@
     select: 8, move: 12, attack: 12, land: 25, dieLand: 25, hit: 35, crit: [20, 20, 20, 20, 90], clash: [40, 30, 40], miss: 10,
     ko: [30, 30, 60], kill: [30, 30, 60], armour: 35, illegal: [20, 40, 20], victory: [30, 40, 30, 40, 120], defeat: 40,
     peril: [80, 60, 80], heat: [25, 25, 25], tick: 4, die: [6, 60, 6, 70, 6], dice: [6, 60, 6, 70, 6], cut: [20, 20, 20, 20, 90],
-    riposte: [60, 40, 60], outcome: 35
+    riposte: [60, 40, 60], outcome: 35,
+    gaitPeople: 10, gaitPawn: 6, gaitQueen: [4, 20, 4, 20, 4], gaitRook: [25, 60, 25], gaitKing: [30, 80, 30], gaitHorse: [8, 30, 8, 30, 12],
+    gaitElephant: [40, 50, 40], gaitArcher: 10, block: 30, wound: 20, confetti: [10, 30, 10]
   };
-  /** cue → { v(o, r) → [[prim, t (s), gain, rate]], h: default haptic }. o = {army, cls}; r() uniform [0, 1) */
+  // ------------------------------------------------------------------ V3 gaits (point 5): pure, testable
+  /** gait(o) → 'elephant' | 'camel' | 'horse' | 'archer' | 'rook' | 'king' | 'queen' | 'pawn' | 'people' (o = {cls, art, army}) */
+  function gait(o) {
+    o = o || {};
+    const art = o.art || (o.piece && (o.piece.art || (o.piece.persona && o.piece.persona.art) || o.piece.skin)) || '';
+    const cls = o.cls || (o.piece && o.piece.cls);
+    if (cls === 'N') return /elephant/.test(art) ? 'elephant' : /camel/.test(art) ? 'camel' : 'horse';
+    if (cls === 'B') return 'archer';
+    if (cls === 'R') return 'rook';
+    if (cls === 'K') return 'king';
+    if (cls === 'Q') return 'queen';
+    if (cls === 'P') return 'pawn';
+    return 'people';
+  }
+  const GAIT_HAPTIC = { people: 'gaitPeople', pawn: 'gaitPawn', queen: 'gaitQueen', rook: 'gaitRook', king: 'gaitKing', horse: 'gaitHorse',
+    camel: 'gaitHorse', elephant: 'gaitElephant', archer: 'gaitArcher' };
+  function clampN(x, a, b) { return Math.max(a, Math.min(b, x)); }
+  /** the move cue's voices (Appendix E §3.1 + army tints §3.3); ≤ 12 voices; the landing lands at t = D */
+  function moveVoices(o, r) {
+    const g = gait(o), M = A(o) === 'maurya', ar = M ? 0.94 : 1;
+    const D = o.dur != null ? Math.max(0.05, o.dur / 1000) : 0.46;
+    const j = function () { return 0.96 + 0.08 * r(); };
+    const notes = MOVE_NOTES[A(o)], pl = [pluck(o), D, 0.30, st(notes[Math.floor(r() * notes.length)])];
+    const steps = [], extra = [];
+    let land;
+    if (g === 'people') {
+      const n = clampN(Math.round(D / 0.11), 3, 5);
+      for (let k = 0; k < n; k++) steps.push(['stepSoft', k * D / n, k % 2 ? 0.45 : 0.55, (k % 2 ? 1.06 : 1) * j() * ar]);
+      land = ['stepSoft', D, 0.7, 0.92 * ar];
+    } else if (g === 'pawn') {
+      const n = clampN(Math.round(D / 0.07), 4, 6);
+      for (let k = 0; k < n; k++) steps.push(['stepLight', k * D / n, k % 2 ? 0.65 : 0.5, (k % 2 ? 1.18 : 1.10) * ar]);
+      land = ['stepLight', D, 0.7, 1.0 * ar];
+      extra.push(M ? ['tablaTin', D, 0.30, 1] : ['wood', D, 0.25, 1]);
+    } else if (g === 'queen') {
+      const n = clampN(Math.round(D / 0.045), 6, 12);
+      for (let k = 0; k < n; k++) steps.push(['stepLight', k * D / n, k % 2 ? 0.35 : 0.45, (k % 2 ? 1.32 : 1.25) * ar]);
+      land = ['stepLight', D, 0.5, 1.15 * ar];
+      extra.push(['silk', 0, 0.35, clampN(0.5 / D, 0.8, 1.25)]);
+      if (M) extra.push(['ghungroo', 0, 0.35, 1], ['ghungroo', D * 0.5, 0.35, 1]); else extra.push(['shaku', D * 0.4, 0.15, 1.12]);
+    } else if (g === 'rook') {
+      const n = D <= 0.42 ? 2 : 3;
+      for (let k = 0; k < n; k++) steps.push(['stomp', k * D / n, k === 1 ? 0.9 : 1, (0.96 + 0.08 * r()) * ar]);
+      land = ['stomp', D, 1.0, 0.9 * ar];
+      extra.push(M ? ['bayan', D, 0.35, 0.9] : ['taikoDon', D, 0.35, 0.8]);
+    } else if (g === 'king') {
+      steps.push(['tread', 0, 1, 1 * ar], ['tread', D * 0.5, 0.9, 0.97 * ar]);
+      land = ['tread', D, 0.8, 0.9 * ar];
+      extra.push([bell(o), D, 0.18, 1]);
+    } else if (g === 'horse' || g === 'camel') {
+      const cm = g === 'camel', gap = (cm ? 1.3 : 1) * D / 0.46;
+      [0, 0.07, 0.14, 0.26, 0.33, 0.40].forEach(function (t, k) {
+        if (t * gap < D) steps.push(['hoof', t * gap, [0.6, 0.7, 1][k % 3], [1.04, 0.97, 0.92][k % 3] * (cm ? 0.85 : 1) * ar]);
+      });
+      land = ['hoof', D, 0.8, 0.9 * (cm ? 0.85 : 1) * ar];
+      if (r() < 0.25) extra.push(['snort', D, 0.35, 1]);
+    } else if (g === 'elephant') {
+      steps.push(['eleStomp', 0, 1, 0.95 * ar], ['eleStomp', D * 0.55, 0.9, 1.0 * ar]);
+      land = ['eleStomp', D, 0.7, 0.9 * ar];
+      if (o.first || r() < 0.34) extra.push(['trumpet', D * 0.25, 0.55, 0.94 + 0.12 * r()]);
+      if (M) extra.push(['ghungroo', 0, 0.25, 1]);
+      extra.push(M ? ['bayan', D, 0.35, 0.9] : ['taikoDon', D, 0.35, 0.8]);
+    } else {   // archer: two soft steps + bow twang + arrow whizz; landing = the arrow's thunk
+      steps.push(['stepSoft', 0, 0.45, j() * ar], ['stepSoft', D * 0.5, 0.45, j() * ar]);
+      extra.push(['bowTwang', 0, 0.7, 1], ['arrowWhizz', 0.03, 0.5, clampN(0.32 / D, 0.8, 1.3)]);
+      land = ['arrowThunk', D, 0.7, 1];
+    }
+    if (o.reduced || D < 0.25) {          // "short": the gait's signature voice + the landing (+ the tint pluck)
+      const first = (g === 'archer' ? ['bowTwang', 0, 0.7, 1] : steps[0]) || land;
+      return [[first[0], 0, first[2], first[3]], [land[0], 0.08, land[2], land[3]], [pl[0], 0.08, pl[2], pl[3]]];
+    }
+    const room = Math.max(2, 12 - 2 - extra.length);       // ≤ 12 voices: thin out the footsteps evenly (first and last kept)
+    let sts = steps;
+    if (sts.length > room) { const n = sts.length; sts = []; for (let i = 0; i < room; i++) sts.push(steps[Math.round(i * (n - 1) / (room - 1))]); }
+    return sts.concat(extra.slice(0, 12 - 2 - sts.length), [land, pl]);
+  }
+  /** a battle cry: main voice + tail (echo, the army answering the last syllable, conch, trumpet) — Appendix C.3 "Cue cry" */
+  function cryVoices(id, o, gain, at) {
+    if (!id) return [];
+    const info = cryInfo(id);
+    if (!info) return [];
+    const v = voiceOf(id) || {}, g = gain == null ? 0.55 : gain, t0 = at || 0;
+    const tails = [].concat(o && o.tail ? o.tail : (v.tail || 'echo'));
+    const out = [['cry:' + id, t0, g, 1]];
+    const la = info.lastAt;
+    if (tails.indexOf('army') >= 0) {
+      [[0.02, 0.97], [0.035, 1.03], [0.05, 0.985], [0.06, 1.015]].forEach(function (q) { out.push(['cry:' + id, t0 + la + q[0], 0.3 * g / 0.55, q[1], la]); });
+    } else if (tails.indexOf('echo') >= 0 || !tails.length) {
+      if (voiceArmy(id, o) === 'maurya') out.push(['cry:' + id, t0 + 0.06, 0.11 * g / 0.55, 1]);
+      else out.push(['cry:' + id, t0 + 0.09, 0.14 * g / 0.55, 1]);
+    }
+    if (tails.indexOf('conch') >= 0) out.push(['conch', t0 + la + 0.25, 0.45, 1]);
+    if (tails.indexOf('trumpet') >= 0) out.push(['trumpet', t0 + la + 0.2, 0.5, 1]);
+    return out;
+  }
+  function tintTick(o) { return A(o) === 'maurya' ? 'tablaTin' : 'wood'; }
+
+  /** cue → { v(o, r) → [[prim, t (s), gain, rate, offset?]], h: default haptic (or h(o)) }. o = {army, cls, …}; r() uniform [0, 1) */
   const CUES = {
     // ---- REDESIGN §8 cue names
     select: { v: function (o) { return A(o) === 'maurya' ? [['tablaNa', 0, 1, 1]] : [['hyoshigi', 0, 1, 1]]; }, h: 'select' },
-    move: { v: function (o, r) {
-      const notes = MOVE_NOTES[A(o)], n = notes[Math.floor(r() * notes.length)];
-      return A(o) === 'maurya' ? [['bayan', 0, 0.9, 1], ['sitar', 0.015, 0.75, st(n)]] : [['taikoDon', 0, 0.85, 1], ['koto', 0.015, 0.75, st(n)]];
-    }, h: 'move' },
+    move: { v: moveVoices, h: function (o) { return GAIT_HAPTIC[gait(o)] || 'move'; } },
     attack: { v: function (o) {
+      if (o.cls === 'B') return [['bowTwang', 0, 1, 1], ['arrowWhizz', 0.03, 0.8, 1], ['arrowThunk', 0.30, 0.8, 1]];
       if (A(o) === 'maurya') return o.cls === 'N' ? [['trumpet', 0, 1, 1], ['ghungroo', 0.02, 0.5, 1]] : [['ghungroo', 0, 0.8, 1], ['whooshUp', 0.02, 1, 1]];
       return [['katana', 0, 1, 1]];
     } },
     tick: { v: function (o, r) { return A(o) === 'maurya' ? [['tablaTin', 0, 0.9, 0.96 + 0.08 * r()]] : [['wood', 0, 0.9, 0.94 + 0.12 * r()]]; } },
     land: { v: function () { return [['land', 0, 1, 1]]; }, h: 'land' },
-    hit: { v: function (o) { return A(o) === 'maurya' ? [['tablaDha', 0, 1, 1]] : [['taikoBig', 0, 1, 1]]; }, h: 'hit' },
+    hit: { v: function (o) {
+      const out = [['impactBody', 0, 1, 1], A(o) === 'maurya' ? ['tablaDha', 0, 0.6, 1] : ['taikoBig', 0, 0.6, 1]];
+      if (o.victim) { const g = grunt(o.victim, 'uh'); out.push([g[0], 0.02, 0.45, g[1]]); }
+      return out;
+    }, h: 'hit' },
     clash: { v: function (o) {
-      return A(o) === 'maurya' ? [['manjira', 0, 1, 1], ['manjira', 0.05, 0.8, 1.04]] : [['steel', 0, 1, 1], ['steel', 0.06, 0.8, 1.03]];
+      const out = A(o) === 'maurya' ? [['manjira', 0, 1, 1], ['manjira', 0.05, 0.8, 1.04]] : [['steel', 0, 1, 1], ['steel', 0.06, 0.8, 1.03]];
+      out.push(['woundDrip', 0.08, 0.5, 1], ['woundDrip', 0.16, 0.5, 1.06]);
+      return out;
     }, h: 'clash' },
-    miss: { v: function (o) { return A(o) === 'maurya' ? [['bansuri', 0, 1, 1]] : [['shaku', 0, 1, 1]]; } },
+    miss: { v: function (o) {
+      const out = [A(o) === 'maurya' ? ['bansuri', 0, 1, 1] : ['shaku', 0, 1, 1]];
+      if (o.block) { out.push(['shieldClang', 0, 1, A(o) === 'maurya' ? 0.9 : 1]); if (A(o) === 'maurya') out.push(['manjira', 0, 0.15, 1]); }
+      else out.push(['whoosh', 0, 0.7, 1.3]);
+      return out;
+    } },
     crit: { v: function (o) {
+      let out;
       if (A(o) === 'maurya') {
-        const out = [['conch', 0, 1, 1]];
+        out = [['conch', 0, 1, 1]];
         [0, 4, 7, 12].forEach(function (n, k) { out.push(['sitar', 0.16 + k * 0.03, 0.6, st(n)]); });
-        return out;
+      } else {
+        out = [['taikoBig', 0, 1, 1]];
+        [0, 1, 5, 7, 8, 12].forEach(function (n, k) { out.push(['koto', 0.04 + k * 0.045, 0.55 + 0.05 * k, st(n)]); });
+        out.push(['rin', 0.34, 0.6, 1]);
       }
-      const out = [['taikoBig', 0, 1, 1]];
-      [0, 1, 5, 7, 8, 12].forEach(function (n, k) { out.push(['koto', 0.04 + k * 0.045, 0.55 + 0.05 * k, st(n)]); });
-      out.push(['rin', 0.34, 0.6, 1]);
+      out.push(['impactBody', 0, 1, 0.85]);
+      if (o.victim) { const g = grunt(o.victim, 'uh'); out.push([g[0], 0.02, 0.55, g[1]]); }
       return out;
     }, h: 'crit' },
     ko: { v: function (o) {
@@ -425,7 +844,7 @@
       return out;
     }, h: 'ko' },
     armour: { v: function (o) { return A(o) === 'maurya' ? [['ghanta', 0, 1, 1], ['gong', 0, 0.35, 1.12]] : [['gong', 0, 1, 1]]; }, h: 'armour' },
-    turn: { v: function (o) { return [[bell(o), 0, 0.32, 1]]; } },
+    turn: { v: function (o) { return A(o) === 'maurya' ? [['tablaNa', 0, 0.3, 1], ['tablaTin', 0.06, 0.3, 1]] : [['shaku', 0, 0.22, 1]]; } },
     victory: { v: function (o) {
       const out = [], sc = SCALES[A(o)];
       if (A(o) === 'maurya') {
@@ -437,6 +856,7 @@
         for (let k = 0; k < sc.length; k++) out.push(['koto', 0.42 + k * 0.07, 0.55 + 0.02 * k, st(sc[k])]);
         out.push(['rin', 1.2, 0.4, 1]);
       }
+      if (o.voice && S.cries) cryVoices(o.voice, { army: o.army, tail: 'army' }, 0.5, 1.1).forEach(function (v) { out.push(v); });
       return out;
     }, h: 'victory' },
     defeat: { v: function (o) { return A(o) === 'maurya' ? [['bansuriLong', 0, 1, 1], ['bayan', 0.05, 0.35, 0.8]] : [['shakuLong', 0, 1, 1], ['taikoDon', 0.05, 0.35, 0.8]]; }, h: 'defeat' },
@@ -467,7 +887,46 @@
     heal: { v: function (o) { const p = pluck(o), sc = SCALES[A(o)]; return [[bell(o), 0, 0.2, 1.2], [p, 0.02, 0.5, st(sc[5])], [p, 0.11, 0.55, st(sc[7])]]; } },
     heat: { v: function () { return [['hyoshigi', 0, 1, 1], ['hyoshigi', 0.11, 0.9, 1.04]]; }, h: 'heat' },
     'check-ok': { v: function (o) { const p = pluck(o); return [[p, 0, 0.7, st(5)], [p, 0.09, 0.9, st(12)]]; } },
-    'check-fail': { v: function (o) { const p = pluck(o); return [[p, 0, 0.8, st(7)], [p, 0.12, 0.75, st(1)]]; } }
+    'check-fail': { v: function (o) { const p = pluck(o); return [[p, 0, 0.8, st(7)], [p, 0.12, 0.75, st(1)]]; } },
+    // ---- V3 battle screen (§3), cries (§6.2), clock and King's Duel (§3.7)
+    cry: { v: function (o) { return cryVoices(o.voice, o, 0.55, 0); } },
+    cryWin: { v: function (o) { const g = grunt(o.voice, 'ha'); return [[g[0], 0, 0.8, g[1]]]; } },
+    hurt: { v: function (o) { const g = grunt(o.voice, 'uh'); return [[g[0], 0, 0.8, g[1]]]; } },
+    shield: { v: function (o) { const out = [['shieldClang', 0, 1, A(o) === 'maurya' ? 0.9 : 1]]; if (A(o) === 'maurya') out.push(['manjira', 0, 0.15, 1]); return out; }, h: 'block' },
+    wound: { v: function () { return [['woundDrip', 0, 0.6, 1]]; }, h: 'wound' },
+    charge: { v: function () { return [['charge', 0, 0.22, 1]]; } },
+    perfect: { v: function () { return [['spirit', 0, 1, 1.12], ['crown', 0, 0.6, 1]]; } },
+    dieTick: { v: function (o) {
+      const i = Math.max(0, Math.min(13, o.i == null ? 0 : o.i)), rate = 1.25 - 0.45 * i / 13;
+      return [['dieTick', 0, 0.85 - 0.35 * i / 13, rate], [tintTick(o), 0, 0.3, rate]];
+    }, h: 'tick' },
+    dieClack: { v: function (o) { const k = Math.max(0, o.k || 0); return [['dieClack', 0, 0.9 * (1 - k / 5) + 0.1, 1 + 0.03 * k]]; } },
+    dieTeeter: { v: function () { return [['dieTeeter', 0, 0.5, 1]]; } },
+    dieTip: { v: function () { return [['dieTick', 0, 0.6, 0.7]]; } },
+    dieSettle: { v: function () { return [['land', 0, 1, 1], ['dieClack', 0, 1, 0.85], ['dieClack', 0.07, 0.35, 0.95], ['dieClack', 0.12, 0.15, 1.0]]; }, h: 'dieLand' },
+    winSting: { v: function (o) {
+      const out = [], m = o.mini ? 0.6 : 1, M = A(o) === 'maurya', p = M ? 'sitar' : 'koto', notes = M ? [0, 4, 7, 12] : [0, 5, 7, 12];
+      notes.forEach(function (n, k) { out.push([p, k * 0.07, (0.6 + 0.2 * k / 3) * m, st(n)]); });
+      if (o.mini) return out;
+      if (M) out.push(['tablaDha', 0, 1, 1], ['ghanta', 0.28, 0.3, 1], ['ghungroo', 0.30, 0.3, 1]);
+      else out.push(['taikoBig', 0, 0.8, 1], ['rin', 0.28, 0.35, 1]);
+      out.push(['confettiPop', 0, 0.8, 1]);
+      if (o.voice) { const g = grunt(o.voice, 'ha'); out.push([g[0], 0.05, 0.5, g[1]]); }
+      return out;
+    }, h: 'confetti' },
+    confetti: { v: function () { return [['confettiPop', 0, 0.8, 1]]; }, h: 'confetti' },
+    clockTick: { v: function (o) { return [['clockTick', 0, 0.35, o.last ? 1.15 : 1.0]]; }, h: 'tick' },
+    timeUp: { v: function (o) {
+      const ar = [].concat(o.armies || [], o.army || []), mr = ar.indexOf('maurya') >= 0;
+      return [['taikoBig', 0, 1.0, 1], ['rin', 0.12, 0.5, 1], mr ? ['conch', 0.2, 0.35, 1] : ['shaku', 0.2, 0.3, 1]];
+    }, h: 'peril' },
+    tallyTick: { v: function (o) { const k = o.k || 0; return [['dieTick', 0, 0.5, 1.0 + 0.04 * k], [pluck(o), 0, 0.25, st(MOVE_NOTES[A(o)][k % MOVE_NOTES[A(o)].length])]]; }, h: 'tick' },
+    duelStart: { v: function (o) {
+      const vs = o.voices || [], out = [];
+      if (S.cries) vs.slice(0, 2).forEach(function (id, k) { cryVoices(id, { tail: 'echo' }, 0.45, k * 0.5).forEach(function (v) { out.push(v); }); });
+      out.push(['taikoDon', 1.1, 1, 1]);
+      return out;
+    } }
   };
   const ALIAS = {
     pick: 'select', place: 'move', 'dice-land': 'land', diceLand: 'land', dieLand: 'land', roll: 'tick',
@@ -490,7 +949,12 @@
   function cueOpts(opts) {
     opts = opts || {};
     const p = opts.piece || null;
-    return { army: opts.army === 'maurya' || opts.army === 'tokugawa' ? opts.army : (p ? armyOf(p) : S.army), cls: opts.cls || (p && p.cls) || null };
+    const o = Object.assign({}, opts);
+    o.army = opts.army === 'maurya' || opts.army === 'tokugawa' ? opts.army : (p ? armyOf(p) : (opts.army || S.army));
+    o.cls = opts.cls || (p && p.cls) || null;
+    if (!o.art && p) o.art = p.art || (p.persona && p.persona.art) || (p.skin ? String(p.skin).replace(/^.*\/|\.webp$/g, '') : '');
+    if (o.reduced == null) o.reduced = S.reduced;
+    return o;
   }
   /** the voice list of a cue (pure; r is seeded) */
   function voices(cue, opts, seed) {
@@ -504,12 +968,14 @@
     sr = sr || 22050;
     const vs = voices(cue, opts, (opts && opts.seed) || 1);
     let len = 1;
-    vs.forEach(function (v) { const b = renderPrim(v[0], sr); len = Math.max(len, Math.ceil(v[1] * sr + b.length / v[3])); });
+    vs.forEach(function (v) { const b = renderPrim(v[0], sr); if (b) len = Math.max(len, Math.ceil(v[1] * sr + (b.length - Math.round((v[4] || 0) * sr)) / v[3])); });
     const out = new Float32Array(len);
     vs.forEach(function (v) {
-      const b = renderPrim(v[0], sr), o = Math.round(v[1] * sr), rate = v[3], n = Math.floor(b.length / rate);
+      const b = renderPrim(v[0], sr);
+      if (!b) return;
+      const o = Math.round(v[1] * sr), rate = v[3], off = Math.round((v[4] || 0) * sr), n = Math.floor((b.length - off) / rate);
       for (let i = 0; i < n && o + i < len; i++) {
-        const x = i * rate, k = Math.floor(x), f = x - k;
+        const x = off + i * rate, k = Math.floor(x), f = x - k;
         out[o + i] += v[2] * (b[k] * (1 - f) + (k + 1 < b.length ? b[k + 1] : 0) * f);
       }
     });
@@ -519,8 +985,16 @@
   // ------------------------------------------------------------------ runtime
   const S = {
     ctx: null, master: null, sfx: null, comp: null, buffers: {}, volume: 0.6, muted: false, haptics: true, army: 'tokugawa',
-    voices: [], playCount: 0, bound: false
+    voices: [], playCount: 0, bound: false, cries: true, reduced: false
   };
+  (function readSettings() {       // bc1.settings.cries (default on) — the shell writes it; setCries() keeps us in sync
+    try {
+      const ls = typeof localStorage !== 'undefined' ? localStorage : null, raw = ls && ls.getItem('bc1.settings');
+      const s = raw ? JSON.parse(raw) : null;
+      if (s && s.cries === false) S.cries = false;
+      if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) S.reduced = true;
+    } catch (e) { /* storage blocked */ }
+  })();
   function AC() { return G.AudioContext || G.webkitAudioContext || null; }
   function ready() { return !!(S.ctx && Object.keys(S.buffers).length === Object.keys(PRIMS).length); }
   function applyGain() {
@@ -528,10 +1002,14 @@
     const v = S.muted ? 0 : S.volume, t = S.ctx.currentTime;
     try { S.master.gain.cancelScheduledValues(t); S.master.gain.setTargetAtTime(v, t, 0.015); } catch (e) { S.master.gain.value = v; }
   }
-  function ensureBuffer(name) {
+  function ensureBuffer(name, lazyOnly) {
     let b = S.buffers[name];
-    if (b || !S.ctx || !PRIMS[name]) return b || null;
-    const sr = S.ctx.sampleRate, data = renderPrim(name, sr);
+    if (b || !S.ctx) return b || null;
+    const dyn = !PRIMS[name];
+    if (dyn && !/^(cry|grunt):/.test(name)) return null;
+    if (dyn && lazyOnly && /^cry:/.test(name) && !CRY_CACHE[name + '@22050']) return null;   // a cry not rendered yet: the bubble only (grunts are tiny: render now)
+    const sr = dyn ? 22050 : S.ctx.sampleRate, data = renderPrim(name, sr);
+    if (!data) return null;
     b = S.ctx.createBuffer(1, data.length, sr);
     if (b.copyToChannel) b.copyToChannel(data, 0); else b.getChannelData(0).set(data);
     S.buffers[name] = b;
@@ -593,17 +1071,20 @@
     opts = opts || {};
     const id = cueId(cue);
     if (!id) return 0;
+    if (id === 'cry' && !S.cries) return 0;            // Battle cries: Off keeps the bubble (UI) and drops only the voice
     const def = CUES[id];
-    if (opts.haptic !== false && def.h) haptic(def.h);
+    if (opts.haptic !== false && def.h) haptic(typeof def.h === 'function' ? def.h(cueOpts(opts)) : def.h);
     if (!S.ctx || S.muted) return 0;
     if (S.ctx.state === 'suspended' && S.ctx.resume) S.ctx.resume().catch(function () {});
+    if ((id === 'cry' || id === 'victory') && opts.voice && !CRY_CACHE['cry:' + opts.voice + '@22050']) prerenderVoices([opts.voice]);   // ready next time
     const vs = voices(id, opts, ++S.playCount);
     const now = S.ctx.currentTime + 0.005 + (opts.when || 0), g0 = opts.gain == null ? 1 : opts.gain, rt = opts.rate || 1;
     const t = S.ctx.currentTime;
     S.voices = S.voices.filter(function (v) { return v.end > t; });
     let n = 0;
+    const started = [];
     vs.forEach(function (v) {
-      const b = ensureBuffer(v[0]);
+      const b = ensureBuffer(v[0], true);
       if (!b) return;
       while (S.voices.length >= 28) { const old = S.voices.shift(); try { old.src.stop(); } catch (e) { /* ended */ } }
       const src = S.ctx.createBufferSource(), g = S.ctx.createGain();
@@ -611,12 +1092,34 @@
       src.playbackRate.value = v[3] * rt;
       g.gain.value = v[2] * g0;
       src.connect(g); g.connect(S.sfx);
-      const at = now + v[1];
-      src.start(at);
-      S.voices.push({ src, end: at + b.duration / (v[3] * rt) });
+      const at = now + v[1], off = v[4] || 0;
+      if (opts.loop) src.loop = true;
+      src.start(at, off);
+      const rec = { src, g, end: opts.loop ? Infinity : at + (b.duration - off) / (v[3] * rt) };
+      S.voices.push(rec); started.push(rec);
       n++;
     });
+    if (opts.loop) {                                   // the HOLD hum: a handle that fades out in 20 ms
+      return { n, stop: function () {
+        started.forEach(function (r) {
+          try { const t = S.ctx.currentTime; r.g.gain.setTargetAtTime(0, t, 0.007); r.src.stop(t + 0.03); } catch (e) { try { r.src.stop(); } catch (e2) { /* ended */ } }
+          r.end = 0;
+        });
+      } };
+    }
     return n;
+  }
+  /** render the cry prims of these voices one per tick (≈ 15–30 ms each) so a match start never janks */
+  function prerenderVoices(ids) {
+    const list = (ids || []).filter(Boolean).slice();
+    let k = 0;
+    (function step() {
+      if (k >= list.length) return;
+      const id = list[k++];
+      try { dynPrim('cry:' + id, 22050); if (S.ctx) ensureBuffer('cry:' + id); } catch (e) { /* skip a bad voice */ }
+      setTimeout(step, 0);
+    })();
+    return list.length;
   }
 
   function setVolume(v) { S.volume = Math.max(0, Math.min(1, +v || 0)); applyGain(); return S.volume; }
@@ -626,6 +1129,9 @@
 
   return { audio: {
     play, unlock, init: unlock, haptic, setVolume, mute, armyOf,
+    gait, cryRender, prerender: prerenderVoices, voiceOf,
+    setCries: function (on) { S.cries = !!on; return S.cries; }, criesOn: function () { return S.cries; },
+    setReduced: function (on) { S.reduced = !!on; return S.reduced; },
     setMuted: function (on) { return mute(!!on); },
     toggleMute: function () { return mute(); },
     getVolume: function () { return S.volume; },
@@ -635,6 +1141,6 @@
     setArmy: function (army) { if (army === 'tokugawa' || army === 'maurya') S.army = army; return S.army; },
     ready, cues: function () { return Object.keys(CUES); }, aliases: function () { return Object.keys(ALIAS); },
     HAPTIC,
-    synth: { PRIMS, render: renderPrim, renderCue, voices, totalSeconds, CUES, SCALES }
+    synth: { PRIMS, render: renderPrim, renderCue, voices, totalSeconds, CUES, SCALES, cryRender, cryInfo, gait, VTYPE }
   } };
 });

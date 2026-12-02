@@ -23,19 +23,20 @@
     'btn.home': 'HOME', 'btn.skip': 'Skip', 'btn.close': 'Close', 'btn.back': 'Back', 'lang.en': 'EN', 'lang.ru': 'RU',
     'hub.campaign': 'Campaign', 'hub.army': 'Army', 'hub.mode': '{board} · {opp}', 'hub.saved': 'Round {n} · vs {opp}',
     'a11y.sound': 'Sound', 'a11y.settings': 'Settings', 'a11y.pause': 'Pause', 'a11y.prevArmy': 'Previous army', 'a11y.nextArmy': 'Next army',
-    'opp.easy': 'Easy', 'opp.normal': 'Normal', 'opp.hard': 'Hard', 'opp.friend': 'vs Friend', 'board.8': '8×8', 'board.6': '6×6 Blitz',
-    'play.opponent': 'Opponent', 'play.board': 'Board', 'play.army': 'Army',
+    'opp.easy': 'Easy', 'opp.normal': 'Normal', 'opp.hard': 'Hard', 'opp.friend': 'vs Friend',
+    'play.opponent': 'Opponent', 'play.army': 'Army',
     'army.tokugawa': 'Tokugawa', 'army.maurya': 'Maurya', 'army.random': 'Random',
     'army.tokugawa.full': 'Tokugawa Shogunate', 'army.maurya.full': 'Maurya Empire', 'army.title': 'ARMY',
     'howto.title': 'HOW TO WIN', 'howto.r1': 'Troops move like chess pieces', 'howto.r2': 'Tap an enemy to attack. Roll 7+ to hit',
-    'howto.r3': 'Defeat the King, or get 10 👑', 'howto.r3b': 'Defeat the King, or get 7 👑', 'howto.more': 'How to play',
+    'howto.r3': 'Defeat the King, or lead when time runs out', 'howto.more': 'How to play',
     'howto.c1.t': 'Moves', 'howto.c1.b': 'Troops move like chess pieces. A pawn on the far row becomes a Queen.',
     'howto.c2.t': 'The Scale', 'howto.c2.b': 'MISS: nothing. CLASH: both lose 1 ❤. HIT: they lose ⚔ hearts. CRIT: instant K.O.',
     'howto.c3.t': 'Bonuses', 'howto.c3.b': 'Each ★ adds 5%. The % on an enemy already counts everything.',
-    'howto.c4.t': 'Crowns', 'howto.c4.b': 'Defeat troops to earn 👑. First to the target wins.',
+    'howto.c4.t': 'Clock & points', 'howto.c4.b': '5:00 per match. Beat the King to win at once. At 0:00 captures score ♟1 ♞3 ♝3 ♜5 ♛9, then the Kings duel for +5.',
     'howto.c5.t': 'Stars', 'howto.c5.b': 'A K.O. earns a ★. At ★★★ a troop becomes a Legend: +1 ❤.',
     'howto.c6.t': 'King\'s Armour', 'howto.c6.b': 'An unhurt King can\'t be K.O.\'d in one blow.',
-    'howto.c7.t': 'Cards', 'howto.c7.b': '+1 Spirit each turn. One card per turn, before you act.',
+    'howto.c7.t': 'Elixir', 'howto.c7.b': '+1 each turn. Full bar = one ⚡ SPECIAL attack.',
+    'howto.c8.t': 'Throw the die', 'howto.c8.b': 'Hold the button. Let go on gold: +5%.',
     'match.yourTurn': 'YOUR TURN', 'match.you': 'You', 'match.thinking': 'Thinking…', 'match.turnsLeft': '{n} turns left · most 👑 wins',
     'match.needSpirit': 'Need {n} Spirit', 'match.spirit': 'Spirit', 'match.captain': 'Captain', 'hint.details': 'Tap again for details',
     'fx.miss': 'MISS', 'fx.clash': 'CLASH!', 'fx.hit': 'HIT!', 'fx.crit': 'CRIT!', 'fx.ko': 'K.O.!', 'fx.armour': 'ARMOUR!',
@@ -263,8 +264,21 @@
   function rankOf(kos) { var r = CAREER_RANKS[0]; CAREER_RANKS.forEach(function (x) { if ((kos || 0) >= x.at) r = x; }); return r.id; }
   var FALLBACK_ART = {
     tokugawa: { K: 'jp-shogun-ieyasu', Q: 'jp-queen', N: 'jp-rider', B: 'jp-archer', R: 'jp-fortress-general', P: 'jp-ashigaru' },
-    maurya: { K: 'in-king', Q: 'in-queen', N: 'in-elephant', B: 'in-archer', R: 'in-mace-warrior', P: 'in-warrior' }
+    maurya: { K: 'in-king', Q: 'in-queen', N: 'in-elephant', B: 'in-archer', R: 'in-mace-warrior', P: 'in-warrior' },
+    china: { K: 'china-king', Q: 'china-queen', N: 'china-knight', B: 'china-bishop', R: 'china-rook', P: 'china-pawn' }
   };
+  /** the playable armies, in hub order (V3 §2.1 ARMY_IDS; a new army in data.js shows up here with no code change) */
+  function armyIds() {
+    var D = BC.data || {};
+    var ids = Array.isArray(D.ARMY_IDS) && D.ARMY_IDS.length ? D.ARMY_IDS.slice() : Object.keys(D.ARMIES || { tokugawa: 1, maurya: 1 });
+    return ids.filter(function (id) { var a = D.ARMIES && D.ARMIES[id]; return !a || !!a.pieces8; });
+  }
+  /** team colour id of an army: ARMIES[id].team ('tk' | 'mr' | 'cn' | …) */
+  function teamOf(army) {
+    var a = BC.data && BC.data.ARMIES && BC.data.ARMIES[army];
+    if (a && a.team) return a.team;
+    return army === 'maurya' ? 'mr' : army === 'china' ? 'cn' : 'tk';
+  }
   function rosterEntry(state, p) {
     var D = BC.data;
     if (!p || !D || !D.ROSTER) return null;
@@ -283,6 +297,9 @@
     if (!p) return null;
     var sc = M.script && sameMatch(state) ? M.script : null;
     var r = p.skin ? null : rosterEntry(state, p);
+    if (!r && !p.skin && p.rid && BC.data && BC.data.ROSTER) {      // lesson / mission pieces carry 'army.slot'
+      var rp = String(p.rid).split('.'); r = (BC.data.ROSTER[rp[0]] || {})[rp[1]] || null;
+    }
     var army = p.army in FALLBACK_ART ? p.army : (String(p.skin || '').indexOf('in-') >= 0 ? 'maurya' : 'tokugawa');
     var cls = p.cls, startCls = p.promoted ? 'P' : cls;
     var art = p.skin ? cut(p.skin) : (r ? cut(r.art) : cut(FALLBACK_ART[army][startCls] || FALLBACK_ART[army].P));
@@ -311,10 +328,13 @@
     state = state || M.state;
     if (!state) return 'tk';
     if (M.script && M.script.teamBySide && sameMatch(state)) return side === 'p1' ? 'mr' : 'tk';
-    return state.players[side].army === 'maurya' ? 'mr' : 'tk';
+    return teamOf(state.players[side].army);
   }
   function armyLabel(army) {
     if (army === 'tokugawa' || army === 'maurya') return T('army.' + army);
+    try { if (BC.i18n && BC.i18n.has && BC.i18n.has('army.' + army)) return T('army.' + army); } catch (e) { /* no i18n */ }
+    var A = BC.data && BC.data.ARMIES && BC.data.ARMIES[army];
+    if (A) return A.short || A.name || String(army);
     try { var f = BC.campData && BC.campData.FACTIONS && BC.campData.FACTIONS[army]; if (f) return TX(f.name); } catch (e) { /* none */ }
     return String(army || '');
   }
@@ -326,6 +346,7 @@
 
   // ================================================================== storage (§13.9)
   var KEYS = { settings: 'bc1.settings', progress: 'bc1.progress', match: 'bc2.match', campaign: 'bc2.campaign', lang: 'bc1.lang' };
+  var MATCH_V = 3;                     // V3 §2.9: saves older than v3 (or on a board that no longer exists) are dropped
   var oldSaveCleared = false;
   function load(key, ver) {
     try {
@@ -339,9 +360,23 @@
   function store(key, v) { try { win().localStorage.setItem(key, JSON.stringify(v)); return true; } catch (e) { return false; } }
   function drop(key) { try { win().localStorage.removeItem(key); } catch (e) { /* private mode */ } }
 
-  var SETTINGS0 = { v: 1, volume: 0.7, muted: false, vibration: true, speed: 'normal', reducedMotion: false };
+  var VIEWS = ['cinematic', 'hybrid', 'classic'];
+  var SETTINGS0 = { v: 1, volume: 0.7, muted: false, vibration: true, speed: 'normal', reducedMotion: false, view: 'cinematic', cries: true };
+  function normView(v) { return VIEWS.indexOf(v) >= 0 ? v : 'cinematic'; }
+  var LESSON_IDS = ['move', 'fight', 'special', 'win'];
   function progress0() {
-    return { v: 1, matches: 0, wins: 0, lossStreak: 0, career: {}, cardsUnlocked: false, tutorialDone: false, lastSetup: null, hints: {} };
+    return { v: 1, matches: 0, wins: 0, draws: 0, lossStreak: 0, career: {}, cardsUnlocked: false, tutorialDone: false, lastSetup: null, hints: {},
+      lessons: { move: false, fight: false, special: false, win: false }, chooserSeen: false };
+  }
+  /** old saves: tutorialDone ⇒ all four lessons done (V3 §4.3) */
+  function migrateProgress(p) {
+    p.career = p.career || {}; p.hints = p.hints || {};
+    var L = p.lessons && typeof p.lessons === 'object' ? p.lessons : {};
+    p.lessons = {};
+    LESSON_IDS.forEach(function (id) { p.lessons[id] = !!L[id] || !!p.tutorialDone; });
+    p.tutorialDone = LESSON_IDS.every(function (id) { return p.lessons[id]; }) || !!p.tutorialDone;
+    if (typeof p.draws !== 'number') p.draws = 0;
+    return p;
   }
   var settings = Object.assign({}, SETTINGS0);
   var progress = progress0();
@@ -353,10 +388,22 @@
     var sys = false;
     try { sys = !!(win().matchMedia && win().matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { sys = false; }
     if (settings.reducedMotion || sys) html.setAttribute('data-motion', 'reduced'); else html.removeAttribute('data-motion');
+    settings.view = normView(settings.view);
+    if (html.getAttribute('data-view') !== settings.view) html.setAttribute('data-view', settings.view);
     audioCall('setVolume', settings.volume);
     audioCall('setHaptics', !!settings.vibration);
     audioCall('setMuted', !!settings.muted);
+    audioCall('setCries', settings.cries !== false);
   }
+  /** VIEW toggle (V3 §4.4): Heroes / Hybrid / Classic, live, persisted in bc1.settings.view */
+  function setView(v, quiet) {
+    v = normView(v);
+    if (settings.view === v) return;
+    settings.view = v; saveSettings();
+    if (hasDOM) document.dispatchEvent(new CustomEvent('bc:view', { detail: { view: v } }));
+    if (!quiet) toast(T('view.toast', { name: T('view.' + v) }));
+  }
+  function setCries(on) { settings.cries = !!on; saveSettings(); }
   function reducedMotion() { return hasDOM && document.documentElement.getAttribute('data-motion') === 'reduced'; }
 
   // ================================================================== params (?test=1&speed=instant&seed=7)
@@ -421,7 +468,7 @@
   }
 
   // ================================================================== router
-  var ROUTES = ['hub', 'match', 'results', 'army', 'campaign', 'settings', 'howto'];
+  var ROUTES = ['hub', 'match', 'results', 'army', 'campaign', 'settings', 'howto', 'tutorial'];
   var current = null, currentName = null, routeParams = {};
   function parseHash() {
     var h0 = (win().location && win().location.hash || '').replace(/^#\/?/, '').split('?')[0];
@@ -471,21 +518,23 @@
       if (top) { if (top._close) top._close(); e.preventDefault(); return; }
     }
     if (current && typeof current.onKey === 'function' && current.onKey(e) === true) { e.preventDefault(); return; }
-    if (e.key === 'Escape' && (currentName === 'settings' || currentName === 'army')) { e.preventDefault(); go('hub'); return; }
+    if (e.key === 'Escape' && (currentName === 'settings' || currentName === 'army' || currentName === 'tutorial' || currentName === 'howto')) { e.preventDefault(); go('hub'); return; }
     if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !/input|textarea|select/i.test(e.target.tagName)) toggleMute();
   }
 
   // ================================================================== match controller (BC.match)
   function E() { return BC.engine; }
   var M = { state: null, script: null, meta: null, stats: null, busy: false, view: null, finished: false, ui: null, _aiToken: 0, guide: null,
-    paused: false, _pauseP: null, _unpause: null };
-  /* pause (§4.6): the AI and event playback wait while the pause sheet is open */
+    paused: false, _pauseP: null, _unpause: null, lesson: null, _playing: false };
+  /* pause (§4.6): the AI and event playback wait while the pause sheet / ☰ panel is open; the clock holds too */
   M.pause = function () {
+    clock.pause('menu');
     if (M.paused) return;
     M.paused = true;
     M._pauseP = new Promise(function (r) { M._unpause = r; });
   };
   M.unpause = function () {
+    clock.resume('menu');
     if (!M.paused) return;
     M.paused = false;
     var r = M._unpause; M._unpause = null; M._pauseP = null;
@@ -505,58 +554,81 @@
   /** the side drawn at the bottom: the human (vs AI) or always p1 (vs Friend: no board flip, §4.9) */
   M.bottomSide = function () { if (!M.state) return 'p1'; return M.state.cfg.human.length === 1 ? M.state.cfg.human[0] : 'p1'; };
   M.flipped = function () { return M.bottomSide() === 'p2'; };
-  M.myTurn = function () { return !!(M.state && !M.state.over && M.isHuman(M.state.turn) && !M.busy); };
+  M.myTurn = function () { return !!(M.state && !M.state.over && M.isHuman(M.state.turn) && !M.busy && !(M.lesson && M.lesson.done)); };
   M.hotseat = function () { return !!(M.state && M.state.cfg.human.length > 1); };
   M.speed = speed;
   M.tierHas = function (flag) {
     var T0 = M.state && BC.data.TIERS[M.state.cfg.tier];
     return !!(T0 && T0[flag]);
   };
-  M.cardsOn = function () { return M.tierHas('cards') && !(M.state.cfg.mode === 'tutorial'); };
+  /* V3 removes the hand of cards from every mode (D4); legacy tiers keep the flag for old saves only */
+  M.cardsOn = function () { return M.tierHas('cards') && ['tutorial', 'lesson'].indexOf(M.state.cfg.mode) < 0 && !M.tierHas('elixir'); };
   M.oppLabel = function () { return T(OPP_KEY[(M.meta && M.meta.opponent) || 'veteran'] || 'opp.normal'); };
+  /** 'quick' | 'friend' | 'lesson' | 'mission' | 'campaign' (legacy script) */
+  M.kind = function () { return (M.meta && M.meta.kind) || (M.script ? 'campaign' : (M.hotseat() ? 'friend' : 'quick')); };
 
   function randomSeed() {
     try { var a = new Uint32Array(1); win().crypto.getRandomValues(a); return a[0] >>> 0; } catch (e) { return (Date.now() * 2654435761) >>> 0; }
   }
-  function otherArmy(a) { return a === 'tokugawa' ? 'maurya' : 'tokugawa'; }
-  function tierFor(kind) {
-    var TI = BC.data.TIERS;
-    if (kind === 'quick') return TI.quick ? 'quick' : 1;
-    return TI.basic ? 'basic' : 1;
+  /** the next playable army after `a` (V3 §4.2: never a hard-coded pair) */
+  function otherArmy(a) {
+    var ids = armyIds(); if (!ids.length) return a === 'tokugawa' ? 'maurya' : 'tokugawa';
+    var i = ids.indexOf(a);
+    return ids[(i + 1) % ids.length] === a ? (ids[0] === a ? ids[1] || a : ids[0]) : ids[(i + 1) % ids.length];
   }
-  function deckFor(army) { var A = BC.data.ARMIES[army]; return (A.deck || A.starter).slice(); }
+  /** a seeded pick among the armies that are not `a` (the 🎲 rival) */
+  function randomRival(a, seed) {
+    var pool = armyIds().filter(function (x) { return x !== a; });
+    if (!pool.length) return otherArmy(a);
+    return pool[((seed >>> 5) >>> 0) % pool.length];
+  }
+  function tierFor() {
+    var TI = BC.data.TIERS;
+    return TI.v3 ? 'v3' : (TI.basic ? 'basic' : 1);
+  }
+  function matchMs() {
+    if (params.clock != null && isFinite(+params.clock) && +params.clock > 0) return Math.round(+params.clock * 1000);
+    return (BC.data && BC.data.MATCH_MS) || 300000;
+  }
+  function deckFor(army) { var A = BC.data.ARMIES[army]; return ((A && (A.deck || A.starter)) || []).slice(); }
 
-  /** opts: {board:'sekigahara8'|'dhauli6', opponent:'rookie'|'veteran'|'warlord'|'hotseat', army, seed?, tutorial?} */
+  /** V3 §9.2: M.start({kind:'quick'|'friend'|'lesson'|'mission', lesson, mission, army, rival, opponent, seed}).
+   *  Legacy shapes still work: {opponent:'hotseat'} = friend, {tutorial:true} = lesson 1. */
   M.start = function (opts) {
     opts = opts || {};
     M.script = null;
     var seed = opts.seed != null ? opts.seed >>> 0 : (params.seed != null ? (+params.seed >>> 0) : randomSeed());
-    var hot = opts.opponent === 'hotseat';
-    var army = opts.army === 'random' || !opts.army ? ((seed >>> 3) & 1 ? 'tokugawa' : 'maurya') : opts.army;
-    var cfg, meta;
-    if (opts.tutorial) {
-      var TU = BC.data.TUTORIAL || {};
-      cfg = { board: 'dhauli6', tier: tierFor('basic'), mode: 'tutorial', armies: { p1: army, p2: otherArmy(army) },
-        ai: { p1: null, p2: 'rookie' }, human: ['p1'], seed: TU.seed != null ? TU.seed : 1600, speed: speed() };
-      meta = { opponent: 'rookie', army: army, humanSide: 'p1', tutorial: true };
-    } else {
-      var first = E().coinFlip(seed);
-      var humanSide = hot || first === 0 ? 'p1' : 'p2', aiSide = humanSide === 'p1' ? 'p2' : 'p1';
-      var armies = {}; armies[humanSide] = army; armies[aiSide] = otherArmy(army);
-      var ai = { p1: null, p2: null }; if (!hot) ai[aiSide] = opts.opponent || 'veteran';
-      var tier = (hot || !progress.cardsUnlocked) ? tierFor('basic') : tierFor('quick');
-      var decks = {}; decks.p1 = deckFor(armies.p1); decks.p2 = deckFor(armies.p2);
-      cfg = { board: opts.board || 'sekigahara8', tier: tier, mode: hot ? 'hotseat' : 'ai', armies: armies, ai: ai,
-        human: hot ? ['p1', 'p2'] : [humanSide], decks: decks, seed: seed, speed: speed() };
-      meta = { opponent: opts.opponent || 'veteran', army: army, humanSide: humanSide };
+    var kind = opts.kind || (opts.tutorial ? 'lesson' : (opts.opponent === 'hotseat' ? 'friend' : 'quick'));
+    var ids = armyIds();
+    var army = opts.army === 'random' || !opts.army || ids.indexOf(opts.army) < 0 ? ids[(seed >>> 3) % ids.length] : opts.army;
+    if (kind === 'lesson') { M.startLesson(opts.lesson || 'move', army, seed); return; }
+    if (kind === 'mission') {
+      var C = BC.campaign;
+      if (C && typeof C.buildCfg === 'function') {
+        var mc = C.buildCfg(opts.mission, army);
+        M.begin(E().newMatch(mc), { kind: 'mission', mission: opts.mission, opponent: (mc.ai && (mc.ai.p2 || mc.ai.p1)) || 'veteran', army: army, humanSide: 'p1' });
+        return;
+      }
+      kind = 'quick';
     }
-    M.begin(E().newMatch(cfg), meta);
+    var hot = kind === 'friend';
+    var rival = opts.rival && opts.rival !== 'random' && ids.indexOf(opts.rival) >= 0 && opts.rival !== army ? opts.rival : randomRival(army, seed);
+    var first = E().coinFlip(seed);
+    var humanSide = hot || first === 0 ? 'p1' : 'p2', aiSide = humanSide === 'p1' ? 'p2' : 'p1';
+    var armies = {}; armies[humanSide] = army; armies[aiSide] = rival;
+    var ai = { p1: null, p2: null }; if (!hot) ai[aiSide] = opts.opponent && opts.opponent !== 'hotseat' ? opts.opponent : 'veteran';
+    var tier = tierFor();
+    var cfg = { board: 'sekigahara8', tier: tier, mode: hot ? 'hotseat' : 'ai', armies: armies, ai: ai,
+      human: hot ? ['p1', 'p2'] : [humanSide], seed: seed, speed: speed(), clock: { ms: matchMs() } };
+    if (BC.data.TIERS[tier] && BC.data.TIERS[tier].cards) { cfg.decks = { p1: deckFor(armies.p1), p2: deckFor(armies.p2) }; }
+    M.begin(E().newMatch(cfg), { kind: kind, opponent: hot ? 'hotseat' : ai[aiSide], army: army, rival: rival, humanSide: humanSide });
   };
   M.begin = function (state, meta) {
     M._aiToken++; M.unpause();
-    M.state = state; M.finished = false; M.busy = false;
+    M.state = state; M.finished = false; M.busy = false; M._playing = false;
     M.stats = { kos: {}, attacks: 0 };
     M.meta = Object.assign({ lastMove: null, opponent: 'veteran', startedAt: Date.now(), humanAttacks: 0, yourTurnShown: false }, meta || {});
+    if (!M.meta.kind) M.meta.kind = M.script ? 'campaign' : (state.cfg.human.length > 1 ? 'friend' : 'quick');
     M.meta.startSlots = [];
     var hs = state.cfg.human;
     state.board.forEach(function (p) {
@@ -565,38 +637,42 @@
       if (sl && !p.skin) M.meta.startSlots.push({ id: p.id, key: p.army + '.' + sl });
     });
     M.ui = freshUI();
-    M.guide = state.cfg.mode === 'tutorial' ? guideFor(state) : null;
+    if (M.meta.kind !== 'lesson') { M.lesson = null; M.guide = null; }
+    clock.reset(state.cfg.clock && !M.script && M.meta.kind !== 'lesson' && M.meta.kind !== 'mission' ? (M.meta.clockMs != null ? M.meta.clockMs : state.cfg.clock.ms) : null);
     audioCall('setArmy', state.players[hs[0]].army);
     M.save();
   };
   M.save = function () {
-    if (!M.state || M.script || M.state.cfg.mode === 'tutorial') return;
+    if (!M.state || M.script || ['tutorial', 'lesson'].indexOf(M.state.cfg.mode) >= 0 || M.meta.kind === 'lesson' || M.meta.kind === 'mission') return;
     if (M.state.over) { drop(KEYS.match); return; }
-    store(KEYS.match, { v: 2, kind: 'match', tier: M.state.cfg.tier, state: M.state, meta: M.meta, stats: M.stats, savedAt: Date.now() });
+    if (clock.live()) M.meta.clockMs = Math.round(clock.left());
+    store(KEYS.match, { v: MATCH_V, kind: 'match', tier: M.state.cfg.tier, state: M.state, meta: M.meta, stats: M.stats, savedAt: Date.now() });
   };
+  function validSave(s) { return !!(s && s.state && !s.state.over && s.state.cfg && BC.data.BOARDS[s.state.cfg.board] && (s.state.size || 8) === 8); }
   M.resume = function () {
-    var s = load(KEYS.match, 2);
-    if (!s || !s.state || s.state.over || !BC.data.BOARDS[s.state.cfg.board]) return false;
+    var s = load(KEYS.match, MATCH_V);
+    if (!validSave(s)) return false;
     M._aiToken++; M.script = null;
     M.state = s.state; M.meta = s.meta || {}; M.stats = s.stats || { kos: {}, attacks: 0 };
-    M.ui = freshUI(); M.busy = false; M.finished = false; M.guide = null;
+    M.ui = freshUI(); M.busy = false; M.finished = false; M.guide = null; M.lesson = null; M._playing = false;
+    clock.reset(M.state.cfg.clock ? (M.meta.clockMs != null ? M.meta.clockMs : M.state.cfg.clock.ms) : null);
     return true;
   };
-  M.hasSave = function () { var s = load(KEYS.match, 2); return !!(s && s.state && !s.state.over); };
+  M.hasSave = function () { return validSave(load(KEYS.match, MATCH_V)); };
   M.savedSummary = function () {
-    var s = load(KEYS.match, 2); if (!s || !s.state) return null;
-    return { round: s.state.round, opponent: (s.meta && s.meta.opponent) || 'veteran', board: s.state.cfg.board };
+    var s = load(KEYS.match, MATCH_V); if (!validSave(s)) return null;
+    return { round: s.state.round, opponent: (s.meta && s.meta.opponent) || 'veteran', clockMs: s.meta && s.meta.clockMs,
+      army: s.meta && s.meta.army, rival: s.meta && s.meta.rival };
   };
   M.discard = function () { drop(KEYS.match); };
 
   // ------------------------------------------------------------------ the action path
-  /** forced faces: the campaign coach (§10.10) and the guided first match (§4.10) */
+  /** legacy campaign coach faces only (old saves of the v2 campaign); V3 lessons and missions never force a face (D10) */
   function decorate(action) {
     if (action.type !== 'attack') return action;
     var i = M.meta.humanAttacks++;
     var f = null;
     if (M.script && M.script.coach && M.script.coach.forceFaces && M.script.coach.forceFaces[i] != null) f = M.script.coach.forceFaces[i];
-    if (M.guide && M.guide.forceFace && i === 0) f = M.guide.forceFace;
     if (f == null) return action;
     if (f === 'clash6') {
       var o = null; try { o = E().odds(M.state, action.from, action.to, { strike: action.strike }); } catch (e) { o = null; }
@@ -605,11 +681,18 @@
     }
     return Object.assign({}, action, { face: f, scripted: true });
   }
+  function preRollOn() { return !!(BC.fx && typeof BC.fx.preRoll === 'function'); }
   M.act = function (action, opts) {
     opts = opts || {};
-    if (!M.state || M.state.over) return false;
+    if (!M.state || M.state.over || (M.lesson && M.lesson.done)) return false;
     if (M.busy && !opts.ai) return false;
     if (!opts.ai && !M.isHuman(M.state.turn)) return false;
+    /* a human attack goes through the battle screen's pre-roll half first (V3 §3: choose ATTACK/SPECIAL, HOLD) */
+    if (!opts.ai && !opts.rolled && action.type === 'attack' && preRollOn()) {
+      if (!legalFor(M.state, action)) { haptic([20, 40, 20]); if (M.view && M.view.nudge) M.view.nudge(); return false; }
+      M.attack(action.from, action.to, action);
+      return true;
+    }
     if (!opts.ai) action = decorate(action);
     var prev = M.state, res;
     try { res = E().apply(prev, action); }
@@ -619,12 +702,38 @@
     M.save();
     M.ui = freshUI();
     if (M.view && M.view.clearSelection) M.view.clearSelection();
-    if (M.guide) guideAdvance(action, prev);
+    if (M.lesson) lessonNote(action, res.events, prev);
     M.play(prev, res.events, action, !!opts.ai).then(function () {
       if (M.script && M.script.onResolved) { try { M.script.onResolved(action, res.events); } catch (e) { console.warn(e); } }
+      if (M.lesson && lessonCheck()) return;
       M.after();
     });
     return true;
+  };
+  /** V3 §9.2: a human attack. Clock holds 'cine' → BC.fx.preRoll (→ {special, power}) → apply → BC.fx.play → resume. */
+  M.attack = function (from, to, base) {
+    if (!M.myTurn()) return Promise.resolve(false);
+    var a0 = Object.assign({}, base || {}, { type: 'attack', from: from, to: to });
+    delete a0.special; delete a0.power;
+    if (!legalFor(M.state, a0)) return Promise.resolve(false);
+    M.busy = true; clock.pause('cine');
+    if (M.view) M.view.lock(true);
+    var s0 = M.state, token = M._aiToken;
+    var pre = preRollOn() ? Promise.resolve().then(function () { return BC.fx.preRoll({ state: s0, from: from, to: to, side: s0.turn, view: M.view, action: a0 }); }) : Promise.resolve(null);
+    return pre.catch(function (e) { console.error(e); return null; }).then(function (ch) {
+      M.busy = false;
+      if (M.view) M.view.lock(false);
+      if (M.state !== s0 || token !== M._aiToken) { clock.resume('cine'); return false; }   // time ran out or the match left meanwhile
+      ch = ch || {};
+      if (ch.cancel) { clock.resume('cine'); M.refresh(); return false; }
+      var a = Object.assign({}, a0);
+      if (ch.special) a.special = true;
+      if (ch.power) a.power = true;
+      var ok = M.act(a, { rolled: true });
+      if (!ok && (a.special || a.power)) ok = M.act(a0, { rolled: true });   // never lose the turn to a refused option
+      if (!ok) clock.resume('cine');
+      return ok;
+    });
   };
   function noteEvents(prev, events, action) {
     var actorHuman = M.isHuman(prev.turn);
@@ -640,12 +749,16 @@
     });
     M.meta.lastMoveAt = Date.now();
   }
+  function isBattle(events) { return (events || []).some(function (ev) { return ev.t === 'combat' || ev.t === 'duel' || ev.t === 'timeUp'; }); }
   M.play = function (prev, events, action, byAI) {
-    M.busy = true;
+    M.busy = true; M._playing = true;
+    var cine = isBattle(events);
+    if (cine) clock.pause('cine');
     if (M.view) M.view.lock(true);
     var p = (M.view && BC.fx && BC.fx.play) ? BC.fx.play(events, { prev: prev, state: M.state, view: M.view, action: action, byAI: byAI }) : Promise.resolve();
     return p.catch(function (e) { console.error(e); }).then(function () {
-      M.busy = false;
+      M.busy = false; M._playing = false;
+      if (cine) clock.resume('cine');
       if (M.view) M.view.lock(false);
       M.refresh();
     });
@@ -653,6 +766,9 @@
   M.after = function () {
     var s = M.state; if (!s) return;
     if (s.over) { M.finish(); return; }
+    if (M.lesson && M.lesson.done) return;
+    clock.start();
+    if (clock.live() && clock.left() <= 0) { M.timeUp(); return; }
     if (!M.isHuman(s.turn)) { M.aiTurn(); return; }
     M.beginHumanTurn();
   };
@@ -687,8 +803,8 @@
     gate.then(M.whenRunning).then(function () { t0 = Date.now(); return raf2(); }).then(function () {
       if (token !== M._aiToken || M.state !== s) return null;
       var action = null;
-      if (M.guide && M.guide.aiAction) action = M.guide.aiAction(s);
       if (!action && M.script && M.script.aiAction) { try { action = M.script.aiAction(s); } catch (e) { action = null; } }
+      if (!action && M.lesson) action = M.lessonAI(s);
       if (!action && s.cfg.mode === 'tutorial') action = M.tutorialAI(s);
       if (!action) action = M.chooseAI(s);
       return delay(Math.max(0, floor - (Date.now() - t0))).then(M.whenRunning).then(function () { return action; });
@@ -707,6 +823,7 @@
   M.chooseAI = function (s) {
     var side = s.turn, level = s.cfg.ai[side] || 'rookie', A = BC.ai, act = null;
     var opts = { level: level, side: side, now: aiClock, clock: aiClock, budget: 250, seed: s.cfg.seed, humanSide: s.cfg.human[0] };
+    if (clock.live() && M.state === s) opts.timeLeftMs = Math.max(0, Math.round(clock.left()));
     /* Quick Battle on Normal plays casual (QA r2: Normal routed new players in under a minute): no King shots before
        ply 8 and a looser pick. The campaign keeps its tuned fights. */
     if (level === 'veteran' && !M.script && s.cfg.mode === 'ai') { opts.casual = true; opts.slack = 0.55; opts.kingSafePly = 8; }
@@ -721,16 +838,19 @@
       }
     }
     if (act && act.promo) act = Object.assign({}, act, { promo: 'Q' });
+    if (act && act.special && !legalFor(s, act)) { act = Object.assign({}, act); delete act.special; }
     return act || fallbackAI(s);
   };
   function legalFor(s, a) { try { E().apply(s, a, { sim: true }); return true; } catch (e) { return false; } }
-  /* the guided first match is a lesson, not a test (QA r1: novices lost it in ~8 moves). After the scripted moves the
-     rookie AI only walks for its first 5 turns, never attacks the King, and 60% of the time makes a quiet move instead
-     of its best one. Deterministic per seed and ply, so the guide replays the same. */
+  function plainActs(s) {
+    return E().legalActions(s, { cards: false, strikes: false, fate: false, skills: false })
+      .filter(function (a) { return (a.type === 'move' || a.type === 'attack') && (!a.promo || a.promo === 'Q') && !a.special; });
+  }
+  /* a gentle opponent (kept for the legacy 'tutorial' mode): after the opening it only walks for its first 6 turns, never
+     attacks the King, and 60% of the time makes a quiet move. Deterministic per seed and ply. */
   M.tutorialAI = function (s, choose) {
     var side = s.turn, R = mulberry32(((s.cfg.seed || 1600) * 31 + s.ply * 977) >>> 0);
-    var acts = E().legalActions(s, { cards: false, strikes: false, fate: false, skills: false })
-      .filter(function (a) { return (a.type === 'move' || a.type === 'attack') && (!a.promo || a.promo === 'Q'); });
+    var acts = plainActs(s);
     if (!acts.length) return null;
     var kingSq = null; try { kingSq = E().kingSq(s, side === 'p1' ? 'p2' : 'p1'); } catch (e) { kingSq = null; }
     var quiet = acts.filter(function (a) { return a.type === 'move'; });
@@ -741,16 +861,33 @@
     if (best && best.type === 'attack' && best.to === kingSq) best = pick(quiet) || pick(acts.filter(function (a) { return a.to !== kingSq; }));
     return best;
   };
+  /* the lesson opponent (V3 §4.3): it never attacks, so nobody loses a lesson by accident. It walks its King first
+     (lesson 4: King only); a lesson's own goal never depends on what it does. Deterministic per seed and ply. */
+  M.lessonAI = function (s) {
+    var side = s.turn, R = mulberry32(((s.cfg.seed || 1601) * 131 + s.ply * 977) >>> 0);
+    var acts = plainActs(s);
+    if (!acts.length) return { type: 'pass' };
+    var kSq = null; try { kSq = E().kingSq(s, side); } catch (e) { kSq = null; }
+    var quiet = acts.filter(function (a) { return a.type === 'move'; });
+    var kingQuiet = quiet.filter(function (a) { return a.from === kSq; });
+    var L = M.lesson || {};
+    /* keep the King on its back two ranks, away from the action, and off the lesson's flag */
+    var calm = kingQuiet.filter(function (a) { var r = +a.to.slice(1); return (side === 'p2' ? r >= 7 : r <= 2) && a.to !== L.flag; });
+    var pool = calm.length ? calm : (kingQuiet.length ? kingQuiet : (L.id === 'win' ? [] : quiet.filter(function (a) { return a.to !== L.flag; })));
+    if (!pool.length) pool = L.id === 'win' && kingQuiet.length ? kingQuiet : quiet;
+    if (!pool.length) return { type: 'pass' };
+    return pool[Math.floor(R() * pool.length)];
+  };
   function fallbackAI(s) {
     var acts = E().legalActions(s, { cards: false, strikes: false, fate: false, skills: false })
-      .filter(function (a) { return a.type !== 'rest' && (!a.promo || a.promo === 'Q'); });
+      .filter(function (a) { return a.type !== 'rest' && (!a.promo || a.promo === 'Q') && !a.special; });
     if (!acts.length) return { type: 'pass' };
-    var best = null, bv = -1e9, V = { P: 1, N: 3, B: 3, R: 5, Q: 8, K: 6 };
+    var best = null, bv = -1e9, V = (BC.data && BC.data.MATERIAL) || { P: 1, N: 3, B: 3, R: 5, Q: 9, K: 0 };
     acts.forEach(function (a, i) {
       var v = ((s.ply * 7 + i * 13) % 17) / 100;
       if (a.type === 'attack') {
         var o = E().odds(s, a.from, a.to), d = s.board[E()._.I(s, a.to)];
-        if (o && d) v += o.kill * (V[d.cls] || 1) * 2 + o.hit * 0.5;
+        if (o && d) v += o.kill * (d.cls === 'K' ? 12 : (V[d.cls] || 1)) * 2 + o.hit * 0.5;
       }
       if (v > bv) { bv = v; best = a; }
     });
@@ -759,85 +896,395 @@
   function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function raf2() { return new Promise(function (r) { if (typeof requestAnimationFrame === 'function') requestAnimationFrame(function () { requestAnimationFrame(r); }); else setTimeout(r, 16); }); }
 
-  // ------------------------------------------------------------------ guided first match (§4.10)
-  var GUIDE_STEPS = [
-    { id: 'select', pointer: 'c2', line: 'guide.tapTroop', wait: { select: 'c2' } },
-    { id: 'move', pointer: 'c3', line: 'guide.move', wait: { move: ['c2', 'c3'] } },
-    { id: 'aiMove', ai: { move: ['d5', 'd4'] } },
-    { id: 'attack', pointer: 'd4', line: 'guide.attack', wait: { attack: ['c3', 'd4'] }, forceFace: 14 },
-    { id: 'goal', pointer: 'crowns', line: 'guide.goal', auto: 2500 }
+  // ------------------------------------------------------------------ TUTORIAL mode: lessons (V3 §4.3, D10)
+  /* The UI fallback for js/data.js LESSONS (core owns the data; ids, positions and goals per V3 §4.3). A core entry with
+     the same id wins field by field (setup, seed, elixirStart, flag…). Goals count actions, never outcomes, and no face
+     is ever forced, so every % shown in a lesson is the engine's true odds. */
+  var LESSONS_UI = [
+    { id: 'move', icon: 'N', seed: 1601, flag: 'c5', goal: { kind: 'reach', cls: 'N', sq: 'c5' },
+      setup: { p1: [{ sq: 'e1', cls: 'K' }, { sq: 'b1', cls: 'N' }, { sq: 'c1', cls: 'B' }, { sq: 'd2', cls: 'P' }, { sq: 'e2', cls: 'P' }],
+        p2: [{ sq: 'e8', cls: 'K' }, { sq: 'd7', cls: 'P' }] } },
+    { id: 'fight', icon: 'R', seed: 1602, goal: { kind: 'attacks', n: 2 },
+      setup: { p1: [{ sq: 'e1', cls: 'K' }, { sq: 'd1', cls: 'R' }, { sq: 'c3', cls: 'N' }, { sq: 'd4', cls: 'P' }],
+        p2: [{ sq: 'e8', cls: 'K' }, { sq: 'e5', cls: 'P' }, { sq: 'c6', cls: 'P' }, { sq: 'f6', cls: 'B' }] } },
+    { id: 'special', icon: 'Q', seed: 1603, elixirStart: { p1: 3, p2: 0 }, goal: { kind: 'special', n: 1 },
+      setup: { p1: [{ sq: 'e1', cls: 'K' }, { sq: 'd1', cls: 'Q' }, { sq: 'f3', cls: 'N' }, { sq: 'e4', cls: 'P' }],
+        p2: [{ sq: 'e8', cls: 'K' }, { sq: 'e6', cls: 'R' }, { sq: 'd6', cls: 'P' }] } },
+    { id: 'win', icon: 'K', seed: 1604, ai: 'rookie', goal: { kind: 'win' },
+      setup: { p1: [{ sq: 'g1', cls: 'K' }, { sq: 'd4', cls: 'Q' }, { sq: 'a1', cls: 'R' }, { sq: 'f2', cls: 'P' }, { sq: 'g2', cls: 'P' }, { sq: 'h2', cls: 'P' }],
+        p2: [{ sq: 'e8', cls: 'K' }, { sq: 'e7', cls: 'P' }] } }
   ];
-  function guideFor() {
-    var TU = BC.data.TUTORIAL || {};
-    var steps = GUIDE_STEPS;
-    if (TU.tier === 'basic' && Array.isArray(TU.steps) && TU.steps.length >= 4) {
-      steps = TU.steps.map(function (st, i) {
-        var g = Object.assign({}, GUIDE_STEPS[i] || {}, st);
-        if (st.wait && st.wait.select) g.pointer = st.wait.select;
-        else if (st.wait && st.wait.move) g.pointer = st.wait.move[1];
-        else if (st.wait && st.wait.attack) g.pointer = st.wait.attack[1];
-        return g;
+  /** the four lessons, merged with core's LESSONS when present */
+  function lessons() {
+    var core = (BC.data && Array.isArray(BC.data.LESSONS)) ? BC.data.LESSONS : [];
+    return LESSONS_UI.map(function (L) {
+      var c = core.filter(function (x) { return x && x.id === L.id; })[0];
+      var out = Object.assign({}, L, c || {});
+      out.goal = L.goal;                                        // the shell counts goals in its own (action) terms
+      var one = function (v) { return Array.isArray(v) ? v[0] : v; };
+      if (c && c.goal && c.goal.sq && L.goal.kind === 'reach' && typeof one(c.goal.sq) === 'string') { out.goal = Object.assign({}, L.goal, { sq: one(c.goal.sq) }); out.flag = one(c.goal.sq); }
+      if (c && typeof one(c.flag || c.flags) === 'string') out.flag = one(c.flag || c.flags);
+      if (typeof out.flag !== 'string') out.flag = L.flag || null;
+      out.icon = L.icon;
+      return out;
+    });
+  }
+  function lessonById(id) { return lessons().filter(function (L) { return L.id === id; })[0] || lessons()[0]; }
+  /** roster slot per class, in file order (K, Q, N1, N2, B1, …, P1…P8), so lesson troops are real people too */
+  function stampSlots(list, army) {
+    var n = {}, sorted = list.slice().sort(function (a, b) { return a.sq.charCodeAt(0) - b.sq.charCodeAt(0) || (+a.sq.slice(1)) - (+b.sq.slice(1)); });
+    var slotOf = {};
+    sorted.forEach(function (e) {
+      var c = e.cls; n[c] = (n[c] || 0) + 1;
+      slotOf[e.sq] = (c === 'K' || c === 'Q') ? c : c + n[c];
+    });
+    var R = BC.data && BC.data.ROSTER && BC.data.ROSTER[army];
+    return list.map(function (e) {
+      var x = Object.assign({}, e), slot = slotOf[e.sq];
+      if (R && R[slot] && !x.rid) { x.rid = army + '.' + slot; if (!x.art) x.art = R[slot].art; }
+      return x;
+    });
+  }
+  /** the engine cfg of a lesson (pure; exported for tests) */
+  M.lessonCfg = function (id, army, rival) {
+    var L = lessonById(id), D = BC.data;
+    army = army && D.ARMIES[army] ? army : 'tokugawa';
+    rival = rival && D.ARMIES[rival] && rival !== army ? rival : otherArmy(army);
+    if (typeof D.lessonCfg === 'function' && Array.isArray(D.LESSONS) && D.LESSONS.some(function (x) { return x.id === L.id; })) {
+      var cc = D.lessonCfg(L.id, army, rival);                // core's cfg (stamps the roster on the lesson troops)
+      cc.speed = speed(); cc.mode = 'lesson'; cc.clock = null;
+      return cc;
+    }
+    var board = D.BOARDS.skirmish8 ? 'skirmish8' : 'sekigahara8';
+    var setup = { p1: stampSlots(L.setup.p1, army), p2: stampSlots(L.setup.p2, rival) };
+    var cfg = { board: board, tier: tierFor(), mode: 'lesson', armies: { p1: army, p2: rival }, ai: { p1: null, p2: L.ai || 'rookie' },
+      human: ['p1'], seed: L.seed != null ? L.seed : 1601, speed: speed(), setup: setup, clock: null, lesson: L.id,
+      skirmish: { roundCap: 40, cap: 40, levels: false, rout: false } };
+    if (L.elixirStart) cfg.elixirStart = Object.assign({}, L.elixirStart);
+    if (!D.BOARDS.skirmish8) delete cfg.skirmish;
+    return cfg;
+  };
+  M.startLesson = function (id, army, seed) {
+    var L = lessonById(id);
+    var cfg = M.lessonCfg(L.id, army);
+    var idx = lessons().map(function (x) { return x.id; }).indexOf(L.id);
+    M.lesson = { id: L.id, idx: idx, n: lessons().length, goal: L.goal, flag: L.flag || null, attacks: 0, specials: 0, kingHits: 0,
+      selected: {}, react: null, done: false, failed: false, army: cfg.armies.p1 };
+    M.begin(E().newMatch(cfg), { kind: 'lesson', lesson: L.id, opponent: 'rookie', army: cfg.armies.p1, humanSide: 'p1' });
+    M.guide = lessonGuide();
+    emitLesson('start');
+  };
+  function emitLesson(type, extra) {
+    if (!hasDOM || !M.lesson) return;
+    document.dispatchEvent(new CustomEvent('bc:lesson', { detail: Object.assign({ type: type, lesson: M.lesson.id, idx: M.lesson.idx }, extra || {}) }));
+  }
+  function pieceAtSq(s, sq) { try { return s.board[E()._.I(s, sq)] || null; } catch (e) { return null; } }
+  function findPiece(s, side, cls) { return s.board.filter(function (p) { return p && p.side === side && p.cls === cls; })[0] || null; }
+  /** shortest legal knight walk to the flag (for the pointer) */
+  function knightStep(s, from, to) {
+    var f = function (q) { return [q.charCodeAt(0) - 97, +q.slice(1) - 1]; }, sq = function (c, r) { return String.fromCharCode(97 + c) + (r + 1); };
+    var seen = {}, Q = [[from, null]]; seen[from] = 1;
+    var J = [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]];
+    while (Q.length) {
+      var cur = Q.shift(), c = f(cur[0]);
+      if (cur[0] === to) return cur[1];
+      J.forEach(function (j) {
+        var x = c[0] + j[0], y = c[1] + j[1]; if (x < 0 || y < 0 || x > 7 || y > 7) return;
+        var n = sq(x, y); if (seen[n]) return;
+        var occ = pieceAtSq(s, n); if (occ && n !== to) return;
+        seen[n] = 1; Q.push([n, cur[1] || n]);
       });
     }
-    var G = { steps: steps, i: 0, forceFace: null, captionNeed: true };
-    G.step = function () { return G.steps[G.i] || null; };
-    G.forceFace = (steps.filter(function (s) { return s.forceFace; })[0] || {}).forceFace || 14;
-    G.aiAction = function (s) {
-      var st = G.step();
-      if (st && st.ai && st.ai.move) {
-        var a = { type: 'move', from: st.ai.move[0], to: st.ai.move[1] };
-        if (legalFor(s, a)) { G.i++; return a; }
-      }
-      return null;
-    };
+    return to;
+  }
+  /** the attack the coach points at; a troop already selected keeps the pointer (no flip-flopping between attackers) */
+  function bestAttack(s, sel) {
+    var best = null, bv = -1;
+    try {
+      plainActs(s).forEach(function (a) {
+        if (a.type !== 'attack') return;
+        var d = pieceAtSq(s, a.to); if (!d) return;
+        var o = E().odds(s, a.from, a.to);
+        var v = (o ? o.hit : 0) + (d.cls === 'K' ? 2 : 0) + (sel && a.from === sel ? 10 : 0);
+        if (v > bv) { bv = v; best = { from: a.from, to: a.to, hit: o ? o.hit : 0 }; }
+      });
+    } catch (e) { best = null; }
+    return best;
+  }
+  /** the coach (compatible with the v2 guide renderer: step() → {line, pointer, wait, auto}; V3 adds key/vars/target).
+   *  Lines react to what actually happened; nothing is scripted to succeed. */
+  function lessonGuide() {
+    var G = { lesson: true, i: 0 };
+    G.step = function () { return M.lessonCoach(); };
+    G.aiAction = null;
     return G;
   }
-  /** a human select (no engine action) moves the guide on */
-  M.guideSelect = function (sq) {
-    var G = M.guide; if (!G) return;
-    var st = G.step();
-    if (st && st.wait && st.wait.select === sq) { G.i++; if (M.view && M.view.guideUpdate) M.view.guideUpdate(); }
-  };
-  /** may the human do this during the guide? (pointer steps only allow the taught action) */
-  M.guideAllows = function (action) {
-    var G = M.guide; if (!G) return true;
-    var st = G.step(); if (!st || !st.wait) return true;
-    if (st.wait.move) return action.type === 'move' && action.from === st.wait.move[0] && action.to === st.wait.move[1];
-    if (st.wait.attack) return action.type === 'attack' && action.from === st.wait.attack[0] && action.to === st.wait.attack[1];
-    if (st.wait.select) return false;
-    return true;
-  };
-  function guideAdvance(action) {
-    var G = M.guide, st = G.step(); if (!st) return;
-    if (st.wait && ((st.wait.move && action.type === 'move') || (st.wait.attack && action.type === 'attack'))) G.i++;
+  function coachStep(key, vars, pointer, extra) {
+    var st = Object.assign({ key: key, vars: vars || null, pointer: pointer }, extra || {});
+    st.line = vars ? T(key, vars) : key;                     // pre-filled when it has variables (the renderer passes none)
+    return st;
   }
-  M.guideAutoDone = function () {
-    var G = M.guide; if (!G) return;
-    var st = G.step();
-    if (st && st.auto) {
-      G.i++;
-      progress.tutorialDone = true; saveProgress();
+  /** V3 hook for match-ui: the current coach line {key, vars, line, pointer, wait?, auto?, target?} or null */
+  M.lessonCoach = function () {
+    var L = M.lesson, s = M.state;
+    if (!L || !s || L.done || s.over) return null;
+    // the reaction line ("HIT! …" / "Missed …") counts its 2.6 s from when the battle screen closes, not from the tap (QA desk: lesson 2 never showed it)
+    if (L.react && L.react.pending && !(hasDOM && document.querySelector('.cine'))) { L.react.pending = false; L.react.until = Date.now() + 2600; }
+    if (L.react && L.react.pending) return null;                // still on the battle screen
+    if (L.react && L.react.until > Date.now()) return coachStep(L.react.key, L.react.vars, L.react.pointer, { auto: 1800, react: true });
+    if (s.turn !== 'p1') return null;
+    var sel = M.ui && M.ui.sel;
+    if (L.id === 'move') {
+      var N = findPiece(s, 'p1', 'N'); if (!N) return null;
+      var nSq = sqOfPiece(s, N);
+      if (sel !== nSq) return coachStep(L.moved ? 'tut.flag' : 'tut.tapTroop', null, nSq, { wait: { select: nSq } });
+      var next = knightStep(s, nSq, L.flag || 'c5');
+      return coachStep(L.moved ? 'tut.flag' : (L.dotShown ? 'tut.knightL' : 'tut.tapDot'), null, next, { target: 'square' });
     }
+    if (L.id === 'fight' || L.id === 'special' || L.id === 'win') {
+      var full = s.players.p1.elixir != null && s.players.p1.elixir >= ((BC.data.ELIXIR && BC.data.ELIXIR.cost) || 5);
+      if (L.id === 'special' && !full) {
+        var mover = findPiece(s, 'p1', 'N') || findPiece(s, 'p1', 'Q');
+        var mSq = mover ? sqOfPiece(s, mover) : null;
+        // not full yet: walk a troop to charge the bar (+1 per turn). Selected → point at one of its dots
+        if (mSq && sel === mSq) {
+          var mv = plainActs(s).filter(function (a) { return a.type === 'move' && a.from === mSq; });
+          var safe = mv.filter(function (a) { var r = parseInt(a.to.slice(1), 10); return r <= 4; });   // stay on our half
+          var pick = (safe.length ? safe : mv)[0];
+          if (pick) return coachStep('tut.charge', null, pick.to, { target: 'square' });
+        }
+        return coachStep(sel ? 'tut.tapTroop' : 'tut.charge', null, mSq, { target: 'square', wait: { select: mSq } });
+      }
+      var ba = bestAttack(s, sel);
+      if (L.id === 'win') {
+        var ek = null; try { ek = E().kingSq(s, 'p2'); } catch (e) { ek = null; }
+        var kAtt = null;
+        plainActs(s).forEach(function (a) { if (a.type === 'attack' && a.to === ek && (!kAtt || a.from === sel)) kAtt = a; });
+        if (kAtt && sel !== kAtt.from) return coachStep('tut.beatKing', null, kAtt.from, { target: 'square' });
+        if (kAtt) return coachStep('tut.beatKing', null, ek, { target: 'enemy' });
+        var ap = approach(s, ek, sel);                         // no shot at the King yet: walk a troop into range
+        if (ap && sel !== ap.from) return coachStep('tut.beatKing', null, ap.from, { target: 'square' });
+        if (ap) return coachStep('tut.beatKing', null, ap.to, { target: 'square' });
+        if (ba && sel !== ba.from) return coachStep('tut.beatKing', null, ba.from, { target: 'square' });
+        if (ba) return coachStep('tut.beatKing', null, ba.to, { target: 'enemy' });
+        return null;
+      }
+      if (!ba) {
+        var anyMove = plainActs(s).filter(function (a) { return a.type === 'move'; })[0];
+        return anyMove ? coachStep('tut.tapTroop', null, sel === anyMove.from ? anyMove.to : anyMove.from, { target: 'square' }) : null;
+      }
+      if (sel !== ba.from) return coachStep(L.id === 'special' ? 'elixir.tipFull' : 'tut.tapTroop', null, ba.from, { wait: L.id === 'fight' && L.attacks === 0 ? { select: ba.from } : null });
+      if (L.id === 'special') return coachStep('elixir.tipFull', null, ba.to, { target: 'special' });
+      return coachStep(L.attacks === 0 ? 'tut.pct' : 'tut.hold', { p: Math.round(ba.hit * 100) }, ba.to, { target: 'enemy' });
+    }
+    return null;
+  };
+  /** a quiet move after which that troop can attack `target` (lesson 4: walk the Queen into range of the King) */
+  function approach(s, target, sel) {
+    if (!target) return null;
+    var moves = plainActs(s).filter(function (a) { return a.type === 'move'; });
+    if (sel) moves.sort(function (a, b) { return (b.from === sel) - (a.from === sel); });
+    for (var i = 0; i < moves.length; i++) {
+      try {
+        var nx = E().apply(s, moves[i], { sim: true }).state;
+        var t = E().clone(nx); t.turn = 'p1';
+        if (legalFor(t, { type: 'attack', from: moves[i].to, to: target })) return moves[i];
+      } catch (e) { /* next */ }
+    }
+    return null;
+  }
+  function sqOfPiece(s, p) { for (var i = 0; i < s.board.length; i++) if (s.board[i] === p) return BC.util.idxToSq(i, s.size); return null; }
+  /** a human select (no engine action) moves the coach on */
+  M.guideSelect = function (sq) {
+    var L = M.lesson;
+    if (L && L.id === 'move') { var p = pieceAtSq(M.state, sq); if (p && p.cls === 'N' && p.side === 'p1') L.dotShown = L.dotShown || L.selectedOnce; L.selectedOnce = true; }
     if (M.view && M.view.guideUpdate) M.view.guideUpdate();
   };
-  M.skipGuide = function () {
-    progress.tutorialDone = true; progress.cardsUnlocked = true; saveProgress();
-    M.guide = null;
+  /** lessons restrict nothing but the first taught tap */
+  M.guideAllows = function () { return true; };
+  function lessonNote(action, events, prev) {
+    var L = M.lesson; if (!L || prev.turn !== 'p1') return;
+    if (action.type === 'move' && L.id === 'move') { L.moved = true; L.dotShown = true; }
+    var cb = events.filter(function (ev) { return ev.t === 'combat'; })[0];
+    if (action.type === 'attack' && cb) {
+      L.attacks++;
+      var spent = action.special || events.some(function (ev) { return ev.t === 'elixir' && ev.reason === 'special'; }) || !!cb.special;
+      if (spent) L.specials++;
+      var band = cb.band || (cb.killedDef || (cb.dmgDef > 0) ? 'hit' : (cb.dmgAtt > 0 ? 'clash' : 'miss'));
+      var key = band === 'miss' ? 'tut.miss' : band === 'clash' ? 'tut.clash' : 'tut.hit';
+      if (L.id === 'special' && spent) key = 'tut.rare';
+      var def = pieceAtSq(prev, action.to);
+      if (L.id === 'win' && def && def.cls === 'K') { L.kingHits++; if (!cb.killedDef && (cb.armour || cb.armourSaved || band !== 'miss')) key = 'tut.armour'; }
+      L.react = { key: key, vars: null, pointer: action.to, until: Date.now() + 2600, pending: hasDOM };
+    }
+    emitLesson('action', { action: action });
+  }
+  /** after each resolved action: done / failed? returns true when the lesson took over the flow */
+  function lessonCheck() {
+    var L = M.lesson, s = M.state; if (!L || L.done) return !!(L && L.done);
+    var g = L.goal || {}, ok = false;
+    if (s.over) {
+      if (s.over.winner === 'p1' && g.kind === 'win') ok = true;
+      else if (s.over.winner !== 'p1') { lessonFail(); return true; }
+      else ok = true;                                     // any other win also finishes the lesson
+    }
+    if (g.kind === 'reach') { var p = pieceAtSq(s, g.sq); ok = ok || !!(p && p.side === 'p1' && (!g.cls || p.cls === g.cls)); }
+    if (g.kind === 'attacks') ok = ok || L.attacks >= (g.n || 2);
+    if (g.kind === 'special') ok = ok || L.specials >= (g.n || 1);
+    if (!ok) return false;
+    M.lessonDone();
+    return true;
+  }
+  M.lessonDone = function () {
+    var L = M.lesson; if (!L || L.done) return;
+    L.done = true; M._aiToken++; M.busy = false; M.guide = null;
+    progress.lessons = progress.lessons || {};
+    progress.lessons[L.id] = true;
+    progress.tutorialDone = LESSON_IDS.every(function (id) { return progress.lessons[id]; });
+    saveProgress();
+    if (M.view && M.view.guideUpdate) M.view.guideUpdate();
+    emitLesson('done');
+    var next = lessons()[L.idx + 1] || null;
+    var show = function () {
+      if (M.lesson !== L) return;
+      if (BC.screens && BC.screens.lessonDone) BC.screens.lessonDone({ lesson: L.id, idx: L.idx, next: next ? next.id : null, last: !next, army: L.army });
+    };
+    setTimeout(show, speed() === 'instant' ? 0 : 700);
+  };
+  function lessonFail() {
+    var L = M.lesson; if (!L) return;
+    L.failed = true; L.done = true; M._aiToken++;
+    emitLesson('fail');
+    toast(T('tut.retry'), { kind: 'warn' });
+    setTimeout(function () { if (M.lesson === L) M.restartLesson(); }, speed() === 'instant' ? 0 : 1200);
+  }
+  M.restartLesson = function () {
+    var L = M.lesson; if (!L) return;
+    M.startLesson(L.id, L.army);
+    mount('match');
+  };
+  M.skipLesson = function () {
+    var L = M.lesson; if (!L) return;
+    M.lessonDone();
+  };
+  M.lessons = lessons;
+  M.lessonProgress = function () {
+    var done = LESSON_IDS.filter(function (id) { return progress.lessons && progress.lessons[id]; }).length;
+    var next = LESSON_IDS.filter(function (id) { return !(progress.lessons && progress.lessons[id]); })[0] || null;
+    return { done: done, total: LESSON_IDS.length, next: next, map: Object.assign({}, progress.lessons || {}) };
+  };
+  /* the v2 hud's "Skip" button calls this; in a lesson it skips the lesson */
+  M.skipGuide = function () { if (M.lesson) M.skipLesson(); else { M.guide = null; if (M.view && M.view.guideUpdate) M.view.guideUpdate(); } };
+  M.guideAutoDone = function () {
+    var L = M.lesson;
+    if (L && L.react) L.react = null;
     if (M.view && M.view.guideUpdate) M.view.guideUpdate();
   };
 
-  // ------------------------------------------------------------------ finish (§4.7, §4.8)
+  // ------------------------------------------------------------------ the 5-minute match clock (V3 D1, D2, §4.1)
+  /* UI-owned wall time; the engine never reads it. Runs only for a live V3 Quick / vs Friend match with no hold reason.
+     Reasons: cine (battle screen), menu (☰ / pause), sheet (character card), history (history board), hidden (tab), timeup. */
+  var CL = { ms: null, total: null, holds: {}, t0: null, timer: null, watch: null, fns: [], lastSec: null, started: false, firing: false };
+  function now() { return (win().performance && win().performance.now) ? win().performance.now() : Date.now(); }
+  var clock = {
+    /** ms left (null when this match has no clock) */
+    left: function () { if (CL.ms == null) return null; return Math.max(0, CL.t0 != null ? CL.ms - (now() - CL.t0) : CL.ms); },
+    total: function () { return CL.total; },
+    live: function () { return CL.ms != null && !!M.state && !M.state.over; },
+    running: function () { return clock.live() && CL.started && CL.t0 != null; },
+    holds: function () { return Object.keys(CL.holds); },
+    pause: function (reason) { settle(); CL.holds[reason || 'menu'] = 1; sync(); },
+    resume: function (reason) { settle(); delete CL.holds[reason || 'menu']; sync(); },
+    set: function (ms) { settle(); CL.ms = Math.max(0, +ms || 0); if (CL.total == null) CL.total = CL.ms; CL.lastSec = null; sync(); tick(); },
+    onTick: function (fn) { CL.fns.push(fn); return function () { CL.fns = CL.fns.filter(function (f) { return f !== fn; }); }; },
+    start: function () { if (CL.ms == null || CL.started) return; CL.started = true; sync(); tick(); },
+    reset: function (ms) {
+      CL.ms = ms == null ? null : Math.max(0, ms); CL.total = CL.ms; CL.t0 = null; CL.started = false; CL.firing = false; CL.lastSec = null;
+      var keep = {}; if (CL.holds.hidden) keep.hidden = 1; CL.holds = keep;
+      sync(); emit();
+    },
+    fmt: function (ms) { var t = Math.ceil(Math.max(0, ms || 0) / 1000); return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2); }
+  };
+  function settle() { if (CL.t0 != null) { CL.ms = clock.left(); CL.t0 = null; } }
+  /* safety net: any battle screen, history board or sheet on top of the match holds the clock ('overlay'), even when the
+     code that opened it did not call pause() itself */
+  var OVERLAY_SEL = '.cine, .hist, .layer:not(.out)';
+  function watchOverlays() {
+    var want = CL.ms != null && CL.started && !!M.state && !M.state.over && hasDOM;
+    if (want && !CL.watch) CL.watch = setInterval(function () {
+      if (!(CL.ms != null && CL.started && M.state && !M.state.over)) { clearInterval(CL.watch); CL.watch = null; return; }
+      var on = !!document.querySelector(OVERLAY_SEL);
+      if (on && !CL.holds.overlay) clock.pause('overlay');
+      else if (!on && CL.holds.overlay) clock.resume('overlay');
+    }, 150);
+  }
+  function sync() {
+    watchOverlays();
+    var run = CL.ms != null && CL.started && !!M.state && !M.state.over && !Object.keys(CL.holds).length && CL.ms > 0;
+    if (run && CL.t0 == null) CL.t0 = now();
+    if (!run) settle();
+    if (run && !CL.timer && hasDOM) CL.timer = setInterval(tick, 200);
+    if (!run && CL.timer) { clearInterval(CL.timer); CL.timer = null; }
+  }
+  function emit() {
+    var l = clock.left();
+    if (hasDOM) document.dispatchEvent(new CustomEvent('bc:clock', { detail: { left: l, total: CL.total, running: clock.running() } }));
+    CL.fns.forEach(function (f) { try { f(l); } catch (e) { console.warn(e); } });
+  }
+  function tick() {
+    if (CL.ms == null) return;
+    var l = clock.left(), sec = Math.ceil(l / 1000);
+    if (sec !== CL.lastSec) {
+      CL.lastSec = sec; emit();
+      if (clock.running() && sec <= 10 && sec > 0) sound('clockTick', { rate: sec <= 3 ? 1.15 : 1 });
+    }
+    if (l <= 0 && CL.started && !CL.firing && M.state && !M.state.over) {
+      settle(); CL.ms = 0;
+      if (M._playing) return;            // a move is still sliding: try on the next tick
+      M.timeUp();
+    }
+  }
+  M.clock = clock;
+
+  /** V3 §9.2: at 0:00 — clear selection, stop the AI, hold 'timeup', apply {type:'timeUp'}, play BC.fx.timeUp, results */
+  M.timeUp = function () {
+    var s = M.state;
+    if (!s || s.over || !s.cfg.clock || CL.firing) return Promise.resolve(false);
+    if (M._playing) { return delay(120).then(M.timeUp); }
+    CL.firing = true;
+    M._aiToken++; M.ui = freshUI();
+    if (M.view) { if (M.view.clearSelection) M.view.clearSelection(); if (M.view.thinking) M.view.thinking(false); }
+    settle(); CL.ms = 0; clock.pause('timeup'); emit();
+    var res;
+    try { res = E().apply(s, { type: 'timeUp' }); }
+    catch (e) { console.warn('timeUp: the engine has no V3 scoring yet', e && e.message); CL.firing = false; M.busy = false; return Promise.resolve(false); }
+    M.state = res.state; M.busy = true; M._playing = true;
+    if (M.view) M.view.lock(true);
+    var ctx = { prev: s, state: M.state, view: M.view, events: res.events };
+    var p = (BC.fx && typeof BC.fx.timeUp === 'function') ? Promise.resolve().then(function () { return BC.fx.timeUp(res.events, ctx); }) : Promise.resolve();
+    return p.catch(function (e) { console.error(e); }).then(function () {
+      M.busy = false; M._playing = false;
+      if (M.view) M.view.lock(false);
+      M.finish();
+      return true;
+    });
+  };
+
+  // ------------------------------------------------------------------ finish (§4.7, §4.8; V3 draws)
   M.finish = function () {
     if (M.finished) return; M.finished = true;
     var s = M.state, over = s.over;
+    clock.pause('timeup');
     if (M.script && M.script.ownsFinish) {
       var sc = M.script, w0 = speed() === 'instant' ? 0 : 500;
       setTimeout(function () { if (M.script === sc) { try { sc.onFinish({ state: s, stats: M.stats }); } catch (e) { console.error(e); } } }, w0);
       return;
     }
+    if (M.lesson) { lessonCheck(); return; }
     var hot = M.hotseat(), mode = s.cfg.mode;
     var human = hot ? null : s.cfg.human[0];
-    var won = human ? over.winner === human : null;
+    var draw = !!(over && (over.draw || over.winner == null));
+    var won = human ? (draw ? null : over.winner === human) : null;
     // career (§4.8): battles for every slot that started, K.O.s from this match
     var rankUps = [];
     if (!hot) {
@@ -850,17 +1297,18 @@
       });
     }
     var tutorial = mode === 'tutorial';
-    var unlockedCards = false;
-    if (tutorial) { progress.tutorialDone = true; if (!progress.cardsUnlocked) { progress.cardsUnlocked = true; unlockedCards = true; } }
     if (!tutorial) {
       progress.matches++;
-      if (won) progress.wins++;
-      progress.lossStreak = won === false ? (progress.lossStreak || 0) + 1 : 0;
+      if (won === true) progress.wins++;
+      if (draw) progress.draws = (progress.draws || 0) + 1;
+      /* a draw counts as neither a win nor a loss (V3 §4.12) */
+      if (won === true) progress.lossStreak = 0;
+      else if (won === false) progress.lossStreak = (progress.lossStreak || 0) + 1;
     }
     saveProgress();
     drop(KEYS.match);
-    var res = { state: s, human: human, win: won, stats: M.stats, meta: M.meta, rankUps: rankUps, tutorial: tutorial, unlockedCards: unlockedCards,
-      lossStreak: progress.lossStreak };
+    var res = { state: s, human: human, win: won, draw: draw, stats: M.stats, meta: M.meta, rankUps: rankUps, tutorial: tutorial, unlockedCards: false,
+      lossStreak: progress.lossStreak, kind: M.kind() };
     if (M.script && M.script.onFinish) { try { M.script.onFinish(res); } catch (e) { console.warn(e); } }
     setTimeout(function () { M.script = null; go('results', res, { replace: true }); }, speed() === 'instant' ? 0 : 450);
   };
@@ -873,11 +1321,171 @@
     try { var r = E().apply(s, { type: 'surrender' }); M.state = r.state; M.after(); }
     catch (e) { console.error(e); }
   };
-  M.leave = function () {
+  M.leave = function (to) {
     M._aiToken++; M.busy = false;
     if (M.script && M.script.onLeave) { M.script.onLeave(); return; }
-    M.save(); M.state = null; go('hub', {}, { replace: true });
+    var wasLesson = !!M.lesson;
+    M.save(); clock.reset(null); M.state = null; M.lesson = null; M.guide = null;
+    go(to || (wasLesson ? 'tutorial' : 'hub'), {}, { replace: true });
   };
+
+  // ================================================================== top bar, ☰ MENU, clock chip (V3 §4.1, U §1)
+  function isDesk() { return hasDOM && win().innerWidth >= 1000 && win().innerHeight >= 600; }
+  /** run fn on a document event while el is in the page; unhooks itself once el is gone */
+  function live(el, evt, fn) {
+    if (!hasDOM) return;
+    var mounted = false;
+    function on(e) { if (!el.isConnected) { if (mounted) document.removeEventListener(evt, on); return; } mounted = true; fn(e); }
+    document.addEventListener(evt, on);
+    requestAnimationFrame(function () { mounted = true; });
+  }
+  function soundBtn(cls) {
+    var b = iconBtn(settings.muted ? 'mute' : 'sound', T('a11y.sound'), function () { toggleMute(); }, { class: 'tb-sound' + (cls ? ' ' + cls : ''), 'data-testid': 'sound' });
+    live(b, 'bc:mute', function () { b.querySelector('use').setAttribute('href', '#i-' + (settings.muted ? 'mute' : 'sound')); });
+    return b;
+  }
+  /** the VIEW segment: [🧍 HEROES] [🧍♟ HYBRID] [♟ CLASSIC] (icons + labels; labels hide below 1200 px) */
+  function viewSeg(cls) {
+    var opts = VIEWS.map(function (v) {
+      var ic = v === 'classic' ? icon('pawn') : v === 'hybrid' ? h('span.vs-two', icon('hero'), icon('pawn', 'vs-small')) : icon('hero');
+      return { v: v, node: h('span.vs-in', ic, h('span.vs-l', T('view.' + v))) };
+    });
+    var el = seg(opts, settings.view, function (v) { setView(v); }, 'view-seg' + (cls ? ' ' + cls : ''));
+    el.setAttribute('aria-label', T('view.title')); el.setAttribute('data-testid', 'view-seg');
+    Array.prototype.forEach.call(el.children, function (b) { b.setAttribute('title', T('view.' + b.dataset.v)); b.setAttribute('aria-label', T('view.' + b.dataset.v)); });
+    live(el, 'bc:view', function () { Array.prototype.forEach.call(el.children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.v === settings.view)); }); });
+    return el;
+  }
+  function openHowto() { try { if (BC.screens && BC.screens.howtoCarousel) BC.screens.howtoCarousel(); } catch (e) { console.warn(e); } }
+  function openSettings(inMatch) {
+    if (inMatch && BC.screens && BC.screens.settingsSheet) { BC.screens.settingsSheet(); return; }
+    go('settings');
+  }
+  /** the ☰ button: 48 px purple tile on phones, a "☰ MENU" pill on desktop. data-testid=menu everywhere. */
+  function menuButton(ctx) {
+    var b = h('button.menu-btn', { type: 'button', 'data-testid': 'menu', 'aria-label': T('menu.a11y'), title: T('menu.a11y') },
+      icon('menu'), h('span.mb-l.stroke-sm', T('menu.title')));
+    b.addEventListener('click', function (e) { e.stopPropagation(); sound('tap'); menuPanel(typeof ctx === 'function' ? ctx() : ctx); });
+    return b;
+  }
+  /** a live clock chip "4:59" (data-testid=clock); urgent at ≤ 30 s */
+  function clockChip() {
+    var t = h('b.ck-t.stroke-sm', clock.fmt(clock.left()));
+    var el = h('div.clock', { 'data-testid': 'clock', role: 'timer' }, icon('clock', 'ck-ic'), t);
+    function paint(l) {
+      if (l == null) { el.hidden = true; return; }
+      el.hidden = false;
+      var txt = clock.fmt(l);
+      if (t.textContent !== txt) t.textContent = txt;
+      var urgent = l <= 30000;
+      el.classList.toggle('urgent', urgent);
+      el.classList.toggle('zero', l <= 0);
+      el.classList.toggle('held', !clock.running() && l > 0);
+      if (urgent && l > 0 && !reducedMotion() && el.isConnected) { el.classList.remove('beat'); void el.offsetWidth; el.classList.add('beat'); }
+      el.setAttribute('aria-label', T('clock.a11y', { t: txt }));
+    }
+    paint(clock.left());
+    live(el, 'bc:clock', function (e) { paint(e.detail ? e.detail.left : clock.left()); });
+    return el;
+  }
+  /** BC.ui.topBar({left:'back'|'home'|null, title, lessonChip, chip, clock, onBack, menu}) → div.topbar (U §1.1) */
+  function topBar(opts) {
+    opts = opts || {};
+    var bar = h('div.topbar' + (opts.cls ? '.' + opts.cls : ''), { 'data-testid': 'topbar' });
+    var left = h('div.tb-left');
+    if (opts.left) {
+      var homeIc = opts.left === 'home';
+      var lb = h('button.ibtn.tb-back', { type: 'button', 'aria-label': T(homeIc ? 'btn.home' : 'btn.back'), title: T(homeIc ? 'btn.home' : 'btn.back'), 'data-testid': 'back' },
+        icon(homeIc ? 'home' : 'back'), h('span.tb-back-l.stroke-sm', T(homeIc ? 'btn.home' : 'btn.back')));
+      lb.addEventListener('click', function () { sound('tap'); if (opts.onBack) opts.onBack(); else go('hub', {}, { replace: true }); });
+      left.appendChild(lb);
+    }
+    if (opts.logo) left.appendChild(h('img.tb-logo', { src: 'assets/ui/logo.webp', alt: 'TIMURAJI · Battle Chess' }));
+    var mid = h('div.tb-mid');
+    if (opts.clock) mid.appendChild(clockChip());
+    else if (opts.lessonChip) mid.appendChild(h('div.tb-chip.lesson-chip.stroke-sm', { 'data-testid': 'lesson-chip' }, opts.lessonChip));
+    else if (opts.chip) mid.appendChild(h('div.tb-chip.stroke-sm', opts.chip));
+    else if (opts.title) mid.appendChild(h('h1.tb-title.stroke', opts.title));
+    var right = h('div.tb-right');
+    if (opts.quick !== false) {
+      right.appendChild(h('div.tb-quick', viewSeg(), langToggle(),
+        h('button.tb-help', { type: 'button', 'data-testid': 'howto', onClick: function () { sound('tap'); openHowto(); } }, icon('help'), h('span.stroke-sm', T('pause.howto'))),
+        iconBtn('gear', T('a11y.settings'), function () { openSettings(opts.inMatch); }, { class: 'tb-gear' })));
+    }
+    right.appendChild(soundBtn('tb-snd'));
+    right.appendChild(menuButton(opts.menu || { kind: 'other' }));
+    bar.appendChild(left); bar.appendChild(mid); bar.appendChild(right);
+    return bar;
+  }
+  /** a tiny square preview for a VIEW tile: cutout / cutout + corner glyph / glyph */
+  function viewPreview(v) {
+    var sq = h('div.vt-sq');
+    if (v !== 'classic') sq.appendChild(h('img.vt-fig', { src: cut('jp-shogun-ieyasu'), alt: '' }));
+    if (v !== 'cinematic' && BC.glyphs) {
+      var g = BC.glyphs.el(BC.glyphs.svg('K', 'tk'));
+      sq.appendChild(v === 'hybrid' ? h('span.vt-disc', g) : h('span.vt-cls', g));
+    }
+    return sq;
+  }
+  /** BC.ui.menuPanel(ctx): the ☰ panel (U §1.2). ctx.kind: 'hub' | 'other' | 'match' | 'lesson' | 'campaign' | 'mission' */
+  function menuPanel(ctx) {
+    ctx = ctx || {};
+    if (hasDOM && document.querySelector('.menu-layer:not(.out)')) return null;
+    var inMatch = ['match', 'lesson', 'campaign', 'mission'].indexOf(ctx.kind) >= 0 && !!M.state;
+    if (inMatch) M.pause();
+    var s = sheet({ cls: 'menu-layer', panel: false, testid: 'menu-panel', onLang: fill, onClose: function () { if (inMatch) M.unpause(); if (ctx.onClose) ctx.onClose(); } });
+    s.body.classList.add('menu-sheet');
+    function fill() {
+      var old = s.body.querySelector(':scope > .mp-in'); if (old) old.remove();
+      var tiles = h('div.mp-tiles', { role: 'group', 'aria-label': T('view.title') });
+      VIEWS.forEach(function (v) {
+        var b = h('button.vt', { type: 'button', 'data-v': v, 'data-testid': 'view-' + v, 'aria-pressed': String(settings.view === v) },
+          viewPreview(v), h('b.vt-l.stroke-sm', T('view.' + v)), h('small.vt-d', T('view.' + v + '.d')));
+        b.addEventListener('click', function () {
+          sound('tap'); setView(v);
+          Array.prototype.forEach.call(tiles.children, function (x) { x.setAttribute('aria-pressed', String(x.dataset.v === v)); });
+        });
+        tiles.appendChild(b);
+      });
+      var snd = btn('purple', T(settings.muted ? 'menu.soundOff' : 'menu.soundOn'), function () {
+        toggleMute(); snd.querySelector('.btn-label').textContent = T(settings.muted ? 'menu.soundOff' : 'menu.soundOn');
+      }, { class: 'mp-half', 'data-testid': 'menu-sound' });
+      var how = btn('purple', T('pause.howto'), function () { openHowto(); }, { class: 'mp-half' });
+      var set = btn('purple', T('set.title'), function () { if (!inMatch) s.close(); openSettings(inMatch); }, { class: 'mp-half' });
+      var ctxBlock = null;
+      if (inMatch) {
+        ctxBlock = h('div.mp-ctx');
+        ctxBlock.appendChild(btn('orange', T('btn.resume'), function () { s.close(); }, { class: 'wide big mp-resume', 'data-testid': 'resume' }));
+        if (ctx.kind === 'lesson') {
+          ctxBlock.appendChild(h('div.mp-row',
+            btn('dark', T('menu.restart'), function () { s.close(); M.restartLesson(); }, { class: 'mp-half', 'data-testid': 'restart-lesson' }),
+            btn('dark', T('menu.skipLesson'), function () { s.close(); M.skipLesson(); }, { class: 'mp-half', 'data-testid': 'skip-lesson' })));
+          ctxBlock.appendChild(h('button.textbtn', { type: 'button', onClick: function () { sound('tap'); s.close(); M.leave('tutorial'); } }, T('menu.toTutorial')));
+        } else if (ctx.kind === 'campaign' || ctx.kind === 'mission' || M.script) {
+          ctxBlock.appendChild(btn('dark', T('camp.leaveFight'), function () { s.close(); M.leave(); }, { class: 'wide' }));
+        } else {
+          var sure = false, sureT = 0, label = T('pause.surrender');
+          var sur = btn('dark', label, function () {
+            if (!sure) { sure = true; sur.querySelector('.btn-label').textContent = T('pause.sure'); sureT = setTimeout(function () { sure = false; sur.querySelector('.btn-label').textContent = label; }, 2000); return; }
+            clearTimeout(sureT); s.close(); M.surrender();
+          }, { class: 'wide', 'data-testid': 'surrender' });
+          ctxBlock.appendChild(sur);
+          ctxBlock.appendChild(h('button.textbtn', { type: 'button', 'data-testid': 'menu-home', onClick: function () { sound('tap'); s.close(); M.leave(); } }, T('btn.home')));
+        }
+      }
+      s.body.appendChild(h('div.mp-in',
+        h('h2.mp-title.stroke', T('menu.title')),
+        h('div.mp-label', T('view.title')), tiles,
+        h('div.mp-row', h('div.mp-half.mp-lang', langToggle()), snd),
+        h('div.mp-label', T('set.speed')),
+        seg([{ v: 'normal', label: T('set.speedNormal') }, { v: 'fast', label: T('set.speedFast') }], settings.speed === 'fast' ? 'fast' : 'normal',
+          function (v) { settings.speed = v; saveSettings(); }, 'mp-speed'),   // Fast is one tap away mid-match (QA pacing)
+        h('div.mp-row', how, set),
+        ctxBlock));
+    }
+    fill();
+    return s;
+  }
 
   // ------------------------------------------------------------------ reset
   function resetProgress() {
@@ -893,11 +1501,15 @@
       if (settings.speed !== 'fast') settings.speed = 'normal';
       if (settings.vibration == null) settings.vibration = settings.haptics !== false;
       api.settings = settings;
-      progress = Object.assign(progress0(), load(KEYS.progress) || {});
-      progress.career = progress.career || {}; progress.hints = progress.hints || {};
+      settings.view = normView(settings.view);
+      if (typeof settings.cries !== 'boolean') settings.cries = true;
+      progress = migrateProgress(Object.assign(progress0(), load(KEYS.progress) || {}));
       api.progress = progress;
       if (params.reset) { resetProgress(); settings = Object.assign({}, SETTINGS0); api.settings = settings; drop(KEYS.settings); }
       try { if (win().localStorage.getItem('bc1.match')) { drop('bc1.match'); oldSaveCleared = true; } } catch (e) { /* storage blocked */ }
+      /* V3 §2.9: a v2 save (6×6 boards, crowns race, cards) cannot be resumed under the new rules */
+      var old = load(KEYS.match);
+      if (old && (old.v !== MATCH_V || !old.state || !old.state.cfg || !BC.data.BOARDS[old.state.cfg.board] || (old.state.size || 8) !== 8)) { drop(KEYS.match); oldSaveCleared = 'v3'; }
       applySettings();
     },
     start: function () {
@@ -908,28 +1520,33 @@
       win().addEventListener('keydown', onKey);
       win().addEventListener('pointerdown', firstGesture, { capture: true, passive: true });
       win().addEventListener('beforeunload', function () { if (M.state && !M.state.over && !M.script) M.save(); });
+      document.addEventListener('visibilitychange', function () { if (document.hidden) clock.pause('hidden'); else clock.resume('hidden'); });
+      if (document.hidden) clock.pause('hidden');
       document.addEventListener('bc:lang', function () { document.documentElement.lang = lang(); if (current && current.onLang) { try { current.onLang(); } catch (e) { console.warn(e); } } });
       var name = parseHash();
       if (name === 'results' || name === 'howto') name = 'hub';
       if (name === 'match' && !M.hasSave()) name = 'hub';
       try { win().history.replaceState({ r: name }, '', '#/' + name); } catch (e) { /* file:// quirk */ }
       mount(name);
-      if (oldSaveCleared) setTimeout(function () { toast(T('toast.oldSave')); }, 400);
+      if (oldSaveCleared) setTimeout(function () { toast(T(oldSaveCleared === 'v3' ? 'save.old' : 'toast.oldSave')); }, 400);
     }
   };
   if (hasDOM) document.addEventListener('DOMContentLoaded', boot.start);
 
   var ui = { h: h, icon: icon, cut: cut, btn: btn, iconBtn: iconBtn, langToggle: langToggle, seg: seg, hearts: hearts, stars: stars, sheet: sheet,
     T: T, TX: TX, lang: lang, setLang: setLang, charOf: charOf, team: team, armyLabel: armyLabel, audioArmy: audioArmy, rankOf: rankOf,
-    CAREER_RANKS: CAREER_RANKS, FALLBACK_ART: FALLBACK_ART, fill: fill };
+    CAREER_RANKS: CAREER_RANKS, FALLBACK_ART: FALLBACK_ART, fill: fill,
+    topBar: topBar, menuPanel: menuPanel, menuButton: menuButton, clockChip: clockChip, viewSeg: viewSeg, soundBtn: soundBtn, teamOf: teamOf, armyIds: armyIds, isDesk: isDesk, live: live };
   var api = {
     settings: settings, progress: progress, params: function () { return params; },
     load: load, store: store, drop: drop, KEYS: KEYS,
     saveSettings: saveSettings, saveProgress: saveProgress, applySettings: applySettings, reducedMotion: reducedMotion,
     speed: speed, speedK: speedK, sound: sound, haptic: haptic, toggleMute: toggleMute, toast: toast, clearToasts: clearToasts, announce: announce,
     go: go, back: back, current: function () { return currentName; }, routeParams: function (n) { return routeParams[n] || {}; },
-    resetProgress: resetProgress, otherArmy: otherArmy, delay: delay, raf2: raf2, firstGesture: firstGesture, ui: ui
+    resetProgress: resetProgress, otherArmy: otherArmy, randomRival: randomRival, armyIds: armyIds, delay: delay, raf2: raf2, firstGesture: firstGesture, ui: ui,
+    setView: setView, setCries: setCries, VIEWS: VIEWS, SETTINGS0: SETTINGS0, normView: normView, migrateProgress: migrateProgress, LESSON_IDS: LESSON_IDS, MATCH_V: MATCH_V,
+    openSettings: openSettings, openHowto: openHowto
   };
-  if (hasDOM) win().BCT = { app: api, match: M, state: function () { return M.state; }, lang: lang };
+  if (hasDOM) win().BCT = { app: api, match: M, state: function () { return M.state; }, lang: lang, clock: clock };
   return { app: api, match: M, ui: ui };
 });

@@ -47,3 +47,12 @@
   --f-display:"Rubik","Arial Black",system-ui,sans-serif;
   --f-ui:"Manrope",system-ui,"Segoe UI",Roboto,Arial,sans-serif;
 }
+
+/* === V3:army:china === Shu Han team colours (docs/V3.md §8.2). The team rules below are the ones board.css / style.css
+   write per team for tk/mr but not yet for cn; they only set the --team-style vars, so they never override another team. */
+:root{ --cn:#1FA463; --cn-hi:#6EE7B7; --cn-lo:#0B5E3A; --team-cn:var(--cn); }
+.unit[data-team="cn"], .u-hpw[data-team="cn"]{ --team:var(--cn); }
+.army-grid[data-team="cn"] .tile{ --team-a35:rgba(31,164,99,.35); }
+.gem.team-cn{ background:linear-gradient(180deg, var(--cn-hi), var(--cn)); }
+.tally-col[data-team="cn"] .tc-name{ color:var(--cn-hi); }
+/* === /V3:army:china === */

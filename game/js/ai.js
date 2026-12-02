@@ -9,7 +9,12 @@
  *   evaluate(state, side) → number                         BUILD_SPEC §8.1, antisymmetric: evaluate(s,a) = −evaluate(s,b)
  *   outcomes(state, action) → [{p, state}]                 the chance children the AI uses (no hidden dice read)
  *   ev1(state, action, side) → number                      1-ply expected value
- * opts: { budgetMs (level default), nodes (leaf cap), trainingWheels, beam:{own, reply}, weights:{…WEIGHTS} }
+ * opts: { budgetMs (level default), nodes (leaf cap), trainingWheels, beam:{own, reply}, weights:{…WEIGHTS},
+ *         timeLeftMs (V3: the match clock; null = no clock), onlyCls:['K'] (lessons: move only these classes) }
+ * V3 (docs/V3.md §2.4, §2.7): in the elixir tier every attack the AI returns carries `special` and `power` booleans
+ *   (special: C §1.5 pre-pass / post-pass; power: a seeded PERFECT rate per level); material uses Q 9; the late clock
+ *   makes a leader careful and a trailer bold; a mission runner (p.runner) heads for rank 1 first.
+ *   special(state, action, level) → bool   the post-pass rule, exposed for tests and the UI telegraph
  * Warlord: own beam 16 by 1-ply EV (≤ 3 Strike/Fate variants per attack) + every playable card / Commander followed by its
  * best actions → chance → the opponent's best reply (beam 12, ordered by a quick EV) → chance → leaf + ½ × the mover's best
  * capture. (BUILD_SPEC §8.2 says 12 × 8; widened inside the 250 ms budget for the P9 ladder — see the dated note there.)
@@ -41,6 +46,9 @@
   const WEIGHTS = { king: 4, armour: 1.5, danger: 1, shelter: 0.12, home: 0.25, wp: 1.2, wpScale: 0, near: 3, spirit: 0.15,
     fate: 0.4, fort: 0.5, dusk: 1.5, tactical: 0.5, press: 2, capSwing: 3, brawl: 0.8 };
   let CW = WEIGHTS;
+  let LATE = 0;                     // V3 late-clock factor for the current decision: clamp(1 − timeLeftMs / 60000, 0, 1)
+  const SPV = { P: 1, N: 3, B: 3, R: 5, Q: 9, K: 12 };     // C §1.5 special values (V3: MATERIAL with K = 12)
+  const PERFECT_RATE = { rookie: 0.30, veteran: 0.55, warlord: 0.80 };
   const LEVELS = {
     rookie:  { id: 'rookie',  names: { tokugawa: 'Ashigaru', maurya: 'Padāti' },   budgetMs: 30 },
     veteran: { id: 'veteran', names: { tokugawa: 'Samurai',  maurya: 'Senāpati' }, budgetMs: 80 },
@@ -108,12 +116,13 @@
   }
   function homeDist(s, i, side) { const r = Math.floor(i / s.size); return side === 'p1' ? r : s.size - 1 - r; }
   /** Eval from `side`'s point of view. Terminal ±1000; a King's Duel ending is a coin flip (0). */
-  function evaluate(s, side, w) {
+  function evaluate(s, side, w, o) {
     const opp = other(side), W = w || CW;
     if (s.over) {
-      if (s.over.reason === 'duel') return 0;
+      if (s.over.reason === 'duel' || s.over.winner == null) return 0;     // a legacy duel is a coin flip; a V3 draw is 0
       return s.over.winner === side ? WIN : -WIN;
     }
+    const late = o && o.timeLeftMs !== undefined ? lateOf(s, o.timeLeftMs) : LATE;
     const B = D.BOARDS[s.cfg.board], N = s.size, b = s.board, T = X().terrain(s), tier = X().tierOf(s);
     let mat = 0, kOwn = -1, kOpp = -1, fortsOwn = 0, fortsOpp = 0, adv = 0, shelterOwn = 0, shelterOpp = 0;
     for (let i = 0; i < b.length; i++) {
@@ -154,11 +163,14 @@
     // WP race
     const P = s.players[side], Q = s.players[opp];
     // (wpScale: a War Point is worth more on a board with a smaller target)
-    v += W.wp * (W.wpScale && B.wpTarget ? Math.pow(10 / B.wpTarget, W.wpScale) : 1) * (P.wp - Q.wp);
-    if (B.wpTarget) {
-      if (P.wp >= B.wpTarget - 2) v += W.near;
-      if (Q.wp >= B.wpTarget - 2) v -= W.near;
+    const tgt = E().wpTarget(s);
+    v += W.wp * (W.wpScale && tgt ? Math.pow(10 / tgt, W.wpScale) : 1) * (P.wp - Q.wp);
+    if (tgt) {
+      if (P.wp >= tgt - 2) v += W.near;
+      if (Q.wp >= tgt - 2) v -= W.near;
     }
+    // V3 §2.7: the clock is running out — points (material), King hearts and King stars (the Duel) start to matter
+    if (late > 0) v += late * (1.5 * (P.wp - Q.wp) + 1.0 * ((KO ? KO.hp : 0) - (KE ? KE.hp : 0)) + 0.5 * ((KO ? KO.stars : 0) - (KE ? KE.stars : 0)));
     if (X().isSkirmish(s)) {
       v += 0.6 * (P.captured.length - Q.captured.length);   // rout race
       v += W.press * (pressure(s, side) - pressure(s, opp));  // campaign fights are short brawls: close in on the enemy leader
@@ -174,16 +186,16 @@
     const cap = D.SPIRIT_CAP - 1;
     v += W.spirit * (Math.min(P.spirit, cap) - Math.min(Q.spirit, cap)) + W.fate * (P.fate - Q.fate);
     // forts, Dusk
-    const late = B.dusk && s.round > B.dusk - 4;
-    v += W.fort * (fortsOwn - fortsOpp) * (late ? 2 : 1);
-    if (late) v += W.dusk * (E().duskScore(s, side) - E().duskScore(s, opp));
+    const dk = E().duskRound(s), nearDusk = dk && s.round > dk - 4;
+    v += W.fort * (fortsOwn - fortsOpp) * (nearDusk ? 2 : 1);
+    if (nearDusk) v += W.dusk * (E().duskScore(s, side) - E().duskScore(s, opp));
     return v;
   }
 
   // ------------------------------------------------------------------ chance children
   function attackOdds(s, a) {
     if (a.type === 'skill') return E().odds(s, a.from, a.to, { shot: true });
-    return E().odds(s, a.from, a.to, { strike: a.strike, fate: a.fate, skill: a.skill });
+    return E().odds(s, a.from, a.to, { strike: a.strike, fate: a.fate, skill: a.skill, special: !!a.special, power: !!a.power });
   }
   function isAttack(a) { return a.type === 'attack' || (a.type === 'skill' && a.id === 'arquebus'); }
   function isCommand(a) { return a.type === 'card' || a.type === 'commander' || a.type === 'stratagem'; }
@@ -263,13 +275,26 @@
     const CC = C();
     let g;
     if (def.cls === 'K') g = o.kill * 200 + (o.hit - o.kill) * CC.dmgValue(def, strOf(att));
-    else g = o.kill * (pieceVal(s, def) + 1.2 * (D.WP[def.cls] + def.stars)) + Math.max(0, o.hit - o.kill) * CC.dmgValue(def, strOf(att)) * 0.8;
-    const aV = att.cls === 'K' ? 12 : pieceVal(s, att) + 1.2 * (D.WP[att.cls] + att.stars);
+    else g = o.kill * (pieceVal(s, def) + 1.2 * wpOf(s, def)) + Math.max(0, o.hit - o.kill) * CC.dmgValue(def, strOf(att)) * 0.8;
+    const aV = att.cls === 'K' ? 12 : pieceVal(s, att) + 1.2 * wpOf(s, att);
     g -= o.attDeath * aV + Math.max(0, o.bleed - o.attDeath) * (att.cls === 'K' ? 4 : 0.5 * CC.val(att) / att.maxHp);
     if (a.fate) g -= 0.4;
     if (a.strike) g -= 0.3 * D.card(a.strike).cost;
     return g;
   }
+  /** points the captor would score for piece p (V3 material tier: MATERIAL; legacy: WP + stars) */
+  function wpOf(s, p) { return X().materialOn(s) ? (D.MATERIAL[p.cls] || 0) : (D.WP[p.cls] || 0) + p.stars; }
+  /** V3 §2.7 late-clock nudge for a root candidate (deterministic) */
+  function clockAdj(s, a) {
+    if (!(LATE > 0) || !isAttack(a)) return 0;
+    const side = s.turn, lead = s.players[side].wp - s.players[other(side)].wp;
+    const att = s.board[X().I(s, a.from)], def = s.board[X().I(s, a.to)];
+    if (!att || !def) return 0;
+    if (lead > 0 && attackOdds(s, a).hit < 0.75) return -LATE * 0.5 * SPV[att.cls];
+    if (lead <= -3) return LATE * 0.5 * SPV[def.cls];
+    return 0;
+  }
+  function lateOf(s, ms) { return ms == null || !X().clockTier(s) ? 0 : Math.max(0, Math.min(1, 1 - ms / 60000)); }
   /** what `side` threatens: idx → best quick gain against that square (for reply ordering: escapes) */
   function threatMap(s, side) {
     const map = {};
@@ -380,7 +405,7 @@
       const a = acts[k];
       if (isCommand(a)) continue;
       // campaign skirmishes reward the brawl itself (GDD §4.15: short fights): an attack carries a small aggression bonus
-      out.push({ a, v: ev1(s, a, side, ctx, true) + (skirm && isAttack(a) ? CW.brawl : 0), k });
+      out.push({ a, v: ev1(s, a, side, ctx, true) + (skirm && isAttack(a) ? CW.brawl : 0) + clockAdj(s, a), k });
     }
     out.sort(function (x, y) { return (y.v - x.v) || (x.k - y.k); });
     return out;
@@ -428,7 +453,7 @@
 
   function rookie(s, opts, ctx) {
     const side = s.turn, rnd = seeded(s, 0x7001), P = s.players[side];
-    const acts = E().legalActions(s, { cards: true, strikes: true, fate: true, skills: true });
+    const acts = rootActs(s, opts, { cards: true, strikes: true, fate: true, skills: true });
     const one = onlyAction(acts);
     if (one) return { action: one, value: 0 };
     // never attacks below 45% (the headline the strike sheet shows), except a King
@@ -440,7 +465,7 @@
     });
     if (!mains.length) mains = acts.filter(function (a) { return !isCommand(a) && !a.strike && !a.fate; });
     if (!mains.length) mains = acts.filter(function (a) { return a.type !== 'commander'; });
-    const ranked = mains.map(function (a, k) { return { a, v: ev1(s, a, side, ctx, false), k }; });
+    const ranked = mains.map(function (a, k) { return { a, v: ev1(s, a, side, ctx, false) + clockAdj(s, a), k }; });
     const vmax = Math.max.apply(null, ranked.map(function (x) { return x.v; }));
     const T = 1.5;
     let tot = 0;
@@ -468,7 +493,7 @@
 
   function veteran(s, opts, ctx) {
     const side = s.turn, rnd = seeded(s, 0x7002), P = s.players[side];
-    const acts = E().legalActions(s, { cards: true, strikes: true, fate: true, skills: true });
+    const acts = rootActs(s, opts, { cards: true, strikes: true, fate: true, skills: true });
     const one = onlyAction(acts);
     if (one) return { action: one, value: 0 };
     // Fate only when it lifts the kill chance on a target worth ≥ 3 or the King
@@ -526,7 +551,7 @@
   function warlord(s, opts, ctx) {
     const side = s.turn, rnd = seeded(s, 0x7003);
     const beamOwn = (opts.beam && opts.beam.own) || 16, beamReply = (opts.beam && opts.beam.reply) || 12;
-    const acts = E().legalActions(s, { cards: true, strikes: true, fate: true, skills: true });
+    const acts = rootActs(s, opts, { cards: true, strikes: true, fate: true, skills: true });
     const one = onlyAction(acts);
     if (one) return { action: one, value: 0 };
     const ranked = rankMains(s, acts, side, ctx);
@@ -592,16 +617,93 @@
     const budget = Math.min(LEVELS[level].budgetMs, opts.budgetMs != null ? opts.budgetMs : (opts.budget != null ? opts.budget : Infinity));
     // keep a safety margin so the decision (including the root ranking) lands inside the hard cap
     const ctx = new Ctx(opts, clock, Math.max(1, budget * 0.8));
-    const saved = CW;
+    const saved = CW, savedLate = LATE;
     CW = opts.weights ? Object.assign({}, WEIGHTS, opts.weights) : WEIGHTS;
+    LATE = lateOf(state, opts.timeLeftMs);
     let r;
-    try { r = CHOOSERS[level](state, opts, ctx); } finally { CW = saved; }
+    try {
+      r = runnerPlan(state, opts, ctx) || CHOOSERS[level](state, opts, ctx);
+      if (X().elixirOn(state)) r.action = v3Attack(state, r.action, level, opts, ctx);
+    } finally { CW = saved; LATE = savedLate; }
     r.level = level; r.nodes = ctx.nodes; r.ms = ctx.ms(); r.timedOut = !!r.timedOut || ctx.timedOut;
     return r;
+  }
+
+  // ------------------------------------------------------------------ V3: root filters, runner, specials, PERFECT
+  /** root actions; opts.onlyCls (lessons) keeps actions of those classes when any exist */
+  function rootActs(s, opts, lo) {
+    const acts = E().legalActions(s, lo);
+    if (!opts.onlyCls || !opts.onlyCls.length) return acts;
+    const keep = acts.filter(function (a) {
+      const sq = a.from || a.sq;
+      if (!sq) return false;
+      const p = s.board[X().I(s, sq)];
+      return p && opts.onlyCls.indexOf(p.cls) >= 0;
+    });
+    return keep.length ? keep : acts;
+  }
+  /** mission runner (V3 §2.8): advance toward rank 1 first (closest square, then 1-ply EV); attack only when it cannot advance */
+  function runnerPlan(s, opts, ctx) {
+    const side = s.turn, N = s.size;
+    let ri = -1;
+    for (let i = 0; i < s.board.length; i++) { const p = s.board[i]; if (p && p.side === side && p.runner) { ri = i; break; } }
+    if (ri < 0) return null;
+    const goalRow = side === 'p2' ? 0 : N - 1, dist = function (i) { return Math.abs(Math.floor(i / N) - goalRow); };
+    const from = X().S(s, ri), d0 = dist(ri);
+    const acts = E().legalActions(s, { cards: false, strikes: false, fate: false, skills: false }).filter(function (a) { return a.from === from; });
+    const moves = acts.filter(function (a) { return a.type === 'move' && dist(X().I(s, a.to)) < d0; });
+    let pool = moves;
+    if (!pool.length) pool = acts.filter(function (a) { return a.type === 'attack'; });
+    if (!pool.length) return null;
+    const side0 = side;
+    const scored = pool.map(function (a, k) { return { a, d: a.type === 'move' ? dist(X().I(s, a.to)) : d0, v: ev1(s, a, side0, ctx, false), k }; });
+    scored.sort(function (x, y) { return (x.d - y.d) || (y.v - x.v) || (x.k - y.k); });
+    return { action: scored[0].a, value: scored[0].v, runner: true };
+  }
+  function mul(s, salt) { return RNG.mulberry32((s.cfg.seed ^ s.ply ^ salt) >>> 0); }
+  /** C §1.5 post-pass: should this (already chosen) attack spend the full bar? Deterministic per seed and ply. */
+  function special(s, a, level) {
+    if (!a || a.type !== 'attack' || !X().elixirOn(s)) return false;
+    const P = s.players[s.turn];
+    if ((P.elixir || 0) < D.ELIXIR.cost) return false;
+    if (level === 'rookie') return mul(s, 0x5EC1)() < 0.5;
+    const def = s.board[X().I(s, a.to)];
+    if (!def) return false;
+    const o0 = E().odds(s, a.from, a.to, {}), o1 = E().odds(s, a.from, a.to, { special: true }), V = SPV[def.cls];
+    return (o1.kill - o0.kill) * V + (o1.hit - o0.hit) * 0.5 * V >= 0.25 || def.cls === 'K' || def.cls === 'Q' || def.cls === 'R' || (P.fullTurns || 0) >= 2;
+  }
+  /** C §1.5 pre-pass (Normal/Hard, bar full): the best special attack with kill ≥ 60% on a King or a piece worth ≥ 3 */
+  function specialPrepass(s, opts) {
+    const acts = rootActs(s, opts, { cards: false, strikes: false, fate: false, skills: false }).filter(function (a) { return a.type === 'attack'; });
+    let best = null, bv = 0;
+    for (let k = 0; k < acts.length; k++) {
+      const a = acts[k], def = s.board[X().I(s, a.to)], att = s.board[X().I(s, a.from)];
+      const o1 = E().odds(s, a.from, a.to, { special: true });
+      const v = o1.kill * SPV[def.cls] - 0.15 * SPV[att.cls];
+      if ((def.cls === 'K' || SPV[def.cls] >= 3) && o1.kill >= 0.6 && v > bv) { bv = v; best = a; }
+    }
+    return best;
+  }
+  /** every attack the V3 AI returns carries {special, power}; the face is never set (the engine rolls it) */
+  function v3Attack(s, a, level, opts, ctx) {
+    if (!a || a.type !== 'attack') return a;
+    const P = s.players[s.turn];
+    let out = a;
+    if ((P.elixir || 0) >= D.ELIXIR.cost) {
+      if (level !== 'rookie' && !opts.noPrepass) {
+        const pre = specialPrepass(s, opts);
+        if (pre) out = pre;
+      }
+      out = Object.assign({}, out, { special: out !== a ? true : special(s, out, level) });
+    } else out = Object.assign({}, out, { special: false });
+    out.power = mul(s, 0x9E37)() < (PERFECT_RATE[level] || 0.55);
+    delete out.face; delete out.face2; delete out.faces;
+    return out;
   }
   /** the next action (a card first when the AI plays one; call again for the action) — never carries forced dice */
   function choose(state, level, clock, opts) { return plan(state, level, clock, opts).action; }
 
-  return { ai: { choose, plan, evaluate, WEIGHTS, outcomes, ev1: function (s, a, side) { return ev1(s, a, side || s.turn, null, false); },
+  return { ai: { choose, plan, evaluate, WEIGHTS, outcomes, special: function (state, action, level) { return special(state, action, level || 'veteran'); },
+    PERFECT_RATE, SPV, ev1: function (s, a, side) { return ev1(s, a, side || s.turn, null, false); },
     quickAttack, kingDanger, LEVELS, levelName: function (level, army) { const L = LEVELS[level]; return L ? (L.names[army] || level) : level; } } };
 });

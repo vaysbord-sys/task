@@ -11,7 +11,7 @@ function mk(p1, p2, armies, cfg) {
 }
 function hand(s, cards, spirit, side) { return E.setHand(s, side || s.turn, cards, spirit == null ? 6 : spirit); }
 function sk(p1, p2, extra) {
-  return E.newMatch({ board: 'skirmish6', tier: 1, mode: 'skirmish', seed: 4, armies: { p1: 'crew', p2: 'west' },
+  return E.newMatch({ board: 'skirmish8', tier: 1, mode: 'skirmish', seed: 4, armies: { p1: 'crew', p2: 'west' },
     skirmish: Object.assign({ initiator: 'p1', cap: 12, levels: true, terrain: {} }, extra || {}), setup: { p1, p2 } });
 }
 const ix = (s, q) => BC.util.sqToIdx(q, s.size);
@@ -530,7 +530,7 @@ test('C5: ≤1 direct damage per target, ≤4 enemy pieces, never kills an armou
   let plays = 0;
   for (let g = 0; g < 160; g++) {
     const armies = g % 2 ? MR : TK;
-    let s = E.newMatch({ board: g % 3 ? 'sekigahara8' : 'dhauli6', tier: 3, seed: 1000 + g, armies });
+    let s = E.newMatch({ board: 'sekigahara8', tier: 3, seed: g % 3 ? 1000 + g : 5000 + g, armies });   // V3: 8×8 only (was dhauli6 every 3rd game)
     for (let k = 0; k < 6 + (g % 20) && !s.over; k++) {
       const a = E.legalActions(s, { cards: false, strikes: false, fate: false });
       s = E.apply(s, a[Math.floor(rnd() * a.length)]).state;

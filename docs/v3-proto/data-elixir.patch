@@ -1,0 +1,31 @@
+--- /home/user/task/game/js/data.js	2026-12-01 23:52:12.861568078 +0000
++++ proto/js/data.js	2026-12-02 01:17:29.455652497 +0000
+@@ -40,6 +40,19 @@
+              riposte:false, rest:false, autoQueen:true, fixedDeck:true,  tutorialCards:false }
+   };
+ 
++  TIERS.v3 = Object.assign({}, TIERS.basic, { elixir: true });
++  const ELIXIR = { max: 5, cost: 5, start: { p1: 2, p2: 0 }, perTurn: 1, onLoss: 1, power: 1 };
++  // one special per class per army: aim = MOD bonus (+5% each), dmg = extra hearts on HIT (and King CRIT),
++  // critFrom = lowest natural face that is a CRIT, safeClash = a CLASH only hurts the defender, ignoreGrd
++  const SPECIALS = {
++    tokugawa: { K:{id:'kachidoki',aim:3,safeClash:true}, Q:{id:'katanaStrike',aim:3,dmg:1}, N:{id:'minamotoStrike',aim:3,critFrom:17},
++                B:{id:'divineWind',aim:3,dmg:1}, R:{id:'tsunamiBlow',aim:3,dmg:1}, P:{id:'samuraiHit',aim:3,dmg:1} },
++    maurya:   { K:{id:'ashokaRage',aim:3,safeClash:true}, Q:{id:'kaliKill',aim:3,dmg:1}, N:{id:'garudaKick',aim:3,critFrom:17},
++                B:{id:'arjunaSpirit',aim:3,dmg:1}, R:{id:'lotusBash',aim:3,dmg:1}, P:{id:'tigerRage',aim:3,dmg:1} },
++    _class:   { K:{id:'royalStrike',aim:3,safeClash:true}, Q:{id:'deadlyStrike',aim:3,dmg:1}, N:{id:'charge',aim:3,critFrom:17},
++                B:{id:'aimedShot',aim:3,dmg:1}, R:{id:'crushingBlow',aim:3,dmg:1}, P:{id:'powerStrike',aim:3,dmg:1} }
++  };
++  function specialFor(army, cls) { const t = SPECIALS[army] || SPECIALS._class; return t[cls] || SPECIALS._class[cls]; }
+   const BOARDS = {
+     sekigahara8: { id:'sekigahara8', name:'Field of Sekigahara', size:8, date:'21 Oct 1600',
+       back:'RNBQKBNR',              // P1 rank 1 a→h; P2 rank 8 uses the same string a→h
+@@ -586,7 +599,7 @@
+ 
+   return { data: {
+     CLASSES, MOD_CLAMP, BANDS, STAR_CAP, FATE_CAP, FATE_BONUS, SPIRIT_CAP, HAND_SIZE, DECK_SIZE, SUPPORT_CLAMP, LEVEL_EDGE_CLAMP,
+-    TIERS, BOARDS, ARMIES, FIELD_NAMES, CHARACTERS, CARDS, COMMANDERS, TRAITS, RENOWN, CHRONICLE, HINTS, TUTORIAL, tutorialFor, CODEX, ROSTER, rosterSlot, rosterFor, slotsFor, pieceInfo,
++    TIERS, ELIXIR, SPECIALS, specialFor, BOARDS, ARMIES, FIELD_NAMES, CHARACTERS, CARDS, COMMANDERS, TRAITS, RENOWN, CHRONICLE, HINTS, TUTORIAL, tutorialFor, CODEX, ROSTER, rosterSlot, rosterFor, slotsFor, pieceInfo,
+     WP, BASE_VALUE, ELEPHANT_VALUE, SPIRIT_START_DEFAULT, COMMANDER_COST, SPELL_TYPES,
+     card, pool, deckAverage, renownLevel, unlocked
+   } };

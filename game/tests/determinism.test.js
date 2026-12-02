@@ -7,13 +7,16 @@ const E = BC.engine, R = BC.rng;
 
 const CONFIGS = [
   { board: 'sekigahara8', tier: 1 }, { board: 'sekigahara8', tier: 2 }, { board: 'sekigahara8', tier: 3 },
-  { board: 'dhauli6', tier: 1 }, { board: 'dhauli6', tier: 2 }, { board: 'dhauli6', tier: 3, armies: { p1: 'maurya', p2: 'tokugawa' } },
-  { board: 'skirmish6', tier: 1, mode: 'skirmish', armies: { p1: 'crew', p2: 'west' },
+  // V3 §2.9 (8×8 only): the three former 6×6 configs became the V3 tier (elixir, specials, PERFECT, material, timeUp) and the
+  // v2 basic / quick tiers; the skirmish moved to skirmish8 with the enemy lineup remapped (file +1, rank +2). No golden hashes
+  // are stored here: the checks are replay equality, so nothing had to be re-recorded.
+  { board: 'sekigahara8', tier: 'v3', clock: { ms: 300000 } }, { board: 'sekigahara8', tier: 'basic' }, { board: 'sekigahara8', tier: 'v3', clock: { ms: 300000 }, armies: { p1: 'maurya', p2: 'tokugawa' } },
+  { board: 'skirmish8', tier: 1, mode: 'skirmish', armies: { p1: 'crew', p2: 'west' },
     skirmish: { initiator: 'p2', cap: 12, levels: true, shots: 1, tongue: 2, terrain: { forest: ['b4'], palisade: ['e5'], water: ['a3'], ford: ['d3'] },
       stratagems: ['ibukiFog', 'signalSmoke', 'peach', 'kunitomoVolley'] },
     setup: { p1: [{ sq: 'c1', cls: 'K', crewUid: 'hero', lvl: 2, skills: ['niten', 'arquebus'] }, { sq: 'a2', cls: 'P', lvl: 3, skills: ['sutemi'] }, { sq: 'b2', cls: 'P' },
       { sq: 'd2', cls: 'B', lvl: 3, skills: ['longShaft'] }, { sq: 'e1', cls: 'N', skills: ['yabusame'] }, { sq: 'f1', cls: 'R', skills: ['ninetyWinters'] }, { sq: 'b1', cls: 'Q', skills: ['kabukiSwap'] }],
-    p2: [{ sq: 'd6', cls: 'R', lvl: 3, leader: true, skills: ['ironClub'] }, { sq: 'c6', cls: 'B', lvl: 2, skills: ['palanquin'] }, { sq: 'b5', cls: 'P' }, { sq: 'c5', cls: 'P' }, { sq: 'd5', cls: 'P' }, { sq: 'e5', cls: 'P', lvl: 2 }] } }
+    p2: [{ sq: 'e8', cls: 'R', lvl: 3, leader: true, skills: ['ironClub'] }, { sq: 'd8', cls: 'B', lvl: 2, skills: ['palanquin'] }, { sq: 'c7', cls: 'P' }, { sq: 'd7', cls: 'P' }, { sq: 'e7', cls: 'P' }, { sq: 'f7', cls: 'P', lvl: 2 }] } }
 ];
 
 function randomGame(g) {
@@ -23,12 +26,14 @@ function randomGame(g) {
   const actions = [];
   const len = 20 + (g % 50);
   for (let k = 0; k < len && !s.over; k++) {
-    const list = E.legalActions(s);
+    const list = E.legalActions(s, { specials: true });
     const a = Object.assign({}, list[Math.floor(rnd() * list.length)]);
     if ((a.type === 'attack' || (a.type === 'skill' && a.id === 'arquebus')) && rnd() < 0.2) a.face = 1 + Math.floor(rnd() * 20);   // table dice
+    if (a.type === 'attack' && cfg.tier === 'v3' && rnd() < 0.5) a.power = true;     // V3: PERFECT is a trusted MOD flag
     actions.push(a);
     s = E.apply(s, a).state;
   }
+  if (cfg.clock && !s.over && g % 3 === 0) { const t = { type: 'timeUp' }; actions.push(t); s = E.apply(s, t).state; }   // V3: 0:00
   return { cfg, actions, final: s };
 }
 function replay(cfg, actions) {
@@ -81,7 +86,7 @@ test('dice are a pure function of (seed, ply, k)', () => {
 });
 
 test('undo guard: quiet → AI rolls → refused; quiet → AI quiet → allowed and the snapshot is intact', () => {
-  const s0 = E.newMatch({ board: 'dhauli6', tier: 2, seed: 77, setup: {
+  const s0 = E.newMatch({ board: 'sekigahara8', tier: 2, seed: 77, setup: {
     p1: [{ sq: 'd1', cls: 'K' }, { sq: 'a2', cls: 'P' }, { sq: 'c3', cls: 'P' }],
     p2: [{ sq: 'c6', cls: 'K' }, { sq: 'd5', cls: 'P' }, { sq: 'f5', cls: 'P' }] } });
   const frozen = structuredClone(s0);

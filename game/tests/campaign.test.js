@@ -1,361 +1,338 @@
-/* Campaign v2 "The Ivory Road" (REDESIGN.md §10.9, scratchpad campaign.md §15). Pure logic: js/campaign.js + js/data-campaign.js. */
+/* campaign.test.js — V3 "Quick Missions" (docs/V3.md §7, Appendix B §2.6 test list). Rewritten from the v2 Ivory Road
+ * tests: the spirit of the old ones stays (data validates, every art exists, jp-musashi-hideyoshi is never used, every
+ * string is {en, ru}, the save round-trips and drops old saves), plus the new rules: 8×8 setups, one goal and 3 stars
+ * per mission, starsFor on scripted final states, every goal kind winning and losing in a tiny engine fight, and every
+ * mission running headless to an end with the AI on both sides inside its round limit. */
 'use strict';
 const test = require('node:test');
-const assert = require('node:assert');
+const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const BC = require('./load.js');
 const C = BC.campaign, CD = BC.campData, E = BC.engine;
 const CUT = path.join(__dirname, '..', 'assets', 'cut');
 const artExists = a => fs.existsSync(path.join(CUT, a + '.webp'));
-const FIGHTS = CD.CHAPTERS.flatMap(ch => ch.nodes.filter(n => C.isFight(n)).map(n => ({ ch, n })));
-const chapterOf = id => C.nodeAt(id).chapter;
+const RU_LATIN_OK = /^(MVP|EN|RU|[IVXLC]+)$/;
 
-/** a match that ended: p1 wins (or loses) with the given p1 ids removed from the board */
-function endMatch(state, id, { won = true, lose = [], kill = [] } = {}) {
-  const cfg = C.buildMatchCfg(state, id);
-  const m = E.newMatch(cfg);
-  m.board = m.board.map(p => (p && (lose.indexOf(p.id) >= 0 || kill.indexOf(p.id) >= 0)) ? null : p);
-  m.over = { winner: won ? 'p1' : 'p2', reason: won ? 'leader' : 'rout' };
-  return m;
+function strings(o, where, out) {
+  if (o && typeof o === 'object' && 'en' in o && 'ru' in o && typeof o.en === 'string') { out.push([where, o]); return out; }
+  if (o && typeof o === 'object') Object.keys(o).forEach(k => { if (k !== 'voice') strings(o[k], where + '.' + k, out); });
+  return out;
 }
-function win(state, id, opts) {
-  const r = C.fightResult(state, id, endMatch(state, id, opts));
-  return C.applyFightResult(state, id, r);
+/** apply actions in order (tests may force a face; the UI never does, V3 D10) */
+function run(s, actions) { actions.forEach(a => { if (!s.over) s = E.apply(s, a).state; }); return s; }
+const atk = (from, to, face) => ({ type: 'attack', from, to, face: face == null ? 20 : face });
+const mv = (from, to) => ({ type: 'move', from, to });
+/** a tiny mission object in the Appendix B shape, built through the same buildCfg as the real ones */
+function tiny(over) {
+  return Object.assign({ id: 't-' + over.kind, ch: 1, ai: 'rookie', rounds: 3, icon: 'flag', enemy: 'west', place: 'seki',
+    title: { en: 'T', ru: 'Т' }, goal: { en: 'G', ru: 'З' }, chip: { en: 'G', ru: 'З' }, intro: { en: 'I', ru: 'В' }, history: { en: 'H', ru: 'И' },
+    stars: [['win'], ['roundsMax', 1], ['lostMax', 0]], reward: { cards: [] } }, over);
 }
-/** clear every node of the campaign up to (not including) stopId, the simplest way */
-function clearTo(state, stopId) {
-  let s = state;
-  for (const ch of CD.CHAPTERS) {
-    if (!s.entered[ch.n] && C.chapterUnlocked(s, ch.n)) s = C.enterChapter(s, ch.n);
-    for (const n of ch.nodes) {
-      if (n.id === stopId) return s;
-      if (s.cleared[n.id]) continue;
-      if (n.type === 'choice') s = C.choose(s, n.id, n.a.cost && s.gold < n.a.cost ? 'b' : 'a').state;
-      else if (n.type === 'recruit') s = C.recruit(s, n.id, n.pick[0]);
-      else if (n.type === 'camp') s = C.camp(s, n.id);
-      else s = win(s, n.id);
-    }
-  }
-  return s;
+const game = m => E.newMatch(C.buildCfg(m, null, { seed: 7 }));
+/** a quiet move for the side to act with any piece but `keep` (a non-attacking move, so nothing else changes) */
+function quiet(s, keep) {
+  const a = E.legalActions(s, { cards: false }).find(x => x.type === 'move' && !(keep || []).some(id => { const p = s.board[E._.I(s, x.from)]; return p && p.id === id; }));
+  return a || { type: 'pass' };
 }
 
-test('1 validateData() is clean: en/ru everywhere, ≤ 90 chars, ordered ids, known characters, squares, one leader, art files, skills', () => {
-  assert.deepStrictEqual(C.validateData(artExists), []);
-  assert.equal(Object.keys(CD.CHARS).length, 17);
-  assert.deepStrictEqual(CD.CHAPTERS.map(c => c.nodes.length), [9, 9, 8]);
-  assert.equal(CD.ECON.upgrade[3], 120);
+test('campaign 1: validateData() is clean — kinds, {en,ru}, squares on 8×8, no square twice, people resolve, art files, map pins', () => {
+  assert.deepEqual(C.validateData(artExists), []);
 });
 
-test('2 every fight node builds a legal 6×6 basic match with a max squad and Wanted 5', () => {
-  let s = C.newCampaign(11);
-  Object.keys(CD.CHARS).forEach(id => { if (!s.roster[id]) s.roster[id] = { lvl: 5, fights: 0, wins: 0, kos: 0 }; });
-  s.unlocked = 3; s.heat = 5;
-  for (const { ch, n } of FIGHTS) {
-    s = C.setSquad(s, Object.keys(s.roster).filter(x => x !== 'musashi').slice(0, ch.squadCap));
-    const cfg = C.buildMatchCfg(s, n.id);
-    let m;
-    assert.doesNotThrow(() => { m = E.newMatch(cfg); }, n.id);
-    assert.equal(m.size, 6, n.id);
-    assert.ok(E.legalActions(m).length > 0, n.id);
-    assert.equal(cfg.setup.p1.length, ch.squadCap + 1 + (n.ally ? 1 : 0), n.id + ' squad size');
-  }
+test('campaign 2: 2 chapters × 8 missions; each builds a legal v3 8×8 match with no clock, no rout, no levels, one goal and 3 stars', () => {
+  assert.equal(CD.CHAPTERS.length, 2);
+  CD.CHAPTERS.forEach(ch => assert.equal(C.missionsOf(ch.n).length, 8, ch.id));
+  CD.MISSIONS.forEach(m => {
+    const cfg = C.buildCfg(m.id);
+    assert.equal(cfg.board, 'skirmish8'); assert.equal(BC.data.BOARDS[cfg.board].size, 8);
+    assert.equal(cfg.tier, 'v3'); assert.equal(cfg.clock, null, m.id + ' has no clock');
+    assert.equal(cfg.skirmish.rout, false); assert.equal(cfg.skirmish.levels, false);
+    assert.equal(cfg.skirmish.goal.kind, m.kind); assert.equal(cfg.skirmish.goal.rounds, m.rounds);
+    assert.equal(m.stars.length, 3); assert.deepEqual(m.stars[0], ['win']);
+    const s = E.newMatch(cfg);
+    assert.equal(s.size, 8);
+    assert.equal(s.board.filter(Boolean).length, m.p1.length + m.p2.length, m.id + ': every piece placed');
+    const g = E.goalState(s);
+    assert.equal(g.kind, m.kind); assert.equal(g.roundsLeft, m.rounds);
+    if (g.who) assert.ok(s.board.some(p => p && p.id === g.who), m.id + ': goal piece on the board ' + g.who);
+    (g.protect || []).forEach(id => assert.ok(s.board.some(p => p && p.id === id && p.side === 'p1'), m.id + ': protect ' + id));
+    assert.ok(s.players.p1.elixir > 0 || s.players.p1.elixir === 0, 'elixir tier on');
+  });
 });
 
-test('3 a new campaign: only 1-1 is current; clearing in order unlocks the next; Ch2 opens on the 1-9 win', () => {
-  let s = C.newCampaign(3);
-  const ch1 = CD.CHAPTERS[0].nodes;
-  assert.equal(C.nodeStatus(s, '1-1'), 'current');
-  ch1.slice(1).forEach(n => assert.equal(C.nodeStatus(s, n.id), 'locked', n.id));
+test('campaign 3: every player-facing string is {en, ru}, Russian has no Latin words, names are real people', () => {
+  const all = strings({ CHAPTERS: CD.CHAPTERS, MISSIONS: CD.MISSIONS, ENEMIES: CD.ENEMIES, UNITS: CD.UNITS, UNIT_TEXT: CD.UNIT_TEXT, FACTIONS: CD.FACTIONS, PLACES: CD.PLACES }, 'campData', []);
+  assert.ok(all.length > 200, 'found the strings (' + all.length + ')');
+  all.forEach(([where, o]) => {
+    assert.ok(o.en.trim() && o.ru.trim(), where + ' empty');
+    const words = o.ru.match(/[A-Za-z]{2,}/g) || [];
+    assert.ok(words.every(w => RU_LATIN_OK.test(w)), where + ' ru has Latin: ' + o.ru);
+  });
+  Object.keys(CD.ENEMIES).forEach(id => {
+    const e = CD.ENEMIES[id];
+    assert.ok(['record', 'chronicle', 'legend'].indexOf(e.src) >= 0, id + ' src');
+    assert.ok(e.cry && e.cry.en && e.cry.ru && e.voice, id + ': battle cry and voice (Appendix C)');
+    assert.equal(e.id, id);
+    assert.ok(e.region === 'japan' || e.region === 'india', id + ' map region');
+  });
+});
+
+test('campaign 4: every piece art exists in assets/cut and jp-musashi-hideyoshi is never used', () => {
+  CD.MISSIONS.forEach(m => m.p1.concat(m.p2).forEach(e => {
+    const unit = e[0].charAt(0) === '@', p = C.persona(e[0], unit ? e[1] : null);
+    assert.ok(p, m.id + ' ' + e.join(' '));
+    assert.ok(artExists(p.art), m.id + ': ' + p.art);
+    assert.notEqual(p.art, 'jp-musashi-hideyoshi');
+  }));
+  Object.keys(CD.UNITS).forEach(u => ['P', 'N', 'B', 'R', 'Q', 'K'].forEach(c => { if (CD.UNITS[u][c]) assert.ok(artExists(CD.UNITS[u][c]), u + '.' + c); }));
+});
+
+test('campaign 5: personas — roster ids stay roster ids, named enemies carry their card, units share an unnamed-soldier card', () => {
+  const r = C.persona('tokugawa.K');
+  assert.equal(r.persona, 'tokugawa.K'); assert.equal(r.cls, 'K');
+  const en = C.persona('west.ishida');
+  assert.equal(en.cls, 'K'); assert.equal(en.persona.name.en, 'Ishida Mitsunari'); assert.ok(en.persona.places.length >= 1);
+  const u = C.persona('@iga', 'P');
+  assert.equal(u.persona.name.en, 'Iga guides'); assert.equal(u.persona.unit, 'iga'); assert.ok(u.persona.note.ru);
+  assert.equal(C.persona('@iga', 'Q'), null, 'a unit has only its listed classes');
+  // on the board: the engine resolves the persona; pieceInfo shows name, title and value
+  const s = E.newMatch(C.buildCfg('1-1'));
+  const king = s.board.find(p => p && p.id === 'tokugawa.K'), guide = s.board.find(p => p && p.side === 'p1' && p.cls === 'P');
+  assert.equal(E.pieceInfo(s, king, 'en').name, 'Tokugawa Ieyasu');
+  assert.equal(E.pieceInfo(s, guide, 'ru').name, 'Проводники из Иги');
+  assert.equal(E.pieceInfo(s, guide, 'en').value, 1);
+});
+
+test('campaign 6: progress — only 1-1 opens a new save; clearing in order unlocks the next; Chapter 2 waits for 1-8', () => {
+  let s = C.newSave();
+  assert.equal(C.status(s, '1-1'), 'open');
+  assert.equal(C.status(s, '1-2'), 'locked');
+  assert.equal(C.status(s, '2-1'), 'locked');
   assert.equal(C.chapterUnlocked(s, 2), false);
-  assert.equal(C.nodeStatus(s, '2-1'), 'locked');
-  s = C.enterChapter(s, 1);
-  s = clearTo(s, '1-9');
-  assert.equal(C.nodeStatus(s, '1-9'), 'current');
-  assert.equal(C.chapterUnlocked(s, 2), false);
-  assert.throws(() => C.enterChapter(s, 2));
-  s = win(s, '1-9');
+  const win = id => { const st = game(C.mission(id)); st.over = { winner: 'p1', reason: 'goal' }; return C.applyResult(s, id, C.resultOf(id, st)); };
+  C.missionsOf(1).forEach((m, i) => {
+    assert.equal(C.status(s, m.id), 'open', m.id);
+    const ap = win(m.id); s = ap.save;
+    assert.equal(C.status(s, m.id), 'cleared');
+    assert.equal(ap.chapterCleared, i === 7, 'chapter cleared on 1-8 only');
+    if (i === 7) assert.equal(ap.unlockedChapter, 2);
+  });
   assert.equal(C.chapterUnlocked(s, 2), true);
-  assert.equal(C.currentNode(s, 1), null);
-  s = C.enterChapter(s, 2);
-  assert.equal(C.nodeStatus(s, '2-1'), 'current');
-  assert.equal(C.progress(s, 1).done, 9);
+  assert.equal(C.status(s, '2-1'), 'open');
+  assert.equal(C.nextMission(s), '2-1');
+  assert.equal(C.chapterStars(s, 1).cleared, 8);
+  assert.equal(C.chapterStars(s, 1).max, 24);
+  assert.equal(C.totalStars(s).max, 48);
 });
 
-test('4 Wanted: heist win +2, fight win −1; hunters 0/0/1/1/2/2 by Wanted; 3-7 ignores Wanted', () => {
-  let s = clearTo(C.enterChapter(C.newCampaign(4), 1), '1-5');
-  s.heat = 0;
-  s = win(s, '1-5');
-  assert.equal(s.heat, 2);
-  s = win(s, '1-5');                         // replay: Wanted +2 again
-  assert.equal(s.heat, 4);
-  s = clearTo(s, '1-8');
-  const h0 = s.heat;
-  s = win(s, '1-8');
-  assert.equal(s.heat, Math.max(0, h0 - 1));
-  [0, 0, 1, 1, 2, 2].forEach((want, heat) => {
-    const t = Object.assign({}, s, { heat });
-    assert.equal(C.hunterCount(t, '1-8'), want, 'heat ' + heat);
-    assert.equal(C.hunterCount(t, '3-7'), 0, '3-7 at heat ' + heat);
-    const hunters = C.buildMatchCfg(t, '1-8').setup.p2.filter(e => /^p2-hunter/.test(e.id));
-    assert.equal(hunters.length, want);
+test('campaign 7: starsFor on scripted final states (rounds, losses, alive, unhurt, K.O. target, K.O. counts); a loss earns none', () => {
+  const m = C.mission('1-3');                                  // win · roundsMax 10 · alive P1 + P7
+  let s = game(m);
+  s.over = { winner: 'p1', reason: 'goal' }; s.round = 6;
+  assert.deepEqual(C.starsFor(m, s), [true, true, true]);
+  s.round = 11; assert.deepEqual(C.starsFor(m, s), [true, false, true], 'too slow');
+  s.round = 4; s.board[s.board.findIndex(p => p && p.id === 'tokugawa.P7')] = null;
+  assert.deepEqual(C.starsFor(m, s), [true, true, false], 'Ikeda fell');
+  s.over = { winner: 'p2', reason: 'time' };
+  assert.deepEqual(C.starsFor(m, s), [false, false, false]);
+
+  const m2 = C.mission('1-2');                                 // win · unhurt R1 · lostMax 2
+  s = game(m2); s.over = { winner: 'p1', reason: 'goal' };
+  assert.deepEqual(C.starsFor(m2, s), [true, true, true]);
+  const torii = s.board.find(p => p && p.id === 'tokugawa.R1'); torii.hp = torii.maxHp - 1;
+  const pawns = s.board.map((p, i) => p && p.side === 'p1' && p.cls === 'P' ? i : -1).filter(i => i >= 0);
+  pawns.slice(0, 3).forEach(i => { s.board[i] = null; });
+  assert.deepEqual(C.starsFor(m2, s), [true, false, false], 'hurt and 3 lost');
+
+  const m4 = C.mission('1-4');                                 // win · unhurt Q · ko Yukimura
+  s = game(m4); s.over = { winner: 'p1', reason: 'goal' };
+  assert.deepEqual(C.starsFor(m4, s), [true, true, false]);
+  s.board[s.board.findIndex(p => p && p.id === 'west.yukimura')] = null;
+  assert.deepEqual(C.starsFor(m4, s), [true, true, true]);
+
+  const m5 = C.mission('2-5');                                 // win · lostMax 3 · kosMin 3
+  s = game(m5); s.over = { winner: 'p1', reason: 'goal' };
+  assert.deepEqual(C.starsFor(m5, s), [true, true, false]);
+  s.board.forEach((p, i) => { if (p && p.side === 'p2' && p.cls === 'P') s.board[i] = null; });
+  assert.deepEqual(C.starsFor(m5, s), [true, true, true]);
+
+  const m8 = C.mission('2-8');                                 // win · kosMax 3 · kosMax 1
+  s = game(m8); s.over = { winner: 'p1', reason: 'goal' };
+  assert.deepEqual(C.starsFor(m8, s), [true, true, true]);
+  let n = 0; s.board.forEach((p, i) => { if (p && p.side === 'p2' && n < 2) { s.board[i] = null; n++; } });
+  assert.deepEqual(C.starsFor(m8, s), [true, true, false]);
+  const r = C.resultOf(m8, s);
+  assert.equal(r.kos, 2); assert.equal(r.lost, 0); assert.equal(r.n, 2);
+});
+
+test('campaign 8: star lines read from the Appendix B table in both languages', () => {
+  const T = (spec, lang) => { BC.i18n.setLang(lang); const L = C.starLine(spec); const v = Object.assign({}, L.vars); if (L.names) v.name = L.names.map(o => o[lang]).join(' & '); return BC.t(L.key, v); };
+  assert.equal(T(['win'], 'en'), 'Complete the goal');
+  assert.equal(T(['roundsMax', 9], 'en'), 'Win within 9 rounds');
+  assert.equal(T(['lostMax', 0], 'en'), 'Lose nobody');
+  assert.equal(T(['lostMax', 2], 'ru'), 'Потеряй не больше 2');
+  assert.equal(T(['unhurt', 'tokugawa.R1'], 'en'), 'Torii Mototada keeps full health');
+  assert.equal(T(['ko', 'west.yukimura'], 'ru'), 'Выбей: Санада Юкимура');
+  assert.equal(T(['kosMax', 0], 'en'), 'Knock out nobody');
+  assert.equal(T(['kosMin', 3], 'ru'), 'Выбей хотя бы 3');
+  BC.i18n.setLang('en');
+});
+
+test('campaign 9: applyResult keeps the best stars, unlocks history cards once (reward + named enemies), and a loss changes nothing', () => {
+  const m = C.mission('1-4'), st = game(m);
+  st.over = { winner: 'p1', reason: 'goal' };
+  let ap = C.applyResult(C.newSave(), '1-4', C.resultOf(m, st));
+  assert.equal(ap.best, 2); assert.equal(ap.first, true);
+  assert.deepEqual(ap.cards.sort(), ['tokugawa.Q', 'west.masayuki', 'west.yukimura'].sort());
+  const s1 = ap.save;
+  ap = C.applyResult(s1, '1-4', { won: true, stars: [true, false, false], n: 1 });
+  assert.equal(ap.save.stars['1-4'], 2, 'never downgraded'); assert.deepEqual(ap.cards, [], 'cards only once');
+  ap = C.applyResult(s1, '1-4', { won: true, stars: [true, true, true], n: 3 });
+  assert.equal(ap.save.stars['1-4'], 3); assert.equal(ap.newStars, 1);
+  const lost = C.applyResult(s1, '1-5', { won: false, stars: [false, false, false], n: 0, reason: 'time' });
+  assert.equal(lost.save.stars['1-5'], undefined); assert.equal(lost.save.played['1-5'], true);
+  assert.equal(s1.stars['1-5'], undefined, 'the input save is never touched');
+});
+
+test('campaign 10: the save round-trips; old v2 saves and junk load as null; unknown ids are dropped', () => {
+  let s = C.newSave();
+  s.stars['1-1'] = 3; s.stars['1-2'] = 1; s.cards.push('tokugawa.K', 'west.ishida'); s.seenIntro.ch1 = true; s.hints['1-1'] = true;
+  const raw = C.serialize(s, 1234);
+  assert.equal(raw.v, 3); assert.equal(raw.kind, 'missions'); assert.equal(raw.savedAt, 1234);
+  assert.deepEqual(C.load(JSON.parse(JSON.stringify(raw))), Object.assign(C.newSave(), { savedAt: 1234, stars: { '1-1': 3, '1-2': 1 }, cards: ['tokugawa.K', 'west.ishida'], seenIntro: { ch1: true }, hints: { '1-1': true } }));
+  assert.equal(C.load({ v: 2, kind: 'campaign', state: {} }), null, 'the v2 Ivory Road save');
+  assert.equal(C.load(null), null); assert.equal(C.load({ v: 3, kind: 'match' }), null);
+  const junk = C.load({ v: 3, kind: 'missions', stars: { '9-9': 3, '1-1': 7 }, cards: ['nobody.X', 'tokugawa.K'] });
+  assert.deepEqual(junk.stars, { '1-1': 3 }); assert.deepEqual(junk.cards, ['tokugawa.K']);
+  assert.equal(C.KEY, 'bc3.campaign'); assert.deepEqual(C.OLD_KEYS, ['bc2.campaign', 'bc1.campaign']);
+});
+
+// ---------------------------------------------------------------- every goal kind wins and loses in a tiny scripted fight
+test('campaign 11: reach / mercy — the walker on a flag wins; the round limit or the walker falling loses', () => {
+  ['reach', 'mercy'].forEach(kind => {
+    const m = tiny({ kind, target: { who: 'tokugawa.K', sq: ['e3'] }, p1: [['tokugawa.K', 'e2']], p2: [['@raider', 'P', 'a7']] });
+    let s = run(game(m), [mv('e2', 'e3')]);
+    assert.equal(s.over.winner, 'p1'); assert.equal(s.over.reason, 'goal');
+    assert.deepEqual(C.resultOf(m, s).stars, [true, true, true]);
+    s = run(game(m), [mv('e2', 'd1'), mv('a7', 'a6'), mv('d1', 'c1'), mv('a6', 'a5'), mv('c1', 'b1'), mv('a5', 'a4')]);
+    assert.equal(s.over.winner, 'p2'); assert.equal(s.over.reason, 'time');
+    const m2 = tiny({ kind, target: { who: 'tokugawa.P1', sq: ['a8'] }, p1: [['tokugawa.P1', 'd4'], ['tokugawa.K', 'h1']], p2: [['@raider', 'P', 'e5']] });
+    s = run(game(m2), [mv('h1', 'g1'), atk('e5', 'd4')]);
+    assert.equal(s.over.winner, 'p2'); assert.equal(s.over.reason, 'lost'); assert.equal(s.over.fallen, 'tokugawa.P1');
   });
-  const storm = C.buildMatchCfg(Object.assign({}, s, { heat: 5, unlocked: 3 }), '3-7').setup.p2.filter(e => e.hunter);
-  assert.equal(storm.length, 2);
-  // a camp lowers Wanted by its node value (−2)
-  let c = clearTo(C.enterChapter(C.newCampaign(5), 1), '1-6');
-  c.heat = 3; c = C.camp(c, '1-6');
-  assert.equal(c.heat, 1);
 });
 
-test('5 choose B: deterministic per seed; need = clamp(dc − best talent level, 2, 20); a second choose throws', () => {
-  const s = clearTo(C.enterChapter(C.newCampaign(77), 1), '1-4');
-  const o = C.choiceOdds(s, '1-4');
-  const best = Math.max(0, ...Object.keys(s.roster).filter(id => CD.CHARS[id].talent === 'shadow').map(id => s.roster[id].lvl));
-  assert.equal(o.need, Math.max(2, Math.min(20, 12 - best)));
-  assert.equal(o.p, (21 - o.need) / 20);
-  const a = C.choose(s, '1-4', 'b'), b = C.choose(s, '1-4', 'b');
-  assert.deepStrictEqual(a.roll, b.roll);
-  assert.deepStrictEqual(a.state.choices['1-4'], { opt: 'b', face: a.roll.face, need: a.roll.need, ok: a.roll.ok });
-  assert.throws(() => C.choose(a.state, '1-4', 'a'));
-  assert.throws(() => C.choose(a.state, '1-4', 'b'));
-  // face 20 always succeeds, face 1 always fails: find seeds that roll them
-  let seen20 = false, seen1 = false;
-  for (let seed = 0; seed < 4000 && !(seen20 && seen1); seed++) {
-    const t = Object.assign({}, s, { seed });
-    const r = C.choose(t, '1-4', 'b').roll;
-    if (r.face === 20) { seen20 = true; assert.equal(r.ok, true); }
-    if (r.face === 1) { seen1 = true; assert.equal(r.ok, false); }
-    assert.equal(r.ok, r.face === 20 || (r.face !== 1 && r.face >= r.need));
+test('campaign 12: survive — every protected id alive past the limit wins; a protected id falling loses', () => {
+  const m = tiny({ kind: 'survive', rounds: 2, protect: ['tokugawa.P1'], p1: [['tokugawa.P1', 'd4'], ['@eastSpear', 'P', 'h2']], p2: [['@westSpear', 'P', 'a7'], ['@westSpear', 'P', 'e5']] });
+  let s = run(game(m), [mv('h2', 'h3'), mv('a7', 'a6'), mv('h3', 'h4'), mv('a6', 'a5')]);
+  assert.equal(s.over.winner, 'p1'); assert.equal(s.over.reason, 'goal');
+  s = run(game(m), [mv('h2', 'h3'), atk('e5', 'd4')]);
+  assert.equal(s.over.winner, 'p2'); assert.equal(s.over.reason, 'lost'); assert.equal(s.over.fallen, 'tokugawa.P1');
+});
+
+test('campaign 13: capture / king — knocking out the target wins; time loses; the player King falling loses', () => {
+  const m = tiny({ kind: 'capture', target: { who: 'west.konishi' }, p1: [['tokugawa.N1', 'c3'], ['tokugawa.K', 'h1']], p2: [['west.konishi', 'd5'], ['west.ukita', 'a8']] });
+  let s = game(m), n = 0;
+  while (!s.over && n++ < 6) { s = run(s, [atk('c3', 'd5')]); if (!s.over) s = run(s, [quiet(s, ['west.konishi'])]); }
+  assert.equal(s.over.winner, 'p1'); assert.equal(s.over.reason, 'goal');
+  s = game(m); n = 0;
+  while (!s.over && n++ < 12) s = run(s, [quiet(s, s.turn === 'p1' ? [] : ['west.konishi'])].map(a => a.type === 'move' && s.turn === 'p2' && s.board[E._.I(s, a.to)] ? quiet(s, ['west.konishi']) : a));
+  assert.equal(s.over.winner, 'p2'); assert.equal(s.over.reason, 'time');
+  const k = tiny({ kind: 'king', rounds: 6, target: { who: 'west.ishida' }, p1: [['tokugawa.Q', 'd4'], ['tokugawa.K', 'a1']], p2: [['west.ishida', 'e5'], ['west.ukita', 'h8']] });
+  s = game(k); n = 0;
+  while (!s.over && n++ < 5) { s = run(s, [atk('d4', 'e5')]); if (!s.over) s = run(s, [quiet(s, ['west.ishida'])]); }
+  assert.equal(s.over.winner, 'p1'); assert.equal(s.over.reason, 'goal', 'the armoured King needs more than one hit, then falls');
+  const l = tiny({ kind: 'king', target: { who: 'west.ishida' }, p1: [['tokugawa.P1', 'a2'], ['tokugawa.K', 'd4']], p2: [['west.ishida', 'h8'], ['west.ukita', 'e5']] });
+  s = game(l); n = 0;
+  while (!s.over && n++ < 6) { s = run(s, [quiet(s, ['tokugawa.K'])]); if (!s.over) s = run(s, [atk('e5', 'd4')]); }
+  assert.equal(s.over.winner, 'p2'); assert.equal(s.over.reason, 'lost');
+});
+
+test('campaign 14: hold — the limit passed with the gate clear wins; an enemy on the gate loses', () => {
+  const m = tiny({ kind: 'hold', rounds: 1, icon: 'gate', squares: ['d1'], p1: [['@numataGuard', 'P', 'h2']], p2: [['@sanadaSpear', 'P', 'd3']] });
+  let s = run(game(m), [mv('h2', 'h3'), mv('d3', 'd2')]);
+  assert.equal(s.over.winner, 'p1'); assert.equal(s.over.reason, 'goal');
+  const m2 = Object.assign({}, m, { rounds: 3 });
+  s = run(game(m2), [mv('h2', 'h3'), mv('d3', 'd2'), mv('h3', 'h4'), mv('d2', 'd1')]);
+  assert.equal(s.over.winner, 'p2'); assert.equal(s.over.reason, 'gate');
+});
+
+test('campaign 15: stop — knocking out the runner wins; the runner on your back row escapes', () => {
+  const m = tiny({ kind: 'stop', icon: 'hand', target: { who: 'west.yoshihiro', escape: 'rank1' }, p1: [['tokugawa.N1', 'h5'], ['tokugawa.P1', 'a2']], p2: [['west.yoshihiro', 'e3', { runner: 'rank1' }]] });
+  let s = run(game(m), [quiet(game(m), [])]);
+  s = run(s, [mv('e3', 'd1')]);
+  assert.equal(s.over.winner, 'p2'); assert.equal(s.over.reason, 'escaped');
+  const m2 = tiny({ kind: 'stop', icon: 'hand', target: { who: 'west.yoshihiro' }, p1: [['tokugawa.Q', 'c5'], ['tokugawa.P1', 'a2']], p2: [['west.yoshihiro', 'e7', { runner: 'rank1' }], ['west.ukita', 'h8']] });
+  s = game(m2); let n = 0;
+  while (!s.over && n++ < 4) { s = run(s, [atk('c5', BC.util.idxToSq(s.board.findIndex(p => p && p.id === 'west.yoshihiro'), 8))]); if (!s.over) s = run(s, [quiet(s, ['west.yoshihiro'])]); }
+  assert.equal(s.over.winner, 'p1'); assert.equal(s.over.reason, 'goal');
+});
+
+test('campaign 16: altWin — knocking out Ōtani wins 1-6 at once', () => {
+  const m = C.mission('1-6'), s0 = game(m);
+  const i = s0.board.findIndex(p => p && p.id === 'west.otani');
+  const s = E.clone(s0); s.board[i] = null;
+  const r = E.apply(s, E.legalActions(s, { cards: false }).find(a => a.type === 'move')).state;
+  assert.equal(r.over.winner, 'p1'); assert.equal(r.over.reason, 'goal');
+});
+
+// ---------------------------------------------------------------- the mission AI and headless runs
+function bot(s, level, salt) { return BC.ai.choose(s, level, null, { seed: (s.cfg.seed ^ salt) >>> 0, nodes: 250 }); }
+function headless(id, seed) {
+  const m = C.mission(id);
+  let s = E.newMatch(C.buildCfg(id, null, { seed })), n = 0;
+  while (!s.over && n++ < 600) {
+    let a = s.turn === 'p1' ? bot(s, 'rookie', 0x11) : (C.missionAI(s, m.ai) || bot(s, m.ai, 0x22));
+    if (a.promo) a = Object.assign({}, a, { promo: 'Q' });
+    s = E.apply(s, a).state;
   }
-  assert.ok(seen20 && seen1);
-  // the gold-gated A option refuses without the gold
-  let f = clearTo(C.enterChapter(C.newCampaign(78), 1), '1-9'); f = win(f, '1-9'); f = C.enterChapter(f, 2); f = win(f, '2-1');
-  f.gold = 10;
-  assert.throws(() => C.choose(f, '2-2', 'a'));
-});
-
-test('6 recruit: the pick joins, the other waits, and joins on the chapter boss win', () => {
-  let s = clearTo(C.enterChapter(C.newCampaign(6), 1), '1-2');
-  s = C.recruit(s, '1-2', 'sakichi');
-  assert.ok(s.roster.sakichi);
-  assert.equal(s.roster.okuni, undefined);
-  assert.deepStrictEqual(s.waiting[1], ['okuni']);
-  assert.throws(() => C.recruit(s, '1-2', 'okuni'));
-  s = clearTo(s, '1-9');
-  const r = C.fightResult(s, '1-9', endMatch(s, '1-9'));
-  assert.ok(r.joined.indexOf('okuni') >= 0 && r.joined.indexOf('sakon') >= 0);
-  s = C.applyFightResult(s, '1-9', r);
-  assert.ok(s.roster.okuni && s.roster.sakon);
-  assert.equal(s.waiting[1], undefined);
-});
-
-test('7 upgrade costs 60/120/240/480; refuses past the chapter level cap and without gold', () => {
-  let s = C.newCampaign(7);
-  s.gold = 10000;
-  s = C.upgrade(s, 'hachibei');
-  assert.equal(s.roster.hachibei.lvl, 2); assert.equal(s.gold, 10000 - 60);
-  s = C.upgrade(s, 'hachibei');
-  assert.equal(s.roster.hachibei.lvl, 3); assert.equal(s.gold, 10000 - 180);
-  assert.equal(C.upgradeCost(s, 'hachibei').reason, 'cap');
-  assert.throws(() => C.upgrade(s, 'hachibei'));
-  s.unlocked = 3;
-  s = C.upgrade(s, 'hachibei'); s = C.upgrade(s, 'hachibei');
-  assert.equal(s.gold, 10000 - 900);
-  assert.equal(C.upgradeCost(s, 'hachibei').reason, 'max');
-  const p = C.newCampaign(7);
-  assert.deepStrictEqual(C.upgradeCost(p, 'kotaro'), { cost: 60, ok: false, reason: 'gold' });
-});
-
-test('8 setSquad: Musashi is always in, the cap holds, unjoined ids are refused', () => {
-  let s = C.newCampaign(8);
-  s = C.setSquad(s, ['musashi', 'kotaro']);
-  assert.deepStrictEqual(s.squad, ['kotaro']);
-  assert.equal(C.squadFormation(s, '1-1')[0].id, 'musashi');
-  assert.equal(C.squadFormation(s, '1-1').find(u => u.id === 'musashi').sq, 'd1');
-  assert.throws(() => C.setSquad(s, ['okuni']));
-  Object.keys(CD.CHARS).forEach(id => { if (!s.roster[id]) s.roster[id] = { lvl: 1, fights: 0, wins: 0, kos: 0 }; });
-  const six = Object.keys(s.roster).filter(x => x !== 'musashi').slice(0, 6);
-  assert.throws(() => C.setSquad(s, six));
-  s.unlocked = 2;
-  assert.equal(C.setSquad(s, six).squad.length, 6);
-  // a Ch1 replay still fields 5 troops
-  assert.equal(C.squadFormation(C.setSquad(s, six), '1-3').length, 6);
-});
-
-test('9 medals: 3 for no troop lost, 2 for one, 1 otherwise; new medals pay once', () => {
-  let s = clearTo(C.enterChapter(C.newCampaign(9), 1), '1-3');
-  const r1 = C.fightResult(s, '1-3', endMatch(s, '1-3', { lose: ['p1-hachibei', 'p1-kotaro'] }));
-  assert.equal(r1.medals, 1); assert.equal(r1.gold.medals, 10); assert.equal(r1.gold.node, 40);
-  s = C.applyFightResult(s, '1-3', r1);
-  const r2 = C.fightResult(s, '1-3', endMatch(s, '1-3', { lose: ['p1-hachibei'] }));
-  assert.equal(r2.medals, 2); assert.equal(r2.newMedals, 1); assert.equal(r2.gold.node, 20); assert.equal(r2.gold.medals, 10);
-  s = C.applyFightResult(s, '1-3', r2);
-  const r3 = C.fightResult(s, '1-3', endMatch(s, '1-3', { lose: ['p1-musashi'] }));   // Musashi's wounds do not count
-  assert.equal(r3.medals, 3); assert.equal(r3.newMedals, 1);
-  s = C.applyFightResult(s, '1-3', r3);
-  const r4 = C.fightResult(s, '1-3', endMatch(s, '1-3'));
-  assert.equal(r4.medals, 3); assert.equal(r4.newMedals, 0); assert.equal(r4.gold.medals, 0);
-  assert.equal(s.cleared['1-3'].medals, 3);
-  // a loss: no medals, no node gold, bounty still pays
-  let h = clearTo(C.enterChapter(C.newCampaign(10), 1), '1-8'); h.heat = 2;
-  const hid = C.buildMatchCfg(h, '1-8').setup.p2.find(e => /^p2-hunter/.test(e.id)).id;
-  const lost = C.fightResult(h, '1-8', endMatch(h, '1-8', { won: false, kill: [hid] }));
-  assert.equal(lost.medals, 0); assert.equal(lost.gold.node, 0); assert.equal(lost.gold.bounty, 25);
-  const after = C.applyFightResult(h, '1-8', lost);
-  assert.equal(after.gold, h.gold + 25); assert.equal(after.heat, 2); assert.equal(C.nodeStatus(after, '1-8'), 'current');
-});
-
-test('10 pending next:* is spent by the next fight (even a loss); boss:* only by that chapter\'s boss', () => {
-  let s = clearTo(C.enterChapter(C.newCampaign(12), 1), '1-5');
-  s.pending = [{ scope: 'next', mod: 'enemyLvl-1' }, { scope: 'boss', mod: 'leaderHurt', ch: 1 }];
-  const cfg = C.buildMatchCfg(s, '1-5');
-  assert.ok(cfg.setup.p2.every(e => e.lvl === 1));
-  const r = C.fightResult(s, '1-5', endMatch(s, '1-5', { won: false }));
-  s = C.applyFightResult(s, '1-5', r);
-  assert.deepStrictEqual(s.pending, [{ scope: 'boss', mod: 'leaderHurt', ch: 1 }]);
-  s = win(s, '1-5');
-  assert.equal(s.pending.length, 1);
-  s = clearTo(s, '1-9');
-  const boss = C.buildMatchCfg(s, '1-9').setup.p2.find(e => e.leader);
-  assert.equal(boss.hp, BC.data.CLASSES.R.hp - 1 + (boss.stars >= 3 ? 1 : 0));
-  s = win(s, '1-9');
-  assert.deepStrictEqual(s.pending, []);
-  // squadStar and heroHurt shape your side
-  let t = clearTo(C.enterChapter(C.newCampaign(13), 1), '1-3');
-  t.pending = [{ scope: 'next', mod: 'squadStar' }, { scope: 'next', mod: 'heroHurt' }];
-  const c2 = C.buildMatchCfg(t, '1-3');
-  assert.ok(c2.setup.p1.every(e => e.stars === 1));
-  const mus = c2.setup.p1.find(e => e.id === 'p1-musashi');
-  assert.equal(mus.hp, BC.data.CLASSES.K.hp - 1);
-});
-
-test('11 the mirror build (3-5) mirrors ranks 1→6 and 2→5 with levels −1 (min 1)', () => {
-  let s = C.newCampaign(14);
-  s.unlocked = 3;
-  ['okuni', 'genba', 'ii'].forEach(id => { s.roster[id] = { lvl: 3, fights: 0, wins: 0, kos: 0 }; });
-  s.roster.hachibei.lvl = 1;
-  s = C.setSquad(s, ['okuni', 'genba', 'ii', 'hachibei', 'kotaro']);
-  const mine = C.squadFormation(s, '3-5');
-  const foes = C.buildMatchCfg(s, '3-5').setup.p2.filter(e => !/^p2-hunter/.test(e.id));
-  assert.equal(foes.length, mine.length);
-  mine.forEach(u => {
-    const want = u.sq[0] + (u.sq[1] === '1' ? '6' : '5');
-    const f = foes.find(e => e.sq === want);
-    assert.ok(f, u.id + ' → ' + want);
-    assert.equal(f.cls, u.cls);
-    assert.equal(f.lvl, Math.max(1, u.lvl - 1));
-    assert.equal(f.rim, 'shade');
+  return { m, s };
+}
+test('campaign 17: every mission runs headless to an end with the AI on both sides, inside its round limit', () => {
+  CD.MISSIONS.forEach((m0, k) => {
+    const { m, s } = headless(m0.id, 100 + k);
+    assert.ok(s.over, m.id + ' ended');
+    assert.ok(['goal', 'time', 'lost', 'escaped', 'gate'].indexOf(s.over.reason) >= 0, m.id + ' reason ' + s.over.reason);
+    assert.ok(s.round <= m.rounds + 1, m.id + ' within its limit (' + s.round + ')');
+    const r = C.resultOf(m, s);
+    assert.equal(r.won, s.over.winner === 'p1');
+    assert.equal(r.stars.length, 3);
   });
-  assert.equal(foes.find(e => e.sq === 'd6').leader, true);
 });
 
-test('12 serialize → load round-trips; old or unknown saves load as null; active is cleared on load (J7)', () => {
-  let s = clearTo(C.enterChapter(C.newCampaign(15), 1), '1-5');
-  s = C.startFight(s, '1-5');
-  assert.deepStrictEqual(s.active, { node: '1-5', replay: false });
-  const raw = JSON.stringify(C.serialize(s, 1733000000000));
-  const back = C.load(raw);
-  assert.equal(back.active, null);
-  assert.deepStrictEqual(Object.assign({}, back, { active: s.active }), s);
-  assert.deepStrictEqual(C.load(C.serialize(s)), Object.assign({}, s, { active: null }));
-  assert.equal(C.load({ v: 1, kind: 'campaign', state: s }), null);
-  assert.equal(C.load({ v: 1, heroId: 'musashi', phase: 'world', region: 'sekigahara1600' }), null);
-  assert.equal(C.load('not json'), null);
-  assert.equal(C.load(null), null);
-});
-
-test('13 every enemy and character art exists in assets/cut and is never a byte-duplicate render', () => {
-  // jp-musashi-hideyoshi = jp-ashigaru and jp-kabuto-warlord = jp-shogun-ieyasu (the Tokugawa King): never in the campaign
-  const DUP = ['jp-musashi-hideyoshi', 'jp-kabuto-warlord'];
-  Object.entries(CD.CHARS).forEach(([id, c]) => { assert.ok(artExists(c.art), id); assert.ok(!DUP.includes(c.art), id + ' ' + c.art); });
-  CD.CHAPTERS.forEach(ch => {
-    assert.ok(artExists(ch.hunterArt)); assert.ok(!DUP.includes(ch.hunterArt), ch.id + ' hunterArt');
-    assert.notEqual(ch.hunterArt, 'jp-shogun-ieyasu', ch.id + ' hunterArt wears the Tokugawa King');
-    ch.nodes.forEach(n => {
-      (Array.isArray(n.enemy) ? n.enemy : []).concat(n.ally ? [n.ally] : []).forEach(e => {
-        assert.ok(artExists(e.art), n.id + ' ' + e.art); assert.ok(!DUP.includes(e.art), n.id + ' ' + e.art);
-        assert.notEqual(e.art, 'jp-shogun-ieyasu', n.id + ' an enemy wears the Tokugawa King');
-      });
-    });
-  });
-  assert.equal(CD.CHARS.kumohachi.art, 'jp-cavalry-shingen'); assert.equal(CD.CHARS.kumohachi.cls, 'N');
-  assert.equal(CD.CHARS.genba.art, 'jp-fortress-general');
-  assert.equal(C.nodeAt('1-3').node.enemy.find(e => e.leader).art, 'jp-fortress-general');
-});
-
-test('14 in Ch3, in-brute is used only by the 3-8 leader (in-bhairav), never elsewhere', () => {
-  const ch3 = CD.CHAPTERS[2];
-  ch3.nodes.forEach(n => (Array.isArray(n.enemy) ? n.enemy : []).forEach(e => assert.notEqual(e.art, 'in-brute', n.id + ' ' + e.sq)));
-  assert.notEqual(ch3.hunterArt, 'in-brute');
-  assert.equal(C.nodeAt('3-8').node.enemy.find(e => e.leader).art, 'in-bhairav');
-  assert.deepStrictEqual(C.nodeAt('2-7').node.b.ok, ['boss:leaderHurt']);
-});
-
-test('15 every fight is tier basic on skirmish6; Ch3 enemies are shades except the boss and Chandragupta', () => {
-  let s = C.newCampaign(16);
-  s.unlocked = 3; s.heat = 4;
-  for (const { ch, n } of FIGHTS) {
-    const cfg = C.buildMatchCfg(s, n.id);
-    assert.equal(cfg.tier, 'basic', n.id); assert.equal(cfg.board, 'skirmish6'); assert.equal(cfg.mode, 'skirmish');
-    assert.equal(cfg.skirmish.capWinner, n.type === 'heist' ? 'p2' : undefined, n.id);
-    if (ch.n === 3) {
-      cfg.setup.p2.forEach(e => {
-        const exempt = n.id === '3-8' && (e.leader || e.name.en === 'Chandragupta');
-        assert.equal(e.rim, exempt ? undefined : 'shade', n.id + ' ' + e.sq + ' ' + e.name.en);
-      });
-    } else cfg.setup.p2.forEach(e => assert.equal(e.rim, undefined, n.id));
+test('campaign 18: missionAI is deterministic; hold steps onto a free gate; a capture target holds its ground', () => {
+  const s = E.newMatch(C.buildCfg('2-4', null, { seed: 5 }));
+  const s1 = E.apply(s, E.legalActions(s, { cards: false }).find(a => a.type === 'move')).state;
+  assert.deepEqual(C.missionAI(s1, 'veteran'), C.missionAI(s1, 'veteran'));
+  // capture: across a few p2 turns the target never walks
+  let st = s1, sus = 'legend.susima';
+  for (let i = 0; i < 6 && !st.over; i++) {
+    if (st.turn === 'p2') {
+      const a = C.missionAI(st, 'veteran');
+      const ti = st.board.findIndex(p => p && p.id === sus);
+      if (a && a.type === 'move') assert.notEqual(a.from, BC.util.idxToSq(ti, 8), 'Susima holds his ground');
+      st = E.apply(st, a || bot(st, 'veteran', 3)).state;
+    } else st = E.apply(st, bot(st, 'rookie', 4)).state;
   }
+  // hold: a p2 piece next to a gate steps on it
+  const m = tiny({ kind: 'hold', rounds: 4, icon: 'gate', squares: ['d1'], p1: [['@numataGuard', 'P', 'h2']], p2: [['@sanadaSpear', 'P', 'd2'], ['@sanadaSpear', 'P', 'a7']] });
+  const h0 = run(game(m), [mv('h2', 'h3')]);
+  const g0 = C.missionAI(h0, 'veteran'); assert.equal(g0.from, 'd2'); assert.equal(g0.to, 'd1');
+  assert.equal(C.missionAI(game(C.mission('1-1')), 'rookie'), null, 'p1 to move: no p2 action');
 });
 
-test('heists: the courier never attacks and the round cap is a loss; escort adds a leader ally', () => {
-  let s = clearTo(C.enterChapter(C.newCampaign(17), 1), '1-5');
-  const cfg = C.buildMatchCfg(s, '1-5');
-  const courier = cfg.setup.p2.find(e => e.leader);
-  assert.ok(courier.skills.indexOf('courier') >= 0 && courier.courier);
-  assert.equal(cfg.skirmish.cap, 10);
-  const m = E.newMatch(cfg);
-  assert.equal(E.legalMoves(Object.assign({}, m, { turn: 'p2' }), courier.sq).filter(x => x.type === 'attack').length, 0);
-  let t = C.newCampaign(18); t.unlocked = 2; t.roster.asandhimitra = undefined;
-  const esc = C.buildMatchCfg(t, '2-8').setup.p1.find(e => e.id === 'p1-ally');
-  assert.ok(esc && esc.leader && esc.sq === 'c2');
-  assert.ok(C.squadFormation(t, '2-8').every(u => u.sq !== 'c2'));
-});
-
-test('a fight result: career K.O.s, joins, bounty, rank-ups; the chapter outro flags', () => {
-  let s = clearTo(C.enterChapter(C.newCampaign(19), 1), '1-3');
-  s.roster.hachibei.kos = 2;
-  const f0 = s.roster.hachibei.fights, w0 = s.roster.hachibei.wins;
-  const m = endMatch(s, '1-3');
-  const r = C.fightResult(s, '1-3', m, { 'p1-hachibei': 2, 'p1-musashi': 1 });
-  assert.deepStrictEqual(r.joined, ['genba']);
-  assert.equal(r.kos.hachibei, 2); assert.equal(r.kos.musashi, 1);
-  assert.deepStrictEqual(r.rankUps, [{ id: 'hachibei', rank: 'veteran' }]);
-  s = C.applyFightResult(s, '1-3', r);
-  assert.equal(s.roster.genba.lvl, 2);
-  assert.equal(s.roster.hachibei.kos, 4); assert.equal(s.roster.hachibei.fights, f0 + 1); assert.equal(s.roster.hachibei.wins, w0 + 1);
-  assert.equal(s.attempts['1-3'], 1);
-  // the final boss completes the campaign and Chandragupta joins at L5
-  let f = C.newCampaign(20);
-  f = clearTo(f, '3-8');
-  const rf = C.fightResult(f, '3-8', endMatch(f, '3-8'));
-  assert.ok(rf.chapterCleared && rf.campaignComplete);
-  f = C.applyFightResult(f, '3-8', rf);
-  assert.equal(f.complete, true); assert.equal(f.roster.chandragupta.lvl, 5);
-  assert.equal(f.unlocked, 3);
-});
-
-test('entering a chapter resets Wanted once and fills free squad slots from the bench', () => {
-  let s = C.newCampaign(21);
-  s = clearTo(s, '1-9'); s = win(s, '1-9');
-  s.heat = 3;
-  ['harin', 'padma'].forEach(id => { s.roster[id] = { lvl: 4, fights: 0, wins: 0, kos: 0 }; });
-  s.squad = s.squad.slice(0, 5);
-  const before = s.squad.length;
-  s = C.enterChapter(s, 2);
-  assert.equal(s.heat, 0);
-  assert.equal(s.squad.length, Math.min(6, before + 2));
-  s.heat = 2;
-  s = C.enterChapter(C.enterChapter(s, 1), 2);
-  assert.equal(s.heat, 2, 'only the first entry resets');
+test('campaign 19: every camp.* key the campaign screens read exists in EN and RU with the same placeholders', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'ui-campaign.js'), 'utf8');
+  const keys = new Set();
+  let mm; const re = /\bT\(\s*'([a-zA-Z0-9_.]+)'/g;
+  while ((mm = re.exec(src))) if (!mm[1].endsWith('.')) keys.add(mm[1]);
+  C.KINDS.forEach(kd => keys.add('camp.kind.' + kd));
+  CD.MISSIONS.forEach(m => m.stars.forEach(sp => keys.add(C.starLine(sp).key)));
+  const D = BC.i18n.DICT, vars = s => (String(s).match(/\{\w+\}/g) || []).sort().join(',');
+  assert.ok(keys.size > 30, 'found the keys (' + keys.size + ')');
+  keys.forEach(k => {
+    assert.ok(D.en[k], 'en ' + k); assert.ok(D.ru[k], 'ru ' + k);
+    assert.equal(vars(D.en[k]), vars(D.ru[k]), k);
+  });
 });

@@ -10,15 +10,21 @@ const E = BC.engine, A = BC.ai, D = BC.data;
 
 const realClock = () => performance.now();
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-function isLegal(s, a) { return E.legalActions(s).some(x => same(x, a)); }
+/** V3: AI attacks also carry {special, power}; power is a MOD flag the engine trusts, special must be a legal variant */
+function isLegal(s, a) {
+  const b = Object.assign({}, a); delete b.power;
+  if (b.special === false) delete b.special;
+  return E.legalActions(s, { specials: true }).some(x => same(x, b));
+}
 
 /** random positions across boards, tiers and modes (seeded) */
 function randomPositions(n) {
   const rnd = BC.rng.mulberry32(0xA1);
   const out = [];
   const cfgs = [
-    { board: 'sekigahara8', tier: 3 }, { board: 'sekigahara8', tier: 2 }, { board: 'dhauli6', tier: 3 },
-    { board: 'dhauli6', tier: 2 }, { board: 'dhauli6', tier: 1 }, { board: 'sekigahara8', tier: 1 }
+    // V3 §2.9: 8×8 only — the former 6×6 cases became the V3 / basic / quick tiers on sekigahara8 (same case count)
+    { board: 'sekigahara8', tier: 3 }, { board: 'sekigahara8', tier: 2 }, { board: 'sekigahara8', tier: 'v3', clock: { ms: 300000 } },
+    { board: 'sekigahara8', tier: 'quick' }, { board: 'sekigahara8', tier: 'basic' }, { board: 'sekigahara8', tier: 1 }
   ];
   let k = 0;
   while (out.length < n) {
@@ -60,9 +66,9 @@ test('ai: a skirmish with stratagems and a hero is played legally to the end by 
   const setup = {
     p1: [{ sq: 'c1', cls: 'K', crewUid: 'hero', lvl: 3, skills: ['niten'] }, { sq: 'a2', cls: 'P' }, { sq: 'b2', cls: 'P', lvl: 2, skills: ['sutemi'] },
       { sq: 'd2', cls: 'P' }, { sq: 'e1', cls: 'B', lvl: 2 }],
-    p2: [{ sq: 'd6', cls: 'R', leader: true, lvl: 2 }, { sq: 'b5', cls: 'P' }, { sq: 'c5', cls: 'P' }, { sq: 'e5', cls: 'P' }, { sq: 'f6', cls: 'N' }]
+    p2: [{ sq: 'e8', cls: 'R', leader: true, lvl: 2 }, { sq: 'c7', cls: 'P' }, { sq: 'd7', cls: 'P' }, { sq: 'f7', cls: 'P' }, { sq: 'g8', cls: 'N' }]
   };
-  let s = E.newMatch({ board: 'skirmish6', tier: 1, mode: 'skirmish', armies: { p1: 'tokugawa', p2: 'maurya' }, seed: 5, setup,
+  let s = E.newMatch({ board: 'skirmish8', tier: 1, mode: 'skirmish', armies: { p1: 'tokugawa', p2: 'maurya' }, seed: 5, setup,
     skirmish: { initiator: 'p1', cap: 12, levels: true, terrain: { forest: ['c3'], palisade: [], water: ['f3'], ford: [] },
       stratagems: ['ibukiFog', 'peach', 'kunitomoVolley'] } });
   let n = 0;
@@ -135,7 +141,7 @@ test('ai: Veteran does not attack a 3♥ Rook with a pawn at 65% when the pawn i
 test('ai: Rookie never plays the Commander (Tier 3, Commander affordable)', () => {
   let seen = 0;
   for (let g = 0; g < 30; g++) {
-    let s = E.newMatch({ board: g % 2 ? 'dhauli6' : 'sekigahara8', tier: 3, seed: 300 + g, armies: g % 4 < 2 ? undefined : { p1: 'maurya', p2: 'tokugawa' } });
+    let s = E.newMatch({ board: 'sekigahara8', tier: 3, seed: g % 2 ? 900 + g : 300 + g, armies: g % 4 < 2 ? undefined : { p1: 'maurya', p2: 'tokugawa' } });
     for (let n = 0; n < 60 && !s.over; n++) {
       const P = s.players[s.turn];
       if (!P.cpUsed && P.spirit < 5 && n % 3 === 0) { s = E.clone(s); s.players[s.turn].spirit = 6; }
@@ -208,4 +214,38 @@ test('ai: level names per army', () => {
   assert.equal(A.levelName('warlord', 'maurya'), 'Samrāṭ');
   assert.equal(A.levelName('rookie', 'maurya'), 'Padāti');
   assert.equal(D.ARMIES.tokugawa.kingTitle, 'Shogun');
+});
+
+test('ai V3: AI-vs-AI v3 matches stay legal to the end (specials, PERFECT, late clock); attacks carry boolean flags', () => {
+  let specials = 0, powers = 0, attacks = 0;
+  for (let g = 0; g < 4; g++) {
+    let s = E.newMatch({ board: 'sekigahara8', tier: 'v3', seed: 4400 + g, clock: { ms: D.MATCH_MS }, armies: g % 2 ? { p1: 'maurya', p2: 'tokugawa' } : undefined });
+    let n = 0, left = D.MATCH_MS;
+    while (!s.over && n++ < 400) {
+      left = Math.max(0, left - 2500);                         // a fake clock: ~2.5 s a ply
+      if (left === 0) { s = E.apply(s, { type: 'timeUp' }).state; break; }
+      const a = A.choose(s, ['rookie', 'veteran'][n % 2], null, { timeLeftMs: left, nodes: 3000 });
+      assert.ok(isLegal(s, a), JSON.stringify(a));
+      if (a.type === 'attack') {
+        attacks++; assert.equal(typeof a.special, 'boolean'); assert.equal(typeof a.power, 'boolean');
+        if (a.special) specials++; if (a.power) powers++;
+      }
+      s = E.apply(s, a).state;
+    }
+    assert.ok(s.over, 'the match ends');
+    assert.ok(['regicide', 'time'].includes(s.over.reason), s.over.reason);
+  }
+  assert.ok(attacks > 10 && specials > 0 && powers > 0, attacks + ' attacks, ' + specials + ' specials, ' + powers + ' PERFECTs');
+});
+
+test('ai V3: onlyCls keeps the lesson AI on its King; legacy tiers get no special / power fields', () => {
+  const s = E.newMatch(D.lessonCfg('win', 'tokugawa'));
+  const t = E.apply(s, { type: 'move', from: 'h2', to: 'h3' }).state;
+  for (const lv of ['rookie', 'veteran', 'warlord']) {
+    const a = A.choose(t, lv, null, { onlyCls: ['K'] });
+    assert.equal(t.board[BC.util.sqToIdx(a.from, 8)].cls, 'K', lv);
+  }
+  const b = E.newMatch({ board: 'sekigahara8', tier: 'quick', seed: 2 });
+  const a = A.choose(b, 'veteran', null, {});
+  assert.ok(!('special' in a) && !('power' in a));
 });

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /* TIMURAJI · Battle Chess — self-play contract runner (BUILD_SPEC §12.2, GDD §8.3).
  *
- *   node tools/selfplay.js [--games 2000] [--board sekigahara8|dhauli6] [--tier 2|3] [--level warlord]
+ *   node tools/selfplay.js [--games 2000] [--board sekigahara8] [--tier 2|3|basic|quick|v3] [--level warlord]   (V3: 8×8 only)
  *                          [--workers 4] [--seed 1] [--decks starter|random] [--ladder] [--json] [--quiet]
  *
  * Plays AI-vs-AI matches through the real engine with cards, alternating which army moves first (game g: P1 is
  * Tokugawa when g is even), and prints the P-table. Exit code 1 if a measured band fails.
- *   P1 first-player win rate 48–52% · P2 each army 47–53% · P3 median length (8×8 11–20 rounds, 6×6 6–13)
+ *   P1 first-player win rate 48–52% · P2 each army 47–53% · P3 median length (8×8 11–20 rounds)
  *   P4 ending mix (Tier 3: WP 60–92%, regicide 5–35%, Dusk ≤ 15%) · P5 snowball · P6 upsets · P7 card flow (8×8)
  *   P8 card health (win rate when played ≤ 58% with ≥ 2,000 plays) · P10 King-initiated attacks ≤ 15%
  *   --ladder adds P9: Veteran vs Rookie (≥ 65%) and Warlord vs Veteran (≥ 60%), each over --games games.
@@ -24,7 +24,7 @@ const argv = process.argv.slice(2);
 function arg(name, def) { const i = argv.indexOf('--' + name); return i >= 0 && argv[i + 1] != null && !argv[i + 1].startsWith('--') ? argv[i + 1] : def; }
 const flag = function (n) { return argv.includes('--' + n); };
 const OPT = {
-  games: +arg('games', 2000), board: arg('board', 'sekigahara8'), tier: +arg('tier', 3), level: arg('level', 'warlord'),
+  games: +arg('games', 2000), board: arg('board', 'sekigahara8'), tier: (function (t) { return /^\d+$/.test(String(t)) ? +t : t; })(arg('tier', 3)), level: arg('level', 'warlord'),
   workers: Math.max(1, +arg('workers', Math.min(4, os.cpus().length))), seed: +arg('seed', 1), decks: arg('decks', 'starter'),
   ladder: flag('ladder'), json: flag('json'), quiet: flag('quiet')
 };
@@ -46,7 +46,7 @@ function playGame(g, o) {
   const cfg = { board: o.board, tier: o.tier, mode: 'ai', armies, ai: levels, human: [], seed };
   if (o.decks === 'random' && o.tier >= 3) cfg.decks = { p1: randomDeck(armies.p1, seed ^ 1), p2: randomDeck(armies.p2, seed ^ 2) };
   let s = E.newMatch(cfg);
-  const B = D.BOARDS[o.board], snapRound = o.board === 'dhauli6' ? 5 : 8;
+  const B = D.BOARDS[o.board], snapRound = 8;
   const rec = { g, seed, armies, levels, firstKill: null, wpAtSnap: null, queenDeaths: 0, queenByPawn: 0, legend: false,
     cards: { p1: 0, p2: 0 }, wasted: { p1: 0, p2: 0 }, plays: [], attacks: 0, kingAttacks: 0, decisions: 0, ms: 0 };
   const intended = { dawn: 1, vengeance: 1, kachidoki: 2, spies: 1 };
@@ -132,7 +132,7 @@ function table(recs, o) {
   const tw = decided.filter(function (r) { return r.armies[r.winner] === 'tokugawa'; }).length / n;
   rows.push({ id: 'P2', metric: 'army win rate (Tokugawa / Maurya)', value: pct(tw) + ' / ' + pct(1 - tw - (n - decided.length) / n) + ' ' + ci(tw, n), band: '47–53%', ok: band(tw, 0.47, 0.53) });
   const med = median(recs.map(function (r) { return r.rounds; }));
-  const lb = o.board === 'dhauli6' ? [6, 13] : [11, 20];
+  const lb = [11, 20];
   rows.push({ id: 'P3', metric: 'median match length (rounds)', value: String(med), band: lb[0] + '–' + lb[1], ok: band(med, lb[0], lb[1]) });
   const by = function (k) { return recs.filter(function (r) { return k.indexOf(r.reason) >= 0; }).length / n; };
   const wp = by(['wp']), reg = by(['regicide']), dusk = by(['dusk', 'duel']);
@@ -141,10 +141,10 @@ function table(recs, o) {
     ok: o.tier >= 3 ? (band(wp, 0.60, 0.92) && band(reg, 0.05, 0.35) && dusk <= 0.15) : null });
   const fk = decided.filter(function (r) { return r.firstKill; });
   const fkw = fk.filter(function (r) { return r.firstKill === r.winner; }).length / Math.max(1, fk.length);
-  const lead = o.board === 'dhauli6' ? 3 : 4;
+  const lead = 4;
   const ahead = recs.filter(function (r) { return r.wpAtSnap && Math.abs(r.wpAtSnap.p1 - r.wpAtSnap.p2) >= lead && r.winner; });
   const aw = ahead.filter(function (r) { return (r.wpAtSnap.p1 > r.wpAtSnap.p2 ? 'p1' : 'p2') === r.winner; }).length / Math.max(1, ahead.length);
-  rows.push({ id: 'P5', metric: 'snowball: first-kill side wins · ≥' + lead + ' WP ahead at R' + (o.board === 'dhauli6' ? 5 : 8) + ' wins',
+  rows.push({ id: 'P5', metric: 'snowball: first-kill side wins · ≥' + lead + ' WP ahead at R8 wins',
     value: pct(fkw) + ' · ' + (ahead.length ? pct(aw) + ' (n=' + ahead.length + ')' : 'n=0'), band: '≤60 · 58–80',
     ok: fkw <= 0.60 && (ahead.length < 20 || band(aw, 0.58, 0.80)) });
   const qd = recs.reduce(function (a, r) { return a + r.queenDeaths; }, 0), qp = recs.reduce(function (a, r) { return a + r.queenByPawn; }, 0);

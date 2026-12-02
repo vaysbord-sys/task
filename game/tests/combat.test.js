@@ -138,12 +138,13 @@ test('12. Promotion: quiet move, kill, both sides, both boards; keeps stars and 
   assert.ok(E.legalMoves(s, 'c2').some(m => m.to === 'c1' && m.promo));
   r = E.apply(s, { type: 'move', from: 'c2', to: 'c1' });
   assert.equal(at(r.state, 'c1').cls, 'Q');
-  // 6×6 both sides
-  s = mk([{ sq: 'b5', cls: 'P' }], [{ sq: 'e2', cls: 'P' }], { board: 'dhauli6' });
-  assert.ok(E.legalMoves(s, 'b5').some(m => m.to === 'b6' && m.promo));
-  assert.ok(!E.legalMoves(mk([{ sq: 'b4', cls: 'P' }], [], { board: 'dhauli6' }), 'b4').some(m => m.promo));
-  r = E.apply(s, { type: 'move', from: 'b5', to: 'b6' });
-  assert.equal(at(r.state, 'b6').cls, 'Q');
+  // skirmish8 (lessons / missions, V3 §2.9) both sides: promote on rank 8 / rank 1
+  const sk8 = { board: 'skirmish8', mode: 'skirmish', skirmish: {} };
+  s = mk([{ sq: 'b7', cls: 'P', moved: true }], [{ sq: 'e2', cls: 'P', moved: true }], sk8);
+  assert.ok(E.legalMoves(s, 'b7').some(m => m.to === 'b8' && m.promo));
+  assert.ok(!E.legalMoves(mk([{ sq: 'b5', cls: 'P', moved: true }], [], sk8), 'b5').some(m => m.promo));
+  r = E.apply(s, { type: 'move', from: 'b7', to: 'b8' });
+  assert.equal(at(r.state, 'b8').cls, 'Q');
   assert.ok(E.legalMoves(r.state, 'e2').some(m => m.to === 'e1' && m.promo));
   // a Legend pawn at 1♥ promotes to a full Queen with its Legend heart
   s = mk([{ sq: 'a7', cls: 'P', stars: 3, hp: 1, moved: true }], [{ sq: 'h8', cls: 'K' }]);
@@ -173,9 +174,9 @@ test('13. Castling rules; the Rook never offers a castle', () => {
   s = mk([{ sq: 'e1', cls: 'K' }, { sq: 'a1', cls: 'R' }, { sq: 'b1', cls: 'N' }], p2);
   assert.ok(!E.legalMoves(s, 'e1').some(m => m.type === 'castle'));
   assert.throws(() => E.apply(s, { type: 'move', from: 'e1', to: 'c1' }));
-  // no castling on 6×6
-  s = mk([{ sq: 'd1', cls: 'K' }, { sq: 'f1', cls: 'R' }], [{ sq: 'c6', cls: 'K' }], { board: 'dhauli6' });
-  assert.ok(!E.legalMoves(s, 'd1').some(m => m.type === 'castle'));
+  // no castling on skirmish8 (castling:false)
+  s = mk([{ sq: 'e1', cls: 'K' }, { sq: 'h1', cls: 'R' }], [{ sq: 'e8', cls: 'K' }], { board: 'skirmish8', mode: 'skirmish', skirmish: {} });
+  assert.ok(!E.legalMoves(s, 'e1').some(m => m.type === 'castle'));
 });
 
 test('14. Push: off-board / into a piece → 1 damage; armoured King into a wall keeps ≥1♥', () => {

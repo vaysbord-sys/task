@@ -1,5 +1,5 @@
-/* ui-input.js — the tap grammar (REDESIGN.md §6.1). Tapping an attackable enemy attacks at once: no sheet,
-   no confirm, no second tap. Long-press (450 ms) opens the character card. Cards: Boost / Instant / Pick (§2.3). */
+/* ui-input.js — the tap grammar (REDESIGN.md §6.1, docs/V3.md D6). Tapping an attackable enemy opens the battle screen
+   at once (where ATTACK / ⚡ SPECIAL and HOLD live). Long-press (450 ms) or a second tap opens the character card. */
 (function (root, factory) {
   var api = factory(root.BC || {});
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -12,37 +12,22 @@
   function A() { return BC.app; }
 
   function pieceAt(s, sq) { var i = BC.util.sqToIdx(sq, s.size); return i >= 0 ? s.board[i] : null; }
-  function cardOf(id) { return BC.data.card ? BC.data.card(id) : null; }
-  /** Boost (strike) · Instant (no target) · Pick (own troop) */
-  function cardKind(id) {
-    var c = cardOf(id); if (!c) return 'instant';
-    if (c.type === 'strike' || (c.target && c.target.kind === 'attack')) return 'boost';
-    var k = c.target && c.target.kind;
-    return (k === 'ownNonKing' || k === 'ownPiece' || k === 'ownWounded' || k === 'ownPawn') ? 'pick' : 'instant';
-  }
-  function boostFor(s, attacker) {
-    var id = M().ui.card;
-    if (!id || cardKind(id) !== 'boost') return null;
-    var c = cardOf(id);
-    if (c && c.target && c.target.attackerCls && c.target.attackerCls.indexOf(attacker.cls) < 0) return null;
-    return id;
-  }
 
-  /** targets + dots for the selected square */
+  /** targets + dots for the selected square; every % is the engine's own odds() (V3 §2.4: the shown % is the truth) */
   function selection(s, sq) {
-    var moves = E().legalMoves(s, sq) || [], att = pieceAt(s, sq), out = { dots: [], targets: [], moves: moves };
+    var moves = E().legalMoves(s, sq) || [], out = { dots: [], targets: [], moves: moves };
     moves.forEach(function (m) {
       if (m.type === 'attack') {
-        var def = pieceAt(s, m.to), o = null, strike = boostFor(s, att);
-        try { o = E().odds(s, sq, m.to, strike ? { strike: strike } : {}); } catch (e) { o = null; }
-        var str = BC.data.CLASSES[att.cls].str;
-        out.targets.push({ sq: m.to, pct: o ? Math.round(o.hit * 100) : 70, ko: !!(def && !def.armour && def.hp <= str) });
+        var def = pieceAt(s, m.to), o = null;
+        try { o = E().odds(s, sq, m.to, {}); } catch (e) { o = null; }
+        var dmg = o && o.dmgDef != null ? o.dmgDef : 1;
+        out.targets.push({ sq: m.to, pct: o ? Math.round(o.hit * 100) : 70, ko: !!(def && !def.armour && def.hp <= dmg) });
       } else out.dots.push(m.to);
     });
     return out;
   }
 
-  /** attach to the match screen. scr = {board, openCard(pid), stage(pid), refresh(), cards} */
+  /** attach to the match screen. scr = {board, openCard(pid), stage(pid), refresh(), hint, desk, pulseStage} */
   function attach(scr) {
     var B = scr.board, el = B.el;
     var down = null, lpTimer = 0, lpFired = false;
@@ -56,30 +41,20 @@
         return;
       }
       var me = s.turn, ui = m.ui;
-      // Pick card: tap a tinted troop
-      if (ui.cardMode === 'pick') {
-        if (piece && piece.side === me && scr.cards && scr.cards.tryPick(sq)) return;
-        scr.cards && scr.cards.cancel();
-        if (!piece) return;
-      }
       if (ui.sel) {
         var sel = selection(s, ui.sel), mv = sel.moves.filter(function (x) { return x.to === sq; })[0];
         if (mv) {
-          var att = pieceAt(s, ui.sel);
           var action = mv.type === 'attack' ? { type: 'attack', from: ui.sel, to: sq } : { type: 'move', from: ui.sel, to: sq };
           if (mv.promo) action.promo = 'Q';
-          if (mv.type === 'attack') { var st = boostFor(s, att); if (st) action.strike = st; }
           if (!m.guideAllows(action)) { nudge(sq); return; }
-          if (mv.type !== 'attack' && ui.card && cardKind(ui.card) === 'boost' && scr.cards) scr.cards.cancel(true);
           B.hideTag();
           if (!m.act(action)) nudge(sq);
           return;
         }
         var selPiece = pieceAt(s, ui.sel);
         if (piece && selPiece && piece.id === selPiece.id) {
-          /* desktop: the left stage already is the card, so a second click pulses it and puts the troop down;
-             phone: a second tap opens the full character card */
-          if (scr.desk && scr.desk()) { if (scr.pulseStage) scr.pulseStage(); deselect(); return; }
+          /* a second tap on the selected troop opens its character card (desktop: the left panel already shows it,
+             so the card opens with the story button in reach) */
           scr.openCard(piece.id); return;
         }
       }
@@ -89,7 +64,6 @@
         return;
       }
       deselect();
-      if (ui.card && cardKind(ui.card) !== 'pick' && scr.cards) scr.cards.cancel();
     }
     function select(sq) {
       var m = M(), s = m.state, p = pieceAt(s, sq);
@@ -105,7 +79,7 @@
       m.guideSelect(sq);
       var pr = A().progress;
       pr.hints.details = pr.hints.details || 0;
-      if (pr.hints.details < 3 && !guiding && !(scr.desk && scr.desk())) { pr.hints.details++; A().saveProgress(); if (scr.hint) scr.hint(BC.ui.T('hint.details')); }
+      if (pr.hints.details < 3 && !guiding && !(scr.desk && scr.desk())) { pr.hints.details++; A().saveProgress(); if (scr.hint) scr.hint(BC.ui.T('hint.details'), 1800, B.xy(sq).y > B.sq * 3.5 ? 'top' : ''); }   // away from the troop's name tag
       scr.refresh();
     }
     function deselect() {
@@ -168,5 +142,5 @@
     };
   }
 
-  return { input: { attach: attach, selection: selection, cardKind: cardKind, pieceAt: pieceAt } };
+  return { input: { attach: attach, selection: selection, pieceAt: pieceAt } };
 });

@@ -31,9 +31,10 @@ test('no forts: in basic/quick no square gives a Fort term, Dusk counts no forts
     assert.ok(!E.odds(s8, 'f4', 'f5').breakdown.some(x => x.kind === 'fort'));
     assert.deepEqual(E.duskParts(s8, 'p1').forts, []);
     assert.equal(E.duskScore(s8, 'p1'), s8.players.p1.wp);
-    const s6 = mk([{ sq: 'b2', cls: 'R' }, { sq: 'e3', cls: 'R' }], [{ sq: 'b3', cls: 'P' }, { sq: 'e4', cls: 'P' }], { board: 'dhauli6', tier });
-    assert.ok(!E.odds(s6, 'b2', 'b3').breakdown.some(x => x.kind === 'fort'));
-    assert.ok(!E.odds(s6, 'e3', 'e4').breakdown.some(x => x.kind === 'fort'));
+    // skirmish8 (V3: replaces the 6×6 case) has no forts at all
+    const s6 = mk([{ sq: 'c3', cls: 'R' }, { sq: 'f4', cls: 'R' }], [{ sq: 'c4', cls: 'P' }, { sq: 'f5', cls: 'P' }], { board: 'skirmish8', tier, mode: 'skirmish', skirmish: {} });
+    assert.ok(!E.odds(s6, 'c3', 'c4').breakdown.some(x => x.kind === 'fort'));
+    assert.ok(!E.odds(s6, 'f4', 'f5').breakdown.some(x => x.kind === 'fort'));
     assert.deepEqual(E.duskParts(s6, 'p2').forts, []);
   }
 });
@@ -100,9 +101,9 @@ test('E5 deck: 8 ids per army, all in CARDS and of that army, no area-target kin
   assert.equal(q.players.p1.hand.length, 4);
   q.players.p1.hand.concat(q.players.p1.deck).forEach(id => assert.ok(D.ARMIES.maurya.deck.includes(id), id));
   q.players.p2.hand.forEach(id => assert.ok(D.ARMIES.tokugawa.deck.includes(id), id));
-  const b = E.newMatch({ board: 'dhauli6', tier: 'basic', seed: 8 });
+  const b = E.newMatch({ board: 'sekigahara8', tier: 'basic', seed: 8 });
   assert.equal(b.players.p1.hand.length, 0); assert.equal(b.players.p1.spirit, 0);
-  const tut = E.newMatch({ board: 'dhauli6', tier: 'basic', mode: 'tutorial', seed: 8 });
+  const tut = E.newMatch({ board: 'sekigahara8', tier: 'basic', mode: 'tutorial', seed: 8 });
   assert.equal(E.canPlay(tut, 'katanaStrike').code, 'off', 'the guided match has no cards');
 });
 
@@ -116,7 +117,7 @@ test('quick: card play works on the fixed deck; canPlay reports a Spirit shortfa
   assert.equal(r.state.turn, 'p1', 'a card does not end the turn');
 });
 
-test('roster: 16 slots per army, 32 unique names, art exists, EN bio ≤ 120, every {en,ru} complete', () => {
+test('roster: 16 slots per army, 32 unique names, art exists, EN bio (= V3 historical note) ≤ 200, every {en,ru} complete', () => {
   const names = new Set(), cut = path.join(__dirname, '..', 'assets', 'cut');
   const slots = ['K', 'Q', 'N1', 'N2', 'B1', 'B2', 'R1', 'R2', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8'];
   for (const army of ['tokugawa', 'maurya']) {
@@ -129,7 +130,8 @@ test('roster: 16 slots per army, 32 unique names, art exists, EN bio ≤ 120, ev
       ['name', 'title', 'trait', 'bio'].concat(e.dates ? ['dates'] : []).forEach(f => {
         assert.ok(e[f] && e[f].en && e[f].ru, army + '.' + slot + '.' + f);
       });
-      assert.ok(e.bio.en.length <= 120, army + '.' + slot + ' bio ' + e.bio.en.length);
+      assert.ok(e.bio.en.length <= 200, army + '.' + slot + ' bio ' + e.bio.en.length);   // V3 §5: bio = note (the HISTORICAL NOTE)
+      assert.equal(e.bio, e.note);
       names.add(e.name.en); names.add('ru:' + e.name.ru);
       if (e.real) assert.ok(e.dates, 'real people carry dates');
     }
@@ -137,10 +139,10 @@ test('roster: 16 slots per army, 32 unique names, art exists, EN bio ≤ 120, ev
   assert.equal(names.size, 64, 'names are unique in both languages');
 });
 
-test('roster: every piece of a standard match carries a stable unique character (32 on 8×8, 24 on 6×6), both sides', () => {
-  for (const [board, n] of [['sekigahara8', 32], ['dhauli6', 24]]) {
+test('roster: every piece of a standard match carries a stable unique character (32 on 8×8, V3 and legacy tiers), both sides', () => {
+  for (const [board, n, tier] of [['sekigahara8', 32, 'quick'], ['sekigahara8', 32, 'v3']]) {
     for (const armies of [{ p1: 'tokugawa', p2: 'maurya' }, { p1: 'maurya', p2: 'tokugawa' }]) {
-      const s = E.newMatch({ board, tier: 'quick', seed: 7, armies });
+      const s = E.newMatch({ board, tier, seed: 7, armies });
       const ps = s.board.filter(Boolean);
       assert.equal(ps.length, n);
       const rids = new Set(ps.map(p => p.rid)), nm = new Set(ps.map(p => E.pieceInfo(s, p, 'en').name));
@@ -154,22 +156,25 @@ test('roster: every piece of a standard match carries a stable unique character 
       assert.equal(kingT.rid, 'tokugawa.K'); assert.equal(E.pieceInfo(s, kingT, 'en').name, 'Tokugawa Ieyasu');
     }
   }
-  // 6×6 uses K, Q, N1, B1, R1, R2, P1..P6
-  const s6 = E.newMatch({ board: 'dhauli6', tier: 'basic', seed: 1 });
-  assert.deepEqual(s6.board.filter(p => p && p.side === 'p1').map(p => p.rid.split('.')[1]).sort(),
-    ['B1', 'K', 'N1', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'Q', 'R1', 'R2']);
+  // skirmish8 lineup pieces keep stable ids: a lesson stamps roster slots by class order, a mission sets ids and personas
+  const s6 = E.newMatch(D.lessonCfg('move', 'tokugawa'));
+  assert.deepEqual(s6.board.filter(p => p && p.side === 'p1').map(p => p.rid.split('.')[1]).sort(), ['B1', 'K', 'N1', 'P1', 'P2']);
+  const m = E.newMatch({ board: 'skirmish8', tier: 'v3', seed: 1, mode: 'skirmish', skirmish: { goal: { kind: 'capture', who: 'u1', rounds: 9 } },
+    setup: { p1: [{ sq: 'e1', cls: 'K', id: 'tokugawa.K', persona: 'tokugawa.K' }], p2: [{ sq: 'e8', cls: 'R', id: 'u1', name: { en: 'Guard', ru: 'Страж' } }] } });
+  assert.equal(at(m, 'e1').id, 'tokugawa.K'); assert.equal(at(m, 'e1').rid, 'tokugawa.K'); assert.equal(E.pieceInfo(m, 'e1', 'en').name, 'Tokugawa Ieyasu');
+  assert.equal(E.apply(m, { type: 'move', from: 'e1', to: 'e2' }).state.board[ix(m, 'e2')].id, 'tokugawa.K');
   // the character survives moves, clones and JSON saves
   let s = E.newMatch({ board: 'sekigahara8', tier: 'quick', seed: 9 });
   const r = E.apply(s, { type: 'move', from: 'g1', to: 'f3' }).state;
   assert.equal(at(r, 'f3').rid, at(s, 'g1').rid);
   assert.equal(JSON.parse(JSON.stringify(r)).board[ix(r, 'f3')].rid, 'tokugawa.N2');
   // custom (campaign) boards get no roster: they use piece.name
-  const sk = E.newMatch({ board: 'skirmish6', tier: 'basic', seed: 1, mode: 'skirmish', skirmish: { cap: 12 },
+  const sk = E.newMatch({ board: 'skirmish8', tier: 'basic', seed: 1, mode: 'skirmish', skirmish: { cap: 12 },
     armies: { p1: 'squad', p2: 'maurya' },
-    setup: { p1: [{ sq: 'c1', cls: 'K', name: { en: 'Musashi', ru: 'Мусаси' } }], p2: [{ sq: 'c6', cls: 'R', leader: true }] } });
-  assert.equal(at(sk, 'c6').rid, undefined); assert.equal(D.rosterFor(sk, at(sk, 'c6')), null);
+    setup: { p1: [{ sq: 'c1', cls: 'K', name: { en: 'Musashi', ru: 'Мусаси' } }], p2: [{ sq: 'd8', cls: 'R', leader: true }] } });
+  assert.equal(at(sk, 'd8').rid, undefined); assert.equal(D.rosterFor(sk, at(sk, 'd8')), null);
   assert.equal(E.pieceInfo(sk, 'c1', 'ru').name, 'Мусаси');
-  assert.equal(E.pieceInfo(sk, 'c6', 'ru').name, 'Ладья');
+  assert.equal(E.pieceInfo(sk, 'd8', 'ru').name, 'Ладья');
 });
 
 test('pieceInfo: language, hearts, stats from CLASSES, King armour, stars and K.O.s', () => {
@@ -202,9 +207,9 @@ test('R4: p.kos counts every combat K.O. a piece scores (uncapped, also by Clash
 });
 
 test('R1 courier never attacks but moves and can be attacked; R2 capWinner decides the round cap', () => {
-  const cfg = { board: 'skirmish6', tier: 'basic', seed: 1, mode: 'skirmish', armies: { p1: 'squad', p2: 'west' } };
+  const cfg = { board: 'skirmish8', tier: 'basic', seed: 1, mode: 'skirmish', armies: { p1: 'squad', p2: 'west' } };
   const s = E.newMatch(Object.assign({}, cfg, { skirmish: { cap: 2 },
-    setup: { p1: [{ sq: 'c3', cls: 'R', crewUid: 'hero' }], p2: [{ sq: 'c4', cls: 'Q', skills: ['courier'], leader: true }] } }));
+    setup: { p1: [{ sq: 'c3', cls: 'R', crewUid: 'hero' }], p2: [{ sq: 'c4', cls: 'Q', skills: ['courier'], leader: true }] } }));   // skirmish8 (V3)
   assert.ok(BC.cards.SKILL_FX.courier);
   const s2 = E.apply(s, { type: 'move', from: 'c3', to: 'a3' }).state;
   const ms = E.legalMoves(s2, 'c4');
@@ -212,9 +217,9 @@ test('R1 courier never attacks but moves and can be attacked; R2 capWinner decid
   assert.ok(E.legalMoves(s, 'c3').some(m => m.to === 'c4' && m.type === 'attack'));
   // round cap: p1 leads on WP 0–0, the heist rule gives the cap to p2
   let h = E.newMatch(Object.assign({}, cfg, { skirmish: { cap: 1, capWinner: 'p2' },
-    setup: { p1: [{ sq: 'a1', cls: 'R', crewUid: 'hero' }], p2: [{ sq: 'f6', cls: 'R' }] } }));
+    setup: { p1: [{ sq: 'a1', cls: 'R', crewUid: 'hero' }], p2: [{ sq: 'g8', cls: 'R' }] } }));
   h = E.apply(h, { type: 'move', from: 'a1', to: 'a2' }).state;
-  h = E.apply(h, { type: 'move', from: 'f6', to: 'f5' }).state;
+  h = E.apply(h, { type: 'move', from: 'g8', to: 'g7' }).state;
   assert.deepEqual(E.isOver(h), { winner: 'p2', reason: 'cap' });
 });
 
@@ -227,8 +232,8 @@ test('R3 armyName: campaign faction name when present, else the army short name,
 test('AI on v2 tiers: every level plays legal actions; Warlord decides within 250 ms on quick 8×8', () => {
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   for (const tier of ['basic', 'quick']) {
-    for (const board of ['sekigahara8', 'dhauli6']) {
-      let s = E.newMatch({ board, tier, seed: 31 });
+    for (const [board, seed] of [['sekigahara8', 31], ['sekigahara8', 131]]) {   // V3: 8×8 only (was 6×6 for the 2nd case)
+      let s = E.newMatch({ board, tier, seed });
       for (let k = 0; k < 24 && !s.over; k++) {
         const level = ['rookie', 'veteran', 'warlord'][k % 3];
         const a = A.choose(s, level, null, { nodes: 4000 });

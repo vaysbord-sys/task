@@ -25,24 +25,28 @@ test('fixer2 1: casual Normal never attacks the King before ply 8 and still play
   }
 });
 
-test('fixer2 2: a lost fight says why (fightResult.reason / fallen)', () => {
-  let s = C.enterChapter(C.newCampaign(3), 1);
-  const m = E.newMatch(C.buildMatchCfg(s, '1-1'));
-  m.over = { winner: 'p2', reason: 'rout' };
-  const r = C.fightResult(s, '1-1', m);
-  assert.equal(r.won, false); assert.equal(r.reason, 'rout');
-  const m2 = E.newMatch(C.buildMatchCfg(s, '1-1'));
-  m2.over = { winner: 'p2', reason: 'cap' };
-  assert.equal(C.fightResult(s, '1-1', m2).reason, 'cap');
+/* V3 (docs/V3.md §7): a lost mission still says why — resultOf carries the engine's reason and the fallen id */
+test('fixer2 2: a lost mission says why (resultOf.reason / fallen)', () => {
+  const m = E.newMatch(C.buildCfg('1-2', null, { seed: 3 }));
+  m.over = { winner: 'p2', reason: 'lost', fallen: 'tokugawa.R1' };
+  const r = C.resultOf('1-2', m);
+  assert.equal(r.won, false); assert.equal(r.reason, 'lost'); assert.equal(r.fallen, 'tokugawa.R1');
+  const m2 = E.newMatch(C.buildCfg('1-4', null, { seed: 3 }));
+  m2.over = { winner: 'p2', reason: 'gate' };
+  assert.equal(C.resultOf('1-4', m2).reason, 'gate');
 });
 
-test('fixer2 3: the 1-1 gang leader has a title of his own, not the class name, and no enemy wears the Tokugawa King', () => {
-  let s = C.enterChapter(C.newCampaign(3), 1);
-  const cfg = C.buildMatchCfg(s, '1-1'), m = E.newMatch(cfg);
-  const lead = m.board.filter(p => p && p.side === 'p2' && p.leader)[0];
-  const d = C.describePiece(s, '1-1', lead);
-  assert.ok(d && d.title && d.title.en && d.title.ru, 'leader title');
-  assert.notEqual(lead.skin, 'cut/jp-kabuto-warlord.webp'); assert.notEqual(lead.skin, 'cut/jp-shogun-ieyasu.webp');
+/* V3: every named enemy has a title of its own (never the bare class name) */
+test('fixer2 3: every named mission enemy has a title of its own, not the class name', () => {
+  const clsNames = ['Pawn', 'Knight', 'Bishop', 'Rook', 'Queen', 'King'];
+  Object.keys(CD.ENEMIES).forEach(id => {
+    const e = CD.ENEMIES[id];
+    assert.ok(e.title && e.title.en && e.title.ru, id + ' title');
+    assert.ok(clsNames.indexOf(e.title.en) < 0, id + ' title is not a class name');
+  });
+  const s = E.newMatch(C.buildCfg('1-3', null, { seed: 3 }));
+  const lead = s.board.filter(p => p && p.side === 'p2' && p.leader)[0];
+  assert.equal(E.pieceInfo(s, lead, 'en').title, "Nobunaga's Grandson");
 });
 
 test('fixer2 4: the new UI strings exist in English and Russian', () => {

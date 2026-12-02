@@ -1,6 +1,7 @@
-/* ui-board.js — the board view (REDESIGN.md §3.2, §3.3, §3.6, §6.1, §6.2).
-   A flat two-tone slab; units are transparent cutouts standing on a neutral contact shadow with a team-coloured
-   health bar. State shows only as square tints, legal-move dots and the % chip. No lines, rings, icons or forts. */
+/* ui-board.js — the board view (REDESIGN.md §3.2, §3.3, §3.6; docs/V3.md §4.4, §4.5, §4.8, §6.1).
+   A flat two-tone slab; units are transparent cutouts (Heroes), cutouts + a chess sign disc (Hybrid) or chunky Staunton
+   glyphs (Classic), each with a team-coloured health bar. Badges (⚡ ⭐ 🛡 🩸) live in a status layer, one box per
+   unit clipped to its own square, so they never cover a neighbour. Captions read "Name / ♟ Pawn ❤". */
 (function (root, factory) {
   var api = factory(root.BC || {});
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -22,9 +23,9 @@
     /* layers, bottom to top: squares · figures (each with its own health bar, stacked by view row) · move dots ·
        name tag and % chips. A health bar lives inside its unit, so the troop standing in front covers the bar behind
        it instead of the bar cutting across that troop's face. */
-    var sqLayer = h('div.b-squares'), unitLayer = h('div.b-units'), dotLayer = h('div.b-dots', { 'aria-hidden': 'true' }),
-      over = h('div.b-over');
-    el.appendChild(sqLayer); el.appendChild(unitLayer); el.appendChild(dotLayer); el.appendChild(over);
+    var sqLayer = h('div.b-squares'), unitLayer = h('div.b-units'), stLayer = h('div.b-status', { 'aria-hidden': 'true' }),
+      dotLayer = h('div.b-dots', { 'aria-hidden': 'true' }), fxLayer = h('div.b-fx', { 'aria-hidden': 'true' }), over = h('div.b-over');
+    el.appendChild(sqLayer); el.appendChild(unitLayer); el.appendChild(stLayer); el.appendChild(dotLayer); el.appendChild(fxLayer); el.appendChild(over);
     host.appendChild(el);
 
     var V = { el: el, N: 0, sq: 48, flipped: false, bottom: 'p1', state: null, units: {}, squares: {}, chips: {}, tag: null,
@@ -65,6 +66,7 @@
       if (V.tag && V.tag.pid) positionTag();
       Object.keys(V.chips).forEach(function (sq) { positionChip(V.chips[sq], sq); });
       positionDots();
+      V.refreshBadges();
     };
 
     // ---------------------------------------------------------------- squares
@@ -90,7 +92,11 @@
       var st = V.state, p = st && st.board[U().sqToIdx(sq, st.size)];
       if (!p) return sq;
       var ch = ui().charOf(p, st);
-      return sq + ': ' + ch.name + ', ' + ch.title + ', ' + p.hp + '/' + p.maxHp + ' ❤';
+      var bits = [sq + ': ' + ch.name, ui().T('cls.' + p.cls), ui().T('sq.hearts', { hp: p.hp, max: p.maxHp })];
+      if (p.kos) bits.push(ui().T('char.kos', { n: p.kos }));
+      if (p.blocks) bits.push(ui().T('char.blocks', { n: p.blocks }));
+      if (p.wounds) bits.push(ui().T('char.wounds', { n: p.wounds }));
+      return bits.join(', ');
     }
     V.focusSquare = function (sq) { setFocusSq(sq, true); };
     sqLayer.addEventListener('keydown', function (e) {
@@ -123,9 +129,16 @@
       u.alert = h('div.u-alert', '!');
       u.mark = h('div.u-mark');
       u.hpw = h('div.u-hpw', { 'data-id': p.id, 'aria-hidden': 'true' }, u.hp, u.alert, u.mark);
-      u.el.appendChild(u.shadow); u.el.appendChild(u.fig); u.el.appendChild(u.hpw);
+      u.cls = h('div.u-cls');                                   // Classic: the Staunton glyph
+      u.el.appendChild(u.shadow); u.el.appendChild(u.fig); u.el.appendChild(u.cls); u.el.appendChild(u.hpw);
       u.el.style.setProperty('--ph', String(Math.random() * -3.4).slice(0, 5) + 's');
       unitLayer.appendChild(u.el);
+      // status box = exactly the square, overflow hidden: badge row + the Hybrid chess-sign disc
+      u.bdgs = h('div.u-bdgs');
+      u.gly = h('div.u-gly');
+      u.st = h('div.u-st', { 'data-id': p.id }, u.bdgs, u.gly);
+      stLayer.appendChild(u.st);
+      u.counts = {};
       return u;
     }
     function place(u) {
@@ -133,6 +146,7 @@
       var p = V.xy(u.sqName), tr = 'translate(' + p.x + 'px,' + p.y + 'px)';
       u.el.style.transform = tr;
       u.el.style.zIndex = String(10 + p.r);
+      if (u.st) u.st.style.transform = tr;
       u.x = p.x; u.y = p.y;
     }
     function updUnit(u, p, sq, state) {
@@ -146,6 +160,13 @@
       var face = (p.side !== V.bottom) !== !!ch.mirror;
       u.el.classList.toggle('face-l', face);
       if (u.src !== ch.art) { u.src = ch.art; u.img.src = ch.art; }
+      var tm = u.el.dataset.team, gk = p.cls + '/' + tm;
+      if (u.glyKey !== gk && BC.glyphs) {                      // Classic glyph + Hybrid disc follow promotion and team
+        u.glyKey = gk;
+        u.cls.innerHTML = BC.glyphs.svg(p.cls, tm);
+        u.gly.innerHTML = BC.glyphs.svg(p.cls, tm);
+      }
+      u.st.dataset.team = tm;
       u.el.style.setProperty('--k', FIG_K[p.cls] || 1.1);
       u.el.style.setProperty('--kw', FIG_W[p.cls] || 1.2);
       u.hpw.style.setProperty('--k', FIG_K[p.cls] || 1.1);
@@ -169,8 +190,46 @@
         if (p.stars) { var st = h('span.u-pip.st'); for (var k = 0; k < p.stars; k++) st.appendChild(ui().icon('star')); u.hp.appendChild(st); }
         if (p.hunter || /^p2-hunter/.test(p.id)) u.hp.insertBefore(h('span.u-pip.skull', ui().icon('skull')), u.hp.firstChild);
       }
+      badges(u, p);
       place(u);
     }
+    /* badges (V3 §4.8): ⚡ (selected troop, special ready) ⭐ K.O. 🛡 blocks 🩸 wounds; max 3 (Hybrid 2), "+N" overflow;
+       the count digit only when the badge is ≥ 18 px. A badge pops when its counter rises. */
+    function hybrid() { return document.documentElement.getAttribute('data-view') === 'hybrid'; }
+    function badges(u, p) {
+      if (!BC.glyphs) return;
+      var kinds = [];
+      if (u.bolt) kinds.push(['bolt', 1]);
+      if (p.kos) kinds.push(['star', p.kos]);
+      if (p.blocks) kinds.push(['shield', p.blocks]);
+      if (p.wounds) kinds.push(['drop', p.wounds]);
+      var max = hybrid() ? 2 : 3, b = Math.max(12, Math.min(26, V.sq * 0.30)), digits = b >= 18;
+      var shown = kinds.length > max ? kinds.slice(0, max - 1).concat([['plus', kinds.length - max + 1]]) : kinds;
+      var key = shown.map(function (k) { return k[0] + (digits || k[0] === 'plus' ? k[1] : ''); }).join(',') + '|' + max;
+      var grew = [];
+      ['star', 'shield', 'drop', 'bolt'].forEach(function (kd) {
+        var n = kd === 'star' ? p.kos || 0 : kd === 'shield' ? p.blocks || 0 : kd === 'drop' ? p.wounds || 0 : (u.bolt ? 1 : 0);
+        if (u.counts[kd] != null && n > u.counts[kd]) grew.push(kd);
+        u.counts[kd] = n;
+      });
+      if (u.bdgKey === key) return;
+      u.bdgKey = key;
+      u.bdgs.innerHTML = '';
+      shown.forEach(function (k) {
+        var d = h('span.u-bdg.k-' + k[0], { 'data-kind': k[0] });
+        d.innerHTML = BC.glyphs.badge(k[0], k[0] === 'plus' ? k[1] : (digits ? k[1] : 0));
+        u.bdgs.appendChild(d);
+        if (grew.indexOf(k[0]) >= 0 && !BC.app.reducedMotion() && d.animate) {
+          d.animate([{ transform: 'scale(0)' }, { transform: 'scale(1.3)', offset: 0.6 }, { transform: 'scale(1)' }], { duration: 260, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+        }
+      });
+    }
+    /** rect of a unit's badge slot (cinematic flyers end there) */
+    V.badgeRect = function (id, kind) {
+      var u = V.units[id]; if (!u) return null;
+      var b = u.bdgs.querySelector('.k-' + kind) || u.bdgs;
+      return b.getBoundingClientRect();
+    };
     /** keyed sync of units to a state (no animation; moved units jump) */
     V.setState = function (state) {
       V.state = state;
@@ -187,15 +246,15 @@
         var p = state.board[i]; if (!p) continue;
         var sq = U().idxToSq(i, state.size);
         var u = V.units[p.id] || (V.units[p.id] = makeUnit(p));
-        u.el.classList.remove('gone'); u.hpw.classList.remove('gone');
+        u.el.classList.remove('gone'); u.hpw.classList.remove('gone'); u.st.classList.remove('gone');
         updUnit(u, p, sq, state);
         seen[p.id] = true;
       }
       Object.keys(V.units).forEach(function (id) {
         if (seen[id]) return;
         var u = V.units[id]; delete V.units[id];
-        u.el.classList.add('gone'); u.hpw.classList.add('gone');
-        setTimeout(function () { if (u.el.parentNode) u.el.parentNode.removeChild(u.el); }, 260);
+        u.el.classList.add('gone'); u.hpw.classList.add('gone'); u.st.classList.add('gone');
+        setTimeout(function () { if (u.el.parentNode) u.el.parentNode.removeChild(u.el); if (u.st.parentNode) u.st.parentNode.removeChild(u.st); }, 260);
       });
       // King under threat: a gold "!" bubble (no ring, no banner)
       var E = BC.engine;
@@ -255,9 +314,15 @@
           void s.offsetWidth; s.classList.add('t-last');
         });
       }
-      Object.keys(V.units).forEach(function (id) { V.units[id].el.classList.toggle('sel', id === d.selId); });
+      Object.keys(V.units).forEach(function (id) {
+        var u = V.units[id], bolt = !!(d.bolt && id === d.selId);
+        u.el.classList.toggle('sel', id === d.selId);
+        if (u.bolt !== bolt) { u.bolt = bolt; if (u.piece) badges(u, u.piece); }
+      });
       if (V.tag && V.tag.pid) positionTag();
     };
+    /** re-draw badges (view change: Hybrid shows 2, the others 3) */
+    V.refreshBadges = function () { Object.keys(V.units).forEach(function (id) { var u = V.units[id]; u.bdgKey = null; if (u.piece) badges(u, u.piece); }); };
     function countUp(node, to, ms) {
       if (BC.app.reducedMotion() || BC.app.speed() === 'instant') { node.textContent = String(to); return; }
       var t0 = performance.now();
@@ -332,8 +397,13 @@
       }
       var t = V.tag; t.pid = pid;
       t.el.innerHTML = '';
+      var pc = u.piece, role = h('span.nt-role', ui().T('cls.' + pc.cls) + (pc.leader && pc.cls !== 'K' ? ' · ' + ui().T('role.leader') : ''));
+      var gl = h('span.nt-gly');
+      if (BC.glyphs) gl.innerHTML = BC.glyphs.svg(pc.cls, ui().team(pc.side, V.state), 14);
+      t.el.dataset.team = ui().team(pc.side, V.state);
       t.el.appendChild(h('b.nt-name', ch.name));
-      t.el.appendChild(h('span.nt-sub', h('span.nt-title', ch.title), ui().hearts(u.piece.hp, u.piece.maxHp, 'nt-h')));
+      t.el.appendChild(h('span.nt-sub', gl, role, ui().hearts(pc.hp, pc.maxHp, 'nt-h')));
+      t.el.setAttribute('aria-label', ch.name + ', ' + ui().T('cls.' + pc.cls) + ', ' + ui().T('sq.hearts', { hp: pc.hp, max: pc.maxHp }));
       positionTag();
       t.el.classList.toggle('tap', !!tappable);
       t.el.classList.remove('hide'); void t.el.offsetWidth; t.el.classList.add('on');
@@ -353,7 +423,7 @@
     V.hop = function (id, from, to, o) {
       o = o || {};
       var u = V.units[id];
-      if (!u || dur(380) === 0) { if (u) { u.sqName = to; place(u); } return Promise.resolve(); }
+      if (!u || dur(380) === 0) { if (u) { u.sqName = to; place(u); } if (u && o.sound !== false) moveSound(u, 0); return Promise.resolve(); }
       var a = V.xy(from), b = V.xy(to);
       var dist = Math.max(Math.abs(a.c - b.c), Math.abs(a.r - b.r));
       var knight = u.piece && u.piece.cls === 'N';
@@ -361,6 +431,7 @@
       var arc = V.sq * (knight ? 0.6 : 0.35);
       if (BC.app.reducedMotion()) {
         u.sqName = to; place(u);
+        if (o.sound !== false) moveSound(u, dur(160));
         return u.el.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: dur(160) }).finished.catch(function () {});
       }
       u.el.style.zIndex = '40';
@@ -372,6 +443,8 @@
       }
       u.sqName = to;
       var D = dur(ms);
+      if (o.sound !== false) moveSound(u, D);
+      if (u.st) u.st.animate(kf, { duration: D, easing: 'linear' });
       u.shadow.animate([{ transform: 'scale(1)' }, { transform: 'scale(.6)', opacity: 0.5 }, { transform: 'scale(1)' }], { duration: D });
       var an = u.el.animate(kf, { duration: D, easing: 'linear' });
       return an.finished.catch(function () {}).then(function () {
@@ -379,9 +452,14 @@
         u.img.animate([
           { transform: 'scale(1,1)' }, { transform: 'scale(1.10,.88)', offset: 0.36 }, { transform: 'scale(.97,1.04)', offset: 0.7 }, { transform: 'scale(1,1)' }
         ], { duration: dur(250), easing: 'ease-out' });
-        if (o.sound !== false) BC.app.sound('move', { army: ui().audioArmy(u.piece), piece: u.piece });
       });
     };
+    /** the gait cue starts with the slide; its landing falls at t = dur (V3 §6, core audio) */
+    function moveSound(u, D) {
+      var p = u.piece; if (!p) return;
+      var ch = ui().charOf(p, V.state);
+      BC.app.sound('move', { cls: p.cls, art: (p.art || '') + ' ' + (ch && ch.art || ''), army: ui().audioArmy(p), piece: p, dur: D, reduced: BC.app.reducedMotion() });
+    }
     V.lift = function (id, on) {
       var u = V.units[id]; if (!u) return Promise.resolve();
       u.el.classList.toggle('lift', !!on);
@@ -399,7 +477,7 @@
       var u = V.units[id]; if (!u) return;
       u.img.animate([{ filter: 'brightness(3)' }, { filter: 'brightness(1)' }], { duration: 260 });
     };
-    V.hideUnit = function (id, on) { var u = V.units[id]; if (u) { u.el.classList.toggle('ghost', !!on); u.hpw.classList.toggle('ghost', !!on); } };
+    V.hideUnit = function (id, on) { var u = V.units[id]; if (u) { u.el.classList.toggle('ghost', !!on); u.hpw.classList.toggle('ghost', !!on); u.st.classList.toggle('ghost', !!on); } };
     /** bounce the leader / courier markers once (match start, objective reminder) */
     V.pulseMarks = function () {
       Object.keys(V.units).forEach(function (id) {
@@ -411,6 +489,9 @@
     V.unitEl = function (id) { return V.units[id] ? V.units[id].el : null; };
     V.unitPiece = function (id) { return V.units[id] ? V.units[id].piece : null; };
     V.overlay = over;
+    V.fxLayer = fxLayer;
+    V.unitFig = function (id) { return V.units[id] ? V.units[id].fig : null; };
+    V.unitSq = function (id) { return V.units[id] ? V.units[id].sqName : null; };
     V.destroy = function () { clearTimeout(V.tagTimer); if (el.parentNode) el.parentNode.removeChild(el); };
     return V;
   }

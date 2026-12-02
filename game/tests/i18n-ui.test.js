@@ -9,7 +9,7 @@ const BC = require('./load.js');
 const I = BC.i18n;
 
 const JS = path.join(__dirname, '..', 'js');
-const UI_FILES = ['ui-app.js', 'ui-board.js', 'ui-input.js', 'ui-fx.js', 'ui-hud.js', 'ui-screens.js'];
+const UI_FILES = ['ui-app.js', 'ui-board.js', 'ui-input.js', 'ui-fx.js', 'ui-hud.js', 'ui-screens.js', 'ui-glyphs.js'];
 const vars = s => (String(s).match(/\{\w+\}/g) || []).sort().join(',');
 
 /** every literal key passed to T('…') or BC.t('…') in the v2 ui files (dynamic 'prefix.' + x keys are listed below) */
@@ -30,8 +30,13 @@ const DYNAMIC = [].concat(
   ['miss', 'clash', 'hit'].map(z => 'zone.' + z),
   ['miss', 'clash', 'hit', 'crit'].map(z => 'fx.' + z),
   ['en', 'ru'].map(l => 'lang.' + l),
-  [1, 2, 3, 4, 5, 6, 7].reduce((a, n) => a.concat(['howto.c' + n + '.t', 'howto.c' + n + '.b']), []),
-  ['opp.easy', 'opp.normal', 'opp.hard', 'opp.friend', 'board.8', 'board.6'],
+  [1, 2, 3, 4, 5, 6, 7, 8].reduce((a, n) => a.concat(['howto.c' + n + '.t', 'howto.c' + n + '.b']), []),
+  // V3: 6×6 is gone (no board.6 / board.8 reads); the VIEW toggle, the lessons and the coach lines are read by key
+  ['opp.easy', 'opp.normal', 'opp.hard', 'opp.friend'],
+  ['cinematic', 'hybrid', 'classic'].reduce((a, v) => a.concat(['view.' + v, 'view.' + v + '.d']), []),
+  ['move', 'fight', 'special', 'win'].reduce((a, id) => a.concat(['tut.' + id + '.t', 'tut.' + id + '.b']), []),
+  ['tut.tapTroop', 'tut.tapDot', 'tut.knightL', 'tut.flag', 'tut.pct', 'tut.hit', 'tut.miss', 'tut.clash', 'tut.hold', 'tut.rare',
+    'tut.armour', 'tut.beatKing', 'elixir.tipFull', 'menu.soundOn', 'menu.soundOff', 'save.old', 'res.time', 'res.draw'],
   ['res.king', 'res.crowns', 'res.limit', 'res.duel', 'res.duelLost', 'res.surrender', 'res.reasonLeader', 'res.reasonRout'],
   ['obj.leader', 'obj.courier', 'obj.escort', 'cardKind.boost', 'cardKind.instant', 'cardKind.pick']
 );

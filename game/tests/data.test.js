@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const BC = require('./load.js');
-const D = BC.data;
+const D = BC.data, E = BC.engine;
 
 const ASSETS = path.join(__dirname, '..', 'assets');
 const NEVER = ['units/jp-kabuto-warlord.webp', 'units/jp-musashi-hideyoshi.webp', 'units/in-bhairav.webp', 'places/jp-castle-vector.webp', 'places/province-castle.webp'];
@@ -84,11 +84,7 @@ test('army rosters point at characters of the right army and class', () => {
       assert.ok(c && c.army === a.id, a.id + ' ' + k);
       assert.equal(c.cls, k === 'pawn' ? 'P' : CLS8[k[0]], a.id + ' ' + k);
     });
-    Object.entries(a.pieces6).forEach(([k, v]) => [].concat(v).forEach(id => {
-      const c = D.CHARACTERS[id];
-      assert.ok(c && c.army === a.id);
-      assert.equal(c.cls, k === 'pawn' ? 'P' : k, a.id + ' ' + k);
-    }));
+    assert.equal(a.pieces6, undefined, 'V3 §2.9: no 6×6 lineups');
   }
 });
 
@@ -96,8 +92,11 @@ test('boards, tiers, classes and constants match GDD §3', () => {
   assert.deepEqual(Object.fromEntries(Object.entries(D.CLASSES).map(([k, c]) => [k, [c.hp, c.str, c.atk, c.grd, c.wp]])),
     { P: [1, 1, 0, 0, 1], N: [2, 2, 1, 0, 2], B: [2, 1, 1, 0, 2], R: [3, 2, 1, 1, 2], Q: [2, 2, 2, 0, 3], K: [3, 2, 1, 2, 0] });
   assert.equal(D.BOARDS.sekigahara8.wpTarget, 10); assert.equal(D.BOARDS.sekigahara8.dusk, 24);
-  assert.equal(D.BOARDS.dhauli6.wpTarget, 7); assert.equal(D.BOARDS.dhauli6.dusk, 16);
-  assert.equal(D.BOARDS.dhauli6.backP1, 'RBQKNR'); assert.equal(D.BOARDS.dhauli6.backP2, 'RNKQBR');
+  // V3 §2.9: 8×8 only — no board of another size; skirmish8 hosts lessons and Quick Missions
+  Object.values(D.BOARDS).forEach(b => assert.equal(b.size, 8, b.id));
+  assert.equal(D.BOARDS.dhauli6, undefined); assert.equal(D.BOARDS.skirmish6, undefined);
+  assert.deepEqual(D.BOARDS.skirmish8, { id: 'skirmish8', name: 'Skirmish', size: 8, custom: true, pawnDouble: true, castling: false,
+    forts: [], wpTarget: null, dusk: null, roundCap: 16 });
   assert.deepEqual([D.MOD_CLAMP, D.STAR_CAP, D.FATE_CAP, D.FATE_BONUS, D.SPIRIT_CAP, D.HAND_SIZE, D.DECK_SIZE], [5, 3, 2, 3, 6, 4, 8]);
   assert.equal(D.TIERS[1].cards, false); assert.equal(D.TIERS[2].traits, false); assert.equal(D.TIERS[3].commander, true);
   Object.values(D.FIELD_NAMES).forEach(l => assert.equal(l.length, 8));
@@ -107,17 +106,30 @@ test('boards, tiers, classes and constants match GDD §3', () => {
   assert.equal(D.renownLevel(260), 2);
 });
 
-test('tutorial data (v2 guided match): standard 6×6, tier basic, squares on the board, every line is an i18n key', () => {
-  const T = D.TUTORIAL, ok = q => /^[a-f][1-6]$/.test(q);
-  assert.equal(T.board, 'dhauli6'); assert.equal(T.tier, 'basic'); assert.equal(T.seed, 1600); assert.equal(T.setup, undefined);
-  assert.deepEqual(T.steps.map(s => s.id), ['select', 'move', 'aiMove', 'attack', 'goal']);
-  T.steps.forEach(st => {
-    const w = st.wait || {}, ai = st.ai || {};
-    [].concat(w.select || [], w.move || [], w.attack || [], ai.move || []).forEach(q => assert.ok(ok(q), st.id + ' ' + q));
-    if (st.line) assert.ok(BC.i18n.has(st.line), st.line);
-    if (st.caption) assert.ok(BC.i18n.has(st.caption), st.caption);
+test('LESSONS (V3 §4.3): 4 lessons on 8×8 skirmish8, tier v3, squares a1–h8, valid goals, no forced faces, coach keys', () => {
+  const ok = q => /^[a-h][1-8]$/.test(q);
+  assert.deepEqual(D.LESSONS.map(l => l.id), ['move', 'fight', 'special', 'win']);
+  assert.equal(D.TUTORIAL, undefined, 'the 6×6 guided match is gone');
+  assert.equal(D.tutorialFor('maurya').id, 'move');
+  const planned = /^(tut\.(tapTroop|tapDot|knightL|flag|tapEnemy|pct|hit|miss|clash|hold|rare|beatKing|armour|special\.b)|elixir\.(tipFull|howto))$/;
+  D.LESSONS.forEach(L => {
+    assert.equal(L.board, 'skirmish8'); assert.equal(D.BOARDS[L.board].size, 8); assert.equal(L.tier, 'v3');
+    const sqs = L.setup.p1.concat(L.setup.p2).map(e => e.sq).concat(L.flags || [], (L.goal.sq || []));
+    sqs.forEach(q => assert.ok(ok(q), L.id + ' ' + q));
+    assert.equal(new Set(L.setup.p1.concat(L.setup.p2).map(e => e.sq)).size, L.setup.p1.length + L.setup.p2.length, L.id + ' squares unique');
+    assert.ok(['reach', 'attacks', 'special', 'win'].includes(L.goal.kind), L.id);
+    assert.equal(JSON.stringify(L).indexOf('forceFace'), -1, 'no forced faces (D10)');
+    L.coach.forEach(c => {
+      assert.ok(planned.test(c.line), L.id + ' ' + c.line);
+      if (BC.i18n.has(c.line)) { const d = BC.i18n.DICT; assert.ok(d.en[c.line] && d.ru[c.line], c.line + ' EN+RU'); }
+    });
+    // the lesson builds a legal match with roster names and no clock
+    const s = E.newMatch(D.lessonCfg(L.id, 'tokugawa', 'maurya'));
+    assert.equal(s.cfg.clock, null); assert.equal(s.size, 8);
+    s.board.filter(Boolean).forEach(p => assert.ok(p.persona && p.rid, L.id + ' roster name on ' + p.id));
   });
-  assert.equal(T.handAtCardStep, undefined); assert.equal(T.cardsEnabledFromStep, undefined);
+  const s3 = E.newMatch(D.lessonCfg('special', 'maurya'));
+  assert.equal(s3.players.p1.elixir, 4, 'lesson 3: 3 + the first turn');
 });
 
 test('cards.js covers every card, commander and (if region data is loaded) every skirmish skill and stratagem', () => {

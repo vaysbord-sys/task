@@ -1,8 +1,11 @@
-/* ui-campaign.js — "The Ivory Road" campaign screens (REDESIGN.md §10.6, scratchpad campaign.md §3, §9).
-   The road (one vertical ribbon per chapter, tap the glowing node), node cards, choice (the scale roll), recruit, camp,
-   join reveal, chapter intro/outro, the fight result overlay and the squad. Rules come from BC.campaign; fights run on the
-   real match screen (§10.10). Every string goes through BC.t / BC.tx; the screen re-renders on a language switch.
-   Exports BC.uiCampaign = { mount, unmount, onLang, onKey, hubChip, debug }. */
+/* ui-campaign.js — "Quick Missions" campaign screens (docs/V3.md §7, Appendix B §2.4–§2.6).
+   The chapter road (8 mission nodes per chapter, stars under each), the mission card (one-line goal, 3 star lines, the
+   people you meet, PLAY, History with a map pin), the chapter intro/outro, the result overlay (stars, new history cards)
+   and the mission layer on the match screen: the round chip next to ☰, the goal chip, the 2 s goal banner, the one-time
+   hint and the board markers (flag / gate tiles, gold ring on who you must keep alive, red reticle on your target).
+   Rules come from BC.campaign (pure); fights run on the real match screen through BC.match.script.
+   Every string goes through BC.t / BC.tx; the screen re-renders on a language switch.
+   Exports BC.uiCampaign = { mount, unmount, onLang, onKey, hubChip, start, debug }. */
 (function (root, factory) {
   var api = factory(root.BC || {});
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -12,98 +15,99 @@
   function C() { return BC.campaign; }
   function D() { return BC.campData; }
   function A() { return BC.app; }
+  function M() { return BC.match; }
   function ui() { return BC.ui; }
   function h() { return BC.ui.h.apply(null, arguments); }
   function T(k, v) { return BC.t ? BC.t(k, v) : k; }
   function TX(o, v) { return BC.ui.TX(o, v); }
-  function isDesktop() { return typeof window !== 'undefined' && window.innerWidth >= 1000 && window.innerHeight >= 600; }
+  function isDesk() { return typeof window !== 'undefined' && window.innerWidth >= 1000 && window.innerHeight >= 600; }
   function reduced() { return !!(A() && A().reducedMotion && A().reducedMotion()); }
-  function k() { var s = A().speedK(); return s === 0 ? 0 : s; }
-  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function k() { var s = A() && A().speedK ? A().speedK() : 1; return s || 0; }
   function cut(art) { return ui().cut(art); }
+  function sound(cue, opts) { try { A().sound(cue, opts || {}); } catch (e) { /* silent */ } }
+  function later(fn, ms) { var t = setTimeout(fn, ms); if (V) V.timers.push(t); return t; }
 
-  var ZIG = [50, 72, 30, 66, 34, 70, 32, 64, 50];
-  var GLYPH = { P: '♟', N: '♞', B: '♝', R: '♜', Q: '♛', K: '♚' };
-  var SVGNS = 'http://www.w3.org/2000/svg';
-  /* node-type icons: inline SVG (the campaign never edits index.html) */
-  var ICONS = {
-    fight: '<path d="M4 3h3l9.5 9.5-1.6 1.6-1.4-1.4-1.5 1.5L4 6zM20 3h-3l-5 5 3 3 5-5zM6.3 14.6l3.1 3.1-1.6 1.6-.9-.9-2.6 2.6-1.6-1.6 2.6-2.6-.9-.9zm11.4 0 1.6 1.6-.9.9 2.6 2.6-1.6 1.6-2.6-2.6-.9.9-1.6-1.6z"/>',
-    heist: '<path d="M8.5 2.5h7l-1.8 3.6h-3.4zM9.6 7.4h4.8c3.8 2 6.6 6 6.6 10 0 2.4-1.8 4.1-4.2 4.1H7.2C4.8 21.5 3 19.8 3 17.4c0-4 2.8-8 6.6-10zm1.6 3.4v1.1c-1.4.3-2.2 1.2-2.2 2.3 0 1.3 1 1.9 2.6 2.3 1 .2 1.3.5 1.3.9 0 .4-.4.7-1.1.7-.8 0-1.4-.3-1.9-.8l-1 1.2c.6.6 1.4 1 2.3 1.1V21h1.6v-1.1c1.4-.3 2.3-1.2 2.3-2.4 0-1.3-.9-2-2.6-2.4-1-.2-1.3-.4-1.3-.8s.4-.6 1-.6c.6 0 1.2.2 1.7.6l.9-1.2c-.6-.5-1.3-.8-2-.9v-1.2z"/>',
-    choice: '<path fill-rule="evenodd" d="M12 1.6 21.2 7v10L12 22.4 2.8 17V7zm0 2.3L5 8l7 4 7-4zM4.8 9.7v6.2l6.2 3.6v-6.3zm14.4 0L13 13.2v6.3l6.2-3.6z"/>',
-    camp: '<path d="M12 2c1.2 3.2 4.8 5 4.8 9.2A4.8 4.8 0 0 1 12 16a4.8 4.8 0 0 1-4.8-4.8c0-2 1-3.4 2-4.4.1 1.6.9 2.6 2 3 0-2.4-.5-4.6.8-7.8zM3.4 18.2l1-1.8L12 19l7.6-2.6 1 1.8L15.4 20l5.2 1.8-1 1.8L12 21l-7.6 2.6-1-1.8L8.6 20z"/>',
-    boss: '<path d="M2.5 3.5c2.2 1.3 3.4 3.2 3.8 5.5A7.6 7.6 0 0 1 12 6.4 7.6 7.6 0 0 1 17.7 9c.4-2.3 1.6-4.2 3.8-5.5-.2 3.6-1.1 6.4-2.6 8.3.4 1 .6 2 .6 3.1V21H4.5v-6.1c0-1.1.2-2.1.6-3.1C3.6 9.9 2.7 7.1 2.5 3.5zM8 13.2v2.4h2.6v-2.4zm5.4 0v2.4H16v-2.4z"/>',
-    coin: '<circle cx="12" cy="12" r="10" fill="#FFC93C"/><circle cx="12" cy="12" r="7.2" fill="#F5A623"/><path d="M12 6.8l1.5 3.4 3.7.3-2.8 2.4.9 3.6-3.3-1.9-3.3 1.9.9-3.6-2.8-2.4 3.7-.3z" fill="#FFE08A"/>'
+  // ================================================================== icons (goal kinds; inline where the sprite has none)
+  var SPRITE = { flag: 'flag', target: 'aim', shield: 'shield', hand: 'hand', crown: 'crown', star: 'star', lock: 'lock', clock: 'clock', map: 'map', play: 'play', check: 'check' };
+  var INLINE = {
+    hourglass: '<path d="M6 2h12v2h-1v3.2c0 1.6-.9 3-2.3 3.8L13.4 12l1.3 1c1.4.8 2.3 2.2 2.3 3.8V20h1v2H6v-2h1v-3.2c0-1.6.9-3 2.3-3.8l1.3-1-1.3-1C7.9 10.2 7 8.8 7 7.2V4H6zm3 2v3.2c0 .9.5 1.7 1.3 2.2L12 10.6l1.7-1.2c.8-.5 1.3-1.3 1.3-2.2V4zm3 9.4-1.7 1.2c-.8.5-1.3 1.3-1.3 2.2V20h6v-3.2c0-.9-.5-1.7-1.3-2.2z"/>',
+    gate: '<path d="M2 4.2c3.2.9 6.6 1.4 10 1.4s6.8-.5 10-1.4v2.7c-1 .3-2 .5-3 .7V9h2v2.5h-2V21h-2.7v-9.5H7.7V21H5v-9.5H3V9h2V7.6c-1-.2-2-.4-3-.7zM7.7 8v1h8.6V8c-1.4.2-2.8.2-4.3.2S9.1 8.1 7.7 8z"/>',
+    lotus: '<path d="M12 3c1.8 2 2.8 4.3 2.8 6.6 0 1.4-.4 2.8-1 4 1.6-1.6 3.8-2.7 6.2-3-.2 3.4-2.6 6.4-6 7.3h6v2H4v-2h6c-3.4-.9-5.8-3.9-6-7.3 2.4.3 4.6 1.4 6.2 3-.6-1.2-1-2.6-1-4C9.2 7.3 10.2 5 12 3z"/>'
   };
-  function svgIcon(name, cls) {
+  var SVGNS = 'http://www.w3.org/2000/svg';
+  function icon(name, cls) {
+    if (SPRITE[name]) return ui().icon(SPRITE[name], cls);
     var s = document.createElementNS(SVGNS, 'svg');
     s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true');
-    s.setAttribute('class', 'ic cp-ic' + (cls ? ' ' + cls : ''));
-    s.innerHTML = ICONS[name] || '';
+    s.setAttribute('class', 'ic' + (cls ? ' ' + cls : ''));
+    s.innerHTML = INLINE[name] || INLINE.lotus;
     return s;
   }
-  function coin(cls) { return svgIcon('coin', 'coin' + (cls ? ' ' + cls : '')); }
-  function figure(art, cls, opts) {
-    opts = opts || {};
-    var f = h('div.cp-fig' + (cls ? '.' + cls : ''), h('div.cp-fig-sh'), h('img.cp-fig-img', { src: cut(art), alt: '', draggable: 'false' }));
-    if (opts.mirror) f.classList.add('mirror');
-    if (opts.delay != null) f.querySelector('img').style.animationDelay = (-opts.delay) + 's';
-    return f;
+  function starRow(n, cls) {
+    var w = h('span.qm-stars' + (cls ? '.' + cls : ''), { 'aria-label': T('camp.a11y.stars', { n: n }) });
+    for (var i = 0; i < 3; i++) w.appendChild(icon('star', i < n ? 'on' : 'off'));
+    return w;
   }
-  function bust(art, cls, mirror) { return BC.hud && BC.hud.bust ? BC.hud.bust(cut(art), cls, mirror) : h('div.bust' + (cls ? '.' + cls : '')); }
-  function capFirst(t) { t = String(t || ''); return t ? t.charAt(0).toUpperCase() + t.slice(1) : t; }
-  function armyOfArt(art) { return String(art || '').indexOf('in-') === 0 ? 'maurya' : 'tokugawa'; }
-  function sound(cue, opts) { try { A().sound(cue, opts || {}); } catch (e) { /* silent */ } }
 
-  // ================================================================== state and storage (§10.8)
-  var CS = null;                // campaign state
-  var V = null;                 // the mounted view
-  var lastCur = null;           // current node before the last fight / action (for Musashi's hop)
+  // ================================================================== the save (bc3.campaign)
+  var CS = null;               // the campaign save
+  var V = null;                // the mounted campaign view
+  var viewCh = null;           // the chapter on screen
   var rebuiltShown = false;
-  var V0intro = true;            // the road plays its boss-to-you intro scroll once per visit
-  function KEY() { return (A() && A().KEYS && A().KEYS.campaign) || 'bc2.campaign'; }
-  function loadState() {
-    var raw = A().load(KEY(), 2);
-    var s = raw ? C().load(raw) : null;
-    try {
-      if (window.localStorage.getItem('bc1.campaign')) {
-        A().drop('bc1.campaign');
-        if (!rebuiltShown) { rebuiltShown = true; setTimeout(function () { A().toast(T('camp.rebuilt')); }, 300); }
-      }
-    } catch (e) { /* storage blocked */ }
+  function readRaw(key) { try { var r = window.localStorage.getItem(key); return r ? JSON.parse(r) : null; } catch (e) { return null; } }
+  function loadSave() {
+    var s = C().load(readRaw(C().KEY));
+    var hadOld = false;
+    C().OLD_KEYS.forEach(function (key) { try { if (window.localStorage.getItem(key) != null) { hadOld = true; window.localStorage.removeItem(key); } } catch (e) { /* storage blocked */ } });
+    if (hadOld && !rebuiltShown) { rebuiltShown = true; setTimeout(function () { try { A().toast(T('camp.rebuilt3')); } catch (e) { /* no toast */ } }, 350); }
     return s;
   }
-  function save() { if (CS) A().store(KEY(), C().serialize(CS, Date.now())); }
-  function ensureState() {
-    if (!CS) CS = loadState();
-    if (!CS) { CS = C().newCampaign((Date.now() ^ 0x1600) >>> 0); save(); }
-    return CS;
+  function save() { if (!CS) return; try { window.localStorage.setItem(C().KEY, JSON.stringify(C().serialize(CS, Date.now()))); } catch (e) { /* private mode */ } }
+  function ensure() { if (!CS) CS = loadSave(); if (!CS) { CS = C().newSave(); save(); } return CS; }
+  /* Reset progress (settings) clears the campaign too: the shell's reset knows only the v2 key */
+  function hookReset() {
+    var app = A();
+    if (!app || app._qmReset) return;
+    var orig = app.resetProgress;
+    if (typeof orig !== 'function') return;
+    app._qmReset = true;
+    app.resetProgress = function () { var r = orig.apply(this, arguments); try { window.localStorage.removeItem(C().KEY); } catch (e) { /* blocked */ } CS = null; return r; };
   }
+  if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', function () { setTimeout(hookReset, 0); });
 
-  /** hub tile (§10.6): null before the first open */
+  /** hub tile: "★ 5/48" once the campaign was opened */
   function hubChip() {
-    var s = CS || loadState();
+    var s = CS || C().load(readRaw(C().KEY));
     if (!s) return null;
-    var ch = C().chapter(s.chapter), cur = C().currentNode(s, s.chapter), p = C().progress(s, s.chapter);
-    return { place: ch.place, progress: p.done + '/' + p.total, icon: cur ? C().nodeAt(cur).node.type : 'boss', head: 'cut/jp-ronin-kenshin.webp' };
+    var t = C().totalStars(s);
+    return { progress: '★ ' + t.have + '/' + t.max, have: t.have, max: t.max };
+  }
+  function chapterArmy(n) { var ch = C().chapter(n); return ch ? ch.army : 'tokugawa'; }
+  function kingArt(army) { var R = BC.data.ROSTER[army]; return (R && R.K && R.K.art) || (army === 'maurya' ? 'in-king' : 'jp-shogun-ieyasu'); }
+  function defaultCh() {
+    var nx = C().nextMission(CS);
+    if (nx) return C().mission(nx).ch;
+    var last = D().CHAPTERS.filter(function (c) { return C().chapterUnlocked(CS, c.n); }).pop();
+    return last ? last.n : 1;
   }
 
   // ================================================================== mount
   function mount(el, params) {
     params = params || {};
-    var M = BC.match;
-    // came back from a fight without its result (browser back, reload): the fight never happened (J7)
-    if (M && M.script && M.script.campaign && !params.result) { M.script = null; if (M.state && !M.state.over) M.state = null; }
-    ensureState();
-    if (CS.active && !params.result) { CS.active = null; save(); }
-    V0intro = !params.result;
-    var root = h('div.camp', { 'data-testid': 'camp' });
+    hookReset();
+    var m = M();
+    // came back without a result (browser back, reload): the mission never happened
+    if (m && m.script && m.script.mission && !params.result) { hudDetach(); m.script = null; if (m.state && !m.state.over) m.state = null; }
+    ensure();
+    var res0 = params.result; delete params.result;          // consumed: Back never replays an old result
+    if (params.ch) viewCh = params.ch;
+    if (!viewCh || !C().chapterUnlocked(CS, viewCh)) viewCh = defaultCh();
+    var root = h('div.qm', { 'data-testid': 'camp' });
     el.appendChild(root);
-    V = { el: el, root: root, tab: params.tab || 'road', timers: [], layers: [] };
-    var res0 = params.result;
-    delete params.result;                       // consumed: browser Back must not replay an old result overlay
-    renderShell();
+    V = { el: el, root: root, timers: [] };
+    render();
     if (res0) showResult(res0);
-    else if (!CS.entered[CS.chapter]) chapterIntro(CS.chapter);
+    else if (!CS.seenIntro['ch' + viewCh]) story(viewCh, 'intro');
   }
   function unmount() {
     if (!V) return;
@@ -113,208 +117,126 @@
   }
   function onLang() {
     if (!V) return;
-    var st = V.scroll ? V.scroll.scrollTop : null;
-    renderShell(true);
-    if (V.scroll && st != null) V.scroll.scrollTop = st;
-    if (V.relang) V.relang.forEach(function (fn) { try { fn(); } catch (e) { /* layer gone */ } });
+    var st = V.scroll ? V.scroll.scrollTop : null, sl = V.scroll ? V.scroll.scrollLeft : null;
+    render(true);
+    if (V.scroll && st != null) { V.scroll.scrollTop = st; V.scroll.scrollLeft = sl; }
+    if (V.relang) V.relang.slice().forEach(function (fn) { try { fn(); } catch (e) { /* layer gone */ } });
   }
   function onKey(e) {
     if (e.key === 'Escape') {
-      var l = document.querySelector('.layer, .cp-full');
-      if (l) return false;
-      A().go('hub'); return true;
+      var full = V && V.el.querySelector('.qm-full:not(.out)');
+      if (full && full._esc) { full._esc(); return true; }
+      if (document.querySelector('.layer:not(.out), .hist')) return false;
+      A().go('hub', {}, { replace: true }); return true;
     }
     return false;
   }
 
-  // ================================================================== shell: top bar · road / squad · tabs
-  function renderShell(keepScroll) {
+  // ================================================================== the road
+  function render(keep) {
     var root = V.root;
     root.innerHTML = '';
-    root.className = 'camp ch' + CS.chapter;
-    root.dataset.tab = V.tab;
-    V.bg = h('div.cp-bg', h('div.cp-bg-in', h('i.cp-sun'), h('i.cp-band'), h('i.cp-glow')));
-    for (var i = 0; i < 14; i++) V.bg.firstChild.appendChild(h('i.cp-mote', { style: { left: ((i * 37) % 100) + '%', top: ((i * 53) % 100) + '%', animationDelay: (-i * 0.9) + 's' } }));
-    root.appendChild(V.bg);
-    root.appendChild(topBar());
-    V.scroll = h('div.cp-scroll');
+    root.className = 'qm ch' + viewCh + (isDesk() ? ' desk' : '');
+    root.appendChild(h('div.qm-bg', h('i.qm-sun'), h('i.qm-band')));
+    root.appendChild(ui().topBar({ left: 'home', title: T('camp.title'), menu: { kind: 'other' }, onBack: function () { A().go('hub', {}, { replace: true }); } }));
+    root.appendChild(chapterTabs());
+    var ch = C().chapter(viewCh), cs = C().chapterStars(CS, viewCh);
+    root.appendChild(h('div.qm-head',
+      h('div.qm-h-title.stroke', TX(ch.title)),
+      h('div.qm-h-stars', { 'data-testid': 'camp-chapter-stars' }, icon('star', 'on'), h('b.stroke-sm', cs.have + '/' + cs.max))));
+    V.scroll = h('div.qm-scroll');
     root.appendChild(V.scroll);
-    root.appendChild(tabs());
-    if (V.tab === 'squad') renderSquad(); else renderRoad(keepScroll);
-  }
-  function topBar() {
-    var wanted = wantedPill(CS.heat);
-    wanted.addEventListener('click', function () { sound('tap'); A().toast(T('camp.wantedInfo')); });
-    V.wanted = wanted.querySelector('.cp-wpips');
-    V.goldEl = h('b', String(CS.gold));
-    var gold = h('div.cp-pill.cp-gold', { title: T('camp.gold') }, coin(), V.goldEl);
-    var bar = h('div.cp-top',
-      ui().iconBtn('back', T('btn.back'), function () { A().go('hub'); }, { class: 'cp-back' }),
-      gold, wanted, h('div.sp'), ui().langToggle());
-    var ch = C().chapter(CS.chapter);
-    var chip = h('button.cp-chapter', { type: 'button', 'data-testid': 'camp-chapter', onClick: function () { sound('tap'); chapterSheet(); } },
-      h('span.stroke-sm', T('camp.chapter', { n: CS.chapter, place: TX(ch.place).toUpperCase() })), ui().icon('down'));
-    return h('div.cp-head', bar, chip);
-  }
-  /** Wanted: a skull, the word, and five pips — a penalty meter, never gold stars */
-  function wantedPill(n, big) {
-    var pips = h('span.cp-wpips');
-    for (var i = 0; i < 5; i++) pips.appendChild(h('i' + (i < n ? '.on' : '.off')));
-    return h('button.cp-pill.cp-wanted' + (big ? '.big' : ''), { type: 'button', title: T('camp.wanted'), 'aria-label': T('camp.wanted') + ' ' + n + '/5' },
-      ui().icon('skull', 'cp-wsk'), h('span.cp-wlabel', T('camp.wanted')), pips);
-  }
-  function tabs() {
-    var dot = C().bench(CS).concat(Object.keys(CS.roster)).some(function (cid) { return C().upgradeCost(CS, cid).ok; });
-    function tab(id, label) {
-      return h('button.cp-tab' + (V.tab === id ? '.on' : ''), { type: 'button', 'data-testid': 'camp-tab-' + id, 'aria-pressed': String(V.tab === id),
-        onClick: function () { if (V.tab === id) return; sound('tap'); V.tab = id; renderShell(); } },
-        h('span.stroke-sm', label), id === 'squad' && dot ? h('i.cp-dot') : null);
-    }
-    return h('div.cp-tabs', tab('road', T('camp.road')), tab('squad', T('camp.squad')));
-  }
-  function refreshPills(fromGold) {
-    if (!V) return;
-    if (V.goldEl) countTo(V.goldEl, fromGold != null ? fromGold : +V.goldEl.textContent || 0, CS.gold, 500);
-    if (V.wanted) Array.prototype.forEach.call(V.wanted.children, function (s, i) {
-      var on = i < CS.heat, was = s.classList.contains('on');
-      s.classList.toggle('on', on); s.classList.toggle('off', !on);
-      if (on !== was) { s.classList.remove('pop'); void s.offsetWidth; s.classList.add('pop'); }
-    });
-  }
-  function countTo(el, from, to, ms) {
-    if (from === to || !k() || reduced()) { el.textContent = String(to); return; }
-    var t0 = performance.now();
-    (function step(now) {
-      var p = Math.min(1, (now - t0) / ms);
-      el.textContent = String(Math.round(from + (to - from) * (1 - Math.pow(1 - p, 3))));
-      if (p < 1) requestAnimationFrame(step);
-    })(t0);
-  }
-  function chapterSheet() {
-    var s = ui().sheet({ cls: 'cp-chsheet', panel: isDesktop() });
-    s.body.appendChild(h('h2.title.stroke', T('camp.chapters')));
-    var list = h('div.cp-chlist');
-    D().CHAPTERS.forEach(function (ch) {
-      var open = C().chapterUnlocked(CS, ch.n), p = C().progress(CS, ch.n);
-      var boss = ch.nodes[ch.nodes.length - 1].enemy[0];
-      var row = h('button.cp-chrow' + (open ? '' : '.locked') + (ch.n === CS.chapter ? '.on' : ''), { type: 'button', 'data-ch': ch.n },
-        h('div.cp-chrow-fig', h('img', { src: cut(boss.art), alt: '' })),
-        h('div.cp-chrow-txt', h('div.cp-chrow-n', T('camp.chapter', { n: ch.n, place: '' }).replace(/\s*·\s*$/, '')), h('div.cp-chrow-place.stroke-sm', TX(ch.place)),
-          h('div.cp-chrow-sub', open ? (TX(ch.year) + ' · ' + p.done + '/' + p.total) : T('camp.chapterLocked'))));
-      row.addEventListener('click', function () {
-        if (!open) { sound('tap'); shake(row); return; }
-        sound('tap'); s.close();
-        if (ch.n === CS.chapter) return;
-        CS = C().enterChapter(CS, ch.n); save(); lastCur = null;
-        renderShell();
-      });
-      list.appendChild(row);
-    });
-    s.body.appendChild(list);
-  }
-
-  // ================================================================== the road (§3)
-  function renderRoad(keepScroll) {
-    var ch = C().chapter(CS.chapter), nodes = ch.nodes, N = nodes.length;
-    var desk = isDesktop();
-    var SP = desk ? 150 : 132, TOP = desk ? 420 : 380, BOT = 150;
-    var W = V.scroll.clientWidth || window.innerWidth;
-    var colW = Math.min(W, desk ? 620 : 520), off = (W - colW) / 2;
-    var H = TOP + (N - 1) * SP + BOT;
-    /* desktop: the whole chapter on one screen, left (start) to right (the boss), no scrolling */
-    var horiz = desk && W >= 1000;
-    if (horiz) H = Math.max(520, V.scroll.clientHeight || (window.innerHeight - 160));
-    var road = h('div.cp-road' + (horiz ? '.horiz' : ''), { 'data-testid': 'camp-road', style: { height: H + 'px' } });
-    V.scroll.appendChild(road);
-    if (desk) {
-      var pr = C().progress(CS, CS.chapter), bar = h('div.cp-di-bar', h('i', { style: { width: (pr.done / pr.total * 100) + '%' } }));
-      V.root.appendChild(h('div.cp-deskinfo', h('span.chip.cp-year', TX(ch.year)), h('div.cp-di-place.stroke-lg', TX(ch.place)),
-        h('div.cp-di-title', TX(ch.title)), h('div.cp-di-prog', bar, h('b.stroke-sm', pr.done + '/' + pr.total))));
-    }
-    var pts = nodes.map(function (n, i) { return { x: off + colW * ZIG[i % ZIG.length] / 100, y: H - BOT - i * SP }; });
-    if (horiz) {
-      /* the road fills the lower 60% of the screen, clear of the chapter title block at the top left */
-      var x0 = Math.max(120, (W - 1280) / 2 + 120), x1 = W - Math.max(260, (W - 1280) / 2 + 220), mid = H * 0.64;
-      var amp = Math.min(130, H * 0.15);
-      var HZ = [0, -1, 1, -1, 1, -1, 1, -1, 0];
-      pts = nodes.map(function (n, i) { return { x: x0 + (x1 - x0) * i / Math.max(1, N - 1), y: mid + HZ[i % HZ.length] * amp }; });
-    }
-    V.pts = pts;
-    // the ribbon: soft, wide, no thin lines; the cleared part fills orange
-    var curId = C().currentNode(CS, CS.chapter);
-    var ci = curId ? C().nodeAt(curId).index : N - 1;
-    var svg = document.createElementNS(SVGNS, 'svg');
-    svg.setAttribute('class', 'cp-ribbon'); svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
-    svg.innerHTML = '<defs><linearGradient id="cpRibbon" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#FFB347"/><stop offset="1" stop-color="#F2600C"/></linearGradient></defs>';
-    var ext = horiz ? [{ x: -40, y: pts[0].y }].concat(pts) : [{ x: pts[0].x, y: H + 40 }].concat(pts);
-    var rw = desk ? 44 : 36;
-    svg.appendChild(pathEl(ext, 'cp-rb-base', rw));
-    if (ci > 0 || CS.cleared[nodes[0].id]) svg.appendChild(pathEl(ext.slice(0, ci + 2), 'cp-rb-done', rw));
-    road.appendChild(svg);
-    // the boss stands on the top node — the goal is never hidden
-    var bossNode = nodes[N - 1], bossE = bossNode.enemy && bossNode.enemy[0];
-    if (bossE) {
-      var bf = figure(bossE.art, 'cp-boss' + (curId === bossNode.id ? '.live' : '') + (CS.cleared[bossNode.id] ? '.beaten' : ''), { mirror: true });
-      if (ch.enemyFaction === 'shade' && !bossE.noShade) bf.classList.add('shade');
-      // desktop: up and to the right of its node, so it never stands on the node before it
-      bf.style.left = (pts[N - 1].x + (horiz ? 80 : 0)) + 'px'; bf.style.top = (pts[N - 1].y + (horiz ? -10 : 0)) + 'px';
-      road.appendChild(bf);
-    }
-    // nodes
-    nodes.forEach(function (n, i) {
-      var st = C().nodeStatus(CS, n.id);
-      var b = nodeBtn(n, st, i);
-      if (st === 'locked' && (horiz || i === ci + 1)) b.appendChild(h('span.cp-ntitle.dim', TX(n.title)));
-      b.style.left = pts[i].x + 'px'; b.style.top = pts[i].y + 'px';
-      road.appendChild(b);
-    });
-    /* the PLAY ribbon never prints over the chapter header: flip it under the disc when they would touch */
-    if (desk) requestAnimationFrame(function () {
-      var pl = road.querySelector('.cp-play'), hd = V && V.root && V.root.querySelector('.cp-deskinfo');
-      if (!pl || !hd) return;
-      var a = pl.getBoundingClientRect(), b2 = hd.getBoundingClientRect();
-      if (a.left < b2.right + 8 && a.right > b2.left - 8 && a.top < b2.bottom + 8 && a.bottom > b2.top - 8) pl.parentNode.classList.add('play-below');
-    });
-    // Musashi beside the current node (or the top node when the chapter is done)
-    var at = curId ? ci : N - 1;
-    var side = ZIG[at % ZIG.length] >= 50 ? -1 : 1;
-    var mus = figure('jp-ronin-kenshin', 'cp-musashi', { mirror: side < 0 });
-    var off0 = curId && C().nodeAt(curId).node.type === 'boss' ? 30 : 0;
-    var mx = pts[at].x + side * ((desk ? 104 : 92) + off0), my = pts[at].y + 40;
-    if (horiz) { mx = pts[at].x - (curId && C().nodeAt(curId).node.type === 'boss' ? 150 : 122); my = pts[at].y + 34; mus.classList.toggle('mirror', false); }
-    mus.style.left = mx + 'px'; mus.style.top = my + 'px';
-    road.appendChild(mus);
-    V.musashi = mus;
-    // scroll: the current node at 60% of the screen height
-    var target = Math.max(0, pts[at].y - V.scroll.clientHeight * 0.6);
-    var hopFrom = lastCur && lastCur !== curId && C().nodeAt(lastCur).chapter.n === CS.chapter ? C().nodeAt(lastCur).index : null;
-    if (horiz) { target = 0; }
-    if (!keepScroll) V.scroll.scrollTop = hopFrom != null ? Math.max(0, pts[hopFrom].y - V.scroll.clientHeight * 0.6) : target;
-    /* phone, first look at the road this visit: start on the boss (the goal), then glide down to where you stand */
-    if (!keepScroll && !horiz && hopFrom == null && V0intro && target > 40 && k() && !reduced()) {
-      V0intro = false;
-      V.scroll.scrollTop = 0;
-      V.timers.push(setTimeout(function () { if (V && V.scroll) smoothScroll(V.scroll, target, 1200); }, 650));
-    }
-    V0intro = false;
-    V.scroll.addEventListener('scroll', parallax, { passive: true });
-    parallax();
-    if (hopFrom != null && !keepScroll) {
-      var fromSide = ZIG[hopFrom % ZIG.length] >= 50 ? -1 : 1;
-      var fx = pts[hopFrom].x + fromSide * (desk ? 104 : 92), fy = pts[hopFrom].y + 40;
-      if (horiz) { fx = pts[hopFrom].x - 122; fy = pts[hopFrom].y + 34; }
-      hop(mus, fx - mx, fy - my);
-      smoothScroll(V.scroll, target, 700);
-    }
-    lastCur = curId;
+    road(keep);
     if (!V.onResize) {
-      V.lastW = window.innerWidth;
+      V.lastW = window.innerWidth; V.lastH = window.innerHeight;
       V.onResize = debounce(function () {
-        if (!V || V.tab !== 'road' || Math.abs(window.innerWidth - V.lastW) < 2) return;
-        V.lastW = window.innerWidth; renderShell(true);
+        if (!V || (Math.abs(window.innerWidth - V.lastW) < 2 && Math.abs(window.innerHeight - V.lastH) < 2)) return;
+        V.lastW = window.innerWidth; V.lastH = window.innerHeight; render(true);
       }, 150);
       window.addEventListener('resize', V.onResize);
     }
+  }
+  function chapterTabs() {
+    var row = h('div.qm-tabs', { role: 'tablist' });
+    D().CHAPTERS.forEach(function (ch) {
+      var open = C().chapterUnlocked(CS, ch.n), on = ch.n === viewCh, cs = C().chapterStars(CS, ch.n);
+      var b = h('button.qm-tab' + (on ? '.on' : '') + (open ? '' : '.locked'), { type: 'button', role: 'tab', 'aria-selected': String(on), 'data-testid': 'camp-tab-' + ch.n },
+        h('img.qm-tab-k', { src: cut(kingArt(ch.army)), alt: '' }),
+        h('span.qm-tab-t', h('b.stroke-sm', T('camp.chapterN', { n: ch.n })), h('small', TX(ch.title))),
+        open ? h('span.qm-tab-s', icon('star', 'on'), String(cs.have)) : h('span.qm-tab-s', icon('lock')));
+      b.addEventListener('click', function () {
+        if (!open) { sound('tap'); shake(b); A().toast(T('camp.chapterLocked', { n: ch.n - 1 })); return; }
+        if (on) return;
+        sound('tap'); viewCh = ch.n; render();
+        if (!CS.seenIntro['ch' + ch.n]) story(ch.n, 'intro');
+      });
+      row.appendChild(b);
+    });
+    return row;
+  }
+  var ZIG = [50, 74, 30, 70, 28, 72, 30, 52];
+  function road(keep) {
+    var list = C().missionsOf(viewCh), N = list.length, desk = isDesk();
+    var W = V.scroll.clientWidth || window.innerWidth, H = V.scroll.clientHeight || (window.innerHeight - 200);
+    var horiz = desk && W >= 900;
+    var pts, RH;
+    if (horiz) {
+      RH = Math.max(380, H);
+      var x0 = Math.max(110, (W - 1240) / 2 + 110), x1 = W - x0, mid = RH * 0.54, amp = Math.min(110, RH * 0.2);
+      pts = list.map(function (m, i) { return { x: x0 + (x1 - x0) * i / Math.max(1, N - 1), y: mid + (i % 2 ? -amp : amp) * (i === 0 || i === N - 1 ? 0.4 : 1) }; });
+    } else {
+      var SP = 118, TOP = 120, BOT = 96;
+      RH = TOP + (N - 1) * SP + BOT;
+      var colW = Math.min(W, 460), off = (W - colW) / 2;
+      pts = list.map(function (m, i) { return { x: off + colW * ZIG[i % ZIG.length] / 100, y: RH - BOT - i * SP }; });
+    }
+    var rd = h('div.qm-road' + (horiz ? '.horiz' : ''), { 'data-testid': 'camp-road', style: { height: RH + 'px' } });
+    V.scroll.appendChild(rd);
+    // the ribbon: soft and wide (no thin lines); the cleared part fills orange
+    var curId = C().nextMission(CS, viewCh);
+    var ci = curId ? list.map(function (m) { return m.id; }).indexOf(curId) : N - 1;
+    var done = list.filter(function (m) { return C().status(CS, m.id) === 'cleared'; }).length;
+    var svg = document.createElementNS(SVGNS, 'svg');
+    svg.setAttribute('class', 'qm-ribbon'); svg.setAttribute('width', W); svg.setAttribute('height', RH);
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + RH); svg.setAttribute('aria-hidden', 'true');
+    var rw = horiz ? 30 : 26;
+    svg.appendChild(pathEl(pts, 'qm-rb-base', rw));
+    if (done > 0) svg.appendChild(pathEl(pts.slice(0, Math.min(N, done + 1)), 'qm-rb-done', rw));
+    rd.appendChild(svg);
+    list.forEach(function (m, i) {
+      var b = nodeBtn(m, i);
+      b.style.left = pts[i].x + 'px'; b.style.top = pts[i].y + 'px';
+      if (!horiz && ZIG[i % ZIG.length] > 60) b.classList.add('lab-l');
+      rd.appendChild(b);
+    });
+    // the chapter's King stands by the mission you play next
+    var at = ci < 0 ? N - 1 : ci;
+    // phones: the King stands on the outer side of the node (the title label takes the inner side)
+    var side = horiz ? -1 : (ZIG[at % ZIG.length] > 60 ? 1 : -1);
+    var hero = figure(kingArt(chapterArmy(viewCh)), 'qm-hero', side < 0 && !horiz);
+    hero.style.left = (pts[at].x + side * (horiz ? 0 : 72)) + 'px';
+    hero.style.top = (pts[at].y + (horiz ? -96 : 18)) + 'px';
+    rd.appendChild(hero);
+    if (!keep) {
+      if (horiz) V.scroll.scrollLeft = 0;
+      else V.scroll.scrollTop = Math.max(0, pts[at].y - V.scroll.clientHeight * 0.55);
+    }
+  }
+  function nodeBtn(m, i) {
+    var st = C().status(CS, m.id), n = CS.stars[m.id] || 0;
+    var cur = st === 'open' && C().nextMission(CS, m.ch) === m.id;
+    var b = h('button.qm-node.' + st + (cur ? '.cur' : ''), { type: 'button', 'data-id': m.id, 'data-testid': 'camp-node-' + m.id,
+      'aria-label': T('camp.a11y.node', { n: m.id, title: TX(m.title) }) + (st === 'cleared' ? ', ' + T('camp.a11y.stars', { n: n }) : '') });
+    var disc = h('span.qm-disc', st === 'locked' ? icon('lock', 'qm-dic') : icon(m.icon, 'qm-dic'), h('b.qm-num.stroke-sm', String(i + 1)));
+    b.appendChild(disc);
+    if (st !== 'locked') b.appendChild(starRow(n, 'qm-nstars'));
+    if (st !== 'locked' || cur) b.appendChild(h('span.qm-nlabel.stroke-sm', TX(m.title)));
+    if (cur) b.appendChild(h('span.qm-playtag.stroke-sm', T('camp.play')));
+    b.addEventListener('click', function () {
+      if (st === 'locked') { sound('tap'); shake(b); A().toast(T('camp.lockedNode')); return; }
+      sound('tap'); missionCard(m.id);
+    });
+    return b;
   }
   function pathEl(p, cls, w) {
     var d = 'M' + p[0].x + ' ' + p[0].y;
@@ -328,712 +250,463 @@
     el.setAttribute('fill', 'none'); el.setAttribute('stroke-linecap', 'round'); el.setAttribute('stroke-linejoin', 'round');
     return el;
   }
-  function parallax() {
-    if (!V || !V.scroll || !V.bg) return;
-    var max = Math.max(1, V.scroll.scrollHeight - V.scroll.clientHeight);
-    V.bg.firstChild.style.transform = 'translate3d(0,' + (-V.scroll.scrollTop * 0.4).toFixed(1) + 'px,0)';
-    V.bg.firstChild.style.height = 'calc(100% + ' + Math.round(max * 0.4) + 'px)';
+  function figure(art, cls, mirror) {
+    var f = h('div.qm-fig' + (cls ? '.' + cls : ''), h('i.qm-fig-sh'), h('img.qm-fig-img', { src: cut(art), alt: '', draggable: 'false' }));
+    if (mirror) f.classList.add('mirror');
+    return f;
   }
-  function smoothScroll(el, to, ms) {
-    if (!k() || reduced()) { el.scrollTop = to; return; }
-    var from = el.scrollTop, t0 = performance.now();
-    (function step(now) {
-      var p = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - p, 3);
-      el.scrollTop = from + (to - from) * e;
-      if (p < 1 && V && V.scroll === el) requestAnimationFrame(step);
-    })(t0);
-  }
-  function hop(el, dx, dy) {
-    if (!el.animate || !k() || reduced()) return;
-    var f = [];
-    for (var i = 0; i <= 6; i++) {
-      var t = i / 6, base = 1 - t, lift = i % 2 ? -34 : 0;
-      f.push({ transform: 'translate(' + (dx * base).toFixed(1) + 'px,' + (dy * base + lift).toFixed(1) + 'px)', offset: t });
-    }
-    var an = el.animate(f, { duration: 600 / (k() || 1) * 1.6, easing: 'ease-in-out' });
-    an.onfinish = function () {
-      sound('land');
-      var r = el.getBoundingClientRect(), pr = el.parentNode && el.parentNode.getBoundingClientRect();
-      if (pr && BC.fx && BC.fx.burst) BC.fx.burst(el.parentNode, r.left - pr.left + r.width / 2, r.bottom - pr.top - 6, 8, 'dust');
-    };
-  }
+  function shake(el) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); }
   function debounce(fn, ms) { var t = null; return function () { clearTimeout(t); t = setTimeout(fn, ms); }; }
-  function shake(el) {
-    if (!el.animate || reduced()) return;
-    el.animate([{ translate: '0 0' }, { translate: '6px 0' }, { translate: '-6px 0' }, { translate: '6px 0' }, { translate: '-6px 0' }, { translate: '6px 0' }, { translate: '0 0' }], { duration: 360 });
+
+  // ================================================================== mission card (§7: title, goal, 3 stars, PLAY, History)
+  function starText(spec) {
+    var L = C().starLine(spec), vars = Object.assign({}, L.vars);
+    if (L.names) vars.name = L.names.map(function (o) { return TX(o); }).join(' ' + T('camp.and') + ' ');
+    return T(L.key, vars);
   }
-  function nodeIcon(n) {
-    if (n.type === 'recruit') {
-      return h('div.cp-pair', bust(D().CHARS[n.pick[0]].art, 'cp-pair-a'), bust(D().CHARS[n.pick[1]].art, 'cp-pair-b', true));
-    }
-    return svgIcon(n.type);
+  function peopleOf(m) {
+    var ids = [];
+    m.p1.concat(m.p2).forEach(function (e) { var w = e[0]; if (w.charAt(0) !== '@' && ids.indexOf(w) < 0) ids.push(w); });
+    return ids;
   }
-  function nodeBtn(n, st, i) {
-    var label = TX(n.title) + ' · ' + T('camp.type.' + n.type);
-    var b = h('button.cp-node.' + st + '.t-' + n.type, { type: 'button', 'data-testid': 'camp-node', 'data-node': n.id, 'data-status': st, 'aria-label': label },
-      h('span.cp-disc', nodeIcon(n)));
-    if (st === 'current') {
-      b.appendChild(h('span.cp-play.stroke-sm', T('camp.play')));
-      b.appendChild(h('span.cp-ntitle', TX(n.title)));
-    }
-    if (st === 'cleared' && C().isFight(n)) {
-      var md = (CS.cleared[n.id] && CS.cleared[n.id].medals) || 0, row = h('span.cp-medals');
-      for (var m = 0; m < 3; m++) row.appendChild(h('i' + (m < md ? '.on' : '')));
-      b.appendChild(row);
-    }
+  function personFace(id, opts) {
+    opts = opts || {};
+    var p = C().persona(id); if (!p) return null;
+    var nm = TX(C().nameOf(id));
+    var b = h('button.qm-face' + (opts.cls ? '.' + opts.cls : '') + (p.enemy ? '.foe' : ''), { type: 'button', 'data-id': id, title: nm, 'aria-label': nm },
+      h('span.qm-face-img', h('img', { src: cut(p.art), alt: '' })), h('span.qm-face-n', nm));
     b.addEventListener('click', function () {
-      if (st === 'locked') { sound('tap'); shake(b); A().toast(T('camp.lockedNode')); return; }
       sound('tap');
-      openNode(n.id);
+      try { if (BC.historyBoard && BC.historyBoard.openPersona) BC.historyBoard.openPersona(id); } catch (e) { console.warn(e); }
     });
     return b;
   }
-  function openNode(id) {
-    var x = C().nodeAt(id), n = x.node, st = C().nodeStatus(CS, id);
-    if (C().isFight(n)) return nodeCard(id);
-    if (st === 'cleared') return clearedNote(id);
-    if (n.type === 'choice') return choiceCard(id);
-    if (n.type === 'recruit') return recruitScreen(id);
-    if (n.type === 'camp') return campScreen(id);
-  }
-  function clearedNote(id) {
-    var n = C().nodeAt(id).node, txt = TX(n.beat), chip = null;
-    if (n.type === 'choice') {
-      var c = CS.choices[id] || {};
-      txt = c.opt === 'b' ? TX(c.ok ? n.b.okText : n.b.failText) : (n.aText ? TX(n.aText) : TX(n.a.label));
-    } else if (n.type === 'recruit') {
-      var pick = CS.cleared[id] && CS.cleared[id].pick;
-      if (pick) chip = h('span.chip.cp-chip-hot', TX(D().CHARS[pick].name) + ' · ' + T('camp.joined'));
-    } else if (n.type === 'camp') chip = heatChip(n.heat != null ? n.heat : -1);
-    var s = ui().sheet({ cls: 'cp-note-layer', panel: isDesktop() });
-    s.body.classList.add('cp-note');
-    s.body.appendChild(h('div.cp-type', T('camp.type.' + n.type)));
-    s.body.appendChild(h('h2.title.stroke', TX(n.title)));
-    s.body.appendChild(h('p.cp-beat', txt));
-    if (chip) s.body.appendChild(h('div.cp-chips', chip));
-  }
-  function heatChip(v) { return h('span.chip.cp-chip-heat' + (v > 0 ? '.up' : '.down'), ui().icon('skull'), T(v > 0 ? 'camp.heatUp' : 'camp.heatDown', { n: Math.abs(v) })); }
-  function modChip(mod) { return h('span.chip.cp-chip-mod', T('camp.mod.' + mod)); }
-  function effectChips(list) {
-    return C().effectChips(list).map(function (c) {
-      if (c.k === 'gold') return h('span.chip.cp-chip-gold', coin(), (c.v > 0 ? '+' : '−') + Math.abs(c.v));
-      if (c.k === 'heat') return heatChip(c.v);
-      if (c.k === 'join') return h('span.chip.cp-chip-hot', TX(D().CHARS[c.id].name));
-      return modChip(c.mod);
-    });
-  }
-
-  // ================================================================== node card: FIGHT / HEIST / BOSS (§9.2)
-  function nodeCard(id) {
-    var x = C().nodeAt(id), n = x.node, ch = x.chapter;
-    var replay = !!CS.cleared[id];
-    var cfg = C().buildMatchCfg(CS, id, { replay: replay });
-    var s = ui().sheet({ cls: 'cp-card-layer' + (n.type === 'boss' ? '.boss' : ''), panel: isDesktop(), testid: 'camp-node-card' });
-    s.body.classList.add('cp-card');
-    var body = s.body;
-    if (n.type === 'boss') {
-      var lead = cfg.setup.p2.filter(function (e) { return e.leader; })[0];
-      var bf = figure(lead.skin, 'cp-card-boss', { mirror: true });
-      if (lead.rim === 'shade') bf.classList.add('shade');
-      s.el.appendChild(bf);
-      body.classList.add('has-boss');
-      var pin = function () { var r = body.getBoundingClientRect(); bf.style.top = Math.max(-40, r.top - bf.offsetHeight + 96) + 'px'; };
-      requestAnimationFrame(function () { pin(); setTimeout(pin, 400); });
-    }
-    var tw = n.twist && D().TWISTS[n.twist];
-    var twTxt = tw ? (n.type === 'boss' && n.boss ? TX(n.boss.power) : TX(tw.chip)) : '';
-    body.appendChild(h('div.cp-card-top', tw ? h('span.chip.cp-twist', TX(tw.chip)) : null, n.twist === n.type ? null : h('span.cp-type', T('camp.type.' + n.type))));
-    if (n.type === 'boss' && n.boss) {
-      body.appendChild(h('h2.cp-boss-name.stroke', TX(n.boss.name)));
-      body.appendChild(h('div.cp-boss-tag', TX(n.boss.tag)));
-      body.appendChild(h('p.cp-beat.cp-power', twTxt));
-    } else {
-      body.appendChild(h('h2.title.stroke.cp-card-title', TX(n.title)));
-      body.appendChild(h('p.cp-beat', TX(n.beat)));
-    }
-    // enemy strip: the leader first and bigger; tap a head for its card
-    var strip = h('div.cp-strip');
-    var foes = cfg.setup.p2.slice().sort(function (a, b) { return (b.leader ? 1 : 0) - (a.leader ? 1 : 0); });
-    var tw0 = twinsOf(cfg);
-    foes.forEach(function (e, i) {
-      var hd = h('button.cp-foe' + (e.leader ? '.lead' : '') + (e.hunter ? '.hunter' : '') + (e.rim === 'shade' ? '.shade' : '') + (tw0[e.id] ? '.rival' : ''), { type: 'button', 'aria-label': TX(e.name) },
-        bust(e.skin, 'cp-foe-bust', true));
-      if (e.leader) hd.appendChild(h('span.cp-badge', ui().icon(e.courier ? 'bag' : 'crown')));
-      if (e.hunter) hd.appendChild(h('span.cp-badge.skull', ui().icon('skull')));
-      hd.style.animationDelay = (i * 40) + 'ms';
-      hd.addEventListener('click', function () { sound('tap'); foeCard(id, e); });
-      strip.appendChild(hd);
-    });
-    body.appendChild(strip);
-    var hc = C().hunterCount(CS, id);
-    var chips = h('div.cp-chips');
-    if (hc) chips.appendChild(h('span.chip.cp-chip-hunt', ui().icon('skull'), T('camp.hunterChip', { n: hc })));
-    C().pendingFor(CS, id).forEach(function (p) { chips.appendChild(modChip(p.mod)); });
-    if (chips.children.length) body.appendChild(chips);
-    // rewards
-    var gold = C().nodeGold(CS, id, replay);
-    var rew = h('div.cp-rewards', h('div.cp-rw', coin('big'), h('b.stroke-sm', '+' + gold)));
-    if (n.type === 'heist') rew.appendChild(h('div.cp-rw.heat', heatChip(D().ECON.heat.heistWin)));
-    var joiner = n.join && !CS.roster[n.join] ? n.join : null;
-    if (joiner) rew.appendChild(h('div.cp-rw.join', bust(D().CHARS[joiner].art, 'cp-rw-bust'), h('span', T('camp.joinsOnWin'))));
-    var md = replay ? (CS.cleared[id].medals || 0) : 0, mrow = h('div.cp-rw.medals');
-    for (var m = 0; m < 3; m++) mrow.appendChild(h('i' + (m < md ? '.on' : '')));
-    rew.appendChild(mrow);
-    body.appendChild(rew);
-    var label = replay ? [T('camp.replay', { g: gold }), coin()] : T('camp.fight');
-    body.appendChild(ui().btn('orange', label, function () { s.close(); launch(id); }, { class: 'big wide cp-go', 'data-testid': 'camp-fight' }));
-    void ch;
-  }
-  function foeCard(id, e) {
-    if (!BC.hud || !BC.hud.openCharCard) return;
-    var d = C().describePiece(CS, id, { side: 'p2', id: e.id, leader: e.leader, hunter: e.hunter, skills: e.skills, lvl: e.lvl }) || {};
-    var C0 = BC.data.CLASSES[e.cls] || BC.data.CLASSES.P;
-    var maxHp = C0.hp + (e.hpBonus || 0);
-    BC.hud.openCharCard({
-      ch: { name: TX(e.name), title: d.title ? TX(d.title) : T('cls.' + e.cls), trait: null, bio: d.bio ? TX(d.bio) : '', dates: null, art: cut(e.skin),
-        mirror: !e.mirror, shade: e.rim === 'shade' },
-      piece: { cls: e.cls, hp: e.hp != null ? e.hp : maxHp, maxHp: maxHp, stars: e.stars || 0, armour: false, army: armyOfArt(String(e.skin).replace('cut/', '')), side: 'p2' },
-      team: 'tk', extra: d.extra || { level: e.lvl }
-    });
-  }
-
-  // ================================================================== launch a fight on the real match screen (§10.10)
-  function launch(id) {
-    var x = C().nodeAt(id), n = x.node;
-    var replay = !!CS.cleared[id];
-    CS = C().startFight(CS, id, { replay: replay }); save();
-    var cfg = C().buildMatchCfg(CS, id, { replay: replay });
-    var match;
-    try { match = BC.engine.newMatch(cfg); }
-    catch (err) { console.error(err); CS.active = null; save(); A().toast(TX(n.title)); return; }
-    var flags = {}, names = {};
-    cfg.setup.p1.concat(cfg.setup.p2).forEach(function (e) {
-      names[e.id] = e.name;
-      if (e.hunter || e.courier || e.mirror) flags[e.id] = { hunter: !!e.hunter, courier: !!e.courier, mirror: !!e.mirror };
-    });
-    function tag(st) {
-      if (!st || !st.board) return;
-      st.board.forEach(function (p) { var f = p && flags[p.id]; if (f) { if (f.hunter) p.hunter = true; if (f.courier) p.courier = true; if (f.mirror) p.mirror = true; } });
-    }
-    tag(match);
-    var twins = twinsOf(cfg);
-    var lead = cfg.setup.p2.filter(function (e) { return e.leader; })[0] || cfg.setup.p2[0];
-    var cap = cfg.skirmish.cap;
-    var objective = n.type === 'heist' ? { kind: 'courier', name: lead.name, n: cap }
-      : n.ally ? { kind: 'escort', name: n.ally.name, n: cap } : { kind: 'leader', name: lead.name, n: cap };
-    var tw = n.twist && D().TWISTS[n.twist], twist = null;
-    if (tw) {
-      var vars = { n: cap, ally: n.ally ? n.ally.name : '', power: n.boss ? n.boss.power : '' };
-      twist = { chip: n.boss ? n.boss.name : tw.chip, rule: formRule(tw.rule, vars) };
-    }
-    var coach = n.coach ? D().COACH : null;
-    var M = BC.match, said = {};
-    function coachSay(i, text) {
-      if (said[i]) return; said[i] = true;
-      coachBubble(text);
-    }
-    M.script = {
-      campaign: { node: id, replay: replay },
-      ownsFinish: true,
-      teamBySide: true,
-      objective: objective,
-      koTarget: { have: 0, need: Math.ceil(match.start.p2 / 2) },
-      twist: twist,
-      coach: coach ? { forceFaces: coach.forceFaces.slice(), lines: coach.lines } : null,
-      names: names,
-      twins: twins,
-      describe: function (piece) { try { return C().describePiece(CS, id, piece); } catch (e) { return null; } },
-      onTurn: function () {
-        var st = M.state; tag(st);
-        if (!st || st.over) return;
-        if (st.pending && st.pending.kind === 'niten' && st.pending.side === 'p1') { coachBubble(T('camp.nitenAgain'), 'niten' + st.ply); return; }
-        if (coach && (M.meta.humanAttacks || 0) === 0) setTimeout(function () { coachSay(0, TX(coach.lines[0])); }, twist ? 2300 * (k() || 0.01) : 300);
-      },
-      onResolved: function (action) {
-        tag(M.state);
-        if (coach && action.type === 'attack' && M.isHuman && M.state && !M.state.over) {
-          var na = M.meta.humanAttacks || 0;
-          if (na >= 1 && na <= 2 && action.scripted) coachSay(na, TX(coach.lines[na]));
-        }
-      },
-      onFinish: function (res) {
-        var over = res.state && res.state.over, K0 = k();
-        if (n.type === 'heist' && over && over.reason === 'cap' && over.winner !== 'p1' && K0 && !res.escapedShown) {
-          res.escapedShown = true;
-          var bw = document.querySelector('.match .m-board'), cp = res.state.board.filter(function (p) { return p && p.side === 'p2' && (p.courier || p.leader); })[0];
-          var uel = cp && M.view && M.view.board && M.view.board.unitEl(cp.id);
-          if (uel && uel.animate && !reduced()) uel.animate([{ opacity: 1 }, { opacity: 1, offset: 0.4 }, { opacity: 0, translate: '0 -40px' }], { duration: 1100 * K0, fill: 'forwards' });
-          if (bw && BC.fx && BC.fx.stamp) BC.fx.stamp(bw, T('camp.escaped'), 'escaped', 1300);
-          sound('whoosh');
-          var self = this;
-          setTimeout(function () { self.onFinish(res); }, 1350 * K0);
-          return;
-        }
-        var before = CS;
-        var r = C().fightResult(CS, id, res.state, res.stats && res.stats.kos);
-        CS = C().applyFightResult(CS, id, r); save();
-        if (M.script && M.script.campaign && M.script.campaign.node === id) M.script = null;
-        A().go('campaign', { result: { node: id, r: r, before: before } }, { replace: true });
-        M.state = null;
-      }
-    };
-    M.begin(match, { opponent: n.ai || 'veteran', humanSide: 'p1', campaign: true });
-    lastCur = id;
-    A().go('match');
-  }
-  /** enemies drawn with the same render as one of your troops get the darker "rival" grade, so a mirrored twin is never
-      your own art (QA r1: Denkichi vs Collector Jirō looked like one figure facing itself) */
-  function twinsOf(cfg) {
-    var mine = {}, out = {};
-    cfg.setup.p1.forEach(function (e) { mine[e.skin] = true; });
-    cfg.setup.p2.forEach(function (e) { if (mine[e.skin] && e.rim !== 'shade') out[e.id] = true; });
-    return out;
-  }
-  function formRule(tpl, vars) {
-    var out = {};
-    ['en', 'ru'].forEach(function (l) {
-      out[l] = String(tpl[l] || tpl.en).replace(/\{(\w+)\}/g, function (m, key) {
-        var v = vars[key]; if (v == null) return m;
-        return typeof v === 'object' ? (v[l] || v.en) : String(v);
+  function missionCard(id) {
+    var m = C().mission(id);
+    var s = ui().sheet({ cls: 'qm-card-layer', panel: isDesk(), testid: 'camp-card', onLang: function () { fill(); } });
+    function fill() {
+      var old = s.body.querySelector(':scope > .qm-card'); if (old) old.remove();
+      var best = CS.stars[id] || 0, pl = C().pin(m);
+      var card = h('div.qm-card',
+        h('div.qm-c-chips',
+          h('span.qm-chip.kind', icon(m.icon), T('camp.kind.' + m.kind)),
+          h('span.qm-chip', icon('clock'), T('camp.rounds', { n: m.rounds })),
+          pl ? h('span.qm-chip.place', icon('map'), TX(pl.name)) : null),
+        h('div.qm-c-n', T('camp.mission', { n: m.id })),
+        h('h2.qm-c-title.stroke', TX(m.title)),
+        h('div.qm-c-goal', { 'data-testid': 'camp-goal' }, icon(m.icon, 'qm-c-gic'), h('span', TX(m.goal))),
+        h('p.qm-c-intro', TX(m.intro)));
+      var stars = h('div.qm-c-stars', { 'data-testid': 'camp-star-lines' });
+      m.stars.forEach(function (spec, i) {
+        stars.appendChild(h('div.qm-c-star' + (i < best ? '.got' : ''), icon('star', i < best ? 'on' : 'off'), h('span', starText(spec))));
       });
-    });
-    return out;
+      card.appendChild(stars);
+      var ppl = peopleOf(m);
+      if (ppl.length) {
+        var row = h('div.qm-c-faces');
+        ppl.forEach(function (pid) { var f = personFace(pid); if (f) row.appendChild(f); });
+        card.appendChild(h('div.qm-c-label', T('camp.people')));
+        card.appendChild(row);
+      }
+      card.appendChild(h('div.qm-c-btns',
+        ui().btn('orange', T('camp.play'), function () { s.close(); start(id); }, { class: 'big qm-play', 'data-testid': 'camp-play' }),
+        ui().btn('purple', T('camp.history'), function () { historySheet(id); }, { class: 'qm-histbtn', 'data-testid': 'camp-history' })));
+      s.body.appendChild(card);
+    }
+    fill();
+    return s;
   }
-  /** a coach bubble from Musashi on the match screen (1-1 lines, the Two Heavens prompt) */
-  function coachBubble(text, key) {
-    var host = document.querySelector('.match');
-    if (!host) return;
-    if (key && host.querySelector('.cp-coach[data-key="' + key + '"]')) return;
-    Array.prototype.forEach.call(host.querySelectorAll('.cp-coach'), function (x) { x.remove(); });
-    var b = h('div.cp-coach', { 'data-key': key || '', role: 'status' }, figure('jp-ronin-kenshin', 'cp-coach-head'), h('div.cp-coach-txt.stroke-sm', text));
-    host.appendChild(b);
-    var gone = function () { b.classList.add('out'); setTimeout(function () { if (b.parentNode) b.parentNode.removeChild(b); }, 300); };
-    b.addEventListener('pointerdown', gone);
-    setTimeout(gone, 4200);
+  /** the mission's history line + the chapter map with this mission's place pinned (BC.maps) */
+  function historySheet(id) {
+    var m = C().mission(id), ch = C().chapter(m.ch);
+    var s = ui().sheet({ cls: 'qm-hist-layer', panel: isDesk(), testid: 'camp-hist', onLang: function () { fill(); } });
+    function fill() {
+      var old = s.body.querySelector(':scope > .qm-hist'); if (old) old.remove();
+      var pl = C().pin(m), map = null;
+      if (pl && BC.maps && BC.maps.svg) {
+        map = h('div.qm-map', { 'data-testid': 'camp-map' });
+        map.innerHTML = BC.maps.svg(ch.map, [{ lat: pl.lat, lon: pl.lon, label: TX(pl.name) }], { minSpan: 150 });
+      }
+      s.body.appendChild(h('div.qm-hist',
+        h('div.qm-c-n', T('camp.mission', { n: m.id }) + ' · ' + TX(ch.title)),
+        h('h2.qm-c-title.stroke', TX(m.title)),
+        h('p.qm-h-text', TX(m.history)),
+        map ? h('div.qm-c-label', T('camp.where')) : null,
+        map,
+        pl ? h('div.qm-h-pin', icon('flag'), h('b', TX(pl.name))) : null));
+    }
+    fill();
+    return s;
   }
 
-  // ================================================================== fight result overlay (J8, §6.6)
+  // ================================================================== chapter intro / outro (full-screen card)
   function full(cls, testid) {
-    var el = h('div.cp-full' + (cls ? '.' + cls : ''), { role: 'dialog', 'aria-modal': 'true', 'data-testid': testid || null });
-    V.el.appendChild(el);                       // outside .camp: a re-render of the road never removes an open layer
+    var el = h('div.qm-full' + (cls ? '.' + cls : ''), { role: 'dialog', 'aria-modal': 'true', 'data-testid': testid || null });
+    (V ? V.el : document.getElementById('app')).appendChild(el);
     requestAnimationFrame(function () { el.classList.add('in'); });
     return el;
   }
   function closeFull(el) {
+    if (!el || el._closed) return; el._closed = true;
+    if (V && V.relang && el._relang) V.relang = V.relang.filter(function (f) { return f !== el._relang; });
     el.classList.add('out');
     setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 260);
   }
-  function showResult(res) {
-    var r = res.r, id = res.node, n = C().nodeAt(id).node;
-    var el = full('cp-result' + (r.won ? '.won' : '.lost'), 'camp-result');
-    el.appendChild(h('div.rays'));
-    var fromGold = res.before ? res.before.gold : CS.gold;
-    var box = h('div.cp-res-in');
-    el.appendChild(box);
-    box.appendChild(h('div.cp-res-node', TX(n.title)));
-    box.appendChild(h('h1.cp-res-title.stroke-lg', T(r.won ? 'camp.victory' : 'camp.defeat')));
-    sound(r.won ? 'victory' : 'defeat');
-    var hero = figure('jp-ronin-kenshin', 'cp-res-hero' + (r.won ? '.hop' : '.sad'));
-    box.appendChild(hero);
-    var seq = [];
-    if (r.won) {
-      var medals = h('div.cp-res-medals');
-      for (var m = 0; m < 3; m++) medals.appendChild(h('i' + (m < r.medals ? '.on' : '') + (m >= r.medals - r.newMedals && m < r.medals ? '.new' : ''), ui().icon('star')));
-      box.appendChild(medals);
-      seq.push(function () {
-        Array.prototype.forEach.call(medals.children, function (md, i) {
-          setTimeout(function () { md.classList.add('pop'); if (md.classList.contains('on')) sound('star'); }, i * 180 * (k() || 0.01));
-        });
-      });
-    } else {
-      var why = defeatWhy(r, n);
-      if (why) box.appendChild(h('div.cp-res-why.stroke-sm', why));
-      box.appendChild(h('p.cp-res-line', T('camp.nothingLost')));
+  function story(n, which, then) {
+    var ch = C().chapter(n); if (!ch) { if (then) then(); return; }
+    var el = full('qm-story.' + which, 'camp-' + which);
+    function fill() {
+      el.innerHTML = '';
+      el.appendChild(h('div.rays'));
+      var go = ui().btn('orange', T(which === 'intro' ? 'camp.start' : 'camp.continue'), close, { class: 'big', 'data-testid': 'camp-story-go' });
+      el.appendChild(h('div.qm-story-in',
+        h('div.qm-story-n.stroke-sm', T('camp.chapterN', { n: n })),
+        h('h1.qm-story-t.stroke-lg', TX(ch.title)),
+        figure(kingArt(ch.army), 'qm-story-k'),
+        h('p.qm-story-p', TX(which === 'intro' ? ch.intro : ch.outro)),
+        go));
     }
-    // gold lines
-    var lines = h('div.cp-res-gold');
-    var total = r.gold.node + r.gold.medals + r.gold.bounty;
-    if (r.gold.node) lines.appendChild(goldLine(T('camp.lineWin'), r.gold.node));
-    if (r.gold.medals) lines.appendChild(goldLine(T('camp.lineMedals'), r.gold.medals));
-    if (r.gold.bounty) lines.appendChild(goldLine(T('camp.lineBounty'), r.gold.bounty));
-    if (total) box.appendChild(lines);
-    // Wanted: only the change that really happened (already 0 and −1 → no chip)
-    var heatApplied = res.before ? CS.heat - res.before.heat : r.heatDelta;
-    if (r.won && heatApplied) box.appendChild(h('div.cp-chips.cp-res-heat', heatChip(heatApplied)));
-    // K.O. strip: the troops who scored, with rank-ups
-    var scorers = Object.keys(r.kos).filter(function (cid) { return r.kos[cid] > 0; });
-    if (scorers.length) {
-      var ko = h('div.cp-res-ko');
-      scorers.forEach(function (cid) {
-        var up = r.rankUps.filter(function (u) { return u.id === cid; })[0];
-        ko.appendChild(h('div.cp-ko', bust(D().CHARS[cid].art, 'cp-ko-bust', D().CHARS[cid].mirror), h('b.stroke-sm', T('camp.koLine', { n: r.kos[cid] })),
-          up ? h('span.chip.rankup', T('rank.' + up.rank)) : null));
-      });
-      box.appendChild(ko);
-    }
-    var foot = h('div.cp-res-foot');
-    box.appendChild(foot);
-    var done = false;
-    function finish() {
-      if (done) return; done = true;
-      refreshPills(fromGold);
-      if (r.won) {
-        foot.appendChild(ui().btn('orange', T('camp.continue'), function () { after(); }, { class: 'big', 'data-testid': 'camp-continue' }));
-      } else {
-        foot.appendChild(ui().btn('orange', T('camp.tryAgain'), function () { closeFull(el); launch(id); }, { class: 'big', 'data-testid': 'camp-retry' }));
-        foot.appendChild(ui().btn('purple', T('camp.road'), function () { closeFull(el); renderShell(); }, { class: 'wide', 'data-testid': 'camp-road-btn' }));
-      }
-    }
-    function after() {
+    function close() {
+      if (which === 'intro') { CS.seenIntro['ch' + n] = true; save(); }
       closeFull(el);
-      var chain = Promise.resolve();
-      r.joined.forEach(function (cid) { chain = chain.then(function () { return joinReveal(cid); }); });
-      chain.then(function () {
-        if (r.chapterCleared) return chapterOutro(C().nodeAt(id).chapter.n);
-        renderShell();
-      });
+      if (then) then();
     }
-    seq.forEach(function (fn) { fn(); });
-    var K = k();
-    V.timers.push(setTimeout(function () { if (total) countLines(lines); }, (r.won ? 700 : 300) * (K || 0.01)));
-    V.timers.push(setTimeout(finish, (r.won ? 1500 : 700) * (K || 0.01)));
-    el.addEventListener('pointerdown', function () { if (!done) { Array.prototype.forEach.call(el.querySelectorAll('.cp-res-medals i'), function (x) { x.classList.add('pop'); }); finish(); } });
-  }
-  /** one line on why a fight was lost, so a casual player learns from it */
-  function defeatWhy(r, n) {
-    var lead = (n.enemy || []).filter(function (e) { return e.leader; })[0];
-    if (r.reason === 'surrender') return T('camp.whyLeft');
-    if (r.reason === 'cap') return n.type === 'heist' && lead && lead.name ? T('camp.whyEscaped', { name: TX(lead.name) }) : T('camp.whyTime');
-    if (r.reason === 'rout') return T('camp.whyRout');
-    if (r.reason === 'leader') return r.fallen ? T('camp.whyFell', { name: TX(r.fallen) }) : T('camp.whyRout');
-    return null;
-  }
-  function goldLine(label, n) { var b = h('b.stroke-sm', '+0'); b.dataset.to = n; return h('div.cp-gl', h('span', label), h('span.cp-gl-v', b, coin())); }
-  function countLines(lines) {
-    Array.prototype.forEach.call(lines.querySelectorAll('b[data-to]'), function (b, i) {
-      setTimeout(function () { countTo(b, 0, +b.dataset.to, 450); b.textContent = '+' + b.textContent; sound('crown'); }, i * 220 * (k() || 0.01));
-      var to = +b.dataset.to;
-      setTimeout(function () { b.textContent = '+' + to; }, i * 220 * (k() || 0.01) + 520);
-    });
+    el._esc = close; el._relang = fill;
+    if (V) (V.relang = V.relang || []).push(fill);
+    fill();
   }
 
-  // ================================================================== join reveal (§9.5)
-  function joinReveal(cid) {
-    return new Promise(function (resolve) {
-      var c = D().CHARS[cid];
-      var el = full('cp-join', 'camp-join');
-      el.appendChild(h('div.cp-burst'));
-      var fig = figure(c.art, 'cp-join-fig', { mirror: c.mirror });
-      el.appendChild(h('div.cp-join-in',
-        fig,
-        c.legendary ? h('span.chip.cp-legend', T('camp.legendary')) : null,
-        h('div.cp-join-name.stroke-lg', TX(c.name)),
-        h('div.cp-join-tag', TX(c.tag) + ' · ' + GLYPH[c.cls] + ' ' + T('cls.' + c.cls)),
-        h('div.cp-join-stamp.stroke', T('camp.joinedSquad')),
-        h('p.cp-join-bio', TX(c.bio)),
-        h('div.cp-join-tap', T('camp.tapContinue'))));
-      sound('star');
-      if (!C().inSquad(CS, cid) && cid !== 'musashi') benchToast(900);
-      var ready = false;
-      V.timers.push(setTimeout(function () { ready = true; }, 700 * (k() || 0.01)));
-      el.addEventListener('click', function () { if (!ready) return; sound('tap'); closeFull(el); resolve(); });
-    });
+  // ================================================================== start a mission (V3 §9.2 hand-off)
+  function seedNow() {
+    try { var a = new Uint32Array(1); window.crypto.getRandomValues(a); return a[0] >>> 0; } catch (e) { return (Date.now() * 2654435761) >>> 0; }
+  }
+  function start(id, opts) {
+    opts = opts || {};
+    ensure();
+    var m = C().mission(id), match = M();
+    if (!m || !match) return false;
+    var army = chapterArmy(m.ch);
+    var cfg = C().buildCfg(id, army, { seed: opts.seed != null ? opts.seed : seedNow(), speed: A().speed ? A().speed() : 'standard' });
+    var state;
+    try { state = BC.engine.newMatch(cfg); } catch (e) { console.error(e); A().toast(TX(m.title)); return false; }
+    match.script = null;
+    match.begin(state, { kind: 'mission', mission: id, opponent: m.ai || 'veteran', army: army, humanSide: 'p1' });
+    match.script = missionScript(id);
+    viewCh = m.ch;
+    A().go('match');
+    hudAttach(id);
+    return true;
+  }
+  function missionScript(id) {
+    var m = C().mission(id);
+    return {
+      mission: id, campaign: { mission: id }, ownsFinish: true, teamBySide: true,
+      aiAction: function (s) { try { return C().missionAI(s, (s.cfg.ai && s.cfg.ai.p2) || m.ai); } catch (e) { console.warn(e); return null; } },
+      onTurn: function () { hudSync(true); },
+      onResolved: function () { hudSync(true); },
+      onFinish: function (r) {
+        hudDetach();
+        var st = r.state;
+        var res = C().resultOf(m, st);
+        var ap = C().applyResult(ensure(), id, res);
+        CS = ap.save; save();
+        var match = M();
+        if (match.script && match.script.mission === id) match.script = null;
+        match.state = null;
+        A().go('campaign', { result: { id: id, res: res, ap: ap, fallen: st.over && st.over.fallen } }, { replace: true });
+      },
+      onLeave: function () {
+        hudDetach();
+        var match = M();
+        match.script = null; match.state = null; match.lesson = null;
+        A().go('campaign', {}, { replace: true });
+      }
+    };
   }
 
-  var benchAt = 0;
-  function benchToast(ms) {
-    var now = Date.now();
-    if (now - benchAt < 6000) return;
-    benchAt = now;
-    setTimeout(function () { A().toast(T('camp.onBench')); }, ms);
+  // ================================================================== result overlay (stars, new history cards)
+  function reasonText(r, m, fallen) {
+    if (r.won) return T('camp.end.goal');
+    if (r.reason === 'time') return T('camp.end.time');
+    if (r.reason === 'escaped') return T('camp.end.escaped');
+    if (r.reason === 'gate') return T('camp.end.gate');
+    if (r.reason === 'lost') {
+      var who = fallen || r.fallen || (m.kind === 'reach' || m.kind === 'mercy' ? m.target.who : null) || kingId(m);
+      if (who) return T('camp.end.fallen', { name: TX(C().nameOf(who)) });
+    }
+    return T('camp.end.lost');
   }
-
-  // ================================================================== chapter intro / outro (§9.6)
-  function chapterIntro(n, unlocked, done) {
-    var ch = C().chapter(n), bossE = ch.nodes[ch.nodes.length - 1].enemy[0];
-    var el = full('cp-intro.ch' + n, 'camp-intro');
-    el.appendChild(h('div.cp-intro-in',
-      h('div.cp-intro-boss', h('img', { src: cut(bossE.art), alt: '' })),
-      unlocked ? h('div.cp-unlocked.stroke', T('camp.chapterUnlocked', { n: n })) : null,
-      h('span.chip.cp-year', TX(ch.year)),
-      h('div.cp-place.stroke-lg', TX(ch.place)),
-      h('p.cp-intro-line', TX(ch.intro)),
-      n > 1 ? h('div.cp-newland', T('camp.newLand')) : null,
-      ui().btn('orange', T(unlocked ? 'camp.go' : 'camp.start'), function () {
-        CS = C().enterChapter(CS, n); save(); lastCur = null;
-        V.relang = null; V0intro = true;
-        closeFull(el); renderShell();
-        if (done) done();
-      }, { class: 'big', 'data-testid': unlocked ? 'camp-go' : 'camp-start' })));
-    V.relang = [function () { if (el.parentNode) { el.remove(); chapterIntro(n, unlocked, done); } }];
+  function kingId(m) { var k0 = m.p1.filter(function (e) { var p = C().persona(e[0], e[0].charAt(0) === '@' ? e[1] : null); return p && p.cls === 'K'; })[0]; return k0 ? k0[0] : null; }
+  function nextId(id) {
+    var all = D().MISSIONS, i = all.map(function (m) { return m.id; }).indexOf(id);
+    var nx = all[i + 1];
+    return nx && C().status(CS, nx.id) !== 'locked' ? nx.id : null;
   }
-  function chapterOutro(n) {
-    return new Promise(function (resolve) {
-      var ch = C().chapter(n), bossE = ch.nodes[ch.nodes.length - 1].enemy[0];
-      var el = full('cp-outro.ch' + n, 'camp-outro');
-      var last = n >= D().CHAPTERS.length;
-      var inner = h('div.cp-intro-in',
-        h('div.cp-outro-boss', h('img', { src: cut(bossE.art), alt: '' })),
-        h('p.cp-intro-line', TX(ch.outro)));
-      el.appendChild(inner);
-      var step2 = function () {
-        inner.innerHTML = '';
-        if (last) {
-          inner.appendChild(h('div.cp-elephant', figure('in-elephant', 'cp-end-fig')));
-          inner.appendChild(h('p.cp-intro-line.big', T('camp.ending')));
-          inner.appendChild(h('div.cp-place.stroke-lg', T('camp.complete')));
-          inner.appendChild(ui().btn('orange', T('camp.continue'), function () { closeFull(el); renderShell(); resolve(); }, { class: 'big', 'data-testid': 'camp-go' }));
-        } else {
-          closeFull(el);
-          sound('victory');
-          chapterIntro(n + 1, true, resolve);
-        }
-      };
-      inner.appendChild(ui().btn('orange', T('camp.continue'), step2, { class: 'big', 'data-testid': 'camp-next' }));
-    });
-  }
-
-  // ================================================================== choice (§7): A sure, B a roll on the scale
-  function choiceCard(id) {
-    var x = C().nodeAt(id), n = x.node;
-    var o = C().choiceOdds(CS, id);
-    var s = ui().sheet({ cls: 'cp-choice-layer', panel: isDesktop(), testid: 'camp-choice' });
-    s.body.classList.add('cp-card', 'cp-choice');
-    s.body.appendChild(h('div.cp-card-top', h('span.cp-type', T('camp.type.choice'))));
-    s.body.appendChild(h('h2.title.stroke.cp-card-title', TX(n.title)));
-    s.body.appendChild(h('p.cp-beat', TX(n.beat)));
-    var need = n.a.cost && CS.gold < n.a.cost;
-    var a = h('button.cp-opt.opt-a', { type: 'button', 'data-testid': 'camp-choice-a', disabled: need ? true : null },
-      h('span.cp-opt-k', '✓'), h('span.cp-opt-main', h('span.cp-opt-label.stroke-sm', TX(n.a.label)), h('span.cp-opt-sub', need ? [T('camp.needGold', { n: n.a.cost }), coin()] : T('camp.sure'))),
-      h('span.cp-opt-chips', effectChips(n.a.fx)));
-    var by = o.by ? D().CHARS[o.by] : null;
-    var b = h('button.cp-opt.opt-b', { type: 'button', 'data-testid': 'camp-choice-b' },
-      h('span.cp-opt-k', svgIcon('choice')),
-      h('span.cp-opt-main', h('span.cp-opt-label.stroke-sm', TX(n.b.label)),
-        h('span.cp-opt-sub', h('span.chip.cp-talent', (by ? TX(by.name).split(' ').slice(-1)[0] + ' · ' : '') + TX(D().TALENTS[o.talent])), T('camp.needPct', { n: o.need, p: Math.round(o.p * 100) })),
-        h('span.cp-opt-out.ok', h('b', '✓'), effectChips(n.b.ok)),
-        h('span.cp-opt-out.bad', h('b', '✗'), effectChips(n.b.fail))),
-      by ? h('span.cp-opt-by', bust(by.art, 'cp-by-bust', by.mirror), h('small', T('camp.lv', { n: o.bonus }))) : null);
-    var opts = h('div.cp-opts', a, b);
-    s.body.appendChild(opts);
-    var stage = h('div.cp-roll');
-    s.body.appendChild(stage);
-    var locked = false;
-    a.addEventListener('click', function () {
-      if (locked || need) return; locked = true; sound('tap');
-      var r = C().choose(CS, id, 'a'); var g0 = CS.gold; CS = r.state; save();
-      opts.classList.add('chosen-a');
-      stage.appendChild(h('div.cp-outcome', h('p', n.aText ? TX(n.aText) : TX(n.a.label)), h('div.cp-chips', effectChips(r.effects))));
-      refreshPills(g0);
-      setTimeout(function () { s.close(); renderShell(); }, 1400 * (k() || 0.05));
-    });
-    b.addEventListener('click', function () {
-      if (locked) return; locked = true; sound('tap');
-      var r = C().choose(CS, id, 'b'); var g0 = CS.gold; CS = r.state; save();     // written before the animation: reload cannot re-roll
-      opts.classList.add('chosen-b');
-      var army = by ? armyOfArt(by.art) : 'tokugawa';
-      var p = BC.fx && BC.fx.scaleRoll ? BC.fx.scaleRoll(stage, { need: r.roll.need, face: r.roll.face, army: army }) : Promise.resolve({ ok: r.roll.ok });
-      p.then(function () {
-        stage.appendChild(h('div.cp-outcome' + (r.roll.ok ? '.ok' : '.bad'), h('p', TX(r.roll.ok ? n.b.okText : n.b.failText)), h('div.cp-chips', effectChips(r.effects))));
-        refreshPills(g0);
-        var gone = false, close = function () { if (gone) return; gone = true; s.close(); renderShell(); };
-        setTimeout(function () { s.body.addEventListener('pointerdown', close); }, 200);
-        setTimeout(close, 2600 * (k() || 0.05));
-      });
-    });
-  }
-
-  // ================================================================== recruit (§9.4)
-  function recruitScreen(id) {
-    var n = C().nodeAt(id).node;
-    var el = full('cp-recruit', 'camp-recruit');
-    el.appendChild(ui().iconBtn('close', T('btn.close'), function () { closeFull(el); }, { class: 'cp-full-x' }));
-    var box = h('div.cp-rec-in', h('div.cp-type', T('camp.type.recruit')), h('h2.title.stroke', TX(n.title)), h('p.cp-beat', TX(n.beat)));
-    var row = h('div.cp-rec-row');
-    var picked = false;
-    n.pick.forEach(function (cid, i) {
-      var c = D().CHARS[cid];
-      var card = h('button.cp-cand', { type: 'button', 'data-testid': 'camp-recruit-' + cid },
-        figure(c.art, 'cp-cand-fig', { mirror: i === 1 ? !c.mirror : !!c.mirror, delay: i * 0.7 }),
-        h('div.cp-cand-name.stroke', TX(c.name)),
-        h('div.cp-cand-cls', GLYPH[c.cls] + ' ' + T('cls.' + c.cls) + ' · ' + TX(c.tag)),
-        h('div.cp-cand-chips', h('span.chip.cp-talent', TX(D().TALENTS[c.talent])), h('span.chip.cp-skill', TX(D().SKILL_TEXT[c.skill]).split(':')[0])),
-        h('div.cp-cand-skill', capFirst(TX(D().SKILL_TEXT[c.skill]).split(':').slice(1).join(':').trim())));
-      card.addEventListener('click', function () {
-        if (picked) return; picked = true;
-        sound('select', { army: armyOfArt(c.art) });
-        CS = C().recruit(CS, id, cid); save();
-        el.classList.add('picked');
-        card.classList.add('chosen');
-        var other = row.querySelector('.cp-cand:not(.chosen)');
-        var otherId = n.pick.filter(function (p) { return p !== cid; })[0];
-        if (other) other.appendChild(h('div.cp-later', T('camp.joinsAfterBoss', { name: TX(D().CHARS[otherId].name) })));
-        card.appendChild(h('div.cp-joined.stroke-lg', T('camp.joined')));
-        var foot = h('div.cp-rec-foot');
-        box.appendChild(foot);
-        var cont = function () { closeFull(el); renderShell(); };
-        if (!C().inSquad(CS, cid)) {
-          // squad full: offer to swap the weakest member out right here (never a silent trip to the bench)
-          var weakest = CS.squad.slice().sort(function (a, b) {
-            return (CS.roster[a].lvl - CS.roster[b].lvl) || ((CS.roster[a].kos || 0) - (CS.roster[b].kos || 0)) ||
-              (BC.data.CLASSES[D().CHARS[a].cls].hp - BC.data.CLASSES[D().CHARS[b].cls].hp);
-          })[0];
-          if (weakest) {
-            foot.appendChild(h('div.cp-swap-q', T('camp.swapAsk', { out: TX(D().CHARS[weakest].name), in: TX(c.name) })));
-            foot.appendChild(ui().btn('orange', T('camp.swapYes'), function () {
-              CS = C().setSquad(CS, CS.squad.map(function (x) { return x === weakest ? cid : x; })); save(); cont();
-            }, { class: 'big', 'data-testid': 'camp-swap' }));
-            foot.appendChild(ui().btn('purple', T('camp.swapKeep'), cont, { class: 'wide', 'data-testid': 'camp-continue' }));
-            return;
+  function showResult(p) {
+    var r = p.res, id = p.id, m = C().mission(id), ap = p.ap || {};
+    if (!m || !r) return;
+    var el = full('qm-res.' + (r.won ? 'won' : 'lost'), 'camp-result');
+    var army = chapterArmy(m.ch);
+    function fill() {
+      el.innerHTML = '';
+      el.appendChild(h('div.rays'));
+      var box = h('div.qm-res-in');
+      el.appendChild(box);
+      box.appendChild(h('div.qm-c-n', T('camp.mission', { n: m.id }) + ' · ' + TX(m.title)));
+      box.appendChild(h('h1.qm-res-title.stroke-lg', { 'data-testid': 'camp-res-title' }, reasonText(r, m, p.fallen)));
+      // the mission's own hero (the protected / first named troop of your side), not always the King (QA desk minor)
+      var star = (function () {
+        var ids = (m.protect || []).concat((m.p1 || []).map(function (e) { return e && e[0]; })).filter(function (w) { return typeof w === 'string' && w.charAt(0) !== '@'; });
+        var q = ids.length ? C().persona(ids[0]) : null;
+        return q && q.art ? q.art : kingArt(army);
+      })();
+      var hero = r.won ? star : (function () { var w = p.fallen || r.fallen; var q = w && C().persona(w); return q ? q.art : kingArt(army); })();
+      box.appendChild(figure(hero, 'qm-res-hero' + (r.won ? '.hop' : '.sad')));
+      if (r.won) {
+        var big = h('div.qm-res-stars', { 'data-testid': 'camp-res-stars', 'data-n': String(r.n) });
+        for (var i = 0; i < 3; i++) big.appendChild(h('i' + (r.stars[i] ? '.on' : ''), icon('star')));
+        box.appendChild(big);
+        var lines = h('div.qm-res-lines');
+        m.stars.forEach(function (spec, i) { lines.appendChild(h('div.qm-c-star' + (r.stars[i] ? '.got' : ''), icon(r.stars[i] ? 'check' : 'star', r.stars[i] ? 'on' : 'off'), h('span', starText(spec)))); });
+        box.appendChild(lines);
+        if (!reduced() && k()) Array.prototype.forEach.call(big.children, function (s, i) {
+          s.classList.add('wait');
+          later(function () { s.classList.remove('wait'); s.classList.add('pop'); if (s.classList.contains('on')) sound('star'); }, 350 + i * 260 * k());
+        });
+      } else {
+        box.appendChild(h('p.qm-res-line', T('camp.tryAgain')));
+      }
+      if (ap.cards && ap.cards.length) {
+        var cards = h('div.qm-res-cards', { 'data-testid': 'camp-new-cards' });
+        ap.cards.forEach(function (cid, i) {
+          var f = personFace(cid, { cls: 'card' });
+          if (!f) return;
+          if (!reduced() && k()) f.style.animationDelay = (0.9 + i * 0.12) + 's';
+          cards.appendChild(f);
+        });
+        box.appendChild(h('div.qm-res-newcard.stroke-sm', ap.cards.length === 1 ? T('camp.newCard') : T('camp.newCards', { n: ap.cards.length })));
+        box.appendChild(cards);
+        box.appendChild(h('div.qm-res-tip', T('camp.tapCard')));
+      }
+      var foot = h('div.qm-res-foot');
+      var nx = r.won ? nextId(id) : null;
+      if (r.won) {
+        if (nx) foot.appendChild(ui().btn('orange', T('camp.next'), function () { after(function () { missionCard(nx); }); }, { class: 'big', 'data-testid': 'camp-next' }));
+        foot.appendChild(ui().btn(nx ? 'purple' : 'orange', T('camp.replay'), function () { closeFull(el); start(id); }, { class: nx ? 'wide' : 'big', 'data-testid': 'camp-replay' }));
+      } else {
+        foot.appendChild(ui().btn('orange', T('camp.retry'), function () { closeFull(el); start(id); }, { class: 'big', 'data-testid': 'camp-retry' }));
+      }
+      foot.appendChild(h('button.textbtn.qm-tomap', { type: 'button', 'data-testid': 'camp-map-btn', onClick: function () { sound('tap'); after(); } }, T('camp.map')));
+      box.appendChild(foot);
+    }
+    /* leaving the overlay: the chapter outro and the next chapter's unlock come first */
+    function after(then) {
+      closeFull(el);
+      if (ap.chapterCleared) {
+        story(m.ch, 'outro', function () {
+          if (ap.unlockedChapter) {
+            A().toast(T('camp.chapterUnlocked', { n: ap.unlockedChapter }));
+            viewCh = ap.unlockedChapter; if (V) render();
+            if (!CS.seenIntro['ch' + viewCh]) story(viewCh, 'intro', then);
+            else if (then) then();
+          } else {
+            A().toast(T('camp.complete'));
+            if (then) then();
           }
-        }
-        foot.appendChild(ui().btn('orange', T('camp.continue'), cont, { class: 'big', 'data-testid': 'camp-continue' }));
-      });
-      row.appendChild(card);
-    });
-    box.insertBefore(row, null);
-    el.appendChild(box);
+        });
+        ap.chapterCleared = false;
+        return;
+      }
+      if (V) render(true);
+      if (then) then();
+    }
+    el._esc = function () { after(); }; el._relang = fill;
+    if (V) (V.relang = V.relang || []).push(fill);
+    fill();
+    sound(r.won ? 'victory' : 'defeat', { army: army });
   }
 
-  // ================================================================== camp (§9.8)
-  function campScreen(id) {
-    var n = C().nodeAt(id).node;
-    var el = full('cp-campfire', 'camp-camp');
-    el.appendChild(ui().iconBtn('close', T('btn.close'), function () { closeFull(el); }, { class: 'cp-full-x' }));
-    var fire = h('div.cp-fire', h('div.cp-fire-glow'), svgIcon('camp', 'cp-fire-ic'));
-    for (var i = 0; i < 12; i++) fire.appendChild(h('i.cp-spark', { style: { left: (38 + (i * 23) % 26) + '%', animationDelay: (i * 0.23) + 's', animationDuration: (1.6 + (i % 4) * 0.3) + 's' } }));
-    var mates = [];
-    CS.squad.forEach(function (cid) { if (mates.length < 2 && !mates.some(function (m) { return D().CHARS[m].art === D().CHARS[cid].art; })) mates.push(cid); });
-    var scene = h('div.cp-fire-scene',
-      mates[0] ? figure(D().CHARS[mates[0]].art, 'cp-mate.m1', { mirror: !D().CHARS[mates[0]].mirror }) : null,
-      figure('jp-ronin-kenshin', 'cp-mate.hero'),
-      fire,
-      mates[1] ? figure(D().CHARS[mates[1]].art, 'cp-mate.m2', { mirror: !!D().CHARS[mates[1]].mirror }) : null);
-    var from = CS.heat, to = Math.max(0, Math.min(5, from + (n.heat != null ? n.heat : -1)));
-    var pillB = wantedPill(from, true), pill = pillB.querySelector('.cp-wpips');
-    el.appendChild(h('div.cp-camp-in', h('div.cp-type', T('camp.type.camp')), h('h2.title.stroke', TX(n.title)), scene, h('p.cp-beat', TX(n.beat)), pillB,
-      h('div.cp-camp-btns',
-        ui().btn('orange', T('camp.squad'), function () { done('squad'); }, { class: 'big', 'data-testid': 'camp-camp-squad' }),
-        ui().btn('purple', T('camp.continue'), function () { done('road'); }, { class: 'wide', 'data-testid': 'camp-continue' }))));
-    V.timers.push(setTimeout(function () {
-      Array.prototype.forEach.call(pill.children, function (st, i) {
-        if (i < from && i >= to) setTimeout(function () { st.classList.remove('on'); st.classList.add('off', 'drop'); sound('tick'); }, (from - 1 - i) * 220);
-      });
-    }, 700 * (k() || 0.01)));
-    function done(tab) {
-      CS = C().camp(CS, id); save();
-      closeFull(el); V.tab = tab; renderShell();
+  // ================================================================== the mission layer on the match screen (V3 §7, C4)
+  var HUD = null;
+  function hudAttach(id) {
+    hudDetach();
+    HUD = { id: id, m: C().mission(id), sig: '', layoutSig: '', bannerDone: false, hinted: false, onLang: null };
+    HUD.timer = setInterval(function () { hudSync(false); }, 250);
+    HUD.onLang = function () { if (HUD) { HUD.sig = ''; hudSync(true); } };
+    document.addEventListener('bc:lang', HUD.onLang);
+    setTimeout(function () { hudSync(true); }, 0);
+  }
+  function hudDetach() {
+    if (!HUD) return;
+    clearInterval(HUD.timer);
+    if (HUD.onLang) document.removeEventListener('bc:lang', HUD.onLang);
+    HUD.timers && HUD.timers.forEach(clearTimeout);
+    var root = document.querySelector('.match');
+    if (root) Array.prototype.forEach.call(root.querySelectorAll('.qm-goal, .qm-round, .qm-banner, .qm-hint, .qm-mk'), function (x) { x.remove(); });
+    HUD = null;
+  }
+  function hudLater(fn, ms) { if (!HUD) return; (HUD.timers = HUD.timers || []).push(setTimeout(fn, ms)); }
+  function roundText(s, m) { var n = Math.min(s.round, m.rounds); return n >= m.rounds && !s.over ? T('camp.lastRound') : T('camp.roundOf', { n: n, max: m.rounds }); }
+  function hudSync(force) {
+    if (!HUD) return;
+    var match = M(), s = match && match.state, m = HUD.m;
+    var root = document.querySelector('#app .match');
+    if (!s || !match.script || match.script.mission !== HUD.id) { if (!root) hudDetach(); return; }
+    if (!root) return;
+    var board = root.querySelector('[data-testid=board]') || root.querySelector('.board');
+    // the round chip sits where the clock sits in a Quick match (left of ☰)
+    var round = root.querySelector('.qm-round');
+    if (!round) {
+      round = h('div.qm-round.tb-chip', { 'data-testid': 'round-chip', role: 'status' }, icon('hourglass', 'qm-r-ic'), h('b.stroke-sm'));
+      var top = root.querySelector('.m-top') || root.querySelector('.topbar .tb-right');
+      var menu = top && (top.querySelector('[data-testid=pause]') || top.querySelector('[data-testid=menu]'));
+      if (top && menu) top.insertBefore(round, menu); else if (top) top.appendChild(round); else { round.classList.add('free'); root.appendChild(round); }
     }
+    var goal = root.querySelector('.qm-goal');
+    if (!goal) {
+      goal = h('div.qm-goal', { 'data-testid': 'goal-chip', role: 'status' }, icon(m.icon, 'qm-g-ic'), h('span.qm-g-t'), h('b.qm-g-r'));
+      root.appendChild(goal);
+    }
+    var sig = [s.ply, s.round, !!s.over, BC.i18n && BC.i18n.lang ? BC.i18n.lang() : '', board ? board.querySelectorAll('.qm-mk').length : 0].join('|');
+    if (force || sig !== HUD.sig) {
+      HUD.sig = sig;
+      round.querySelector('b').textContent = Math.min(s.round, m.rounds) + '/' + m.rounds;
+      round.classList.toggle('urgent', m.rounds - s.round <= 1 && !s.over);
+      round.setAttribute('aria-label', roundText(s, m));
+      goal.querySelector('.qm-g-t').textContent = TX(m.chip || m.goal);
+      var last = s.round >= m.rounds && !s.over;
+      goal.querySelector('.qm-g-r').textContent = last ? T('camp.lastRound') : '';
+      goal.querySelector('.qm-g-r').hidden = !last;
+      goal.classList.toggle('urgent', last);
+      if (board) markers(board, s, m);
+    }
+    layoutGoal(root, goal, board);
+    if (!HUD.bannerDone && board) { HUD.bannerDone = true; hudLater(function () { var r2 = document.querySelector('#app .match'), b2 = r2 && (r2.querySelector('[data-testid=board]') || r2.querySelector('.board')); if (HUD && b2) banner(r2, b2, m); }, reduced() ? 200 : 1000 * Math.max(0.6, k() || 0.6)); }
+  }
+  /** free horizontal bands of the match screen over the board's columns (top to bottom), ignoring our own layers */
+  function freeBands(root, bb) {
+    var rb = root.getBoundingClientRect(), busy = [], board = root.querySelector('[data-testid=board]');
+    Array.prototype.forEach.call(root.querySelectorAll('*'), function (x) {
+      if (x.closest('.qm-goal, .qm-banner, .qm-hint') || (board && board.contains(x))) return;
+      if (x.children.length && x.getBoundingClientRect().height > rb.height * 0.5) return;   // a big wrapper: its parts count
+      var r = x.getBoundingClientRect();
+      if (r.height < 6 || r.width < 6 || r.right <= bb.left || r.left >= bb.right || r.bottom <= rb.top || r.top >= rb.bottom) return;
+      if (r.width >= rb.width * 0.8 && r.height >= rb.height * 0.8) return;          // a full-screen overlay layer
+      var cs = window.getComputedStyle(x);
+      if (cs.visibility === 'hidden' || +cs.opacity === 0 || cs.display === 'none') return;
+      busy.push([Math.max(rb.top, r.top), Math.min(rb.bottom, r.bottom)]);
+    });
+    busy.push([bb.top, bb.bottom]);
+    busy.sort(function (p, q) { return p[0] - q[0]; });
+    var out = [], y = rb.top;
+    busy.forEach(function (iv) { if (iv[0] > y) out.push([y, iv[0]]); y = Math.max(y, iv[1]); });
+    if (y < rb.bottom) out.push([y, rb.bottom]);
+    return out;
+  }
+  /** goal chip: just under the top bar when that band is free, else in the gap above the board, else over its top edge */
+  function layoutGoal(root, goal, board) {
+    if (!board) return;
+    var rb = root.getBoundingClientRect(), bb = board.getBoundingClientRect();
+    var key = [Math.round(bb.left), Math.round(bb.top), Math.round(bb.width), window.innerWidth, window.innerHeight].join(',');
+    if (HUD.layoutSig === key && goal.style.top) return;
+    HUD.layoutSig = key;
+    var gh = goal.offsetHeight || 34;
+    var lift = function (b) { return Math.max(b[0] + 8, rb.top + 16); };
+    var band = freeBands(root, bb).filter(function (b) { return b[1] <= bb.top + 1 && b[1] - lift(b) >= gh + 4; })[0];
+    goal.classList.remove('over', 'inrow');
+    if (band) {
+      goal.style.top = Math.round(lift(band) - rb.top) + 'px';
+      goal.style.left = Math.round(bb.left - rb.left + bb.width / 2) + 'px';
+      goal.style.maxWidth = Math.round(Math.min(bb.width - 12, 560)) + 'px';
+      return;
+    }
+    // short screens: the free slot left of the round chip in the top row
+    var round = root.querySelector('.qm-round'), rr = round && round.getBoundingClientRect();
+    var slot = rr ? rr.left - rb.left - 20 : 0;
+    if (rr && slot >= 130) {
+      goal.classList.add('inrow');
+      goal.style.top = Math.round(rr.top - rb.top + (rr.height - gh) / 2) + 'px';
+      goal.style.left = '12px';
+      goal.style.maxWidth = Math.round(slot) + 'px';
+      return;
+    }
+    goal.classList.add('over');
+    goal.style.top = Math.round(bb.top - rb.top + 6) + 'px';
+    goal.style.left = Math.round(bb.left - rb.left + bb.width / 2) + 'px';
+    goal.style.maxWidth = Math.round(Math.min(bb.width - 12, 560)) + 'px';
+  }
+  /** a free band below the board for the one-time hint, else null (then it floats over the enemy half) */
+  function placeLow(root, el, board) {
+    var rb = root.getBoundingClientRect(), bb = board.getBoundingClientRect(), eh = el.offsetHeight || 80;
+    var band = freeBands(root, bb).filter(function (b) { return b[0] >= bb.bottom - 1 && b[1] - b[0] >= eh + 12; }).pop();
+    el.style.left = Math.round(bb.left - rb.left + bb.width / 2) + 'px';
+    if (band) { el.style.top = Math.round(band[0] + (band[1] - band[0] - eh) / 2 - rb.top) + 'px'; el.classList.add('qm-low'); return; }
+    // no room: float over the enemy half, inside the board's own layer stack so the troops stay underneath
+    var host = board.parentNode || root, hb = host.getBoundingClientRect();
+    host.appendChild(el);
+    el.classList.add('qm-floating');
+    el.style.left = Math.round(bb.left - hb.left + bb.width / 2) + 'px';
+    el.style.top = Math.round(bb.top - hb.top + bb.height * 0.22) + 'px';
+  }
+  function sqEls(board) {
+    var map = {};
+    Array.prototype.forEach.call(board.querySelectorAll('.b-squares > [data-sq], .sq[data-sq]'), function (d) { if (!map[d.dataset.sq]) map[d.dataset.sq] = d; });
+    return map;
+  }
+  function markers(board, s, m) {
+    var g = C().goalOf(m), U = BC.util, want = {};
+    function add(sq, kind) { (want[sq] = want[sq] || []).push(kind); }
+    (g.sq || []).forEach(function (q) { add(q, m.kind === 'hold' ? 'gate' : 'flag'); });
+    if (m.kind === 'stop') for (var c = 0; c < s.size; c++) { var q0 = U.crToSq(c, 0); if (!want[q0]) add(q0, 'escape'); }
+    s.board.forEach(function (p, i) {
+      if (!p) return;
+      var sq = U.idxToSq(i, s.size);
+      if ((g.protect || []).indexOf(p.id) >= 0 || ((m.kind === 'reach' || m.kind === 'mercy') && p.id === g.who)) add(sq, 'guard');
+      if ((m.kind === 'capture' || m.kind === 'king' || m.kind === 'stop') && p.id === g.who) add(sq, 'reticle');
+      if (g.altWin && p.id === g.altWin.ko) add(sq, 'reticle');
+    });
+    var els = sqEls(board);
+    Object.keys(els).forEach(function (sq) {
+      var el = els[sq], kinds = want[sq] || [], have = el.querySelectorAll(':scope > .qm-mk');
+      var cur = Array.prototype.map.call(have, function (x) { return x.dataset.k; }).sort().join(',');
+      if (cur === kinds.slice().sort().join(',')) return;
+      Array.prototype.forEach.call(have, function (x) { x.remove(); });
+      kinds.forEach(function (kd) {
+        var mk = h('i.qm-mk.' + kd, { 'data-k': kd, 'data-testid': 'mk-' + kd, 'aria-hidden': 'true' });
+        if (kd === 'flag') mk.appendChild(icon('flag', 'qm-mk-ic'));
+        if (kd === 'gate') mk.appendChild(icon('gate', 'qm-mk-ic'));
+        if (kd === 'guard') mk.appendChild(icon('shield', 'qm-mk-ic'));
+        el.appendChild(mk);
+      });
+    });
+  }
+  function banner(root, board, m) {
+    var host = board.parentNode || root;
+    var b = h('div.qm-banner', { 'data-testid': 'camp-banner', role: 'status' },
+      h('div.qm-b-kind.stroke-sm', icon(m.icon), T('camp.kind.' + m.kind)),
+      h('div.qm-b-goal.stroke', TX(m.goal)));
+    host.appendChild(b);
+    var K0 = k() || 0.01, hold = reduced() ? 1600 : 2000;
+    requestAnimationFrame(function () { b.classList.add('in'); });
+    hudLater(function () { b.classList.add('out'); }, hold * Math.max(0.6, K0));
+    hudLater(function () { if (b.parentNode) b.parentNode.removeChild(b); hint(root, board, m); }, (hold + 350) * Math.max(0.6, K0));
+  }
+  /** a one-time coach hint per mission (Appendix B §2.2 list; hints only, never a forced face) */
+  function hint(root, board, m) {
+    if (!HUD || !m.hint || HUD.hinted) return;
+    ensure();
+    if (CS.hints[m.id]) return;
+    HUD.hinted = true;
+    CS.hints[m.id] = true; save();
+    var b = h('div.qm-hint', { 'data-testid': 'camp-hint', role: 'status' },
+      figure(kingArt(chapterArmy(m.ch)), 'qm-hint-k'), h('div.qm-hint-t', TX(m.hint)));
+    root.appendChild(b);
+    placeLow(root, b, board);
+    var gone = function () { b.classList.add('out'); setTimeout(function () { if (b.parentNode) b.parentNode.removeChild(b); }, 300); };
+    b.addEventListener('pointerdown', gone);
+    hudLater(gone, 5200);
   }
 
-  // ================================================================== squad (§9.7)
-  var swapFrom = null;
-  function renderSquad() {
-    var wrap = h('div.cp-squad', { 'data-testid': 'camp-squad' });
-    V.scroll.appendChild(wrap);
-    var cap = C().squadCap(CS);
-    wrap.appendChild(h('div.cp-sq-head', h('h2.title.stroke', T('camp.squadCount', { a: CS.squad.length, b: cap })),
-      h('span.chip', T('camp.capNote', { c: CS.unlocked, n: cap }))));
-    var line = h('div.cp-sq-line' + (swapFrom ? '.swapping' : ''));
-    ['musashi'].concat(CS.squad).forEach(function (cid, i) {
-      line.appendChild(member(cid, i, true));
-    });
-    wrap.appendChild(line);
-    if (swapFrom) wrap.appendChild(h('div.cp-swap-hint.stroke-sm', T('camp.swapPick')));
-    var benchIds = C().bench(CS);
-    var waiting = [];
-    Object.keys(CS.waiting).forEach(function (chn) { CS.waiting[chn].forEach(function (cid) { if (!CS.roster[cid]) waiting.push(cid); }); });
-    if (benchIds.length || waiting.length) {
-      wrap.appendChild(h('div.cp-sq-sub', T('camp.bench')));
-      var grid = h('div.cp-bench');
-      benchIds.forEach(function (cid, i) { grid.appendChild(member(cid, i, false)); });
-      waiting.forEach(function (cid) {
-        var c = D().CHARS[cid];
-        grid.appendChild(h('div.cp-tile.waiting', figure(c.art, 'cp-tile-fig', { mirror: c.mirror }), h('div.cp-tile-name', TX(c.name)), h('div.cp-tile-sub', T('camp.afterBoss'))));
-      });
-      wrap.appendChild(grid);
-    }
-  }
-  function member(cid, i, inLine) {
-    var c = D().CHARS[cid], r = CS.roster[cid];
-    var up = C().upgradeCost(CS, cid);
-    var el = h('button.' + (inLine ? 'cp-mem' : 'cp-tile'), { type: 'button', 'data-testid': 'camp-member', 'data-char': cid },
-      figure(c.art, inLine ? 'cp-mem-fig' : 'cp-tile-fig', { mirror: c.mirror, delay: i * 0.5 }),
-      h('span.cp-lvl.stroke-sm' + (up.ok ? '.up' : ''), String(r.lvl)),
-      inLine ? h('span.cp-mem-name', TX(c.name).split(' ').slice(-1)[0]) : h('div.cp-tile-name', TX(c.name)),
-      inLine ? null : h('div.cp-tile-sub', GLYPH[c.cls] + ' ' + T('cls.' + c.cls)));
-    if (inLine) el.style.animationDelay = (i * 50) + 'ms';
-    el.addEventListener('click', function () {
-      sound('select', { army: armyOfArt(c.art) });
-      if (swapFrom && inLine && cid !== 'musashi') {
-        var list = CS.squad.map(function (x) { return x === cid ? swapFrom : x; });
-        CS = C().setSquad(CS, list); save(); swapFrom = null; renderShell(); return;
-      }
-      swapFrom = null;
-      charSheet(cid);
-    });
-    return el;
-  }
-  function charSheet(cid) {
-    var c = D().CHARS[cid], r = CS.roster[cid];
-    var C0 = BC.data.CLASSES[c.cls] || BC.data.CLASSES.P;
-    var maxHp = C0.hp + (r.lvl >= 4 ? 1 : 0);
-    var info = { ch: { name: TX(c.name), title: TX(c.tag), trait: TX(D().TALENTS[c.talent]), bio: TX(c.bio), dates: null, art: cut(c.art), mirror: !!c.mirror },
-      piece: { cls: c.cls, hp: maxHp, maxHp: maxHp, stars: 0, armour: c.cls === 'K' ? true : false, army: armyOfArt(c.art), side: 'p1' }, team: 'mr' };
-    var s = ui().sheet({ cls: 'cc-layer.cp-char-layer', panel: isDesktop(), testid: 'char-card-layer' });
-    s.body.classList.add('cc-sheet', 'cp-char');
-    var card = BC.hud && BC.hud.charCardContent ? BC.hud.charCardContent(info) : h('div.cc');
-    s.body.appendChild(card);
-    var block = h('div.cp-cblock');
-    function renderBlock() {
-      block.innerHTML = '';
-      r = CS.roster[cid];
-      var pips = h('div.cp-pips');
-      for (var l = 1; l <= 5; l++) pips.appendChild(h('i' + (l <= r.lvl ? '.on' : '')));
-      block.appendChild(h('div.cp-cb-lvl', h('b.stroke-sm', T('camp.level', { n: r.lvl })), pips));
-      var unlocked = r.lvl >= (c.skillFrom || 3);
-      block.appendChild(h('div.cp-cb-skill' + (unlocked ? '' : '.locked'), h('span', TX(D().SKILL_TEXT[c.skill])), unlocked ? null : h('small', T('camp.skillLocked'))));
-      block.appendChild(h('div.cp-cb-career', T('camp.career', { f: r.fights, w: r.wins, k: r.kos }) + ' · ' + T('rank.' + C().rankOf(r.kos))));
-      var up = C().upgradeCost(CS, cid), ub;
-      if (up.reason === 'max') ub = ui().btn('dark', T('camp.maxed'), null, { class: 'wide', disabled: true });
-      else if (up.reason === 'cap') ub = ui().btn('dark', T('camp.maxNow', { c: up.nextCh, l: up.nextLvl }), null, { class: 'wide cp-cap', disabled: true });
-      else if (up.reason === 'gold') ub = ui().btn('dark', [T('camp.needGold', { n: up.cost }), coin()], null, { class: 'wide', disabled: true });
-      else ub = ui().btn('orange', [T('camp.upgrade', { n: up.cost }), coin()], function () {
-        var g0 = CS.gold;
-        CS = C().upgrade(CS, cid); save();
-        sound('star');
-        var img = card.querySelector('.cc-img');
-        if (img && img.animate && !reduced()) img.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(-34px) scale(1.06,.95)' }, { transform: 'translateY(0)' }], { duration: 300, easing: 'cubic-bezier(.34,1.56,.64,1)' });
-        refreshPills(g0);
-        renderBlock();
-        var tb = V.root.querySelector('.cp-tabs'); if (tb) tb.parentNode.replaceChild(tabs(), tb);
-        refreshSquadOnly();
-      }, { class: 'big wide', 'data-testid': 'camp-upgrade' });
-      if (up.reason !== 'max' && up.reason !== 'cap') {
-        var nx = r.lvl + 1, gives = [T('camp.nextHit')];
-        if (nx === 4) gives.push('+1 ❤');
-        if (nx === (c.skillFrom || 3)) gives.push(T('camp.nextSkill', { s: TX(D().SKILL_TEXT[c.skill]).split(':')[0] }));
-        var fx5 = BC.cards && BC.cards.SKILL_FX && BC.cards.SKILL_FX[c.skill];
-        if (nx === 5 && fx5 && fx5.l5) gives.push(T('camp.nextMax'));
-        block.appendChild(h('div.cp-next', h('b', T('camp.lv', { n: nx })), gives.map(function (g) { return h('span.chip', g); })));
-      }
-      block.appendChild(ub);
-      if (cid !== 'musashi') {
-        var inS = C().inSquad(CS, cid);
-        var tg = ui().btn('purple', T(inS ? 'camp.toBench' : 'camp.addSquad'), function () {
-          if (inS) { CS = C().setSquad(CS, CS.squad.filter(function (x) { return x !== cid; })); save(); s.close(); refreshSquadOnly(); return; }
-          if (CS.squad.length < C().squadCap(CS)) { CS = C().setSquad(CS, CS.squad.concat([cid])); save(); s.close(); refreshSquadOnly(); return; }
-          swapFrom = cid; s.close(); refreshSquadOnly(); A().toast(T('camp.swapPick'));
-        }, { class: 'wide', 'data-testid': 'camp-squad-toggle' });
-        block.appendChild(tg);
-      }
-    }
-    renderBlock();
-    s.body.appendChild(block);
-  }
-  function refreshSquadOnly() { if (V && V.tab === 'squad') { var st = V.scroll.scrollTop; V.scroll.innerHTML = ''; renderSquad(); V.scroll.scrollTop = st; } }
-
-  return { uiCampaign: { mount: mount, unmount: unmount, onLang: onLang, onKey: onKey, hubChip: hubChip,
-    debug: { state: function () { return CS; }, setState: function (s) { CS = s; save(); }, reload: function () { CS = null; return ensureState(); },
-      launch: function (id) { launch(id); }, open: function (id) { openNode(id); } } } };
+  return { uiCampaign: { mount: mount, unmount: unmount, onLang: onLang, onKey: onKey, hubChip: hubChip, start: start,
+    debug: { save: function () { return CS; }, setSave: function (s) { CS = s; save(); }, reload: function () { CS = null; return ensure(); }, hud: function () { return HUD; }, bands: function () { var r = document.querySelector('#app .match'), b = r && r.querySelector('[data-testid=board]'); return r && b ? freeBands(r, b.getBoundingClientRect()) : null; } } } };
 });

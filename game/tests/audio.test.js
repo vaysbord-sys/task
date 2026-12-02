@@ -59,3 +59,116 @@ test('audio: armyOf reads the render prefix first, then the army; Node play() is
   assert.equal(AU.play('move', { army: 'maurya' }), 0);
   assert.equal(AU.play('nonsense'), 0);
 });
+
+// ---------------------------------------------------------------- V3 (docs/V3.md §6, Appendix E §3.5 1–7, §2.11)
+const D = require('../js/data.js').data;
+const ROSTER_IDS = []; Object.keys(D.ROSTER).forEach(a => Object.keys(D.ROSTER[a]).forEach(s => ROSTER_IDS.push(a + '.' + s)));
+const ENEMY_IDS = Object.keys(D.CRIES).filter(id => ROSTER_IDS.indexOf(id) < 0);
+
+test('audio V3 1: every new primitive (gaits, archer, die, charge, impacts, clock) renders finite, ≤ .95, with quiet edges', () => {
+  ['stepSoft', 'stepLight', 'stomp', 'tread', 'hoof', 'snort', 'eleStomp', 'bowTwang', 'arrowWhizz', 'arrowThunk', 'silk', 'dieTick', 'dieClack',
+    'dieTeeter', 'charge', 'impactBody', 'shieldClang', 'woundDrip', 'confettiPop', 'clockTick'].forEach(name => {
+    assert.ok(SY.PRIMS[name], name);
+    const x = SY.render(name, SR), p = peak(x);
+    assert.ok(p > 0.05 && p <= 0.95, name + ' peak ' + p);
+    for (let i = 0; i < Math.round(SR * 0.002); i++) assert.ok(Math.abs(x[x.length - 1 - i]) < 0.05, name + ' quiet end');
+    assert.ok(Math.abs(x[0]) < 0.02, name + ' quiet start');
+  });
+  ['clockTick', 'timeUp', 'tallyTick', 'perfect', 'dieSettle', 'winSting', 'confetti', 'shield', 'wound'].forEach(c => {
+    const x = SY.renderCue(c, { army: 'maurya', k: 3 }, SR), p = peak(x);
+    assert.ok(p > 0.02 && p < 2.4 && x.length / SR < 3, c + ' peak ' + p);
+  });
+});
+
+test('audio V3 2: gait() maps elephant / horse / archer / rook / king / queen / pawn / people', () => {
+  assert.equal(AU.gait({ cls: 'N', art: 'in-elephant' }), 'elephant');
+  assert.equal(AU.gait({ cls: 'N', art: 'in-elephant-rider' }), 'elephant');
+  assert.equal(AU.gait({ cls: 'N', art: 'jp-rider' }), 'horse');
+  assert.equal(AU.gait({ cls: 'N', art: 'jp-cavalry-shingen' }), 'horse');
+  assert.equal(AU.gait({ cls: 'N', art: 'china-knight' }), 'horse');
+  assert.equal(AU.gait({ cls: 'B', art: 'jp-archer' }), 'archer'); assert.equal(AU.gait({ cls: 'B', art: 'in-archer' }), 'archer');
+  assert.equal(AU.gait({ cls: 'R' }), 'rook'); assert.equal(AU.gait({ cls: 'K' }), 'king');
+  assert.equal(AU.gait({ cls: 'Q' }), 'queen'); assert.equal(AU.gait({ cls: 'P' }), 'pawn');
+  assert.equal(AU.gait({ cls: 'X' }), 'people'); assert.equal(AU.gait({}), 'people');
+  assert.equal(AU.gait({ piece: { cls: 'N', persona: { art: 'in-elephant' } } }), 'elephant');
+});
+
+test('audio V3 3: move voices end with the slide (≤ dur + 50 ms), differ per gait, ≤ 12 voices; 160 ms gives ≤ 3', () => {
+  const lists = {};
+  for (const [cls, art] of [['P', 'jp-ashigaru'], ['N', 'jp-rider'], ['N', 'in-elephant'], ['B', 'jp-archer'], ['R', 'in-brute'], ['K', 'jp-shogun-ieyasu'], ['Q', 'jp-queen'], [null, '']]) {
+    for (const dur of [300, 460, 700]) for (const army of ['tokugawa', 'maurya', 'china']) {
+      const vs = SY.voices('move', { cls, art, army, dur, first: true });
+      assert.ok(vs.length > 0 && vs.length <= 12, cls + ' ' + dur + ' ' + vs.length);
+      const lastT = Math.max.apply(null, vs.map(v => v[1]));
+      assert.ok(lastT <= dur / 1000 + 0.05, cls + ' last voice at ' + lastT);
+    }
+    lists[cls + art] = SY.voices('move', { cls, art, army: 'tokugawa', dur: 460 }).map(v => v[0]).join(',');
+    assert.ok(SY.voices('move', { cls, art, dur: 160 }).length <= 3, cls + ' reduced');
+    assert.ok(SY.voices('move', { cls, art, dur: 460, reduced: true }).length <= 3, cls + ' reduced flag');
+  }
+  assert.equal(new Set(Object.values(lists)).size, Object.keys(lists).length, 'every gait sounds different');
+  assert.ok(SY.voices('move', { cls: 'B', art: 'jp-archer' }).some(v => v[0] === 'bowTwang'), 'archers shoot');
+  assert.ok(SY.voices('move', { cls: 'R' }).some(v => v[0] === 'stomp'), 'rooks stomp');
+  assert.ok(SY.voices('move', { cls: 'K' }).some(v => v[0] === 'tread'), 'the King treads');
+  assert.ok(SY.voices('move', { cls: 'N', art: 'jp-rider' }).filter(v => v[0] === 'hoof').length >= 5, 'hooves canter');
+  assert.ok(SY.voices('move', { cls: 'N', art: 'in-elephant', first: true }).some(v => v[0] === 'trumpet'), 'the elephant trumpets on its first move');
+  assert.ok(SY.voices('move', { cls: 'Q', dur: 460 }).filter(v => v[0] === 'stepLight').length >= 6, 'the queen runs fast');
+  assert.ok(SY.voices('attack', { cls: 'B', army: 'maurya' }).some(v => v[0] === 'arrowWhizz'), 'archer attack');
+});
+
+test('audio V3 4: every roster person and named enemy has a cry {en, ru} and a valid voice; no duplicate (type, f0, syl)', () => {
+  const seen = new Set(), f0s = [];
+  ROSTER_IDS.forEach(id => {
+    const [a, s] = id.split('.'), e = D.ROSTER[a][s];
+    assert.ok(e.cry && e.cry.en && /[А-Яа-яЁё]/.test(e.cry.ru), id + ' cry');
+    assert.ok(e.voice && AU.synth.VTYPE[e.voice.type] && e.voice.f0 > 60 && e.voice.f0 < 400 && e.voice.syl, id + ' voice');
+    const k = e.voice.type + '|' + e.voice.f0 + '|' + e.voice.syl;
+    assert.ok(!seen.has(k), 'duplicate voice ' + k); seen.add(k); f0s.push(e.voice.f0);
+  });
+  assert.equal(ROSTER_IDS.length >= 32, true);
+  assert.ok(Math.min.apply(null, f0s) >= 88 && Math.max.apply(null, f0s) <= 260);
+  assert.equal(ENEMY_IDS.length, 13, 'the 13 named campaign enemies');
+  ENEMY_IDS.forEach(id => { const c = D.CRIES[id]; assert.ok(c.cry.en && /[А-Яа-яЁё]/.test(c.cry.ru) && AU.synth.VTYPE[c.voice.type], id); });
+  Object.keys(D.CRY_CLASS).forEach(k => assert.ok(D.voiceFor('class.' + k), 'class voice ' + k));
+});
+
+test('audio V3 5: cryRender for all 45 voices: ≤ 1.4 s, finite, peak ≤ .9, lastAt < length, deterministic', () => {
+  ROSTER_IDS.concat(ENEMY_IDS).forEach(id => {
+    const r = AU.cryRender(id, SR);
+    assert.ok(r && r.data.length / SR <= 1.4 + 1e-9, id + ' length ' + (r && r.data.length / SR));
+    const p = peak(r.data);
+    assert.ok(p > 0.3 && p <= 0.9 + 1e-6, id + ' peak ' + p);
+    assert.ok(r.lastAt >= 0 && r.lastAt < r.data.length / SR, id + ' lastAt');
+    const r2 = AU.cryRender(id, SR);
+    assert.deepEqual(Array.from(r2.data.slice(0, 4000)), Array.from(r.data.slice(0, 4000)), id + ' seeded');
+  });
+  // the voices sound different: two roster cries differ
+  assert.ok(diff(AU.cryRender('tokugawa.K', SR).data, AU.cryRender('maurya.Q', SR).data) > 1e-3);
+});
+
+test('audio V3 6: cry cue: Ieyasu = 5 voices (the army answers the last syllable), Ashoka = 6 (+ conch); echo otherwise; Off = silent', () => {
+  const k = SY.voices('cry', { voice: 'tokugawa.K' }), la = SY.cryInfo('tokugawa.K').lastAt;
+  assert.equal(k.length, 5);
+  assert.equal(k.filter(v => v[4] === la).length, 4, 'four copies start at lastAt');
+  const a = SY.voices('cry', { voice: 'maurya.K' });
+  assert.equal(a.length, 6); assert.equal(a[5][0], 'conch');
+  assert.equal(SY.voices('cry', { voice: 'tokugawa.P1' }).length, 2, 'main + hall echo');
+  assert.ok(SY.voices('cry', { voice: 'maurya.N2' }).some(v => v[0] === 'trumpet'), 'Bindusara: trumpet tail');
+  assert.ok(SY.renderCue('cry', { voice: 'tokugawa.K' }, SR).length / SR < 2.2);
+  assert.equal(SY.voices('cry', { voice: 'nobody.X' }).length, 0, 'unknown voice: bubble only');
+  assert.equal(AU.setCries(false), false); assert.equal(AU.play('cry', { voice: 'tokugawa.K' }), 0); AU.setCries(true);
+  const w = SY.voices('winSting', { army: 'tokugawa', voice: 'tokugawa.N2' });
+  assert.ok(w.some(v => v[0] === 'confettiPop') && w.some(v => /^grunt:man:ha/.test(v[0])), 'win sting + cryWin');
+  assert.ok(SY.voices('winSting', { army: 'maurya', mini: true }).every(v => v[0] === 'sitar'), 'mini sting = plucks only');
+  assert.ok(SY.voices('duelStart', { voices: ['tokugawa.K', 'maurya.K'] }).filter(v => /^cry:/.test(v[0])).length >= 2);
+});
+
+test('audio V3 7: die — 14 tick rates strictly decrease; the settle has 3 clacks; clockTick speeds up in the last 3 s', () => {
+  const rates = []; for (let i = 0; i < 14; i++) rates.push(SY.voices('dieTick', { i, army: 'maurya' })[0][3]);
+  for (let i = 1; i < 14; i++) assert.ok(rates[i] < rates[i - 1], 'tick ' + i);
+  assert.equal(SY.voices('dieSettle', {}).filter(v => v[0] === 'dieClack').length, 3);
+  assert.ok(SY.voices('clockTick', { last: true })[0][3] > SY.voices('clockTick', {})[0][3]);
+  assert.ok(SY.voices('timeUp', { armies: ['tokugawa', 'maurya'] }).some(v => v[0] === 'conch'));
+  assert.ok(SY.voices('timeUp', { armies: ['tokugawa', 'china'] }).some(v => v[0] === 'shaku'));
+  assert.equal(AU.play('charge', { loop: true }), 0, 'Node: silent no-op');
+});

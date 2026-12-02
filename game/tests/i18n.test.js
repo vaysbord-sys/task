@@ -95,13 +95,15 @@ test('i18n 7: every ROSTER {en,ru} has both keys, and the roster strings are reg
 });
 
 test('i18n: the §9.5 core keys the UI relies on are all present', () => {
+  // V3 §2.9 / §4.13 / U §11.2: board.6, board.8, howto.r3b, guide.goal, match.turnsLeft (6×6 and crown-race text) are retired
   const must = ['btn.play', 'btn.fight', 'btn.playAgain', 'hub.campaign', 'hub.army', 'hub.mode', 'opp.easy', 'opp.normal', 'opp.hard',
-    'opp.friend', 'board.8', 'board.6', 'howto.title', 'howto.r1', 'howto.r2', 'howto.r3', 'howto.r3b', 'howto.more',
-    'howto.c1.t', 'howto.c7.b', 'match.yourTurn', 'match.turnsLeft', 'match.captain', 'hint.details', 'fx.miss', 'fx.clash',
+    'opp.friend', 'howto.title', 'howto.r1', 'howto.r2', 'howto.r3', 'howto.more',
+    'howto.c1.t', 'howto.c7.b', 'match.yourTurn', 'match.captain', 'hint.details', 'fx.miss', 'fx.clash',
     'fx.hit', 'fx.crit', 'fx.ko', 'fx.armour', 'fx.hitChance', 'fx.need', 'fx.duel', 'zone.miss', 'zone.clash', 'zone.hit',
     'chip.star', 'chip.aim', 'chip.guard', 'chip.level', 'chip.card', 'char.health', 'char.damage', 'char.aim', 'char.guard',
     'char.armourText', 'char.thisMatch', 'char.career', 'rank.recruit', 'rank.legend', 'res.victory', 'res.defeat', 'res.mvp',
     'res.king', 'res.rankUp', 'res.cardsNew', 'pause.title', 'pause.surrender', 'pause.sure', 'set.title', 'set.reset',
-    'guide.tapTroop', 'guide.move', 'guide.attack', 'guide.goal', 'toast.oldSave', 'lang.en', 'lang.ru', 'a11y.pause'];
+    'guide.tapTroop', 'guide.move', 'guide.attack', 'toast.oldSave', 'lang.en', 'lang.ru', 'a11y.pause',
+    'sp.fx.dmg', 'sp.fx.crit', 'sp.fx.safe'];
   must.forEach(k => assert.ok(I.DICT.en[k] && I.DICT.ru[k], k));
 });

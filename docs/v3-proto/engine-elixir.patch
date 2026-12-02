@@ -1,0 +1,122 @@
+--- /home/user/task/game/js/engine.js	2026-12-01 22:47:34.647281536 +0000
++++ proto/js/engine.js	2026-12-02 01:03:08.815010542 +0000
+@@ -87,6 +87,13 @@
+   function restOn(s) { return tierOf(s).rest !== false; }            // v2 tiers: no Rest action (E3)
+   function promoClass(s, want) { return tierOf(s).autoQueen ? 'Q' : (want === 'N' ? 'N' : 'Q'); }   // E8
+   function spiritOn(s) { return tierOf(s).cards; }
++  function elixirOn(s) { return !!tierOf(s).elixir; }
++  function elixirAdd(s, side, n, reason, env) {
++    if (!elixirOn(s)) return;
++    const P = s.players[side], v = U.clamp((P.elixir || 0) + n, 0, D.ELIXIR.max), dlt = v - (P.elixir || 0);
++    P.elixir = v;
++    if (dlt) env.ev.push({ t: 'elixir', side, delta: dlt, value: v, reason });
++  }
+   function isSkirmish(s) { return !!s.cfg.skirmish; }
+   function traitOfArmy(army) { const a = D.ARMIES[army]; return a ? a.trait : null; }
+   function boardDef(s) { return D.BOARDS[s.cfg.board]; }
+@@ -213,7 +220,7 @@
+     const B = boardDef(s), sideIdx = side === 'p1' ? 0 : 1;
+     const ss = B.spiritStart || D.SPIRIT_START_DEFAULT;
+     const P = { army, spirit: spiritOn(s) ? ss[side] : 0, fate: 0, deck: [], hand: [], cpUsed: false, cardPlayed: false,
+-      captured: [], wp: 0, fieldNameIdx: 0, skillUses: {}, stratagems: [] };
++      captured: [], wp: 0, fieldNameIdx: 0, skillUses: {}, stratagems: [], elixir: elixirOn(s) ? D.ELIXIR.start[side] : 0 };
+     if (tierOf(s).cards) {
+       const a = D.ARMIES[army];
+       const list = s.cfg.decks[side] || (a ? (tierOf(s).fixedDeck && a.deck ? a.deck : a.starter) : []);
+@@ -531,6 +538,17 @@
+     if (isSkirmish(s) && s.cfg.skirmish.levels !== false) ctx.add('Level edge', U.clamp((att.lvl || 1) - (def.lvl || 1), -D.LEVEL_EDGE_CLAMP, D.LEVEL_EDGE_CLAMP), 'level');
+     if (sfx && sfx.modify) sfx.modify(ctx);
+     if (ctx.skill === 'sutemi') FX().SKILL_FX.sutemi.modify(ctx);
++    ctx.critFrom = 20;
++    if (opts.special) {
++      const sp = D.specialFor(att.army, att.cls);
++      ctx.special = sp;
++      ctx.add(sp.id, sp.aim || 0, 'special');
++      if (sp.critFrom) ctx.critFrom = sp.critFrom;
++      if (sp.safeClash) ctx.flags.safeClash = true;
++      if (sp.ignoreGrd) ctx.flags.ignoreGrd = true;
++      if (sp.dmg) ctx.flags.spDmg = sp.dmg;
++    }
++    if (opts.power) ctx.add('Power', D.ELIXIR.power, 'power');
+     if (ctx.shot) ctx.add('Arquebus', 2, 'skill');
+     if (opts.fate) ctx.add('Fate', D.FATE_BONUS, 'fate');
+     ctx.add('GRD', -D.CLASSES[def.cls].grd, 'grd');
+@@ -553,9 +571,9 @@
+     ctx.nwReady = skillReady(s, def, 'ninetyWinters');
+     return ctx;
+   }
+-  function bandOf(face, mod, ichigeki, noRiposte) {
++  function bandOf(face, mod, ichigeki, noRiposte, critFrom) {
+     if (face === 1) return noRiposte ? 'repelled' : 'riposte';
+-    if (face === 20 || (ichigeki && face === 19)) return 'cut';
++    if (face === 20 || (ichigeki && face === 19) || (critFrom && face >= critFrom)) return 'cut';
+     const t = face + mod;
+     return t <= 4 ? 'repelled' : (t <= 6 ? 'clash' : 'hit');
+   }
+@@ -566,10 +584,11 @@
+     if (ctx.nwReady && (o.band === 'hit' || o.band === 'clash')) { o.band = 'repelled'; o.nw = true; }
+     const str = D.CLASSES[ctx.att.cls].str, defK = ctx.def.cls === 'K';
+     if (o.band === 'riposte') o.dmgAtt = 1;
+-    else if (o.band === 'clash') { o.dmgAtt = 1; o.dmgDef = 1; }
++    else if (o.band === 'clash') { o.dmgAtt = ctx.flags.safeClash ? 0 : 1; o.dmgDef = 1; }
+     else if (o.band === 'hit') o.dmgDef = str;
+     else if (o.band === 'cut') { if (defK) o.dmgDef = 2 * str; else o.destroy = true; }
+     if (ctx.sfx && ctx.sfx.outcome) ctx.sfx.outcome(o, ctx);
++    if (ctx.flags.spDmg) o.bonus += ctx.flags.spDmg;
+     if (o.bonus && (o.band === 'hit' || (o.band === 'cut' && defK))) o.dmgDef += o.bonus;
+     return o;
+   }
+@@ -603,7 +622,7 @@
+     const att = ctx.att, def = ctx.def, selfWound = ctx.sfx && ctx.sfx.selfWound, sutemi = ctx.skill === 'sutemi';
+     const memo = {};
+     for (let f = 1; f <= 20; f++) {
+-      const raw = bandOf(f, ctx.mod, ctx.ichigeki, ctx.noRiposte);
++      const raw = bandOf(f, ctx.mod, ctx.ichigeki, ctx.noRiposte, ctx.critFrom);
+       let m = memo[raw];
+       if (!m) {
+         const o = outcomeOf(ctx, raw);
+@@ -697,6 +716,7 @@
+     env.ev.push({ t: 'death', sq: S(s, i), id: p.id, side: p.side, cls: p.cls, by: captor, wp, source, name: pieceName(p) });
+     logLine(s, env, pieceName(p) + ' falls at ' + S(s, i) + (wp ? ' (+' + wp + ' WP)' : '') + '.', 'death');
+     spiritAdd(s, p.side, 1, 'vengeance', env);
++    if (D.ELIXIR.onLoss) elixirAdd(s, p.side, D.ELIXIR.onLoss, 'loss', env);
+     if (s.effects.length) removeEffects(s, function (e) { return e.data && e.data.pieceId === p.id; }, env);
+   }
+   /** non-blow damage (cards, pushes, effects): WP to the other side, no star */
+@@ -793,6 +813,7 @@
+     s.turn = side;
+     const P = s.players[side];
+     if (spiritOn(s)) spiritAdd(s, side, 1, 'dawn', env);
++    elixirAdd(s, side, D.ELIXIR.perTurn, 'turn', env);
+     removeEffects(s, function (e) { return e.owner === side && e.expires === 'ownerNextTurn'; }, env);
+     P.cardPlayed = false;
+     env.ev.push({ t: 'turn', side, round: s.round, ply: s.ply });
+@@ -1056,7 +1077,9 @@
+     }
+     if (act.fate && (!tier.fate || P.fate < 1)) fail('no Fate to spend');
+     if (act.skill && (act.skill !== 'sutemi' || !skillReady(s, att, 'sutemi') || att.cls !== 'P')) fail('skill not available');
+-    const ctx = combatCtx(s, a, d, { strike: act.strike, fate: act.fate, skill: act.skill, shot });
++    if (act.special && (!elixirOn(s) || (P.elixir || 0) < D.ELIXIR.cost)) fail('not enough elixir');
++    const ctx = combatCtx(s, a, d, { strike: act.strike, fate: act.fate, skill: act.skill, shot, special: !!act.special, power: !!act.power });
++    if (act.special) { P.elixir -= D.ELIXIR.cost; env.ev.push({ t: 'elixir', side, delta: -D.ELIXIR.cost, value: P.elixir, reason: 'special', id: ctx.special.id }); }
+     const od = oddsFromCtx(ctx);
+     env.shield = {};
+     if (att.armour) env.shield[att.id] = true;
+@@ -1081,7 +1104,7 @@
+     s.lastRollPly = s.ply;
+     if (ctx.flags.peach) removeEffects(s, function (e) { return e.kind === 'advantageNext' && e.owner === side; }, env);
+     // 5–7 band + outcome hooks
+-    const raw = bandOf(face, ctx.mod, ctx.ichigeki, ctx.noRiposte);
++    const raw = bandOf(face, ctx.mod, ctx.ichigeki, ctx.noRiposte, ctx.critFrom);
+     const o = outcomeOf(ctx, raw);
+     if (o.nw) useSkill(s, def, 'ninetyWinters');
+     const band = o.band;
+@@ -1089,7 +1112,7 @@
+       faces: f2 == null ? [f1] : [f1, f2], face, mod: ctx.mod, breakdown: od.breakdown, band, rawBand: raw, ranged: ctx.ranged,
+       dmgAtt: 0, dmgDef: 0, dmgRolled: o.destroy ? 'destroy' : o.dmgDef, killedAtt: false, killedDef: false, movedIn: false, table,
+       need: od.need, kill: od.kill, hit: od.hit,
+-      strike: strike ? strike.id : null, fate: !!act.fate, ninetyWinters: o.nw };
++      strike: strike ? strike.id : null, fate: !!act.fate, ninetyWinters: o.nw, special: ctx.special ? ctx.special.id : null, power: !!act.power };
+     env.ev.push(cev);
+     env.lastAttacker = pieceName(att); env.lastTarget = pieceName(def); env.lastSq = act.to;
+     // 8–9 damage + protections

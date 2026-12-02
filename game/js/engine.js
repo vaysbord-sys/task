@@ -20,6 +20,11 @@
  *   read-only), so there is no need for make/unmake. legalActions(state, {strikes:false, fate:false, cards:false})
  *   gives the plain move/attack/rest list; odds() is a 20-face loop with no allocation-heavy work.
  * Internal helpers for cards.js are exposed as BC.engine._ (not for UI use).
+ * V3 (docs/V3.md §2, tier 'v3'): elixir (+1 own turn, +1 per loss, max 5) and one SPECIAL per class (apply attack
+ *   {special, power}); material points (MATERIAL); {type:'timeUp'} at the UI clock's 0:00 → material + seeded King's Duel
+ *   (+5), draws allowed (winner null); objective missions (cfg.skirmish.goal); 8×8 boards only. New public helpers:
+ *   material(s, side), duelOdds(s), goalState(s), lessonState(s, lesson), canSpecial, elixir, special, wpTarget, duskRound.
+ *   The face of every roll stays RNG.d20(seed, ply, dieK): special / power change only MOD and perks.
  */
 (function (root, factory) {
   var api = factory(root.BC || (typeof require === 'function' ? requireAll() : {}));
@@ -87,6 +92,20 @@
   function restOn(s) { return tierOf(s).rest !== false; }            // v2 tiers: no Rest action (E3)
   function promoClass(s, want) { return tierOf(s).autoQueen ? 'Q' : (want === 'N' ? 'N' : 'Q'); }   // E8
   function spiritOn(s) { return tierOf(s).cards; }
+  // ---- V3 (docs/V3.md §2): elixir + specials, material points, the clock-ended match (the UI owns wall time)
+  function elixirOn(s) { return !!tierOf(s).elixir; }
+  function materialOn(s) { return !!tierOf(s).material; }
+  function clockTier(s) { return !!tierOf(s).clock; }
+  function elixirAdd(s, side, n, reason, env) {
+    if (!elixirOn(s) || !n) return;
+    const P = s.players[side], v = U.clamp((P.elixir || 0) + n, 0, D.ELIXIR.max), dlt = v - (P.elixir || 0);
+    P.elixir = v;
+    if (dlt) env.ev.push({ t: 'elixir', side, delta: dlt, value: v, reason });
+  }
+  /** the crowns target and the Dusk round: legacy tiers only (V3 §2.1). Every reader goes through these. */
+  function wpTarget(s) { return clockTier(s) ? null : (boardDef(s).wpTarget || null); }
+  function duskRound(s) { return clockTier(s) ? null : (boardDef(s).dusk || null); }
+  function goalOf(s) { return (s.cfg.skirmish && s.cfg.skirmish.goal) || null; }
   function isSkirmish(s) { return !!s.cfg.skirmish; }
   function traitOfArmy(army) { const a = D.ARMIES[army]; return a ? a.trait : null; }
   function boardDef(s) { return D.BOARDS[s.cfg.board]; }
@@ -127,13 +146,18 @@
   }
 
   // ---------------------------------------------------------------- setup
+  /** the legacy CHARACTERS id for a class in an army (from its 8×8 start files: K e, Q d, N b/g, B c/f, R a/h) */
+  const CLASS_FILES = { K: ['e'], Q: ['d'], N: ['b', 'g'], B: ['c', 'f'], R: ['a', 'h'] };
   function classChar(army, cls, k) {
     const a = D.ARMIES[army];
-    if (!a) return null;
-    const m = a.pieces6;
-    if (cls === 'P') return m.pawn;
-    if (cls === 'R') return m.R[k || 0];
-    return m[cls] || null;
+    if (!a || !a.pieces8) return null;
+    const m = a.pieces8;
+    if (cls === 'P') return m.pawn || null;
+    const files = CLASS_FILES[cls];
+    if (!files) return null;
+    const f = files[(k || 0) % files.length];
+    const key = Object.keys(m).filter(function (q) { return q[0] === f; })[0];
+    return key ? m[key] : null;
   }
   function makePiece(s, side, army, cls, sq, x) {
     x = x || {};
@@ -144,15 +168,28 @@
       hp: x.hp != null ? x.hp : maxHp, maxHp, stars: x.stars || 0, moved: !!x.moved,
       armour: cls === 'K' ? (x.armour !== false) : false, fieldName: x.fieldName || null, promoted: null, turncoat: false,
       status: { stun: false, pacified: false }, lastStand: false, guard: 0, lvl: x.lvl || 1, skills: x.skills ? x.skills.slice() : [],
-      leader: !!x.leader, crewUid: x.crewUid || null, exhausted: false, hpBonus: hpB, kos: x.kos || 0
+      leader: !!x.leader, crewUid: x.crewUid || null, exhausted: false, hpBonus: hpB, kos: x.kos || 0,
+      blocks: x.blocks || 0, wounds: x.wounds || 0
     };
     if (x.name) p.name = x.name;
+    if (x.art) p.art = x.art;                // V3 setup: render art id (assets/cut/<art>.webp)
+    if (x.runner) p.runner = true;           // V3 missions: the runner AI heads for rank 1
+    if (x.persona) {                         // 'tokugawa.K' (ROSTER) or a persona object (campaign ENEMIES / UNITS)
+      const pe = typeof x.persona === 'string' ? personaById(x.persona) : x.persona;
+      if (pe) { p.persona = pe; p.rid = pe.id || (typeof x.persona === 'string' ? x.persona : null); }
+    }
     if (x.skin) p.skin = x.skin;
     if (x.rim) p.rim = x.rim;
     if (x.hunter) p.hunter = true;          // display flags (campaign): kept through every clone
     if (x.courier) p.courier = true;
     if (x.mirror) p.mirror = true;
     return p;
+  }
+  function personaById(id) {
+    const k = String(id).split('.'), e = D.ROSTER && D.ROSTER[k[0]] && D.ROSTER[k[0]][k[1]];
+    if (e) return e;
+    const en = BC.campData && BC.campData.ENEMIES && BC.campData.ENEMIES[id];
+    return en || null;
   }
   function normalizeCfg(cfg) {
     cfg = cfg || {};
@@ -168,25 +205,23 @@
     out.seed = (cfg.seed == null ? 1 : cfg.seed) >>> 0;
     out.speed = cfg.speed || 'standard';
     out.skirmish = cfg.skirmish || null;
+    out.clock = cfg.clock || null;          // V3: { ms } for Quick / vs Friend; stored only (the engine never reads wall time)
     if (!D.BOARDS[out.board]) throw new Error('unknown board ' + out.board);
+    if (D.BOARDS[out.board].size !== 8) throw new Error('boards are 8×8 only: ' + out.board);
     return out;
   }
   function placeStandard(s, side, army) {
     const B = boardDef(s), N = s.size, a = D.ARMIES[army];
-    const back = N === 8 ? B.back : (side === 'p1' ? B.backP1 : B.backP2);
+    if (N !== 8 || !B.back) throw new Error('a standard board must be 8×8 with a back rank');
+    const back = B.back;
     const r = side === 'p1' ? 0 : N - 1, pr = side === 'p1' ? 1 : N - 2;
     const byFile = {};
-    if (a && N === 8) Object.keys(a.pieces8).forEach(function (k) { if (k !== 'pawn') byFile[k[0]] = a.pieces8[k]; });
-    let rooks = 0;
+    if (a && a.pieces8) Object.keys(a.pieces8).forEach(function (k) { if (k !== 'pawn') byFile[k[0]] = a.pieces8[k]; });
     for (let c = 0; c < N; c++) {
       const cls = back[c], sq = U.crToSq(c, r);
-      let ch;
-      if (N === 8) ch = byFile[U.FILES[c]] || null;
-      else if (cls === 'R') { ch = classChar(army, 'R', side === 'p1' ? rooks : 1 - rooks); rooks++; }
-      else ch = classChar(army, cls);
-      s.board[r * N + c] = makePiece(s, side, army, cls, sq, { char: ch });
+      s.board[r * N + c] = makePiece(s, side, army, cls, sq, { char: byFile[U.FILES[c]] || null });
       const psq = U.crToSq(c, pr);
-      s.board[pr * N + c] = makePiece(s, side, army, 'P', psq, { char: a ? (N === 8 ? a.pieces8.pawn : a.pieces6.pawn) : null });
+      s.board[pr * N + c] = makePiece(s, side, army, 'P', psq, { char: a && a.pieces8 ? a.pieces8.pawn : null });
     }
   }
   function placeSetup(s, side, army, spec) {
@@ -213,7 +248,12 @@
     const B = boardDef(s), sideIdx = side === 'p1' ? 0 : 1;
     const ss = B.spiritStart || D.SPIRIT_START_DEFAULT;
     const P = { army, spirit: spiritOn(s) ? ss[side] : 0, fate: 0, deck: [], hand: [], cpUsed: false, cardPlayed: false,
-      captured: [], wp: 0, fieldNameIdx: 0, skillUses: {}, stratagems: [] };
+      captured: [], wp: 0, fieldNameIdx: 0, skillUses: {}, stratagems: [],
+      elixir: 0, attacks: 0, specials: 0 };
+    if (elixirOn(s)) {      // set before p1's first turnStart: p1 reads 3 on turn 1, p2 reads 1 on its turn 1 (V3 §2.2)
+      const es = s.cfg.elixirStart && s.cfg.elixirStart[side] != null ? s.cfg.elixirStart[side] : D.ELIXIR.start[side];
+      P.elixir = U.clamp(es | 0, 0, D.ELIXIR.max);
+    }
     if (tierOf(s).cards) {
       const a = D.ARMIES[army];
       const list = s.cfg.decks[side] || (a ? (tierOf(s).fixedDeck && a.deck ? a.deck : a.starter) : []);
@@ -232,7 +272,7 @@
       turn: 'p1', round: 1, ply: 0, dieK: 0, lastRollPly: -1,
       players: null, effects: [], log: [], chronicle: [], over: null,
       pending: null, turnFlags: {}, effSeq: 0,
-      start: { p1: 0, p2: 0 }, kings: { p1: false, p2: false }, leaders: { p1: [], p2: [] }, trail: { p1: 0, p2: 0 }
+      start: { p1: 0, p2: 0 }, kings: { p1: false, p2: false }, leaders: { p1: [], p2: [] }, trail: { p1: 0, p2: 0 }, started: {}
     };
     s.players = { p1: newPlayer(s, 'p1', cfg.armies.p1), p2: newPlayer(s, 'p2', cfg.armies.p2) };
     ['p1', 'p2'].forEach(function (side) {
@@ -244,6 +284,7 @@
     s.board.forEach(function (p) {
       if (!p) return;
       s.start[p.side]++;
+      s.started[p.id] = true;
       if (p.cls === 'K') s.kings[p.side] = true;
       if (p.leader) s.leaders[p.side].push(p.id);
     });
@@ -256,9 +297,9 @@
    *  character id p.rid ('<army>.<slot>') and p.persona (the shared ROSTER entry: name, title, trait, bio in EN + RU).
    *  Slots come from this match's start position, so a promoted pawn keeps its own character. Display-only. */
   function stampRoster(s) {
-    if (!D.ROSTER || boardDef(s).custom) return;
+    if (!D.ROSTER || (boardDef(s).custom && !s.cfg.stampRoster)) return;     // lessons stamp custom setups too (V3 §4.3)
     const start = [];
-    s.board.forEach(function (p, i) { if (p && !p.name && D.ROSTER[p.army]) start.push({ sq: S(s, i), cls: p.cls, army: p.army, side: p.side, i }); });
+    s.board.forEach(function (p, i) { if (p && !p.name && !p.persona && D.ROSTER[p.army]) start.push({ sq: S(s, i), cls: p.cls, army: p.army, side: p.side, i }); });
     ['p1', 'p2'].forEach(function (side) {
       const mine = start.filter(function (x) { return x.side === side; });
       const slots = D.slotsFor(mine, s.size);
@@ -274,14 +315,18 @@
     const q = { id: p.id, side: p.side, army: p.army, cls: p.cls, char: p.char, hp: p.hp, maxHp: p.maxHp, stars: p.stars, moved: p.moved,
       armour: p.armour, fieldName: p.fieldName, promoted: p.promoted, turncoat: p.turncoat,
       status: { stun: p.status.stun, pacified: p.status.pacified }, lastStand: p.lastStand, guard: p.guard, lvl: p.lvl, skills: p.skills,
-      leader: p.leader, crewUid: p.crewUid, exhausted: p.exhausted, hpBonus: p.hpBonus, kos: p.kos || 0 };
+      leader: p.leader, crewUid: p.crewUid, exhausted: p.exhausted, hpBonus: p.hpBonus, kos: p.kos || 0,
+      blocks: p.blocks || 0, wounds: p.wounds || 0 };
+    if (p.art !== undefined) q.art = p.art;
+    if (p.runner) q.runner = true;
     if (p.name !== undefined) q.name = p.name;
     if (p.skin !== undefined) q.skin = p.skin;
     if (p.rim !== undefined) q.rim = p.rim;
     if (p.hunter) q.hunter = true;
     if (p.courier) q.courier = true;
     if (p.mirror) q.mirror = true;
-    if (p.rid !== undefined) { q.rid = p.rid; q.persona = p.persona; }
+    if (p.rid !== undefined) q.rid = p.rid;
+    if (p.persona !== undefined) q.persona = p.persona;
     return q;
   }
   function clonePlayer(P) {
@@ -301,7 +346,7 @@
       log: sim ? st.log : st.log.slice(), chronicle: sim ? st.chronicle : st.chronicle.slice(),
       over: st.over ? Object.assign({}, st.over) : null,
       pending: st.pending ? Object.assign({}, st.pending) : null, turnFlags: Object.assign({}, st.turnFlags), effSeq: st.effSeq,
-      start: st.start, kings: st.kings, leaders: st.leaders, trail: { p1: st.trail.p1, p2: st.trail.p2 }
+      start: st.start, kings: st.kings, leaders: st.leaders, trail: { p1: st.trail.p1, p2: st.trail.p2 }, started: st.started
     };
   }
   function clone(st) { return cloneState(st, false); }
@@ -531,6 +576,17 @@
     if (isSkirmish(s) && s.cfg.skirmish.levels !== false) ctx.add('Level edge', U.clamp((att.lvl || 1) - (def.lvl || 1), -D.LEVEL_EDGE_CLAMP, D.LEVEL_EDGE_CLAMP), 'level');
     if (sfx && sfx.modify) sfx.modify(ctx);
     if (ctx.skill === 'sutemi') FX().SKILL_FX.sutemi.modify(ctx);
+    // V3 §2.3–2.4: the special (+3 and its perk) and PERFECT (+1) are MOD lines inside the clamp; the face never changes
+    ctx.critFrom = 20;
+    if (opts.special) {
+      const sp = D.specialFor(att.army, att.cls);
+      ctx.special = sp;
+      if (sp.aim) ctx.breakdown.push({ label: sp.name.en, value: sp.aim, kind: 'special', id: sp.id });
+      if (sp.critFrom) ctx.critFrom = sp.critFrom;
+      if (sp.safeClash) ctx.flags.safeClash = true;
+      if (sp.dmg) ctx.flags.spDmg = sp.dmg;
+    }
+    if (opts.power) ctx.add('Perfect', D.POWER_MOD, 'power');
     if (ctx.shot) ctx.add('Arquebus', 2, 'skill');
     if (opts.fate) ctx.add('Fate', D.FATE_BONUS, 'fate');
     ctx.add('GRD', -D.CLASSES[def.cls].grd, 'grd');
@@ -553,9 +609,9 @@
     ctx.nwReady = skillReady(s, def, 'ninetyWinters');
     return ctx;
   }
-  function bandOf(face, mod, ichigeki, noRiposte) {
+  function bandOf(face, mod, ichigeki, noRiposte, critFrom) {
     if (face === 1) return noRiposte ? 'repelled' : 'riposte';
-    if (face === 20 || (ichigeki && face === 19)) return 'cut';
+    if (face === 20 || (ichigeki && face === 19) || (critFrom && face >= critFrom)) return 'cut';
     const t = face + mod;
     return t <= 4 ? 'repelled' : (t <= 6 ? 'clash' : 'hit');
   }
@@ -566,10 +622,11 @@
     if (ctx.nwReady && (o.band === 'hit' || o.band === 'clash')) { o.band = 'repelled'; o.nw = true; }
     const str = D.CLASSES[ctx.att.cls].str, defK = ctx.def.cls === 'K';
     if (o.band === 'riposte') o.dmgAtt = 1;
-    else if (o.band === 'clash') { o.dmgAtt = 1; o.dmgDef = 1; }
+    else if (o.band === 'clash') { o.dmgAtt = ctx.flags.safeClash ? 0 : 1; o.dmgDef = 1; }
     else if (o.band === 'hit') o.dmgDef = str;
     else if (o.band === 'cut') { if (defK) o.dmgDef = 2 * str; else o.destroy = true; }
     if (ctx.sfx && ctx.sfx.outcome) ctx.sfx.outcome(o, ctx);
+    if (ctx.flags.spDmg) o.bonus += ctx.flags.spDmg;
     if (o.bonus && (o.band === 'hit' || (o.band === 'cut' && defK))) o.dmgDef += o.bonus;
     return o;
   }
@@ -603,7 +660,7 @@
     const att = ctx.att, def = ctx.def, selfWound = ctx.sfx && ctx.sfx.selfWound, sutemi = ctx.skill === 'sutemi';
     const memo = {};
     for (let f = 1; f <= 20; f++) {
-      const raw = bandOf(f, ctx.mod, ctx.ichigeki, ctx.noRiposte);
+      const raw = bandOf(f, ctx.mod, ctx.ichigeki, ctx.noRiposte, ctx.critFrom);
       let m = memo[raw];
       if (!m) {
         const o = outcomeOf(ctx, raw);
@@ -622,10 +679,15 @@
       if (m.ad) attDeath += w[f - 1];
     }
     const p = { riposte: cnt.riposte / den, repelled: cnt.repelled / den, clash: cnt.clash / den, hit: cnt.hit / den, cut: cnt.cut / den };
+    p.miss = (cnt.riposte + cnt.repelled) / den;   // V3 §9.2 contract: p.miss / p.clash / p.hit / p.cut
     const hit = (cnt.hit + cnt.cut) / den, k = kill / den;
+    const oh = outcomeOf(ctx, 'hit'), oc = outcomeOf(ctx, 'clash');
     return {
+      // V3: damage a HIT deals (special dmg perk included) and what the attacker takes in a CLASH (0 with safe)
+      dmgDef: oh.band === 'hit' ? oh.dmgDef : 0, dmgAtt: oc.band === 'clash' ? oc.dmgAtt : 0, critFrom: ctx.critFrom || 20,
+      special: ctx.special ? ctx.special.id : null,
       mod: ctx.mod, rawMod: ctx.rawMod, capped: ctx.rawMod !== ctx.mod,
-      breakdown: ctx.breakdown.map(function (x) { return { label: x.label, value: x.value, kind: x.kind }; }),
+      breakdown: ctx.breakdown.map(function (x) { const b = { label: x.label, value: x.value, kind: x.kind }; if (x.id) b.id = x.id; return b; }),
       faces, p, hit, kill: k, bleed: bleed / den, attDeath: attDeath / den,
       need: U.clamp(7 - ctx.mod, 2, 20),
       // ☠ only when a kill is possible without a natural Cut; a kill that needs Heaven's Cut alone headlines ♥hit (GDD §6.3)
@@ -633,7 +695,8 @@
       ranged: ctx.ranged, advantage: adv, ichigeki: ctx.ichigeki
     };
   }
-  /** Public odds. opts = {strike, fate, skill:'sutemi', shot:true}. Returns null if either square is empty. */
+  /** Public odds — the ONLY source for every % the UI shows. opts = {special, power, strike, fate, skill:'sutemi', shot:true}.
+   *  Returns null if either square is empty. With MOD m: P(hit incl. crit) = 5·(14 + m) % (cap 95, floor 45). */
   function odds(state, from, to, opts) { return oddsIdx(state, I(state, from), I(state, to), opts || {}); }
   function bandFace(o, band) { const f = o.faces[band]; return f && f.length ? f[0] : null; }
 
@@ -691,12 +754,17 @@
     if (!p) return;
     s.board[i] = null;
     const captor = other(p.side), C = s.players[captor];
-    const wp = (D.WP[p.cls] || 0) + p.stars;
-    C.captured.push({ cls: p.cls, stars: p.stars, wp });
+    // V3 §2.5: material points (P 1 · N 3 · B 3 · R 5 · Q 9 · K 0; a promoted pawn is cls 'Q' → 9; no star bonus)
+    const mat = materialOn(s);
+    const wp = mat ? (D.MATERIAL[p.cls] || 0) : (D.WP[p.cls] || 0) + p.stars;
+    const rec = { cls: p.cls, stars: p.stars, wp };
+    if (mat) { rec.pts = wp; rec.id = p.id; rec.name = pieceName(p); rec.promoted = !!p.promoted; rec.rid = p.rid || null; }
+    C.captured.push(rec);
     C.wp += wp;
-    env.ev.push({ t: 'death', sq: S(s, i), id: p.id, side: p.side, cls: p.cls, by: captor, wp, source, name: pieceName(p) });
-    logLine(s, env, pieceName(p) + ' falls at ' + S(s, i) + (wp ? ' (+' + wp + ' WP)' : '') + '.', 'death');
+    env.ev.push({ t: 'death', sq: S(s, i), id: p.id, side: p.side, cls: p.cls, by: captor, wp, pts: mat ? wp : undefined, source, name: pieceName(p) });
+    logLine(s, env, pieceName(p) + ' falls at ' + S(s, i) + (wp ? ' (+' + wp + (mat ? ' pts' : ' WP') + ')' : '') + '.', 'death');
     spiritAdd(s, p.side, 1, 'vengeance', env);
+    elixirAdd(s, p.side, D.ELIXIR.onLoss, 'loss', env);
     if (s.effects.length) removeEffects(s, function (e) { return e.data && e.data.pieceId === p.id; }, env);
   }
   /** non-blow damage (cards, pushes, effects): WP to the other side, no star */
@@ -793,6 +861,8 @@
     s.turn = side;
     const P = s.players[side];
     if (spiritOn(s)) spiritAdd(s, side, 1, 'dawn', env);
+    elixirAdd(s, side, D.ELIXIR.perTurn, 'turn', env);
+    if (elixirOn(s)) P.fullTurns = P.elixir >= D.ELIXIR.max ? (P.fullTurns || 0) + 1 : 0;   // AI: "full for ≥ 2 of its turns"
     removeEffects(s, function (e) { return e.owner === side && e.expires === 'ownerNextTurn'; }, env);
     P.cardPlayed = false;
     env.ev.push({ t: 'turn', side, round: s.round, ply: s.ply });
@@ -827,11 +897,13 @@
     ['p1', 'p2'].forEach(function (x) { s.trail[x] = Math.max(s.trail[x], s.players[other(x)].wp - s.players[x].wp); });
     if (side === 'p2') {
       s.round++;
-      const B = boardDef(s);
+      const B = boardDef(s), dusk = duskRound(s), goal = goalOf(s);
       if (isSkirmish(s)) {
-        const cap = s.cfg.skirmish.cap || B.roundCap || 12;
-        if (s.round > cap) { capEnd(s, env); return; }
-      } else if (B.dusk && s.round > B.dusk) { s.round = B.dusk; duskEnd(s, env, action); return; }   // Dusk ends round 16/24: the counter stays there
+        if (goal && goal.rounds && s.round > goal.rounds) { goalTimeEnd(s, env, goal); return; }
+        const cap = s.cfg.skirmish.cap || (goal && goal.rounds) || B.roundCap || 12;
+        if (s.round > cap) { if (goal) goalTimeEnd(s, env, goal); else capEnd(s, env); return; }
+      } else if (dusk && s.round > dusk) { s.round = dusk; duskEnd(s, env, action); return; }   // Dusk ends round 16/24: the counter stays there
+      else if (clockTier(s) && s.round > D.ROUND_CAP_V3) { endByTime(s, env, null); return; }   // headless safety (V3 §2.5)
     }
     s.ply++; s.dieK = 0;
     turnStart(s, opp, env.ev, env);
@@ -871,8 +943,15 @@
     if (w.kingWounds || l.kingWounds) bits.push('King wounds ' + w.kingWounds + '–' + l.kingWounds);
     return w.total + '–' + l.total + ' · ' + bits.join(' · ');
   }
+  /** winner may be null (V3: an exact tie after the King's Duel is a draw); every consumer must accept null */
   function finish(s, winner, reason, env, extra) {
     s.over = Object.assign({ winner, reason }, extra || {});
+    if (winner == null) s.over.draw = true;
+    if (winner == null) {
+      env.ev.push({ t: 'win', winner: null, reason, draw: true });
+      logLine(s, env, 'A draw (' + reason + ').', 'win');
+      return;
+    }
     const army = armyName(s.players[winner].army);
     if (reason === 'wp') beat(s, env, 'wpWin', { army });
     if (reason === 'dusk') beat(s, env, 'dusk', { army, name: duskSummary(s, winner) });
@@ -880,6 +959,143 @@
     if (s.trail[winner] >= 4) beat(s, env, 'comeback', { army });
     env.ev.push({ t: 'win', winner, reason });
     logLine(s, env, 'The ' + army + ' win (' + reason + ').', 'win');
+  }
+
+  // ---------------------------------------------------------------- V3: material, the 5-minute end and the King's Duel (§2.5–2.6)
+  /** public: what `side` has captured → { pts, list:[{cls, pts, id, name, promoted}] } (material tier: MATERIAL values) */
+  function material(state, side) {
+    const C = state.players[side], list = [];
+    let pts = 0;
+    for (let k = 0; k < C.captured.length; k++) {
+      const c = C.captured[k], v = c.pts != null ? c.pts : (D.MATERIAL[c.cls] || 0);
+      list.push({ cls: c.cls, pts: v, id: c.id || null, name: c.name || '', promoted: !!c.promoted });
+      pts += v;
+    }
+    return { pts, list };
+  }
+  function scoreOf(s, duel) {
+    const m1 = material(s, 'p1'), m2 = material(s, 'p2');
+    const d1 = duel && duel.winner === 'p1' ? duel.prize : 0, d2 = duel && duel.winner === 'p2' ? duel.prize : 0;
+    return {
+      score: { p1: { material: m1.pts, duel: d1, total: m1.pts + d1 }, p2: { material: m2.pts, duel: d2, total: m2.pts + d2 } },
+      captured: { p1: m1.list, p2: m2.list }
+    };
+  }
+  function duelBonus(s, side) {
+    const k = kingIdx(s, side);
+    if (k < 0) return 0;
+    const K = s.board[k];
+    return K.hp + Math.min(K.stars || 0, D.STAR_CAP);
+  }
+  /** public: exact King's Duel odds over the 400 face pairs (ties re-roll, so p1 + p2 = 1) */
+  function duelOdds(state) {
+    const b1 = duelBonus(state, 'p1'), b2 = duelBonus(state, 'p2');
+    let W1 = 0, W2 = 0;
+    for (let f1 = 1; f1 <= 20; f1++) for (let f2 = 1; f2 <= 20; f2++) {
+      const a = f1 + b1, b = f2 + b2;
+      if (a > b) W1++; else if (a < b) W2++;
+    }
+    return { p1: W1 / (W1 + W2), p2: W2 / (W1 + W2), bonus: { p1: b1, p2: b2 } };
+  }
+  /** 0:00 (or the headless round cap): score material, then the King's Duel; faces = optional scripted duel faces */
+  function endByTime(s, env, faces) {
+    const mat = { p1: material(s, 'p1').pts, p2: material(s, 'p2').pts };
+    const cap = scoreOf(s, null).captured;
+    env.ev.push({ t: 'timeUp', material: mat, captured: cap });
+    const b1 = duelBonus(s, 'p1'), b2 = duelBonus(s, 'p2'), od = duelOdds(s);
+    const q = faces ? faces.slice() : [];
+    const rolls = [];
+    let winner = null;
+    for (let n = 0; n < 50 && !winner; n++) {
+      const f1 = q.length ? q.shift() : RNG.d20(s.cfg.seed, s.ply, s.dieK); s.dieK++;
+      const f2 = q.length ? q.shift() : RNG.d20(s.cfg.seed, s.ply, s.dieK); s.dieK++;
+      rolls.push({ p1: f1, p2: f2 });
+      if (f1 + b1 !== f2 + b2) winner = f1 + b1 > f2 + b2 ? 'p1' : 'p2';
+    }
+    if (!winner) winner = mat.p1 > mat.p2 ? 'p1' : (mat.p2 > mat.p1 ? 'p2' : 'p1');
+    s.lastRollPly = s.ply;
+    const duel = { t: 'duel', v3: true, rolls, bonus: { p1: b1, p2: b2 }, odds: { p1: od.p1, p2: od.p2 }, winner, prize: D.DUEL_PRIZE };
+    env.ev.push(duel);
+    const sc = scoreOf(s, duel), t1 = sc.score.p1.total, t2 = sc.score.p2.total;
+    const res = t1 === t2 ? null : (t1 > t2 ? 'p1' : 'p2');
+    finish(s, res, 'time', env, { draw: res == null, score: sc.score, captured: sc.captured,
+      duel: { rolls, bonus: { p1: b1, p2: b2 }, odds: { p1: od.p1, p2: od.p2 }, winner, prize: D.DUEL_PRIZE } });
+  }
+
+  // ---------------------------------------------------------------- V3: objective missions (§2.8), pure
+  function goalWho(goal) { return goal.who || (goal.target && goal.target.who) || null; }
+  function goalSquares(goal) { return goal.sq || goal.squares || (goal.target && goal.target.sq) || []; }
+  /** a goal id that stood on the board at the start and is no longer there (K.O.'d) */
+  function gone(s, id) { return !!id && !!(s.started && s.started[id]) && findId(s, id) < 0; }
+  function kingsDown(s, side) { return s.kings[side] && kingIdx(s, side) < 0; }
+  /** checked after every action (actor = the side that just acted); returns true when the match ended */
+  function checkGoal(s, actor, env) {
+    const g = goalOf(s);
+    if (!g || s.over) return false;
+    const who = goalWho(g), sqs = goalSquares(g), N = s.size;
+    const protect = g.protect || [];
+    // p1 losses first: King, protected ids, the walker of reach/mercy
+    if (kingsDown(s, 'p1')) { finish(s, 'p2', 'lost', env, { goal: g.kind }); return true; }
+    for (let k = 0; k < protect.length; k++) if (gone(s, protect[k])) { finish(s, 'p2', 'lost', env, { goal: g.kind, fallen: protect[k] }); return true; }
+    if ((g.kind === 'reach' || g.kind === 'mercy') && gone(s, who)) { finish(s, 'p2', 'lost', env, { goal: g.kind, fallen: who }); return true; }
+    // p1 wins
+    if (g.altWin && g.altWin.ko && gone(s, g.altWin.ko)) { finish(s, 'p1', 'goal', env, { goal: g.kind, alt: true }); return true; }
+    if ((g.kind === 'capture' || g.kind === 'king' || g.kind === 'stop') && gone(s, who)) { finish(s, 'p1', 'goal', env, { goal: g.kind }); return true; }
+    if (kingsDown(s, 'p2')) { finish(s, 'p1', 'goal', env, { goal: g.kind }); return true; }
+    if ((g.kind === 'reach' || g.kind === 'mercy') && actor === 'p1' && who) {
+      const i = findId(s, who);
+      if (i >= 0 && sqs.indexOf(S(s, i)) >= 0) { finish(s, 'p1', 'goal', env, { goal: g.kind }); return true; }
+    }
+    // p2 wins after its own action
+    if (actor === 'p2') {
+      if (g.kind === 'stop' && who) {
+        const i = findId(s, who);
+        if (i >= 0 && Math.floor(i / N) === 0) { finish(s, 'p2', 'escaped', env, { goal: g.kind }); return true; }
+      }
+      if (g.kind === 'hold') {
+        for (let k = 0; k < sqs.length; k++) {
+          const q = s.board[I(s, sqs[k])];
+          if (q && q.side === 'p2') { finish(s, 'p2', 'gate', env, { goal: g.kind, sq: sqs[k] }); return true; }
+        }
+      }
+    }
+    return false;
+  }
+  /** the round limit passed with no goal fired: survive (all protected alive) and hold → p1; anything else → p2 'time' */
+  function goalTimeEnd(s, env, g) {
+    s.round = Math.min(s.round, (g.rounds || s.round - 1) + 1);
+    if (g.kind === 'survive' || g.kind === 'hold') {
+      const ok = (g.protect || []).every(function (id) { return !gone(s, id); });
+      finish(s, ok ? 'p1' : 'p2', ok ? 'goal' : 'lost', env, { goal: g.kind });
+    } else finish(s, 'p2', 'time', env, { goal: g.kind });
+  }
+  /** public, pure: { kind, roundsLeft, done, failed, who, sq } for the campaign UI */
+  function goalState(state) {
+    const g = goalOf(state);
+    if (!g) return null;
+    const ov = state.over;
+    const rounds = g.rounds || (state.cfg.skirmish.cap) || boardDef(state).roundCap || 0;
+    return { kind: g.kind, rounds, round: state.round, roundsLeft: Math.max(0, rounds - state.round + 1),
+      done: !!(ov && ov.winner === 'p1'), failed: !!(ov && ov.winner !== 'p1'), reason: ov ? ov.reason : null,
+      who: goalWho(g), sq: goalSquares(g).slice(), protect: (g.protect || []).slice(), altWin: g.altWin || null };
+  }
+  /** public, pure: lesson progress (V3 §4.3; goals count actions, not outcomes) → { done, failed, have, need } */
+  function lessonState(state, lesson) {
+    const L = typeof lesson === 'string' ? (D.LESSONS || []).filter(function (x) { return x.id === lesson; })[0] : lesson;
+    const g = L && L.goal, P = state.players.p1, ov = state.over;
+    const failed = !!(ov && ov.winner !== 'p1') || kingsDown(state, 'p1');
+    if (!g) return { done: false, failed, have: 0, need: 1 };
+    let have = 0, need = g.n || 1;
+    if (g.kind === 'reach') {
+      need = 1;
+      for (let i = 0; i < state.board.length; i++) {
+        const p = state.board[i];
+        if (p && p.side === 'p1' && (!g.cls || p.cls === g.cls) && g.sq.indexOf(S(state, i)) >= 0) { have = 1; break; }
+      }
+    } else if (g.kind === 'attacks') have = P.attacks || 0;
+    else if (g.kind === 'special') have = P.specials || 0;
+    else if (g.kind === 'win') { need = 1; have = ov && ov.winner === 'p1' ? 1 : 0; }
+    return { done: !failed && have >= need, failed, have: Math.min(have, need), need };
   }
   function duskEnd(s, env, action) {
     const a = duskScore(s, 'p1'), b = duskScore(s, 'p2');
@@ -917,14 +1133,16 @@
   function checkWin(s, actor, env) {
     if (s.over) return;
     const def = other(actor), sk = isSkirmish(s);
+    if (sk && goalOf(s)) { checkGoal(s, actor, env); return; }     // V3 missions: the goal decides (no rout, no leader rule)
     const kd1 = s.kings.p1 && kingIdx(s, 'p1') < 0, kd2 = s.kings.p2 && kingIdx(s, 'p2') < 0;
     if (kd1 || kd2) {
       const w = kd1 && kd2 ? def : (kd1 ? 'p2' : 'p1');
       if (!sk) beat(s, env, 'regicide', { name: env.lastAttacker || armyName(s.players[w].army), target: env.lastTarget || 'the King', sq: env.lastSq || '' });
-      finish(s, w, sk ? 'leader' : 'regicide', env);
+      const extra = materialOn(s) ? scoreOf(s, null) : undefined;     // V3: the results card shows material only
+      finish(s, w, sk ? 'leader' : 'regicide', env, extra);
       return;
     }
-    const tgt = boardDef(s).wpTarget;
+    const tgt = wpTarget(s);
     if (tgt) {
       const r1 = s.players.p1.wp >= tgt, r2 = s.players.p2.wp >= tgt;
       if (r1 || r2) {
@@ -938,6 +1156,7 @@
     if (sk) {
       const l1 = leaderLost(s, 'p1'), l2 = leaderLost(s, 'p2');
       if (l1 || l2) { finish(s, l1 && l2 ? def : (l1 ? 'p2' : 'p1'), 'leader', env); return; }
+      if (s.cfg.skirmish.rout === false) return;
       const rt1 = s.players.p2.captured.length >= Math.ceil(s.start.p1 / 2);   // p1 routed
       const rt2 = s.players.p1.captured.length >= Math.ceil(s.start.p2 / 2);
       if (rt1 || rt2) finish(s, rt1 && rt2 ? def : (rt1 ? 'p2' : 'p1'), 'rout', env);
@@ -1056,7 +1275,14 @@
     }
     if (act.fate && (!tier.fate || P.fate < 1)) fail('no Fate to spend');
     if (act.skill && (act.skill !== 'sutemi' || !skillReady(s, att, 'sutemi') || att.cls !== 'P')) fail('skill not available');
-    const ctx = combatCtx(s, a, d, { strike: act.strike, fate: act.fate, skill: act.skill, shot });
+    if (act.special && (!elixirOn(s) || (P.elixir || 0) < D.ELIXIR.cost)) fail('not enough elixir');
+    const ctx = combatCtx(s, a, d, { strike: act.strike, fate: act.fate, skill: act.skill, shot, special: !!act.special, power: !!act.power });
+    if (act.special) {
+      P.elixir -= D.ELIXIR.cost;
+      P.specials = (P.specials || 0) + 1; P.fullTurns = 0;
+      env.ev.push({ t: 'elixir', side, delta: -D.ELIXIR.cost, value: P.elixir, reason: 'special', id: ctx.special.id });
+    }
+    P.attacks = (P.attacks || 0) + 1;
     const od = oddsFromCtx(ctx);
     env.shield = {};
     if (att.armour) env.shield[att.id] = true;
@@ -1081,7 +1307,7 @@
     s.lastRollPly = s.ply;
     if (ctx.flags.peach) removeEffects(s, function (e) { return e.kind === 'advantageNext' && e.owner === side; }, env);
     // 5–7 band + outcome hooks
-    const raw = bandOf(face, ctx.mod, ctx.ichigeki, ctx.noRiposte);
+    const raw = bandOf(face, ctx.mod, ctx.ichigeki, ctx.noRiposte, ctx.critFrom);
     const o = outcomeOf(ctx, raw);
     if (o.nw) useSkill(s, def, 'ninetyWinters');
     const band = o.band;
@@ -1089,7 +1315,9 @@
       faces: f2 == null ? [f1] : [f1, f2], face, mod: ctx.mod, breakdown: od.breakdown, band, rawBand: raw, ranged: ctx.ranged,
       dmgAtt: 0, dmgDef: 0, dmgRolled: o.destroy ? 'destroy' : o.dmgDef, killedAtt: false, killedDef: false, movedIn: false, table,
       need: od.need, kill: od.kill, hit: od.hit,
-      strike: strike ? strike.id : null, fate: !!act.fate, ninetyWinters: o.nw };
+      strike: strike ? strike.id : null, fate: !!act.fate, ninetyWinters: o.nw,
+      special: ctx.special ? ctx.special.id : null, perk: ctx.special ? ctx.special.perk : null, power: !!act.power,
+      critFrom: ctx.critFrom || 20, p: od.p, dmgHit: od.dmgDef, dmgClash: od.dmgAtt };
     env.ev.push(cev);
     env.lastAttacker = pieceName(att); env.lastTarget = pieceName(def); env.lastSq = act.to;
     // 8–9 damage + protections
@@ -1101,6 +1329,12 @@
     cev.dmgAtt = wound(s, a, o.dmgAtt, false, 'combat', env, defName);
     const defDead = def.hp <= 0, attDead = att.hp <= 0;
     cev.killedDef = defDead; cev.killedAtt = attDead;
+    // V3 §2.10 per-troop counters (badges): blocks = took 0 and survived (MISS, or a safe CLASH on the attacker), wounds = lost ≥ 1 ❤
+    if (cev.dmgDef >= 1) def.wounds = (def.wounds || 0) + 1;
+    else if (!defDead) def.blocks = (def.blocks || 0) + 1;
+    if (cev.dmgAtt >= 1) att.wounds = (att.wounds || 0) + 1;
+    else if (band === 'clash' && ctx.flags.safeClash && !attDead) att.blocks = (att.blocks || 0) + 1;
+    cev.blocked = cev.dmgDef === 0 && !defDead;
     if (band === 'cut') beat(s, env, 'cut', { name: attName, target: defName, sq: act.to });
     // 10 deaths
     if (defDead) kill(s, d, 'combat', env);
@@ -1194,6 +1428,9 @@
         break;
       case 'surrender':
         finish(s, other(side), 'surrender', env); ends = false; break;
+      case 'timeUp':        // V3 §2.5: the UI's clock reached 0:00 (deterministic: material, then the seeded King's Duel)
+        if (!s.cfg.clock) fail('timeUp needs a clock match');
+        endByTime(s, env, action.duel || null); ends = false; break;
       case 'retreat': {
         if (!isSkirmish(s) || s.pending || P.cardPlayed) fail('Retreat only at the start of a skirmish turn');
         const h = s.board.findIndex(function (p) { return p && p.side === side && (p.crewUid === 'hero' || p.cls === 'K'); });
@@ -1224,13 +1461,14 @@
 
   // ---------------------------------------------------------------- enumeration for AI / tests
   function legalActions(state, opts) {
-    opts = Object.assign({ cards: true, strikes: true, fate: true, skills: true }, opts || {});
+    opts = Object.assign({ cards: true, strikes: true, fate: true, skills: true, specials: false }, opts || {});
     const s = state, out = [];
     if (s.over) return out;
     const side = s.turn, P = s.players[side], tier = tierOf(s), F = FX();
     let moveCount = 0;
     const rest = restOn(s), autoQ = !!tier.autoQueen;
     const fateOk = opts.fate && tier.fate && P.fate > 0;
+    const spOk = opts.specials && tier.elixir && (P.elixir || 0) >= D.ELIXIR.cost;     // V3: {…attack, special:true} variants
     // Command step
     if (!s.pending && !P.cardPlayed && opts.cards) {
       if (cardsOn(s)) {
@@ -1287,6 +1525,7 @@
           variants.push(Object.assign({}, base, { strike: c.id }));
         });
         if (opts.skills && p.cls === 'P' && skillReady(s, p, 'sutemi')) variants.push(Object.assign({}, base, { skill: 'sutemi' }));
+        if (spOk) variants.push(Object.assign({}, base, { special: true }));
         const n = variants.length;
         for (let v = 0; v < n; v++) {
           out.push(variants[v]);
@@ -1304,7 +1543,12 @@
   }
 
   // ---------------------------------------------------------------- misc public helpers
-  function isOver(state) { return state.over ? { winner: state.over.winner, reason: state.over.reason } : null; }
+  function isOver(state) {
+    if (!state.over) return null;
+    const o = { winner: state.over.winner, reason: state.over.reason };
+    if (state.over.draw) o.draw = true;
+    return o;
+  }
   /** stack = [{state, events}] snapshots taken at the start of each human turn (top = last); current = live state */
   function canUndo(stack, current) {
     if (!stack || !stack.length) return false;
@@ -1367,12 +1611,18 @@
   const _ = {
     I, S, NB, cheb, other, geo, terrain, tierOf, cardsOn, spiritOn, riposteOn, restOn, isSkirmish, hasSkill, skillReady, useSkill, skillUsed, skillLimit,
     pieceName, className, armyName, findId, kingIdx, activeEffect, addEffect, removeEffects, wound, hurt, kill, heal, push, roll,
-    relocate, spiritAdd, flipSide, logLine, beat, moveGen, oddsIdx, combatCtx, baseHp, DIAG, ORTHO, ALL8
+    relocate, spiritAdd, flipSide, logLine, beat, moveGen, oddsIdx, combatCtx, baseHp, DIAG, ORTHO, ALL8,
+    elixirOn, materialOn, clockTier, elixirAdd, goalOf, endByTime
   };
 
   return { engine: {
     newMatch, legalMoves, legalActions, support, odds, resolveAttack, apply, isOver, duskScore, duskParts, canUndo, perilFor,
     clone, coinFlip, setHand, canPlay, strikeChoices, kingSq, pieceName, bandFace,
+    // V3 (docs/V3.md §9.2)
+    material, duelOdds, goalState, lessonState, wpTarget, duskRound,
+    elixir: function (state, side) { return state.players[side].elixir || 0; },
+    canSpecial: function (state, side) { return !!tierOf(state).elixir && !state.over && (state.players[side || state.turn].elixir || 0) >= D.ELIXIR.cost; },
+    special: function (state, sq) { const i = I(state, sq), p = i >= 0 ? state.board[i] : null; return p ? D.specialFor(p.army, p.cls) : null; },
     /** display info for a piece object, a square ('e4') or a piece id ('p1-e2'); see data.pieceInfo */
     pieceInfo: function (state, piece, lang) {
       if (typeof piece === 'string') { const i = piece.indexOf('-') > 0 ? findId(state, piece) : I(state, piece); piece = i >= 0 ? state.board[i] : null; }
