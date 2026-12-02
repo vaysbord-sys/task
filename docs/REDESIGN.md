@@ -204,7 +204,7 @@ These are removed from the UI, and the engine keeps them only for legacy tiers:
 - **Figure:** the cutout `cut/<art>.webp`, bottom-anchored at 88% of the square height and centred horizontally. Height in squares: Pawn 1.05, Bishop 1.15, Knight 1.15 (width capped at 1.05), Rook 1.20, Queen 1.22 (a promoted pawn also 1.22), King 1.32. Figures overflow upward, and lower rows draw on top (z-index = view row).
 - **Facing:** the two sides face each other. The bottom side is unflipped and the top side gets `scaleX(-1)`. Same-render twins with `mirror:true` invert that.
 - **Contact shadow [judge]:** a feathered ellipse under the feet, `radial-gradient(closest-side, var(--unit-shadow), transparent)`, 70% × 18% of the square, centred at 88%. It is **neutral, never team-coloured**, and has no edge. This replaces design-battle's coloured ground glow, which would read as "an orange circle".
-- **Health bar [judge] (always visible on every unit):** it sits under the feet at 92–98% of the square height and is 62% of the square wide, with a height of 6 px (phone) or 8 px (desktop). It has one segment per max heart, with 2 px gaps and radius 3. Filled segments are the **team colour** (`--tk`/`--mr`; campaign: yours `--mr`, enemy `--tk`) and empty ones `--heart-empty`. This bar is the team read and the health read. Kings get a 10 px gold crown pip at the bar's left end; stars show as 9 px gold ★ pips at its right end.
+- **Health bar [judge] (on every unit; stacked with its figure, see §15):** it sits under the feet at 92–98% of the square height and is 62% of the square wide, with a height of 6 px (phone) or 8 px (desktop). It has one segment per max heart, with 2 px gaps and radius 3. Filled segments are the **team colour** (`--tk`/`--mr`; campaign: yours `--mr`, enemy `--tk`) and empty ones `--heart-empty`. This bar is the team read and the health read. Kings get a 10 px gold crown pip at the bar's left end; stars show as 9 px gold ★ pips at its right end.
 - **Idle:** every troop breathes (scaleY 1 → 1.012, 3.4 s, random phase). A selected troop lifts 6 px, scales to 1.15 and bobs ±3 px over 1.6 s.
 - **King under threat:** a gold "!" bubble (20 px) bounces above the King while an enemy can attack him. There is no banner and no ring.
 - **Campaign extras:** mirror-twist enemies (`rim:'shade'`) and all Chapter 3 enemies get `filter: grayscale(1) sepia(1) hue-rotate(220deg) saturate(3) brightness(.8)`. Bounty hunters get a 14 px skull chip at the left of their health bar. A courier leader shows a 14 px coin-bag chip instead of the crown pip.
@@ -1148,3 +1148,39 @@ BC.app.go('match');
   recruit asks to swap the weakest member. The squad card says what the next level gives. Browser Back never replays a result.
   The engine now keeps `hunter`, `courier` and `mirror` through every clone.
 - **Art.** `assets/cut/jp-rider.webp` was re-cut without its round display base.
+
+## 15. QA round 2 fixes (fixer-r2) — these override the sections above where they differ
+
+- **Health bars (§3.3, §14).** Each `.u-hpw` now lives inside its own `.unit` and is stacked by view row with its figure (the
+  `.b-hp` top layer is gone). A troop standing directly in front covers the middle of the bar behind it instead of the bar
+  cutting across that troop's face. The selected troop (and the troop lifted for an AI preview) draws above every row, bar
+  included. Dots and the name tag still float above all figures. The % chip sits at the bottom-right of the target square.
+- **Attack flow.** The attack tap clears dots, tints, % chips, the name tag, hints and the lifted card at once
+  (`view.clearSelection()`), before any playback. A Boost card no longer flies to the board centre first: the cinematic opens
+  at once and the card pops over the scale and shrinks into its `⚡ name` chip (A3 holds with a card). The cinematic leaves as
+  one piece (the whole `.cine` root fades in 180 ms). Landed scale: the other faces shrink (scaleY .6, 85% opacity) and keep
+  their zone colours; nothing darkens into olive or maroon.
+- **Palette.** `--hl-select` is orange (`rgba(255,122,26,.40)`), `--hl-last` violet (`rgba(167,139,250,.38)`). The active
+  banner lifts in purple with the team colour as an outer glow only. A sheet opened over another hides the lower one
+  (`.layer.under`), so nothing dims to brown underneath.
+- **Difficulty.** Quick Battle defaults to Easy until the player has 2 wins, then Normal, unless they picked an opponent
+  (`lastSetup.picked`). Normal in Quick Battle plays casual (`BC.ai.choose(…, {casual, slack:.55, kingSafePly:8})`): no
+  attacks on the King before ply 8, and 55% of the time one of the next three choices. The campaign keeps its tuned AI.
+  Simulation (attack-minded proxy, 8×8, 30 games): 4/30 → 11/30 wins vs Normal; Easy 16/30. "Try Easy?" shows after the
+  first loss. A King-kill defeat adds one coach line (`res.guardKing`); the win reason reads "Crown target reached".
+- **Character card.** Desktop: clicking the selected troop again pulses the left stage and puts the troop down (no modal).
+  Only one card can be open. Sheets trap Tab focus; board keys are ignored while a sheet or the cinematic is open. Escape
+  goes back from Settings and Army. Phone card figure is capped at 300 px (the cutouts are ~370 px tall).
+- **Art.** Every binary-alpha cutout in `assets/cut/` was re-exported with a feathered, slightly eroded alpha and colours bled
+  outward (no halos). The campaign never uses `jp-kabuto-warlord` (a byte copy of the Tokugawa King): Ch1/Ch3 hunters and
+  enemies use `jp-dark-samurai`; Collector Jirō is titled "Bandit boss" and other gang leaders "Gang leader". Campaign test 13
+  fails on any byte-duplicate render. Banner busts take a per-art face focus (`.bust[data-art=…]`; Musashi framed on his face).
+- **Campaign.** The heist chip counts down ("Catch Tōbei · n rounds left", red pulse at ≤ 3, "last round!") and the courier
+  gets an ESCAPED! stamp before the result. A defeat says why (time ran out · half your squad fell · X got away · X fell ·
+  you left). The Wanted chip shows only the change that really applied. The swap offer picks the weakest by level, then
+  career K.O. Recruit skill lines start with a capital. Desktop road: band at 64% height with a larger zigzag, header block
+  higher, the PLAY ribbon flips under its disc if it would touch the header, locked nodes show a dim title (phone: the next
+  one), Musashi stands left of the current node, the boss stands up-right of the last node. Phone squad card fits UPGRADE
+  on a 390×844 screen. Result titles fit 360 px (`min(64px, 11.5vw)`).
+- **Small text.** Match captions are 12 px minimum (zone words, card names, stat labels, difficulty chip, name-tag line).
+- **Removed.** `tools/econ.js` (the v1 campaign economy sim, which read `BC.region1` and threw).

@@ -260,8 +260,11 @@
     else if (isYou) name = T('match.you');
     else name = m.script ? ui().armyLabel(P.army) : ui().armyLabel(P.army);
     var mid = h('div.b-mid', h('div.b-name.stroke', name));
-    if (!isYou && !m.hotseat() && !m.script) mid.firstChild.appendChild(h('span.chip.diff', m.oppLabel()));
-    if (king) mid.appendChild(ui().hearts(king.hp, king.maxHp, 'b-hearts'));
+    /* the difficulty chip rides on the hearts row, so it never has to fight the army name for width */
+    var sub = h('div.b-sub');
+    if (king) sub.appendChild(ui().hearts(king.hp, king.maxHp, 'b-hearts'));
+    if (!isYou && !m.hotseat() && !m.script) sub.appendChild(h('span.chip.diff', m.oppLabel()));
+    if (sub.firstChild) mid.appendChild(sub);
     el.appendChild(mid);
     var dots = h('div.think', { 'aria-label': T('match.thinking') }, h('i'), h('i'), h('i'));
     el.appendChild(dots);

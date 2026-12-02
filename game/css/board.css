@@ -41,7 +41,6 @@
 .dot{ position:absolute; left:0; top:0; width:calc(var(--sq) * .34); height:calc(var(--sq) * .34); margin:calc(var(--sq) * -.17) 0 0 calc(var(--sq) * -.17);
   border-radius:50%; background:rgba(124,58,237,.62); box-shadow:0 0 12px 2px rgba(255,255,255,.75); }
 .dot::before{ content:''; position:absolute; inset:0; border-radius:inherit; animation:dotIn var(--t-s) var(--ease-spring); }
-.b-hp{ position:absolute; inset:0; pointer-events:none; z-index:40; }
 .u-hpw{ position:absolute; left:0; top:0; width:var(--sq); height:var(--sq); transition:opacity .25s; }
 .u-hpw.gone, .u-hpw.ghost{ opacity:0; }
 .u-hpw[data-team="tk"]{ --team:var(--tk); }
@@ -553,3 +552,6 @@ html[lang="ru"] .zw{ letter-spacing:0; }
 .zw{ font-size:12px; }
 .pct-chip small{ font-size:10px; }
 .match.locked .coach.auto{ opacity:1; }
+.b-sub{ display:flex; align-items:center; gap:8px; min-width:0; }
+.b-sub .chip.diff{ height:20px; padding:0 7px; flex:none; }
+.match.desk .b-sub .chip.diff{ font-size:13px; height:22px; padding:0 9px; }

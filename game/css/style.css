@@ -888,3 +888,11 @@ html[lang="ru"] .seg-wide .seg-b{ font-size:clamp(11px, 3.1vw, 13px); }
   .ht-head{ width:76px; height:76px; }
   .ht-heads{ gap:8px; flex-wrap:wrap; max-width:340px; }
 }
+/* short phones, first win with the card unlock: the cards are the news; the MVP strip waits for the next match so PLAY AGAIN stays on screen */
+@media (max-height:740px) and (max-width:999px){
+  .results.has-unlock .mvp, .results.has-unlock .ko-strip{ display:none; }
+  .results.has-unlock .res-king{ height:clamp(110px, 18vh, 160px); }
+  .results.has-unlock .unlock{ margin-bottom:6px; }
+}
+/* the MVP bust pokes 28 px above its strip: keep it off the reason / coach line */
+.res-col > .mvp:first-child{ margin-top:30px; }
