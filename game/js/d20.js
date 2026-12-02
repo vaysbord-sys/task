@@ -281,7 +281,11 @@
     function frontFace() { var best = 0, bv = -2; FACES.forEach(function (f, i) { var z = rotv(q, f.n)[2]; if (z > bv) { bv = z; best = i; } }); return FACES[best].num; }
     setQ(q);
     var api = { el: el, frontFace: frontFace, size: size }, cur = null;
-    api.show = function (face, tx) { sqw.style.transform = ''; setQ(QF[BYNUM[face]], tx || 0, 0, 1); el.dataset.face = String(face); };
+    var G = 1, lastPose = null;          // V5: grow factor (the read beat enlarges both dice) — applied inside the 3D body's own transform
+    api.show = function (face, tx) { sqw.style.transform = ''; lastPose = null; setQ(QF[BYNUM[face]], tx || 0, 0, G); el.dataset.face = String(face); };
+    /** V5: enlarge the die in place by s (1 = normal). Scales the 3D body + shadow, not the box, so the layout and the parent's
+        opacity / filter stay untouched (a transform or zoom on the box can drop a faded slot from the frame in Chromium). */
+    api.grow = function (sc) { G = sc > 0 ? sc : 1; if (lastPose) api.setPose(lastPose); else setQ(q, 0, 0, G); el.dataset.grow = String(G); };
     api.snap = function () { if (cur) cur.snap(); };
     api.spin = function (on) { el.classList.toggle('d20-idle', !!on); };
     /** fast → slower → slower → teeter on an edge → slowly tip onto `face` */
@@ -351,9 +355,10 @@
     // ---- V4 pose API
     function frontIdx() { var best = 0, bv = -2; FACES.forEach(function (f, i) { var z = rotv(q, f.n)[2]; if (z > bv) { bv = z; best = i; } }); return best; }
     api.setPose = function (p) {
-      setQ(p.q, 0, 0, 0);
+      lastPose = p;
+      setQ(p.q, 0, 0, G !== 1 ? G : 0);
       sqw.style.transform = 'translate(' + p.tx.toFixed(1) + 'px,' + p.ty.toFixed(1) + 'px) scale(' + p.sx.toFixed(3) + ',' + p.sy.toFixed(3) + ')';
-      sh.style.transform = 'translateX(' + p.tx.toFixed(1) + 'px) scale(' + p.shadow.s.toFixed(3) + ')';
+      sh.style.transform = 'translateX(' + p.tx.toFixed(1) + 'px) scale(' + (p.shadow.s * G).toFixed(3) + ')';
       sh.style.opacity = p.shadow.o.toFixed(2);
       sqw.style.filter = p.blur > 0.15 ? 'blur(' + p.blur + 'px)' : '';
       var fi = frontIdx();

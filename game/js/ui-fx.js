@@ -1578,6 +1578,7 @@
       C.margin.dataset.band = ev.band;
       // both dice grow a little; each die's own strip lights the zone it fell in, in plain words
       C.sAtt.el.classList.add('big'); C.sDef.el.classList.add('big');
+      [C.sAtt, C.sDef].forEach(function (S) { if (S.die && S.die.grow) S.die.grow(1.18); });
       if (o && o.kindGrid) {
         for (var fa = 1; fa <= 20; fa++) {
           var kd = LETTER_KIND[o.kindGrid.charAt((fa - 1) * 20 + fD - 1)] || 'none';
@@ -2071,7 +2072,8 @@
     // centred and bottom-anchored on the lane by CSS (left 50% · translate −50% −100%), so it is right even when the screen is
     // still fading in and nothing can be measured yet
     var L = g.laneA || g.laneB;
-    b.style.top = Math.round(L ? Math.max(L[1] - 4, g.desk ? 72 : 46) : (g.desk ? 72 : 46)) + 'px';
+    var bh = b.offsetHeight || (g.desk ? 66 : 50);
+    b.style.top = Math.round(L ? Math.max(L[1] - 4, bh + 2) : bh + 2) + 'px';
     b.dataset.on = '1';
     if (!reduced() && b.animate) b.animate([{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'scale(1.08)', offset: 0.7 }, { opacity: 1, transform: 'scale(1)' }], { duration: 360, easing: 'cubic-bezier(.34,1.56,.64,1)' });
     b._t = setTimeout(function () { b.classList.add('hold'); }, 600);
@@ -2172,7 +2174,7 @@
       c.style.left = Math.round((ax + bx) / 2) + 'px'; c.style.top = Math.round(ay + (C.geo && C.geo.desk ? 30 : 22)) + 'px';
       C.tray.appendChild(c);
       if (!fast && !reduced() && c.animate) c.animate([{ transform: 'translateX(-50%) scale(.3)', opacity: 0 }, { transform: 'translateX(-50%) scale(1.25)', opacity: 1, offset: 0.6 }, { transform: 'translateX(-50%) scale(1)', opacity: 1 }], { duration: 300, easing: 'cubic-bezier(.34,1.56,.64,1)' });
-      if (!fast && lost > 0 && losS.box.animate) losS.box.animate([{ translate: '0 0' }, { translate: (dir * 6) + 'px 0' }, { translate: (-dir * 4) + 'px 0' }, { translate: '0 0' }], { duration: 240 });
+      if (!fast && lost > 0 && losS.ro.animate) losS.ro.animate([{ translate: '0 0' }, { translate: (dir * 6) + 'px 0' }, { translate: (-dir * 4) + 'px 0' }, { translate: '0 0' }], { duration: 240 });
     }
     if (fast || reduced() || !fl.animate) { fl.style.left = Math.round((ax + bx) / 2) + 'px'; fl.classList.add('rest'); pop(); return; }
     var an = fl.animate([{ transform: 'translate(-50%,-50%) scale(.5)', opacity: 0 }, { transform: 'translate(-50%,-50%) scale(1.2)', opacity: 1, offset: 0.2 },
