@@ -930,6 +930,31 @@
     ['sup.kingImmune', 'Kings don\'t get stunned', 'Королей не оглушают']
   ]);
   // ===== /V5:engine =====
+  // ===== V5:battle (battle window: option row, elixir strip, read beat zones, after-effects; docs/V5-supers.md §3.7) =====
+  rows([
+    ['sup.plain', 'STRIKE', 'УДАР'],
+    ['sup.row', 'Super', 'Приём'],
+    ['sup.cost', '{n} elixir', 'эликсир: {n}'],
+    ['sup.need', 'Need {n} more elixir', 'Нужно ещё эликсира: {n}'],
+    ['sup.again', 'AGAIN!', 'ЕЩЁ РАЗ!'],
+    ['sup.ward', 'Ward +2', 'Заслон +2'],
+    ['sup.stunned', 'Stunned!', 'Оглушён!'],
+    ['sup.splash', 'Splash −1 ❤', 'Задело −1 ❤'],
+    ['sup.heal', '+1 ❤', '+1 ❤'],
+    ['fx.elixir', 'Elixir', 'Эликсир'],
+    ['v5b.att.ko', 'K.O.!', 'Сразил!'],
+    ['v5b.att.wound', 'Wounded them', 'Ранил!'],
+    ['v5b.att.none', 'Miss', 'Промах'],
+    ['v5b.att.backfire', 'Bounced back', 'Отпор!'],
+    ['v5b.def.ko', 'Struck down', 'Сражён'],
+    ['v5b.def.wound', 'Wound', 'Ранение'],
+    ['v5b.def.none', 'Blocked!', 'Отбил!'],
+    ['v5b.def.backfire', 'Hit back!', 'Дал отпор!'],
+    ['v5b.hp', '−{n} ❤', '−{n} ❤'],
+    ['v5b.noDmg', 'No damage', 'Без урона'],
+    ['v5b.armour', 'Armour cracked', 'Броня треснула']
+  ]);
+  // ===== /V5:battle =====
   // ------------------------------------------------------------------ language state
   const listeners = [];
   function store() { try { return typeof localStorage !== 'undefined' ? localStorage : (root && root.localStorage) || null; } catch (e) { return null; } }

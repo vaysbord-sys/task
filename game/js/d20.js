@@ -10,8 +10,8 @@
  *   BC.d20.plan(face, seed, opts) → [{t, face, phase}]   the face walk and its timing (pure; tested in node)
  *   BC.d20.teeterFor(face, zones, seed)   the neighbour whose zone differs most from the result's zone
  * V4 (docs/V4-combat.md §3.2, two dice): a roll is a PURE pose of time, so skip = seek(total) and tests can read any ms.
- *   BC.d20.timing2(role, k, rm) → {fly, tumble, teeter, tip, settle, n, bounces, squash, roll, land, total}   role 'att'|'def'
- *   BC.d20.plan2({face, seed, role, k, rm, size, x0, x1, y0, zones?, teeter?}) → P            (pure)
+ *   BC.d20.timing2(role, k, rm, extra?) → {fly, tumble, teeter, tip, settle, n, bounces, squash, roll, land, total}   role 'att'|'def'
+ *   BC.d20.plan2({face, seed, role, k, rm, size, x0, x1, y0, zones?, teeter?, extra?}) → P    (pure)
  *   BC.d20.poseAt(P, t) → {q, tx, ty, sx, sy, shadow:{s,o}, phase, step, contact}         (pure, any t)
  *   die.setPose(pose) · die.idle(t) · die.roll2(o) → Promise · die.seek(t) · die.snap() · die.front
  */
@@ -132,17 +132,22 @@
   // ================================================================== V4: pure pose rolls (§3.2)
   function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
   function easeOut(p, e) { return 1 - Math.pow(1 - clamp(p, 0, 1), e || 2.2); }
-  /** Normal-speed presets (ms). 'att' lands at 800 after the throw; 'def' takes 650 (thrown at 850 → lands 1500). */
-  var PRESET = {   // V41 (owner N4): ~2 s quicker overall — attacker lands at 800 after the throw, defender (thrown at 850) at 1500
-    att: { fly: 110, tumble: 490, teeter: 120, tip: 80, settle: 100, n: 7, bounces: [0.5, 0.2], squash: [0.18, 0.08, 0.04] },
-    def: { fly: 100, tumble: 340, teeter: 150, tip: 60, settle: 100, n: 6, bounces: [0.45, 0.18], squash: [0.16, 0.07, 0.035] }
+  /** Normal-speed presets (ms). 'att' lands at 1050 after the throw; 'def' takes 900 (thrown at 1100 → lands 2000). */
+  // V41 (owner N4) made both dice ~2 s quicker; V5 (owner): "after both dice are thrown, spin them half a second longer" —
+  // each die tumbles +250 ms (attacker lands 1050, defender 2000), so the pair reads as one longer, clearer throw.
+  var PRESET = {
+    att: { fly: 110, tumble: 740, teeter: 120, tip: 80, settle: 100, n: 8, bounces: [0.5, 0.2], squash: [0.18, 0.08, 0.04] },
+    def: { fly: 100, tumble: 590, teeter: 150, tip: 60, settle: 100, n: 7, bounces: [0.45, 0.18], squash: [0.16, 0.07, 0.035] }
   };
-  /** timing at speed k (Normal 1, Fast .5, turbo .1); rm = reduced motion (cross-fade through 4 faces, 100 ms each) */
-  function timing2(role, k, rm) {
+  /** timing at speed k (Normal 1, Fast .5, turbo .1); rm = reduced motion (cross-fade through 4 faces, 100 ms each).
+   *  extra (Normal ms, scaled by k): added to the tumble — V5 reroll: the first throw drops the extra spin (−250) and the
+   *  second throw is a short joint tumble, so a rerolled battle keeps the same TAP time. Never below 120 ms of tumble. */
+  function timing2(role, k, rm, extra) {
     var p = PRESET[role] || PRESET.att; k = k == null ? 1 : k;
     var o = { n: p.n, bounces: p.bounces, squash: p.squash };
     if (rm) { o.fly = 0; o.tumble = 400; o.teeter = 0; o.tip = 0; o.settle = 0; o.n = 3; o.bounces = [0, 0]; o.squash = [0, 0, 0]; }
     else ['fly', 'tumble', 'teeter', 'tip', 'settle'].forEach(function (x) { o[x] = Math.round(p[x] * k); });
+    if (extra && !rm) { o.tumble = Math.max(Math.round(120 * k), o.tumble + Math.round(extra * k)); if (extra < 0) o.n = Math.max(4, o.n - Math.round(-extra / 120)); }
     o.roll = o.fly + o.tumble; o.land = o.roll + o.teeter + o.tip; o.total = o.land + o.settle; o.rm = !!rm;
     return o;
   }
@@ -150,7 +155,7 @@
   /** pure plan: the face walk (adjacent faces, ends on the teeter face), face-change times and ground contacts */
   function plan2(o) {
     o = o || {};
-    var tm = timing2(o.role, o.k, o.rm), R = mulberry32((o.seed >>> 0) || 1), N = tm.n;
+    var tm = timing2(o.role, o.k, o.rm, o.extra), R = mulberry32((o.seed >>> 0) || 1), N = tm.n;
     var teeter = o.teeter || teeterFor(o.face, o.zones, o.seed || 1);
     var path = [teeter], cur = teeter;
     for (var i = 0; i < N; i++) { var nb = neighbours(cur).filter(function (x) { return x !== path[1] && x !== o.face; }); cur = nb[Math.floor(R() * nb.length)]; path.unshift(cur); }

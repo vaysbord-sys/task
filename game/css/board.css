@@ -1146,3 +1146,143 @@ html[data-motion="reduced"] .board.v2 .u-cls, html[data-motion="reduced"] .board
 body:has(.cine) .adv-phone, body:has(.cine) .adv-desk{ visibility:hidden; }
 html[data-motion="reduced"] .adv{ transition:opacity .2s; transform:none !important; }
 /* ===== /V5:board ===== */
+/* ===== V5:battle ===== */
+/* (0) the one-shot layout probe (ui-fx measure()): every intro class on, nothing animating, so rects are final */
+.cine-v4.v5-measure *, .cine-v4.v5-measure{ transition:none !important; animation:none !important; }
+/* (1) quips: speech bubbles in a lane ABOVE the heads (over the plates on desktop, between plates and heads on phones) or,
+   after the result on phones, in the gap between the dice tray and TAP. Never over a face; taps pass to the stage except on
+   the bubble itself (a tap dismisses it). */
+.quip{ position:absolute; z-index:10; box-sizing:border-box; width:max-content; padding:.42em .8em .48em; border-radius:16px; background:rgba(255,252,244,.97); color:#1A0840;
+  font:800 14px/1.18 var(--f-ui); text-align:center; box-shadow:0 0 0 2.5px var(--q-team, #7C3AED), 0 6px 16px rgba(0,0,0,.4); transform-origin:var(--tail, 50%) 100%;
+  transition:opacity .18s, transform .18s; pointer-events:auto; cursor:pointer; text-wrap:balance; }
+.quip[data-team="tk"]{ --q-team:var(--tk, #7C3AED); --q-hi:var(--tk-hi, #C4B5FD); }
+.quip[data-team="mr"]{ --q-team:var(--mr, #FF9F1C); --q-hi:var(--mr-hi, #FFD08A); }
+.quip[data-team="cn"]{ --q-team:var(--cn, #1FA463); --q-hi:var(--cn-hi, #6EE7B7); }
+.quip::after{ content:''; position:absolute; left:var(--tail, 50%); width:14px; height:10px; margin-left:-7px; background:rgba(255,252,244,.97); }
+.quip.tail-down::after{ top:calc(100% - 1px); clip-path:polygon(0 0, 100% 0, 50% 100%); filter:drop-shadow(0 2.5px 0 var(--q-team, #7C3AED)); }
+.quip.tail-up{ transform-origin:var(--tail, 50%) 0; }
+.quip.tail-up::after{ bottom:calc(100% - 1px); clip-path:polygon(50% 0, 100% 100%, 0 100%); filter:drop-shadow(0 -2.5px 0 var(--q-team, #7C3AED)); }
+.quip .q-name{ display:none; font:900 .82em/1 var(--f-display); color:var(--q-team, #7C3AED); text-transform:uppercase; letter-spacing:.3px; margin-right:.4em; }
+.quip.lane-c .q-name{ display:inline; }
+.quip[data-kind="win"]{ background:#FFF6D6; } .quip[data-kind="win"]::after{ background:#FFF6D6; }
+.quip.out{ opacity:0; transform:scale(.85); pointer-events:none; }
+@media (min-width:1000px) and (min-height:600px){ .quip{ border-radius:20px; box-shadow:0 0 0 3px var(--q-team, #7C3AED), 0 8px 22px rgba(0,0,0,.45); } .quip .q-name{ display:inline; } }
+html[data-motion="reduced"] .quip{ transition:opacity .15s; }
+/* (3) the super row next to STOP: plain · the hero's super · «Натиск» — radio buttons with exact odds and cost pips */
+.sup-row{ position:relative; display:flex; gap:6px; justify-content:center; }
+.sup-row.gone{ opacity:0; transform:scale(.8); transition:opacity .2s, transform .2s; pointer-events:none; }
+.sup-b{ position:relative; display:flex; align-items:center; gap:5px; box-sizing:border-box; width:min(31vw, 132px); height:44px; padding:0 7px; border:0; border-radius:14px;
+  background:var(--grad-dark); color:var(--text); box-shadow:0 4px 0 var(--ink); cursor:pointer; text-align:left; transition:transform .1s, box-shadow .2s, filter .2s; }
+.sup-b.s-plain{ justify-content:center; text-align:center; }
+.sup-b .sb-t{ display:flex; flex-direction:column; gap:3px; min-width:0; flex:1 1 auto; }
+.sup-b.s-plain .sb-t{ align-items:center; }
+.sup-b .sb-n{ font:900 13px/1 var(--f-display); text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sup-b .sb-s{ display:flex; align-items:center; gap:4px; min-width:0; font:800 11px/1 var(--f-ui); color:var(--gold); white-space:nowrap; }
+.sup-b .sb-s b{ font-weight:800; overflow:hidden; text-overflow:ellipsis; }
+.sup-b .pips{ display:inline-flex; gap:2px; flex:none; }
+.sup-b .pips i{ width:6px; height:9px; border-radius:3px; background:rgba(255,255,255,.15); box-shadow:inset 0 0 0 1px rgba(255,255,255,.2); }
+.sup-b .pips i.on{ background:linear-gradient(180deg, #E9D5FF, #A855F7); box-shadow:0 0 4px rgba(168,85,247,.8); }
+.sup-b .pips i.miss{ background:transparent; box-shadow:inset 0 0 0 1.5px #FF6B8A; }
+.sup-b .vfx-art{ flex:none; width:24px; height:24px; }
+.sup-b.on{ background:var(--grad-orange); box-shadow:0 4px 0 var(--orange-lo), 0 0 18px 3px rgba(255,201,60,.55); }
+.sup-b.on .sb-s{ color:#fff; }
+.sup-b.on .pips i.on{ background:#fff; box-shadow:0 0 5px #fff; }
+.sup-b.poor{ filter:grayscale(.85) brightness(.75); cursor:not-allowed; }
+.sup-b.poor .sb-s b{ text-decoration:line-through; text-decoration-thickness:1.5px; opacity:.7; }
+.sup-b.wiggle{ animation:supWiggle .32s ease; }
+@keyframes supWiggle{ 20%{ translate:-4px 0; } 40%{ translate:4px 0; } 60%{ translate:-3px 0; } 80%{ translate:2px 0; } }
+.sup-b:active:not(.poor){ transform:translateY(3px); }
+.sup-b:focus-visible{ outline:3px solid #fff; outline-offset:2px; }
+.sup-tip{ position:absolute; left:50%; bottom:calc(100% + 8px); translate:-50% 0; padding:6px 10px; border-radius:10px; background:rgba(15,4,36,.94); color:#FFB3C8; white-space:nowrap;
+  font:800 12px/1 var(--f-ui); box-shadow:inset 0 0 0 1.5px #FF6B8A; opacity:0; transition:opacity .15s; pointer-events:none; }
+.sup-tip.on{ opacity:1; }
+@media (min-width:1000px) and (min-height:600px){
+  .sup-row{ gap:10px; }
+  .sup-b{ width:200px; height:52px; padding:0 10px; gap:8px; border-radius:16px; }
+  /* desktop: STOP stays in the middle of the tray (no chooser lift); the option row sits just under the tray, between the
+     dice tray and the screen's foot — never over the dice or the fighters' feet */
+  .cine-v4.has-sups .hold-zone{ top:calc(min(64.2%, 100% - var(--tray-h) - var(--below)) + 14px); }
+  .cine-v4.has-sups .sup-row{ position:absolute; left:50%; top:calc(var(--tray-h) - 2px); translate:-50% 0; }
+  .cine-v4.has-sups .hold-zone:has(.stop-btn) .hold-hint{ display:none; }
+  .sup-b .sb-n{ font-size:15px; } .sup-b .sb-s{ font-size:13px; }
+  .sup-b .pips i{ width:8px; height:11px; }
+  .sup-b .vfx-art{ width:32px; height:32px; }
+}
+/* phones: the row is a bit taller than the old chooser — the tray steps up so it never sits on it; the kind word is on the
+   plain button (and the plate chip), so the super buttons keep only pips + % */
+@media (max-width:999px){
+  .cine-v4.has-sups{ --below:226px; }
+  .sup-b:not(.s-plain) .sb-k{ display:none; }
+}
+@media (max-height:700px) and (max-width:999px){ .cine-v4.has-sups{ --below:200px; } }
+@media (max-width:380px){ .sup-row{ gap:4px; } .sup-b{ padding:0 5px; gap:3px; } .sup-b .sb-n{ font-size:12px; } .sup-b .sb-s{ font-size:10px; } .sup-b .vfx-art{ width:20px; height:20px; } }
+/* elixir in the battle window: five drops in each plate's badge row; armed cost glows, spent drops drain at the throw */
+.pl-elx{ display:inline-flex; gap:2px; align-items:center; height:22px; padding:0 5px; border-radius:11px; background:rgba(21,6,48,.62); box-shadow:inset 0 0 0 1.5px rgba(168,85,247,.35); }
+.pl-elx i{ width:9px; height:12px; border-radius:50% 50% 50% 50% / 60% 60% 40% 40%; background:rgba(255,255,255,.14); transition:background .2s, transform .2s, opacity .2s; }
+.pl-elx i.on{ background:linear-gradient(180deg, #E9D5FF, #A855F7 70%, #7C3AED); box-shadow:0 0 4px rgba(168,85,247,.7); }
+.pl-elx i.on.spend{ background:linear-gradient(180deg, #FFF3B0, #FFC93C); box-shadow:0 0 6px rgba(255,201,60,.9); animation:elxSpend .7s ease-in-out infinite alternate; }
+.pl-elx i.drain{ background:rgba(255,255,255,.1); animation:elxDrain .35s ease-out; }
+@keyframes elxSpend{ from{ transform:scale(1); } to{ transform:scale(1.25); } }
+@keyframes elxDrain{ 0%{ transform:scale(1.4); background:#FFF3B0; } 100%{ transform:scale(1); } }
+@media (min-width:1000px) and (min-height:600px){ .pl-elx{ height:26px; gap:3px; padding:0 7px; border-radius:13px; } .pl-elx i{ width:12px; height:16px; } }
+html[data-motion="reduced"] .pl-elx i{ animation:none !important; }
+/* the super banner: stamped above the heads when a super is armed (yours or the AI's), shrinks to 70 % while it waits */
+.sup-banner{ position:absolute; z-index:11; left:50%; translate:-50% -100%; width:max-content; display:flex; align-items:center; gap:8px; padding:6px 14px 6px 8px; border-radius:18px; max-width:calc(100% - 20px); box-sizing:border-box;
+  background:linear-gradient(180deg, rgba(60,24,140,.96), rgba(26,8,64,.96)); box-shadow:0 0 0 2.5px var(--b-team, var(--gold)), 0 8px 22px rgba(0,0,0,.5); pointer-events:none;
+  transform-origin:50% 0; transition:transform .25s var(--ease-out), opacity .2s; }
+.sup-banner[data-team="tk"]{ --b-team:var(--tk-hi, #C4B5FD); } .sup-banner[data-team="mr"]{ --b-team:var(--mr-hi, #FFD08A); } .sup-banner[data-team="cn"]{ --b-team:var(--cn-hi, #6EE7B7); }
+.sup-banner .vfx-art{ flex:none; width:38px; height:38px; }
+.sup-banner .bn-t{ display:flex; flex-direction:column; gap:2px; min-width:0; }
+.sup-banner b{ font:900 18px/1 var(--f-display); color:var(--gold); text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sup-banner small{ font:700 12px/1.15 var(--f-ui); color:var(--text); }
+.sup-banner.hold{ transform:scale(.7); }
+.sup-banner.out{ opacity:0; transform:scale(.6); }
+@media (min-width:1000px) and (min-height:600px){ .sup-banner{ padding:8px 20px 8px 10px; gap:12px; } .sup-banner .vfx-art{ width:52px; height:52px; } .sup-banner b{ font-size:26px; } .sup-banner small{ font-size:15px; } }
+body:has(.sup-banner[data-on="1"]) .toasts{ opacity:0; transition:opacity .15s; }      /* a board toast never covers the banner */
+.plate4 .pchip.sup-armed{ background:linear-gradient(180deg, #FFE58A, #FFC93C); color:var(--ink); box-shadow:0 0 0 2px var(--ink), 0 0 10px rgba(255,201,60,.7); }
+.cine-v4 .pf-chip.sup{ background:linear-gradient(180deg, #C084FC, #7C3AED); color:#fff; max-width:calc(100% - 24px); overflow:hidden; text-overflow:ellipsis; }
+.cine-v4 .slot.big .pf-chip.sup{ opacity:0; transition:opacity .15s; }      /* the read beat's margin chip takes the tray's top edge */
+.ro .tot .mod.sup{ color:#E9D5FF; }
+.ro.pierced .tot .mod{ text-decoration:line-through; text-decoration-color:#FF6B8A; text-decoration-thickness:2px; opacity:.7; }
+.ro.cracked .tot{ text-decoration:line-through; text-decoration-color:#9A92B8; }
+.stamp.again{ color:#E9D5FF; font-size:44px; top:42%; z-index:12; }
+/* (2) dice clarity: both dice grow in the read beat; each strip names its zone in plain words; the margin flies */
+.cine-v4 .slot .dbox{ transition:transform .22s var(--ease-spring, cubic-bezier(.34,1.56,.64,1)); transform-origin:50% 92%; }
+.cine-v4 .slot.big .dbox{ transform:scale(1.18); }
+.strip-cap.dz{ align-self:center; max-width:100%; padding:3px 9px; border-radius:9px; font:900 12px/1.1 var(--f-display); text-transform:uppercase; letter-spacing:.3px; color:#fff;
+  background:#55467F; box-shadow:0 0 0 2px var(--ink); animation:popIn .26s var(--ease-stamp); }
+.strip-cap.dz.k-ko{ background:linear-gradient(180deg, #FFD34D, #FF6A3D); color:var(--ink); }
+.strip-cap.dz.k-wound{ background:#FF8A2A; color:var(--ink); }
+.strip-cap.dz.k-none{ background:#6B5C99; }
+.strip-cap.dz.k-backfire{ background:#E0457A; }
+.slot.lose .strip-cap.dz{ filter:saturate(1.6); }
+@media (min-width:1000px) and (min-height:600px){ .strip-cap.dz{ font-size:15px; padding:4px 12px; } }
+@media (min-width:1000px) and (min-height:600px) and (max-height:820px){ .strip-cap.dz{ font-size:12px; padding:2px 10px; } }
+@media (max-height:700px) and (max-width:999px){ .strip-cap.dz{ font-size:10.5px; padding:2px 7px; } }
+.m-fly{ position:absolute; z-index:4; display:flex; align-items:center; gap:2px; transform:translate(-50%,-50%); pointer-events:none; white-space:nowrap; }
+.m-fly b{ font:900 26px/1 var(--f-display); color:var(--gold); }
+.m-fly i{ font-style:normal; font:900 20px/1 var(--f-ui); color:#fff; display:inline-block; }
+.m-fly[data-dir="l"]{ flex-direction:row-reverse; }
+.m-fly[data-dir="l"] i{ transform:scaleX(-1); }
+.m-fly.rest{ transform:translate(-50%,-50%); }
+.cine-v4 .tray:has(.m-fly) .vs{ opacity:0; transition:opacity .15s; }
+.m-cost{ position:absolute; z-index:4; transform:translateX(-50%); padding:3px 8px; border-radius:10px; white-space:nowrap; pointer-events:none;
+  font:900 15px/1 var(--f-display); background:rgba(15,4,36,.9); box-shadow:0 0 0 2px var(--ink); }
+.m-cost.hurt{ color:var(--heart, #FF4D6D); box-shadow:0 0 0 2px var(--ink), inset 0 0 0 1.5px rgba(255,77,109,.6); }
+.m-cost.safe{ color:#C9BDF0; font-size:12px; }
+@media (min-width:1000px) and (min-height:600px){ .m-fly b{ font-size:36px; } .m-fly i{ font-size:26px; } .m-cost{ font-size:20px; padding:4px 10px; } .m-cost.safe{ font-size:15px; } }
+/* VFX: a procedural SVG stand-in (or the cut sprite, assets/vfx/<id>.webp) at the fighters' lower halves — never the faces */
+.vfx{ position:absolute; pointer-events:none; z-index:2; will-change:transform, opacity; }
+.cine-world > .vfx{ z-index:0; }
+.vfx .vfx-art, .vfx-art{ display:block; }
+.vfx .vfx-art{ width:100%; height:100%; }
+.vfx-art svg, .vfx-art img{ display:block; width:100%; height:100%; object-fit:contain; }
+.vfx.flip .vfx-art{ transform:scaleX(-1); }
+.vfx.m-area .vfx-art{ filter:drop-shadow(0 0 12px rgba(255,255,255,.35)); }
+.v5-fly{ position:absolute; z-index:5; transform:translate(-50%,-50%); font:900 26px/1 var(--f-display); color:#fff; white-space:nowrap; pointer-events:none; }
+.v5-fly.heal{ color:#6EE7B7; } .v5-fly.splash{ color:#FFB066; } .v5-fly.stun{ color:#FFE45C; } .v5-fly.immune{ color:#C9BDF0; font-size:20px; }
+.v5-stars{ position:absolute; transform:translate(-50%,-100%); font-size:22px; letter-spacing:2px; pointer-events:none; animation:v5Stars 1.2s linear infinite; }
+@keyframes v5Stars{ 0%{ rotate:-8deg; } 50%{ rotate:8deg; } 100%{ rotate:-8deg; } }
+.bdg.v5p{ padding:0 7px; } .bdg.v5p.ward{ box-shadow:inset 0 0 0 1.5px #9AD1FF; } .bdg.v5p.stun{ box-shadow:inset 0 0 0 1.5px #FFE45C; }
+html[data-motion="reduced"] .v5-stars{ animation:none; }
+/* ===== /V5:battle ===== */

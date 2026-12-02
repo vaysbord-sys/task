@@ -938,7 +938,27 @@
       if (S.cries) vs.slice(0, 2).forEach(function (id, k) { cryVoices(id, { tail: 'echo' }, 0.45, k * 0.5).forEach(function (v) { out.push(v); }); });
       out.push(['taikoDon', 1.1, 1, 1]);
       return out;
-    } }
+    } },
+    // ===== V5:battle — supers in the battle window (docs/V5-supers.md §3.6) =====
+    /** one elixir drop drains into the throw: a glassy blip that climbs with each drop (o.k = drop index) */
+    elixir: { v: function (o) { const k = Math.max(0, Math.min(6, o.k || 0)); return [['spirit', 0, 0.22, 1.25 + 0.08 * k]]; }, h: 'tick' },
+    /** a super is armed: the army's bell + a flourish by type family (strike / guard / tempo / mind) */
+    superArm: { v: function (o) {
+      const t = o.type || 'charge', M = A(o) === 'maurya', out = [[bell(o), 0, 0.45, 1]];
+      if (/^(cleave|pierce|volley|dmg|hit|charge)/.test(t)) out.push(['whooshUp', 0.03, 0.6, 1], [M ? 'tablaDha' : 'taikoDon', 0.12, 0.5, 1]);
+      else if (/^(ward|guard|heal|armour|shield)/.test(t)) out.push(['shieldClang', 0.04, 0.45, M ? 0.9 : 1]);
+      else if (/^(reroll|fate|luck|swap)/.test(t)) out.push([pluck(o), 0.05, 0.5, st(7)], [pluck(o), 0.12, 0.5, st(12)]);
+      else out.push(['spirit', 0.05, 0.5, 1], [pluck(o), 0.1, 0.4, st(5)]);
+      return out;
+    } },
+    /** a super's VFX lands, by its VFX kind: proj (a flight), area (a ring/drum), slash (steel) */
+    superFx: { v: function (o) {
+      const k = o.kind || 'area', M = A(o) === 'maurya';
+      if (k === 'proj') return [['arrowWhizz', 0, 0.6, 1], ['whoosh', 0.02, 0.5, 1.2]];
+      if (k === 'slash') return [[M ? 'manjira' : 'steel', 0, 0.7, 1], ['whoosh', 0, 0.45, 0.9]];
+      return [[M ? 'tablaDha' : 'taikoBig', 0, 0.6, 0.9], ['gong', 0.04, 0.3, 1.1]];
+    }, h: 'hit' }
+    // ===== /V5:battle =====
   };
   const ALIAS = {
     pick: 'select', place: 'move', 'dice-land': 'land', diceLand: 'land', dieLand: 'land', roll: 'tick',

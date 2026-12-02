@@ -558,14 +558,38 @@
         C.power = power; C.holdF = f; C.idleStop = !!idle;
         if (!idle && !power) A().sound('tap');
         cleanup();
-        resolve({ special: !!C.special, power: power });
+        resolve({ special: !!C.special, power: power, super: !!C.super });
       }
       function press(e) {
         if (e) { e.preventDefault(); e.stopPropagation(); }
         stop(dialPos(performance.now() - t0), false);
       }
+      // V5: the option row (radio) — arm before STOP; an unaffordable super wiggles and says what is missing
+      var SLOTS = C.supRow ? ['plain', 'hero', 'charge'].filter(function (x) { return C.supBtn[x]; }) : [];
+      function tipPoor(b) {
+        A().sound('illegal');
+        if (!reduced() && b.animate) b.animate([{ translate: '0 0' }, { translate: '-6px 0' }, { translate: '6px 0' }, { translate: '-3px 0' }, { translate: '0 0' }], { duration: 260 });
+        if (C.supTip) { C.supTip.textContent = T('sup.need', { n: b._op.missing }); C.supTip.classList.add('on'); clearTimeout(C.supTip._t); C.supTip._t = setTimeout(function () { C.supTip.classList.remove('on'); }, 1600); }
+      }
+      function pick(slot) {
+        var b = C.supBtn && C.supBtn[slot];
+        if (done || !b) return false;
+        if (!b._op.affordable) { tipPoor(b); return false; }
+        if (C.armed === slot) return true;
+        A().sound('tap'); C.arm(slot); ghost(); armIdle();
+        if (slot === 'charge' && coachHand) { var cc = C.hz.querySelector('.cine-coach'); coachHand.remove(); coachHand = null; if (cc) cc.remove(); }
+        return true;
+      }
+      SLOTS.forEach(function (slot) { C.supBtn[slot].addEventListener('click', function (e) { e.stopPropagation(); pick(slot); }); });
+      TEST.arm = function (slot) { return pick(slot); };
       function key(e) {
         if (done) return;
+        if (SLOTS.length && /^[123sS]$/.test(e.key)) {
+          e.preventDefault(); e.stopPropagation();
+          if (e.key === 's' || e.key === 'S') { var ok = SLOTS.filter(function (x) { return C.supBtn[x]._op.affordable; }); pick(ok[(ok.indexOf(C.armed) + 1) % ok.length]); }
+          else pick(['plain', 'hero', 'charge'][+e.key - 1]);
+          return;
+        }
         if ((e.key === 's' || e.key === 'S') && C.bS) { e.preventDefault(); e.stopPropagation(); C.setSpecial(!C.special); ghost(); armIdle(); return; }
         if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) press(); return; }
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); }
@@ -581,12 +605,12 @@
         document.removeEventListener('keydown', key, true);
         C.fAtt.classList.remove('tremble', 'crouch'); C.ghost.classList.remove('on'); C.hint.classList.remove('on');
         if (coachHand) { var cc = C.hz.querySelector('.cine-coach'); coachHand.remove(); if (cc) cc.remove(); coachHand = null; }
-        TEST.release = null; TEST.holdF = null; TEST.stopAt = null; TEST.dial = null;
+        TEST.release = null; TEST.holdF = null; TEST.stopAt = null; TEST.dial = null; TEST.arm = null;
       }
       C.hold.addEventListener('pointerdown', press);
       document.addEventListener('keydown', key, true);
-      if (C.bN) C.bN.addEventListener('click', function (e) { e.stopPropagation(); if (!done && C.special) { A().sound('tap'); C.setSpecial(false); ghost(); armIdle(); } });
-      if (C.bS) C.bS.addEventListener('click', function (e) {
+      if (C.bN && !C.supRow) C.bN.addEventListener('click', function (e) { e.stopPropagation(); if (!done && C.special) { A().sound('tap'); C.setSpecial(false); ghost(); armIdle(); } });
+      if (C.bS && !C.supRow) C.bS.addEventListener('click', function (e) {
         e.stopPropagation();
         if (done || C.special) return;
         A().sound('tap'); C.setSpecial(true); ghost();
@@ -595,7 +619,7 @@
       });
       C.x.addEventListener('click', function (e) { e.stopPropagation(); A().sound('tap'); cancel(); });
       // test hooks: stopAt(pos) stops the runner at pos; release(f) keeps the V3 meaning (f in the old gold window → a gold STOP)
-      TEST.stopAt = function (pos) { stop(pos, false); return { special: !!C.special, power: C.power }; };
+      TEST.stopAt = function (pos) { stop(pos, false); return { special: !!C.special, power: C.power, super: !!C.super }; };
       TEST.release = function (f) { var g = C.ring.g0, pos = f >= ARC[0] && f <= ARC[1] ? (g + DIAL.gold / 2) % 1 : (g + 0.5) % 1; return TEST.stopAt(pos); };
       TEST.holdF = function () { return dialPos(performance.now() - t0); };
       TEST.dial = function () { return { pos: dialPos(performance.now() - t0), gold: [C.ring.g0, (C.ring.g0 + DIAL.gold) % 1], lap: DIAL.lap, idle: DIAL.idle }; };
@@ -637,9 +661,10 @@
       C.root.classList.add('show-p');
       return at(50);
     }).then(function () {
-      if (C.cry.text) C.bubble.classList.add('on');
+      if (C.v4) { if (C.human || !(C.super || C.special)) preQuips(C, 0); }        // V5: the attacker's line, then the defender's retort
+      else if (C.cry.text) C.bubble.classList.add('on');
       if (cries()) A().sound('cry', { voice: C.cry.voice, army: army });
-      setTimeout(function () { C.bubble.classList.add('out'); cryDone = true; }, (rm ? 1200 : 1350) * (k || 1));
+      if (!C.v4) setTimeout(function () { C.bubble.classList.add('out'); cryDone = true; }, (rm ? 1200 : 1350) * (k || 1));
       if (C.special && !C.human) { stamp(C.stage, T('fx.special'), 'special', 700); A().sound('perfect'); }
       return at(100);
     }).then(function () {
@@ -1044,9 +1069,22 @@
     if (ev.v === 4 || (C && C.v4) || isV4(ctx.prev)) {
       if (C && C.v4) return rollAndResult4(C, ev, ctx, related);
       closeCur();
-      C = build4(ctx.prev, ev.from, ev.to, ctx.view, { special: !!ev.special });
+      C = build4(ctx.prev, ev.from, ev.to, ctx.view, { special: !!ev.special, super: !!ev.super && !ev.special });
       if (!C) return Promise.resolve(null);
       CUR = C; C.openedAt = performance.now();
+      // V5: an AI super / «Натиск» is shown before its throw — an armed chip on its plate and the banner (the human sees what hit them)
+      if (ev.super || ev.special) {
+        var opAI = C.opOf ? C.opOf(ev.special ? 'charge' : 'hero') : null, kk = kOf() || 1;
+        setTimeout(function () {
+          if (!C.root.parentNode || C.skipAll) return;
+          var nm = opAI ? nameOf(opAI.name) : T('sup.t.charge');
+          C.pAtt.querySelector('.pl-chips').appendChild(h('span.pchip.sup-armed', { 'data-testid': 'sup-armed' }, '⚡ ' + nm));
+          if (opAI) showBanner(C, opAI, C.tmAtt);
+          A().sound('superArm', { type: opAI ? opAI.type : 'charge', army: ui().audioArmy(C.att) });
+          if (C.elxAtt && opAI) C.elxAtt.preview(opAI.cost);
+        }, 150 * kk);
+        // the banner is the AI's pre-throw line (its super's quip) — no attacker / defender bubbles under it this time
+      }
       // AI / scripted attack: the intro, then the AI throws by itself (no HOLD ring). A tap before the throw skips to the TAP.
       C.root.addEventListener('pointerdown', function (e) { if (C.phase === 'intro' || C.phase === 'hold') { e.stopPropagation(); C.skipAll = true; if (C.skipIntro) C.skipIntro(); } });
       return intro(C, true).then(function () {
@@ -1078,8 +1116,12 @@
      The promise of play() resolves only after the tap and the fade-out, so the shell keeps the clock paused until then. */
   // V41 (owner N4): both dice ~2 s quicker than the v3 build — attacker lands 0.8 s after the throw, defender 1.5 s; the result
   // sequence and the TAP move earlier by the same amount (K.O. TAP < 5 s after the throw at Normal; Fast ×0.5)
-  var BASE_T = { aiThrow: 600, A: 800, roAtt: 830, dStart: 850, D: 1500, cmp: 1540, R: 1640, fade: 240, tap: { minor: 3100, wound: 3700, ko: 4950 } };
-  var RM_T = { aiThrow: 400, A: 400, roAtt: 450, dStart: 500, D: 900, cmp: 950, R: 1000, fade: 200, tap: { minor: 2000, wound: 2300, ko: 2800 } };
+  // V5 (owner): both dice spin ~0.5 s longer (A 1050, D 2000), then a 400 ms "read" beat (cmp → R): both dice grow, each
+  // die lights its result zone in plain words and the margin flies from the winner's die to the loser's with the ❤ cost.
+  // K.O. TAP 5.45 s ≤ the 5.5 s pace gate. A rerolled throw (V5 reroll super) drops the extra spin on its first exchange and
+  // re-tumbles both dice together for `reroll` ms, so it keeps the same TAP time.
+  var BASE_T = { aiThrow: 600, A: 1050, roAtt: 1080, dStart: 1100, D: 2000, cmp: 2040, R: 2440, fade: 240, reroll: 500, tap: { minor: 3700, wound: 4300, ko: 5450 } };
+  var RM_T = { aiThrow: 400, A: 400, roAtt: 450, dStart: 500, D: 900, cmp: 950, R: 1150, fade: 200, reroll: 300, tap: { minor: 2150, wound: 2450, ko: 2950 } };
   var SPEED_K = { normal: 1, fast: 0.5, turbo: 0.1 };
   /** the §3.2 table for a result group ('minor' | 'wound' | 'ko') at a speed ('normal' | 'fast' | 'turbo' | 'rm') — pure */
   function timeline(group, speed) {
@@ -1163,27 +1205,35 @@
     var ro = h('div.ro', { 'data-testid': 'ro-' + role }, h('span.lab', T('fx.slot.' + role)), tot);
     sl.appendChild(box); sl.appendChild(ro);
     var S = { el: sl, die: die, box: box, ro: ro, tot: tot, role: role };
-    if (role === 'def') {
-      S.cap = h('div.strip-cap', { 'data-testid': 'strip-cap' }, '');
-      S.strip = h('div.strip', { 'data-testid': 'strip-def' });
-      S.cells = [];
-      for (var f = 1; f <= 20; f++) { var c = h('i', { 'data-face': f }); S.cells.push(c); S.strip.appendChild(c); }
-      sl.appendChild(h('div.strip-wrap', S.cap, S.strip));
+    // V5: BOTH dice get a 20-cell strip: the defender's lights before its throw (what each of its faces would give); the
+    // attacker's lights in the read beat (what each attacker face gives against the defender's actual roll). Its caption
+    // turns into the plain-words zone the die landed in («Промах» · «Ранение» · «Сражён»).
+    S.cap = h('div.strip-cap', { 'data-testid': role === 'def' ? 'strip-cap' : 'strip-cap-att' }, '');
+    S.strip = h('div.strip', { 'data-testid': 'strip-' + role });
+    S.cells = [];
+    for (var f = 1; f <= 20; f++) { var c = h('i', { 'data-face': f }); S.cells.push(c); S.strip.appendChild(c); }
+    sl.appendChild(h('div.strip-wrap', S.cap, S.strip));
+    function mods(mod, sup) {
+      var base = (mod || 0) - (sup || 0), out = '';
+      if (base) out += '<span class="mod">' + (base > 0 ? '+' : '−') + Math.abs(base) + '</span>';
+      if (sup) out += '<span class="mod sup">⚡' + (sup > 0 ? '+' : '−') + Math.abs(sup) + '</span>';
+      return out;
     }
-    S.preview = function (mod) {
-      tot.innerHTML = '<span class="pv">🎲</span>' + (mod ? '<span class="mod">' + (mod > 0 ? '+' : '−') + Math.abs(mod) + '</span>' : '');
+    S.preview = function (mod, sup) {
+      tot.innerHTML = '<span class="pv">🎲</span>' + mods(mod, sup);
       ro.dataset.mod = String(mod || 0);
     };
-    S.show = function (face, mod, pop) {
+    S.show = function (face, mod, pop, sup) {
       var tt = face + (mod || 0);
-      tot.innerHTML = '<span class="fc">' + face + '</span>' + (mod ? '<span class="mod">' + (mod > 0 ? '+' : '−') + Math.abs(mod) + '</span><span class="eq">=</span><span class="tt">' + tt + '</span>' : '');
+      tot.innerHTML = '<span class="fc">' + face + '</span>' + (mod ? mods(mod, sup) + '<span class="eq">=</span><span class="tt">' + tt + '</span>' : '');
       ro.dataset.face = String(face); ro.dataset.mod = String(mod || 0); ro.dataset.total = String(tt);
       if (pop && tot.animate) tot.animate([{ transform: 'scale(1.3)' }, { transform: 'scale(1)' }], { duration: 220, easing: 'cubic-bezier(.34,1.56,.64,1)' });
     };
     return S;
   }
 
-  /** build the v4 battle screen DOM for attacker on `from` vs defender on `to` in state s */
+  /** build the v4 battle screen DOM for attacker on `from` vs defender on `to` in state s.
+      opts: {chooser, human, special, super} — V5: humans get the super row (engine supersFor), an AI super arrives armed. */
   function build4(s, from, to, view, opts) {
     opts = opts || {};
     var att = pieceAtSq(s, from), def = pieceAtSq(s, to);
@@ -1197,8 +1247,12 @@
     try { o0 = E().odds(s, from, to, {}); } catch (e) { o0 = null; }
     var canSp = !!opts.chooser;
     if (canSp || opts.special) { try { oS = E().odds(s, from, to, { special: true }); } catch (e) { oS = null; canSp = false; } }
-    var C = { v4: true, s: s, from: from, to: to, att: att, def: def, youIsAtt: youIsAtt, o0: o0, oS: oS, special: !!opts.special, power: false, view: view,
-      hotseat: !!(M.hotseat && M.hotseat()) };
+    // V5: the battle options (plain · hero super · «Натиск»), exact odds without and with PERFECT
+    var sups = null, supsP = null;
+    if ((opts.human || opts.super || opts.special) && E().supersFor) { try { sups = E().supersFor(s, from, to, {}); supsP = sups ? E().supersFor(s, from, to, { power: true }) : null; } catch (e) { sups = null; supsP = null; } }
+    var rowOn = !!(opts.human && sups && sups.some(function (op) { return op.slot === 'hero' || (op.slot === 'charge' && op.affordable); }));
+    var C = { v4: true, s: s, from: from, to: to, att: att, def: def, youIsAtt: youIsAtt, o0: o0, oS: oS, special: !!opts.special, super: !!opts.super && !opts.special, power: false, view: view,
+      hotseat: !!(M.hotseat && M.hotseat()), sups: sups, supsP: supsP, armed: opts.special ? 'charge' : (opts.super ? 'hero' : 'plain') };
     var rootEl = h('div.cine.cine-v3.cine-v4', { 'data-testid': 'cinematic', 'data-phase': 'intro', role: 'dialog', 'aria-label': chAtt.name + ' — ' + chDef.name });
     rootEl.classList.add(youIsAtt ? 'you-att' : 'foe-att');
     rootEl.dataset.you = tmYou; rootEl.dataset.foe = tmFoe;
@@ -1212,8 +1266,15 @@
     pAtt.classList.add(youIsAtt ? 'p-you' : 'p-foe'); pDef.classList.add(youIsAtt ? 'p-foe' : 'p-you');
     var hitChip = h('span.pchip.att', { 'data-testid': 'plate-hit' }, '');
     pAtt.appendChild(h('div.pl-chips', hitChip));
+    // V5: each plate shows its side's elixir (5 drops) in the badge row, so an AI super is readable too
+    var elxOn = !!(sups || (s.players && s.players[att.side] && s.players[att.side].elixir != null && E()._ && E()._.elixirOn && E()._.elixirOn(s)));
+    var elxAtt = null, elxDef = null;
+    if (elxOn) {
+      elxAtt = elixirStrip(Math.min(5, s.players[att.side].elixir || 0), tmAtt); pAtt._bdgs.appendChild(elxAtt);
+      elxDef = elixirStrip(Math.min(5, s.players[def.side].elixir || 0), tmDef); pDef._bdgs.appendChild(elxDef);
+    }
     var cry = cryOf(s, att);
-    var bubble = h('div.cry-bubble.stroke-sm', { 'data-team': tmAtt, 'data-testid': 'cry' }, cry.text || '');
+    var bubble = h('div.cry-bubble.stroke-sm', { 'data-team': tmAtt, 'data-testid': 'cry' }, '');     // V5: replaced by the quips (kept for old hooks)
     bubble.classList.add(youIsAtt ? 'at-you' : 'at-foe');
     var word = h('div.cine-word.stroke', { 'data-testid': 'res-word' }, '');
     var sub = h('div.cine-sub.stroke', { 'data-testid': 'res-ko' }, '');
@@ -1225,11 +1286,18 @@
     var chips = h('div.odds-chips', { 'data-testid': 'odds-chips' });
     var ghost = h('span.hit-ghost', '');
     var tray = h('div.tray', { 'data-testid': 'dice-tray' }, sAtt.el, sDef.el, vs, margin, chips);
-    // hold zone: chooser + HOLD (humans only; the AI throws by itself)
+    // hold zone: the option row + STOP (humans only; the AI throws by itself)
     var hz = h('div.hold-zone');
-    var chooser = null, bN = null, bS = null;
+    var chooser = null, bN = null, bS = null, supRow = null, supTip = null;
     var sp = canSp || opts.special ? (infoOf(s, att) || {}).special : null;
-    if (canSp) {
+    if (rowOn) {
+      supRow = superRow(C, sups, s.players[att.side].elixir || 0);
+      supTip = h('div.sup-tip', { 'aria-live': 'polite' }, '');
+      supRow.appendChild(supTip);
+      hz.appendChild(supRow);
+      bN = C.supBtn.plain || null; bS = C.supBtn.charge || null;          // the lesson coach still points at «Натиск»
+      rootEl.classList.add('has-chooser', 'has-sups');
+    } else if (canSp) {
       bN = h('button.ch-b.ch-normal', { type: 'button', 'data-testid': 'choose-normal' }, h('span.stroke-sm', T('fx.ch.normal')), h('small', headTxt(o0)));
       bS = h('button.ch-b.ch-special', { type: 'button', 'data-testid': 'choose-special' }, h('span.stroke-sm', T('fx.ch.special') + ' · ' + headTxt(oS)),
         h('small', (sp ? sp.name + ' · ' : '') + T('sp.fx.v4')));
@@ -1255,7 +1323,8 @@
     (view && view.root || document.body).appendChild(rootEl);
     Object.assign(C, { root: rootEl, stage: stage, world: world, fAtt: fAtt, fDef: fDef, pAtt: pAtt, pDef: pDef, bubble: bubble, word: word, sub: sub, rays: rays,
       sAtt: sAtt, sDef: sDef, vs: vs, margin: margin, chips: chips, ghost: ghost, tray: tray, hz: hz, hold: hold, ring: ring, hint: hint, chooser: chooser, bN: bN, bS: bS,
-      sp: sp, x: x, cry: cry, tmAtt: tmAtt, tmDef: tmDef, chAtt: chAtt, chDef: chDef, skipHint: skipHint, tap: tap, resSeq: resSeq, fx: fx, hitChip: hitChip, dieSize: dieSize });
+      sp: sp, x: x, cry: cry, tmAtt: tmAtt, tmDef: tmDef, chAtt: chAtt, chDef: chDef, skipHint: skipHint, tap: tap, resSeq: resSeq, fx: fx, hitChip: hitChip, dieSize: dieSize,
+      supRow: supRow, supTip: supTip, elxAtt: elxAtt, elxDef: elxDef });
     C.setPhase = function (ph) { C.phase = ph; rootEl.dataset.phase = ph; resSeq.dataset.phase = ph; };
     if (sAtt.die) { sAtt.die.show(20); sAtt.die.el.dataset.phase = 'idle'; }
     if (sDef.die) { sDef.die.show(20); sDef.die.el.dataset.phase = 'idle'; sDef.die.el.classList.add('waiting'); }
@@ -1267,30 +1336,56 @@
       });
       chips.appendChild(ghost);
     }
-    C.setSpecial = function (on, quiet) {
-      C.special = !!on && !!oS;
-      var o = C.special ? oS : o0;
-      if (bN) { bN.classList.toggle('on', !C.special); bS.classList.toggle('on', C.special); bN.setAttribute('aria-pressed', String(!C.special)); bS.setAttribute('aria-pressed', String(C.special)); }
+    /** the option record for a slot (plain | hero | charge), from supersFor (power = with PERFECT) */
+    function opOf(slot, power) {
+      var L = power ? supsP : sups;
+      return L ? L.filter(function (op) { return op.slot === slot; })[0] || null : null;
+    }
+    C.opOf = opOf;
+    function oddsFor(slot, power) {
+      var op = opOf(slot, power);
+      if (op) return op.odds;
+      try { return E().odds(s, from, to, { special: slot === 'charge', super: slot === 'hero', power: !!power }); } catch (e) { return slot === 'charge' ? oS : o0; }
+    }
+    /** arm an option: chips, the plate's headline, the readout preview, PERFECT ghost / MAX, elixir preview, banner */
+    C.arm = function (slot, quiet) {
+      if (slot !== 'plain' && sups && !opOf(slot)) slot = 'plain';
+      if (slot === 'charge' && !sups && !oS) slot = 'plain';
+      C.armed = slot; C.special = slot === 'charge'; C.super = slot === 'hero';
+      var op = opOf(slot), o = oddsFor(slot, false);
+      if (supRow) {
+        supRow.dataset.armed = slot;
+        Object.keys(C.supBtn).forEach(function (k) { var b = C.supBtn[k]; b.classList.toggle('on', k === slot); b.setAttribute('aria-checked', String(k === slot)); });
+      }
+      if (chooser) { bN.classList.toggle('on', !C.special); bS.classList.toggle('on', C.special); bN.setAttribute('aria-pressed', String(!C.special)); bS.setAttribute('aria-pressed', String(C.special)); }
       renderChips(o);
-      hitChip.textContent = '⚔ ' + headTxt(o);
-      sAtt.preview(o && o.atk ? o.atk.mod : 0);
+      hitChip.textContent = (slot === 'plain' ? '⚔ ' : '⚡ ') + headTxt(o);
+      sAtt.preview(o && o.atk ? o.atk.mod : 0, o ? supAimOf(o.atk && o.atk.lines) : 0);
       sDef.preview(o && o.def ? o.def.mod : 0);
+      sDef.ro.classList.toggle('pierced', !!(op && op.type === 'pierce'));
       ring.setMax(maxed());
-      if (C.special && !quiet) { A().sound('perfect'); stamp(stage, T('fx.special'), 'special', 400 / Math.max(0.01, kOf())); }
+      if (elxAtt) elxAtt.preview(op ? op.cost : 0);
+      C.opCur = op;
+      if (C.geo && (opts.human || !quiet)) { if (slot === 'plain') hideBanner(C); else showBanner(C, op || { slot: 'charge', vfx: 'fx_charge', name: { en: 'Charge', ru: 'Натиск' }, line: null, fx: 'sup.fx.charge' }, tmAtt); }
+      if (!quiet && slot !== 'plain') { A().sound('superArm', { type: op ? op.type : 'charge', army: ui().audioArmy(att) }); if (!sups) stamp(stage, T('fx.special'), 'special', 400 / Math.max(0.01, kOf())); }
     };
+    C.setSpecial = function (on, quiet) { C.arm(on ? 'charge' : 'plain', quiet); };
     function maxed() {
-      var o = C.special ? oS : o0, op = null;
-      try { op = E().odds(s, from, to, { special: C.special, power: true }); } catch (e) { op = null; }
+      var o = oddsFor(C.armed, false), op = oddsFor(C.armed, true);
       return !op || !o || headOf(op).p <= headOf(o).p;          // PERFECT adds 0 points: the arc greys out with MAX
     }
     C.maxed = maxed;
-    C.oddsNow = function (power) { try { return E().odds(s, from, to, { special: C.special, power: !!power }); } catch (e) { return C.special ? oS : o0; } };
+    C.oddsNow = function (power) { return oddsFor(C.armed, power); };
     C.ghostText = function () { return '→ ' + headTxt(C.oddsNow(true)); };
-    C.setSpecial(C.special, true);
+    C.arm(C.armed, true);
+    measure(C);
     return C;
   }
+  /** the super's own share of the attacker's mod (the ⚡ part of the readout: «13 +2 ⚡+1 = 16») */
+  function supAimOf(lines) { var n = 0; (lines || []).forEach(function (l) { if (l.kind === 'special') n += l.value; }); return n; }
 
-  /** a v4 battle: the throw (t = 0) → both dice → compare → result sequence → TAP. Resolves after the tap + fade-out. */
+
+  /** a v4 battle: the throw (t = 0) → both dice → read beat → result sequence → TAP. Resolves after the tap + fade-out. */
   function rollAndResult4(C, ev, ctx, related) {
     var k = kOf(), rm = reduced(), V = ctx.view, sp = speedName();
     var group = groupOf(ev), TT = timeline(group, sp);
@@ -1299,10 +1394,22 @@
     var deathAtt = related.filter(function (x) { return x.t === 'death' && x.id === att.id; })[0];
     var starEv = related.filter(function (x) { return x.t === 'star' || x.t === 'legend'; })[0];
     var kAnim = rm ? 1 : (k || 1);                     // choreography scale (ms × kAnim)
-    var o = null; try { o = E().odds(C.s, C.from, C.to, { special: !!ev.special, power: !!ev.power }); } catch (e) { o = null; }
+    var o = null; try { o = E().odds(C.s, C.from, C.to, { special: !!ev.special, power: !!ev.power, super: !!ev.super }); } catch (e) { o = null; }
     var fA = ev.faces ? ev.faces[0] : ev.face, fD = ev.faces ? ev.faces[1] : 10;
     var mA = ev.mods ? ev.mods.att : 0, mD = ev.mods ? ev.mods.def : 0;
-    var SI = stripInfo(o, fA);
+    var supA = supAimOf(ev.lines && ev.lines.att);
+    // V5 reroll: the first exchange shows its own faces, «AGAIN!», then both dice re-tumble together onto the final faces
+    var rr = ev.rerolled && ev.rerolled.length === 2 ? ev.rerolled : null;
+    var fA1 = rr ? rr[0] : fA, fD1 = rr ? rr[1] : fD;
+    var T2 = Object.assign({}, TT), XS = rm ? 0 : -250;               // XS: the extra spin a rerolled first throw gives back
+    if (rr) {
+      var cut = rm ? 0 : Math.round(250 * TT.k);
+      T2.A = TT.A - cut; T2.roAtt = TT.roAtt - cut; T2.dStart = TT.dStart - cut; T2.D = rm ? TT.D : TT.D - TT.reroll;
+      T2.D2 = T2.D + TT.reroll;
+      var sh = rm ? TT.reroll : 0;                                     // reduced motion: the reroll adds its 300 ms
+      T2.cmp = TT.cmp + sh; T2.R = TT.R + sh; T2.tap = TT.tap + sh;
+    }
+    var SI = stripInfo(o, fA1);
     var post = ctx.state, pidAtt = att.id, pidDef = def.id;
     function postPiece(id) { var q = null; (post && post.board || []).forEach(function (x) { if (x && x.id === id) q = x; }); return q; }
     var qAtt = postPiece(pidAtt), qDef = postPiece(pidDef);
@@ -1310,7 +1417,14 @@
     var victor = deathDef ? 'att' : deathAtt ? 'def' : null;
     var trade = tradeOf(ev);
     var C0 = C;
-    LAST = { faces: [fA, fD], mods: [mA, mD], kind: ev.kind, band: ev.band, group: group, power: !!ev.power, special: !!ev.special, openedAt: C.openedAt || null, throwAt: performance.now(), tapAt: null, timeline: TT };
+    // the option that was used (super / «Натиск»): its record drives the elixir drain, the VFX and the after-effects
+    var opUsed = null;
+    if (ev.super || ev.special) {
+      opUsed = (C.opOf && C.opOf(ev.special ? 'charge' : 'hero')) || null;
+      if (!opUsed) { var su0 = null; try { su0 = ev.special ? (D().superFor ? D().superFor(null) : null) : (D().superFor ? D().superFor(att) : null); } catch (e) { su0 = null; } if (su0) opUsed = { slot: ev.special ? 'charge' : 'hero', id: su0.id, type: su0.type, cost: su0.cost, vfx: su0.vfx, name: su0.name, line: su0.line, fx: 'sup.fx.' + su0.type }; }
+    }
+    LAST = { faces: [fA, fD], mods: [mA, mD], kind: ev.kind, band: ev.band, group: group, power: !!ev.power, special: !!ev.special, super: ev.super || null, superType: ev.superType || null,
+      rerolled: rr, openedAt: C.openedAt || null, throwAt: performance.now(), tapAt: null, timeline: T2 };
     // ---------------- dice plans: the attacker die flies from HOLD (human) or its own outer edge; the defender's from its edge
     var trayR = C.tray.getBoundingClientRect(), boxA = C.sAtt.box.getBoundingClientRect();
     var size = C.dieSize, outA = C.sAtt.el.classList.contains('s-you') ? -1 : 1;
@@ -1321,20 +1435,21 @@
     }
     var seed = ((ctx.state.cfg.seed >>> 0) ^ (ctx.prev.ply * 2654435761) ^ 0xD20 ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;   // V41: a new tumble every throw (cosmetic)
     var zonesD = SI.cells;
-    var zonesA = [];
-    for (var fa = 1; fa <= 20; fa++) { var cnt = { ko: 0, wound: 0, none: 0, backfire: 0 }; stripInfo(o, fa).cells.forEach(function (c) { cnt[c]++; }); zonesA.push(Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; })[0]); }
+    function zonesAOf(oo) { var z = []; for (var fa = 1; fa <= 20; fa++) { var cnt = { ko: 0, wound: 0, none: 0, backfire: 0 }; stripInfo(oo, fa).cells.forEach(function (c) { cnt[c]++; }); z.push(Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; })[0]); } return z; }
+    var zonesA = zonesAOf(o);
     var outD = -outA;
     // ---------------- skip / keys
-    var TL = Timeline(1), skipped = false, tapShown = false;
+    var TL = Timeline(1), skipped = false, tapShown = false, postQuip = false;
     function skipNow() {
       if (skipped || tapShown) return;
       skipped = true;
       C.root.classList.add('skipped');
+      quipClear(C, 'pre');
       TL.skip();
     }
     C.skipToTap = skipNow;
     function onDown(e) {
-      if (e.target.closest && e.target.closest('.tap-btn, .chooser, .cine-x')) return;
+      if (e.target.closest && e.target.closest('.tap-btn, .chooser, .sup-row, .quip, .cine-x')) return;
       e.stopPropagation(); e.preventDefault();
       if (tapShown) { wiggle(); return; }
       skipNow();
@@ -1346,57 +1461,69 @@
     C.root.addEventListener('pointerdown', onDown);
     document.addEventListener('keydown', onKey, true);
     function wiggle() { if (!rm && C.tap.animate) C.tap.animate([{ rotate: '0deg' }, { rotate: '3deg' }, { rotate: '-3deg' }, { rotate: '0deg' }], { duration: 200 }); }
+    function lightDefStrip(faceA) {
+      var si = stripInfo(o, faceA);
+      si.cells.forEach(function (kd, i) { C.sDef.cells[i].className = 'k-' + kd; });
+      var me = !C.youIsAtt && !C.hotseat, key, f = 0;
+      if (si.all) key = me ? 'fx.stripMeAll' : 'fx.stripAll';
+      else if (si.koMax > 0) { key = me ? 'fx.stripMe' : 'fx.strip'; f = me ? si.koMax + 1 : si.koMax; }
+      else if (def.cls === 'K' && si.hurtMax > 0 && si.hurtMax < 20) { key = me ? 'fx.stripMeW' : 'fx.stripW'; f = me ? si.hurtMax + 1 : si.hurtMax; }
+      else key = me ? 'fx.stripMeNone' : 'fx.stripNone';
+      C.sDef.cap.textContent = T(key, { f: f });
+      C.sDef.cap.className = 'strip-cap';
+      C.sDef.el.classList.add('lit');
+      return si;
+    }
 
     // ================= t = 0: the throw
     C.setPhase('die-att');
     C.hz.classList.add('thrown');
     if (C.chooser) C.chooser.classList.add('gone');
+    if (C.supRow) C.supRow.classList.add('gone');
+    if (C.human || !C.banner) hideBanner(C);
+    else TL.at(T2.D, function () { hideBanner(C); });            // the AI's super stays named (held small) while both dice roll
     // V41 fixer: STOP and the chooser are gone for sure once their fade-out is over (even if a CSS transition stalls)
-    setTimeout(function () { if (C.hold) C.hold.style.visibility = 'hidden'; if (C.chooser) C.chooser.style.visibility = 'hidden'; }, 300);
+    setTimeout(function () { if (C.hold) C.hold.style.visibility = 'hidden'; if (C.chooser) C.chooser.style.visibility = 'hidden'; if (C.supRow) C.supRow.style.visibility = 'hidden'; }, 300);
     C.root.classList.add('rolling');
     C.tray.classList.add('thrown');
     C.skipHint.classList.add('on');
-    C.sAtt.preview(mA);
+    C.sAtt.preview(mA, supA);
     if (ev.power) {
       if (!rm) stamp(C.stage, T('fx.perfect'), 'perfect', 400 / Math.max(0.01, k));
       A().sound('perfect');
       C.sAtt.el.appendChild(h('span.pf-chip', T('fx.perfectChip')));
     }
     if (ev.special) C.sAtt.el.appendChild(h('span.pf-chip.sp', '⚡ +3'));
+    if (ev.super && opUsed) C.sAtt.el.appendChild(h('span.pf-chip.sp.sup', { 'data-testid': 'sup-chip' }, '⚡ ' + nameOf(opUsed.name)));
+    // V5: the elixir it costs drains right-to-left (120 ms a drop) and the super's VFX plays from the attacker's side
+    if (opUsed && C.elxAtt && opUsed.cost) C.elxAtt.drain(opUsed.cost, rm ? 0 : 120 * kAnim, true);
+    if (opUsed && !skipped) vfxThrow(C, opUsed.slot === 'charge' ? { vfx: 'fx_charge' } : opUsed, kAnim);
     A().sound('dieThrow', { role: 'att' });
     if (!rm && C.fAtt._body.animate) C.fAtt._body.animate([{ transform: 'translate(0,0) rotate(0)' }, { transform: 'translate(' + (C.youIsAtt ? -14 : 14) + 'px,0) rotate(' + (C.youIsAtt ? -5 : 5) + 'deg)', offset: 0.55 }, { transform: 'translate(0,0) rotate(0)' }], { duration: 360 * kAnim });
     C.fAtt.classList.remove('crouch');
-    var rollA = C.sAtt.die ? C.sAtt.die.roll2({ face: fA, seed: seed, role: 'att', k: k || 1, rm: rm, size: size, x0: x0A, x1: 0, y0: y0A, zones: zonesA,
+    var rollA = C.sAtt.die ? C.sAtt.die.roll2({ face: fA1, seed: seed, role: 'att', k: k || 1, rm: rm, size: size, x0: x0A, x1: 0, y0: y0A, zones: zonesA, extra: rr ? XS : 0,
       onStep: function (i) { if (!skipped && i % 2 === 0) A().sound('dieTick', { i: i, army: armyAtt }); },   // V41: fewer, quieter ticks
       onBounce: function (n) { if (!skipped) A().sound('dieClack', { k: n }); },
       onPhase: function (p) { if (skipped) return; if (p === 'teeter') A().sound('dieTeeter'); if (p === 'tip') A().sound('dieTip'); } }) : null;
     void rollA;
     // ================= A: attacker die final
-    TL.at(TT.A, function (fast) {
+    TL.at(T2.A, function (fast) {
       if (C.sAtt.die && fast) C.sAtt.die.snap();
       C.setPhase('att-landed');
       if (!fast) { A().sound('dieSettle'); A().sound('land'); A().haptic(25); }
     });
-    TL.at(TT.roAtt, function (fast) {
-      C.sAtt.show(fA, mA, !fast && !rm);
-      // the defender strip lights up: what each of THEIR faces would give against this total (graft from design B)
-      SI.cells.forEach(function (kd, i) { C.sDef.cells[i].className = 'k-' + kd; });
-      var me = !C.youIsAtt && !C.hotseat, key, f = 0;
-      if (SI.all) key = me ? 'fx.stripMeAll' : 'fx.stripAll';
-      else if (SI.koMax > 0) { key = me ? 'fx.stripMe' : 'fx.strip'; f = me ? SI.koMax + 1 : SI.koMax; }
-      else if (def.cls === 'K' && SI.hurtMax > 0 && SI.hurtMax < 20) { key = me ? 'fx.stripMeW' : 'fx.stripW'; f = me ? SI.hurtMax + 1 : SI.hurtMax; }
-      else key = me ? 'fx.stripMeNone' : 'fx.stripNone';
-      C.sDef.cap.textContent = T(key, { f: f });
-      C.sDef.el.classList.add('lit');
+    TL.at(T2.roAtt, function (fast) {
+      C.sAtt.show(fA1, mA, !fast && !rm, supA);
+      lightDefStrip(fA1);                     // the defender strip lights up: what each of THEIR faces would give against this total
     });
     // ================= the defender's die
     var rollD = null;
-    TL.at(TT.dStart, function (fast) {
+    TL.at(T2.dStart, function (fast) {
       if (C.sAtt.die && C.sAtt.die.el.dataset.phase !== 'settled') C.sAtt.die.snap();   // O3: the attacker die has landed before the defender's leaves
       C.setPhase('die-def');
       if (C.sDef.die) {
         C.sDef.die.el.classList.remove('waiting');
-        rollD = C.sDef.die.roll2({ face: fD, seed: (seed ^ 0x9E37) >>> 0, role: 'def', k: k || 1, rm: rm, size: size, x0: outD * Math.min(trayR.width * 0.2, 90), x1: 0, y0: size * 1.3, zones: zonesD,
+        rollD = C.sDef.die.roll2({ face: fD1, seed: (seed ^ 0x9E37) >>> 0, role: 'def', k: k || 1, rm: rm, size: size, x0: outD * Math.min(trayR.width * 0.2, 90), x1: 0, y0: size * 1.3, zones: zonesD, extra: rr ? XS : 0,
           onStep: function (i) { if (!skipped && i % 2 === 0) A().sound('dieTick', { i: i, army: armyDef, role: 'def' }); },
           onBounce: function (n) { if (!skipped) A().sound('dieClack', { k: n, role: 'def' }); },
           onPhase: function (p) {
@@ -1408,21 +1535,61 @@
       }
       if (!fast) A().sound('dieThrow', { role: 'def' });
     });
-    TL.at(TT.D, function (fast) {
+    TL.at(T2.D, function (fast) {
       if (C.sDef.die && fast && rollD) C.sDef.die.snap();
       C.root.classList.remove('freeze');
-      C.sDef.cells.forEach(function (c, j) { c.classList.remove('up'); c.classList.toggle('landed', j === fD - 1); c.classList.toggle('dim', j !== fD - 1); });
+      C.sDef.cells.forEach(function (c, j) { c.classList.remove('up'); c.classList.toggle('landed', j === fD1 - 1); c.classList.toggle('dim', j !== fD1 - 1); });
       if (!fast) { A().sound('dieSettle', { role: 'def' }); A().sound('land'); A().haptic(25); }
     });
-    // ================= compare: totals, margin chip, winner slot
-    TL.at(TT.cmp, function (fast) {
+    // ================= V5 reroll: «AGAIN!» and both dice re-tumble together (no teeter) onto the final faces
+    if (rr) {
+      TL.at(T2.D + 10, function (fast) {
+        C.setPhase('reroll');
+        C.root.classList.add('rerolled');
+        if (fast) return;
+        stamp(C.stage, T('sup.again'), 'again', 250 / Math.max(0.01, k));
+        A().sound('superArm', { type: 'reroll', army: armyAtt });
+        if (opUsed) vfxAt(C, opUsed.vfx || 'fx_smoke', (vfxPts(C).vs.x), vfxPts(C).vs.y, vfxPts(C).size * 0.7, 'area', { dur: 500, k: kAnim });
+        C.sDef.cells.forEach(function (c) { c.classList.remove('landed', 'dim'); });
+        [[C.sAtt, fA, 0x51], [C.sDef, fD, 0x77]].forEach(function (x) {
+          var S = x[0];
+          if (!S.die) return;
+          if (rm) { setTimeout(function () { S.die.show(x[1]); }, TT.reroll); return; }
+          S.die.roll2({ face: x[1], seed: (seed ^ x[2]) >>> 0, role: 'def', k: k || 1, rm: false, size: size, x0: 0, x1: 0, y0: size * 0.6, extra: -400,
+            onBounce: function (n) { if (!skipped) A().sound('dieClack', { k: n }); } });
+        });
+      });
+      TL.at(T2.D2, function (fast) {
+        if (fast) { if (C.sAtt.die) C.sAtt.die.show(fA); if (C.sDef.die) C.sDef.die.show(fD); }
+        else { if (C.sAtt.die) C.sAtt.die.snap(); if (C.sDef.die) C.sDef.die.snap(); A().sound('dieSettle'); }
+        C.sAtt.show(fA, mA, !fast && !rm, supA);
+        lightDefStrip(fA);
+        C.sDef.cells.forEach(function (c, j) { c.classList.toggle('landed', j === fD - 1); c.classList.toggle('dim', j !== fD - 1); });
+      });
+    }
+    // ================= compare + V5 read beat: dice grow, each die's strip names its zone, the margin flies winner → loser
+    var lostL = attWins ? (ev.dmgDef || 0) : (ev.dmgAtt || 0);
+    TL.at(T2.cmp, function (fast) {
       C.setPhase('compare');
       C.sDef.show(fD, mD, !fast && !rm);
       var m = ev.margin != null ? ev.margin : (fA + mA) - (fD + mD);
       C.margin.textContent = T('fx.margin', { s: m > 0 ? '+' : m < 0 ? '−' : '±', n: Math.abs(m), band: T('band.' + ev.band) });
       C.margin.className = 'margin-chip stroke-sm on b-' + ev.band;
       C.margin.dataset.band = ev.band;
+      // both dice grow a little; each die's own strip lights the zone it fell in, in plain words
+      C.sAtt.el.classList.add('big'); C.sDef.el.classList.add('big');
+      if (o && o.kindGrid) {
+        for (var fa = 1; fa <= 20; fa++) {
+          var kd = LETTER_KIND[o.kindGrid.charAt((fa - 1) * 20 + fD - 1)] || 'none';
+          C.sAtt.cells[fa - 1].className = 'k-' + kd + (fa === fA ? ' landed' : ' dim');
+        }
+      }
+      C.sAtt.el.classList.add('lit');
+      C.sAtt.cap.textContent = T('v5b.att.' + ev.kind); C.sAtt.cap.className = 'strip-cap dz k-' + ev.kind;
+      C.sDef.cap.textContent = T('v5b.def.' + ev.kind); C.sDef.cap.className = 'strip-cap dz k-' + ev.kind;
+      C.sAtt.cap.dataset.kind = C.sDef.cap.dataset.kind = ev.kind;
       var winSlot = attWins ? C.sAtt : C.sDef, loseSlot = attWins ? C.sDef : C.sAtt;
+      marginFly(C, winSlot, loseSlot, m, lostL, ev, fast, kAnim);
       if (trade === 'even') {                       // V41: equal totals — both slots ringed, "=" in the VS disc
         C.sAtt.el.classList.add('win'); C.sDef.el.classList.add('win'); C.vs.textContent = '='; C.vs.dataset.dir = 'even';
         return;
@@ -1442,10 +1609,10 @@
     var lost = Math.max(0, Math.min(dmg || 0, hpBefore - (tgtIsAtt ? (qAtt ? qAtt.hp : 0) : (qDef ? qDef.hp : 0))));
     if (!lost && dmg) lost = Math.min(dmg, hpBefore);
     var per = rm ? 70 : Math.min(110, 450 / Math.max(1, lost)) * kAnim;
-    var drainAt = TT.R + I + stop + (rm ? 0 : 140 * kAnim);
+    var R = T2.R;
+    var drainAt = R + I + stop + (rm ? 0 : 140 * kAnim);
     var drainEnd = drainAt + per * lost;
     var koAt = victor ? drainEnd + 100 * kAnim : null;
-    var R = TT.R;
     TL.at(R, function (fast) {
       C.setPhase('sequence');
       C.resSeq.dataset.kind = ev.kind; C.resSeq.dataset.band = ev.band; C.resSeq.dataset.group = group;
@@ -1472,6 +1639,9 @@
         if (!fast && !rm) { var seam = h('div.trade-seam'); C.fx.appendChild(seam); setTimeout(function () { seam.remove(); }, 900 * kAnim); }
       }
     });
+    // V5: a landing super repeats its cell at full size on the defender's side; after-effects at R+300
+    if (opUsed && ev.super && attWins) TL.at(R + I, function () { vfxLand(C, opUsed, kAnim); }, true);
+    if (opUsed && ev.super) TL.at(R + 300 * kAnim, function (fast) { afterFx(C, ev, opUsed, kAnim, fast || rm); });
     // HP drain (right-most segment first), floater, badges
     if (lost) {
       var plT = tgtIsAtt ? C.pAtt : C.pDef, figT = tgtIsAtt ? C.fAtt : C.fDef;
@@ -1503,6 +1673,9 @@
       if (ev.dmgAtt && qAtt) { C.pAtt._bdgs._earn('drop', qAtt.wounds || 0, fast || rm); if (!fast) A().sound('wound'); }
       if (ev.kind === 'backfire' && qDef && (qDef.blocks || 0) > (def.blocks || 0)) C.pDef._bdgs._earn('shield', qDef.blocks, true);
     });
+    // V5 quips after the result: K.O. → the fallen hero's «lose» as it falls, then the victor's «win»; else winner, then loser
+    var winWho = victor ? victor : (attWins ? 'att' : 'def'), loseWho = winWho === 'att' ? 'def' : 'att';
+    function postSay(who, kind, persist) { var q = quip(C, who, kind, { post: true, dur: persist ? 0 : 1 }); if (q) { postQuip = true; if (!persist) { clearTimeout(q._t); q._t = setTimeout(function () { quipHide(q); }, quipDur(q.textContent) + 150); } } return q; }
     // K.O.: dissolve, dust, K.O. line, ⭐ flyer into the victor's ⭐ pill, "+N pts", victor hop + cry
     if (victor) {
       var vicFig = victor === 'att' ? C.fAtt : C.fDef, losFig = victor === 'att' ? C.fDef : C.fAtt;
@@ -1518,6 +1691,7 @@
         }
         A().sound('ko', { army: deathDef ? armyDef : armyAtt, victim: deathDef ? armyDef : armyAtt }); A().haptic([30, 30, 60]);
       });
+      TL.at(koAt, function () { postSay(loseWho, 'lose', false); }, true);
       TL.at(koAt + 250 * kAnim, function () {
         var pill = vicPl._bdgs._pill('star');
         if (pill) { pill.hidden = false; }
@@ -1535,11 +1709,14 @@
         if (!rm) vicFig._body.animate([{ transform: 'translateY(0) scale(1)' }, { transform: 'translateY(-18px) scale(1.08)', offset: 0.5 }, { transform: 'translateY(0) scale(1)' }], { duration: 320, easing: 'cubic-bezier(.34,1.56,.64,1)' });
         if (cries()) { var who = victor === 'att' ? att : def; A().sound('cryWin', { voice: cryOf(C.s, who).voice, army: ui().audioArmy(who) }); }
       }, true);
+      TL.at(koAt + 1150 * kAnim, function () { postSay(winWho, 'win', true); }, true);
     } else {
       TL.at(R + (group === 'wound' ? 1100 : 800) * kAnim, function () {
         var vf = attWins ? C.fAtt : C.fDef;
         if (!rm) vf._body.animate([{ transform: 'translateY(0) scale(1)' }, { transform: 'translateY(-18px) scale(1.06)', offset: 0.5 }, { transform: 'translateY(0) scale(1)' }], { duration: 320, easing: 'cubic-bezier(.34,1.56,.64,1)' });
       }, true);
+      TL.at(R + 450 * kAnim, function () { postSay(winWho, 'win', false); }, true);
+      TL.at(R + 1650 * kAnim, function () { postSay(loseWho, 'lose', true); }, true);
     }
     // ================= final frame (also what a skip lands on): HP + badges = the post-apply state
     function finalFrame() {
@@ -1551,14 +1728,18 @@
       if (deathDef) { C.fDef.classList.add('gone4'); C.fDef._body.style.opacity = '0'; }
       if (deathAtt) { C.fAtt.classList.add('gone4'); C.fAtt._body.style.opacity = '0'; }
       if (C.sAtt.die && C.sAtt.die.front !== fA) C.sAtt.die.snap();
-      if (C.sDef.die && C.sDef.die.front !== fD) { C.sDef.die.el.classList.remove('waiting'); if (rollD) C.sDef.die.snap(); else C.sDef.die.show(fD); }
+      if (C.sAtt.die && C.sAtt.die.front !== fA) C.sAtt.die.show(fA);
+      if (C.sDef.die && C.sDef.die.front !== fD) { C.sDef.die.el.classList.remove('waiting'); if (rollD) C.sDef.die.snap(); if (C.sDef.die.front !== fD) C.sDef.die.show(fD); }
     }
-    var run = TL.run(TT.tap).then(function () {
+    var run = TL.run(T2.tap).then(function () {
       finalFrame();
       document.removeEventListener('keydown', onKey, true);
-      return tapPhase(C, TT, group);
+      if (!postQuip) postSay(winWho, 'win', true);            // skipped to TAP: the winner still gets the last word
+      return tapPhase(C, T2, group);
     }).then(function () {
       C.root.removeEventListener('pointerdown', onDown);
+      quipClear(C); hideBanner(C);
+      clearTimeout(C._qT1); clearTimeout(C._qT2);
       if (C.root.parentNode) C.root.parentNode.removeChild(C.root);
       if (LAST) LAST.goneAt = performance.now();
       if (CUR === C0) CUR = null;
@@ -1663,6 +1844,343 @@
     C.fx.appendChild(f);
     var an = f.animate([{ transform: 'translate(-50%,-50%) scale(.4)', opacity: 0 }, { transform: 'translate(-50%,-50%) scale(1.25)', opacity: 1, offset: 0.15 }, { transform: 'translate(-50%,-80%) scale(1)', opacity: 1, offset: 0.75 }, { transform: 'translate(-50%,-110%) scale(1)', opacity: 0 }], { duration: 900 * (kOf() || 1), easing: 'ease-out' });
     an.onfinish = function () { f.remove(); };
+  }
+
+  // ================================================================== V5:battle (owner V5; docs/V5-supers.md §3)
+  /* (1) quips: BC.lines — attacker «pre» → defender «preDef» before the throw, winner «win» → loser «lose» after it. A bubble
+         lives in a lane ABOVE the heads (desktop: over the plates; phone: between the plates and the heads, the fighters
+         shrink a little to make room) or BELOW the feet (phone, after the result: between the tray and TAP). Never on a
+         fighter's box; never blocks TAP; a tap on a bubble dismisses it.
+     (2) the read beat: after both dice land they grow, each die's own strip lights the zone it fell in with a plain word,
+         and the margin flies from the winner's die to the loser's with the ❤ it costs.
+     (3) supers: an elixir strip on each plate, the hero's super next to the STOP dial (same mechanism as STOP: arm, then
+         STOP commits), exact odds per option (engine supersFor), the AI's choice as a banner, a VFX per vfx id. */
+  var VFX_KIND = { fx_charge: 'proj', fx_pierce: 'proj', fx_volley: 'proj', fx_wind: 'proj', fx_drum: 'area', fx_stomp: 'area', fx_shieldwall: 'area', fx_incense: 'area',
+    fx_cleave: 'slash', fx_dragon: 'slash', fx_thunder: 'slash', fx_hunt: 'slash', fx_bullseye: 'area', fx_fate: 'area', fx_smoke: 'area' };
+  var VFX_IDS = Object.keys(VFX_KIND);
+  /** sprite hook: ids listed in BC.VFX_SPRITES (assets/vfx/sprites.js, written by whoever cuts the Higgsfield sheet) are
+      drawn from assets/vfx/<id>.webp; every other id uses the procedural SVG stand-in. (A probe <img> would log a console
+      error for each missing file on file://, so existence is declared, not guessed.) */
+  function vfxSprite(id) { var L = (BC && BC.VFX_SPRITES) || (typeof window !== 'undefined' && window.BC && window.BC.VFX_SPRITES) || []; return L.indexOf ? L.indexOf(id) >= 0 : false; }
+  (function loadSprites() {
+    if (typeof document === 'undefined' || !document.head) return;
+    try { var sc = document.createElement('script'); sc.src = 'assets/vfx/sprites.js'; sc.async = true; document.head.appendChild(sc); } catch (e) { /* optional */ }
+  })();
+  var VFX_ART = {   // [gradient stops, glyph svg body (viewBox 0 0 100 100)]
+    fx_charge: [['#FFF6C8', '#FFC93C', '#FF7A1A'], '<path d="M8 62 L70 40 L92 50 L70 60 Z" fill="#FFF6C8"/><path d="M4 70h40M10 52h34M14 80h26" stroke="#FFE08A" stroke-width="5" stroke-linecap="round"/><circle cx="86" cy="50" r="9" fill="#fff"/>'],
+    fx_pierce: [['#FFFFFF', '#BFE3FF', '#6C8CFF'], '<path d="M30 20 L58 34 L52 50 L74 62 L46 80 L52 60 L30 50 Z" fill="#E8F2FF" opacity=".9"/><path d="M14 50 L86 50" stroke="#fff" stroke-width="7" stroke-linecap="round"/><path d="M86 50 l-14 -10 v20 z" fill="#fff"/><path d="M60 22l6-8M66 80l8 6M74 30l10-4" stroke="#BFE3FF" stroke-width="4" stroke-linecap="round"/>'],
+    fx_cleave: [['#FFD0C0', '#FF3D5A', '#8A0F2A'], '<path d="M16 78 Q50 6 88 26 Q56 22 22 82 Z" fill="#FF5A6E"/><path d="M26 88 Q60 26 94 42 Q66 38 32 92 Z" fill="#FFB3A0" opacity=".85"/><circle cx="78" cy="70" r="4" fill="#FFC93C"/><circle cx="20" cy="30" r="3" fill="#FFC93C"/>'],
+    fx_thunder: [['#FFFFFF', '#FFE45C', '#FF9F1C'], '<path d="M56 4 L28 52 L48 52 L36 96 L76 40 L54 40 L68 4 Z" fill="#FFF6B0" stroke="#FFC93C" stroke-width="3" stroke-linejoin="round"/><circle cx="44" cy="90" r="10" fill="#fff" opacity=".8"/>'],
+    fx_bullseye: [['#FFF6C8', '#FFC93C', '#E09A12'], '<circle cx="50" cy="50" r="40" fill="none" stroke="#FFE08A" stroke-width="7"/><circle cx="50" cy="50" r="26" fill="none" stroke="#FFC93C" stroke-width="7"/><circle cx="50" cy="50" r="11" fill="#fff"/><path d="M94 12 L54 46" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="M94 12l-12 2 10 10z" fill="#FFE08A"/>'],
+    fx_fate: [['#E8FFF2', '#3DD68C', '#C79A1F'], '<path d="M30 14h40l-16 30v12l16 30H30l16-30V44z" fill="none" stroke="#FFE08A" stroke-width="6" stroke-linejoin="round"/><path d="M38 80h24l-12-18z" fill="#3DD68C"/><circle cx="20" cy="40" r="3" fill="#fff"/><circle cx="82" cy="60" r="3" fill="#fff"/>'],
+    fx_hunt: [['#FFD0D0', '#E0213E', '#5A0718'], '<path d="M22 20 L44 84M42 14 L62 84M62 12 L80 80" stroke="#FF4A5E" stroke-width="8" stroke-linecap="round"/><path d="M70 10 a22 22 0 1 0 18 30 a16 16 0 1 1 -18 -30z" fill="#FF8A8A" opacity=".8"/>'],
+    fx_incense: [['#F2FFE0', '#9BE36B', '#E79BC3'], '<path d="M50 92 C20 70 80 60 50 40 C26 24 70 14 52 4" fill="none" stroke="#C8F59A" stroke-width="8" stroke-linecap="round"/><path d="M34 70 q-10 -8 0 -16 q10 8 0 16z M66 54 q-10 -8 0 -16 q10 8 0 16z" fill="#FFB3D9"/>'],
+    fx_shieldwall: [['#E6F6FF', '#6CC6FF', '#2A6FDB'], '<path d="M10 80 A40 40 0 0 1 90 80 Z" fill="#9AD8FF" opacity=".55" stroke="#E6F6FF" stroke-width="4"/><path d="M30 80 l6 -12 h14 l6 12 M50 68 l6 -12 h14 l6 12 M18 66 l6 -12 h14" fill="none" stroke="#E6F6FF" stroke-width="2.5" opacity=".9"/>'],
+    fx_volley: [['#FFF1D6', '#D9A35B', '#7A4A1C'], '<path d="M14 18 L46 76M30 10 L58 74M48 8 L70 72M66 10 L82 72M84 14 L90 70" stroke="#8A5A2B" stroke-width="5" stroke-linecap="round"/><path d="M46 76l-8-4 4 10zM58 74l-8-2 6 9zM70 72l-7-3 4 9z" fill="#E8E2D6"/><ellipse cx="62" cy="86" rx="30" ry="6" fill="#E8D2A8" opacity=".7"/>'],
+    fx_drum: [['#FFE6C8', '#FF9F1C', '#8A4A12'], '<circle cx="50" cy="56" r="40" fill="none" stroke="#FFC27A" stroke-width="6"/><circle cx="50" cy="56" r="26" fill="none" stroke="#FF9F1C" stroke-width="6"/><circle cx="50" cy="56" r="12" fill="#FFE6C8"/><path d="M50 4 l4 9 10 1 -8 6 3 10 -9 -6 -9 6 3 -10 -8 -6 10 -1z" fill="#FFF3B0"/>'],
+    fx_stomp: [['#FFF1D6', '#C8A26A', '#6A4A28'], '<ellipse cx="50" cy="74" rx="44" ry="14" fill="#8A6A40"/><path d="M14 74 L30 66 L40 76 L56 64 L66 76 L86 68" fill="none" stroke="#3A2A18" stroke-width="4"/><circle cx="30" cy="40" r="16" fill="#E8D2A8"/><circle cx="54" cy="30" r="20" fill="#F2E2C2"/><circle cx="74" cy="44" r="14" fill="#E8D2A8"/>'],
+    fx_smoke: [['#F0E8FF', '#9A86C8', '#3A2A5A'], '<circle cx="36" cy="56" r="24" fill="#B9A8E0"/><circle cx="62" cy="46" r="26" fill="#CFC2F0"/><circle cx="56" cy="70" r="20" fill="#A898D0"/><path d="M84 18 l4 8 8 2 -6 6 2 8 -8 -4 -8 4 2 -8 -6 -6 8 -2z" fill="#E6E6F2"/>'],
+    fx_dragon: [['#E0FFF2', '#2FD27A', '#0B5E3A'], '<path d="M12 70 Q50 -6 90 40 Q60 22 30 80 Z" fill="#7CF0B8" opacity=".75"/><path d="M20 60 C34 40 54 64 70 44 C80 32 92 40 86 52" fill="none" stroke="#E0FFF2" stroke-width="6" stroke-linecap="round"/><circle cx="86" cy="50" r="5" fill="#FFC93C"/>'],
+    fx_wind: [['#FFF1D6', '#FF8A2A', '#B5381A'], '<path d="M8 40 Q50 20 70 40 Q86 56 66 64 Q52 68 54 54" fill="none" stroke="#FFF1D6" stroke-width="6" stroke-linecap="round"/><path d="M14 62 Q50 50 80 70" fill="none" stroke="#FFC27A" stroke-width="5" stroke-linecap="round"/><circle cx="84" cy="30" r="5" fill="#FFC93C"/><circle cx="30" cy="80" r="4" fill="#FF6A3D"/><path d="M60 14 q8 6 0 14 q-4 -8 0 -14z" fill="#fff"/>']
+  };
+  /** the art of one VFX cell: the cut sprite when declared, else a gradient blob + glyph (same id, so nothing waits) */
+  function vfxArt(id, small) {
+    id = VFX_ART[id] ? id : 'fx_charge';
+    var wrap = h('span.vfx-art', { 'data-vfx': id });
+    if (vfxSprite(id)) { wrap.appendChild(h('img', { src: 'assets/vfx/' + id + '.webp', alt: '' })); wrap.dataset.sprite = '1'; return wrap; }
+    var a = VFX_ART[id], gid = 'vg-' + id + (small ? '-s' : '') + '-' + (++vfxArt.n);
+    wrap.innerHTML = '<svg viewBox="0 0 100 100" aria-hidden="true"><defs><radialGradient id="' + gid + '"><stop offset="0" stop-color="' + a[0][0] + '" stop-opacity=".95"/><stop offset=".55" stop-color="' + a[0][1] + '" stop-opacity=".55"/><stop offset="1" stop-color="' + a[0][2] + '" stop-opacity="0"/></radialGradient></defs>' +
+      '<circle cx="50" cy="50" r="50" fill="url(#' + gid + ')"/>' + a[1] + '</svg>';
+    return wrap;
+  }
+  vfxArt.n = 0;
+
+  /* ---------------------------------------------------------------- geometry (stage px, transforms ignored) */
+  function rel(el, st) { if (!el) return null; var r = el.getBoundingClientRect(), s0 = st.getBoundingClientRect(); return [r.left - s0.left, r.top - s0.top, r.right - s0.left, r.bottom - s0.top]; }
+  function hit(a, b, pad) { pad = pad || 0; return !!(a && b && a[0] < b[2] - pad && a[2] > b[0] + pad && a[1] < b[3] - pad && a[3] > b[1] + pad); }
+  function area(a) { return a ? Math.max(0, a[2] - a[0]) * Math.max(0, a[3] - a[1]) : 0; }
+  function inter(a, b) { if (!a || !b) return 0; var w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), hh = Math.min(a[3], b[3]) - Math.max(a[1], b[1]); return w > 0 && hh > 0 ? w * hh : 0; }
+  /** measure the final layout once (every intro class on, transitions off), and on phones shrink the fighters just enough
+      to open a bubble lane between the plates and the heads (≤ 20 % of their height) */
+  function measure(C) {
+    var root = C.root, had = {};
+    ['show-f', 'show-p', 'show-s', 'show-h'].forEach(function (c) { had[c] = root.classList.contains(c); root.classList.add(c); });
+    root.classList.add('v5-measure');
+    var tapOn = C.tap.classList.contains('on'); C.tap.classList.add('on');
+    var st = C.stage, W = st.clientWidth, H = st.clientHeight;
+    var g = { W: W, H: H, desk: isDesk() };
+    g.fig = { att: rel(C.fAtt, st), def: rel(C.fDef, st) };
+    g.pl = [rel(C.pAtt, st), rel(C.pDef, st)];
+    g.tray = rel(C.tray, st); g.hz = rel(C.hz, st); g.tap = rel(C.tap, st); g.x = C.x && C.x.parentNode ? rel(C.x, st) : null;
+    g.font = g.desk ? 20 : (H <= 700 ? 12.5 : 14);
+    g.need = Math.round(g.font * 1.18 * 2 + (g.desk ? 22 : 14));
+    var figTop = Math.min(g.fig.att[1], g.fig.def[1]), plTop = Math.min(g.pl[0][1], g.pl[1][1]), plBot = Math.max(g.pl[0][3], g.pl[1][3]);
+    g.laneA = [6, Math.min(figTop, plTop) - 6];
+    if (g.laneA[1] - g.laneA[0] < g.need) {           // no room over the plates → open the lane under them (phone)
+      var lane = figTop - 6 - (plBot + 4), short = g.need - lane;
+      if (short > 0) {
+        var hA = g.fig.att[3] - g.fig.att[1], cut = Math.min(Math.ceil(short), Math.round(hA * 0.2));
+        [C.fAtt, C.fDef].forEach(function (f) { f.style.height = Math.round(f.getBoundingClientRect().height - cut) + 'px'; });
+        g.fig = { att: rel(C.fAtt, st), def: rel(C.fDef, st) };
+        figTop = Math.min(g.fig.att[1], g.fig.def[1]);
+        g.shrunk = cut;
+      }
+      g.laneA = null;
+      g.laneB = [Math.max(plBot + 4, 4), figTop - 6];
+    }
+    g.laneC = g.tray && g.tap ? [g.tray[3] + 8, g.tap[1] - 8] : null;
+    if (!tapOn) C.tap.classList.remove('on');
+    ['show-f', 'show-p', 'show-s', 'show-h'].forEach(function (c) { if (!had[c]) root.classList.remove(c); });
+    root.classList.remove('v5-measure');
+    C.geo = g;
+    return g;
+  }
+  /** the face box of a fighter (no-draw zone for VFX): the upper 45 % of its box, inner 70 % of its width */
+  function faceBox(b) { var w = b[2] - b[0], hh = b[3] - b[1]; return [b[0] + w * 0.15, b[1], b[2] - w * 0.15, b[1] + hh * 0.45]; }
+
+  /* ---------------------------------------------------------------- (1) quips */
+  function armySlot(p) {
+    var rid = p && p.rid ? String(p.rid) : '', i = rid.indexOf('.');
+    if (i > 0) return { army: rid.slice(0, i), slot: rid.slice(i + 1) };
+    return { army: (p && p.army) || '', slot: (p && p.cls) || 'P' };
+  }
+  function quipLine(C, p, kind) {
+    var L = BC.lines; if (!L || !L.pick || !p) return '';
+    var as = armySlot(p), cfg = C.s && C.s.cfg, seed = ((cfg && cfg.seed) || 0) + ':' + ((C.s && C.s.ply) || 0) + ':' + p.id + ':' + kind;
+    try { return L.pick(as.army, as.slot, kind, seed, ui().lang()) || ''; } catch (e) { return ''; }
+  }
+  function quipsOn() { var k = kOf(); return k > 0.15; }
+  /** show one bubble. who 'att'|'def'; kind pre|preDef|win|lose; o = {post, dur (ms, 0 = until closed)} → the element or null */
+  function quip(C, who, kind, o) {
+    o = o || {};
+    if (!C || !C.geo || !quipsOn() || (C.root && !C.root.parentNode)) return null;
+    var p = who === 'att' ? C.att : C.def, text = quipLine(C, p, kind);
+    if (!text) return null;
+    var g = C.geo, lanes = o.post ? ['A', 'C', 'B'] : ['A', 'B'];
+    var fig = g.fig[who], team = who === 'att' ? C.tmAtt : C.tmDef, cx = (fig[0] + fig[2]) / 2;
+    if (C.banner && C.banner.dataset.on === '1' && !o.post) return null;          // the super banner owns the top lane
+    quipClear(C, o.post ? null : 'pre');
+    var el = h('div.quip', { 'data-testid': 'quip', 'data-kind': kind, 'data-who': who, 'data-team': team, role: 'status' });
+    var nm = h('b.q-name', (who === 'att' ? C.chAtt : C.chDef).name);
+    el.appendChild(nm); el.appendChild(h('span.q-txt', text));
+    el.style.fontSize = g.font + 'px';
+    el.style.visibility = 'hidden';
+    C.stage.appendChild(el);
+    var maxW = Math.min(g.desk ? 380 : g.W - 20, g.W - 20);
+    el.style.maxWidth = maxW + 'px';
+    var placed = null;
+    for (var i = 0; i < lanes.length && !placed; i++) {
+      var L = lanes[i] === 'A' ? g.laneA : lanes[i] === 'B' ? g.laneB : g.laneC;
+      if (!L) continue;
+      el.classList.toggle('lane-c', lanes[i] === 'C');
+      var w = el.offsetWidth, hh = el.offsetHeight;
+      if (lanes[i] !== 'B' && L[1] - L[0] < hh) continue;
+      var x = Math.max(8, Math.min(g.W - 8 - w, cx - w / 2));
+      var y = lanes[i] === 'C' ? L[0] : L[1] - hh;
+      var box = [x, y, x + w, y + hh];
+      if (g.x && hit(box, g.x, -2) && !o.post) { x = Math.max(8, g.x[0] - 8 - w); box = [x, y, x + w, y + hh]; }
+      if (hit(box, g.fig.att, 2) || hit(box, g.fig.def, 2)) { if (lanes[i] !== 'B') continue; y = Math.min(g.fig.att[1], g.fig.def[1]) - 2 - hh; box = [x, y, x + w, y + hh]; }
+      placed = { lane: lanes[i], x: x, y: y, w: w, h: hh };
+    }
+    if (!placed) { el.remove(); return null; }
+    el.dataset.lane = placed.lane;
+    el.style.left = Math.round(placed.x) + 'px'; el.style.top = Math.round(placed.y) + 'px';
+    el.style.setProperty('--tail', Math.round(Math.max(14, Math.min(placed.w - 14, cx - placed.x))) + 'px');
+    el.classList.add(placed.lane === 'C' ? 'tail-up' : 'tail-down');
+    el.style.visibility = '';
+    if (!reduced() && el.animate) el.animate([{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'scale(1.06)', offset: 0.7 }, { opacity: 1, transform: 'scale(1)' }], { duration: 220, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+    el.addEventListener('pointerdown', function (e) { e.stopPropagation(); quipHide(el); });
+    el._phase = o.post ? 'post' : 'pre';
+    (C.quips = C.quips || []).push(el);
+    if (o.dur) el._t = setTimeout(function () { quipHide(el); }, o.dur);
+    return el;
+  }
+  function quipHide(el) {
+    if (!el || el._gone) return; el._gone = true; clearTimeout(el._t);
+    el.classList.add('out');
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 200);
+  }
+  function quipClear(C, phase) { (C && C.quips || []).forEach(function (q) { if (!phase || q._phase === phase) quipHide(q); }); }
+  function quipDur(text) { var k = kOf() || 1; return Math.round((String(text || '').length > 30 ? 1150 : 950) * Math.max(0.7, Math.min(1, k))); }
+  /** the pre-throw exchange: attacker «pre», then defender «preDef» (each ~0.9–1.15 s); starts after `delay` ms */
+  function preQuips(C, delay) {
+    if (!quipsOn() || !BC.lines) return;
+    clearTimeout(C._qT1); clearTimeout(C._qT2);
+    C._qT1 = setTimeout(function () {
+      var q1 = quip(C, 'att', 'pre', { dur: 1 }); var d1 = q1 ? quipDur(q1.textContent) : 0;
+      if (q1) { clearTimeout(q1._t); q1._t = setTimeout(function () { quipHide(q1); }, d1); }
+      C._qT2 = setTimeout(function () { var q2 = quip(C, 'def', 'preDef', { dur: 1 }); if (q2) { clearTimeout(q2._t); q2._t = setTimeout(function () { quipHide(q2); }, quipDur(q2.textContent)); } }, d1 + 60);
+    }, delay || 0);
+  }
+
+  /* ---------------------------------------------------------------- (3) supers: row, banner, elixir strip */
+  function nameOf(x) { var L = ui().lang(); return x ? (x[L] || x.en || '') : ''; }
+  function supName(op) { return op.slot === 'plain' ? T('sup.plain') : nameOf(op.name); }
+  function pipsEl(cost, have, total) {
+    var w = h('span.pips', { 'aria-hidden': 'true' });
+    for (var i = 0; i < (total || 5); i++) w.appendChild(h('i' + (i < cost ? (i < have ? '.on' : '.miss') : ''), ''));
+    return w;
+  }
+  function elixirStrip(n, team) {
+    var w = h('span.pl-elx', { 'data-testid': 'fx-elixir', 'data-n': String(n), 'data-team': team, title: T('fx.elixir') });
+    for (var i = 0; i < 5; i++) w.appendChild(h('i' + (i < n ? '.on' : ''), ''));
+    w._n = n;
+    w.preview = function (cost) { Array.prototype.forEach.call(w.children, function (d, i) { d.classList.toggle('spend', cost > 0 && i < w._n && i >= w._n - cost); }); };
+    w.drain = function (cost, per, snd) {
+      var n0 = w._n; w._n = Math.max(0, n0 - cost); w.dataset.n = String(w._n);
+      for (var j = 0; j < cost; j++) (function (jj) {
+        setTimeout(function () { var d = w.children[n0 - 1 - jj]; if (d) { d.classList.remove('spend'); d.classList.remove('on'); d.classList.add('drain'); } if (snd) A().sound('elixir', { k: jj }); }, jj * per);
+      })(j);
+    };
+    return w;
+  }
+  /** the super row (radio): plain · the hero's super · «Натиск» (only when affordable) — from engine supersFor */
+  function superRow(C, ops, el) {
+    var row = h('div.sup-row', { 'data-testid': 'sup-row', 'data-armed': 'plain', role: 'radiogroup', 'aria-label': T('sup.row') });
+    C.supBtn = {};
+    ops.forEach(function (op) {
+      if (op.slot === 'charge' && !op.affordable) return;
+      var hd = headOf(op.odds), b = h('button.sup-b.s-' + op.slot, { type: 'button', role: 'radio', 'data-testid': 'sup-' + op.slot, 'data-cost': String(op.cost), 'data-p': String(hd.p), 'data-kind': hd.kind, 'aria-checked': 'false' });
+      if (op.slot !== 'plain') b.appendChild(vfxArt(op.vfx || 'fx_charge', true));
+      var top = h('span.sb-n.stroke-sm', op.slot === 'plain' ? '⚔ ' + supName(op) : (op.slot === 'charge' ? '⚡ ' : '') + supName(op));
+      var line2 = h('span.sb-s');
+      if (op.cost) line2.appendChild(pipsEl(op.cost, Math.min(op.cost, el)));
+      var kw = T(hd.kind === 'wound' ? 'fx.chip.wound' : 'fx.chip.ko', { p: '' }).replace('%', '').trim();      // «Сражён» / «Рана»
+      line2.appendChild(h('b', h('span.sb-k', kw + ' '), hd.p + '%'));
+      b.setAttribute('aria-label', (op.slot === 'plain' ? T('sup.plain') : supName(op)) + ' · ' + T(hd.kind === 'wound' ? 'fx.chip.wound' : 'fx.chip.ko', { p: hd.p }) + (op.cost ? ' · ' + T('sup.cost', { n: op.cost }) : ''));
+      b.appendChild(h('span.sb-t', top, line2));
+      if (!op.affordable) { b.classList.add('poor'); b.setAttribute('aria-disabled', 'true'); }
+      b._op = op;
+      C.supBtn[op.slot] = b; row.appendChild(b);
+    });
+    return row;
+  }
+  function bannerEl(C, op, team) {
+    var b = h('div.sup-banner', { 'data-testid': 'sup-banner', 'data-team': team, 'data-on': '0', 'aria-live': 'polite' });
+    b.appendChild(vfxArt(op.vfx || 'fx_charge', true));
+    b.appendChild(h('span.bn-t', h('b.stroke-sm', nameOf(op.name)), h('small', nameOf(op.line) || T(op.fx || 'sup.fx.charge'))));
+    return b;
+  }
+  /** stamp the banner in the top lane (above the heads), hold it at 70 % while armed */
+  function showBanner(C, op, team) {
+    hideBanner(C);
+    if (!op || op.slot === 'plain' || !C.geo) return null;
+    var b = bannerEl(C, op, team), g = C.geo;
+    quipClear(C, 'pre');
+    C.stage.appendChild(b);
+    // centred and bottom-anchored on the lane by CSS (left 50% · translate −50% −100%), so it is right even when the screen is
+    // still fading in and nothing can be measured yet
+    var L = g.laneA || g.laneB;
+    b.style.top = Math.round(L ? Math.max(L[1] - 4, g.desk ? 72 : 46) : (g.desk ? 72 : 46)) + 'px';
+    b.dataset.on = '1';
+    if (!reduced() && b.animate) b.animate([{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'scale(1.08)', offset: 0.7 }, { opacity: 1, transform: 'scale(1)' }], { duration: 360, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+    b._t = setTimeout(function () { b.classList.add('hold'); }, 600);
+    C.banner = b;
+    return b;
+  }
+  function hideBanner(C) { var b = C && C.banner; if (!b) return; clearTimeout(b._t); b.dataset.on = '0'; b.classList.add('out'); setTimeout(function () { if (b.parentNode) b.parentNode.removeChild(b); }, 220); C.banner = null; }
+
+  /* ---------------------------------------------------------------- VFX choreography (§3.4) */
+  function vfxAt(C, id, x, y, size, mode, o) {
+    o = o || {};
+    var el = h('div.vfx.m-' + mode, { 'data-testid': 'vfx', 'data-vfx': id, 'data-mode': mode });
+    el.appendChild(vfxArt(id));
+    el.style.width = el.style.height = Math.round(size) + 'px';
+    el.style.left = Math.round(x - size / 2) + 'px'; el.style.top = Math.round(y - size / 2) + 'px';
+    if (o.flip) el.classList.add('flip');
+    (o.under ? C.world : C.fx).insertBefore(el, o.under ? C.world.firstChild : null);
+    var rm = reduced(), k = o.k || 1, dur = (o.dur || 520) * k, an = null;
+    if (!el.animate) { setTimeout(function () { el.remove(); }, dur); return el; }
+    if (rm) an = el.animate([{ opacity: 0 }, { opacity: 1, offset: 0.3 }, { opacity: 0 }], { duration: dur });
+    else if (mode === 'proj') an = el.animate([{ transform: 'translate(0,0) scale(.7)', opacity: 0 }, { opacity: 1, offset: 0.2 }, { transform: 'translate(' + (o.dx || 0) + 'px,' + (o.dy || 0) + 'px) scale(1)', opacity: 1, offset: 0.75 }, { transform: 'translate(' + (o.dx || 0) + 'px,' + (o.dy || 0) + 'px) scale(1.25)', opacity: 0 }], { duration: dur, easing: 'cubic-bezier(.3,.7,.4,1)' });
+    else if (mode === 'slash') an = el.animate([{ transform: 'scale(.3) rotate(-25deg)', opacity: 0 }, { transform: 'scale(1.15) rotate(0)', opacity: 1, offset: 0.35 }, { transform: 'scale(1) rotate(6deg)', opacity: 0 }], { duration: dur, easing: 'ease-out' });
+    else an = el.animate([{ transform: 'scale(.4)', opacity: 0 }, { transform: 'scale(1.05)', opacity: 1, offset: 0.4 }, { transform: 'scale(1.2)', opacity: 0 }], { duration: dur, easing: 'ease-out' });
+    an.onfinish = function () { el.remove(); };
+    setTimeout(function () { if (el.parentNode) el.remove(); }, dur + 200);
+    return el;
+  }
+  /** the stage points for VFX: lower half of each fighter (the faces are a no-draw zone) and the VS point between them */
+  function vfxPts(C) {
+    var g = C.geo || measure(C), a = g.fig.att, d = g.fig.def, ha = a[3] - a[1], hd = d[3] - d[1];
+    var pa = { x: (a[0] + a[2]) / 2, y: a[3] - ha * 0.27 }, pd = { x: (d[0] + d[2]) / 2, y: d[3] - hd * 0.27 };
+    var size = Math.min(g.desk ? 240 : 150, Math.min(ha, hd) * 0.5);
+    return { att: pa, def: pd, vs: { x: (pa.x + pd.x) / 2, y: (pa.y + pd.y) / 2 }, size: size };
+  }
+  function vfxThrow(C, op, k) {
+    if (!op || !op.vfx) return;
+    var P = vfxPts(C), id = op.vfx, kind = VFX_KIND[id] || 'area', s = P.size * 0.6, flip = P.att.x > P.def.x;
+    if (kind === 'proj') vfxAt(C, id, P.att.x, P.att.y, s, 'proj', { dx: P.vs.x - P.att.x, dy: P.vs.y - P.att.y, dur: 420, k: k, flip: flip });
+    else if (kind === 'slash') vfxAt(C, id, P.vs.x, P.vs.y, s, 'slash', { dur: 420, k: k, flip: flip });
+    else vfxAt(C, id, P.att.x, P.att.y, s, 'area', { dur: 520, k: k, flip: flip });
+    A().sound('superFx', { vfx: id, kind: kind });
+  }
+  function vfxLand(C, op, k) {
+    if (!op || !op.vfx) return;
+    var P = vfxPts(C);
+    vfxAt(C, op.vfx, P.def.x, P.def.y, P.size, VFX_KIND[op.vfx] === 'slash' ? 'slash' : 'area', { dur: 520, k: k, flip: P.att.x > P.def.x });
+  }
+  function pillTo(row, txt, cls) { if (!row) return null; var p = h('span.bdg.v5p' + (cls ? '.' + cls : ''), h('b', txt)); row.appendChild(p); if (!reduced() && p.animate) p.animate([{ transform: 'scale(0)' }, { transform: 'scale(1.25)', offset: 0.6 }, { transform: 'scale(1)' }], { duration: 260 }); return p; }
+  function textFly(C, txt, x, y, cls, k) {
+    var f = h('div.v5-fly.stroke' + (cls ? '.' + cls : ''), txt);
+    f.style.left = Math.round(x) + 'px'; f.style.top = Math.round(y) + 'px';
+    C.fx.appendChild(f);
+    if (reduced() || !f.animate) { setTimeout(function () { f.remove(); }, 900); return f; }
+    var an = f.animate([{ transform: 'translate(-50%,-50%) scale(.4)', opacity: 0 }, { transform: 'translate(-50%,-50%) scale(1.15)', opacity: 1, offset: 0.2 }, { transform: 'translate(-50%,-90%) scale(1)', opacity: 1, offset: 0.8 }, { transform: 'translate(-50%,-120%) scale(1)', opacity: 0 }], { duration: 1100 * (k || 1), easing: 'ease-out' });
+    an.onfinish = function () { f.remove(); };
+    return f;
+  }
+  /** after-effects at R+300 (heal · ward · volley · stun · pierce · King immune) — display only, the state already has them */
+  function afterFx(C, ev, op, k, fast) {
+    var t = ev.superType, landed = ev.kind === 'ko' || ev.kind === 'wound', P = vfxPts(C), g = C.geo;
+    if (!t) return;
+    if (t === 'heal' && landed) {
+      if (!fast) vfxAt(C, 'fx_incense', P.att.x, P.att.y, P.size * 0.8, 'area', { dur: 700, k: k });
+      var r = rel(C.pAtt._bar, C.stage); textFly(C, T('sup.heal'), (r[0] + r[2]) / 2, r[3] + 18, 'heal', k);
+      if (!fast) A().sound('heal', { army: ui().audioArmy(C.att) });
+    }
+    if (t === 'ward') { if (!fast) vfxAt(C, 'fx_shieldwall', P.att.x, P.att.y, P.size * 0.9, 'area', { dur: 900, k: k, under: true }); pillTo(C.pAtt._bdgs, '🛡+2', 'ward'); if (!fast) A().sound('shield', { army: ui().audioArmy(C.att) }); }
+    if (t === 'volley' && ev.volley) {
+      if (!fast) vfxAt(C, 'fx_volley', P.def.x, P.def.y, P.size * 0.8, 'proj', { dx: (P.def.x > P.att.x ? 1 : -1) * g.W * 0.4, dy: -P.size * 0.6, dur: 600, k: k });
+      textFly(C, T('sup.splash'), P.def.x, P.def.y + P.size * 0.3, 'splash', k);
+    }
+    if (t === 'stun') {
+      if (ev.stunned) {
+        if (!fast) vfxAt(C, 'fx_drum', P.def.x, P.def.y, P.size, 'area', { dur: 700, k: k });
+        var d = g.fig.def, stars = h('div.v5-stars', { 'data-testid': 'stun-stars' }, '💫', '⭐', '💫');
+        stars.style.left = Math.round((d[0] + d[2]) / 2) + 'px'; stars.style.top = Math.round(d[1] - 4) + 'px';
+        C.fx.appendChild(stars);
+        pillTo(C.pDef._bdgs, '💫', 'stun');
+        textFly(C, T('sup.stunned'), P.def.x, P.def.y, 'stun', k);
+      } else if (ev.stunImmune) textFly(C, T('sup.kingImmune'), P.def.x, P.def.y, 'immune', k);
+    }
+    if (t === 'pierce') C.sDef.ro.classList.add('cracked');
+  }
+  void area; void inter; void faceBox;
+  /** the read beat's margin: «+7» flies from the winner's die to the loser's (an arrow shows who beat whom), then the ❤ it
+      costs pops at the loser's die («−2 ❤» · «Без урона» · «Броня треснула») */
+  function marginFly(C, winS, losS, m, lost, ev, fast, k) {
+    var a = rel(winS.box, C.tray), b = rel(losS.box, C.tray);
+    if (!a || !b) return;
+    var txt = (m > 0 ? '+' : m < 0 ? '−' : '±') + Math.abs(m), dir = (b[0] + b[2]) / 2 >= (a[0] + a[2]) / 2 ? 1 : -1;
+    var fl = h('div.m-fly.stroke', { 'data-testid': 'margin-fly', 'data-m': String(m), 'data-dir': dir > 0 ? 'r' : 'l' }, h('b', txt), h('i', '➜'));
+    var ax = (a[0] + a[2]) / 2, ay = (a[1] + a[3]) / 2, bx = (b[0] + b[2]) / 2;
+    fl.style.left = Math.round(ax) + 'px'; fl.style.top = Math.round(ay) + 'px';
+    C.tray.appendChild(fl);
+    var cost = lost > 0 ? T('v5b.hp', { n: lost }) : (ev.armourCrack ? T('v5b.armour') : T('v5b.noDmg'));
+    function pop() {
+      var c = h('div.m-cost.stroke' + (lost > 0 ? '.hurt' : '.safe'), { 'data-testid': 'margin-cost', 'data-n': String(lost) }, cost);
+      c.style.left = Math.round((ax + bx) / 2) + 'px'; c.style.top = Math.round(ay + (C.geo && C.geo.desk ? 30 : 22)) + 'px';
+      C.tray.appendChild(c);
+      if (!fast && !reduced() && c.animate) c.animate([{ transform: 'translateX(-50%) scale(.3)', opacity: 0 }, { transform: 'translateX(-50%) scale(1.25)', opacity: 1, offset: 0.6 }, { transform: 'translateX(-50%) scale(1)', opacity: 1 }], { duration: 300, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+      if (!fast && lost > 0 && losS.box.animate) losS.box.animate([{ translate: '0 0' }, { translate: (dir * 6) + 'px 0' }, { translate: (-dir * 4) + 'px 0' }, { translate: '0 0' }], { duration: 240 });
+    }
+    if (fast || reduced() || !fl.animate) { fl.style.left = Math.round((ax + bx) / 2) + 'px'; fl.classList.add('rest'); pop(); return; }
+    var an = fl.animate([{ transform: 'translate(-50%,-50%) scale(.5)', opacity: 0 }, { transform: 'translate(-50%,-50%) scale(1.2)', opacity: 1, offset: 0.2 },
+      { transform: 'translate(calc(-50% + ' + Math.round((bx - ax) * 0.5) + 'px),-50%) scale(1.05)', opacity: 1, offset: 0.55 },
+      { transform: 'translate(calc(-50% + ' + Math.round((bx - ax) * 0.5) + 'px),-50%) scale(1)', opacity: 1 }], { duration: 420 * (k || 1), easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'forwards' });
+    A().sound('whoosh', { gain: 0.5 });
+    setTimeout(pop, 260 * (k || 1));
+    void an;
   }
 
   // ================================================================== winner moment (V3 §3.6): on the board, non-blocking
@@ -2031,5 +2549,6 @@
 
   return { fx: { play: play, preRoll: preRoll, timeUp: timeUp, winner: winner, cinematic: cinematic, scaleRoll: scaleRoll, buildScale: buildScale, stamp: stamp,
     burst: burst, shake: shake, flyer: flyer, DIAL: DIAL, dialPos: dialPos, inGold: inGold, hopPlan: hopPlan, zonesFor: zonesFor, zonesOf: zonesOf, ARC: ARC, PERIOD: PERIOD, fOf: fOf, fitWord: fitWord, _test: TEST,
-    current: function () { return CUR; }, timeline: timeline, groupOf: groupOf, tradeOf: tradeOf, stripInfo: stripInfo, chipsOf: chipsOf, headOf: headOf } };
+    current: function () { return CUR; }, timeline: timeline, groupOf: groupOf, tradeOf: tradeOf, stripInfo: stripInfo, chipsOf: chipsOf, headOf: headOf,
+    VFX_KIND: VFX_KIND, VFX_ART: VFX_ART, armySlot: armySlot, supAimOf: supAimOf, vfxSprite: vfxSprite, hitRect: hit } };       // V5:battle pure parts
 });

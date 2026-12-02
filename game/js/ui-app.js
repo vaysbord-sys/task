@@ -798,9 +798,10 @@
       if (ch.cancel) { clock.resume('cine'); M.refresh(); return false; }
       var a = Object.assign({}, a0);
       if (ch.special) a.special = true;
+      if (ch.super && !ch.special) a.super = true;             // V5:battle — the hero's super armed in the battle window
       if (ch.power) a.power = true;
       var ok = M.act(a, { rolled: true });
-      if (!ok && (a.special || a.power)) ok = M.act(a0, { rolled: true });   // never lose the turn to a refused option
+      if (!ok && (a.special || a.power || a.super)) ok = M.act(a0, { rolled: true });   // never lose the turn to a refused option
       if (!ok) clock.resume('cine');
       return ok;
     });

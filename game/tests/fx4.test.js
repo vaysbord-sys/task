@@ -9,26 +9,28 @@ const FX = require('../js/ui-fx.js').fx;
 const D20 = require('../js/d20.js').d20;
 const E = BC.engine;
 
-test('fx4 1 (V41 N4): BC.fx.timeline — Normal A 800 · D 1500 · R 1640 · TAP 3100 / 3700 / 4950; AI throws at O+600', () => {
+test('fx4 1 (V5): BC.fx.timeline — Normal A 1050 · D 2000 · R 2440 · TAP 3700 / 4300 / 5450; AI throws at O+600', () => {
   const n = FX.timeline('minor', 'normal');
-  assert.equal(n.A, 800); assert.equal(n.dStart, 850); assert.equal(n.D, 1500); assert.equal(n.cmp, 1540); assert.equal(n.R, 1640);
-  assert.equal(n.aiThrow, 600);
-  assert.deepEqual(n.tapAll, { minor: 3100, wound: 3700, ko: 4950 });
-  assert.equal(FX.timeline('wound', 'normal').tap, 3700);
-  assert.equal(FX.timeline('ko', 'normal').tap, 4950);
-  // ~1 s quicker than V4 at every step (≈2 s quicker than the v3 build); K.O. TAP within 5 s of the throw (P4)
-  assert.ok(n.tapAll.ko <= 5000);
-  assert.ok(n.aiThrow + n.tapAll.ko <= 5600);
-  assert.ok(n.D - n.A >= 600, 'the second die still has its own beat');
+  assert.equal(n.A, 1050); assert.equal(n.dStart, 1100); assert.equal(n.D, 2000); assert.equal(n.cmp, 2040); assert.equal(n.R, 2440);
+  assert.equal(n.aiThrow, 600); assert.equal(n.reroll, 500);
+  assert.deepEqual(n.tapAll, { minor: 3700, wound: 4300, ko: 5450 });
+  assert.equal(FX.timeline('wound', 'normal').tap, 4300);
+  assert.equal(FX.timeline('ko', 'normal').tap, 5450);
+  // V5 (owner): both dice spin ~0.5 s longer and the read beat (zones + margin flyer) gets 0.4 s; the K.O. TAP stays inside
+  // the docs/V4-combat.md §0 pace gate (≤ ~5.5 s from the throw)
+  assert.ok(n.tapAll.ko <= 5500);
+  assert.ok(n.aiThrow + n.tapAll.ko <= 6100);
+  assert.ok(n.D - n.A >= 900, 'the second die still has its own beat');
+  assert.ok(n.R - n.cmp >= 400, 'the read beat: zones under both dice and the margin flyer');
 });
 
-test('fx4 2: Fast = ×0.5 (A 400, D 750, R 820, TAP 1550 / 1850 / 2475); reduced motion A 400, D 900, R 1000, TAP 2000 / 2300 / 2800', () => {
+test('fx4 2: Fast = ×0.5 (A 525, D 1000, R 1220, TAP 1850 / 2150 / 2725); reduced motion A 400, D 900, R 1150, TAP 2150 / 2450 / 2950', () => {
   const f = FX.timeline('minor', 'fast');
-  assert.equal(f.A, 400); assert.equal(f.D, 750); assert.equal(f.R, 820); assert.equal(f.aiThrow, 300);
-  assert.deepEqual(f.tapAll, { minor: 1550, wound: 1850, ko: 2475 });
+  assert.equal(f.A, 525); assert.equal(f.D, 1000); assert.equal(f.R, 1220); assert.equal(f.aiThrow, 300); assert.equal(f.reroll, 250);
+  assert.deepEqual(f.tapAll, { minor: 1850, wound: 2150, ko: 2725 });
   const r = FX.timeline('ko', 'rm');
-  assert.equal(r.A, 400); assert.equal(r.dStart, 500); assert.equal(r.D, 900); assert.equal(r.R, 1000);
-  assert.deepEqual(r.tapAll, { minor: 2000, wound: 2300, ko: 2800 });
+  assert.equal(r.A, 400); assert.equal(r.dStart, 500); assert.equal(r.D, 900); assert.equal(r.R, 1150); assert.equal(r.reroll, 300);
+  assert.deepEqual(r.tapAll, { minor: 2150, wound: 2450, ko: 2950 });
   const t = FX.timeline('ko', 'turbo');
   assert.ok(t.tap <= 700, 'turbo plays the whole flow fast (still needs the TAP)');
 });
