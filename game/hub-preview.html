@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0F0424">
+<meta name="color-scheme" content="dark">
+<title>TIMURAJI · Games hub (V6 preview)</title>
+<link rel="icon" href="assets/ui/logo.webp" type="image/webp">
+<!-- V6 dev page (docs/V6-hub.md §8): loads only what the hub needs. No network assets: the display fonts fall back
+     to the system stack of tokens.css (index.html adds Rubik/Manrope). Query: ?lang=en · ?screen=barracks|checkers ·
+     ?tab=collection|deck|shop · ?reset=1 (fresh profile) · ?mem=1 (in-memory profile, never touches localStorage). -->
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/hub.css">
+<style>
+  html, body{ margin:0; padding:0; background:#0F0424; }
+  .pv-bar{ position:fixed; right:10px; bottom:10px; z-index:200; display:flex; gap:6px; }
+  .pv-bar button{ height:44px; min-width:52px; padding:0 12px; border:0; border-radius:12px; background:rgba(26,8,64,.9); color:#D9CCFF; font:800 13px/1 system-ui, sans-serif; cursor:pointer; }
+  .pv-bar button[aria-pressed="true"]{ background:#FF7A1A; color:#fff; }
+  html.pv-clean .pv-bar{ display:none; }
+</style>
+</head>
+<body>
+<div id="hub-root"></div>
+<div class="pv-bar" aria-label="Preview controls">
+  <button type="button" data-lang="ru">RU</button>
+  <button type="button" data-lang="en">EN</button>
+  <button type="button" id="pv-reset" title="Reset the profile">⟲</button>
+</div>
+<script src="js/data-roster.js"></script>
+<script src="js/meta.js"></script>
+<script src="js/checkers.js"></script>
+<script src="js/ui-hub.js"></script>
+<script>
+(function () {
+  var q = {};
+  location.search.replace(/^\?/, '').split('&').forEach(function (kv) { if (!kv) return; var p = kv.split('='); q[decodeURIComponent(p[0])] = decodeURIComponent(p[1] || '1'); });
+  if (q.clean) document.documentElement.classList.add('pv-clean');
+  var store = q.mem ? BC.meta.memStore() : undefined;
+  if (q.reset) BC.meta.reset(store);
+  var lang = q.lang === 'en' ? 'en' : 'ru';
+  document.documentElement.lang = lang;
+  var ctrl;
+  function mount() {
+    var el = document.getElementById('hub-root');
+    el.innerHTML = '';
+    ctrl = BC.hub.open(el, {
+      lang: lang, store: store, screen: q.screen, tab: q.tab,
+      now: q.now ? Number(q.now) : undefined, seed: q.seed ? Number(q.seed) : undefined, fast: !!q.fast,
+      onPlayChess: function () { alert(lang === 'ru' ? 'Здесь откроются шахматы (index.html → матч).' : 'Chess would start here (index.html → match).'); },
+      onClose: function () { setTimeout(mount, 0); }
+    });
+    window.hubCtrl = ctrl;
+  }
+  function syncLang() { Array.prototype.forEach.call(document.querySelectorAll('[data-lang]'), function (b) { b.setAttribute('aria-pressed', String(b.dataset.lang === lang)); }); }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-lang]'), function (b) {
+    b.addEventListener('click', function () { lang = b.dataset.lang; document.documentElement.lang = lang; ctrl.setLang(lang); syncLang(); });
+  });
+  document.getElementById('pv-reset').addEventListener('click', function () { BC.meta.reset(store); mount(); });
+  syncLang();
+  mount();
+})();
+</script>
+</body>
+</html>

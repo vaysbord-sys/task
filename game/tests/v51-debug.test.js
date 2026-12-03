@@ -232,7 +232,7 @@ test('v51 16 (fix): the cover goes on at the scrim\'s transitionend, holds throu
   const src = read('js/ui-fx.js');
   assert.match(src, /function scrArm\(up\)/);
   assert.match(src, /scrim\.addEventListener\('transitionend', onEnd\)/, 'the cover waits for the fade-in itself, not a fixed timer');
-  assert.match(src, /SCR\.coverT = setTimeout\(go, /, 'a timer stays as the safety net');
+  assert.match(src, /tid = SCR\.coverT = setTimeout\(go, /, 'a timer stays as the safety net');
   assert.ok(!/dataset\.phase !== 'tap'/.test(src), 'the cover no longer lifts at the TAP (only on out / teardown)');
   assert.match(src, /up\.classList\.contains\('skipped'\) && !de\.classList\.contains\('cine-cover'\)\) coverable = false;/);
   assert.match(src, /b\.addEventListener\('pointerdown', function \(\) \{ pressedOn = true; \}\);/);

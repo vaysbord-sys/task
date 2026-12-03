@@ -307,11 +307,16 @@
   function scrArm(up) {
     var scrim = up.querySelector('.cine-scrim'), dur = 0.2;
     try { dur = scrim ? parseFloat(getComputedStyle(scrim).transitionDuration) || 0 : 0; } catch (e) { dur = 0.2; }
-    var done = false;
-    function go() { if (done) return; done = true; clearTimeout(SCR.coverT); SCR.coverT = 0; if (scrim) scrim.removeEventListener('transitionend', onEnd); scrCover(); }
+    var done = false, tid = 0;
+    function go() {
+      if (done) return; done = true;
+      if (SCR.coverT === tid) { clearTimeout(tid); SCR.coverT = 0; }              // only its own timer (never a later battle's)
+      if (scrim) scrim.removeEventListener('transitionend', onEnd);
+      scrCover();                                                                 // re-checks the live screen (skipped / out / gone)
+    }
     function onEnd(e) { if (e.target === scrim && e.propertyName === 'opacity') go(); }
     if (scrim && dur > 0) scrim.addEventListener('transitionend', onEnd);
-    SCR.coverT = setTimeout(go, dur > 0 ? Math.round(dur * 1000) + 250 : 34);
+    tid = SCR.coverT = setTimeout(go, dur > 0 ? Math.round(dur * 1000) + 250 : 34);
   }
   function scrCover() {
     var c = null, all = document.querySelectorAll('.cine');
