@@ -857,7 +857,13 @@
     w = Math.max(120, Math.min(o.maxW || 340, m.l - T - minL)); hh = o.measure(w);
     left = m.l - T - w;
     top = clamp(mcy - hh / 2, zone.t, zone.b - hh);
-    return { pl: 'left', left: left, top: top, w: w, h: hh, tail: clamp(mcy - top, 12, hh - 12), fit: hh <= zone.b - zone.t };
+    var over = function (a) { return a && left < a.r && left + w > a.l && top < a.b && top + hh > a.t; }, clash = false;
+    if (!o.desk) (o.avoid || []).forEach(function (a) {      // never over the view toggle / clock: slide below (else above) it
+      if (!over(a)) return;
+      if (a.b + P + hh <= zone.b) top = Math.max(top, a.b + P); else if (a.t - P - hh >= zone.t) top = a.t - P - hh;
+      if (over(a)) clash = true;                             // still on it: the caller retries with the tight style
+    });
+    return { pl: 'left', left: left, top: top, w: w, h: hh, tail: clamp(mcy - top, 12, hh - 12), fit: hh <= zone.b - zone.t, clash: clash };
   }
   function genArmy(side) { var s = M().state; return s && s.players[side] ? s.players[side].army : null; }
   /** the medallion in a banner: the general's portrait (else the side's King), glowing while he speaks */
@@ -909,7 +915,7 @@
     var o = { w: rr.width, h: Math.min(rr.height, window.innerHeight - rr.top), board: rel(br), med: rel(mr), slot: b.dataset.slot, desk: desk, maxW: desk ? 300 : 340, measure: measure, avoid: avoid };
     b.classList.remove('tight');
     var p = genPlace(o);
-    if (!p.fit) { b.classList.add('tight'); p = genPlace(o); }
+    if (!p.fit || p.clash) { b.classList.add('tight'); p = genPlace(o); }
     b.classList.remove('pl-above', 'pl-left'); b.classList.add('pl-' + p.pl);
     b.style.width = p.w + 'px'; b.style.left = Math.round(p.left) + 'px'; b.style.top = Math.round(p.top) + 'px';
     b.style.setProperty('--tail', Math.round(p.tail) + 'px');
@@ -1002,5 +1008,6 @@
     /* V5:generals — generals(prev, events) after each resolved ply (ui-app.js M.act) → the react() output shown */
     generals: function (prev, events) { return genSay(prev, events); }, generalsClear: function () { genClear(true); },
     _v5: { advEvents: advEvents, advGate: advGate, dualSide: dualSide, ADV_GAP: ADV_GAP, ADV_MS: ADV_MS,
-      genSlot: genSlot, genPlan: genPlan, genPlace: genPlace, ADV_MOOD: ADV_MOOD, GEN_TAIL: GEN_TAIL } } };
+      genSlot: genSlot, genPlan: genPlan, genPlace: genPlace, ADV_MOOD: ADV_MOOD, GEN_TAIL: GEN_TAIL,
+      genShow: function (out) { genShow(out); } } } };
 });

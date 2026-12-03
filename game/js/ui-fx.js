@@ -1219,15 +1219,25 @@
       if (sup) out += '<span class="mod sup">⚡' + (sup > 0 ? '+' : '−') + Math.abs(sup) + '</span>';
       return out;
     }
+    /** V5 fixer: a long sum («12 +1 ⚡+1 = 14») never runs past its slot — shrink it about its centre to fit */
+    function fitTot() {
+      tot.style.transform = ''; tot.style.transformOrigin = 'center';
+      var max = ((sl.clientWidth || ro.clientWidth) * 0.88) - 4, w = tot.scrollWidth, k = w > max && max > 0 && w > 0 ? Math.max(0.5, max / w) : 1;
+      fitTot.pop = w > 0 && max > 0 ? Math.max(1.04, Math.min(1.3, max / (w * k))) : 1.3;
+      if (k < 1) tot.style.transform = 'scale(' + k.toFixed(3) + ')';
+      return k;
+    }
     S.preview = function (mod, sup) {
       tot.innerHTML = '<span class="pv">🎲</span>' + mods(mod, sup);
       ro.dataset.mod = String(mod || 0);
+      fitTot();
     };
     S.show = function (face, mod, pop, sup) {
       var tt = face + (mod || 0);
       tot.innerHTML = '<span class="fc">' + face + '</span>' + (mod ? mods(mod, sup) + '<span class="eq">=</span><span class="tt">' + tt + '</span>' : '');
       ro.dataset.face = String(face); ro.dataset.mod = String(mod || 0); ro.dataset.total = String(tt);
-      if (pop && tot.animate) tot.animate([{ transform: 'scale(1.3)' }, { transform: 'scale(1)' }], { duration: 220, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+      var k = fitTot();
+      if (pop && tot.animate) tot.animate([{ transform: 'scale(' + (fitTot.pop * k) + ')' }, { transform: 'scale(' + k + ')' }], { duration: 220, easing: 'cubic-bezier(.34,1.56,.64,1)' });
     };
     return S;
   }
@@ -1575,7 +1585,10 @@
       C.setPhase('compare');
       C.sDef.show(fD, mD, !fast && !rm);
       var m = ev.margin != null ? ev.margin : (fA + mA) - (fD + mD);
-      C.margin.textContent = T('fx.margin', { s: m > 0 ? '+' : m < 0 ? '−' : '±', n: Math.abs(m), band: T('band.' + ev.band) });
+      // a super that moved the band (Sure Hit: a miss became a wound; no-backfire supers) says so: «−8 → ⚡ Ранение»
+      var bandTx = T('band.' + ev.band);
+      if (ev.rawBand && ev.rawBand !== ev.band && (ev.super || ev.special)) bandTx = '⚡ ' + bandTx;
+      C.margin.textContent = T('fx.margin', { s: m > 0 ? '+' : m < 0 ? '−' : '±', n: Math.abs(m), band: bandTx });
       C.margin.className = 'margin-chip stroke-sm on b-' + ev.band;
       C.margin.dataset.band = ev.band;
       // both dice grow a little; each die's own strip lights the zone it fell in, in plain words
@@ -1948,11 +1961,18 @@
       dice tray — instead of at a fixed % that stamped it across the heads on phones and at 1280×720 */
   function placeWord(C) {
     var g = C.geo; if (!g || !g.fig || !C.word) return;
-    var fa = faceBox(g.fig.att), fd = faceBox(g.fig.def), faceBot = Math.max(fa[3], fd[3]);
+    // the art has head-room: on the small phone fighters the chin sits near 60 % of the box (faceBox's 45 % is the VFX no-draw zone)
+    var fr = g.desk ? 0.45 : 0.6, faceBot = Math.max(g.fig.att[1] + (g.fig.att[3] - g.fig.att[1]) * fr, g.fig.def[1] + (g.fig.def[3] - g.fig.def[1]) * fr);
     var wh = C.word.offsetHeight || 48, sh = C.sub && C.sub.textContent ? C.sub.offsetHeight : 0;
     var th = C.trade && C.trade.parentNode ? C.trade.offsetHeight : 0;
     var below = (th ? th + 6 : 0) + (sh ? sh + 4 : 0);
     var floor = (g.tray ? g.tray[1] : g.H) - 4;
+    var room = floor - faceBot - 2 - below;
+    if (room > 0 && wh > room && C.word.offsetHeight) {   // not enough room under the faces: a smaller word, not one across them
+      var fs = parseFloat(getComputedStyle(C.word).fontSize) || 40;
+      C.word.style.fontSize = Math.max(Math.round(fs * 0.62), Math.floor(fs * room / wh)) + 'px';
+      wh = C.word.offsetHeight || wh;
+    }
     var y = faceBot + wh / 2 + 2;
     if (y + wh / 2 + below > floor) y = Math.max(wh / 2 + 4, floor - below - wh / 2);
     C.word.style.top = Math.round(y) + 'px';
@@ -1984,7 +2004,8 @@
     if (!text) return null;
     var g = C.geo, lanes = o.post ? ['A', 'C', 'B'] : ['A', 'B'];
     var fig = g.fig[who], team = who === 'att' ? C.tmAtt : C.tmDef, cx = (fig[0] + fig[2]) / 2;
-    if (C.banner && C.banner.dataset.on === '1' && !o.post) return null;          // the super banner owns the top lane
+    // the super banner owns the middle of the top lane: a pre-throw line goes beside it (above its own fighter), else it waits
+    var banBox = C.banner && C.banner.dataset.on === '1' && !o.post ? banRect(C.banner) : null;
     if (!o.retry) quipClear(C, 'pre');                    // post lines keep each other: the next one finds a free lane
     var el = h('div.quip', { 'data-testid': 'quip', 'data-kind': kind, 'data-who': who, 'data-team': team, role: 'status' });
     var nm = h('b.q-name', (who === 'att' ? C.chAtt : C.chDef).name);
@@ -2008,6 +2029,12 @@
       var box = [x, y, x + w, y + hh];
       if (g.x && hit(box, g.x, -2) && !o.post) { x = Math.max(8, g.x[0] - 8 - w); box = [x, y, x + w, y + hh]; }
       if (hit(box, g.fig.att, 2) || hit(box, g.fig.def, 2)) { if (lanes[i] !== 'B') continue; y = Math.min(g.fig.att[1], g.fig.def[1]) - 2 - hh; box = [x, y, x + w, y + hh]; }
+      if (banBox && hit(box, banBox, -2)) {                 // slide off the banner, toward this fighter's side of the screen
+        x = cx < (banBox[0] + banBox[2]) / 2 ? banBox[0] - 8 - w : banBox[2] + 8;
+        if (x < 8 || x > g.W - 8 - w) continue;
+        box = [x, y, x + w, y + hh];
+        if (hit(box, g.fig.att, 2) || hit(box, g.fig.def, 2)) continue;
+      }
       if (others.some(function (b) { return hit(box, b, -3); })) { blocked = true; continue; }   // never on top of a bubble still showing
       placed = { lane: lanes[i], x: x, y: y, w: w, h: hh };
     }
@@ -2105,7 +2132,6 @@
     hideBanner(C);
     if (!op || op.slot === 'plain' || !C.geo) return null;
     var b = bannerEl(C, op, team), g = C.geo;
-    quipClear(C, 'pre');
     C.stage.appendChild(b);
     // centred and bottom-anchored on the lane by CSS (left 50% · translate −50% −100%), so it is right even when the screen is
     // still fading in and nothing can be measured yet
@@ -2120,11 +2146,15 @@
     }
     b.style.top = Math.round(bTop) + 'px';
     b.dataset.on = '1';
+    var bb = banRect(b);                                  // a pre-throw line beside the banner stays; one under it goes
+    (C.quips || []).forEach(function (q) { if (q._phase === 'pre' && (!q._box || hit(q._box, bb, -2))) quipHide(q); });
     if (!reduced() && b.animate) b.animate([{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'scale(1.08)', offset: 0.7 }, { opacity: 1, transform: 'scale(1)' }], { duration: 360, easing: 'cubic-bezier(.34,1.56,.64,1)' });
     b._t = setTimeout(function () { b.classList.add('hold'); }, 600);
     C.banner = b;
     return b;
   }
+  /** the banner's full-size box in stage px (its layout box: left 50% · translate −50% −100%; the stamp / hold scale ignored) */
+  function banRect(b) { var w = b.offsetWidth, hh = b.offsetHeight, l = b.offsetLeft - w / 2, t = b.offsetTop - hh; return [l, t, l + w, t + hh]; }
   function hideBanner(C) { var b = C && C.banner; if (!b) return; clearTimeout(b._t); b.dataset.on = '0'; b.classList.add('out'); setTimeout(function () { if (b.parentNode) b.parentNode.removeChild(b); }, 220); C.banner = null; }
 
   /* ---------------------------------------------------------------- VFX choreography (§3.4) */
@@ -2178,6 +2208,16 @@
       var hw = f.offsetWidth * 0.58;                                   // half width × the 1.15 pop
       x = Math.max(8 + hw, Math.min(W - 8 - hw, x));
     }
+    // never across the result word / K.O. line: drop under them (above the dice tray)
+    var fw = f.offsetWidth, fh = f.offsetHeight;
+    [C.word, C.sub].forEach(function (e) {
+      if (!e || !e.textContent || !e.offsetHeight || !e.parentNode) return;
+      if (e === C.word && !e.classList.contains('on')) return;
+      var r = rel(e, C.stage), fr = [x - fw / 2, y - fh / 2, x + fw / 2, y + fh / 2];
+      if (hit(fr, r, 0)) y = r[3] + fh / 2 + 4;
+    });
+    var tray = C.geo && C.geo.tray;
+    if (tray && y + fh / 2 > tray[1] - 2) y = tray[1] - 2 - fh / 2;
     f.style.left = Math.round(x) + 'px'; f.style.top = Math.round(y) + 'px';
     if (reduced() || !f.animate) { setTimeout(function () { f.remove(); }, 900); return f; }
     var an = f.animate([{ transform: 'translate(-50%,-50%) scale(.4)', opacity: 0 }, { transform: 'translate(-50%,-50%) scale(1.15)', opacity: 1, offset: 0.2 }, { transform: 'translate(-50%,-90%) scale(1)', opacity: 1, offset: 0.8 }, { transform: 'translate(-50%,-120%) scale(1)', opacity: 0 }], { duration: 1100 * (k || 1), easing: 'ease-out' });

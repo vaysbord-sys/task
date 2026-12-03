@@ -1,4 +1,4 @@
-/* d20.js — BC.d20: a real-looking 3D d20 in plain CSS 3D (20 clip-path triangles), docs/V3.md §3.3.
+/* d20.js — BC.d20: a real-looking 3D d20 in plain CSS 3D (20 gradient-painted triangles), docs/V3.md §3.3.
  * Purely visual: the engine decides the face before the roll; this only animates towards it.
  *   var die = BC.d20.create({ size: 64, team: 'tk' });   host.appendChild(die.el)
  *   die.show(face)                 snap a face to the viewer (reduced motion / skip)
@@ -221,8 +221,11 @@
   // ---- DOM
   var CSS = '.d20{position:relative;perspective:600px;}' +
     '.d20-body{position:absolute;left:50%;top:50%;width:0;height:0;transform-style:preserve-3d;}' +
-    '.d20-f{position:absolute;clip-path:polygon(50% 0,100% 100%,0 100%);display:flex;align-items:flex-end;justify-content:center;' +
-    'background:var(--d20-c,#7C3AED);font:900 var(--d20-fs,20px)/1 var(--f-display,"Arial Black",sans-serif);color:#fff;' +
+    // each face is a triangle painted by two corner gradients (no clip-path masks — 40 clipped 3D layers re-masked every frame
+    // dropped the battle screen to 2-14 fps on software GL; the gradients cost nothing and look the same)
+    '.d20-f{position:absolute;display:flex;align-items:flex-end;justify-content:center;' +
+    'background:linear-gradient(to bottom right,transparent calc(50% - .6px),var(--d20-c,#7C3AED) 50%) left/50.4% 100% no-repeat,' +
+    'linear-gradient(to bottom left,transparent calc(50% - .6px),var(--d20-c,#7C3AED) 50%) right/50.4% 100% no-repeat;font:900 var(--d20-fs,20px)/1 var(--f-display,"Arial Black",sans-serif);color:#fff;' +
     '-webkit-text-stroke:var(--d20-st,3px) #150630;paint-order:stroke fill;-webkit-backface-visibility:hidden;backface-visibility:hidden;}' +
     '.d20-f b{display:block;margin-bottom:22%;}' +
     '.d20-shadow{position:absolute;left:12%;right:12%;bottom:-14%;height:18%;border-radius:50%;background:rgba(21,6,48,.45);filter:blur(4px);}' +
@@ -270,7 +273,8 @@
     var light = norm([-0.45, -0.7, 0.75]);   // upper-left, towards the viewer
     function setQ(nq, tx, ty, s) {
       q = nq;
-      body.style.transform = 'translate3d(' + (tx || 0) + 'px,' + (ty || 0) + 'px,0) ' + cssMatrix(q) + (s ? ' scale3d(' + s + ',' + s + ',' + s + ')' : '');
+      var lift = s > 1 ? (s - 1) * size * 0.5 : 0;     // a grown die grows upward: its bottom stays clear of the label under it
+      body.style.transform = 'translate3d(' + (tx || 0) + 'px,' + ((ty || 0) - lift) + 'px,0) ' + cssMatrix(q) + (s ? ' scale3d(' + s + ',' + s + ',' + s + ')' : '');
       sh.style.transform = 'translateX(' + (tx || 0) + 'px) scale(' + (1 - Math.min(0.5, Math.max(0, -(ty || 0)) / size)) + ')';
       FACES.forEach(function (f, i) {
         var nn = rotv(q, f.n), L = Math.max(0, dot(nn, light));

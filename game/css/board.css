@@ -1096,6 +1096,8 @@ html[data-motion="reduced"] .u-alert{ animation:none; }
 .m-view .vs-l{ display:none; }
 .match:not(.desk) .m-board, .match.compact:not(.desk) .m-board{ margin-bottom:56px; }
 .match.desk .m-viewbar{ top:calc(100% + 18px); }
+/* the toggle stays tappable even if a general's bubble (.gen-bub, z 58) ever lands on it: it draws above the bubble */
+.match:not(.desk) .m-viewbar{ z-index:59; }
 .match.desk .m-view .seg-b{ min-width:52px; padding:0 12px; }
 @media (min-width:1200px){ .match.desk .m-view .vs-l{ display:inline; } }
 body:has(.cine) .m-viewbar{ visibility:hidden; }
