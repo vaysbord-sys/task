@@ -489,7 +489,7 @@
       u.el.style.zIndex = '40';
       var kf = [];
       for (var i = 0; i <= 10; i++) {
-        var t = i / 10, e = easeOut(t);
+        var t = i / 10, e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;   // V53: ease-in-out, a softer glide
         var x = a.x + (b.x - a.x) * e, y = a.y + (b.y - a.y) * e - arc * 4 * t * (1 - t);
         kf.push({ transform: 'translate(' + x + 'px,' + y + 'px)', offset: t });
       }

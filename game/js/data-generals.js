@@ -28,7 +28,7 @@
   var AVAL = { P: 1, N: 3, B: 3, R: 5, Q: 9, K: 10 };      // attacker value (a King defends too)
   var OFFICER = { N: 1, B: 1, R: 1 };
   var TIME_LOW_MS = 60000;
-  var RETORT_MS = 1200, TTL_MS = 3000, SAME_GAP = 6;
+  var RETORT_MS = 1800, TTL_MS = 3500, SAME_GAP = 6;   // V53: each line ≥ 3.5 s on screen (owner: 2–3 s to read every phrase)
 
   /* The scenario table. pr = priority (higher wins); val = +1 good for the speaker, −1 bad, 0 neutral (picks the
      escalation fallback); brk = may break the cooldown; ret = retort chance in % (the enemy general answers);

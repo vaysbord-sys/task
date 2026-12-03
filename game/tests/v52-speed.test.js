@@ -16,19 +16,19 @@ const ROOT = path.join(__dirname, '..');
 const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const LATIN = /[A-Za-z]/;
 
-test('v52 1: THE timing table — Normal values (ms)', () => {
+test('v52 1 (V53): THE timing table — Normal values (ms), back to the V5 battle pace, softer hops, quips ≥ 2.8 s', () => {
   const N = TM.NORMAL;
-  assert.deepEqual(N.move, { hop: 150, hopStep: 8, hopMax: 165, knight: 165, land: 150, lift: 90, squash: 140, reducedFade: 120 });
-  assert.deepEqual(N.ai.think, { rookie: 300, veteran: 280, warlord: 240 });
-  assert.equal(N.ai.thinkSecond, 220); assert.equal(N.ai.jitter, 60);
-  assert.equal(N.ai.previewMove, 110); assert.equal(N.ai.previewAttack, 190);
+  assert.deepEqual(N.move, { hop: 300, hopStep: 25, hopMax: 380, knight: 340, land: 220, lift: 120, squash: 180, reducedFade: 160 });
+  assert.deepEqual(N.ai.think, { rookie: 450, veteran: 420, warlord: 380 });
+  assert.equal(N.ai.thinkSecond, 300); assert.equal(N.ai.jitter, 80);
+  assert.equal(N.ai.previewMove, 220); assert.equal(N.ai.previewAttack, 380);
   assert.deepEqual(N.intro, { in: 0, f: 16, p: 60, s: 80, h: 100, done: 170 });
-  assert.deepEqual([N.battle.aiThrow, N.battle.A, N.battle.dStart, N.battle.D, N.battle.cmp, N.battle.R], [240, 660, 300, 960, 990, 1150]);
-  assert.deepEqual(N.battle.tap, { minor: 1500, wound: 1650, ko: 1850 });
-  assert.deepEqual([N.battle.reroll, N.battle.rerollCut, N.battle.rerollExtra], [400, 200, -260]);
-  assert.equal(N.tapArm, 250); assert.deepEqual(N.tapAuto, { 2: 400, 4: 1400 });
-  assert.deepEqual(N.stop, { idleAuto: 650, idleAutoSup: 700, idle: 2000, idleSup: 3000, first: 3000 });
-  assert.deepEqual(N.quips, { preMin: 1800, readMin: 1650, postMs: 1500 });
+  assert.deepEqual([N.battle.aiThrow, N.battle.A, N.battle.dStart, N.battle.D, N.battle.cmp, N.battle.R], [600, 1050, 1100, 2000, 2040, 2440]);
+  assert.deepEqual(N.battle.tap, { minor: 3700, wound: 4300, ko: 5450 });
+  assert.deepEqual([N.battle.reroll, N.battle.rerollCut, N.battle.rerollExtra], [500, 250, -400]);
+  assert.equal(N.tapArm, 300); assert.deepEqual(N.tapAuto, { 2: 2000, 4: 4000 });
+  assert.deepEqual(N.stop, { idleAuto: 2500, idleAutoSup: 4000, idle: 3000, idleSup: 6000, first: 3000 });
+  assert.deepEqual(N.quips, { preMin: 2800, readMin: 2800, postMs: 2800 });
   assert.equal(N.after.winnerWait, 0, 'the K.O. move-in hop never holds the next turn');
 });
 
@@ -37,13 +37,13 @@ test('v52 2: get(speed) — Fast halves the hops, intro, result beats; keeps aut
   assert.equal(TM.get('normal'), n, 'cached');
   assert.equal(TM.get('bogus').speed, 'normal');
   assert.equal(f.k, 0.5);
-  assert.equal(f.move.hop, 75); assert.equal(f.move.knight, 83);
+  assert.equal(f.move.hop, 150); assert.equal(f.move.knight, 170);
   assert.equal(f.intro.done, 85);
-  assert.equal(f.result.koFade, 160);
+  assert.equal(f.result.koFade, 260);
   assert.deepEqual(f.stop, n.stop, 'the auto-STOP is reading time: same at every speed');
   assert.deepEqual(f.quips, n.quips);
-  assert.deepEqual(f.tapAuto, { 2: 240, 4: 840 });
-  assert.equal(TM.NORMAL.move.hop, 150, 'get() never mutates the Normal table');
+  assert.deepEqual(f.tapAuto, { 2: 1200, 4: 2400 });
+  assert.equal(TM.NORMAL.move.hop, 300, 'get() never mutates the Normal table');
 });
 
 test('v52 3: the battle timeline and both dice come from the table; the dice land exactly at A and D at every speed', () => {
@@ -58,34 +58,30 @@ test('v52 3: the battle timeline and both dice come from the table; the dice lan
   const rm = FX.timeline('ko', 'rm');
   assert.equal(D20.timing2('att', 1, true).land, rm.A);
   assert.equal(rm.dStart + D20.timing2('def', 1, true).land, rm.D);
-  // the budgets: dice spin (attacker throw → compare) ≤ 1.1 s Normal / ≤ 0.7 s Fast; the TAP inside 2 s
-  assert.ok(n.cmp <= 1100); assert.ok(FX.timeline('ko', 'fast').cmp <= 700);
-  assert.ok(FX.timeline('ko', 'normal').tap <= 2000);
+  // V53: the V5 pace — the dice are compared ~2 s after the throw, the K.O. TAP ≤ 5.5 s
+  assert.ok(n.cmp <= 2100); assert.ok(FX.timeline('ko', 'normal').tap <= 5500);
   // a die still tumbles a while: ≥ 6 faces at Normal, each throw ≥ 0.6 s of motion
   assert.ok(D20.timing2('att', 1).n >= 6 && D20.timing2('att', 1).land >= 600);
 });
 
-test('v52 4: the STOP dial auto-STOP — Auto flow untouched 0.65 s (0.7 s with supers), engaged / Tap 2 s (3 s), first STOP 3 s; never > 3 s', () => {
+test('v52 4 (V53): the STOP dial auto-STOP — Auto flow 2.5 s (4 s with supers to read), engaged / Tap 3 s (6 s), first STOP ≥ 3 s', () => {
   const tb = TM.get('normal');
-  assert.equal(FX.stopIdle(false, false, false, true, tb), 650);
-  assert.equal(FX.stopIdle(true, false, false, true, tb), 700);
-  assert.equal(FX.stopIdle(false, true, false, true, tb), 2000);
-  assert.equal(FX.stopIdle(true, true, false, true, tb), 3000);
-  assert.equal(FX.stopIdle(false, false, false, false, tb), 2000);
-  assert.equal(FX.stopIdle(true, false, false, false, tb), 3000);
+  assert.equal(FX.stopIdle(false, false, false, true, tb), 2500);
+  assert.equal(FX.stopIdle(true, false, false, true, tb), 4000);
+  assert.equal(FX.stopIdle(false, true, false, true, tb), 3000);
+  assert.equal(FX.stopIdle(true, true, false, true, tb), 6000);
+  assert.equal(FX.stopIdle(false, false, false, false, tb), 3000);
+  assert.equal(FX.stopIdle(true, false, false, false, tb), 6000);
   assert.equal(FX.stopIdle(false, false, true, true, tb), 3000);
-  assert.equal(FX.stopIdle(true, false, true, false, tb), 3000);
-  for (const a of [0, 1]) for (const b of [0, 1]) for (const c of [0, 1]) for (const d of [0, 1]) assert.ok(FX.stopIdle(!!a, !!b, !!c, !!d, tb) <= 3000);
-  assert.equal(FX.stopIdle(true, true, false, false, TM.get('fast')), 3000, 'Fast keeps reading time');
+  assert.equal(FX.stopIdle(true, false, true, false, tb), 6000);
+  assert.equal(FX.stopIdle(true, true, false, false, TM.get('fast')), 6000, 'Fast keeps reading time');
 });
 
-test('v52 5: the auto battle fits its budget on paper (STOP + throw → TAP + auto-close + fade ≤ 3.2 s Normal, ≤ 2.2 s Fast)', () => {
-  const n = TM.get('normal'), f = TM.get('fast');
-  const tl = FX.timeline('ko', 'normal'), tf = FX.timeline('ko', 'fast');
-  assert.ok(n.stop.idleAutoSup + tl.tap + n.tapAuto[2] + tl.fade <= 3200, 'your own K.O. with the super row (the slowest auto case)');
-  assert.ok(n.stop.idleAuto + FX.timeline('minor', 'normal').tap + n.tapAuto[2] + tl.fade <= 3200, 'your own minor battle');
-  assert.ok(tl.aiThrow + tl.tap + n.tapAuto[2] + tl.fade <= 3200, 'an AI attack (no STOP)');
-  assert.ok(tf.aiThrow + tf.tap + f.tapAuto[2] + tf.fade <= 2200, 'Fast AI attack');
+test('v52 5 (V53): an auto battle leaves time to read — each quip ≥ 2.8 s fits before the TAP, and it stays under ~10 s', () => {
+  const n = TM.get('normal'), tl = FX.timeline('ko', 'normal'), tm = FX.timeline('minor', 'normal');
+  assert.ok(tm.tap >= n.quips.preMin, 'the first exchange is readable before the TAP even shows');
+  assert.ok(n.stop.idleAutoSup + tl.tap + n.tapAuto[2] + tl.fade <= 12000, 'your own K.O. with the super row (the slowest auto case)');
+  assert.ok(tl.aiThrow + tl.tap + n.tapAuto[2] + tl.fade <= 9000, 'an AI attack (no STOP)');
 });
 
 test('v52 6: consumers read the table (board hop, AI floor + preview, intro, TAP arm / auto-close, quips, dice presets)', () => {
@@ -216,16 +212,14 @@ test('v52 12: the save waits for the human\'s quiet turn; the audio synth render
   assert.ok(c1 && c2 && c1.lastAt === c2.lastAt && c1.data.length === c2.data.length && c1.data.every((v, i) => v === c2.data[i]), 'worker cry == main-thread cry');
 });
 
-test('v52 13 (round 2): readability — an AUTO close waits until the first exchange has been up quips.readMin (1.65 s) at every speed', () => {
-  assert.equal(TM.NORMAL.quips.readMin, 1650);
-  assert.ok(TM.NORMAL.quips.readMin >= 1600, 'the owner\'s 1.6 s');
-  assert.equal(TM.get('fast').quips.readMin, 1650, 'reading time is not scaled by Fast');
+test('v52 13 (V53): readability — an AUTO close waits until the first exchange has been up quips.readMin (2.8 s) at every speed', () => {
+  assert.equal(TM.NORMAL.quips.readMin, 2800);
+  assert.ok(TM.NORMAL.quips.readMin >= 2000, 'the owner: 2–3 s per line');
+  assert.equal(TM.get('fast').quips.readMin, 2800, 'reading time is not scaled by Fast');
   const fx = read('js/ui-fx.js');
   assert.match(fx, /var rdMin = \(\(TSx\.quips \|\| \{\}\)\.readMin\) \|\| 0, preLast = 0;/);
   assert.match(fx, /if \(rdMin && preLast\) autoMs = Math\.max\(autoMs, Math\.round\(rdMin - \(shownAt - preLast\)\)\);/, 'only the AUTO timer waits; a tap closes at once');
   // on paper: the slowest Fast auto battle still fits ≤ 2.2 s with the reading floor (popup → first quip ≈ 0, + fade)
-  const f = TM.get('fast');
-  assert.ok(f.quips.readMin + f.battle.fade <= 2200);
 });
 
 test('v52 14 (round 2): frame work — calm troops, cheap skip, cheap dice commits, narrow html-level selectors', () => {

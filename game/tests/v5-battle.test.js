@@ -19,14 +19,14 @@ function duel(persona, el1, el2) {
     setup: { p1: [{ sq: 'd4', cls: persona.split('.')[1].replace(/\d+$/, ''), persona }, { sq: 'a1', cls: 'K' }], p2: [{ sq: 'e5', cls: 'P' }, { sq: 'h8', cls: 'K' }] } });
 }
 
-test('v5-battle 1 (V52): the dice spin ≤ 1.1 s (Fast ≤ 0.7 s) with a read beat, K.O. TAP ≤ 2 s at Normal', () => {
+test('v5-battle 1 (V53): the dice spin ~2 s with a read beat (the V5 pace the owner liked), K.O. TAP ≤ 5.5 s at Normal', () => {
   const n = FX.timeline('ko', 'normal');
-  assert.ok(n.cmp <= 1100 && n.D >= 900, 'both dice land, compared within 1.1 s');
+  assert.ok(n.cmp <= 2100 && n.D >= 1800, 'both dice land, compared within 2.1 s');
   assert.ok(n.R - n.cmp >= 150, 'zones + margin flyer get their own beat');
-  assert.ok(n.tap <= 2000, 'K.O. TAP ≤ 2 s at Normal');
+  assert.ok(n.tap <= 5500, 'K.O. TAP ≤ 5.5 s at Normal');
   const f = FX.timeline('ko', 'fast');
   assert.equal(f.tap, Math.round(n.tap / 2));
-  assert.ok(f.cmp <= 700);
+  assert.ok(f.cmp <= 1100);
   assert.ok(FX.timeline('ko', 'turbo').tap <= 700);
   assert.ok(FX.timeline('ko', 'rm').tap <= 3000);
 });

@@ -442,15 +442,15 @@
       el.appendChild(head);
     }
     var name;
-    if (m.hotseat() || !isYou) name = ui().armyLabel(P.army);
-    else name = T('match.you');
+    name = ui().armyLabel(P.army);   // V53 (owner): «не пиши "ты" — пиши название короля, за которого я играю»
     var mid = h('div.b-mid', h('div.b-name.stroke', name));
     var sub = h('div.b-sub');
     if (king) sub.appendChild(ui().hearts(king.hp, king.maxHp, 'b-hearts'));
     if (!isYou && !m.hotseat() && !m.script) sub.appendChild(h('span.chip.diff', m.oppLabel()));
     if (sub.firstChild) mid.appendChild(sub);
     el.appendChild(mid);
-    if (genOn()) el.appendChild(genMed(side));                  // V5:generals: the general's medallion (his bubble's anchor)
+    /* V53 (owner): «внутри виджетов королей не надо в жёлтом кружочке ещё лицо воина — все комментарии от этих королей».
+       No general's medallion: the King's own portrait (.b-head) is the speaker and the bubble's anchor (genMedEl). */
     el.appendChild(h('div.think', { 'aria-label': T('match.thinking') }, h('i'), h('i'), h('i')));
     var sc = m.script;
     if (sc && sc.objective && !isYou) {
@@ -728,7 +728,7 @@
      phone: the bottom strip under your banner (never over the board squares); desktop: the foot of the right column —
      says one short line for an event, and hides after ~2.5 s. Rate limit: at most one line per 3 plies (matchStart and
      the API's force flag aside). Settings: «General's advice» on / off. Quick and friend battles only. */
-  var ADV_MS = 2600, ADV_GAP = 3;
+  var ADV_MS = 3000, ADV_GAP = 3;
   function advLines() { return BC.lines && typeof BC.lines.say === 'function' && typeof BC.lines.general === 'function' ? BC.lines : null; }
   function advOn() {
     var m = M();
@@ -867,7 +867,7 @@
      desktop — beside it, in the right column. ~3 s each, tap to dismiss; a new exchange replaces the old one; never over
      the battle screen (.cine): the bubble waits until it closes. The old advisor (advCheck) speaks only on plies without
      an exchange and through the same bubble. Same switch and scope as the advisor (advOn). */
-  var GEN_TAIL = 9, GEN_PAD = 6, GEN_CINE_WAIT = 8000, GEN_RETORT_MS = 1200;
+  var GEN_TAIL = 9, GEN_PAD = 6, GEN_CINE_WAIT = 8000, GEN_RETORT_MS = 1800;
   var ADV_MOOD = { matchStart: 'heroic', firstBlood: 'heroic', bigCapture: 'gloat', lostPiece: 'despair', kingInDanger: 'panic',
     elixirReady: 'heroic', superUsed: 'gloat', timeLow: 'panic', victory: 'heroic', defeat: 'despair' };
   function genOn() { return !!(BC.generals && typeof BC.generals.react === 'function' && typeof BC.generals.general === 'function') && advOn(); }
@@ -932,7 +932,7 @@
   function genMedEl(side) {
     if (!S) return null;
     var el = S.oppBanner.dataset.side === side ? S.oppBanner : S.youBanner;
-    return el.querySelector('.gen-med');
+    return el.querySelector('.gen-med') || el.querySelector('.b-head') || el;
   }
   function genSpeak(side, mood) {
     if (!S || !S.gen) return;
@@ -985,7 +985,7 @@
     var mood = BC.generals.MOODS && BC.generals.MOODS.indexOf(x.mood) >= 0 ? x.mood : 'deadpan';
     var b = h('div.gen-bub', { 'data-testid': 'gen-bubble', 'data-side': x.side, 'data-slot': slot, 'data-mood': mood, 'data-role': x.role || 'line',
       'data-team': ui().team(x.side, s), role: 'status', 'aria-live': 'polite', lang: lang },
-      h('div.gb-name.stroke-sm', ui().TX(g.name)), h('p.gb-line', { 'data-testid': 'gen-line' }, text), h('i.gb-tail', { 'aria-hidden': 'true' }));
+      h('div.gb-name.stroke-sm', ui().armyLabel(x.army || genArmy(x.side))), h('p.gb-line', { 'data-testid': 'gen-line' }, text), h('i.gb-tail', { 'aria-hidden': 'true' }));
     if (x.scenario) b.dataset.scenario = x.scenario;
     b.addEventListener('click', function (e) { e.stopPropagation(); A().sound('tap'); genDrop(b); });
     S.root.appendChild(b);

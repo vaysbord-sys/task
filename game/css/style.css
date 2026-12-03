@@ -1331,3 +1331,6 @@ html[data-motion="reduced"] .gen-bub, html[data-motion="reduced"] .gen-med{ tran
 
 /* V6: four hub modes (lessons, campaign, friend, games) sit as a 2×2 grid */
 .hub-modes, .hub.v41 .hub-modes{ grid-template-columns:1fr 1fr; }
+/* V53: the King's portrait is the speaker (no general's medallion): it glows while his line is up */
+.b-head.speaking{ box-shadow:0 0 0 3px var(--gb-c, #FFE27A), 0 0 16px 2px var(--gb-c, #FFE27A); border-radius:50%; transition:box-shadow .2s; }
+.b-head[data-mood="gloat"]{ --gb-c:#FFC93C; } .b-head[data-mood="rage"]{ --gb-c:#FF5A4E; } .b-head[data-mood="despair"]{ --gb-c:#93A6CC; } .b-head[data-mood="panic"]{ --gb-c:#FF9A3D; }

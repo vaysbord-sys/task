@@ -2676,7 +2676,7 @@
         var army = prev.players[side].army, list = (tu.captured && tu.captured[side]) || [];
         var tm = ui().team(side, prev);
         var col = h('div.tally-col', { 'data-team': tm, 'data-side': side },
-          h('div.tc-name.stroke-sm', M.hotseat() || side !== bottom ? ui().armyLabel(army) : T('match.you')));
+          h('div.tc-name.stroke-sm', ui().armyLabel(army)));
         var chips = h('div.tc-chips');
         if (!list.length) chips.appendChild(h('span.tc-none', T('tally.none')));
         list.forEach(function (c) {

@@ -19,31 +19,31 @@
   'use strict';
   var NORMAL = {
     // ---- the board (ui-board.js): a hop is an arc + squash; it resolves on landing
-    move: { hop: 150, hopStep: 8, hopMax: 165, knight: 165, land: 150, lift: 90, squash: 140, reducedFade: 120 },
+    move: { hop: 300, hopStep: 25, hopMax: 380, knight: 340, land: 220, lift: 120, squash: 180, reducedFade: 160 },
     // ---- the AI turn (ui-app.js aiTurn, ui-hud.js aiPreview): the think floor (search runs inside it), the lift preview
-    ai: { think: { rookie: 300, veteran: 280, warlord: 240 }, thinkSecond: 220, jitter: 60, previewMove: 110, previewAttack: 190, winnerWait: 150 },
+    ai: { think: { rookie: 450, veteran: 420, warlord: 380 }, thinkSecond: 300, jitter: 80, previewMove: 220, previewAttack: 380, winnerWait: 250 },
     // ---- battle screen intro (ui-fx.js intro), ms after mount: scrim in, fighters, plates, tray, hold zone, done
     intro: { in: 0, f: 16, p: 60, s: 80, h: 100, done: 170 },
     // ---- the dice (d20.js timing2): Normal presets
     dice: {
-      att: { fly: 90, tumble: 420, teeter: 90, tip: 60, settle: 80, n: 6, bounces: [0.5, 0.2], squash: [0.18, 0.08, 0.04] },
-      def: { fly: 80, tumble: 420, teeter: 110, tip: 50, settle: 80, n: 6, bounces: [0.45, 0.18], squash: [0.16, 0.07, 0.035] },
+      att: { fly: 110, tumble: 740, teeter: 120, tip: 80, settle: 100, n: 8, bounces: [0.5, 0.2], squash: [0.18, 0.08, 0.04] },
+      def: { fly: 100, tumble: 590, teeter: 150, tip: 60, settle: 100, n: 7, bounces: [0.45, 0.18], squash: [0.16, 0.07, 0.035] },
       minTumble: 120, rm: 400
     },
     // ---- battle timeline (ms from the throw)
-    battle: { aiThrow: 240, A: 660, roAtt: 680, dStart: 300, D: 960, cmp: 990, R: 1150, fade: 150, reroll: 400, rerollCut: 200, rerollExtra: -260,
-      tap: { minor: 1500, wound: 1650, ko: 1850 } },
-    rm: { aiThrow: 200, A: 400, roAtt: 420, dStart: 200, D: 600, cmp: 630, R: 780, fade: 150, reroll: 300, rerollCut: 0, rerollExtra: 0,
-      tap: { minor: 1300, wound: 1450, ko: 1650 } },
+    battle: { aiThrow: 600, A: 1050, roAtt: 1080, dStart: 1100, D: 2000, cmp: 2040, R: 2440, fade: 240, reroll: 500, rerollCut: 250, rerollExtra: -400,
+      tap: { minor: 3700, wound: 4300, ko: 5450 } },
+    rm: { aiThrow: 400, A: 400, roAtt: 450, dStart: 500, D: 900, cmp: 950, R: 1150, fade: 200, reroll: 300, rerollCut: 0, rerollExtra: 0,
+      tap: { minor: 2150, wound: 2450, ko: 2950 } },
     // ---- result beats (ms, scaled by the speed k): impact, hit-stop, the hearts drain, the K.O. flyers
-    result: { impact: 90, impactHeavy: 180, stopHeavy: 60, stopCrit: 100, drainLead: 60, perHeart: 80, drainMax: 320, koAfter: 60,
-      koFade: 320, koStar: 120, koStarFly: 300, koEarn: 300, koPts: 180, koPtsFly: 650, koHop: 320, koWin: 380, badge: 260, winQuip: 300, loseQuip: 650 },
+    result: { impact: 150, impactHeavy: 300, stopHeavy: 90, stopCrit: 150, drainLead: 120, perHeart: 140, drainMax: 600, koAfter: 120,
+      koFade: 520, koStar: 200, koStarFly: 500, koEarn: 500, koPts: 300, koPtsFly: 1000, koHop: 500, koWin: 600, badge: 400, winQuip: 450, loseQuip: 1650 },
     // ---- TAP TO CONTINUE: the carry-over guard, auto-close per settings.battleAuto value (2 = quick · 4 = slow)
-    tapArm: 250, tapAuto: { 2: 400, 4: 1400 },
+    tapArm: 300, tapAuto: { 2: 2000, 4: 4000 },
     // ---- the STOP dial's auto-STOP (no bonus): Auto flow (battleAuto on, nobody touched the screen) vs Tap flow / engaged
-    stop: { idleAuto: 650, idleAutoSup: 700, idle: 2000, idleSup: 3000, first: 3000 },
+    stop: { idleAuto: 2500, idleAutoSup: 4000, idle: 3000, idleSup: 6000, first: 3000 },
     // ---- quips: one fixed lane at the foot of the arena; the first exchange stays on screen ≥ preMin ms
-    quips: { preMin: 1800, readMin: 1650, postMs: 1500 },   // readMin: the first exchange's time on screen before an AUTO close (V52 round 2)
+    quips: { preMin: 2800, readMin: 2800, postMs: 2800 },   // readMin: the first exchange's time on screen before an AUTO close (V52 round 2)
     // ---- after the battle screen: the K.O. move-in hop does not hold the next turn
     after: { winnerWait: 0 }
   };

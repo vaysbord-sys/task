@@ -41,7 +41,7 @@ test('V5 generals UI 1: genSlot / genPlan — the home side speaks from the bott
     assert.ok(G.MOODS.indexOf(pl[0].mood) >= 0);
     if (pl[1]) {
       assert.equal(pl[1].role, 'retort'); assert.notEqual(pl[1].side, pl[0].side); assert.notEqual(pl[1].slot, pl[0].slot);
-      assert.ok(pl[1].at >= 1000 && pl[1].at <= 1500, 'retort ~1.2 s');
+      assert.ok(pl[1].at >= 1500 && pl[1].at <= 2200, 'retort ~1.8 s (V53: time to read the line first)');
     }
     pl.forEach(x => assert.ok(x.ttl >= 2500 && x.ttl <= 4000, '~3 s on screen'));
   });
