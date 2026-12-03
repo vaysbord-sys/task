@@ -907,8 +907,13 @@
       }
     }
     var minL = o.desk ? Math.max(P, b.r + P) : P;
-    w = Math.max(120, Math.min(o.maxW || 340, m.l - T - minL)); hh = o.measure(w);
-    left = m.l - T - w;
+    /* V53 (owner): «диалоговые окна генералов должны открываться вправо… сейчас влево и выходят за рамки телефона».
+       The speaker is the King's portrait at the banner's LEFT edge: on a phone the bubble opens to its RIGHT whenever
+       there is more room there, sized to the free width, kept inside the strip and off the clock / view toggle. */
+    var roomR = W - P - (m.r + T), roomL = m.l - T - minL;
+    var right = !o.desk && roomR >= roomL;
+    if (right) { w = Math.max(120, Math.min(o.maxW || 340, roomR)); hh = o.measure(w); left = Math.min(m.r + T, W - P - w); }
+    else { w = Math.max(120, Math.min(o.maxW || 340, roomL)); hh = o.measure(w); left = Math.max(minL, m.l - T - w); }
     top = clamp(mcy - hh / 2, zone.t, zone.b - hh);
     var over = function (a) { return a && left < a.r && left + w > a.l && top < a.b && top + hh > a.t; }, clash = false;
     if (!o.desk) (o.avoid || []).forEach(function (a) {      // never over the view toggle / clock: slide below (else above) it
@@ -916,7 +921,7 @@
       if (a.b + P + hh <= zone.b) top = Math.max(top, a.b + P); else if (a.t - P - hh >= zone.t) top = a.t - P - hh;
       if (over(a)) clash = true;                             // still on it: the caller retries with the tight style
     });
-    return { pl: 'left', left: left, top: top, w: w, h: hh, tail: clamp(mcy - top, 12, hh - 12), fit: hh <= zone.b - zone.t, clash: clash };
+    return { pl: right ? 'right' : 'left', left: left, top: top, w: w, h: hh, tail: clamp(mcy - top, 12, hh - 12), fit: hh <= zone.b - zone.t, clash: clash };
   }
   function genArmy(side) { var s = M().state; return s && s.players[side] ? s.players[side].army : null; }
   /** the medallion in a banner: the general's portrait (else the side's King), glowing while he speaks */
@@ -969,7 +974,7 @@
     b.classList.remove('tight');
     var p = genPlace(o);
     if (!p.fit || p.clash) { b.classList.add('tight'); p = genPlace(o); }
-    b.classList.remove('pl-above', 'pl-left'); b.classList.add('pl-' + p.pl);
+    b.classList.remove('pl-above', 'pl-left', 'pl-right'); b.classList.add('pl-' + p.pl);
     b.style.width = p.w + 'px'; b.style.left = Math.round(p.left) + 'px'; b.style.top = Math.round(p.top) + 'px';
     b.style.setProperty('--tail', Math.round(p.tail) + 'px');
     return true;

@@ -1334,3 +1334,7 @@ html[data-motion="reduced"] .gen-bub, html[data-motion="reduced"] .gen-med{ tran
 /* V53: the King's portrait is the speaker (no general's medallion): it glows while his line is up */
 .b-head.speaking{ box-shadow:0 0 0 3px var(--gb-c, #FFE27A), 0 0 16px 2px var(--gb-c, #FFE27A); border-radius:50%; transition:box-shadow .2s; }
 .b-head[data-mood="gloat"]{ --gb-c:#FFC93C; } .b-head[data-mood="rage"]{ --gb-c:#FF5A4E; } .b-head[data-mood="despair"]{ --gb-c:#93A6CC; } .b-head[data-mood="panic"]{ --gb-c:#FF9A3D; }
+.gen-bub.pl-right{ transform-origin:0 var(--tail, 50%); }
+.gen-bub.pl-right .gb-tail{ top:var(--tail, 50%); left:-10px; width:10px; height:18px; translate:0 -50%; clip-path:polygon(100% 0, 0 50%, 100% 100%); }
+/* V53 (owner): on a phone the hub logo sits higher, clear of the King below it */
+@media (max-width: 999px){ .hub.v41 .hub-logo{ margin-top:-38px; margin-bottom:26px; } }
