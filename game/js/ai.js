@@ -24,6 +24,7 @@
  *   legacy opts.budget, opts.casual / slack / kingSafePly are ignored (the owner asked for a strong Normal); opts.budgetMs
  *   lowers the cap, opts.nodes overrides the node budget, opts.onlyCls and opts.timeLeftMs are honoured. plan() adds
  *   {v4:true, depth, nodes, ranked}. Missions (cfg.skirmish) and every other tier keep the search below.
+ * V2 (docs/V2-mechanics.md §9, cfg.mech 'v2'): plan2 — expectimax on engine states (see the V2 search section); K4 is off.
  * Warlord: own beam 16 by 1-ply EV (≤ 3 Strike/Fate variants per attack) + every playable card / Commander followed by its
  * best actions → chance → the opponent's best reply (beam 12, ordered by a quick EV) → chance → leaf + ½ × the mover's best
  * capture. (BUILD_SPEC §8.2 says 12 × 8; widened inside the 250 ms budget for the P9 ladder — see the dated note there.)
@@ -698,6 +699,7 @@
     }
     /** is this engine state inside what K4 models exactly? */
     function simple(s) {
+      if (X().v2(s)) return false;                   // V2 (docs/V2-mechanics.md §9): plan2 below, on the engine's own states
       if (!X().opposed(s) || s.cfg.skirmish || s.pending || (s.effects && s.effects.length) || s.over) return false;
       const tier = X().tierOf(s);
       if (tier.support || tier.volley || tier.forts || tier.cards || !tier.autoQueen) return false;
@@ -1521,6 +1523,218 @@
     return pool[pool.length - 1];
   }
 
+  // ------------------------------------------------------------------ V2 search (docs/V2-mechanics.md §9)
+  /* Expectimax on real engine states (apply(…, {sim:true}) with each result row's representative faces), so every number —
+     bands, wounds, fame, grit, armour pips, exposed, cornered, Spear wall, the class skills — is the engine's own.
+     Value of a piece = base (P1 N3 B3 R5 Q9) × (0.4 + 0.6·hp/maxHp) + 0.7·(rank + sword) + 0.5·pips; King: hearts, armour,
+     −1.5 per enemy piece that can strike him, −3 if cornered. Leaves add the side to move's best attack (its backfire and
+     exposure priced in). Rookie: 1 ply + a seeded softmax; Veteran: 2 plies (reply beam 8); Warlord: 2 plies (beam 14)
+     with every root attack's skill variant and a deeper look at the leading moves. Deterministic per seed and ply. */
+  const L2 = {
+    rookie:  { depth: 1, beam: 0,  nodes: 4000,  top: 0, cap: 80 },
+    veteran: { depth: 2, beam: 8,  nodes: 12000, top: 0, cap: 250 },
+    warlord: { depth: 2, beam: 14, nodes: 30000, top: 6, cap: 500 }
+  };
+  const BV2 = { P: 1, N: 3, B: 3, R: 5, Q: 9, K: 0 };
+  const WIN2 = 60, KHP2 = 1.4, SKILL_COST2 = 0.45;
+  const TUNE2 = { expo: 0.08, qrisk: 1 };          // tuning hook (self-play experiments): the price of a turn exposed, per value point
+  const LO2 = { cards: false, strikes: false, fate: false, skills: false, skills2: true };
+  function val2(p, hp) {
+    if (hp == null) hp = p.hp;
+    if (hp <= 0) return 0;
+    return BV2[p.cls] * (0.4 + 0.6 * hp / p.maxHp) + 0.7 * ((p.rank || 0) + (p.sword || 0)) + 0.5 * (p.pips || 0);
+  }
+  /** every attack on the board: list of {a, d} plus, per side, how many enemy pieces strike its King */
+  function contacts2(s) {
+    const X_ = X(), b = s.board, out = [], onK = { p1: 0, p2: 0 }, kIdx = { p1: X_.kingIdx(s, 'p1'), p2: X_.kingIdx(s, 'p2') };
+    for (let i = 0; i < b.length; i++) {
+      const p = b[i];
+      if (!p) continue;
+      const ms = X_.moveGen(s, i, false);
+      for (let k = 0; k < ms.length; k++) if (ms[k].type === 'attack') {
+        out.push({ a: i, d: ms[k].to, side: p.side });
+        if (ms[k].to === kIdx[other(p.side)]) onK[other(p.side)]++;
+      }
+    }
+    return { list: out, onK, kIdx };
+  }
+  /** expected gain of the attack a → d for its attacker (exact rows; backfire, King K.O. and exposure priced in) */
+  function gain2(s, a, d, opts) {
+    const X_ = X(), att = s.board[a], def = s.board[d];
+    const ctx = X_.combatCtx(s, a, d, opts || {}), t = X_.table4(ctx), rows = t.rows;
+    let g = 0;
+    for (let k = 0; k < rows.length; k++) {
+      const r = rows[k];
+      let x = 0;
+      if (def.cls === 'K') x += r.defHp <= 0 ? WIN2 : KHP2 * (def.hp - r.defHp) + (def.armour && !r.defArmour ? 1 : 0);
+      else x += val2(def) - val2(def, r.defHp);
+      if (att.cls === 'K') x -= r.attHp <= 0 ? WIN2 : KHP2 * (att.hp - r.attHp);
+      else x -= (att.cls === 'Q' ? TUNE2.qrisk : 1) * (val2(att) - val2(att, r.attHp));
+      g += r.p * x;
+    }
+    return g - TUNE2.expo * (att.cls === 'K' ? 3 : BV2[att.cls] * (att.cls === 'Q' ? TUNE2.qrisk : 1));      // exposed for a turn (−2 D)
+  }
+  /** static V2 value for `me` */
+  function static2(s, me, cx) {
+    if (s.over) return s.over.winner == null ? 0 : (s.over.winner === me ? WIN2 : -WIN2);
+    const N = s.size, b = s.board, X_ = X();
+    let v = 0;
+    for (let i = 0; i < b.length; i++) {
+      const p = b[i];
+      if (!p) continue;
+      const sg = p.side === me ? 1 : -1, c = i % N, r = (i - c) / N, fwd = p.side === 'p1' ? r : N - 1 - r;
+      let x;
+      if (p.cls === 'K') {
+        x = KHP2 * p.hp + (p.armour ? 1 : 0) - 1.5 * cx.onK[p.side] - (X_.cornered(s, i) ? 3 : 0) - 0.15 * fwd;
+      } else {
+        x = val2(p) + (p.grit ? 0.15 : 0) + (p.exposed ? -0.1 * BV2[p.cls] : 0) + (p.banner ? 0.1 : 0);
+        if (p.cls === 'P') x += 0.06 * Math.max(0, fwd - 1) + (fwd === N - 2 ? 0.5 : 0);
+        else if (p.cls !== 'R') x += 0.04 * (3.5 - Math.max(Math.abs(c - 3.5), Math.abs(r - 3.5)));
+        if (fwd >= 1 && p.cls !== 'P' && p.moved) x += 0.05;
+      }
+      v += sg * x;
+    }
+    return v;
+  }
+  /** leaf: static + the side to move's best attack (0.6) and its second (0.1) */
+  function leaf2(s, me, S) {
+    S.nodes++;
+    if (s.over) return static2(s, me, null);
+    const cx = contacts2(s), mover = s.turn;
+    let best = 0, second = 0;
+    for (let k = 0; k < cx.list.length; k++) {
+      const e = cx.list[k];
+      if (e.side !== mover) continue;
+      const g = gain2(s, e.a, e.d);
+      if (g > best) { second = best; best = g; } else if (g > second) second = g;
+    }
+    return static2(s, me, cx) + (mover === me ? 1 : -1) * (0.6 * best + 0.1 * second);
+  }
+  /** chance children of an action: [{p, state}] (attacks: one per result row, forced to its representative faces) */
+  function kids2(s, a, pw) {
+    if (a.type !== 'attack') return [{ p: 1, state: E().apply(s, a, SIM).state }];
+    const o = { power: !!pw };
+    if (a.skill2) o.skill2 = a.skill2;
+    const rows = E().outcomes(s, a.from, a.to, o), out = [];
+    for (let k = 0; k < rows.length; k++) {
+      const r = rows[k];
+      if (r.p < 0.004) continue;
+      out.push({ p: r.p, state: E().apply(s, Object.assign({}, a, { power: !!pw, faces: r.rep.slice() }), SIM).state });
+    }
+    let m = 0;
+    out.forEach(function (c) { m += c.p; });
+    out.forEach(function (c) { c.p /= m; });
+    return out;
+  }
+  /** cheap ordering of `s.turn`'s actions (no apply): attacks by exact gain; moves: escape a struck piece, step onto a
+   *  square the enemy does not strike, pawn steps, centre */
+  function order2(s, acts, S) {
+    const me = s.turn, X_ = X(), opp = other(me), N = s.size, cx = contacts2(s), hit = {};
+    for (let k = 0; k < cx.list.length; k++) { const e = cx.list[k]; if (e.side === opp) hit[e.d] = Math.max(hit[e.d] || 0, BV2[s.board[e.d].cls] || 4); }
+    const ctr = function (i) { const c = i % N, r = (i - c) / N; return 3.5 - Math.max(Math.abs(c - 3.5), Math.abs(r - 3.5)); };
+    S.nodes++;
+    return acts.map(function (a, k) {
+      let q;
+      const f = X_.I(s, a.from), t = X_.I(s, a.to);
+      if (a.type === 'attack') q = 2 + gain2(s, f, t, a.skill2 ? { skill2: a.skill2 } : {});
+      else if (a.type === 'move' || a.type === 'castle') {
+        const p = s.board[f], v = p.cls === 'K' ? 4 : BV2[p.cls];
+        const safe = !X_.strikes(s, t, opp, f);
+        q = (hit[f] ? 0.5 * v : 0) + (safe ? 0 : -0.35 * v) + 0.05 * (ctr(t) - ctr(f)) + (p.cls === 'P' ? 0.08 : 0) + (a.promo ? 3 : 0);
+      } else q = -1;
+      return { a, q, k };
+    }).sort(function (x, y) { return (y.q - x.q) || (x.k - y.k); });
+  }
+  /** value of state c for `me` with `depth` plies left (c.turn moves next) */
+  function node2(c, me, depth, S) {
+    if (c.over || depth <= 0 || S.nodes > S.max || (S.clock && (S.nodes & 63) === 0 && S.clock() - S.t0 > S.cap)) return leaf2(c, me, S);
+    const acts = E().legalActions(c, LO2).filter(function (a) { return !a.skill2; });     // replies: no skills (cheap)
+    if (!acts.length) return leaf2(c, me, S);
+    const ord = order2(c, acts, S).slice(0, S.beam);
+    const maxi = c.turn === me;
+    let best = maxi ? -Infinity : Infinity;
+    for (let k = 0; k < ord.length; k++) {
+      const ch = kids2(c, ord[k].a, false);
+      let v = 0;
+      for (let j = 0; j < ch.length; j++) v += ch[j].p * node2(ch[j].state, me, depth - 1, S);
+      if (maxi ? v > best : v < best) best = v;
+      if (S.nodes > S.max) break;
+    }
+    return best;
+  }
+  function plan2(s, level, opts, clock) {
+    const L = L2[level] || L2.veteran, me = s.turn;
+    const wall = typeof clock === 'function' && !opts.deterministic;
+    const cap = Math.min(L.cap, opts.budgetMs != null ? opts.budgetMs : Infinity);
+    const S = { nodes: 0, max: opts.nodes || L.nodes, beam: L.beam, clock: wall ? clock : null, t0: wall ? clock() : 0, cap };
+    const out = function () { return S.nodes > S.max || (S.clock && S.clock() - S.t0 > S.cap); };
+    const pw = mul(s, 0x9E37)() < (PERFECT_RATE[level] || 0.55);
+    let acts = rootActs(s, opts, LO2);
+    if (level === 'rookie') acts = acts.filter(function (a) { return !a.skill2; });
+    if (acts.length === 1) return { action: fin2(acts[0], pw), value: 0, depth: 0, v2: true, nodes: 0 };
+    // 1 ply for every root (cheap), then the deeper values in that order while the budget lasts
+    const ranked = acts.map(function (a, k) {
+      const ch = kids2(s, a, pw);
+      let v = 0;
+      for (let j = 0; j < ch.length; j++) v += ch[j].p * leaf2(ch[j].state, me, S);
+      return { a, v: v - (a.skill2 ? SKILL_COST2 : 0), k, ch };
+    });
+    const byV = function (x, y) { return (y.v - x.v) || (x.k - y.k); };
+    ranked.sort(byV);
+    let depth = 1, partial = false;
+    if (L.depth >= 2) {
+      let done = 0;
+      for (let k = 0; k < ranked.length; k++) {
+        if (out()) { partial = true; break; }
+        const r = ranked[k];
+        let v = 0;
+        for (let j = 0; j < r.ch.length; j++) v += r.ch[j].p * node2(r.ch[j].state, me, L.depth - 1, S);
+        r.d2 = v - (r.a.skill2 ? SKILL_COST2 : 0);
+        done++;
+      }
+      if (done) {
+        depth = 2;
+        let worst = Infinity;
+        ranked.forEach(function (r) { if (r.d2 != null && r.d2 < worst) worst = r.d2; });
+        ranked.forEach(function (r) { r.v = r.d2 != null ? r.d2 : Math.min(r.v - 0.5, worst); });   // unsearched roots stay below
+        ranked.sort(byV);
+      }
+    }
+    if (L.top && depth === 2 && !partial && !out()) {   // Warlord: the leaders a ply deeper (wider reply beam), blended
+      const S2 = { nodes: 0, max: S.max - S.nodes, beam: L.beam + 4, clock: S.clock, t0: S.t0, cap: S.cap };
+      const top = ranked.slice(0, L.top);
+      let ok = true;
+      for (let k = 0; k < top.length && ok; k++) {
+        const r = top[k];
+        let v = 0;
+        for (let j = 0; j < r.ch.length; j++) v += r.ch[j].p * node2(r.ch[j].state, me, 2, S2);
+        r.d3 = v - (r.a.skill2 ? SKILL_COST2 : 0);
+        if (S2.nodes > S2.max || (S2.clock && S2.clock() - S2.t0 > S2.cap)) ok = false;
+      }
+      // reorder the leaders among themselves only (a 3-ply value reads the opponent's threat last: not comparable with
+      // the 2-ply values of the rest)
+      if (ok) { top.forEach(function (r) { r.v3 = 0.5 * r.v + 0.5 * r.d3; }); top.sort(function (x, y) { return (y.v3 - x.v3) || (x.k - y.k); }); ranked.splice.apply(ranked, [0, top.length].concat(top)); depth = 3; }
+      S.nodes += S2.nodes;
+    }
+    let pick = ranked[0];
+    if (level === 'rookie') {
+      const rnd = seeded(s, 0x7002), vmax = ranked[0].v, T = 0.7;
+      let tot = 0;
+      const w = ranked.map(function (r) { const x = Math.exp(Math.max(-30, (r.v - vmax) / T)); tot += x; return x; });
+      let u = rnd() * tot;
+      for (let k = 0; k < ranked.length; k++) { u -= w[k]; if (u <= 0) { pick = ranked[k]; break; } }
+    }
+    return { action: fin2(pick.a, pw), value: pick.v, depth, v2: true, nodes: S.nodes, timedOut: partial,
+      ranked: ranked.slice(0, 12).map(function (r) { return { a: r.a, v: r.v }; }) };
+  }
+  function fin2(a, pw) {
+    if (!a || a.type !== 'attack') return a;
+    const out = Object.assign({}, a, { power: !!pw, special: false, super: false });
+    if (!out.skill2) delete out.skill2;
+    delete out.face; delete out.face2; delete out.faces;
+    return out;
+  }
+
   const CHOOSERS = { rookie, veteran, warlord };
 
   /** full result of a decision */
@@ -1537,6 +1751,8 @@
     LATE = lateOf(state, opts.timeLeftMs);
     let r;
     try {
+      // V2 (docs/V2-mechanics.md §9): its own expectimax on engine states (exact V2 odds, skills, growth)
+      if (X().v2(state)) { r = plan2(state, level, opts, clock); r.level = level; r.ms = ctx.ms(); return r; }
       // V4 (docs/V4-combat.md §8): Quick / vs-AI positions go to the expectimax search; missions keep the V3 search
       if (X().opposed(state) && K4.simple(state)) {
         r = plan4(state, level, opts, clock);
@@ -1733,5 +1949,5 @@
   return { ai: { choose, plan, planAsync, evaluate, WEIGHTS, outcomes, special: function (state, action, level) { return special(state, action, level || 'veteran'); },
     superPick: function (state, action, level) { return superPick(state, action, level || 'veteran'); }, superValue,
     PERFECT_RATE, SPV, ev1: function (s, a, side) { return ev1(s, a, side || s.turn, null, false); },
-    quickAttack, kingDanger, LEVELS, L4, _v4: { K4, plan4, plan4G, akey, Search4, set: function (k, v) { if (k === 'press') PRESS = v; else TUNE[k] = v; }, TUNE }, levelName: function (level, army) { const L = LEVELS[level]; return L ? (L.names[army] || level) : level; } } };
+    quickAttack, kingDanger, LEVELS, L4, L2, _v2: { plan2, static2, leaf2, gain2, val2, TUNE2 }, _v4: { K4, plan4, plan4G, akey, Search4, set: function (k, v) { if (k === 'press') PRESS = v; else TUNE[k] = v; }, TUNE }, levelName: function (level, army) { const L = LEVELS[level]; return L ? (L.names[army] || level) : level; } } };
 });

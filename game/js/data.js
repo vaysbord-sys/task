@@ -63,6 +63,35 @@
     CHAR: { backfire:'B', miss:'M', graze:'G', hit:'H', heavy:'V', crit:'C' },          // odds().bandGrid letters
     KCHAR: { ko:'K', wound:'W', none:'N', backfire:'F' }                                 // odds().kindGrid letters
   };
+  /** V2 (docs/V2-mechanics.md §1–§4): equal pieces (HP 3; King HP 4 DEF +2), five bands, growth by XP. Read when
+   *  cfg.mech === 'v2' on the two-dice tier; V1 keeps COMBAT4. BANDS = inclusive upper bound of the margin per band. */
+  const COMBAT_V2 = {
+    CLS: {
+      P: { hp:3, atk:0, def:0, pow:0 }, N: { hp:3, atk:0, def:0, pow:0 }, B: { hp:3, atk:0, def:0, pow:0 },
+      R: { hp:3, atk:0, def:0, pow:0 }, Q: { hp:3, atk:0, def:0, pow:0 }, K: { hp:4, atk:0, def:2, pow:0 }
+    },
+    BANDS: { backfire:-14, miss:-5, graze:3, hit:9 },
+    ORDER: ['backfire', 'miss', 'graze', 'hit', 'crit'],
+    BASE_DMG: { graze:1, hit:2, crit:3 }, KING_CRIT:2, BACKFIRE_DMG:1,
+    VALUE: { P:1, N:3, B:3, R:5, Q:9, K:4 },          // §3 XP values
+    CORNERED:2, EXPOSED:2, FAME:2, FAME_RANK:3, GRIT:2, STAND:2, DEF_CAP:3, PIP_MAX:3,
+    SPEAR:2, BANNER:1, CHARGE_DMG:1, RAM_MUL:2
+  };
+  /** V2 class skills (§7): once per match per side per class. passive = applied by the engine on defence. */
+  const SKILLS_V2 = {
+    P: { id:'spear', passive:true, name:{ en:'Spear wall', ru:'Стена копий' }, desc:{ en:'Defence +2 when a friendly pawn stands next to it (once, automatic)', ru:'Защита +2, если рядом своя пешка (один раз, сама)' } },
+    N: { id:'charge', name:{ en:'Charge', ru:'Наскок' }, desc:{ en:'+1 damage on a landed blow after leaping over a piece', ru:'+1 урона при попадании, если прыгнул через фигуру' } },
+    B: { id:'volley', name:{ en:'Volley', ru:'Залп' }, desc:{ en:'Strike from range without moving in · no backfire', ru:'Удар издали, не входя на клетку · без осечки' } },
+    R: { id:'ram', name:{ en:'Ram', ru:'Таран' }, desc:{ en:'Damage ×2', ru:'Урон ×2' } },
+    K: { id:'banner', name:{ en:'Banner', ru:'Знамя' }, desc:{ en:'Friends next to the King: defence +1 until your next turn', ru:'Свои рядом с королём: защита +1 до вашего хода' } }
+  };
+  /** V2 breakdown line labels by kind (odds().atk.lines / def.lines): EN in the engine, both languages here (i18n v2.line.*) */
+  const LINES_V2 = {
+    rank: { en:'Rank', ru:'Ранг' }, gift: { en:'Sword', ru:'Меч' }, grit: { en:'Grit', ru:'Злость' }, wounds: { en:'Wounds', ru:'Раны' },
+    fame: { en:'Bounty', ru:'Награда' }, cornered: { en:'Cornered', ru:'Король в западне' }, def: { en:'DEF', ru:'Защита' },
+    pips: { en:'Armour', ru:'Броня' }, stand: { en:'Last stand', ru:'Последний рубеж' }, banner: { en:'Banner', ru:'Знамя' },
+    spear: { en:'Spear wall', ru:'Стена копий' }, cap: { en:'Cap', ru:'Предел' }, exposed: { en:'Exposed', ru:'Открыт' }
+  };
 
   // ===================== V3 rules data (docs/V3.md §2) =====================
   /** grandmaster-standard piece values; a promoted pawn counts as what it became (its cls is 'Q') */
@@ -1226,6 +1255,14 @@
       out.combat4 = { hp: piece.maxHp, atk: c4.atk, def: c4.def, pow: c4.pow };     // the v3 `stats` (aim/guard in %) stay for the old card
       out.special.effect = tx(SP_FX4); out.special.aim = COMBAT4.SPECIAL_AIM; out.special.dmg = COMBAT4.SPECIAL_DMG;
       out.special.critFrom = 20; out.special.safeClash = false;
+      if (state.cfg.mech === 'v2') {           // V2 (docs/V2-mechanics.md §1, §3, §4): equal stats + growth state
+        const c2 = COMBAT_V2.CLS[piece.cls] || COMBAT_V2.CLS.P, sk = SKILLS_V2[piece.cls] || null;
+        out.combat4 = { hp: piece.maxHp, atk: c2.atk, def: c2.def, pow: c2.pow };
+        out.v2 = { xp: piece.xp || 0, rank: piece.rank || 0, sword: piece.sword || 0, shield: piece.shield || 0, pips: piece.pips || 0,
+          grit: piece.grit || 0, exposed: !!piece.exposed, fame: !!piece.fame, banner: !!piece.banner, lastStand: !!piece.lsReady,
+          value: COMBAT_V2.VALUE[piece.cls] || 0,
+          skill: sk ? { id: sk.id, name: tx(sk.name), desc: tx(sk.desc), passive: !!sk.passive } : null };
+      }
     }
     return out;
   }
@@ -1251,6 +1288,13 @@
       });
     });
     Object.keys(PERKS).forEach(function (k) { dict.en['sp.fx.' + k] = PERKS[k].fx.en; dict.ru['sp.fx.' + k] = PERKS[k].fx.ru; });
+    // V2 (docs/V2-mechanics.md §2, §7): breakdown line labels v2.line.<kind>, class skills sk2.<id>.name / .desc
+    Object.keys(LINES_V2).forEach(function (k) { dict.en['v2.line.' + k] = LINES_V2[k].en; dict.ru['v2.line.' + k] = LINES_V2[k].ru; });
+    Object.keys(SKILLS_V2).forEach(function (c) {
+      const e = SKILLS_V2[c];
+      dict.en['sk2.' + e.id + '.name'] = e.name.en; dict.ru['sk2.' + e.id + '.name'] = e.name.ru;
+      dict.en['sk2.' + e.id + '.desc'] = e.desc.en; dict.ru['sk2.' + e.id + '.desc'] = e.desc.ru;
+    });
     BC.i18n.extend(dict);
   }
 
@@ -1809,7 +1853,7 @@
   return { data: {
     CLASSES, MOD_CLAMP, BANDS, STAR_CAP, FATE_CAP, FATE_BONUS, SPIRIT_CAP, HAND_SIZE, DECK_SIZE, SUPPORT_CLAMP, LEVEL_EDGE_CLAMP,
     TIERS, BOARDS, ARMIES, FIELD_NAMES, CHARACTERS, CARDS, COMMANDERS, TRAITS, RENOWN, CHRONICLE, HINTS, LESSONS, lessonCfg, tutorialFor, CODEX, ROSTER, rosterSlot, rosterFor, slotsFor, pieceInfo,
-    MATERIAL, DUEL_PRIZE, MATCH_MS, ROUND_CAP_V3, COMBAT4, ELIXIR, POWER_MOD, SPECIAL_MOD, PERKS, SP_FX4, SPECIALS, specialFor, SUPER_TYPES, SUPER_VFX, HERO_SUPER, superFor, ARMY_IDS, CRIES, CRY_CLASS, voiceFor,
+    MATERIAL, DUEL_PRIZE, MATCH_MS, ROUND_CAP_V3, COMBAT4, COMBAT_V2, SKILLS_V2, LINES_V2, ELIXIR, POWER_MOD, SPECIAL_MOD, PERKS, SP_FX4, SPECIALS, specialFor, SUPER_TYPES, SUPER_VFX, HERO_SUPER, superFor, ARMY_IDS, CRIES, CRY_CLASS, voiceFor,
     WP, BASE_VALUE, ELEPHANT_VALUE, SPIRIT_START_DEFAULT, COMMANDER_COST, SPELL_TYPES,
     card, pool, deckAverage, renownLevel, unlocked
   } };

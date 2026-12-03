@@ -33,6 +33,12 @@
  *   opts) → ≤ 6 result rows with a representative face pair `rep` (every tier), for the AI's expectimax; new
  *   combat4(att, def, mo) → the same exact table for two piece objects (no board). Action {…attack, faces:[fA, fD]}
  *   forces both faces (tests / AI simulation only; no UI flow may set it). Legacy tiers are unchanged.
+ * V2 (docs/V2-mechanics.md, cfg.mech 'v2' on tier v4; default 'v1', lessons always V1): equal pieces (HP 3, King HP 4 DEF +2),
+ *   bands ≤−14 backfire · ≤−5 miss · ≤+3 graze 1 · ≤+9 hit 2 · crit 3 (King 2); growth p.xp / p.rank / p.pips / p.grit /
+ *   p.exposed / p.fame / p.lsReady / p.lsUsed / p.banner / p.sword / p.shield; class skills {…attack, skill2:id} (or {super:true})
+ *   once per side per class (P.sk2); no elixir. cfg.first 'p1'|'p2' (any tier), cfg.gifts {p1, p2}. New public helpers:
+ *   mech, giftsValid, applyGifts, autoGifts, randomGifts, giftTargets, firstRoll, skillsFor (= supersFor in V2), rankOf,
+ *   rankXp, cornered, skillReady2; odds(…, {skill2}) and combat4(…, {v2:true}).
  */
 (function (root, factory) {
   var api = factory(root.BC || (typeof require === 'function' ? requireAll() : {}));
@@ -101,12 +107,14 @@
   function promoClass(s, want) { return tierOf(s).autoQueen ? 'Q' : (want === 'N' ? 'N' : 'Q'); }   // E8
   function spiritOn(s) { return tierOf(s).cards; }
   // ---- V3 (docs/V3.md §2): elixir + specials, material points, the clock-ended match (the UI owns wall time)
-  function elixirOn(s) { return !!tierOf(s).elixir; }
+  function elixirOn(s) { return !!tierOf(s).elixir && !v2(s); }      // V2 (docs/V2-mechanics.md §7): no elixir
   function materialOn(s) { return !!tierOf(s).material; }
   function clockTier(s) { return !!tierOf(s).clock; }
   // ---- V4 (docs/V4-combat.md §1): the opposed two-dice roll
   function opposed(s) { return !!tierOf(s).opposed; }
   function tierOpposed(tier) { const t = tier != null ? D.TIERS[tier] : null; return !!(t && t.opposed); }
+  // ---- V2 (docs/V2-mechanics.md): cfg.mech 'v2' on the two-dice tier (default 'v1': every old caller keeps V1)
+  function v2(s) { return s.cfg.mech === 'v2' && opposed(s); }
   function elixirAdd(s, side, n, reason, env) {
     if (!elixirOn(s) || !n) return;
     const P = s.players[side], v = U.clamp((P.elixir || 0) + n, 0, D.ELIXIR.max), dlt = v - (P.elixir || 0);
@@ -120,7 +128,8 @@
   function isSkirmish(s) { return !!s.cfg.skirmish; }
   function traitOfArmy(army) { const a = D.ARMIES[army]; return a ? a.trait : null; }
   function boardDef(s) { return D.BOARDS[s.cfg.board]; }
-  function baseHp(cls, army, tier) {
+  function baseHp(cls, army, tier, mech) {
+    if (mech === 'v2' && tierOpposed(tier)) return D.COMBAT_V2.CLS[cls].hp;     // V2 (docs/V2-mechanics.md §1): HP 3, King 4
     if (tierOpposed(tier)) return D.COMBAT4.CLS[cls].hp;          // V4 §1.2: same for every army
     if (cls === 'N' && typeof tier === 'number' && tier >= 3 && D.TIERS[tier].traits && traitOfArmy(army) === 'gajasena') return 3;
     return D.CLASSES[cls].hp;
@@ -174,7 +183,7 @@
   function makePiece(s, side, army, cls, sq, x) {
     x = x || {};
     const tier = s.cfg.tier, hpB = x.hpBonus || 0;
-    const maxHp = baseHp(cls, army, tier) + hpB + ((x.stars || 0) >= D.STAR_CAP ? 1 : 0);
+    const maxHp = baseHp(cls, army, tier, s.cfg.mech) + hpB + ((x.stars || 0) >= D.STAR_CAP && !v2(s) ? 1 : 0);
     const p = {
       id: x.id || (side + '-' + sq), side, army, cls, char: x.char !== undefined ? x.char : null,
       hp: x.hp != null ? x.hp : maxHp, maxHp, stars: x.stars || 0, moved: !!x.moved,
@@ -195,8 +204,18 @@
     if (x.hunter) p.hunter = true;          // display flags (campaign): kept through every clone
     if (x.courier) p.courier = true;
     if (x.mirror) p.mirror = true;
+    if (v2(s)) initV2(p, x);
     return p;
   }
+  /** V2 piece state (docs/V2-mechanics.md §3–§5): xp (float), rank (earned), sword/shield gifts, armour pips, grit,
+   *  exposed, fame (named veteran), banner (+1 D), last stand ready / used. Serialised with the match. */
+  function initV2(p, x) {
+    p.xp = x.xp || 0; p.rank = rankOf(p.xp); p.sword = x.sword ? 1 : 0; p.shield = x.shield ? 1 : 0;
+    p.pips = Math.min(D.COMBAT_V2.PIP_MAX, (x.pips || 0) + p.shield); p.grit = 0; p.exposed = false;
+    p.fame = p.rank >= D.COMBAT_V2.FAME_RANK; p.banner = false; p.lsReady = false; p.lsUsed = false;
+  }
+  /** V2 §3: rank for a total XP — thresholds n(n+1)/2 (1, 3, 6, 10, 15 …), no cap */
+  function rankOf(xp) { return xp > 0 ? Math.floor((Math.sqrt(8 * xp + 1) - 1) / 2 + 1e-9) : 0; }
   function personaById(id) {
     const k = String(id).split('.'), e = D.ROSTER && D.ROSTER[k[0]] && D.ROSTER[k[0]][k[1]];
     if (e) return e;
@@ -218,6 +237,9 @@
     out.speed = cfg.speed || 'standard';
     out.skirmish = cfg.skirmish || null;
     out.clock = cfg.clock || null;          // V3: { ms } for Quick / vs Friend; stored only (the engine never reads wall time)
+    // V2 (docs/V2-mechanics.md): the rules version ('v1' default; lessons always V1) and who moves first (§6)
+    out.mech = cfg.mech === 'v2' && out.mode !== 'lesson' && out.mode !== 'tutorial' ? 'v2' : 'v1';
+    out.first = cfg.first === 'p2' ? 'p2' : 'p1';
     if (!D.BOARDS[out.board]) throw new Error('unknown board ' + out.board);
     if (D.BOARDS[out.board].size !== 8) throw new Error('boards are 8×8 only: ' + out.board);
     return out;
@@ -273,6 +295,7 @@
       P.hand = P.deck.splice(0, D.HAND_SIZE);
     }
     if (s.cfg.skirmish && side === 'p1' && s.cfg.skirmish.stratagems) P.stratagems = s.cfg.skirmish.stratagems.slice();
+    if (v2(s)) P.sk2 = {};                 // V2 §7: class → true once that class's skill is spent
     return P;
   }
 
@@ -287,6 +310,8 @@
       start: { p1: 0, p2: 0 }, kings: { p1: false, p2: false }, leaders: { p1: [], p2: [] }, trail: { p1: 0, p2: 0 }, started: {}
     };
     if (opposed(s)) s.rulesV = 4;                                   // V4 §2.4: the save version of the rules
+    if (v2(s)) { s.mech = 'v2'; s.gifts = { p1: null, p2: null }; }
+    if (cfg.first === 'p2') { s.first = 'p2'; s.turn = 'p2'; }      // V2 §6: cfg.first (the Kings' roll) — any tier
     s.players = { p1: newPlayer(s, 'p1', cfg.armies.p1), p2: newPlayer(s, 'p2', cfg.armies.p2) };
     ['p1', 'p2'].forEach(function (side) {
       const spec = cfg.setup && cfg.setup[side];
@@ -301,8 +326,14 @@
       if (p.cls === 'K') s.kings[p.side] = true;
       if (p.leader) s.leaders[p.side].push(p.id);
     });
+    if (v2(s) && cfg.gifts) ['p1', 'p2'].forEach(function (side) {      // V2 §5: gifts in the cfg (replays / saves rebuild them)
+      if (!cfg.gifts[side]) return;
+      const v = giftsValid(s, side, cfg.gifts[side]);
+      if (!v.ok) throw new Error('bad cfg.gifts.' + side + ' (' + v.errors.map(function (e) { return (e.key || '') + ':' + e.code; }).join(', ') + ')');
+      placeGifts(s, side, cfg.gifts[side]);
+    });
     const ev = [];
-    turnStart(s, 'p1', ev, { sim: false });
+    turnStart(s, s.turn, ev, { sim: false });
     return s;
   }
 
@@ -340,12 +371,17 @@
     if (p.mirror) q.mirror = true;
     if (p.rid !== undefined) q.rid = p.rid;
     if (p.persona !== undefined) q.persona = p.persona;
+    if (p.xp !== undefined) {         // V2 (docs/V2-mechanics.md §3–§5)
+      q.xp = p.xp; q.rank = p.rank; q.sword = p.sword; q.shield = p.shield; q.pips = p.pips; q.grit = p.grit; q.exposed = p.exposed;
+      q.fame = p.fame; q.banner = p.banner; q.lsReady = p.lsReady; q.lsUsed = p.lsUsed;
+    }
     return q;
   }
   function clonePlayer(P) {
     const Q = Object.assign({}, P);
     Q.deck = P.deck.slice(); Q.hand = P.hand.slice(); Q.captured = P.captured.slice();
     Q.skillUses = Object.assign({}, P.skillUses); Q.stratagems = P.stratagems.slice();
+    if (P.sk2) Q.sk2 = Object.assign({}, P.sk2);          // V2 §7: class skills used
     return Q;
   }
   function cloneState(st, sim) {
@@ -362,6 +398,8 @@
       start: st.start, kings: st.kings, leaders: st.leaders, trail: { p1: st.trail.p1, p2: st.trail.p2 }, started: st.started
     };
     if (st.rulesV !== undefined) out.rulesV = st.rulesV;
+    if (st.first !== undefined) out.first = st.first;
+    if (st.mech !== undefined) { out.mech = st.mech; out.gifts = { p1: st.gifts.p1, p2: st.gifts.p2 }; }
     return out;
   }
   function clone(st) { return cloneState(st, false); }
@@ -572,6 +610,7 @@
 
   /** builds the combat context shared by odds() and the resolver */
   function combatCtx(s, a, d, opts) {
+    if (v2(s)) return combatCtx2(s, a, d, opts);
     if (opposed(s)) return combatCtx4(s, a, d, opts);
     const att = s.board[a], def = s.board[d], T = terrain(s), tier = tierOf(s);
     const strike = opts.strike ? D.card(opts.strike) : null;
@@ -727,6 +766,156 @@
     ctx.mod = ctx.rawMod = am - dm;
     return ctx;
   }
+  // ---------------------------------------------------------------- V2 combat (docs/V2-mechanics.md §1–§4, §7)
+  const C2 = D.COMBAT_V2;
+  /** can a piece of `side` strike square t (as if something stood there)? `skip` = a square treated as empty */
+  function strikes(s, t, side, skip) {
+    const N = s.size, b = s.board, tc = t % N, tr = (t - tc) / N;
+    const at = function (c, r) { if (c < 0 || r < 0 || c >= N || r >= N) return null; const i = r * N + c; return i === skip ? null : b[i]; };
+    const pr = side === 'p1' ? tr - 1 : tr + 1;
+    for (let dc = -1; dc <= 1; dc += 2) { const q = at(tc + dc, pr); if (q && q.side === side && q.cls === 'P') return true; }
+    for (let k = 0; k < KNIGHT.length; k++) { const q = at(tc + KNIGHT[k][0], tr + KNIGHT[k][1]); if (q && q.side === side && q.cls === 'N') return true; }
+    for (let k = 0; k < ALL8.length; k++) {
+      const dx = ALL8[k][0], dy = ALL8[k][1], diag = dx !== 0 && dy !== 0;
+      for (let st = 1; st < N; st++) {
+        const c = tc + dx * st, r = tr + dy * st;
+        if (c < 0 || r < 0 || c >= N || r >= N) break;
+        const i = r * N + c, q = i === skip ? null : b[i];
+        if (!q) continue;
+        if (q.side === side && (q.cls === 'Q' || (diag ? q.cls === 'B' : q.cls === 'R') || (st === 1 && q.cls === 'K'))) return true;
+        break;
+      }
+    }
+    return false;
+  }
+  /** V2 §1 Cornered King: no safe square to step to (every neighbour occupied, or struck by the enemy) */
+  function cornered(s, k) {
+    const K = s.board[k];
+    if (!K) return false;
+    const nb = NB(s, k), opp = other(K.side);
+    for (let j = 0; j < nb.length; j++) {
+      const n = nb[j];
+      if (s.board[n]) continue;
+      if (!strikes(s, n, opp, k)) return false;
+    }
+    return true;
+  }
+  /** V2 §7 Charge: did the knight on a leap over a piece to d? (the 4 other squares of the 2×3 box) */
+  function jumpedOver(s, a, d) {
+    const N = s.size, ac = a % N, ar = (a - ac) / N, dc = d % N, dr = (d - dc) / N;
+    if (Math.abs(ac - dc) + Math.abs(ar - dr) !== 3 || ac === dc || ar === dr) return false;
+    for (let c = Math.min(ac, dc); c <= Math.max(ac, dc); c++) for (let r = Math.min(ar, dr); r <= Math.max(ar, dr); r++) {
+      const i = r * N + c;
+      if (i !== a && i !== d && s.board[i]) return true;
+    }
+    return false;
+  }
+  /** V2 §7: the attack skill (id) the piece on a may use against d now, or null (passive Spear wall is never chosen) */
+  function skill2Ready(s, a, d) {
+    const att = s.board[a], def = s.board[d];
+    if (!att || !def || !v2(s)) return null;
+    const sk = D.SKILLS_V2[att.cls], P = s.players[att.side];
+    if (!sk || sk.passive || (P.sk2 && P.sk2[att.cls])) return null;
+    if (sk.id === 'charge' && !jumpedOver(s, a, d)) return null;
+    if (sk.id === 'volley' && cheb(s, a, d) < 2) return null;
+    return sk.id;
+  }
+  function skill2Why(s, a, d) {
+    const att = s.board[a], sk = att && D.SKILLS_V2[att.cls], P = att && s.players[att.side];
+    if (!sk) return 'none';
+    if (sk.passive) return 'passive';
+    if (P.sk2 && P.sk2[att.cls]) return 'used';
+    if (sk.id === 'charge' && !jumpedOver(s, a, d)) return 'noJump';
+    if (sk.id === 'volley' && cheb(s, a, d) < 2) return 'adjacent';
+    return null;
+  }
+  /** the V2 context. Attack lines: Rank, Sword, Grit, Wounds, Bounty (fame), Cornered (+ Perfect, Level edge, Ford, spells).
+   *  Defence lines (magnitudes): DEF (King +2), Armour (pips), Last stand, Banner, Spear wall (+ Guard / terrain), then Cap
+   *  (the bonus total is held to +3) and Exposed (−2). opts.skill2 = 'charge' | 'volley' | 'ram' | 'banner' (or true). */
+  function combatCtx2(s, a, d, opts) {
+    opts = opts || {};
+    const att = s.board[a], def = s.board[d], T = terrain(s), tier = tierOf(s);
+    const ctx = {
+      state: s, att, def, a, d, from: S(s, a), to: S(s, d), side: att.side, strike: null, sfx: null, skill: null,
+      shot: !!opts.shot, flags: {}, breakdown: [], v4: true, v2: true, special: null, power: !!opts.power, sup: null,
+      ichigeki: false, noRiposte: true, critFrom: 20, nwReady: false, ranged: !!opts.shot, dmgAdd: 0, dmgMul: 1, sk2: null, spear: false, stand: false
+    };
+    const atkL = [], defL = [];
+    const A = function (label, v, kind) { if (v) atkL.push({ label, value: v, kind }); };
+    const Dn = function (label, v, kind) { if (v) defL.push({ label, value: v, kind }); };
+    // the chosen skill (validated by the resolver; odds() just reads it when it is ready)
+    const want = opts.skill2 === true ? D.SKILLS_V2[att.cls] && D.SKILLS_V2[att.cls].id : opts.skill2;
+    const ready = want ? skill2Ready(s, a, d) : null;
+    if (want && ready === want) {
+      ctx.sk2 = ready;
+      if (ready === 'volley') ctx.ranged = true;
+      if (ready === 'ram') ctx.dmgMul = C2.RAM_MUL;
+      if (ready === 'charge') ctx.dmgAdd = C2.CHARGE_DMG;
+    }
+    const ca = C2.CLS[att.cls] || C2.CLS.P, cd = C2.CLS[def.cls] || C2.CLS.P;
+    A('ATK', ca.atk, 'atk');
+    A('Rank', att.rank || 0, 'rank');
+    A('Sword', att.sword || 0, 'gift');
+    A('Grit', att.grit || 0, 'grit');
+    A('Wounds', Math.max(0, def.maxHp - def.hp), 'wounds');
+    if (def.fame) A('Bounty', C2.FAME, 'fame');
+    if (def.cls === 'K' && cornered(s, d)) A('Cornered', C2.CORNERED, 'cornered');
+    A('Support', supportIdx(s, a, d), 'support');
+    if (isSkirmish(s) && s.cfg.skirmish.levels !== false) A('Level edge', U.clamp((att.lvl || 1) - (def.lvl || 1), -D.LEVEL_EDGE_CLAMP, D.LEVEL_EDGE_CLAMP), 'level');
+    if (opts.power) A('Perfect', C4.POWER_AIM, 'power');
+    if (ctx.shot) A('Arquebus', 2, 'skill');
+    if (T.ford[a]) A('Ford', -1, 'terrain');
+    for (let k = 0; k < s.effects.length; k++) {
+      const e = s.effects[k], c = e.card ? D.card(e.card) : null, lbl = c ? c.name : e.kind;
+      if (e.kind === 'modVsOwner' && e.owner === def.side && e.owner !== att.side && (!e.data.attackerCls || e.data.attackerCls.indexOf(att.cls) >= 0)) A(lbl, e.data.v, 'spell');
+      else if (e.kind === 'modVsPiece' && e.data.pieceId === def.id && e.owner !== att.side) A(lbl, e.data.v, 'spell');
+    }
+    Dn('DEF', cd.def, 'def');
+    Dn('Armour', def.pips || 0, 'pips');
+    if (def.lsReady) { Dn('Last stand', C2.STAND, 'stand'); ctx.stand = true; }
+    if (def.banner) Dn('Banner', C2.BANNER, 'banner');
+    Dn('Guard', def.guard || 0, 'grd');
+    if (tier.forts && T.fort[d]) Dn('Fort', 1, 'fort');
+    if (T.forest[d]) Dn('Forest', 1, 'grd');
+    if (T.palisade[d]) Dn('Palisade', 2, 'grd');
+    let bonus = 0;
+    for (let k = 0; k < defL.length; k++) bonus += defL[k].value;
+    // Spear wall (§7, passive): a defending pawn with a friendly pawn next to it, once per side, only when it adds something
+    if (def.cls === 'P' && bonus < C2.DEF_CAP && !(s.players[def.side].sk2 || {}).P) {
+      const nb = NB(s, d);
+      for (let j = 0; j < nb.length; j++) { const q = s.board[nb[j]]; if (q && q !== def && q.side === def.side && q.cls === 'P') { ctx.spear = true; break; } }
+      if (ctx.spear) { Dn('Spear wall', C2.SPEAR, 'spear'); bonus += C2.SPEAR; }
+    }
+    if (bonus > C2.DEF_CAP) { Dn('Cap', C2.DEF_CAP - bonus, 'cap'); bonus = C2.DEF_CAP; }
+    if (def.exposed) Dn('Exposed', -C2.EXPOSED, 'exposed');
+    let am = 0, dm = 0;
+    for (let k = 0; k < atkL.length; k++) am += atkL[k].value;
+    for (let k = 0; k < defL.length; k++) dm += defL[k].value;
+    ctx.atkLines = atkL; ctx.defLines = defL; ctx.atkMod = am; ctx.defMod = dm;
+    ctx.breakdown = atkL.concat(defL.map(function (l) { return { label: l.label, value: -l.value, kind: l.kind }; }));
+    ctx.mod = ctx.rawMod = am - dm;
+    ctx.add = function () {};
+    return ctx;
+  }
+  /** V2 margin → band (§2): ≤ −14 backfire · ≤ −5 miss · ≤ +3 graze · ≤ +9 hit · crit */
+  function bandOf2(margin) {
+    const B = C2.BANDS;
+    return margin <= B.backfire ? 'backfire' : (margin <= B.miss ? 'miss' : (margin <= B.graze ? 'graze' : (margin <= B.hit ? 'hit' : 'crit')));
+  }
+  /** V2 band effect: graze 1 · hit 2 · crit 3 (King 2); Charge +1, Ram ×2 on the blow; backfire 1 to the attacker */
+  function outcome2(ctx, raw) {
+    const o = { raw, band: raw, dmgDef: 0, dmgAtt: 0, destroy: false };
+    if (o.band === 'backfire' && ctx.ranged) o.band = 'miss';
+    if (o.band === 'miss') return o;
+    if (o.band === 'backfire') { o.dmgAtt = C2.BACKFIRE_DMG; return o; }
+    const base = o.band === 'crit' && ctx.def.cls === 'K' ? C2.KING_CRIT : C2.BASE_DMG[o.band];
+    o.dmgDef = (base + (ctx.dmgAdd || 0)) * (ctx.dmgMul || 1);
+    return o;
+  }
+
+  /** V1 / V2 dispatch for the shared two-dice table and resolver */
+  function bandX(ctx, m) { return ctx.v2 ? bandOf2(m) : bandOf4(m); }
+  function outcomeX(ctx, raw) { return ctx.v2 ? outcome2(ctx, raw) : outcome4(ctx, raw); }
   /** margin → band name (§1.3) */
   function bandOf4(margin) {
     const B = C4.BANDS;
@@ -765,13 +954,14 @@
   function table4(ctx) {
     const att = ctx.att, def = ctx.def, sp = !!ctx.special, rg = !!ctx.ranged, su = (!sp && ctx.sup) || null;
     const key = att.cls + att.hp + (att.armour ? 'a' : '') + (att.lastStand ? 'l' : '') + '|' + def.cls + def.hp + (def.armour ? 'a' : '') +
-      (def.lastStand ? 'l' : '') + '|' + ctx.atkMod + '|' + ctx.defMod + (sp ? 's' : '') + (rg ? 'r' : '') + (su ? '|' + su.type : '');
+      (def.lastStand ? 'l' : '') + '|' + ctx.atkMod + '|' + ctx.defMod + (sp ? 's' : '') + (rg ? 'r' : '') + (su ? '|' + su.type : '') +
+      (ctx.v2 ? '|v2:' + (ctx.dmgAdd || 0) + 'x' + (ctx.dmgMul || 1) : '');
     let t = T4 && T4.get(key);
     if (t) return t;
-    const off = ctx.atkMod - ctx.defMod, oc = { att, def, special: sp, ranged: rg, sup: su };
+    const off = ctx.atkMod - ctx.defMod, oc = { att, def, special: sp, ranged: rg, sup: su, v2: !!ctx.v2, dmgAdd: ctx.dmgAdd || 0, dmgMul: ctx.dmgMul || 1 };
     const byDiff = new Array(39);
     for (let k = -19; k <= 19; k++) {
-      const o = outcome4(oc, bandOf4(k + off));
+      const o = outcomeX(oc, bandX(oc, k + off));
       const hd = simHp4(def, o.dmgDef, o.destroy), ha = simHp4(att, o.dmgAtt, false);
       let kind;
       if (hd.hp <= 0) kind = 'ko';
@@ -850,14 +1040,14 @@
     t = t || table4(ctx);
     const rr = t.rr, su = (!ctx.special && ctx.sup) || null, den = rr ? 160000 : 400;
     const c = rr ? rr.counts : t.counts, k = rr ? rr.kc : t.kc;
-    const oc = { att: ctx.att, def: ctx.def, special: !!ctx.special, ranged: !!ctx.ranged, sup: su };
+    const oc = { att: ctx.att, def: ctx.def, special: !!ctx.special, ranged: !!ctx.ranged, sup: su, v2: !!ctx.v2, dmgAdd: ctx.dmgAdd || 0, dmgMul: ctx.dmgMul || 1 };
     const p = { backfire: c.backfire / den, miss: c.miss / den, graze: c.graze / den, hit: c.hit / den, heavy: c.heavy / den, crit: c.crit / den };
     const kinds = { ko: k.ko / den, wound: k.wound / den, none: k.none / den, backfire: k.backfire / den };
     const ex = rr || t;
     const dmg = {};
-    ['graze', 'hit', 'heavy', 'crit'].forEach(function (b) { const o = outcome4(oc, b); dmg[b] = o.destroy ? 'ko' : o.dmgDef; });
+    (ctx.v2 ? ['graze', 'hit', 'crit'] : ['graze', 'hit', 'heavy', 'crit']).forEach(function (b) { const o = outcomeX(oc, b); dmg[b] = o.destroy ? 'ko' : o.dmgDef; });
     const cp = function (l) { const b = { label: l.label, value: l.value, kind: l.kind }; if (l.id) b.id = l.id; return b; };
-    return {
+    const out = {
       v: 4, opposed: true, p, kinds,
       ko: kinds.ko, kill: kinds.ko, wound: kinds.wound, none: kinds.none, backfire: kinds.backfire,
       hit: kinds.ko + kinds.wound, bleed: ex.bleed, attDeath: ex.attDeath, eDmg: ex.eDmg, eDmgAtt: ex.eDmgAtt, dmg,
@@ -869,12 +1059,16 @@
       // V5: the chosen super (null = plain or «Натиск» via special); reroll = the chance of seeing the second throw
       super: su ? su.id : null, superType: su ? su.type : null, reroll: rr ? rr.bad / 400 : null, den
     };
+    // V2 (docs/V2-mechanics.md): the rules version, the class skill in this attack, Spear wall / Last stand on defence
+    if (ctx.v2) Object.assign(out, { mech: 'v2', skill2: ctx.sk2 || null, spear: !!ctx.spear, stand: !!ctx.stand, dmgMul: ctx.dmgMul || 1, dmgAdd: ctx.dmgAdd || 0 });
+    return out;
   }
   /** public, pure: the exact V4 table for two piece objects (no board), e.g. for AI evaluation tables.
    *  att/def = {cls, hp, armour?, stars?, lastStand?}; mo = {special, power, ranged, atkExtra, defExtra} →
    *  {counts, kinds, ko, eDmg, eDmgAtt, bleed, attDeath, rows, bandGrid, kindGrid} */
   function combat4(att, def, mo) {
     mo = mo || {};
+    if (mo.v2 || mo.mech === 'v2') return combat2(att, def, mo);
     const ca = C4.CLS[att.cls] || C4.CLS.P, cd = C4.CLS[def.cls] || C4.CLS.P;
     // V5: mo.super = a type id ('pierce') or a super record (D.superFor(piece)); ignored together with mo.special
     const su = mo.super && !mo.special ? (typeof mo.super === 'string' ? D.superFor(mo.super) : mo.super) : null;
@@ -889,6 +1083,26 @@
     const kinds = { ko: k.ko / den, wound: k.wound / den, none: k.none / den, backfire: k.backfire / den };
     return { counts: rr ? rr.counts : t.counts, kinds, ko: kinds.ko, eDmg: ex.eDmg, eDmgAtt: ex.eDmgAtt, bleed: ex.bleed, attDeath: ex.attDeath,
       rows: ex.rows, bandGrid: t.bandGrid, kindGrid: t.kindGrid, atkMod: ctx.atkMod, defMod: ctx.defMod, den, reroll: rr ? rr.bad / 400 : null };
+  }
+  /** V2 (docs/V2-mechanics.md): combat4 for two piece objects under V2. att = {cls, hp, rank?, sword?, grit?, fame?},
+   *  def = {cls, hp, maxHp?, armour?, pips?, exposed?, fame?, lsReady?, banner?}; mo = {power, skill2:'ram'|'charge'|'volley',
+   *  ranged, atkExtra, defExtra, cornered} — the margin lines of combatCtx2 without the board (no Spear wall). */
+  function combat2(att, def, mo) {
+    const ca = C2.CLS[att.cls] || C2.CLS.P, cd = C2.CLS[def.cls] || C2.CLS.P;
+    const dhp = def.hp != null ? def.hp : cd.hp, dmax = def.maxHp != null ? def.maxHp : cd.hp;
+    let bonus = cd.def + (def.pips || 0) + (def.lsReady ? C2.STAND : 0) + (def.banner ? C2.BANNER : 0) + (mo.defExtra || 0);
+    bonus = Math.min(C2.DEF_CAP, bonus) - (def.exposed ? C2.EXPOSED : 0);
+    const ctx = { v2: true, att: { cls: att.cls, hp: att.hp != null ? att.hp : ca.hp, armour: !!att.armour, lastStand: false },
+      def: { cls: def.cls, hp: dhp, armour: def.armour != null ? !!def.armour : def.cls === 'K', lastStand: false },
+      special: false, ranged: !!mo.ranged || mo.skill2 === 'volley', sup: null,
+      dmgMul: mo.skill2 === 'ram' ? C2.RAM_MUL : 1, dmgAdd: mo.skill2 === 'charge' ? C2.CHARGE_DMG : 0,
+      atkMod: ca.atk + (att.rank || 0) + (att.sword || 0) + (att.grit || 0) + Math.max(0, dmax - dhp) + (def.fame ? C2.FAME : 0) +
+        (mo.cornered && def.cls === 'K' ? C2.CORNERED : 0) + (mo.power ? C4.POWER_AIM : 0) + (mo.atkExtra || 0),
+      defMod: bonus };
+    const t = table4(ctx), k = t.kc;
+    const kinds = { ko: k.ko / 400, wound: k.wound / 400, none: k.none / 400, backfire: k.backfire / 400 };
+    return { counts: t.counts, kinds, ko: kinds.ko, eDmg: t.eDmg, eDmgAtt: t.eDmgAtt, bleed: t.bleed, attDeath: t.attDeath,
+      rows: t.rows, bandGrid: t.bandGrid, kindGrid: t.kindGrid, atkMod: ctx.atkMod, defMod: ctx.defMod, den: 400, reroll: null, mech: 'v2' };
   }
   /** legacy tiers: the same merged rows from the single die (20 faces, or 400 advantage pairs); rep = [face] */
   function outcomesLegacy(ctx) {
@@ -1091,7 +1305,7 @@
   function promote(s, i, cls, env) {
     const p = s.board[i];
     p.promoted = cls; p.cls = cls;
-    p.maxHp = baseHp(cls, p.army, s.cfg.tier) + (p.stars >= D.STAR_CAP ? 1 : 0) + (p.hpBonus || 0);
+    p.maxHp = baseHp(cls, p.army, s.cfg.tier, s.cfg.mech) + (p.stars >= D.STAR_CAP && !v2(s) ? 1 : 0) + (p.hpBonus || 0);
     p.hp = p.maxHp;
     env.ev.push({ t: 'promote', sq: S(s, i), id: p.id, cls });
     logLine(s, env, pieceName(p) + ' is promoted to ' + D.CLASSES[cls].name + ' at ' + S(s, i) + '.', 'promote');
@@ -1139,6 +1353,10 @@
     elixirAdd(s, side, D.ELIXIR.perTurn, 'turn', env);
     if (elixirOn(s)) P.fullTurns = P.elixir >= D.ELIXIR.max ? (P.fullTurns || 0) + 1 : 0;   // AI: "full for ≥ 2 of its turns"
     removeEffects(s, function (e) { return e.owner === side && e.expires === 'ownerNextTurn'; }, env);
+    if (v2(s)) {          // V2 §4 Exposed and §7 Banner last until their side's next turn
+      const b = s.board;
+      for (let i = 0; i < b.length; i++) { const p = b[i]; if (p && p.side === side) { p.exposed = false; p.banner = false; } }
+    }
     P.cardPlayed = false;
     env.ev.push({ t: 'turn', side, round: s.round, ply: s.ply });
     if (!env.sim) {
@@ -1170,7 +1388,7 @@
     if (cardsOn(s)) while (P.hand.length < D.HAND_SIZE && P.deck.length) P.hand.push(P.deck.shift());
     s.pending = null; s.turnFlags = {};
     ['p1', 'p2'].forEach(function (x) { s.trail[x] = Math.max(s.trail[x], s.players[other(x)].wp - s.players[x].wp); });
-    if (side === 'p2') {
+    if (side === (s.first === 'p2' ? 'p1' : 'p2')) {       // the second mover closes the round (V2 §6: cfg.first)
       s.round++;
       const B = boardDef(s), dusk = duskRound(s), goal = goalOf(s);
       if (isSkirmish(s)) {
@@ -1551,12 +1769,19 @@
     if (act.fate && (!tier.fate || P.fate < 1)) fail('no Fate to spend');
     if (act.skill && (act.skill !== 'sutemi' || !skillReady(s, att, 'sutemi') || att.cls !== 'P')) fail('skill not available');
     if (act.special && (!elixirOn(s) || (P.elixir || 0) < D.ELIXIR.cost)) fail('not enough elixir');
-    if (act.super) {          // V5 (docs/V5-supers.md §1.2): one super per attack, paid first; never with «Натиск»
+    // V2 (docs/V2-mechanics.md §7): {skill2: id | true} — or {super: true}, the same super-row plumbing — = the class skill
+    const sk2 = act.skill2 || (act.super && v2(s) ? true : null);
+    if (sk2) {
+      if (!v2(s)) fail('class skills are V2 only');
+      const want = sk2 === true ? (D.SKILLS_V2[att.cls] || {}).id : sk2;
+      if (!want || skill2Ready(s, a, d) !== want) fail('class skill not available (' + skill2Why(s, a, d) + ')');
+    }
+    if (act.super && !v2(s)) {          // V5 (docs/V5-supers.md §1.2): one super per attack, paid first; never with «Натиск»
       if (act.special) fail('a super and the special cannot be combined');
       if (!opposed(s) || !elixirOn(s)) fail('supers need the two-dice tier');
       if ((P.elixir || 0) < D.superFor(att).cost) fail('not enough elixir');
     }
-    const ctx = combatCtx(s, a, d, { strike: act.strike, fate: act.fate, skill: act.skill, shot, special: !!act.special, power: !!act.power, super: !!act.super });
+    const ctx = combatCtx(s, a, d, { strike: act.strike, fate: act.fate, skill: act.skill, shot, special: !!act.special, power: !!act.power, super: !!act.super, skill2: sk2 });
     if (ctx.sup) {
       P.elixir -= ctx.sup.cost;
       P.supers = (P.supers || 0) + 1; P.fullTurns = 0;
@@ -1680,7 +1905,8 @@
     }
     s.lastRollPly = s.ply;
     const TA = fA + ctx.atkMod, TD = fD + ctx.defMod, margin = TA - TD;
-    const raw = bandOf4(margin), o = outcome4(ctx, raw), band = o.band;
+    const raw = bandX(ctx, margin), o = outcomeX(ctx, raw), band = o.band;
+    const attCls0 = att.cls, defCls0 = def.cls;
     const defHpBefore = def.hp, attHpBefore = att.hp, defMax = def.maxHp, attMax = att.maxHp, defArm0 = !!def.armour, attArm0 = !!att.armour;
     const attName = pieceName(att), defName = pieceName(def), defWasPawn = def.cls === 'P', attWasPawn = att.cls === 'P';
     const cp = function (l) { const b = { label: l.label, value: l.value, kind: l.kind }; if (l.id) b.id = l.id; return b; };
@@ -1721,12 +1947,96 @@
       const far = side === 'p1' ? s.size - 1 : 0;
       if (att.cls === 'P' && Math.floor(d / s.size) === far && !att.turncoat) promote(s, d, promoClass(s, act.promo), env);
     }
-    if (defDead && !attDead) { att.kos = (att.kos || 0) + 1; addStars(s, at, 1 + (ctx.flags.starBonus || 0), attWasPawn, env); }
-    if (attDead && !defDead) { def.kos = (def.kos || 0) + 1; addStars(s, d, 1, defWasPawn, env); }
+    if (ctx.v2) after2(s, ctx, cev, att, def, side, env, attCls0, defCls0);
+    else {
+      if (defDead && !attDead) { att.kos = (att.kos || 0) + 1; addStars(s, at, 1 + (ctx.flags.starBonus || 0), attWasPawn, env); }
+      if (attDead && !defDead) { def.kos = (def.kos || 0) + 1; addStars(s, d, 1, defWasPawn, env); }
+    }
     if (su) superAfter(s, su, cev, att, def, side, env);
     s.pending = null;
     env.shield = null;
     return { at: findId(s, att.id), killed: defDead };
+  }
+
+  /** V2 growth after a blow (docs/V2-mechanics.md §3–§4, §7), in place of ★ stars. Writes cev.v2 = {xp:{att, def},
+   *  rank:{att, def}, pips:{def}, grit, exposed, fame:[ids], slayer, stand, skill2, spear, banner:[squares]}. */
+  function after2(s, ctx, cev, att, def, side, env, attCls0, defCls0) {
+    const V = C2.VALUE, landed = cev.kind === 'ko' || cev.kind === 'wound', missed = cev.band === 'miss' || cev.band === 'backfire';
+    const ai = findId(s, att.id), di = findId(s, def.id), Pa = s.players[side], Pd = s.players[def.side];
+    const x = { xp: { att: 0, def: 0 }, rank: { att: att.rank || 0, def: def.rank || 0 }, pips: { def: def.pips || 0 }, grit: 0,
+      exposed: false, fame: [], slayer: null, stand: null, skill2: ctx.sk2 || null, spear: !!ctx.spear, banner: [] };
+    cev.v2 = x;
+    if (!Pa.sk2) Pa.sk2 = {};
+    if (!Pd.sk2) Pd.sk2 = {};
+    if (ctx.sk2) { Pa.sk2[attCls0] = true; env.ev.push({ t: 'skill2', side, id: ctx.sk2, cls: attCls0, pieceId: att.id }); }
+    if (ctx.spear) { Pd.sk2.P = true; env.ev.push({ t: 'skill2', side: def.side, id: 'spear', cls: 'P', pieceId: def.id, passive: true }); }
+    if (ctx.stand) def.lsReady = false;                  // Last stand covers one attack
+    if (ai >= 0) {                                       // the attacker lives: XP, grit, exposed
+      if (cev.killedDef) {
+        att.kos = (att.kos || 0) + 1;
+        let gain = V[defCls0] / V[attCls0];
+        if (def.fame) { gain += (def.xp || 0) / 2; x.slayer = { id: att.id, of: def.id, xp: (def.xp || 0) / 2 }; }
+        x.xp.att = gain;
+      } else if (landed && cev.dmgDef > 0) x.xp.att = V[defCls0] / V[attCls0] / 3;
+      att.grit = missed ? C2.GRIT : 0;
+      att.exposed = true;
+      if (att.fame && att.hp === 1 && !att.lsUsed && cev.dmgAtt > 0) {      // §4 Last stand: a backfire can bring it too
+        att.lsReady = true; att.lsUsed = true; x.stand = att.id;
+        env.ev.push({ t: 'lastStand2', sq: S(s, ai), id: att.id, name: pieceName(att) });
+      }
+      x.grit = att.grit; x.exposed = true;
+      if (x.xp.att) addXp(s, ai, x.xp.att, env, x);
+      x.rank.att = att.rank;
+      if (x.slayer) {
+        env.ev.push({ t: 'slayer', sq: S(s, ai), id: att.id, name: pieceName(att), victim: pieceName(def), xp: x.slayer.xp });
+        logLine(s, env, pieceName(att) + ' slays ' + pieceName(def) + ' (Slayer, +' + (Math.round(x.slayer.xp * 10) / 10) + ' XP).', 'combat');
+      }
+      if (ctx.sk2 === 'banner') {                        // §7 Banner: adjacent friends +1 D until our next turn
+        const nb = NB(s, ai);
+        for (let j = 0; j < nb.length; j++) { const q = s.board[nb[j]]; if (q && q.side === side) { q.banner = true; x.banner.push(S(s, nb[j])); } }
+        if (x.banner.length) env.ev.push({ t: 'banner', side, squares: x.banner.slice(), id: att.id });
+      }
+    }
+    if (di >= 0) {                                       // the defender lives: pips, last stand, a kill by backfire
+      const p0 = def.pips || 0;
+      if (landed) def.pips = Math.max(0, p0 - 1);
+      else if (missed) def.pips = Math.min(C2.PIP_MAX, p0 + 1);
+      x.pips.def = def.pips;
+      if (def.pips !== p0) env.ev.push({ t: 'pips', sq: S(s, di), id: def.id, pips: def.pips, delta: def.pips - p0 });
+      if (def.fame && def.hp === 1 && !def.lsUsed && landed) {
+        def.lsReady = true; def.lsUsed = true; x.stand = def.id;
+        env.ev.push({ t: 'lastStand2', sq: S(s, di), id: def.id, name: pieceName(def) });
+        beat(s, env, 'lastStand', { target: pieceName(def), sq: S(s, di) });
+      }
+      if (cev.killedAtt) {
+        def.kos = (def.kos || 0) + 1;
+        let gain = V[attCls0] / V[defCls0];
+        if (att.fame) { gain += (att.xp || 0) / 2; x.slayer = { id: def.id, of: att.id, xp: (att.xp || 0) / 2 }; }
+        x.xp.def = gain;
+        addXp(s, di, gain, env, x);
+        x.rank.def = def.rank;
+      }
+    }
+  }
+  /** V2 §3 XP → rank (+1 A each); rank 3 earned = fame (a name, +2 to attackers, Last stand once) */
+  function addXp(s, i, n, env, x) {
+    const p = s.board[i];
+    if (!p || !n) return;
+    p.xp = Math.round(((p.xp || 0) + n) * 1e6) / 1e6;
+    const r0 = p.rank || 0, r = rankOf(p.xp);
+    if (r <= r0) return;
+    p.rank = r;
+    env.ev.push({ t: 'rank', sq: S(s, i), id: p.id, rank: r, delta: r - r0, xp: p.xp });
+    if (!p.fame && r >= C2.FAME_RANK) {
+      p.fame = true;
+      if (!p.fieldName && !p.persona && !p.name) {
+        const names = D.FIELD_NAMES[p.army];
+        if (names) { const P = s.players[p.side]; p.fieldName = names[P.fieldNameIdx % names.length]; P.fieldNameIdx++; }
+      }
+      if (x) x.fame.push(p.id);
+      env.ev.push({ t: 'fame', sq: S(s, i), id: p.id, name: pieceName(p), rank: r });
+      beat(s, env, 'legend', { name: pieceName(p), army: armyName(p.army), sq: S(s, i) });
+    }
   }
 
   /** V5 after-effects (docs/V5-supers.md §1), after star / legend: heal · ward · volley · stun. Deterministic (no dice). */
@@ -1857,15 +2167,16 @@
 
   // ---------------------------------------------------------------- enumeration for AI / tests
   function legalActions(state, opts) {
-    opts = Object.assign({ cards: true, strikes: true, fate: true, skills: true, specials: false, supers: false }, opts || {});
+    opts = Object.assign({ cards: true, strikes: true, fate: true, skills: true, specials: false, supers: false, skills2: false }, opts || {});
     const s = state, out = [];
     if (s.over) return out;
     const side = s.turn, P = s.players[side], tier = tierOf(s), F = FX();
     let moveCount = 0;
     const rest = restOn(s), autoQ = !!tier.autoQueen;
     const fateOk = opts.fate && tier.fate && P.fate > 0;
-    const spOk = opts.specials && tier.elixir && (P.elixir || 0) >= D.ELIXIR.cost;     // V3: {…attack, special:true} variants
-    const suOk = opts.supers && tier.elixir && opposed(s);                              // V5: {…attack, super:true} when affordable
+    const spOk = opts.specials && elixirOn(s) && (P.elixir || 0) >= D.ELIXIR.cost;     // V3: {…attack, special:true} variants
+    const suOk = opts.supers && elixirOn(s) && opposed(s);                              // V5: {…attack, super:true} when affordable
+    const sk2On = opts.skills2 && v2(s);                                                 // V2 §7: {…attack, skill2:id} when ready
     // Command step
     if (!s.pending && !P.cardPlayed && opts.cards) {
       if (cardsOn(s)) {
@@ -1924,6 +2235,7 @@
         if (opts.skills && p.cls === 'P' && skillReady(s, p, 'sutemi')) variants.push(Object.assign({}, base, { skill: 'sutemi' }));
         if (spOk) variants.push(Object.assign({}, base, { special: true }));
         if (suOk) { const su = D.superFor(p); if (su.type !== 'charge' && (P.elixir || 0) >= su.cost) variants.push(Object.assign({}, base, { super: true })); }
+        if (sk2On) { const k2 = skill2Ready(s, i, m.to); if (k2) variants.push(Object.assign({}, base, { skill2: k2 })); }
         const n = variants.length;
         for (let v = 0; v < n; v++) {
           out.push(variants[v]);
@@ -1946,6 +2258,7 @@
    *  action (the fields to merge into the attack), odds (exact, the same opts.power as the STOP ghost), ko, wound, backfire,
    *  delta {ko, wound, backfire} vs plain}. Returns null when a square is empty or the tier has no two-dice elixir. */
   function supersFor(state, from, to, opts) {
+    if (v2(state)) return skillsFor(state, from, to, opts);      // V2 §7: the class skill takes the super row
     const a = I(state, from), d = I(state, to);
     if (a < 0 || d < 0 || !state.board[a] || !state.board[d] || !opposed(state) || !elixirOn(state)) return null;
     opts = opts || {};
@@ -1963,6 +2276,130 @@
     if (su.type !== 'charge') out.push(mk('hero', su, { super: true, special: false }, oddsIdx(state, a, d, { power: pw, super: true })));
     out.push(mk('charge', D.superFor(null), { super: false, special: true }, oddsIdx(state, a, d, { power: pw, special: true })));
     return out;
+  }
+
+  /** V2 (docs/V2-mechanics.md §7): the super row for from → to: [plain, the class skill (if the class has an attack skill)].
+   *  Rows carry the supersFor shape (slot 'plain' | 'skill', id, type, cost 0, affordable = available, missing 0, name {en,ru},
+   *  line = desc {en,ru}, fx (i18n key sk2.<id>.desc), action to merge into the attack, odds, ko, wound, backfire, delta)
+   *  plus available, why ('used' | 'noJump' | 'adjacent' | null) and passive (the defender's Spear wall shows in odds). */
+  function skillsFor(state, from, to, opts) {
+    const a = I(state, from), d = I(state, to);
+    if (a < 0 || d < 0 || !state.board[a] || !state.board[d] || !v2(state)) return null;
+    opts = opts || {};
+    const att = state.board[a], pw = !!opts.power, base = oddsIdx(state, a, d, { power: pw });
+    const mk = function (slot, sk, action, o, avail, why) {
+      return { slot, id: sk ? sk.id : null, type: sk ? sk.id : null, cls: att.cls, cost: 0, affordable: avail, available: avail, missing: 0, why: why || null,
+        passive: !!(sk && sk.passive), name: sk ? sk.name : null, line: sk ? sk.desc : null, desc: sk ? sk.desc : null, vfx: null,
+        fx: sk ? 'sk2.' + sk.id + '.desc' : null, action, odds: o, ko: o.ko, wound: o.wound, backfire: o.backfire,
+        delta: { ko: o.ko - base.ko, wound: o.wound - base.wound, backfire: o.backfire - base.backfire } };
+    };
+    const out = [mk('plain', null, { skill2: null, super: false, special: false }, base, true, null)];
+    const sk = D.SKILLS_V2[att.cls];
+    if (sk && !sk.passive) {
+      const why = skill2Why(state, a, d), ok = !why;
+      out.push(mk('skill', sk, { skill2: sk.id, super: false, special: false }, ok ? oddsIdx(state, a, d, { power: pw, skill2: sk.id }) : base, ok, why));
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- V2 gifts (§5) and the Kings' roll (§6)
+  const GIFT_KEYS = ['sword1', 'shield1', 'sword2', 'shield2'];
+  function giftCat(p) { return !p ? 0 : (p.cls === 'P' ? 1 : (p.cls === 'R' || p.cls === 'B' || p.cls === 'N' ? 2 : 0)); }
+  function giftIdx(s, ref) {
+    if (ref == null) return -1;
+    if (typeof ref === 'number') return ref;
+    const i = String(ref).indexOf('-') > 0 ? findId(s, ref) : I(s, ref);
+    return i;
+  }
+  /** squares of `side`'s pieces that may take gift `key` ('sword1' | 'shield1' → pawns, 'sword2' | 'shield2' → R / B / N) */
+  function giftTargets(state, side, key) {
+    const want = key === 'sword1' || key === 'shield1' ? 1 : (key === 'sword2' || key === 'shield2' ? 2 : 0), out = [];
+    if (!want) return out;
+    state.board.forEach(function (p, i) { if (p && p.side === side && giftCat(p) === want) out.push(S(state, i)); });
+    return out;
+  }
+  /** {ok, errors:[{key, code}]} — each of the four keys names one of the side's pieces (piece id or square) of the right
+   *  category; never Q / K; codes: 'missing' | 'noPiece' | 'enemy' | 'category' | 'v1' | 'given' */
+  function giftsValid(state, side, gifts) {
+    const errors = [];
+    if (!v2(state)) errors.push({ key: null, code: 'v1' });
+    else if (state.gifts && state.gifts[side]) errors.push({ key: null, code: 'given' });
+    gifts = gifts || {};
+    GIFT_KEYS.forEach(function (k) {
+      const ref = gifts[k];
+      if (ref == null || ref === '') { errors.push({ key: k, code: 'missing' }); return; }
+      const i = giftIdx(state, ref), p = i >= 0 ? state.board[i] : null;
+      if (!p) { errors.push({ key: k, code: 'noPiece' }); return; }
+      if (p.side !== side) { errors.push({ key: k, code: 'enemy' }); return; }
+      if (giftCat(p) !== (k === 'sword1' || k === 'shield1' ? 1 : 2)) errors.push({ key: k, code: 'category' });
+    });
+    return { ok: !errors.length, errors };
+  }
+  /** pure: the state with `side`'s gifts placed (sword = +1 rank without fame, shield = +1 armour pip); throws if invalid.
+   *  state.gifts[side] = {sword1, shield1, sword2, shield2} as piece ids. Emits nothing (the UI shows its own screen). */
+  function applyGifts(state, side, gifts) {
+    const v = giftsValid(state, side, gifts);
+    if (!v.ok) fail('bad gifts (' + v.errors.map(function (e) { return (e.key || '') + ':' + e.code; }).join(', ') + ')');
+    const s = clone(state);
+    const rec = placeGifts(s, side, gifts);
+    if (s.log) s.log = s.log.concat([{ ply: s.ply, round: s.round, side, kind: 'info', text: armyName(s.players[side].army) + ' gifts: sword ' + rec.sword1 + ', ' + rec.sword2 + ' · shield ' + rec.shield1 + ', ' + rec.shield2 + '.' }]);
+    return s;
+  }
+  function placeGifts(s, side, gifts) {
+    const rec = {};
+    GIFT_KEYS.forEach(function (k) {
+      const i = giftIdx(s, gifts[k]), p = s.board[i];
+      rec[k] = p.id;
+      if (k[1] === 'w') p.sword = 1;
+      else { p.shield = 1; p.pips = Math.min(C2.PIP_MAX, (p.pips || 0) + 1); }
+    });
+    s.gifts = { p1: s.gifts.p1, p2: s.gifts.p2 };
+    s.gifts[side] = rec;
+    return rec;
+  }
+  /** a sensible placement (the AI side, §5): sword on a central pawn and a knight, shield on another central pawn and a
+   *  rook (bishop / knight if no rook). Seeded: the same seed → the same gifts. Returns piece ids. */
+  function autoGifts(state, side, seed) {
+    const rnd = RNG.mulberry32(((seed == null ? state.cfg.seed : seed) ^ (side === 'p1' ? 0x61F7 : 0x62F7)) >>> 0), N = state.size;
+    const mine = [];
+    state.board.forEach(function (p, i) { if (p && p.side === side) mine.push({ p, i, c: i % N, r: Math.floor(i / N) }); });
+    const fwd = function (x) { return side === 'p1' ? x.r : N - 1 - x.r; };
+    const centre = function (x) { return -Math.abs(x.c - (N - 1) / 2); };
+    const pick = function (list, score) {
+      if (!list.length) return null;
+      const sc = list.map(function (x) { return score(x) + rnd() * 0.9; });
+      let b = 0;
+      for (let k = 1; k < list.length; k++) if (sc[k] > sc[b]) b = k;
+      return list[b];
+    };
+    const pawns = mine.filter(function (x) { return x.p.cls === 'P'; });
+    const s1 = pick(pawns, function (x) { return 2 * fwd(x) + centre(x); });
+    const sh1 = pick(pawns.filter(function (x) { return x !== s1; }), function (x) { return centre(x) * 1.5; }) || s1;
+    const kn = mine.filter(function (x) { return x.p.cls === 'N'; }), cat2 = mine.filter(function (x) { return giftCat(x.p) === 2; });
+    const s2 = pick(kn.length ? kn : cat2, function (x) { return fwd(x) + 0.3 * centre(x); });
+    const rooks = mine.filter(function (x) { return x.p.cls === 'R' && x !== s2; });
+    const sh2 = pick(rooks.length ? rooks : cat2.filter(function (x) { return x !== s2; }), function (x) { return 0.2 * centre(x); }) || s2;
+    return { sword1: s1 ? s1.p.id : null, shield1: sh1 ? sh1.p.id : null, sword2: s2 ? s2.p.id : null, shield2: sh2 ? sh2.p.id : null };
+  }
+  /** the «Random» button (§5): every gift on a uniformly random piece of its category (seeded). Returns piece ids. */
+  function randomGifts(state, side, seed) {
+    const rnd = RNG.mulberry32(((seed == null ? state.cfg.seed : seed) ^ 0x7A11D) >>> 0), out = {};
+    GIFT_KEYS.forEach(function (k) {
+      const sq = giftTargets(state, side, k);
+      out[k] = sq.length ? state.board[I(state, sq[Math.floor(rnd() * sq.length)])].id : null;
+    });
+    return out;
+  }
+  /** §6: both Kings throw a d20 (seeded); higher moves first, a tie is thrown again.
+   *  → {p1, p2 (the deciding faces), first, rolls:[[p1, p2], …]} */
+  function firstRoll(seed) {
+    const sd = (seed == null ? 1 : seed) >>> 0, rolls = [];
+    for (let k = 0; k < 64; k++) {
+      const a = RNG.d20(sd ^ 0x4B1A6, k, 0), b = RNG.d20(sd ^ 0x4B1A6, k, 1);
+      rolls.push([a, b]);
+      if (a !== b) return { p1: a, p2: b, first: a > b ? 'p1' : 'p2', rolls };
+    }
+    return { p1: 20, p2: 1, first: 'p1', rolls };       // unreachable in practice (64 ties in a row)
   }
 
   // ---------------------------------------------------------------- misc public helpers
@@ -2039,7 +2476,9 @@
     // V4 (§2.2): the AI's helpers
     opposed, bandOf4, outcome4, simHp4, table4, odds4, combatCtx4, oddsFromCtx,
     // V5
-    volleyTarget
+    volleyTarget,
+    // V2 (docs/V2-mechanics.md)
+    v2, combatCtx2, bandOf2, outcome2, cornered, strikes, jumpedOver, skill2Ready, rankOf
   };
 
   return { engine: {
@@ -2050,11 +2489,17 @@
     // V3 (docs/V3.md §9.2)
     material, duelOdds, goalState, lessonState, wpTarget, duskRound,
     elixir: function (state, side) { return state.players[side].elixir || 0; },
-    canSpecial: function (state, side) { return !!tierOf(state).elixir && !state.over && (state.players[side || state.turn].elixir || 0) >= D.ELIXIR.cost; },
+    canSpecial: function (state, side) { return elixirOn(state) && !state.over && (state.players[side || state.turn].elixir || 0) >= D.ELIXIR.cost; },
     special: function (state, sq) { const i = I(state, sq), p = i >= 0 ? state.board[i] : null; return p ? D.specialFor(p.army, p.cls) : null; },
     // V5 (docs/V5-supers.md §1.2): the super of the piece on sq (roster hero's own, else «Натиск»), and the battle options
     superOf: function (state, sq) { const i = I(state, sq), p = i >= 0 ? state.board[i] : null; return p ? D.superFor(p) : null; },
     supersFor,
+    // V2 (docs/V2-mechanics.md): rules version, gifts (§5), the Kings' roll (§6), class skills (§7), growth helpers (§3)
+    mech: function (state) { return v2(state) ? 'v2' : 'v1'; },
+    giftsValid, applyGifts, autoGifts, randomGifts, giftTargets, firstRoll, skillsFor, rankOf,
+    rankXp: function (r) { return r * (r + 1) / 2; },
+    cornered: function (state, sq) { const i = I(state, sq); return i >= 0 && !!state.board[i] && state.board[i].cls === 'K' && cornered(state, i); },
+    skillReady2: function (state, from, to) { return skill2Ready(state, I(state, from), I(state, to)); },
     /** display info for a piece object, a square ('e4') or a piece id ('p1-e2'); see data.pieceInfo */
     pieceInfo: function (state, piece, lang) {
       if (typeof piece === 'string') { const i = piece.indexOf('-') > 0 ? findId(state, piece) : I(state, piece); piece = i >= 0 ? state.board[i] : null; }
