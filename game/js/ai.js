@@ -1537,7 +1537,7 @@
   };
   const BV2 = { P: 1, N: 3, B: 3, R: 5, Q: 9, K: 0 };
   const WIN2 = 60, KHP2 = 1.4, SKILL_COST2 = 0.45;
-  const TUNE2 = { expo: 0.08, qrisk: 1 };          // tuning hook (self-play experiments): the price of a turn exposed, per value point
+  const TUNE2 = { expo: 0.08, qrisk: 1, qtax: 0 };          // tuning hook (self-play experiments): the price of a turn exposed, per value point
   const LO2 = { cards: false, strikes: false, fate: false, skills: false, skills2: true };
   function val2(p, hp) {
     if (hp == null) hp = p.hp;
@@ -1677,7 +1677,7 @@
       const ch = kids2(s, a, pw);
       let v = 0;
       for (let j = 0; j < ch.length; j++) v += ch[j].p * leaf2(ch[j].state, me, S);
-      return { a, v: v - (a.skill2 ? SKILL_COST2 : 0), k, ch };
+      return { a, v: v - (a.skill2 ? SKILL_COST2 : 0) - tax2(s, a), k, ch };
     });
     const byV = function (x, y) { return (y.v - x.v) || (x.k - y.k); };
     ranked.sort(byV);
@@ -1689,7 +1689,7 @@
         const r = ranked[k];
         let v = 0;
         for (let j = 0; j < r.ch.length; j++) v += r.ch[j].p * node2(r.ch[j].state, me, L.depth - 1, S);
-        r.d2 = v - (r.a.skill2 ? SKILL_COST2 : 0);
+        r.d2 = v - (r.a.skill2 ? SKILL_COST2 : 0) - tax2(s, r.a);
         done++;
       }
       if (done) {
@@ -1708,7 +1708,7 @@
         const r = top[k];
         let v = 0;
         for (let j = 0; j < r.ch.length; j++) v += r.ch[j].p * node2(r.ch[j].state, me, 2, S2);
-        r.d3 = v - (r.a.skill2 ? SKILL_COST2 : 0);
+        r.d3 = v - (r.a.skill2 ? SKILL_COST2 : 0) - tax2(s, r.a);
         if (S2.nodes > S2.max || (S2.clock && S2.clock() - S2.t0 > S2.cap)) ok = false;
       }
       // reorder the leaders among themselves only (a 3-ply value reads the opponent's threat last: not comparable with
@@ -1726,6 +1726,12 @@
     }
     return { action: fin2(pick.a, pw), value: pick.v, depth, v2: true, nodes: S.nodes, timedOut: partial,
       ranked: ranked.slice(0, 12).map(function (r) { return { a: r.a, v: r.v }; }) };
+  }
+  /** §10 tuning: a Queen attack at the root pays a small premium (the Queen should not do all the fighting) */
+  function tax2(s, a) {
+    if (a.type !== 'attack' || !TUNE2.qtax) return 0;
+    const p = s.board[X().I(s, a.from)];
+    return p && p.cls === 'Q' ? TUNE2.qtax : 0;
   }
   function fin2(a, pw) {
     if (!a || a.type !== 'attack') return a;
