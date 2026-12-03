@@ -251,3 +251,34 @@ test('v51 16 (fix): the cover goes on at the scrim\'s transitionend, holds throu
   assert.ok(!/preserve-3d/.test(d20.slice(d20.indexOf('var CSS ='), d20.indexOf('var injected'))), 'no CSS-3D faces');
   assert.match(d20, /if \(spr\[key\]\) return spr\[key\];/, 'a face number is rendered once, then reused');
 });
+
+test('v51 17 (fix round 3): cheaper battle frames — shared face sprites, early cover, quiet HUD refresh, deferred save, stopped loops', () => {
+  const d20 = read('js/d20.js');
+  assert.match(d20, /var FAM = '', SPRITES = \{\};/, 'the font family and the face sprites are shared by every die of every battle');
+  assert.match(d20, /\+ dim, spr = SPRITES;/);
+  assert.match(d20, /var key = fontStr\(\) \+ '\|' \+ st \+ '\|' \+ SS \+ /, 'a shared sprite is keyed by everything that draws it (font, size, stroke, scale)');
+  assert.match(d20, /SPRITES = \{\}; render\(\);/, 'a late web font drops the shared sprites');
+  const fx = read('js/ui-fx.js');
+  assert.match(fx, /var early = 0\.65 \* dur \* 1000;/, 'the cover goes on once the ease-out fade is ~99 % opaque');
+  assert.match(fx, /scrim\.addEventListener\('transitionstart', onStart\)/);
+  assert.match(fx, /if \(t == null \|\| t >= early\) \{ if \(t != null\) go\(\); return; \}/, 'a fade still running is never cut short');
+  assert.match(fx, /return afterFrame\(\)\.then\(function \(\) \{ return res; \}\);/, 'the follow-up of a battle runs after the frame that shows the board again');
+  assert.match(fx, /setTimeout\(go, 120\);/, 'a hidden tab (no rAF) still goes on');
+  const hud = read('js/ui-hud.js');
+  assert.match(hud, /if \(quiet\) \{ S\.left\.classList\.add\('on'\); return; \}/, 'a quiet HUD refresh does not force a page reflow');
+  const app = read('js/ui-app.js');
+  assert.match(app, /var battle = isBattle\(res\.events\);\s*if \(!battle\) M\.save\(\);/, 'a plain move still saves at once');
+  assert.match(app, /if \(battle\) idleSave\(\);/, 'a battle ply is saved after its screen, in an idle moment');
+  assert.match(app, /requestIdleCallback\(go, \{ timeout: 1500 \}\); else setTimeout\(go, 300\);/);
+  const css = read('css/board.css');
+  assert.match(css, /html\.cine-cover \.match \.elixir \.el-drop\.on, html\.cine-cover \.match \.el-bolt\.ready,\s*html\.cine-cover \.match \.sq\.t-target::after, html\.cine-cover \.match \.sq\.t-pick::after, html\.cine-cover \.match \.unit\.sel \.u-fig\{ animation:none !important; \}/,
+    'the hidden match idle loops stop under the cover (and outrank «.elixir[data-value="5"] .el-drops .el-drop.on»)');
+});
+
+test('v51 18 (fix round 3): M.act saves a plain move at once and a battle ply only after its battle screen', async () => {
+  const src = read('js/ui-app.js');
+  const i = src.indexOf('var battle = isBattle(res.events);'), j = src.indexOf('if (battle) idleSave();');
+  assert.ok(i > 0 && j > i, 'the deferred save follows the play');
+  assert.ok(src.slice(i, j).indexOf('M.play(') > 0, 'the idle save is scheduled from the play\'s continuation');
+  assert.match(src, /if \(document\.hidden && M\.state && !M\.state\.over && !M\.script\) \{ try \{ M\.save\(\); \}/, 'a tab hidden mid-battle saves at once');
+});

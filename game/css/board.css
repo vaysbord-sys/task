@@ -1328,6 +1328,14 @@ html.cine-on .match .u-img{ animation:none !important; }
    (~150 elements, their own layers) were still painted, layerised and composited under the opaque scrim every frame. They are
    small subtrees, so visibility (cheap to toggle) suits them; the 734-element board keeps content-visibility. Named by class. */
 html.cine-cover .match > .m-stage, html.cine-cover .match > .m-top, html.cine-cover .match > .m-right, html.cine-cover .match > .coach{ visibility:hidden; }
+/* (7) V51:fix (round 3): the match's remaining idle loops (the full elixir pips' and drops' glow, the ready bolt, the board's
+   target / pick pulse and the selected unit's bob) STOP under the cover, where their containers are hidden anyway: hidden
+   elements' filter / transform loops cannot be composited, so they ticked style and re-layerised the page on the main thread
+   every frame of the battle (TAP read at CPU ×4: 8.2 → 4.9 ms a frame, Layerize 1.8 → 0.2 ms). The drops' rule needs the
+   .match / !important weight: «.elixir[data-value="5"] .el-drops .el-drop.on» outranked the round-3 draft. They restart when the
+   cover lifts (the loops are seamless, the restart is not visible). */
+html.cine-cover .match .b-pips.full i, html.cine-cover .match .elixir .el-drop.on, html.cine-cover .match .el-bolt.ready,
+html.cine-cover .match .sq.t-target::after, html.cine-cover .match .sq.t-pick::after, html.cine-cover .match .unit.sel .u-fig{ animation:none !important; }
 /* (5) V51:fix (round 2): the battle world (both fighters) is its own compositor layer for the whole screen. The crit punch-in
    (a WAAPI scale on .cine-world) starts while the hit shake (a WAAPI translate on the same element) is still running; without a
    standing layer the two stacked transform animations ran on the main thread and re-rasterised the world every frame — ~15

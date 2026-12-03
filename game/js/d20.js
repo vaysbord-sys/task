@@ -238,6 +238,15 @@
   function now() { return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now(); }
   function easeBack(p) { var c1 = 1.70158, c3 = c1 + 1, x = clamp(p, 0, 1) - 1; return 1 + c3 * x * x * x + c1 * x * x; }   // = cubic-bezier(.34,1.56,.64,1)
   var PERSP = 600;
+  /* V51:fix (round 3) — shared by every die of every battle: the display font family (read once: getComputedStyle on a dirty page
+     forced a full style recalc inside the battle screen's mount task) and the rendered face numbers (each battle made two new
+     dice, which re-rendered ~40 stroked number sprites — 12 of them in the landing frame, the dimmed / popped variants). */
+  var FAM = '', SPRITES = {};
+  function famStr() {
+    if (FAM) return FAM;
+    try { FAM = getComputedStyle(document.documentElement).getPropertyValue('--f-display').trim(); } catch (e) { FAM = ''; }
+    return FAM;
+  }
 
   function create(opts) {
     inject();
@@ -262,19 +271,17 @@
       cv.style.width = cv.style.height = (2 * HALF) + 'px'; cv.style.left = cv.style.top = 'calc(50% - ' + HALF + 'px)';
       cv.width = cv.height = Math.round(2 * HALF * DPR);
     }
-    var font = null, asc = 0, desc = 0, spr = {};
+    var font = null, asc = 0, desc = 0;
     function fontStr() {
       if (font) return font;
-      var fam = '';
-      try { fam = getComputedStyle(document.documentElement).getPropertyValue('--f-display').trim(); } catch (e) { fam = ''; }
-      font = '900 ' + fs + 'px ' + (fam || '"Rubik","Arial Black",sans-serif');
+      font = '900 ' + fs + 'px ' + (famStr() || '"Rubik","Arial Black",sans-serif');
       return font;
     }
     function metrics() {
       var f = fontStr();
       try {
         if (document.fonts && !document.fonts.check(f, '0123456789') && !metrics.wait) {          // draw again once the display font is in
-          metrics.wait = true; document.fonts.load(f, '0123456789').then(function () { font = null; asc = 0; spr = {}; render(); }, function () {});
+          metrics.wait = true; document.fonts.load(f, '0123456789').then(function () { font = null; asc = 0; SPRITES = {}; render(); }, function () {});
         }
       } catch (e) { /* no FontFaceSet */ }
       ctx.font = f;
@@ -285,7 +292,7 @@
         was most of the draw cost. fill = the glyph colour, dim = the landed dimming. Its centre is the number box centre. */
     var SS = 2 * DPR;
     function sprite(num, fill, dim) {
-      var key = num + '|' + fill + '|' + dim;
+      var key = fontStr() + '|' + st + '|' + SS + '|' + (asc - desc) + '|' + num + '|' + fill + '|' + dim, spr = SPRITES;
       if (spr[key]) return spr[key];
       var txt = String(num), c = document.createElement('canvas'), g = c.getContext('2d');
       g.font = fontStr();

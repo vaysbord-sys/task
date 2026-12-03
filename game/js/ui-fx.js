@@ -317,6 +317,26 @@
     function onEnd(e) { if (e.target === scrim && e.propertyName === 'opacity') go(); }
     if (scrim && dur > 0) scrim.addEventListener('transitionend', onEnd);
     tid = SCR.coverT = setTimeout(go, dur > 0 ? Math.round(dur * 1000) + 250 : 34);
+    /* V51:fix (round 3) — and sooner: the fade is a strong ease-out (--ease-out, 99 % opaque at 65 % of its time); from there to its
+       transitionend (a frame or two late on a loaded phone) ~5 more frames laid out, painted and composited the board under a
+       scrim that no longer showed it. Timed from the transition's own start (transitionstart: however late the fade began), and
+       checked once against its clock (Animation.currentTime) before covering, so a fade that is still running is never cut. */
+    var early = 0.65 * dur * 1000;
+    function check() {
+      if (done) return;
+      var a = null;
+      try { a = scrim.getAnimations ? scrim.getAnimations().filter(function (x) { return x.transitionProperty === 'opacity'; })[0] : null; } catch (e) { a = null; }
+      if (!a) { go(); return; }                                               // finished already
+      var t = a.currentTime;
+      if (t == null || t >= early) { if (t != null) go(); return; }           // not started on its clock yet: transitionend / the timer decide
+      setTimeout(check, Math.ceil(early - t) + 4);
+    }
+    function onStart(e) {
+      if (e.target !== scrim || e.propertyName !== 'opacity') return;
+      scrim.removeEventListener('transitionstart', onStart);
+      setTimeout(check, Math.max(0, Math.round(early - (performance.now() - e.timeStamp))));
+    }
+    if (scrim && dur > 0) scrim.addEventListener('transitionstart', onStart);
   }
   function scrCover() {
     var c = null, all = document.querySelectorAll('.cine');
@@ -339,6 +359,18 @@
     if (host && !host._v51mo) { host._v51mo = true; SCR.mo.observe(host, { childList: true }); }
     SCR.mo.observe(root, { attributes: true, attributeFilter: ['class', 'data-phase'] });
     scrState();
+  }
+  /* V51:fix (round 3) — the battle screen's removal and what follows it (the board takes the applied ply, the HUD refresh, the
+     winner moment, the save, the next turn) ran in one task: a 100-130 ms frame at CPU ×4 exactly where the board comes back.
+     The follow-up now runs after the frame that shows the board again (rAF, then a task); a hidden tab, where rAF waits, goes
+     on by the timer. Same order, one frame apart. */
+  function afterFrame() {
+    return new Promise(function (r) {
+      var d = false;
+      function go() { if (d) return; d = true; setTimeout(r, 0); }
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(go);
+      setTimeout(go, 120);
+    });
   }
   function closeAll() {
     closeCur();
@@ -1845,7 +1877,8 @@
       if (LAST) LAST.goneAt = performance.now();
       if (CUR === C0) CUR = null;
       var zone = ev.kind === 'wound' || ev.kind === 'ko' ? 'hit' : ev.kind === 'none' ? 'miss' : 'clash';
-      return { zone: zone, kind: ev.kind, lethal: !!victor, deathDef: deathDef, deathAtt: deathAtt, star: starEv };
+      var res = { zone: zone, kind: ev.kind, lethal: !!victor, deathDef: deathDef, deathAtt: deathAtt, star: starEv };
+      return afterFrame().then(function () { return res; });
     });
     return run;
 

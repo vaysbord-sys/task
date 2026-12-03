@@ -602,6 +602,9 @@
     S.stageKey = key;
     S.left.innerHTML = '';
     S.left.appendChild(charCardContent(infoForPiece(p, s), { inline: true }));
+    /* V51:fix (round 3) — a quiet refresh (the HUD after a ply; it runs under the battle screen and in its teardown) only swaps the
+       card's content: replaying the entrance needed a forced reflow of the whole page (offsetWidth), ~20 ms at CPU ×4 each time */
+    if (quiet) { S.left.classList.add('on'); return; }
     S.left.classList.remove('on'); void S.left.offsetWidth; S.left.classList.add('on');
   }
   function pulseStage() {

@@ -720,6 +720,10 @@
     if (clock.live()) M.meta.clockMs = Math.round(clock.left());
     store(KEYS.match, { v: MATCH_V, kind: 'match', tier: M.state.cfg.tier, state: M.state, meta: M.meta, stats: M.stats, savedAt: Date.now() });
   };
+  function idleSave() {
+    var w = win(), go = function () { try { M.save(); } catch (e) { /* storage full / private mode */ } };
+    if (w && typeof w.requestIdleCallback === 'function') w.requestIdleCallback(go, { timeout: 1500 }); else setTimeout(go, 300);
+  }
   function validSave(s) { return !!(s && s.state && !s.state.over && s.state.cfg && (!BC.data.TIERS.v4 || s.state.cfg.tier === 'v4') && BC.data.BOARDS[s.state.cfg.board] && (s.state.size || 8) === 8); }
   M.resume = function () {
     var s = load(KEYS.match, MATCH_V);
@@ -771,12 +775,17 @@
     catch (e) { haptic([20, 40, 20]); if (M.view && M.view.nudge) M.view.nudge(); return false; }
     M.state = res.state;
     noteEvents(prev, res.events, action);
-    M.save();
+    /* V51:fix (round 3) — a battle ply is saved once its battle screen has gone, in an idle moment: the synchronous localStorage
+       write of the whole match (~25 ms at CPU ×4) sat in the STOP tap's task, i.e. in the first frames of the dice. Leaving the
+       match (hub, back, reload) still saves at once (route change / beforeunload). */
+    var battle = isBattle(res.events);
+    if (!battle) M.save();
     M.ui = freshUI();
     if (M.view && M.view.clearSelection) M.view.clearSelection();
     if (M.lesson) lessonNote(action, res.events, prev);
     var seq = ++M._playSeq;
     M.play(prev, res.events, action, !!opts.ai, seq).then(function () {
+      if (battle) idleSave();
       if (seq !== M._playSeq) return;               // V51:debug — the watchdog already resolved this ply (late finish: ignore)
       // V5:generals — both generals comment on the resolved ply (moves and battles alike), after the battle screen closed
       if (BC.hud && BC.hud.generals) { try { BC.hud.generals(prev, res.events); } catch (e) { console.warn(e); } }
@@ -1692,6 +1701,8 @@
       win().addEventListener('pointerdown', firstGesture, { capture: true, passive: true });
       win().addEventListener('beforeunload', function () { if (M.state && !M.state.over && !M.script) M.save(); });
       document.addEventListener('visibilitychange', function () { if (document.hidden) clock.pause('hidden'); else clock.resume('hidden'); });
+      // V51:fix (round 3) — a battle ply's save waits for its screen to go (idleSave): a phone that backgrounds the tab mid-battle saves now
+      document.addEventListener('visibilitychange', function () { if (document.hidden && M.state && !M.state.over && !M.script) { try { M.save(); } catch (e) { /* storage */ } } });
       if (document.hidden) clock.pause('hidden');
       setInterval(wdTick, 1000);                     // V51:debug — the turn watchdog
       document.addEventListener('bc:lang', function () { document.documentElement.lang = lang(); if (current && current.onLang) { try { current.onLang(); } catch (e) { console.warn(e); } } });
