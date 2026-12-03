@@ -595,7 +595,7 @@
   // ================================================================== match controller (BC.match)
   function E() { return BC.engine; }
   var M = { state: null, script: null, meta: null, stats: null, busy: false, view: null, finished: false, ui: null, _aiToken: 0, guide: null,
-    paused: false, _pauseP: null, _unpause: null, lesson: null, _playing: false };
+    paused: false, _pauseP: null, _unpause: null, lesson: null, _playing: false, _playSeq: 0 };
   /* pause (§4.6): the AI and event playback wait while the pause sheet / ☰ panel is open; the clock holds too */
   M.pause = function () {
     clock.pause('menu');
@@ -773,7 +773,9 @@
     M.ui = freshUI();
     if (M.view && M.view.clearSelection) M.view.clearSelection();
     if (M.lesson) lessonNote(action, res.events, prev);
+    var seq = ++M._playSeq;
     M.play(prev, res.events, action, !!opts.ai).then(function () {
+      if (seq !== M._playSeq) return;               // V51:debug — the watchdog already resolved this ply (late finish: ignore)
       // V5:generals — both generals comment on the resolved ply (moves and battles alike), after the battle screen closed
       if (BC.hud && BC.hud.generals) { try { BC.hud.generals(prev, res.events); } catch (e) { console.warn(e); } }
       if (M.script && M.script.onResolved) { try { M.script.onResolved(action, res.events); } catch (e) { console.warn(e); } }
@@ -804,7 +806,7 @@
       if (ch.power) a.power = true;
       var ok = M.act(a, { rolled: true });
       if (!ok && (a.special || a.power || a.super)) ok = M.act(a0, { rolled: true });   // never lose the turn to a refused option
-      if (!ok) clock.resume('cine');
+      if (!ok) { clock.resume('cine'); if (BC.fx && BC.fx.closeAll) BC.fx.closeAll(); M.refresh(); }   // V51:debug — no stale STOP screen
       return ok;
     });
   };
@@ -829,7 +831,7 @@
     if (cine) clock.pause('cine');
     if (M.view) M.view.lock(true);
     var p = (M.view && BC.fx && BC.fx.play) ? BC.fx.play(events, { prev: prev, state: M.state, view: M.view, action: action, byAI: byAI }) : Promise.resolve();
-    return p.catch(function (e) { console.error(e); }).then(function () {
+    return p.catch(function (e) { console.error(e); if (BC.fx && BC.fx.closeAll) BC.fx.closeAll(); }).then(function () {
       M.busy = false; M._playing = false;
       if (cine) clock.resume('cine');
       if (M.view) M.view.lock(false);
@@ -892,6 +894,51 @@
       });
     }).catch(function (e) { console.error(e); M.busy = false; if (M.view) { M.view.thinking(false); M.view.lock(false); } });
   };
+
+  // ------------------------------------------------------------------ V51:debug — the turn watchdog
+  /* Owner: "no movement after battle, can't select pieces". Whatever leaves the shell stuck (a promise that never settles,
+     an exception mid-battle, a dropped AI turn, a battle-screen remnant), the turn must still resolve. wdCheck() is pure
+     bookkeeping over a snapshot (node-testable); the 1 s interval below applies its verdict:
+       'cine' — a battle screen is up but nothing drives it (not busy) for 2 s → remove it, refresh
+       'busy' — busy > 10 s with nothing on top that waits for the player (no battle screen, sheet, history, pause, hidden
+                tab) → force the ply to resolve (unlock, refresh, M.after) and warn
+       'ai'   — the AI's turn, idle (not busy) and nothing on top for 3 s → M.after() starts it
+     Game rules never change: the engine state is untouched, only the UI flow is unstuck. */
+  M.WD_MS = { busy: 10000, cine: 2000, ai: 3000 };
+  M._wd = { busy: null, cine: null, ai: null, fired: [] };
+  M.wdCheck = function (t, env) {
+    var W = M._wd, s = M.state;
+    env = env || {};
+    var live = !!(s && !s.over && !M.finished && !M.paused && !env.hidden && env.route === 'match' && !(M.lesson && M.lesson.done));
+    if (!live) { W.busy = W.cine = W.ai = null; return null; }
+    var overlay = !!(env.sheet || env.hist);
+    if (env.cine && !M.busy && !overlay) { if (W.cine == null) W.cine = t; if (t - W.cine >= M.WD_MS.cine) { W.cine = null; return 'cine'; } } else W.cine = null;
+    if (M.busy && !env.cine && !overlay) { if (W.busy == null) W.busy = t; if (t - W.busy >= M.WD_MS.busy) { W.busy = null; return 'busy'; } } else W.busy = null;
+    if (!M.busy && !M.isHuman(s.turn) && !env.cine && !overlay) { if (W.ai == null) W.ai = t; if (t - W.ai >= M.WD_MS.ai) { W.ai = null; return 'ai'; } } else W.ai = null;
+    return null;
+  };
+  M.wdApply = function (verdict) {
+    if (!verdict) return;
+    M._wd.fired.push({ v: verdict, ply: M.state && M.state.ply, at: Date.now() });
+    console.warn('[watchdog] ' + verdict + ' at ply ' + (M.state && M.state.ply) + ' — forcing the turn on');
+    if (verdict === 'cine') { if (BC.fx && BC.fx.closeAll) BC.fx.closeAll(); clock.resume('cine'); M.refresh(); return; }
+    if (verdict === 'busy') {
+      M._aiToken++; M._playSeq++;                  // late resolutions of the stuck chain are ignored
+      if (BC.fx && BC.fx.closeAll) BC.fx.closeAll();
+      M.busy = false; M._playing = false; clock.resume('cine');
+      if (M.view) { M.view.lock(false); if (M.view.thinking) M.view.thinking(false); }
+      M.ui = freshUI(); M.refresh();
+      M.after();
+      return;
+    }
+    if (verdict === 'ai') M.after();
+  };
+  function wdTick() {
+    if (!hasDOM || !M.state) return;
+    var env = { cine: !!document.querySelector('.cine:not(.out)'), sheet: !!document.querySelector('.layer:not(.out)'), hist: !!document.querySelector('.hist:not(.out)'),
+      hidden: !!document.hidden, route: currentName };
+    try { M.wdApply(M.wdCheck(now(), env)); } catch (e) { console.warn(e); }
+  }
   function aiClock() { return (win().performance && win().performance.now) ? win().performance.now() : Date.now(); }
   M.chooseAI = function (s) {
     var side = s.turn, level = s.cfg.ai[side] || 'rookie', A = BC.ai, act = null;
@@ -1614,6 +1661,7 @@
       win().addEventListener('beforeunload', function () { if (M.state && !M.state.over && !M.script) M.save(); });
       document.addEventListener('visibilitychange', function () { if (document.hidden) clock.pause('hidden'); else clock.resume('hidden'); });
       if (document.hidden) clock.pause('hidden');
+      setInterval(wdTick, 1000);                     // V51:debug — the turn watchdog
       document.addEventListener('bc:lang', function () { document.documentElement.lang = lang(); if (current && current.onLang) { try { current.onLang(); } catch (e) { console.warn(e); } } });
       var name = parseHash();
       if (name === 'results' || name === 'howto') name = 'hub';

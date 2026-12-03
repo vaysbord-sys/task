@@ -111,9 +111,23 @@
       if (unitId && B.units[unitId]) return { sq: B.units[unitId].sqName, unit: unitId };
       return { sq: sqUnder, unit: null };
     }
+    function tagPass(e) {
+      var m = M(), s = m.state;
+      if (!s || !m.myTurn() || !B.sqFromPoint) return false;
+      var sq = B.sqFromPoint(e.clientX, e.clientY), p = sq ? pieceAt(s, sq) : null;
+      if (!sq || (B.tagPid && p && p.id === B.tagPid())) return false;
+      if (p && p.side === s.turn) return true;
+      return !!(m.ui.sel && (E().legalMoves(s, m.ui.sel) || []).some(function (x) { return x.to === sq; }));
+    }
     function onDown(e) {
       if (e.button != null && e.button !== 0) return;
-      if (e.target.closest && e.target.closest('.name-tag')) return;
+      if (e.target.closest && e.target.closest('.name-tag')) {
+        /* V51:debug — a tappable name tag (shown for 2.5 s when a troop is tapped during the rival's turn) floats over the
+           squares above its troop. On my turn a finger that lands on one of my troops (or a legal destination) under the
+           tag means the board: select / move instead of opening the tagged troop's card ("can't select pieces"). */
+        if (!tagPass(e)) return;
+        B.tagPassAt = Date.now();
+      }
       down = { x: e.clientX, y: e.clientY, t: Date.now(), r: resolve(e) };
       lpFired = false;
       clearTimeout(lpTimer);

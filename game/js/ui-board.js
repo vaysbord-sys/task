@@ -421,7 +421,7 @@
       if (!V.tag) {
         V.tag = { el: h('button.name-tag', { type: 'button', 'data-testid': 'name-tag' }) };
         over.appendChild(V.tag.el);
-        V.tag.el.addEventListener('click', function (e) { e.stopPropagation(); if (opts.onTag && V.tag.pid) opts.onTag(V.tag.pid); });
+        V.tag.el.addEventListener('click', function (e) { e.stopPropagation(); if (V.tagPassAt && Date.now() - V.tagPassAt < 800) return; if (opts.onTag && V.tag.pid) opts.onTag(V.tag.pid); });   // V51:debug — a tap passed through to the board (ui-input.js tagPass)
       }
       var t = V.tag; t.pid = pid;
       t.el.innerHTML = '';
