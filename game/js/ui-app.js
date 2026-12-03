@@ -411,7 +411,7 @@
   function drop(key) { try { win().localStorage.removeItem(key); } catch (e) { /* private mode */ } }
 
   var VIEWS = ['cinematic', 'hybrid', 'classic'];
-  var SETTINGS0 = { v: 1, volume: 0.7, muted: false, vibration: true, speed: 'normal', reducedMotion: false, view: 'cinematic', cries: false, battleAuto: 0,
+  var SETTINGS0 = { v: 1, volume: 0.7, muted: false, vibration: true, speed: 'normal', reducedMotion: false, view: 'cinematic', cries: false, battleAuto: 2,
     boardMode: 'v1', advisor: true };
   function normView(v) { return VIEWS.indexOf(v) >= 0 ? v : 'cinematic'; }
   /* V5:board — board mode V1 (one view for everyone) / V2 (the side to move turns into chess pieces, the rest stay heroes) */
@@ -556,8 +556,28 @@
     mount(name);
   }
   function back(fallback) { go(fallback || 'hub', {}, { replace: true }); }
+  /* V52:speed — the built page (dist/) boots on the hub's own code and fetches the rest (battle screen, AI, dice, campaign,
+     history, quips, banter) right after (BC.late, see tools/build.js). A screen other than the hub waits for it behind the
+     boot splash; the dev page loads every file up front (no BC.late: always ready). */
+  var lateWant = null;
+  function lateReady() { return !BC.late || BC.late.ready; }
+  function lateP() { return lateReady() ? Promise.resolve() : new Promise(function (r) { BC.late.then(r); }); }
+  function lateSplash() {
+    if (!hasDOM || lateWant != null) return;
+    var app0 = document.getElementById('app');
+    if (current && current.unmount) { try { current.unmount(); } catch (e) { console.warn(e); } }
+    current = null; lateWant = '';
+    app0.className = 'app'; app0.innerHTML = '<div class="boot" aria-label="Loading"><img src="assets/ui/logo.webp" alt="" width="132" height="132"><i></i></div>';
+  }
   function mount(name) {
     if (!hasDOM) return;
+    if (name !== 'hub' && !lateReady()) {
+      lateSplash();
+      lateWant = name;
+      BC.late.then(function () { var n = lateWant; lateWant = null; if (n) mount(n); });
+      return;
+    }
+    lateWant = null;                                         // a screen mounted (the hub, say): a held start is dropped
     var appEl = document.getElementById('app');
     if (current && current.unmount) { try { current.unmount(); } catch (e) { console.warn(e); } }
     appEl.innerHTML = '';
@@ -567,6 +587,7 @@
     var mod = name === 'campaign' ? (BC.uiCampaign && BC.uiCampaign.mount ? BC.uiCampaign : null) : (BC.screens && BC.screens[name]);
     if (!mod) { mod = BC.screens.hub; currentName = 'hub'; appEl.className = 'app route-hub'; }
     current = mod;
+    if (currentName === 'match' && M.state && M.state.cfg && M.state.cfg.human && M.state.cfg.human.length < 2) setTimeout(function () { try { aiwStart(); } catch (e) { /* no worker */ } }, 0);   // V52:speed — warm the AI worker
     try { mod.mount(appEl, routeParams[name] || {}); }
     catch (e) {
       console.error(e);
@@ -667,6 +688,7 @@
   /** V3 §9.2: M.start({kind:'quick'|'friend'|'lesson'|'mission', lesson, mission, army, rival, opponent, seed}).
    *  Legacy shapes still work: {opponent:'hotseat'} = friend, {tutorial:true} = lesson 1. */
   M.start = function (opts) {
+    if (!lateReady()) { lateSplash(); lateP().then(function () { if (lateWant === '') { lateWant = null; M.start(opts); } }); return; }   // V52:speed — built page: rules + battle screen still loading
     opts = opts || {};
     M.script = null;
     var seed = opts.seed != null ? opts.seed >>> 0 : (params.seed != null ? (+params.seed >>> 0) : randomSeed());
@@ -720,8 +742,18 @@
     if (clock.live()) M.meta.clockMs = Math.round(clock.left());
     store(KEYS.match, { v: MATCH_V, kind: 'match', tier: M.state.cfg.tier, state: M.state, meta: M.meta, stats: M.stats, savedAt: Date.now() });
   };
+  /* V52:speed — the save (a JSON + localStorage write of the whole match, 10–25 ms at CPU ×4) waits for the board to be the
+     human's and quiet: during a hop, the AI's think or a battle it would be a dropped frame. A save asked for meanwhile stays
+     due and goes in the human's turn (beginHumanTurn). Leaving the match / hiding the tab still saves at once. */
+  var saveDue = false;
   function idleSave() {
-    var w = win(), go = function () { try { M.save(); } catch (e) { /* storage full / private mode */ } };
+    saveDue = true;
+    var w = win(), go = function () {
+      if (!saveDue) return;
+      if (M.busy || M._playing || (M.state && !M.state.over && M.myTurn && !M.myTurn())) return;   // later: beginHumanTurn
+      saveDue = false;
+      try { M.save(); } catch (e) { /* storage full / private mode */ }
+    };
     if (w && typeof w.requestIdleCallback === 'function') w.requestIdleCallback(go, { timeout: 1500 }); else setTimeout(go, 300);
   }
   function validSave(s) { return !!(s && s.state && !s.state.over && s.state.cfg && (!BC.data.TIERS.v4 || s.state.cfg.tier === 'v4') && BC.data.BOARDS[s.state.cfg.board] && (s.state.size || 8) === 8); }
@@ -779,11 +811,18 @@
        write of the whole match (~25 ms at CPU ×4) sat in the STOP tap's task, i.e. in the first frames of the dice. Leaving the
        match (hub, back, reload) still saves at once (route change / beforeunload). */
     var battle = isBattle(res.events);
-    if (!battle) M.save();
+    if (!battle) idleSave();                         // V52:speed — a quiet move saves in an idle moment too (not in the tap's task)
     M.ui = freshUI();
-    if (M.view && M.view.clearSelection) M.view.clearSelection();
+    /* V52:speed — a battle ply (the player's attack, after STOP) clears the selection when its screen is gone: under the opaque
+       screen the dots / tags / badges re-layout was a dropped frame at the throw, for a board nobody sees */
+    if (battle && BC.fx && BC.fx.current && BC.fx.current()) M._clearSel = true;
+    else if (M.view && M.view.clearSelection) M.view.clearSelection();
     if (M.lesson) lessonNote(action, res.events, prev);
     var seq = ++M._playSeq;
+    if (!opts.ai && !M.lesson && !M.script) {                 // V52:speed — think during the show (posted after the tap's first frame)
+      var sAI = M.state;
+      afterPaint(function () { if (M.state === sAI) { try { M.aiStart(sAI); } catch (e) { console.warn(e); } } });
+    }
     M.play(prev, res.events, action, !!opts.ai, seq).then(function () {
       if (battle) idleSave();
       if (seq !== M._playSeq) return;               // V51:debug — the watchdog already resolved this ply (late finish: ignore)
@@ -845,6 +884,12 @@
     });
     M.meta.lastMoveAt = Date.now();
   }
+  /** V52:speed — run f in a task of its own just after the next frame (a hidden tab: a plain timeout) */
+  function afterPaint(f) {
+    var w = win();
+    if (w && typeof w.requestAnimationFrame === 'function' && !(w.document && w.document.hidden)) w.requestAnimationFrame(function () { setTimeout(f, 0); });
+    else setTimeout(f, 0);
+  }
   function isBattle(events) { return (events || []).some(function (ev) { return ev.t === 'combat' || ev.t === 'duel' || ev.t === 'timeUp'; }); }
   M.play = function (prev, events, action, byAI, seq) {
     M.busy = true; M._playing = true;
@@ -862,6 +907,7 @@
       if (seq != null && seq !== M._playSeq) return; // V51:debug — the watchdog moved on: a late finish never touches the new ply's flags
       M.busy = false; M._playing = false;
       if (cine) clock.resume('cine');
+      if (M._clearSel) { M._clearSel = false; if (M.view && M.view.clearSelection) { try { M.view.clearSelection(); } catch (e) { console.warn(e); } } }
       if (M.view) M.view.lock(false);
       try { M.refresh(); } catch (e) { console.warn(e); }   // V51:debug — a HUD refresh error must not swallow the next turn
     });
@@ -880,6 +926,7 @@
     var fresh = M.meta.seenPly !== s.ply;
     M.meta.seenPly = s.ply;
     M.refresh();
+    if (saveDue) idleSave();                                  // V52:speed — the ply(s) since the last save, in the human's turn
     if (fresh && M.view && M.view.turnStart) M.view.turnStart(s.turn);
     if (M.script && M.script.onTurn) { try { M.script.onTurn(); } catch (e) { console.warn(e); } }
   };
@@ -891,10 +938,11 @@
   }
   M.thinkMs = function (s, second) {
     if (speed() === 'instant') return 40;
-    var lvl = s.cfg.ai[s.turn] || 'rookie';
-    var base = THINK[lvl] || 900;
-    if (second) base = 520;            // the AI's action after its own card play
-    return base + Math.floor(mulberry32((s.cfg.seed ^ s.ply) >>> 0)() * 150);
+    var lvl = s.cfg.ai[s.turn] || 'rookie', TA = BC.timing && BC.timing.NORMAL.ai;
+    // V52:speed — the floor under the AI's own think (THE timing table: 240–300 ms + ≤ 60 ms jitter; was 700–1100 + 150)
+    var base = TA ? (TA.think[lvl] || TA.think.veteran) : (THINK[lvl] || 900);
+    if (second) base = TA ? TA.thinkSecond : 520;            // the AI's action after its own card play
+    return base + Math.floor(mulberry32((s.cfg.seed ^ s.ply) >>> 0)() * (TA ? TA.jitter : 150));
   };
   M.aiTurn = function () {
     var token = ++M._aiToken, s = M.state;
@@ -903,14 +951,19 @@
     if (M.view) { M.view.lock(true); M.view.thinking(true); }
     var floor = M.thinkMs(s, second), t0 = Date.now();
     var gate = (M.script && M.script.gate) ? M.script.gate() : Promise.resolve();
-    gate.then(M.whenRunning).then(function () { t0 = Date.now(); return raf2(); }).then(function () {
+    if (!lateReady()) gate = gate.then(lateP);               // V52:speed — the AI lives in the late bundle of the built page
+    var job = M.aiStart(s);                                   // V52:speed — usually already running since the player's action
+    gate.then(M.whenRunning).then(function () { t0 = Date.now(); return job ? null : raf2(); }).then(function () {
       if (token !== M._aiToken || M.state !== s) return null;
       var action = null;
       if (!action && M.script && M.script.aiAction) { try { action = M.script.aiAction(s); } catch (e) { action = null; } }
       if (!action && M.lesson) action = M.lessonAI(s);
       if (!action && s.cfg.mode === 'tutorial') action = M.tutorialAI(s);
-      if (!action) action = M.chooseAI(s);
-      return delay(Math.max(0, floor - (Date.now() - t0))).then(M.whenRunning).then(function () { return action; });
+      var pick = action ? Promise.resolve(action) : (job && job.promise ? job.promise : Promise.resolve().then(function () { return M.chooseAI(s); }));
+      return pick.then(function (act) {
+        if (M._aiJob === job) M._aiJob = null;
+        return delay(Math.max(0, floor - (Date.now() - t0))).then(M.whenRunning).then(function () { return act; });
+      });
     }).then(function (action) {
       if (!action || token !== M._aiToken || M.state !== s) return null;
       if (M.view) M.view.thinking(false);
@@ -981,13 +1034,99 @@
     try { M.wdApply(M.wdCheck(t, env)); } catch (e) { console.warn(e); }
   }
   function aiClock() { return (win().performance && win().performance.now) ? win().performance.now() : Date.now(); }
-  M.chooseAI = function (s) {
-    var side = s.turn, level = s.cfg.ai[side] || 'rookie', A = BC.ai, act = null;
+  function aiOpts(s) {
+    var side = s.turn, level = s.cfg.ai[side] || 'rookie';
     var opts = { level: level, side: side, now: aiClock, clock: aiClock, budget: 250, seed: s.cfg.seed, humanSide: s.cfg.human[0] };
     if (clock.live() && M.state === s) opts.timeLeftMs = Math.max(0, Math.round(clock.left()));
     /* Quick Battle on Normal plays casual (QA r2: Normal routed new players in under a minute): no King shots before
        ply 8 and a looser pick. The campaign keeps its tuned fights. */
     if (level === 'veteran' && !M.script && s.cfg.mode === 'ai') { opts.casual = true; opts.slack = 0.55; opts.kingSafePly = 8; }
+    return opts;
+  }
+  /** the AI's raw pick → a legal action (promo Q, a refused «Натиск» dropped), else the fallback */
+  function aiFinish(s, act) {
+    if (act && act.action) act = act.action;
+    if (act && !(act.type && legalFor(s, act))) act = null;
+    if (act && act.promo) act = Object.assign({}, act, { promo: 'Q' });
+    if (act && act.special && !legalFor(s, act)) { act = Object.assign({}, act); delete act.special; }
+    return act || fallbackAI(s);
+  }
+  /* V52:speed — the AI thinks without freezing the screen: BC.ai.planAsync slices its search (same nodes, same move; the
+     wall cap counts compute time only), small slices while something animates (a hop, the battle screen: the frames come
+     first), bigger ones while it just "thinks". M.aiStart(s) starts it EARLY — right after the player's own action applied
+     (during their hop / battle) — and M.aiTurn picks the running job up, so the AI's reply starts within ~0.5 s. */
+  var aiSched = {
+    slice: function () { return M._playing ? (document.querySelector && document.querySelector('.cine') ? 6 : 10) : 16; },
+    defer: function (f) {                                        // a message-channel hop: no 4 ms timer clamp, frames still go first
+      if (!aiSched.ch && typeof MessageChannel !== 'undefined') { var ch = new MessageChannel(), q = []; ch.port1.onmessage = function () { var g = q.shift(); if (g) g(); }; aiSched.ch = { q: q, post: function () { ch.port2.postMessage(0); } }; }
+      if (aiSched.ch) { aiSched.ch.q.push(f); aiSched.ch.post(); } else setTimeout(f, 0);
+    }
+  };
+  /* V52:speed — the AI's search runs in a Web Worker when the page can start one (http(s); the rules are importScripts'ed:
+     the dev files one by one, the built page's dist/ai-core.js). The worker answers with ai.plan()'s pick for the very same
+     state and options; the main thread only checks it is legal. No worker (file://, a refused blob, a slow first load, an
+     error, 4 s without an answer): the sliced search above, on the main thread. */
+  var AIW = { w: null, ok: false, dead: false, seq: 0, pend: {}, cur: null };
+  var AIW_SHIM = 'self.onmessage=function(e){var d=e.data,r=null,err=null;try{var o=d.opts||{};o.now=o.clock=function(){return performance.now()};' +
+    'var p=self.BC.ai.plan(d.state,o.level,o.clock,o);r={action:p.action,value:p.value,depth:p.depth,nodes:p.nodes,level:p.level,ms:p.ms}}' +
+    'catch(x){err=String(x&&x.message||x)}self.postMessage({id:d.id,r:r,err:err})};self.postMessage({ready:1});';
+  function aiwUrls() {
+    var base = (BC.late && BC.late.base) || '';
+    try { if (!base) base = new URL('.', document.baseURI).href; } catch (e) { return null; }
+    if (!/^https?:/.test(base)) return null;                       // file://: a blob worker cannot importScripts local files
+    return BC.late ? [base + 'ai-core.js'] : ['util', 'rng', 'data', 'data-campaign', 'engine', 'cards', 'ai'].map(function (f) { return base + 'js/' + f + '.js'; });
+  }
+  function aiwKill() { if (AIW.w) { try { AIW.w.terminate(); } catch (e) { /* gone */ } } AIW.w = null; AIW.ok = false; Object.keys(AIW.pend).forEach(function (k) { AIW.pend[k].reject(new Error('ai worker gone')); }); AIW.pend = {}; AIW.cur = null; }
+  function aiwStart() {
+    if (AIW.w || AIW.dead || !hasDOM || typeof Worker === 'undefined' || typeof Blob === 'undefined' || !win().URL || !win().URL.createObjectURL) return AIW.w;
+    var urls = aiwUrls(); if (!urls) { AIW.dead = true; return null; }
+    try {
+      var src = 'importScripts(' + urls.map(function (u) { return JSON.stringify(u); }).join(',') + ');' + AIW_SHIM;
+      AIW.w = new Worker(win().URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    } catch (e) { AIW.dead = true; AIW.w = null; return null; }
+    AIW.w.onmessage = function (e) {
+      var d = e.data || {};
+      if (d.ready) { AIW.ok = true; return; }
+      var P = AIW.pend[d.id]; if (!P) return;
+      delete AIW.pend[d.id]; if (AIW.cur === d.id) AIW.cur = null;
+      if (d.err || !d.r) P.reject(new Error(d.err || 'ai worker: no pick')); else P.resolve(d.r);
+    };
+    AIW.w.onerror = function (e) { if (e && e.preventDefault) e.preventDefault(); AIW.dead = true; aiwKill(); };
+    return AIW.w;
+  }
+  function aiwPlan(s, opts) {
+    if (!AIW.ok || !AIW.w) return null;
+    var id = ++AIW.seq, o = {};
+    Object.keys(opts).forEach(function (k) { if (typeof opts[k] !== 'function') o[k] = opts[k]; });
+    var job = { cancel: function () { if (AIW.pend[id]) { delete AIW.pend[id]; if (AIW.cur === id) aiwKill(); } } };
+    job.promise = new Promise(function (res, rej) {
+      AIW.pend[id] = { resolve: res, reject: rej }; AIW.cur = id;
+      setTimeout(function () { if (AIW.pend[id]) { aiwKill(); rej(new Error('ai worker: timeout')); } }, 4000);
+      try { AIW.w.postMessage({ id: id, state: s, opts: o }); } catch (e) { delete AIW.pend[id]; rej(e); }
+    });
+    return job;
+  }
+  M.aiStart = function (s) {
+    if (!s || s.over || M.isHuman(s.turn) || (M.script && M.script.aiAction) || M.lesson || s.cfg.mode === 'tutorial') return null;
+    if (M._aiJob && M._aiJob.state === s) return M._aiJob;
+    if (M._aiJob && M._aiJob.cancel) M._aiJob.cancel();
+    var A = BC.ai, stop = null, job = { state: s, dead: false, cancel: function () { job.dead = true; if (stop) stop(); } };
+    if (!A || typeof A.planAsync !== 'function' || !hasDOM) return null;
+    var opts = aiOpts(s);
+    var sliced = function () { var j = A.planAsync(s, opts, aiSched); stop = j.cancel; return j.promise; };
+    try {
+      aiwStart();
+      var wj = aiwPlan(s, opts), pick;
+      if (wj) { stop = wj.cancel; job.worker = true; pick = wj.promise.then(null, function (e) { console.warn(e); job.worker = false; return job.dead ? new Promise(function () {}) : sliced(); }); }
+      else pick = sliced();
+      job.promise = pick.then(function (r) { return aiFinish(s, r); }, function (e) { console.warn(e); return M.chooseAI(s); });
+    } catch (e) { console.warn(e); return null; }
+    M._aiJob = job;
+    return job;
+  };
+  M.chooseAI = function (s) {
+    var side = s.turn, level = s.cfg.ai[side] || 'rookie', A = BC.ai, act = null;
+    var opts = aiOpts(s);
     if (A) {
       var tries = [
         function () { return typeof A.choose === 'function' ? A.choose(s, opts) : null; },
@@ -998,9 +1137,7 @@
         try { var r = tries[k](); if (r && r.action) r = r.action; if (r && r.type && legalFor(s, r)) act = r; } catch (e) { /* next shape */ }
       }
     }
-    if (act && act.promo) act = Object.assign({}, act, { promo: 'Q' });
-    if (act && act.special && !legalFor(s, act)) { act = Object.assign({}, act); delete act.special; }
-    return act || fallbackAI(s);
+    return aiFinish(s, act);
   };
   function legalFor(s, a) { try { E().apply(s, a, { sim: true }); return true; } catch (e) { return false; } }
   function plainActs(s) {
@@ -1126,6 +1263,7 @@
     return cfg;
   };
   M.startLesson = function (id, army, seed) {
+    if (!lateReady()) { lateSplash(); lateP().then(function () { if (lateWant === '') { lateWant = null; M.startLesson(id, army, seed); } }); return; }
     var L = lessonById(id);
     var cfg = M.lessonCfg(L.id, army);
     var idx = lessons().map(function (x) { return x.id; }).indexOf(L.id);
@@ -1680,7 +1818,9 @@
       settings.view = normView(settings.view);
       /* V41 N3: synthetic battle cries default OFF — one-time reset of the v3-era stored `cries:true` */
       if (typeof settings.cries !== 'boolean' || !settings.criesV41) { settings.cries = false; settings.criesV41 = true; }
-      if ([0, 2, 4].indexOf(settings.battleAuto) < 0) settings.battleAuto = 0;   // V4 §3.5: Tap (default) / Auto 2 s / Auto 4 s
+      if ([0, 2, 4].indexOf(settings.battleAuto) < 0) settings.battleAuto = 2;   // V4 §3.5 / V52: Auto quick (default) / Auto slow / Tap
+      /* V52:speed — one-time move of the old Tap default to Auto · quick (owner: «всё очень долго»); a later Tap pick sticks */
+      if (!settings.autoV52) { if (settings.battleAuto === 0) settings.battleAuto = 2; settings.autoV52 = true; }
       settings.boardMode = normBoardMode(settings.boardMode);                    // V5:board
       if (typeof settings.advisor !== 'boolean') settings.advisor = true;
       progress = migrateProgress(Object.assign(progress0(), load(KEYS.progress) || {}));

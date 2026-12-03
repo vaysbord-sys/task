@@ -714,8 +714,8 @@
       row(T('set.cries'), onOff(S.cries !== false, function (v) { A().setCries(v); })),
       row(T('set.speed'), ui().seg([{ v: 'normal', label: T('set.speedNormal') }, { v: 'fast', label: T('set.speedFast') }], S.speed === 'fast' ? 'fast' : 'normal',
         function (v) { S.speed = v; A().saveSettings(); })),
-      // V4 §3.5: every battle ends on TAP TO CONTINUE (default) or closes by itself after 2 / 4 s
-      row(T('set.battleAuto'), ui().seg([{ v: 0, label: T('set.battleAuto.tap') }, { v: 2, label: T('set.battleAuto.a2') }, { v: 4, label: T('set.battleAuto.a4') }], S.battleAuto || 0,
+      // V52:speed — the battle screen closes by itself, quick (default) or slow, or waits for a tap (BC.timing tapAuto)
+      row(T('set.battleAuto'), ui().seg([{ v: 2, label: T('set.battleAuto.quick') }, { v: 4, label: T('set.battleAuto.slow') }, { v: 0, label: T('set.battleAuto.tapShort') }], S.battleAuto || 0,
         function (v) { S.battleAuto = v; A().saveSettings(); }, 'set-auto'), 'wrap'),
       row(T('set.vibration'), onOff(S.vibration, function (v) { S.vibration = v; A().saveSettings(); })),
       row(T('set.language'), ui().langToggle()),

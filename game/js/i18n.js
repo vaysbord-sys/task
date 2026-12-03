@@ -962,6 +962,13 @@
     ['pow.label', 'Perfect', 'Точный бросок']
   ]);
   // ===== /V5:generals =====
+  // ===== V52:speed (owner: «всё очень долго» — the battle screen closes by itself, quick by default) =====
+  rows([
+    ['set.battleAuto.quick', 'Auto · quick', 'Само · быстро'],
+    ['set.battleAuto.slow', 'Auto · slow', 'Само · медленно'],
+    ['set.battleAuto.tapShort', 'On tap', 'По нажатию']
+  ]);
+  // ===== /V52:speed =====
   // ------------------------------------------------------------------ language state
   const listeners = [];
   function store() { try { return typeof localStorage !== 'undefined' ? localStorage : (root && root.localStorage) || null; } catch (e) { return null; } }

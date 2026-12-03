@@ -336,10 +336,12 @@
       var lk = d.last ? d.last.from + d.last.to + (d.lastAt || '') : '';
       if (lk !== V.lastKey) {
         V.lastKey = lk;
-        Object.keys(V.squares).forEach(function (sq) { V.squares[sq].classList.remove('t-last'); });
+        /* V52:speed — the tint restarts by switching its animation name (t-alt), not by a forced reflow per square */
+        V.lastAlt = !V.lastAlt;
+        Object.keys(V.squares).forEach(function (sq) { V.squares[sq].classList.remove('t-last', 't-alt'); });
         if (d.last) [d.last.from, d.last.to].forEach(function (sq) {
           var s = V.squares[sq]; if (!s) return;
-          void s.offsetWidth; s.classList.add('t-last');
+          s.classList.add('t-last'); if (V.lastAlt) s.classList.add('t-alt');
         });
       }
       Object.keys(V.units).forEach(function (id) {
@@ -447,21 +449,25 @@
 
     // ---------------------------------------------------------------- motion (§3.6)
     function dur(ms) { return Math.round(ms * BC.app.speedK()); }
+    /** V52:speed — the board's motion from THE timing table (js/timing.js, Normal ms; dur() applies Fast) */
+    function MT() { var t = BC.timing && BC.timing.NORMAL; return (t && t.move) || { hop: 150, hopStep: 8, hopMax: 165, knight: 165, land: 150, lift: 90, squash: 140, reducedFade: 120 }; }
     function easeOut(t) { return 1 - Math.pow(1 - t, 3); }
     /** hop a unit from one square to another: arc + squash; resolves on landing */
     V.hop = function (id, from, to, o) {
       o = o || {};
       var u = V.units[id];
-      if (!u || dur(380) === 0) { if (u) { u.sqName = to; place(u); } if (u && o.sound !== false) moveSound(u, 0); return Promise.resolve(); }
+      var mt = MT();
+      if (!u || dur(mt.hop) === 0) { if (u) { u.sqName = to; place(u); } if (u && o.sound !== false) moveSound(u, 0); return Promise.resolve(); }
       var a = V.xy(from), b = V.xy(to);
       var dist = Math.max(Math.abs(a.c - b.c), Math.abs(a.r - b.r));
       var knight = u.piece && u.piece.cls === 'N';
-      var ms = knight ? 460 : Math.min(540, 380 + 40 * Math.max(0, dist - 1));
+      // V52:speed (owner: «долго фигура ходит»): 150–165 ms (was 380–540) — the same arc, landing squash and gait sound
+      var ms = knight ? mt.knight : Math.min(mt.hopMax, mt.hop + mt.hopStep * Math.max(0, dist - 1));
       var arc = V.sq * (knight ? 0.6 : 0.35);
       if (BC.app.reducedMotion()) {
         u.sqName = to; place(u);
-        if (o.sound !== false) moveSound(u, dur(160));
-        return settle(u.el.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: dur(160) }), dur(160));
+        if (o.sound !== false) moveSound(u, dur(mt.reducedFade));
+        return settle(u.el.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: dur(mt.reducedFade) }), dur(mt.reducedFade));
       }
       u.el.style.zIndex = '40';
       var kf = [];
@@ -480,7 +486,7 @@
         place(u);
         u.img.animate([
           { transform: 'scale(1,1)' }, { transform: 'scale(1.10,.88)', offset: 0.36 }, { transform: 'scale(.97,1.04)', offset: 0.7 }, { transform: 'scale(1,1)' }
-        ], { duration: dur(250), easing: 'ease-out' });
+        ], { duration: dur(mt.land), easing: 'ease-out' });
       });
     };
     /** V51:debug — an animation's end, or its duration + 400 ms, whichever comes first: Animation.finished never settles while
@@ -501,11 +507,11 @@
     V.lift = function (id, on) {
       var u = V.units[id]; if (!u) return Promise.resolve();
       u.el.classList.toggle('lift', !!on);
-      return BC.app.delay(on ? dur(220) : 0);
+      return BC.app.delay(on ? dur(MT().lift) : 0);
     };
     V.squash = function (id) {
       var u = V.units[id]; if (!u || BC.app.reducedMotion()) return;
-      u.img.animate([{ transform: 'scale(1,1)' }, { transform: 'scale(1.06,.9)' }, { transform: 'scale(1,1)' }], { duration: dur(180) || 1 });
+      u.img.animate([{ transform: 'scale(1,1)' }, { transform: 'scale(1.06,.9)' }, { transform: 'scale(1,1)' }], { duration: dur(MT().squash) || 1 });
     };
     V.pop = function (id) {
       var u = V.units[id]; if (!u || BC.app.reducedMotion()) return;

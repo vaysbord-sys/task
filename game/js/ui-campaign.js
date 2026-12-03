@@ -73,7 +73,11 @@
     app._qmReset = true;
     app.resetProgress = function () { var r = orig.apply(this, arguments); try { window.localStorage.removeItem(C().KEY); } catch (e) { /* blocked */ } CS = null; return r; };
   }
-  if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', function () { setTimeout(hookReset, 0); });
+  if (typeof document !== 'undefined') {
+    // V52:speed — in the built page this file arrives after boot (BC.late): DOMContentLoaded has already fired
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(hookReset, 0); });
+    else setTimeout(hookReset, 0);
+  }
 
   /** hub tile: "★ 5/48" once the campaign was opened */
   function hubChip() {

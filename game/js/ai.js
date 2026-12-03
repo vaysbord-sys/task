@@ -1238,6 +1238,72 @@
     return best;
   };
 
+  /* V52:speed — the same search, sliceable. childG / nodeG are line-for-line copies of child / node for the top two plies
+     (the root's children and the opponent's replies) written as generators: after each reply subtree they yield, so a driver
+     can hand the main thread back between slices (no long task, no frozen frame) — the nodes, their order, the TT, the killers
+     and the node budget are exactly those of the synchronous search, so the move is the same (tests/v52-speed.test.js). */
+  const GEN_PLY = 3;
+  Search4.prototype.childG = function* (p, m, depth, alpha, beta, ply, pw) {
+    const ty = K4.mType(m);
+    if (ty !== K4.T_ATK) {
+      this.tick();
+      const c = K4.make(p, m, null);
+      return -(ply + 1 < GEN_PLY ? yield* this.nodeG(c, depth - 1, -beta, -alpha, ply + 1) : this.node(c, depth - 1, -beta, -alpha, ply + 1));
+    }
+    const rows = K4.rowsOf(p, m, pw);
+    let v = 0, mass = 0;
+    for (let j = 0; j < rows.length; j++) {
+      const r = rows[j];
+      if (r.p < 0.01 && depth >= 2 && mass > 0) continue;
+      this.tick();
+      if (this.abort) return 0;
+      const c = K4.make(p, m, r);
+      const d2 = depth - (r.p < 0.12 && depth >= 2 ? 2 : 1);
+      v += r.p * -(ply + 1 < GEN_PLY ? yield* this.nodeG(c, d2, -Infinity, Infinity, ply + 1) : this.node(c, d2, -Infinity, Infinity, ply + 1));
+      mass += r.p;
+    }
+    return mass > 0 ? v / mass : 0;
+  };
+  Search4.prototype.nodeG = function* (p, depth, alpha, beta, ply) {
+    if (p.over) return (p.over === p.t ? 1 : -1) * (WIN4 - 0.01 * ply);
+    if (depth <= 0) return this.qs(p, this.L.q, alpha, beta, ply);
+    if (this.abort) return 0;
+    const hk = K4.hash(p), key = (hk.h >>> 0) * 2097152 + (hk.l & 0x1FFFFF), ent = this.tt.get(key);
+    let ttm = -1;
+    if (ent) {
+      ttm = ent.m;
+      if (ent.d >= depth) {
+        if (ent.f === 0) return ent.v;
+        if (ent.f === 1 && ent.v >= beta) return ent.v;
+        if (ent.f === -1 && ent.v <= alpha) return ent.v;
+      }
+    }
+    const list = this.ordered(p, ply, ttm, false);
+    const W = this.L.beam[Math.min(ply, this.L.beam.length - 1)];
+    const a0 = alpha;
+    let best = -Infinity, bm = -1, quiet = 0;
+    for (let k = 0; k < list.length; k++) {
+      const m = list[k].m, isAtk = K4.mType(m) === K4.T_ATK;
+      if (k >= W && !(isAtk && list[k].s > 1e5)) continue;
+      if (!isAtk) quiet++;
+      let v;
+      if (depth >= 2 && !isAtk && quiet > 4 && list[k].s < 2e4) {
+        v = yield* this.childG(p, m, depth - 1, alpha, beta, ply, false);
+        yield 0;
+        if (!this.abort && v > alpha) { v = yield* this.childG(p, m, depth, alpha, beta, ply, false); yield 0; }
+      } else { v = yield* this.childG(p, m, depth, alpha, beta, ply, false); yield 0; }
+      if (this.abort) return best > -Infinity ? best : 0;
+      if (v > best) { best = v; bm = m; }
+      if (v > alpha) alpha = v;
+      if (alpha >= beta) {
+        if (!isAtk) { const kl = this.killers[ply] || (this.killers[ply] = [0, 0]); if (kl[0] !== m) { kl[1] = kl[0]; kl[0] = m; } }
+        break;
+      }
+    }
+    this.tt.set(key, { d: depth, v: best, f: best <= a0 ? -1 : (best >= beta ? 1 : 0), m: bm });
+    return best;
+  };
+
   /** engine action for a K4 move at state s */
   function act4(s, m, pw) {
     const ty = K4.mType(m);
@@ -1343,6 +1409,101 @@
     return { action: a, value: pick.v, depth, nodes: S4.nodes, evals: S4.evals, hits: S4.hits, timedOut: S4.abort, v4: true,
       ranked: ranked.slice(0, 12).map(function (r) { return { a: r.a, v: r.v }; }) };
   }
+  /** V52:speed — plan4 as a generator (yields between reply subtrees; same nodes, same move). ctl.s4 = its Search4. */
+  function* plan4G(s, level, opts, clock, ctl) {
+    const L = L4[level], side = s.turn, P = s.players[side];
+    const pos = K4.fromState(s);
+    const late = lateOf(s, opts.timeLeftMs);
+    const wall = typeof clock === 'function' && !opts.deterministic;
+    const cap = Math.min(L.cap, opts.budgetMs != null ? opts.budgetMs : Infinity);
+    const S4 = new Search4(level, { nodes: opts.nodes, clock: wall ? clock : null, cap: cap, late });
+    if (ctl) ctl.s4 = S4;
+    const pw = mul(s, 0x9E37)() < (PERFECT_RATE[level] || 0.55);      // the AI's PERFECT (declared before the throw; never a face)
+    // root moves, checked against the engine's own legal list
+    const legal = {};
+    E().legalActions(s, { cards: false, strikes: false, fate: false, skills: false, specials: true }).forEach(function (a) { legal[akey(a)] = true; });
+    const buf = new Int32Array(512), n = K4.gen(pos, buf, false);
+    let roots = [];
+    for (let k = 0; k < n; k++) {
+      const a = act4(s, buf[k], pw);
+      if (!legal[akey(a)]) return null;                               // K4 out of sync with the engine: let the legacy search decide
+      roots.push({ m: buf[k], a, k });
+    }
+    if (opts.onlyCls && opts.onlyCls.length) {
+      const keep = roots.filter(function (r) { const p = s.board[X().I(s, r.a.from)]; return p && opts.onlyCls.indexOf(p.cls) >= 0; });
+      if (keep.length) roots = keep;
+    }
+    if (roots.length === 1) return { action: roots[0].a, value: 0, depth: 0, v4: true };
+    // root adjustments: late clock (§8.3) and the Rookie's appetite for a fight
+    const lead = P.wp - s.players[other(side)].wp;
+    roots.forEach(function (r) {
+      r.adj = 0;
+      if (r.a.type !== 'attack') return;
+      const f = K4.mFrom(r.m), t = K4.mTo(r.m), st = K4.statOf(pos, f, t, K4.mSp(r.m), pw);
+      const ac = Math.abs(pos.a[f]), dc = Math.abs(pos.a[t]);
+      r.ko = st.ko; r.gain = st.ko * (dc === 6 ? K4.KOV : K4.VAL[dc]) + 0.3 * st.ed - st.ad * (ac === 6 ? K4.KOV : K4.VAL[ac]);
+      if (late > 0 && lead > 0 && st.ko < 0.5) r.adj -= late * 0.5 * K4.VAL[ac === 6 ? 4 : ac];
+      if (late > 0 && lead <= -3) r.adj += late * 0.5 * K4.VAL[dc === 6 ? 5 : dc];
+      if (level === 'rookie') r.adj += 0.35;
+    });
+    // iterative deepening
+    let done = null, depth = 0;
+    const order = roots.slice().sort(function (x, y) { return (S4.score(pos, y.m, -1, 0, null) - S4.score(pos, x.m, -1, 0, null)) || (x.k - y.k); });
+    let itStart = 0, prevUsed = 0;
+    for (let d = 1; d <= L.depth; d++) {
+      let alpha = -Infinity, best = null;
+      const vals = [];
+      for (let k = 0; k < order.length; k++) {
+        const r = order[k];
+        const full = level === 'rookie' || k < 4;                       // exact values for the leaders (and every Rookie move)
+        const lo = full ? -Infinity : alpha - r.adj;
+        let v;
+        if (d >= 3 && k >= 10 && r.a.type !== 'attack') {               // late quiet root moves: a ply shallower first (LMR)
+          v = (yield* S4.childG(pos, r.m, d - 1, lo, Infinity, 0, pw)) + r.adj;
+          if (!S4.abort && v > alpha) v = (yield* S4.childG(pos, r.m, d, lo, Infinity, 0, pw)) + r.adj;
+        } else v = (yield* S4.childG(pos, r.m, d, lo, Infinity, 0, pw)) + r.adj;
+        if (S4.abort) break;
+        r.v = v; vals.push(r);
+        if (!best || v > best.v) best = r;
+        if (v > alpha) alpha = v;
+      }
+      if (S4.abort && d > 1) {
+        // a partial iteration still counts when its first move (the previous best) finished: every move compared at
+        // this depth beat or lost to it on equal terms; the unfinished ones were ordered below it
+        if (vals.length && vals[0] === order[0]) {
+          const seen = {};
+          vals.forEach(function (r) { seen[r.k] = true; });
+          done = { best, vals: vals.concat(done.vals.filter(function (r) { return !seen[r.k]; }).map(function (r) { return r; })), d, partial: true };
+          depth = d;
+        }
+        break;
+      }
+      if (S4.abort && !vals.length) break;
+      done = { best, vals: vals.slice(), d };
+      depth = d;
+      if (S4.abort) break;
+      order.sort(function (x, y) { return ((y.v != null ? y.v : -1e9) - (x.v != null ? x.v : -1e9)) || (x.k - y.k); });
+      const used = S4.nodes - itStart, ratio = prevUsed > 0 ? Math.max(3, used / prevUsed) : 8;
+      prevUsed = used; itStart = S4.nodes;
+      if (d >= 3 && S4.nodes + used * ratio > S4.budget) break;        // the next iteration would not finish: stop here
+    }
+    if (!done) {                                                         // not even depth 1 finished: best quick gain
+      const r = order[0];
+      return { action: r.a, value: 0, depth: 0, nodes: S4.nodes, timedOut: true, v4: true };
+    }
+    const ranked = done.vals.slice().sort(function (x, y) { return (y.v - x.v) || (x.k - y.k); });
+    let pick = ranked[0];
+    if (level === 'rookie') pick = rookiePick4(s, ranked);
+    // the special rule (§8.2): a plain attack whose special twin raises the K.O. on a target worth ≥ 5 or the King
+    let a = pick.a;
+    if (a.type === 'attack' && !a.special && level !== 'rookie' && (P.elixir || 0) >= D.ELIXIR.cost) {
+      const twin = ranked.find(function (r) { return r.a.type === 'attack' && r.a.special && r.a.from === a.from && r.a.to === a.to; });
+      const dc = Math.abs(pos.a[X().I(s, a.to)]);
+      if (twin && (dc === 6 || K4.VAL[dc] >= 5) && twin.ko > (pick.ko || 0) + 0.05 && twin.v > pick.v - 1.5) { pick = twin; a = twin.a; }
+    }
+    return { action: a, value: pick.v, depth, nodes: S4.nodes, evals: S4.evals, hits: S4.hits, timedOut: S4.abort, v4: true,
+      ranked: ranked.slice(0, 12).map(function (r) { return { a: r.a, v: r.v }; }) };
+  }
   /** Easy (§8.1): softmax (T 0.6) over the 1-ply values; 20 % a pick among the top 3; it fights: when a capture with
    *  K.O. ≥ 40 % or a positive quick gain exists, it attacks on 65 % of those turns */
   function rookiePick4(s, ranked) {
@@ -1390,6 +1551,59 @@
     if (opts.supers !== false && X().opposed(state) && X().elixirOn(state)) r.action = superPick(state, r.action, level);
     r.level = level; r.nodes = ctx.nodes; r.ms = ctx.ms(); r.timedOut = !!r.timedOut || ctx.timedOut;
     return r;
+  }
+
+  /* V52:speed — the AI's decision without a long task. planAsync(state, level, clock, opts, sched) → {promise, cancel()}:
+     the V4 search runs as plan4G in slices of sched.slice() ms (default 12), handing the main thread back between them
+     (sched.defer(fn), default setImmediate / MessageChannel / setTimeout 0), so frames keep coming while it thinks. The
+     wall cap (L4.cap) counts compute time only (the gaps are given back), so a sliced search is never weaker than the
+     synchronous one — with no clock it is the same search node for node (same move). Missions / legacy positions run
+     plan() whole in one deferred task. The UI also starts it early (during the player's own move / battle). */
+  let deferQ = null;
+  function deferFn(f) {
+    if (typeof setImmediate === 'function') { setImmediate(f); return; }
+    if (typeof MessageChannel !== 'undefined') {
+      if (!deferQ) { const ch = new MessageChannel(), q = []; ch.port1.onmessage = function () { const g = q.shift(); if (g) g(); }; deferQ = { q, post: function () { ch.port2.postMessage(0); } }; }
+      deferQ.q.push(f); deferQ.post(); return;
+    }
+    setTimeout(f, 0);
+  }
+  function planAsync(state, level, clock, opts, sched) {
+    if (level && typeof level === 'object') { sched = clock; opts = level; level = opts.level; clock = opts.clock; }
+    opts = opts || {}; sched = sched || {};
+    level = CHOOSERS[level] ? level : 'veteran';
+    const defer = typeof sched.defer === 'function' ? sched.defer : deferFn;
+    const now = typeof performance !== 'undefined' && performance.now ? function () { return performance.now(); } : function () { return Date.now(); };
+    let cancelled = false, slices = 0, busyMs = 0;
+    const job = { cancel: function () { cancelled = true; }, slices: 0 };
+    job.promise = new Promise(function (resolve, reject) {
+      if (state.over) { reject(new Error('ai.plan: the match is over')); return; }
+      const whole = function () { if (cancelled) return; try { resolve(plan(state, level, clock, opts)); } catch (e) { reject(e); } };
+      if (!(X().opposed(state) && K4.simple(state))) { defer(whole); return; }
+      const ctl = {}, g = plan4G(state, level, opts, clock, ctl);
+      let paused = null;
+      function step() {
+        if (cancelled) return;
+        const ts = now(), sl = typeof sched.slice === 'function' ? sched.slice() : (sched.slice || 12);
+        if (ctl.s4 && paused != null) ctl.s4.t0 += ts - paused;           // the wall cap counts compute time only
+        let r;
+        try { do { r = g.next(); } while (!r.done && now() - ts < sl); } catch (e) { reject(e); return; }
+        busyMs += now() - ts; job.slices = ++slices;
+        if (!r.done) { paused = now(); defer(step); return; }
+        const out = r.value;
+        if (!out) { defer(whole); return; }                            // K4 out of sync with the engine: the legacy search decides
+        const saved = CW, savedLate = LATE;                          // the same weights / late-clock factor plan() runs superPick with
+        try {
+          CW = opts.weights ? Object.assign({}, WEIGHTS, opts.weights) : WEIGHTS;
+          LATE = lateOf(state, opts.timeLeftMs);
+          if (opts.supers !== false && X().elixirOn(state)) out.action = superPick(state, out.action, level);
+        } catch (e) { reject(e); return; } finally { CW = saved; LATE = savedLate; }
+        out.level = level; out.ms = Math.round(busyMs); out.slices = slices;
+        resolve(out);
+      }
+      defer(step);
+    });
+    return job;
   }
 
   // ------------------------------------------------------------------ V3: root filters, runner, specials, PERFECT
@@ -1516,8 +1730,8 @@
   /** the next action (a card first when the AI plays one; call again for the action) — never carries forced dice */
   function choose(state, level, clock, opts) { return plan(state, level, clock, opts).action; }
 
-  return { ai: { choose, plan, evaluate, WEIGHTS, outcomes, special: function (state, action, level) { return special(state, action, level || 'veteran'); },
+  return { ai: { choose, plan, planAsync, evaluate, WEIGHTS, outcomes, special: function (state, action, level) { return special(state, action, level || 'veteran'); },
     superPick: function (state, action, level) { return superPick(state, action, level || 'veteran'); }, superValue,
     PERFECT_RATE, SPV, ev1: function (s, a, side) { return ev1(s, a, side || s.turn, null, false); },
-    quickAttack, kingDanger, LEVELS, L4, _v4: { K4, plan4, akey, Search4, set: function (k, v) { if (k === 'press') PRESS = v; else TUNE[k] = v; }, TUNE }, levelName: function (level, army) { const L = LEVELS[level]; return L ? (L.names[army] || level) : level; } } };
+    quickAttack, kingDanger, LEVELS, L4, _v4: { K4, plan4, plan4G, akey, Search4, set: function (k, v) { if (k === 'press') PRESS = v; else TUNE[k] = v; }, TUNE }, levelName: function (level, army) { const L = LEVELS[level]; return L ? (L.names[army] || level) : level; } } };
 });

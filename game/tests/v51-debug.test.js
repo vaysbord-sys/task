@@ -116,7 +116,7 @@ test('v51 7: ui-fx keeps the html classes in step with the battle screens and ex
   assert.match(src, /de\.classList\.toggle\('cine-on'/);
   assert.match(src, /de\.classList\.toggle\('cine-up'/);
   assert.match(src, /classList\.add\('cine-cover'\)/);
-  assert.equal((src.match(/scrWatch\(rootEl\);/g) || []).length, 3, 'every battle-screen mount is watched (v3, v4, time-up)');
+  assert.equal((src.match(/scrWatch\((rootEl|C\.root)(, true)?\);/g) || []).length, 3, 'every battle-screen mount is watched (v3, v4 — lazily since V52:speed —, time-up)');
   assert.match(src, /closeAll: closeAll/);
   const FX = require('../js/ui-fx.js').fx;
   assert.equal(typeof FX.closeAll, 'function');
@@ -224,7 +224,8 @@ test('v51 13: an attack chain whose screen went away (back / Continue) resolves 
 test('v51 14: the TAP button arms by elapsed time (a late 350 ms timer on a loaded phone no longer drops a deliberate tap)', () => {
   const src = read('js/ui-fx.js');
   assert.match(src, /var shownAt = LAST\.tapAt;/);
-  assert.match(src, /if \(!armed && performance\.now\(\) - shownAt >= 350\) armed = true;\n\s+if \(closed \|\| \(!armed && !force\)\) return;/);
+  // V52:speed — the arm guard comes from THE timing table (BC.timing tapArm, 250 ms; was a literal 350)
+  assert.match(src, /if \(!armed && performance\.now\(\) - shownAt >= ARM\) armed = true;\n\s+if \(closed \|\| \(!armed && !force\)\) return( false)?;/);
 });
 
 test('v51 15: a name tag ignores the click of the tap that summoned it (no instant card when a troop is tapped on the rival turn)', () => {
@@ -267,15 +268,17 @@ test('v51 17 (fix round 3): cheaper battle frames — shared face sprites, early
   const hud = read('js/ui-hud.js');
   assert.match(hud, /if \(quiet\) \{ S\.left\.classList\.add\('on'\); return; \}/, 'a quiet HUD refresh does not force a page reflow');
   const app = read('js/ui-app.js');
-  assert.match(app, /var battle = isBattle\(res\.events\);\s*if \(!battle\) M\.save\(\);/, 'a plain move still saves at once');
+  // V52:speed — a plain move saves in an idle moment too (the sync write sat in the tap's task); hidden tab / unload still save at once
+  assert.match(app, /var battle = isBattle\(res\.events\);\s*if \(!battle\) idleSave\(\);/, 'a plain move saves in an idle moment');
   assert.match(app, /if \(battle\) idleSave\(\);/, 'a battle ply is saved after its screen, in an idle moment');
   assert.match(app, /requestIdleCallback\(go, \{ timeout: 1500 \}\); else setTimeout\(go, 300\);/);
   const css = read('css/board.css');
-  assert.match(css, /html\.cine-cover \.match \.elixir \.el-drop\.on, html\.cine-cover \.match \.el-bolt\.ready,\s*html\.cine-cover \.match \.sq\.t-target::after, html\.cine-cover \.match \.sq\.t-pick::after, html\.cine-cover \.match \.unit\.sel \.u-fig\{ animation:none !important; \}/,
+  // V52:speed (round 2): the same loops, named by rare classes only (an html-level toggle no longer restyles every <i> / square)
+  assert.match(css, /html\.cine-cover \.match \.b-pips\.full \.pip, html\.cine-cover \.match \.elixir \.el-drop, html\.cine-cover \.match \.el-bolt,\s*html\.cine-cover \.match \.t-target::after, html\.cine-cover \.match \.t-pick::after, html\.cine-cover \.match \.unit\.sel \.u-fig\{ animation:none !important; \}/,
     'the hidden match idle loops stop under the cover (and outrank «.elixir[data-value="5"] .el-drops .el-drop.on»)');
 });
 
-test('v51 18 (fix round 3): M.act saves a plain move at once and a battle ply only after its battle screen', async () => {
+test('v51 18 (fix round 3, V52): M.act saves a plain move in idle time and a battle ply only after its battle screen', async () => {
   const src = read('js/ui-app.js');
   const i = src.indexOf('var battle = isBattle(res.events);'), j = src.indexOf('if (battle) idleSave();');
   assert.ok(i > 0 && j > i, 'the deferred save follows the play');

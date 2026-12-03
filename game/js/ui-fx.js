@@ -24,7 +24,9 @@
 
   function reduced() { return A().reducedMotion(); }
   function wait(ms) { return new Promise(function (r) { setTimeout(r, Math.max(0, ms)); }); }
-  function isDesk() { return typeof window !== 'undefined' && window.innerWidth >= 1000 && window.innerHeight >= 600; }
+  var DESK_C = null;                                    // V52:speed — cached (innerWidth forces a layout); reset on resize
+  if (typeof window !== 'undefined' && window.addEventListener) ['resize', 'orientationchange'].forEach(function (t) { window.addEventListener(t, function () { DESK_C = null; }); });
+  function isDesk() { if (typeof window === 'undefined') return false; if (DESK_C === null) DESK_C = window.innerWidth >= 1000 && window.innerHeight >= 600; return DESK_C; }
   function h() { return ui().h.apply(null, arguments); }
 
   // ================================================================== small effects
@@ -206,19 +208,37 @@
         endCb = resolve;
         items.sort(function (a, b) { return a.t - b.t; });
         items.forEach(function (it) { timers.push(setTimeout(function () { exec(it); }, it.t)); });
-        timers.push(setTimeout(finish, endMs * k));
+        timers.push(setTimeout(function () { finish(true); }, endMs * k));
       });
     };
     function exec(it) { if (it.ran) return; it.ran = true; try { it.fn(false); } catch (e) { console.error(e); } }
-    function finish() { if (done) return; done = true; timers.forEach(clearTimeout); if (endCb) endCb(); }
+    /* V52:speed — a natural end (endMs) resolves but lets the beats scheduled after it play on (the K.O. flyers may finish
+       under the TAP / the auto-close); a skip runs every pending beat at once; kill() drops what is left (the screen closed) */
+    function finish(natural) { if (done) return; done = true; if (!natural) timers.forEach(clearTimeout); if (endCb) endCb(); }
     self.skip = function () {
-      if (done) return;
+      if (self.flushed) return;
+      self.flushed = true;
       timers.forEach(clearTimeout);
       items.forEach(function (it) { if (!it.ran) { it.ran = true; if (!it.skippable) { try { it.fn(true); } catch (e) { console.error(e); } } } });
-      finish();
+      finish(false);
     };
+    self.kill = function () { self.flushed = true; timers.forEach(clearTimeout); items.forEach(function (it) { it.ran = true; }); finish(false); };
     return self;
   }
+  /* V52:speed (round 2) — a skip's measurements wait for the next frame. A tap that fast-forwards a battle runs every pending
+     beat in one task (dice snaps, both strips, the compare, the result word, the hearts, the closing quips); each beat wrote the
+     DOM and then READ it (the sum's fit, the word's fit and place, the quip's size) — 4–6 forced style + layout passes of the
+     whole screen in that task (a 100–180 ms frame at CPU ×4). While FIT.on, those reads queue here and run together at the next
+     frame: the first forces the one pass the frame needed anyway, the rest are small. FIT.on lasts to the end of the skip's task
+     (its promise reactions too). */
+  var FIT = { on: 0, q: [], raf: 0 };
+  function later(fn) {
+    if (!FIT.on) { fn(); return; }
+    FIT.q.push(fn);
+    if (!FIT.raf) FIT.raf = typeof requestAnimationFrame === 'function' && !document.hidden ? requestAnimationFrame(flushFit) : setTimeout(flushFit, 16);
+  }
+  function flushFit() { FIT.raf = 0; var q = FIT.q; FIT.q = []; q.forEach(function (f) { try { f(); } catch (e) { console.error(e); } }); }
+  function batchReads(run) { FIT.on++; try { run(); } finally { setTimeout(function () { FIT.on = Math.max(0, FIT.on - 1); }, 0); } }
   /** zones (20 entries) from an odds() result */
   function zonesOf(o) {
     var zones = [];
@@ -306,7 +326,9 @@
      board under it, and on a slow phone the fade itself can start late (after the mount frame), which a fixed timer ignores. */
   function scrArm(up) {
     var scrim = up.querySelector('.cine-scrim'), dur = 0.2;
-    try { dur = scrim ? parseFloat(getComputedStyle(scrim).transitionDuration) || 0 : 0; } catch (e) { dur = 0.2; }
+    // V52:speed — read once per page (getComputedStyle forced a whole-page style pass at every battle's intro, ~13 ms at CPU ×4)
+    if (SCR.dur != null && !reduced()) dur = SCR.dur;
+    else { try { dur = scrim ? parseFloat(getComputedStyle(scrim).transitionDuration) || 0 : 0; } catch (e) { dur = 0.2; } if (!reduced()) SCR.dur = dur; }
     var done = false, tid = 0;
     function go() {
       if (done) return; done = true;
@@ -344,12 +366,16 @@
     if (c && c.classList.contains('in') && !c.classList.contains('skipped') && c.dataset.phase !== 'out') document.documentElement.classList.add('cine-cover');
   }
   /** watch a battle-screen host: .cine added / removed, its class and data-phase (one observer, childList on hosts only) */
-  function scrWatch(root) {
+  /* V52:speed — lazy: the html.cine-* classes go on after the battle screen's own layout read (measure), not before it:
+     toggled first, they invalidated the style of the whole page and measure()'s forced layout restyled the board, the HUD and
+     the screen inside the tap's task (~95 ms at CPU ×4). The scrim starts transparent: the chips they hide sit under nothing
+     visible for that one task. */
+  function scrWatch(root, lazy) {
     if (typeof MutationObserver === 'undefined' || !root) return;
     if (!SCR.mo) SCR.mo = new MutationObserver(function (recs) {
       var hit = false;
       recs.forEach(function (r) {
-        if (r.type === 'attributes') { hit = true; return; }
+        if (r.type === 'attributes') { if (!r.target._scrLazy) hit = true; return; }   // V52:speed — a lazy mount syncs on its own (below)
         Array.prototype.forEach.call(r.addedNodes, function (n) { if (n.classList && n.classList.contains('cine')) { hit = true; SCR.mo.observe(n, { attributes: true, attributeFilter: ['class', 'data-phase'] }); } });
         Array.prototype.forEach.call(r.removedNodes, function (n) { if (n.classList && n.classList.contains('cine')) hit = true; });
       });
@@ -358,7 +384,12 @@
     var host = root.parentNode;
     if (host && !host._v51mo) { host._v51mo = true; SCR.mo.observe(host, { childList: true }); }
     SCR.mo.observe(root, { attributes: true, attributeFilter: ['class', 'data-phase'] });
-    scrState();
+    if (lazy) {                                                 // V52:speed — after the screen's first frame (its own frame for the page restyle)
+      root._scrLazy = true;
+      var go = function () { root._scrLazy = false; scrState(); };
+      if (typeof requestAnimationFrame === 'function' && !document.hidden) requestAnimationFrame(function () { setTimeout(go, 0); });
+      else setTimeout(go, 0);
+    } else scrState();
   }
   /* V51:fix (round 3) — the battle screen's removal and what follows it (the board takes the applied ply, the HUD refresh, the
      winner moment, the save, the next turn) ran in one task: a 100-130 ms frame at CPU ×4 exactly where the board comes back.
@@ -586,7 +617,17 @@
   /* A runner sweeps round the dial FAST (one lap = DIAL.lap ms at every speed setting: Fast does not make it easier); a gold
      arc (DIAL.gold of the circle, a random place each throw) is the "golden section". STOP inside the gold = PERFECT (+1 to
      the attacker's die, exactly the declared bonus — the die face itself is never touched). Idle → auto-STOP, no bonus. */
-  var DIAL = { lap: 750, gold: 0.11, idle: 3000, idleSup: 6000 };   // idleSup: with the super row to read (3 options + quips), the auto-STOP waits longer
+  var DIAL = { lap: 750, gold: 0.11, idle: 2000, idleSup: 3000 };   // V52:speed — Tap flow; the Auto flow / first STOP: stopIdle() (timing table)
+  /** V52:speed — how long the dial waits before its auto-STOP (no bonus). Auto flow (settings.battleAuto on, the default) and
+      nobody touched the screen yet: 0.65 s (0.7 s with the super row) — the battle plays itself; once the player engages
+      (arms an option, touches the hold zone) or plays Tap flow: 2 s (3 s with the super row, was 6 s); the very first STOP
+      of a profile (the tip is showing): 3 s. Pure: (sup, engaged, first, auto, table) → ms. */
+  function stopIdle(sup, engaged, first, auto, tb) {
+    var st = (tb && tb.stop) || { idleAuto: 650, idleAutoSup: 700, idle: DIAL.idle, idleSup: DIAL.idleSup, first: 3000 };
+    if (first) return Math.max(st.first, sup ? st.idleSup : st.idle);
+    if (auto && !engaged) return sup ? st.idleAutoSup : st.idleAuto;
+    return sup ? st.idleSup : st.idle;
+  }
   /** pure: where the runner stands (0..1 of the lap) t ms after the dial started */
   function dialPos(t, lap) { lap = lap || DIAL.lap; var f = (t % lap) / lap; return f < 0 ? f + 1 : f; }
   /** pure: is position f inside the gold arc that starts at g0 (wraps round 1) */
@@ -638,8 +679,14 @@
       var first = false; try { first = localStorage.getItem('bc41.tip.stop') !== '1'; localStorage.setItem('bc41.tip.stop', '1'); } catch (e) { first = false; }
       if (first) C.hint.classList.add('on');
       hintT = setTimeout(function () { C.hint.classList.add('on'); }, 1500);
-      function armIdle() { clearTimeout(idleT); if (!coachHand) idleT = setTimeout(function () { stop(C.ring.f, true); }, C.supRow ? Math.max(DIAL.idle, DIAL.idleSup || 0) : DIAL.idle); }
+      var engaged = false, autoFlow = !!(A().settings && A().settings.battleAuto) && !C.hotseat;
+      function armIdle(eng) {
+        if (eng) engaged = true;
+        clearTimeout(idleT);
+        if (!coachHand) idleT = setTimeout(function () { stop(C.ring.f, true); }, stopIdle(!!C.supRow, engaged, first, autoFlow, TS()));
+      }
       armIdle();
+      C.hz.addEventListener('pointerdown', function () { if (!done && !engaged) armIdle(true); });   // touching the controls = engaged
       function ghost() {
         var on = !C.maxed();
         if (on !== ghostOn || on) { C.ghost.textContent = on ? T('fx.goldGhost', { t: headTxt(C.oddsNow(true)) }) : ''; C.ghost.classList.toggle('on', on); ghostOn = on; }
@@ -681,7 +728,7 @@
         if (done || !b) return false;
         if (!b._op.affordable) { tipPoor(b); return false; }
         if (C.armed === slot) return true;
-        A().sound('tap'); C.arm(slot); ghost(); armIdle();
+        A().sound('tap'); C.arm(slot); ghost(); armIdle(true);
         if (slot === 'charge' && coachHand) { var cc = C.hz.querySelector('.cine-coach'); coachHand.remove(); coachHand = null; if (cc) cc.remove(); }
         return true;
       }
@@ -695,7 +742,7 @@
           else pick(['plain', 'hero', 'charge'][+e.key - 1]);
           return;
         }
-        if ((e.key === 's' || e.key === 'S') && C.bS) { e.preventDefault(); e.stopPropagation(); C.setSpecial(!C.special); ghost(); armIdle(); return; }
+        if ((e.key === 's' || e.key === 'S') && C.bS) { e.preventDefault(); e.stopPropagation(); C.setSpecial(!C.special); ghost(); armIdle(true); return; }
         if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) press(); return; }
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); }
       }
@@ -715,20 +762,20 @@
       C.hold.addEventListener('pointerdown', press);
       document.addEventListener('keydown', key, true);
       C.abort = cancel;                                   // V51:debug — a teardown (closeCur / closeAll) cancels this STOP: no idle STOP on a dead screen
-      if (C.bN && !C.supRow) C.bN.addEventListener('click', function (e) { e.stopPropagation(); if (!done && C.special) { A().sound('tap'); C.setSpecial(false); ghost(); armIdle(); } });
+      if (C.bN && !C.supRow) C.bN.addEventListener('click', function (e) { e.stopPropagation(); if (!done && C.special) { A().sound('tap'); C.setSpecial(false); ghost(); armIdle(true); } });
       if (C.bS && !C.supRow) C.bS.addEventListener('click', function (e) {
         e.stopPropagation();
         if (done || C.special) return;
         A().sound('tap'); C.setSpecial(true); ghost();
         if (coachHand) { var cc = C.hz.querySelector('.cine-coach'); coachHand.remove(); coachHand = null; if (cc) cc.remove(); }
-        armIdle();
+        armIdle(true);
       });
       C.x.addEventListener('click', function (e) { e.stopPropagation(); A().sound('tap'); cancel(); });
       // test hooks: stopAt(pos) stops the runner at pos; release(f) keeps the V3 meaning (f in the old gold window → a gold STOP)
       TEST.stopAt = function (pos) { stop(pos, false); return { special: !!C.special, power: C.power, super: !!C.super }; };
       TEST.release = function (f) { var g = C.ring.g0, pos = f >= ARC[0] && f <= ARC[1] ? (g + DIAL.gold / 2) % 1 : (g + 0.5) % 1; return TEST.stopAt(pos); };
       TEST.holdF = function () { return dialPos(performance.now() - t0); };
-      TEST.dial = function () { return { pos: dialPos(performance.now() - t0), gold: [C.ring.g0, (C.ring.g0 + DIAL.gold) % 1], lap: DIAL.lap, idle: DIAL.idle }; };
+      TEST.dial = function () { return { pos: dialPos(performance.now() - t0), gold: [C.ring.g0, (C.ring.g0 + DIAL.gold) % 1], lap: DIAL.lap, idle: stopIdle(!!C.supRow, engaged, first, autoFlow, TS()) }; };
     });
   }
   function fOf(ms) { var p = (ms % PERIOD) / (PERIOD / 2); return p <= 1 ? p : 2 - p; }
@@ -744,10 +791,18 @@
     var C = (isV4(s) ? build4 : build)(s, ctx.from, ctx.to, ctx.view, { chooser: canSp, human: true });
     if (!C) return Promise.resolve({ special: false, power: false });
     CUR = C; C.human = true; C.openedAt = performance.now();
+    /* V52:speed (round 2) — in the page + measured in a task of its own, queued right behind the tap's (MessageChannel: no frame
+       waits in between unless one is due). The tap's task (input, the engine, the screen built off-document) and the mount's
+       forced style + layout were ONE 100–170 ms task at CPU ×4 — the longest of every battle; now two of ≤ 60–80 ms. */
+    if (C.mountNow) nextTask(C.mountNow);
     return intro(C).then(function () { return C.v4 ? stopPhase(C) : holdPhase(C); });
   }
   /** intro: squash, scrim, fighters slide in, plates, cry bubble, strip rises; chooser + HOLD at 600 */
   function intro(C, auto) {
+    if (C.v4 && !C.geo) { var sk0 = false; C.skipIntro = function () { sk0 = true; }; return geoSoon(C).then(function () { var r = intro0(C, auto); if (sk0 && C.skipIntro) C.skipIntro(); return r; }); }
+    return intro0(C, auto);
+  }
+  function intro0(C, auto) {
     var k = kOf(), rm = reduced(), V = C.view;
     var att = C.att, army = ui().audioArmy(att);
     C.phase = 'intro'; C.root.dataset.phase = 'intro';
@@ -755,31 +810,34 @@
     if (V && V.board) V.board.squash(att.id);
     var skipped = false;
     C.skipIntro = function () { skipped = true; };
-    function at(ms) { return skipped ? Promise.resolve() : wait((rm ? ms * 0.5 : ms) * k); }
+    /* V52:speed — the intro is one short beat from the table (Normal: scrim at once, fighters 16 ms, plates 80, tray 110, the
+       hold zone 150, done at 200 ms; the CSS transitions are cut to match, so «visible» really means faces + dice in place).
+       Each step is an absolute time after mount (a late timer never stretches the steps after it). The pre-throw quips go up
+       in the bottom lane on the first frame (V52: owner «диалоги — всегда снизу в одном месте»). */
+    var IT = (TS() || {}).intro || { in: 0, f: 16, p: 80, s: 110, h: 150, done: 200 }, t0 = performance.now(), sc = rm ? 0.5 : 1;
+    function at(ms) { if (skipped) return Promise.resolve(); var left = ms * sc - (performance.now() - t0); return left > 4 ? wait(left) : Promise.resolve(); }
     var cryDone = false;
-    return at(60).then(function () {
+    if (C.v4) { if (C.human || !(C.super || C.special)) preQuips(C, 0); }        // V5: the attacker's line and the defender's retort
+    return at(IT.in).then(function () {
       C.root.classList.add('in');
-      return at(40);
+      return at(IT.f);
     }).then(function () {
       C.root.classList.add('show-f'); A().sound('whoosh');
-      return at(200);
+      return at(IT.p);
     }).then(function () {
       C.root.classList.add('show-p');
-      return at(50);
-    }).then(function () {
-      if (C.v4) { if (C.human || !(C.super || C.special)) preQuips(C, 0); }        // V5: the attacker's line, then the defender's retort
-      else if (C.cry.text) C.bubble.classList.add('on');
+      if (!C.v4 && C.cry.text) C.bubble.classList.add('on');
       if (cries()) A().sound('cry', { voice: C.cry.voice, army: army });
       if (!C.v4) setTimeout(function () { C.bubble.classList.add('out'); cryDone = true; }, (rm ? 1200 : 1350) * (k || 1));
       if (C.special && !C.human) { stamp(C.stage, T('fx.special'), 'special', 700); A().sound('perfect'); }
-      return at(100);
+      return at(IT.s);
     }).then(function () {
       C.root.classList.add('show-s');
-      return at(150);
+      return at(IT.h);
     }).then(function () {
       C.root.classList.add('show-h');
-      void cryDone;
-    });
+      return at(IT.done);
+    }).then(function () { void cryDone; });
   }
   /** HOLD: ring fill f(t) is a triangle wave (2 s period); release in the gold arc = PERFECT (+1 MOD, shown first) */
   function holdPhase(C) {
@@ -896,10 +954,13 @@
   }
 
   /** shrink the big result word until it fits the battle screen (long RU words such as «ТЯЖКИЙ УДАР!») */
-  function fitWord(el) {
+  function fitWord(el) { later(function () { fitWord0(el); }); }
+  function fitWord0(el) {
     if (!el) return;
     el.style.fontSize = '';
-    var box = el.parentElement, max = (box ? box.clientWidth : innerWidth) * 0.92, w = el.scrollWidth;
+    // V52:speed (round 2) — the box (the battle stage) does not change width within a battle: read once (a skip ran this read
+    // between DOM writes — one more forced layout of the whole screen in the skip's task)
+    var box = el.parentElement, bw = box ? (box._cw || (box._cw = box.clientWidth)) : innerWidth, max = bw * 0.92, w = el.scrollWidth;
     if (w > max && w > 0) el.style.fontSize = Math.floor(parseFloat(getComputedStyle(el).fontSize) * max / w) + 'px';
   }
   /** the K.O. word: «СРАЖЁН!» or, for a heroine, «СРАЖЕНА!» */
@@ -1163,6 +1224,7 @@
     if (lost) A().haptic(35);
   }
   function closeCur() {
+    if (CUR) CUR._closed = true;                                // V52:speed — a v4 screen still waiting for its mount task stays out
     if (CUR && CUR.abort) { var ab = CUR.abort; CUR.abort = null; ab(); }   // V51:debug — a pending STOP resolves as cancelled now (its rAF dial and idle timer stop)
     if (CUR && CUR.root && CUR.root.parentNode) CUR.root.parentNode.removeChild(CUR.root);
     CUR = null;
@@ -1199,7 +1261,7 @@
       return intro(C, true).then(function () {
         C.setPhase('hold');
         var left = timeline('minor', speedName()).aiThrow - (performance.now() - C.openedAt);
-        return C.skipAll ? null : wait(Math.min(left, 400));
+        return C.skipAll || left <= 4 ? null : wait(Math.min(left, 250));
       }).then(function () {
         var p = rollAndResult4(C, ev, ctx, related);
         if (C.skipAll && C.skipToTap) C.skipToTap();
@@ -1229,8 +1291,19 @@
   // die lights its result zone in plain words and the margin flies from the winner's die to the loser's with the ❤ cost.
   // K.O. TAP 5.45 s ≤ the 5.5 s pace gate. A rerolled throw (V5 reroll super) drops the extra spin on its first exchange and
   // re-tumbles both dice together for `reroll` ms, so it keeps the same TAP time.
-  var BASE_T = { aiThrow: 600, A: 1050, roAtt: 1080, dStart: 1100, D: 2000, cmp: 2040, R: 2440, fade: 240, reroll: 500, tap: { minor: 3700, wound: 4300, ko: 5450 } };
-  var RM_T = { aiThrow: 400, A: 400, roAtt: 450, dStart: 500, D: 900, cmp: 950, R: 1150, fade: 200, reroll: 300, tap: { minor: 2150, wound: 2450, ko: 2950 } };
+  // V52:speed (owner: «долго всплывает меню боя, в меню боя долго всё крутится»): the numbers live in THE timing table
+  // (js/timing.js). Both dice ≈ 40 % shorter and OVERLAPPED (the defender's leaves at 300 while the attacker's still tumbles),
+  // a 160 ms read beat, the result sequence at 1.15 s and TAP at 1.5 / 1.65 / 1.85 s (was 3.7 / 4.3 / 5.45 s); the K.O.
+  // flyers run in parallel and may finish under the TAP / the auto-close. A reroll keeps the same TAP time (rerollCut /
+  // rerollExtra, see d20.timing2).
+  function TM() {
+    if (BC && BC.timing) return BC.timing;
+    if (typeof module === 'object' && typeof require === 'function') { try { return require('./timing.js').timing; } catch (e) { /* standalone */ } }
+    return null;
+  }
+  function TS(speed) { var t = TM(); return t ? t.get(speed || speedName()) : null; }
+  var BASE_T = TM() ? TM().NORMAL.battle : { aiThrow: 240, A: 660, roAtt: 680, dStart: 300, D: 960, cmp: 990, R: 1150, fade: 150, reroll: 400, rerollCut: 200, rerollExtra: -260, tap: { minor: 1500, wound: 1650, ko: 1850 } };
+  var RM_T = TM() ? TM().NORMAL.rm : { aiThrow: 200, A: 400, roAtt: 420, dStart: 200, D: 600, cmp: 630, R: 780, fade: 150, reroll: 300, rerollCut: 0, rerollExtra: 0, tap: { minor: 1300, wound: 1450, ko: 1650 } };
   var SPEED_K = { normal: 1, fast: 0.5, turbo: 0.1 };
   /** the §3.2 table for a result group ('minor' | 'wound' | 'ko') at a speed ('normal' | 'fast' | 'turbo' | 'rm') — pure */
   function timeline(group, speed) {
@@ -1331,7 +1404,8 @@
     /** V5 fixer: a long sum («12 +1 ⚡+1 = 14») never runs past its slot — shrink it about its centre to fit */
     function fitTot() {
       tot.style.transform = ''; tot.style.transformOrigin = 'center';
-      var max = ((sl.clientWidth || ro.clientWidth) * 0.88) - 4, w = tot.scrollWidth, k = w > max && max > 0 && w > 0 ? Math.max(0.5, max / w) : 1;
+      if (!S._slW) S._slW = sl.clientWidth || ro.clientWidth;      // V52:speed (round 2) — the slot's width is fixed: read once
+      var max = (S._slW * 0.88) - 4, w = tot.scrollWidth, k = w > max && max > 0 && w > 0 ? Math.max(0.5, max / w) : 1;
       fitTot.pop = w > 0 && max > 0 ? Math.max(1.04, Math.min(1.3, max / (w * k))) : 1.3;
       if (k < 1) tot.style.transform = 'scale(' + k.toFixed(3) + ')';
       return k;
@@ -1339,12 +1413,15 @@
     S.preview = function (mod, sup) {
       tot.innerHTML = '<span class="pv">🎲</span>' + mods(mod, sup);
       ro.dataset.mod = String(mod || 0);
-      fitTot();
+      /* V52:speed — fitted on the next frame: called while the battle screen is built, a sync read forced a second full
+         layout of the whole screen inside the tap→popup task (~20 ms at CPU ×4) */
+      if (typeof requestAnimationFrame === 'function') { if (!S._fitRaf) S._fitRaf = requestAnimationFrame(function () { S._fitRaf = 0; fitTot(); }); } else fitTot();
     };
     S.show = function (face, mod, pop, sup) {
       var tt = face + (mod || 0);
       tot.innerHTML = '<span class="fc">' + face + '</span>' + (mod ? mods(mod, sup) + '<span class="eq">=</span><span class="tt">' + tt + '</span>' : '');
       ro.dataset.face = String(face); ro.dataset.mod = String(mod || 0); ro.dataset.total = String(tt);
+      if (!pop) { later(fitTot); return; }                      // V52:speed (round 2) — a skip's re-show fits on the next frame
       var k = fitTot();
       if (pop && tot.animate) tot.animate([{ transform: 'scale(' + (fitTot.pop * k) + ')' }, { transform: 'scale(' + k + ')' }], { duration: 220, easing: 'cubic-bezier(.34,1.56,.64,1)' });
     };
@@ -1357,6 +1434,14 @@
     opts = opts || {};
     var att = pieceAtSq(s, from), def = pieceAtSq(s, to);
     if (!att || !def) return null;
+    var C = null, geoGo = null;
+    /* V52:speed — the screen is built off-document in the tap's task; a task of its own (posted first, ahead of the dice's lazy
+       draws) puts it in the page and measures it (geoSoon). So the tap's task is JS only, and no frame ever renders the
+       un-measured screen — the forced style + layout happens once, in that second task. */
+    var geoP = new Promise(function (res) { geoGo = res; });
+    if (!opts.human) nextTask(function () { geoGo(); });
+    /* the player's own attack mounts from preRoll (mountNow, in the task queued right behind the tap's — V52 round 2); the html
+       classes, the dice faces and the name fitting still go after */
     var M = BC.match, bottom = M.bottomSide();
     var youIsAtt = att.side === bottom;
     var chAtt = ui().charOf(att, s), chDef = ui().charOf(def, s);
@@ -1370,7 +1455,7 @@
     var sups = null, supsP = null;
     if ((opts.human || opts.super || opts.special) && E().supersFor) { try { sups = E().supersFor(s, from, to, {}); supsP = sups ? E().supersFor(s, from, to, { power: true }) : null; } catch (e) { sups = null; supsP = null; } }
     var rowOn = !!(opts.human && sups && sups.some(function (op) { return op.slot === 'hero' || (op.slot === 'charge' && op.affordable); }));
-    var C = { v4: true, s: s, from: from, to: to, att: att, def: def, youIsAtt: youIsAtt, o0: o0, oS: oS, special: !!opts.special, super: !!opts.super && !opts.special, power: false, view: view,
+    C = { v4: true, s: s, from: from, to: to, att: att, def: def, youIsAtt: youIsAtt, o0: o0, oS: oS, special: !!opts.special, super: !!opts.super && !opts.special, power: false, view: view,
       hotseat: !!(M.hotseat && M.hotseat()), sups: sups, supsP: supsP, armed: opts.special ? 'charge' : (opts.super ? 'hero' : 'plain') };
     var rootEl = h('div.cine.cine-v3.cine-v4', { 'data-testid': 'cinematic', 'data-phase': 'intro', role: 'dialog', 'aria-label': chAtt.name + ' — ' + chDef.name });
     rootEl.classList.add(youIsAtt ? 'you-att' : 'foe-att');
@@ -1439,8 +1524,9 @@
     var stage = h('div.cine-stage', rays, world, pDef, pAtt, bubble, word, sub, tray, hz, fx, skipHint, tap, resSeq);
     rootEl.appendChild(scrim); rootEl.appendChild(stage);
     if (opts.human) rootEl.appendChild(x);
-    (view && view.root || document.body).appendChild(rootEl);
-    scrWatch(rootEl);                                           // V51:debug
+    C._host = view && view.root || document.body;              // V52:speed — attached by geoSoon (its own task), see above
+    C._geoP = geoP.then(function () { mount4(C); });
+    C.mountNow = function () { mount4(C); geoGo(); };
     Object.assign(C, { root: rootEl, stage: stage, world: world, fAtt: fAtt, fDef: fDef, pAtt: pAtt, pDef: pDef, bubble: bubble, word: word, sub: sub, rays: rays,
       sAtt: sAtt, sDef: sDef, vs: vs, margin: margin, chips: chips, ghost: ghost, tray: tray, hz: hz, hold: hold, ring: ring, hint: hint, chooser: chooser, bN: bN, bS: bS,
       sp: sp, x: x, cry: cry, tmAtt: tmAtt, tmDef: tmDef, chAtt: chAtt, chDef: chDef, skipHint: skipHint, tap: tap, resSeq: resSeq, fx: fx, hitChip: hitChip, dieSize: dieSize,
@@ -1498,8 +1584,32 @@
     C.oddsNow = function (power) { return oddsFor(C.armed, power); };
     C.ghostText = function () { return '→ ' + headTxt(C.oddsNow(true)); };
     C.arm(C.armed, true);
-    measure(C);
+    /* V52:speed — measure() (a forced style + layout of the whole fresh screen, ~35 ms on a 4× phone) runs in its own task
+       right after the mount (intro waits for it), so the tap's task and the measuring never add up to one long task */
     return C;
+  }
+  /** V52:speed — a task of its own, soon (MessageChannel; setTimeout where there is none) */
+  var NT = null;
+  function nextTask(f) {
+    if (typeof MessageChannel === 'undefined') { setTimeout(f, 0); return; }
+    if (!NT) { NT = { ch: new MessageChannel(), q: [] }; NT.ch.port1.onmessage = function () { var g = NT.q.shift(); if (g) g(); }; }
+    NT.q.push(f); NT.ch.port2.postMessage(0);
+  }
+  /** V52:speed — the second half of the v4 mount: into the page (unless closed meanwhile), the html classes watch, measure */
+  function mount4(C) {
+    if (C.geo || C._mounted) return;
+    C._mounted = true;
+    if (CUR !== C || C._closed) return;                         // closed / replaced before it ever showed
+    try {
+      if (!C.root.parentNode) C._host.appendChild(C.root);
+      scrWatch(C.root, true);                                   // V51:debug (V52:speed: html classes after measure, see scrWatch)
+      measure(C);
+    } catch (e) { console.error(e); }
+  }
+  /** V52:speed — the battle screen in the page and measured (resolves at once when done) */
+  function geoSoon(C) {
+    if (C.geo || !C.v4) return Promise.resolve();
+    return C._geoP || Promise.resolve();
   }
   /** the super's own share of the attacker's mod (the ⚡ part of the readout: «13 +2 ⚡+1 = 16») */
   function supAimOf(lines) { var n = 0; (lines || []).forEach(function (l) { if (l.kind === 'special') n += l.value; }); return n; }
@@ -1521,9 +1631,9 @@
     // V5 reroll: the first exchange shows its own faces, «AGAIN!», then both dice re-tumble together onto the final faces
     var rr = ev.rerolled && ev.rerolled.length === 2 ? ev.rerolled : null;
     var fA1 = rr ? rr[0] : fA, fD1 = rr ? rr[1] : fD;
-    var T2 = Object.assign({}, TT), XS = rm ? 0 : -250;               // XS: the extra spin a rerolled first throw gives back
+    var T2 = Object.assign({}, TT), XS = rm ? 0 : -(BASE_T.rerollCut || 0);   // XS: the extra spin a rerolled first throw gives back
     if (rr) {
-      var cut = rm ? 0 : Math.round(250 * TT.k);
+      var cut = rm ? 0 : Math.round((BASE_T.rerollCut || 0) * TT.k);
       T2.A = TT.A - cut; T2.roAtt = TT.roAtt - cut; T2.dStart = TT.dStart - cut; T2.D = rm ? TT.D : TT.D - TT.reroll;
       T2.D2 = T2.D + TT.reroll;
       var sh = rm ? TT.reroll : 0;                                     // reduced motion: the reroll adds its 300 ms
@@ -1565,13 +1675,19 @@
       skipped = true;
       C.root.classList.add('skipped');
       quipClear(C, 'pre');
-      TL.skip();
+      batchReads(TL.skip);                                       // V52:speed (round 2) — no read-after-write inside the skip
     }
     C.skipToTap = skipNow;
+    var lastDown = -1e9;
     function onDown(e) {
-      if (e.target.closest && e.target.closest('.tap-btn, .chooser, .sup-row, .quip, .cine-x')) return;
+      if (e.target.closest && e.target.closest('.tap-btn, .chooser, .sup-row, .cine-x')) return;
       e.stopPropagation(); e.preventDefault();
-      if (tapShown) { wiggle(); return; }
+      /* V52:speed — a tap anywhere fast-forwards: during the roll / sequence to the result (TAP), on the result it closes.
+         The carry-over guard only holds off a RAPID repeat (a press within tapArm ms of the previous one, e.g. the second tap
+         of a skip burst); a fresh press right after TAP appears — even while the button still pops in — closes at once. */
+      var tNow = performance.now(), fresh = tNow - lastDown >= ((TS() || {}).tapArm || 250);
+      lastDown = tNow;
+      if (tapShown) { if (C.tapClose && !C.tapClose(false, true, fresh)) wiggle(); return; }
       skipNow();
     }
     function onKey(e) {
@@ -1599,7 +1715,6 @@
     C.root.classList.add('in', 'show-f', 'show-p', 'show-s');   // V51:debug — whatever happened to the intro, the screen is shown
     C.setPhase('die-att');
     // the attacker lunges at the throw: a pre-throw line in lane B (small phones, just over the heads) leaves now
-    (C.quips || []).forEach(function (q) { if (q._phase === 'pre' && q.dataset.lane === 'B') quipHide(q); });
     C.hz.classList.add('thrown');
     if (C.chooser) C.chooser.classList.add('gone');
     if (C.supRow) C.supRow.classList.add('gone');
@@ -1632,7 +1747,7 @@
     // ================= A: attacker die final
     TL.at(T2.A, function (fast) {
       if (C.sAtt.die && fast) C.sAtt.die.snap();
-      C.setPhase('att-landed');
+      if (C.phase === 'die-att') C.setPhase('att-landed');      // V52:speed — the defender's die may already be in the air
       if (!fast) { A().sound('dieSettle'); A().sound('land'); A().haptic(25); }
     });
     TL.at(T2.roAtt, function (fast) {
@@ -1642,7 +1757,8 @@
     // ================= the defender's die
     var rollD = null;
     TL.at(T2.dStart, function (fast) {
-      if (C.sAtt.die && C.sAtt.die.el.dataset.phase !== 'settled') C.sAtt.die.snap();   // O3: the attacker die has landed before the defender's leaves
+      // V52:speed — the defender's die leaves while the attacker's still tumbles (the throws overlap); only a skip snaps it
+      if (fast && C.sAtt.die && C.sAtt.die.el.dataset.phase !== 'settled') C.sAtt.die.snap();
       C.setPhase('die-def');
       if (C.sDef.die) {
         C.sDef.die.el.classList.remove('waiting');
@@ -1678,7 +1794,7 @@
           var S = x[0];
           if (!S.die) return;
           if (rm) { setTimeout(function () { S.die.show(x[1]); }, TT.reroll); return; }
-          S.die.roll2({ face: x[1], seed: (seed ^ x[2]) >>> 0, role: 'def', k: k || 1, rm: false, size: size, x0: 0, x1: 0, y0: size * 0.6, extra: -400,
+          S.die.roll2({ face: x[1], seed: (seed ^ x[2]) >>> 0, role: 'def', k: k || 1, rm: false, size: size, x0: 0, x1: 0, y0: size * 0.6, extra: BASE_T.rerollExtra,
             onBounce: function (n) { if (!skipped) A().sound('dieClack', { k: n }); } });
         });
       });
@@ -1729,18 +1845,19 @@
       C.vs.dataset.dir = attWins ? 'def' : 'att';
     });
     // ================= R: the result word + the sequence
-    var heavyish = ev.band === 'heavy' || ev.band === 'crit';
-    var I = (heavyish ? 260 : 110) * kAnim, stop = (ev.band === 'heavy' ? 80 : ev.band === 'crit' ? 140 : 0) * kAnim;
+    var heavyish = ev.band === 'heavy' || ev.band === 'crit', RB = (TM() ? TM().NORMAL.result : null) || {};
+    // V52:speed — the beats come from the timing table (Normal ms × kAnim): impact, hit-stop, drain, the K.O. flyers in parallel
+    var I = (heavyish ? RB.impactHeavy : RB.impact) * kAnim, stop = (ev.band === 'heavy' ? RB.stopHeavy : ev.band === 'crit' ? RB.stopCrit : 0) * kAnim;
     var tgtIsAtt = !!ev.dmgAtt && !ev.dmgDef;
     var hpBefore = tgtIsAtt ? (ev.attHpBefore != null ? ev.attHpBefore : att.hp) : (ev.defHpBefore != null ? ev.defHpBefore : def.hp);
     var dmg = tgtIsAtt ? ev.dmgAtt : ev.dmgDef;
     var lost = Math.max(0, Math.min(dmg || 0, hpBefore - (tgtIsAtt ? (qAtt ? qAtt.hp : 0) : (qDef ? qDef.hp : 0))));
     if (!lost && dmg) lost = Math.min(dmg, hpBefore);
-    var per = rm ? 70 : Math.min(110, 450 / Math.max(1, lost)) * kAnim;
+    var per = rm ? 70 : Math.min(RB.perHeart, RB.drainMax / Math.max(1, lost)) * kAnim;
     var R = T2.R;
-    var drainAt = R + I + stop + (rm ? 0 : 140 * kAnim);
+    var drainAt = R + I + stop + (rm ? 0 : RB.drainLead * kAnim);
     var drainEnd = drainAt + per * lost;
-    var koAt = victor ? drainEnd + 100 * kAnim : null;
+    var koAt = victor ? drainEnd + RB.koAfter * kAnim : null;
     TL.at(R, function (fast) {
       C.setPhase('sequence');
       C.resSeq.dataset.kind = ev.kind; C.resSeq.dataset.band = ev.band; C.resSeq.dataset.group = group;
@@ -1782,21 +1899,21 @@
           var seg = plT._bar.children[n];
           if (fast || rm || !seg) { plT.setHp(Math.max(0, n)); return; }
           seg.classList.add('flash');
-          setTimeout(function () { if (!tapShown) { seg.classList.remove('flash'); seg.classList.add('ghost'); } }, 60 * kAnim);
-          setTimeout(function () { if (!tapShown) plT.setHp(Math.max(0, n)); }, 310 * kAnim);      // never after the final frame
+          setTimeout(function () { if (!tapShown) { seg.classList.remove('flash'); seg.classList.add('ghost'); } }, 50 * kAnim);
+          setTimeout(function () { if (!tapShown) plT.setHp(Math.max(0, n)); }, 200 * kAnim);      // never after the final frame
           plT._num.innerHTML = Math.max(0, n) + '<small>/' + plT._p.maxHp + '</small>';
           A().sound('heartBreak');
         });
       })(j);
     }
     if (ev.armourCrack) {
-      TL.at(R + I + 140 * kAnim, function (fast) {
+      TL.at(R + I + RB.drainLead * kAnim, function (fast) {
         var pl = ev.armourCrack === 'att' ? C.pAtt : C.pDef;
         pl._bar.classList.add('cracked');
         if (!fast) A().sound('armour', { army: ev.armourCrack === 'att' ? armyAtt : armyDef });
       });
     }
-    var badgeAt = ev.kind === 'none' ? R + 400 * kAnim : drainEnd + 100 * kAnim;
+    var badgeAt = ev.kind === 'none' ? R + RB.badge * kAnim : drainEnd + RB.koAfter * kAnim;
     if (!victor || ev.dmgAtt) TL.at(badgeAt, function (fast) {
       if (ev.kind === 'none' && qDef) { C.pDef._bdgs._earn('shield', qDef.blocks || 0, fast || rm); if (!fast) A().sound('shield'); }
       if (ev.dmgDef && qDef) { C.pDef._bdgs._earn('drop', qDef.wounds || 0, fast || rm); if (!fast) A().sound('wound'); }
@@ -1805,7 +1922,7 @@
     });
     // V5 quips after the result: K.O. → the fallen hero's «lose» as it falls, then the victor's «win»; else winner, then loser
     var winWho = victor ? victor : (attWins ? 'att' : 'def'), loseWho = winWho === 'att' ? 'def' : 'att';
-    function postSay(who, kind, persist) { var q = quip(C, who, kind, { post: true, dur: persist ? 0 : 1 }); if (q) { postQuip = true; if (!persist) { clearTimeout(q._t); q._t = setTimeout(function () { quipHide(q); }, quipDur(q.textContent) + 150); } } return q; }
+    function postSay(who, kind) { var q = quip(C, who, kind, { post: true }); if (q) postQuip = true; return q; }
     // K.O.: dissolve, dust, K.O. line, ⭐ flyer into the victor's ⭐ pill, "+N pts", victor hop + cry
     if (victor) {
       var vicFig = victor === 'att' ? C.fAtt : C.fDef, losFig = victor === 'att' ? C.fDef : C.fAtt;
@@ -1817,39 +1934,39 @@
         losFig.classList.add('gone4');
         if (fast || rm) { losFig._body.style.opacity = '0'; }
         else {
-          losFig._body.animate([{ opacity: 1, transform: 'scale(1) rotate(0)', filter: 'brightness(1)' }, { opacity: 0, transform: 'scale(.7) rotate(14deg)', filter: 'brightness(2)' }], { duration: 420 * kAnim, easing: 'ease-in', fill: 'forwards' });   // V51:debug — no blur: a 3 px blur over the whole fighter re-rasterised every frame
+          losFig._body.animate([{ opacity: 1, transform: 'scale(1) rotate(0)', filter: 'brightness(1)' }, { opacity: 0, transform: 'scale(.7) rotate(14deg)', filter: 'brightness(2)' }], { duration: RB.koFade * kAnim, easing: 'ease-in', fill: 'forwards' });   // V51:debug — no blur: a 3 px blur over the whole fighter re-rasterised every frame
           sparkAt(C, losFig, 16, 'dust');
         }
         A().sound('ko', { army: deathDef ? armyDef : armyAtt, victim: deathDef ? armyDef : armyAtt }); A().haptic([30, 30, 60]);
       });
-      TL.at(koAt, function () { postSay(loseWho, 'lose', false); }, true);
-      TL.at(koAt + 250 * kAnim, function () {
+      TL.at(koAt, function () { postSay(loseWho, 'lose'); }, true);
+      TL.at(koAt + RB.koStar * kAnim, function () {
         var pill = vicPl._bdgs._pill('star');
         if (pill) { pill.hidden = false; }
-        flyer('⭐', feetOf(losFig), feetOf(vicFig), 380 * kAnim, 'star small ground');     // V41 (N5): along the ground, never across a face
+        flyer('⭐', feetOf(losFig), feetOf(vicFig), RB.koStarFly * kAnim, 'star small ground');     // V41 (N5): along the ground, never across a face
       }, true);
-      TL.at(koAt + 530 * kAnim, function (fast) {
+      TL.at(koAt + RB.koEarn * kAnim, function (fast) {
         vicPl._bdgs._earn('star', vicP ? (vicP.kos || 0) : 1, fast || rm);
         if (!fast) A().sound('star', { army: victor === 'att' ? armyAtt : armyDef });
       });
-      if (pts && V && V.scoreTarget) TL.at(koAt + 700 * kAnim, function () {
-        flyer(T('score.plus', { n: pts }), feetOf(losFig), centerOf(V.scoreTarget(vicSide)), 900 * kAnim, 'pts');
+      if (pts && V && V.scoreTarget) TL.at(koAt + RB.koPts * kAnim, function () {
+        flyer(T('score.plus', { n: pts }), feetOf(losFig), centerOf(V.scoreTarget(vicSide)), RB.koPtsFly * kAnim, 'pts');
         A().sound('crown');
       }, true);
-      TL.at(koAt + 900 * kAnim, function () {
+      TL.at(koAt + RB.koHop * kAnim, function () {
         if (!rm) vicFig._body.animate([{ transform: 'translateY(0) scale(1)' }, { transform: 'translateY(-18px) scale(1.08)', offset: 0.5 }, { transform: 'translateY(0) scale(1)' }], { duration: 320, easing: 'cubic-bezier(.34,1.56,.64,1)' });
         if (cries()) { var who = victor === 'att' ? att : def; A().sound('cryWin', { voice: cryOf(C.s, who).voice, army: ui().audioArmy(who) }); }
       }, true);
-      TL.at(koAt + 1150 * kAnim, function () { postSay(winWho, 'win', true); }, true);
+      TL.at(koAt + RB.koWin * kAnim, function () { postSay(winWho, 'win'); }, true);
     } else {
-      TL.at(R + (group === 'wound' ? 1100 : 800) * kAnim, function () {
+      TL.at(R + (group === 'wound' ? 420 : 300) * kAnim, function () {
         var vf = attWins ? C.fAtt : C.fDef;
         if (!rm) vf._body.animate([{ transform: 'translateY(0) scale(1)' }, { transform: 'translateY(-18px) scale(1.06)', offset: 0.5 }, { transform: 'translateY(0) scale(1)' }], { duration: 320, easing: 'cubic-bezier(.34,1.56,.64,1)' });
       }, true);
       // the loser must speak BEFORE TAP (TAP clears every pending timer): a minor result's TAP is only ~1.3 s after R
-      var loseAt = Math.min(R + 1650 * kAnim, T2.tap - 450 * kAnim), winAt = Math.min(R + 450 * kAnim, loseAt - 600 * kAnim);
-      TL.at(Math.max(R, winAt), function () { postSay(winWho, 'win', false); }, true);
-      TL.at(Math.max(R + 150 * kAnim, loseAt), function () { postSay(loseWho, 'lose', true); }, true);
+      // V52:speed — both lines in the one bottom lane, side by side; they may outlive the TAP (the close takes them)
+      TL.at(R + RB.winQuip * kAnim, function () { postSay(winWho, 'win'); }, true);
+      TL.at(R + RB.loseQuip * kAnim, function () { postSay(loseWho, 'lose'); }, true);
     }
     // ================= final frame (also what a skip lands on): HP + badges = the post-apply state
     function finalFrame() {
@@ -1867,12 +1984,12 @@
     var run = TL.run(T2.tap).then(function () {
       finalFrame();
       document.removeEventListener('keydown', onKey, true);
-      if (!postQuip) postSay(winWho, 'win', true);            // skipped to TAP: the winner still gets the last word
+      if (!postQuip) postSay(winWho, 'win');                  // skipped to TAP: the winner still gets the last word
       return tapPhase(C, T2, group);
     }).then(function () {
       C.root.removeEventListener('pointerdown', onDown);
       quipClear(C); hideBanner(C);
-      clearTimeout(C._qT1); clearTimeout(C._qT2);
+      clearTimeout(C._qT1); clearTimeout(C._qT2); (C._qWait || []).forEach(clearTimeout);
       if (C.root.parentNode) C.root.parentNode.removeChild(C.root);
       if (LAST) LAST.goneAt = performance.now();
       if (CUR === C0) CUR = null;
@@ -1893,14 +2010,18 @@
         LAST.tapAt = performance.now();
         var shownAt = LAST.tapAt;
         A().sound('tapReady');
-        var armT = setTimeout(function () { armed = true; b.dataset.armed = '1'; }, 350);
+        var TSx = TS() || {}, ARM = TSx.tapArm != null ? TSx.tapArm : 250;
+        var armT = setTimeout(function () { armed = true; b.dataset.armed = '1'; }, ARM);
         var pulseT = setTimeout(function () { b.classList.add('pulse'); }, 600);
         var auto = (A().settings && A().settings.battleAuto) || 0;
+        // V52:speed — Auto (the default since V52) closes the result by itself after tapAuto[setting] ms (quick 0.45 s · slow
+        // 1.4 s at Normal); TAP stays as «close now». Hot-seat keeps the tap (the screen is shared).
+        var autoMs = auto && TSx.tapAuto ? (TSx.tapAuto[auto] != null ? TSx.tapAuto[auto] : auto * 1000) : auto * 1000;
         if (auto && !C.hotseat) {
           var ringEl2 = h('span.tap-ring', { 'data-testid': 'tap-ring' });
-          ringEl2.style.animationDuration = auto + 's';
+          ringEl2.style.animationDuration = (autoMs / 1000) + 's';
           b.appendChild(ringEl2);
-          autoT = setTimeout(function () { close(true); }, auto * 1000);
+          autoT = setTimeout(function () { close(true); }, autoMs);
         }
         function key(e) {
           if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (e.type === 'keydown' && !e.repeat) close(false); }
@@ -1912,11 +2033,13 @@
         b.addEventListener('pointerdown', function () { pressedOn = true; });
         function click(e) { e.stopPropagation(); e.preventDefault(); if (pressedOn) armed = true; close(false); }
         function close(force) {
-          /* V51:debug — armed by elapsed time, not by the 350 ms timer alone: on a loaded phone the timer fires late and a
-             deliberate tap at 0.6 s was dropped ("TAP doesn't respond"). A carry-over tap in the first 350 ms is still ignored. */
-          if (!armed && performance.now() - shownAt >= 350) armed = true;
-          if (closed || (!armed && !force)) return;
+          /* V51:debug — armed by elapsed time, not by the timer alone: on a loaded phone the timer fires late and a deliberate
+             tap was dropped ("TAP doesn't respond"). A carry-over tap in the first tapArm ms is still ignored. */
+          if (!armed && performance.now() - shownAt >= ARM) armed = true;
+          if (closed || (!armed && !force)) return false;
           closed = true;
+          C.tapClose = null;
+          TL.kill();                                         // V52:speed — beats still pending (K.O. flyers, last quips) stop here
           clearTimeout(armT); clearTimeout(pulseT); clearTimeout(autoT);
           document.removeEventListener('keydown', key, true);
           b.removeEventListener('click', click);
@@ -1926,7 +2049,9 @@
           C.setPhase('out');
           C.root.classList.add('out');
           wait(TT.fade).then(resolve);
+          return true;
         }
+        C.tapClose = function (force, stage, fresh) { if (stage && fresh) armed = true; if (stage && !armed && performance.now() - shownAt < ARM) return false; return close(force); };
         document.addEventListener('keydown', key, true);
         b.addEventListener('click', click);
         TEST.cont = function () { close(true); };
@@ -2055,23 +2180,37 @@
     g.fig = { att: rel(C.fAtt, st), def: rel(C.fDef, st) };
     g.pl = [rel(C.pAtt, st), rel(C.pDef, st)];
     g.tray = rel(C.tray, st); g.hz = rel(C.hz, st); g.tap = rel(C.tap, st); g.x = C.x && C.x.parentNode ? rel(C.x, st) : null;
+    if (C.sAtt && C.sAtt.box && C.sDef && C.sDef.box) g.box = { att: rel(C.sAtt.box, C.tray), def: rel(C.sDef.box, C.tray) };   // V52:speed — for marginFly
     g.font = g.desk ? 20 : (H <= 700 ? 12.5 : 14);
     g.need = Math.round(g.font * 1.18 * 2 + (g.desk ? 22 : 14));
     var figTop = Math.min(g.fig.att[1], g.fig.def[1]), plTop = Math.min(g.pl[0][1], g.pl[1][1]), plBot = Math.max(g.pl[0][3], g.pl[1][3]);
     g.laneA = [6, Math.min(figTop, plTop) - 6];
-    if (g.laneA[1] - g.laneA[0] < g.need) {           // no room over the plates → open the lane under them (phone)
-      var lane = figTop - 6 - (plBot + 4), short = g.need - lane;
-      if (short > 0) {
-        var hA = g.fig.att[3] - g.fig.att[1], cut = Math.min(Math.ceil(short), Math.round(hA * 0.2));
-        [C.fAtt, C.fDef].forEach(function (f) { f.style.height = Math.round(f.getBoundingClientRect().height - cut) + 'px'; });
-        g.fig = { att: rel(C.fAtt, st), def: rel(C.fDef, st) };
-        figTop = Math.min(g.fig.att[1], g.fig.def[1]);
-        g.shrunk = cut;
-      }
+    if (g.laneA[1] - g.laneA[0] < g.need) {           // no room over the plates (short phones): the banner's lane is under them
       g.laneA = null;
       g.laneB = [Math.max(plBot + 4, 4), figTop - 6];
     }
     g.laneC = g.tray && g.tap ? [g.tray[3] + 8, g.tap[1] - 8] : null;
+    /* V52:speed (owner: «диалоги в поп-ап окне боя — всегда снизу в одном месте»): ONE quip lane at the foot of the arena, just
+       over the dice tray, the attacker's bubble on its fighter's half and the defender's on the other (3 lines at most). The
+       fighters stand a little higher and a little smaller to open it (their heads stay where they were; ≤ 22 % of their
+       height); every line — the first exchange, the winner's, the loser's — appears there, so the eye never hunts for it. */
+    g.qFont = g.desk ? 16 : (H <= 700 ? 11.5 : 12.5);
+    g.qNeed = Math.round(g.qFont * 1.2 * 3 + (g.desk ? 20 : 13));
+    if (g.tray) {
+      var feet = Math.max(g.fig.att[3], g.fig.def[3]), room = g.tray[1] - 8 - feet, lift = Math.max(0, g.qNeed + 4 - room);
+      var hF = Math.min(g.fig.att[3] - g.fig.att[1], g.fig.def[3] - g.fig.def[1]);
+      lift = Math.min(Math.ceil(lift), Math.round(hF * 0.22));
+      if (lift > 0) {
+        [C.fAtt, C.fDef].forEach(function (f) {
+          var cs = getComputedStyle(f), top0 = parseFloat(cs.top) || 0, h0 = f.getBoundingClientRect().height;
+          f.style.top = Math.round(top0 - lift) + 'px'; f.style.height = Math.round(h0 - lift) + 'px';
+        });
+        g.fig = { att: rel(C.fAtt, st), def: rel(C.fDef, st) };
+        g.lifted = lift;
+      }
+      g.laneQ = [g.tray[1] - 6 - g.qNeed, g.tray[1] - 6];
+    }
+    if (C.fitNames && !C._fitDone) { C._fitDone = true; try { C.fitNames(); } catch (e) { /* layout-less test DOM */ } }   // V52:speed
     if (!tapOn) C.tap.classList.remove('on');
     ['show-f', 'show-p', 'show-s', 'show-h'].forEach(function (c) { if (!had[c]) root.classList.remove(c); });
     root.classList.remove('v5-measure');
@@ -2080,14 +2219,15 @@
   }
   /** V5 fixer: the result word (and the K.O. line / TRADE tag under it) sits UNDER both faces — on the chests, above the
       dice tray — instead of at a fixed % that stamped it across the heads on phones and at 1280×720 */
-  function placeWord(C) {
+  function placeWord(C) { later(function () { placeWord0(C); }); }
+  function placeWord0(C) {
     var g = C.geo; if (!g || !g.fig || !C.word) return;
     // the art has head-room: on the small phone fighters the chin sits near 60 % of the box (faceBox's 45 % is the VFX no-draw zone)
     var fr = g.desk ? 0.45 : 0.6, faceBot = Math.max(g.fig.att[1] + (g.fig.att[3] - g.fig.att[1]) * fr, g.fig.def[1] + (g.fig.def[3] - g.fig.def[1]) * fr);
     var wh = C.word.offsetHeight || 48, sh = C.sub && C.sub.textContent ? C.sub.offsetHeight : 0;
     var th = C.trade && C.trade.parentNode ? C.trade.offsetHeight : 0;
     var below = (th ? th + 6 : 0) + (sh ? sh + 4 : 0);
-    var floor = (g.tray ? g.tray[1] : g.H) - 4;
+    var floor = (g.laneQ ? g.laneQ[0] : (g.tray ? g.tray[1] : g.H)) - 4;     // V52:speed — over the quip lane
     var room = floor - faceBot - 2 - below;
     if (room > 0 && wh > room && C.word.offsetHeight) {   // not enough room under the faces: a smaller word, not one across them
       var fs = parseFloat(getComputedStyle(C.word).fontSize) || 40;
@@ -2117,62 +2257,51 @@
     try { return L.pick(as.army, as.slot, kind, seed, ui().lang()) || ''; } catch (e) { return ''; }
   }
   function quipsOn() { var k = kOf(); return k > 0.15; }
-  /** show one bubble. who 'att'|'def'; kind pre|preDef|win|lose; o = {post, dur (ms, 0 = until closed)} → the element or null */
+  /** show one bubble in the bottom lane (V52:speed). who 'att'|'def'; kind pre|preDef|win|lose; o = {post, dur (ms, 0 = until
+      replaced / closed)} → the element, {deferred:true} (it waits for the first exchange's minimum time) or null.
+      Each fighter owns its half of the lane: a new line replaces the one already in that half — except a first-exchange line
+      younger than quips.preMin, which the new line waits for. */
   function quip(C, who, kind, o) {
     o = o || {};
     if (!C || !C.geo || !quipsOn() || (C.root && !C.root.parentNode)) return null;
+    var g = C.geo, L = g.laneQ;
+    if (!L) return null;
     var p = who === 'att' ? C.att : C.def, text = quipLine(C, p, kind);
     if (!text) return null;
-    var g = C.geo, lanes = o.post ? ['A', 'C', 'B'] : ['A', 'B'];
-    var fig = g.fig[who], team = who === 'att' ? C.tmAtt : C.tmDef, cx = (fig[0] + fig[2]) / 2;
-    // the super banner owns the middle of the top lane: a pre-throw line goes beside it (above its own fighter), else it waits
-    var banBox = C.banner && C.banner.dataset.on === '1' && !o.post ? banRect(C.banner) : null;
-    if (!o.retry) quipClear(C, 'pre');                    // post lines keep each other: the next one finds a free lane
-    var el = h('div.quip', { 'data-testid': 'quip', 'data-kind': kind, 'data-who': who, 'data-team': team, role: 'status' });
-    var nm = h('b.q-name', (who === 'att' ? C.chAtt : C.chDef).name);
-    el.appendChild(nm); el.appendChild(h('span.q-txt', text));
-    el.style.fontSize = g.font + 'px';
+    var fig = g.fig[who], team = who === 'att' ? C.tmAtt : C.tmDef, cx = (fig[0] + fig[2]) / 2, left = cx < g.W / 2, slot = left ? 'L' : 'R';
+    var QT = (TS() || {}).quips || { preMin: 1800 }, now = performance.now();
+    var cur = (C.quips || []).filter(function (q) { return !q._gone && q._slot === slot; })[0];
+    if (cur && cur._phase === 'pre' && o.post && !o.waited) {
+      var age = now - (cur._at || now);
+      if (age < QT.preMin) {
+        var tid = setTimeout(function () { quip(C, who, kind, Object.assign({}, o, { waited: true })); }, QT.preMin - age);
+        (C._qWait = C._qWait || []).push(tid);
+        return { deferred: true };
+      }
+    }
+    if (cur) quipHide(cur);
+    var el = h('div.quip.lane-q', { 'data-testid': 'quip', 'data-kind': kind, 'data-who': who, 'data-team': team, 'data-lane': 'Q', role: 'status' });
+    el.appendChild(h('b.q-name', (who === 'att' ? C.chAtt : C.chDef).name));
+    el.appendChild(h('span.q-txt', text));
+    el.style.fontSize = g.qFont + 'px';
+    var half = g.W / 2, maxW = Math.max(120, Math.min(g.desk ? 400 : half - 14, half - 14));
+    el.style.maxWidth = maxW + 'px';
     el.style.visibility = 'hidden';
     C.stage.appendChild(el);
-    var maxW = Math.min(g.desk ? 380 : g.W - 20, g.W - 20);
-    el.style.maxWidth = maxW + 'px';
-    var placed = null, others = (C.quips || []).filter(function (q) { return !q._gone && q._box; }).map(function (q) { return q._box; });
-    var blocked = false;
-    for (var i = 0; i < lanes.length && !placed; i++) {
-      var L = lanes[i] === 'A' ? g.laneA : lanes[i] === 'B' ? g.laneB : g.laneC;
-      if (!L) continue;
-      if (lanes[i] === 'B' && o.post && blocked) continue;   // lane B hugs the heads (the victor's hop reaches it): replace the older line instead
-      el.classList.toggle('lane-c', lanes[i] === 'C');
-      var w = el.offsetWidth, hh = el.offsetHeight;
-      if (lanes[i] !== 'B' && L[1] - L[0] < hh) continue;
-      var x = Math.max(8, Math.min(g.W - 8 - w, cx - w / 2));
-      var y = lanes[i] === 'C' ? L[0] : L[1] - hh;
-      var box = [x, y, x + w, y + hh];
-      if (g.x && hit(box, g.x, -2) && !o.post) { x = Math.max(8, g.x[0] - 8 - w); box = [x, y, x + w, y + hh]; }
-      if (hit(box, g.fig.att, 2) || hit(box, g.fig.def, 2)) { if (lanes[i] !== 'B') continue; y = Math.min(g.fig.att[1], g.fig.def[1]) - 2 - hh; box = [x, y, x + w, y + hh]; }
-      if (banBox && hit(box, banBox, -2)) {                 // slide off the banner, toward this fighter's side of the screen
-        x = cx < (banBox[0] + banBox[2]) / 2 ? banBox[0] - 8 - w : banBox[2] + 8;
-        if (x < 8 || x > g.W - 8 - w) continue;
-        box = [x, y, x + w, y + hh];
-        if (hit(box, g.fig.att, 2) || hit(box, g.fig.def, 2)) continue;
-      }
-      if (others.some(function (b) { return hit(box, b, -3); })) { blocked = true; continue; }   // never on top of a bubble still showing
-      placed = { lane: lanes[i], x: x, y: y, w: w, h: hh };
-    }
-    if (!placed && others.length && o.post && !o.retry) {           // no free lane: the older bubble yields to the new speaker
-      el.remove(); (C.quips || []).forEach(function (q) { if (q._box) quipHide(q); });
-      return quip(C, who, kind, Object.assign({}, o, { retry: true }));
-    }
-    if (!placed) { el.remove(); return null; }
-    el._box = [placed.x, placed.y, placed.x + placed.w, placed.y + placed.h];
-    el.dataset.lane = placed.lane;
-    el.style.left = Math.round(placed.x) + 'px'; el.style.top = Math.round(placed.y) + 'px';
-    el.style.setProperty('--tail', Math.round(Math.max(14, Math.min(placed.w - 14, cx - placed.x))) + 'px');
-    el.classList.add(placed.lane === 'C' ? 'tail-up' : 'tail-down');
-    el.style.visibility = '';
-    if (!reduced() && el.animate) el.animate([{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'scale(1.06)', offset: 0.7 }, { opacity: 1, transform: 'scale(1)' }], { duration: 220, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+    later(function () {                                        // V52:speed (round 2) — a skip places it at the next frame
+      if (el._gone || !el.parentNode) return;
+      var w = Math.min(el.offsetWidth, maxW), hh = el.offsetHeight;
+      var x = left ? Math.max(8, Math.min(half - 6 - w, cx - w / 2)) : Math.max(half + 6, Math.min(g.W - 8 - w, cx - w / 2));
+      var y = L[0];
+      el._box = [x, y, x + w, y + hh];
+      el.style.left = Math.round(x) + 'px'; el.style.top = Math.round(y) + 'px';
+      el.style.setProperty('--tail', Math.round(Math.max(14, Math.min(w - 14, cx - x))) + 'px');
+      el.classList.add('tail-up');
+      el.style.visibility = '';
+      if (!reduced() && el.animate) el.animate([{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'scale(1.06)', offset: 0.7 }, { opacity: 1, transform: 'scale(1)' }], { duration: 200, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+    });
     el.addEventListener('pointerdown', function (e) { e.stopPropagation(); quipHide(el); });
-    el._phase = o.post ? 'post' : 'pre';
+    el._phase = o.post ? 'post' : 'pre'; el._slot = slot; el._at = now;
     (C.quips = C.quips || []).push(el);
     if (o.dur) el._t = setTimeout(function () { quipHide(el); }, o.dur);
     return el;
@@ -2192,15 +2321,16 @@
   }
   function quipClear(C, phase) { (C && C.quips || []).forEach(function (q) { if (!phase || q._phase === phase) quipHide(q); }); }
   function quipDur(text) { var k = kOf() || 1; return Math.round((String(text || '').length > 30 ? 1150 : 950) * Math.max(0.7, Math.min(1, k))); }
-  /** the pre-throw exchange: attacker «pre», then defender «preDef» (each ~0.9–1.15 s); starts after `delay` ms */
+  /** the pre-throw exchange (V52:speed): the attacker's «pre» on the first frame, the defender's «preDef» 250 ms later, side
+      by side in the bottom lane; both stay through the throw and the spin (≥ quips.preMin) until the result lines replace them */
   function preQuips(C, delay) {
     if (!quipsOn() || !BC.lines) return;
     clearTimeout(C._qT1); clearTimeout(C._qT2);
-    C._qT1 = setTimeout(function () {
-      var q1 = quip(C, 'att', 'pre', { dur: 1 }); var d1 = q1 ? quipDur(q1.textContent) : 0;
-      if (q1) { clearTimeout(q1._t); q1._t = setTimeout(function () { quipHide(q1); }, d1); }
-      C._qT2 = setTimeout(function () { var q2 = quip(C, 'def', 'preDef', { dur: 1 }); if (q2) { clearTimeout(q2._t); q2._t = setTimeout(function () { quipHide(q2); }, quipDur(q2.textContent)); } }, d1 + 60);
-    }, delay || 0);
+    var go1 = function () { quip(C, 'att', 'pre', {}); };
+    /* V52:speed — the first line goes up on the screen's first frame (rAF), not inside the mount task: its size read forced a
+       full layout of the freshly built screen there */
+    if (delay) C._qT1 = setTimeout(go1, delay); else if (typeof requestAnimationFrame === 'function') requestAnimationFrame(go1); else go1();
+    C._qT2 = setTimeout(function () { quip(C, 'def', 'preDef', {}); }, (delay || 0) + 250 * Math.max(0.6, kOf() || 1));
   }
 
   /* ---------------------------------------------------------------- (3) supers: row, banner, elixir strip */
@@ -2244,10 +2374,14 @@
       C.supBtn[op.slot] = b; row.appendChild(b);
     });
     // a long hero super name («НИКТО НЕ ПРОЙДЁТ», "DRAGONFLY CHARGE") wraps onto two smaller lines instead of «НИКТО Н…»
+    // V52:speed — all writes, then all reads, then the writes: one layout, not one per name; run by measure() (every intro
+    // class on) and once more 250 ms later (the display font may land late)
     var fitNames = function () {
-      Array.prototype.forEach.call(row.querySelectorAll('.sb-n'), function (n) { n.classList.remove('two'); if (n.scrollWidth > n.clientWidth + 1) n.classList.add('two'); });
+      var ns = Array.prototype.slice.call(row.querySelectorAll('.sb-n'));
+      ns.forEach(function (n) { n.classList.remove('two'); });
+      ns.filter(function (n) { return n.scrollWidth > n.clientWidth + 1; }).forEach(function (n) { n.classList.add('two'); });
     };
-    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(function () { fitNames(); setTimeout(fitNames, 250); });
+    C.fitNames = function () { fitNames(); setTimeout(function () { if (row.isConnected) fitNames(); }, 250); };
     return row;
   }
   function bannerEl(C, op, team) {
@@ -2270,7 +2404,7 @@
     if (!g.laneA && (!L || L[1] - L[0] < bh) && g.fig && g.tray) {
       // small phones: no room between the plates and the heads — the banner would cover both elixir strips and the odds chip;
       // it goes on the fighters' bodies instead (under the faces, over the tray), where the result word lands later
-      var faceBot = Math.max(faceBox(g.fig.att)[3], faceBox(g.fig.def)[3]), floor = g.tray[1] - 4;
+      var faceBot = Math.max(faceBox(g.fig.att)[3], faceBox(g.fig.def)[3]), floor = (g.laneQ ? g.laneQ[0] : g.tray[1]) - 4;
       bTop = Math.min(floor, Math.max(faceBot + bh + 2, (faceBot + floor) / 2 + bh / 2));
     }
     b.style.top = Math.round(bTop) + 'px';
@@ -2383,7 +2517,8 @@
   /** the read beat's margin: «+7» flies from the winner's die to the loser's (an arrow shows who beat whom), then the ❤ it
       costs pops at the loser's die («−2 ❤» · «Без урона» · «Броня треснула») */
   function marginFly(C, winS, losS, m, lost, ev, fast, k) {
-    var a = rel(winS.box, C.tray), b = rel(losS.box, C.tray);
+    // V52:speed (round 2) — the two dice boxes, measured once with the screen (measure): no forced layout here
+    var gb = C.geo && C.geo.box, a = gb ? gb[winS === C.sAtt ? 'att' : 'def'] : rel(winS.box, C.tray), b = gb ? gb[losS === C.sAtt ? 'att' : 'def'] : rel(losS.box, C.tray);
     if (!a || !b) return;
     var txt = (m > 0 ? '+' : m < 0 ? '−' : '±') + Math.abs(m), dir = (b[0] + b[2]) / 2 >= (a[0] + a[2]) / 2 ? 1 : -1;
     var fl = h('div.m-fly.stroke', { 'data-testid': 'margin-fly', 'data-m': String(m), 'data-dir': dir > 0 ? 'r' : 'l' }, h('b', txt), h('i', '➜'));
@@ -2735,8 +2870,10 @@
             B.setState(ctx.state);
             B.lift(ev.attId, false);
             if (V.refreshChrome) V.refreshChrome();
+            /* V52:speed — the K.O. move-in hop and the winner moment play on the board WHILE the turn moves on (they used to
+               hold it ~1 s: hop 440 ms + up to 600 ms of winner moment before the AI could start / the board unlocked) */
             var after = moveIn && k ? B.hop(moveIn.id, moveIn.from, moveIn.to) : Promise.resolve();
-            return after.then(function () {
+            after.then(function () {
               if (!res || !k) return null;
               var zone = res.zone, victorId = res.deathDef ? ev.attId : (res.deathAtt ? ev.defId : null);
               var team = function (id) { var pc = ctx.state.board.filter(function (q) { return q && q.id === id; })[0]; return pc ? ui().team(pc.side, ctx.state) : 'tk'; };
@@ -2746,7 +2883,8 @@
               else if (zone === 'miss') winnerP = winner(sqOf(ev.defId), 'miss', { id: ev.defId, ids: [ev.defId], view: V });
               else winnerP = winner(sqOf(ev.attId), 'clash', { id: ev.attId, ids: res.kind === 'backfire' ? [ev.attId] : [ev.attId, ev.defId], view: V });
               return null;
-            });
+            }).catch(function (e) { console.warn(e); });
+            return null;
           });
         }
         if (ev.t === 'duel' || ev.t === 'timeUp') return null;          // played by BC.fx.timeUp
@@ -2762,7 +2900,8 @@
       closeCur();
       /* the board takes taps at once; when the AI moves next it waits for the winner moment to settle a little */
       var next = ctx.state && !ctx.state.over && BC.match && BC.match.isHuman && !BC.match.isHuman(ctx.state.turn);
-      if (winnerP && next && !reduced()) return Promise.race([winnerP, wait(600)]);
+      var ww = ((TS() || {}).after || {}).winnerWait || 0;          // V52:speed — the AI's own think floor is the pause now
+      if (winnerP && next && !reduced() && ww > 0) return Promise.race([winnerP, wait(ww)]);
       return null;
     });
   }
@@ -2773,7 +2912,7 @@
   }
 
   return { fx: { play: play, preRoll: preRoll, closeAll: closeAll, screenState: scrState, timeUp: timeUp, winner: winner, cinematic: cinematic, scaleRoll: scaleRoll, buildScale: buildScale, stamp: stamp,
-    burst: burst, shake: shake, flyer: flyer, DIAL: DIAL, dialPos: dialPos, inGold: inGold, hopPlan: hopPlan, zonesFor: zonesFor, zonesOf: zonesOf, ARC: ARC, PERIOD: PERIOD, fOf: fOf, fitWord: fitWord, _test: TEST,
+    burst: burst, shake: shake, flyer: flyer, DIAL: DIAL, stopIdle: stopIdle, dialPos: dialPos, inGold: inGold, hopPlan: hopPlan, zonesFor: zonesFor, zonesOf: zonesOf, ARC: ARC, PERIOD: PERIOD, fOf: fOf, fitWord: fitWord, _test: TEST,
     current: function () { return CUR; }, timeline: timeline, groupOf: groupOf, tradeOf: tradeOf, stripInfo: stripInfo, chipsOf: chipsOf, headOf: headOf,
     VFX_KIND: VFX_KIND, VFX_ART: VFX_ART, armySlot: armySlot, supAimOf: supAimOf, vfxSprite: vfxSprite, hitRect: hit } };       // V5:battle pure parts
 });

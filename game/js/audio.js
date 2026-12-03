@@ -560,8 +560,8 @@
   const ONSET_SEC = { ktp: 0.025, gdb: 0.05, chj: 0.05, s: 0.12, sh: 0.11, h: 0.04, r: 0, hum: 0.06 };
   function onsetSec(on) { return !on ? 0 : (/^glide/.test(on) ? 0.04 : (ONSET_SEC[on] || 0)); }
   /** pure render: cryRender(voice | id, sr = 22050) → { data: Float32Array, lastAt } (deterministic, ≤ 1.4 s, peak .9) */
-  function cryRender(voice, sr) {
-    const id = typeof voice === 'string' ? voice : null;
+  function cryRender(voice, sr, seedId) {
+    const id = typeof voice === 'string' ? voice : (seedId || null);   // V52:speed — seedId: the same render from a resolved voice (worker)
     const v = voiceOf(voice);
     if (!v) return null;
     sr = sr || 22050;
@@ -1052,8 +1052,70 @@
     const first = ['tap', 'hyoshigi', 'tablaNa', 'taikoDon', 'koto', 'bayan', 'sitar', 'wood', 'tablaTin', 'land', 'katana', 'ghungroo',
       'whooshUp', 'whoosh', 'taikoBig', 'tablaDha', 'shaku', 'bansuri', 'steel', 'manjira', 'heartBreak', 'cardLift', 'spirit', 'crown'];
     const order = first.concat(Object.keys(PRIMS).filter(function (k) { return first.indexOf(k) < 0; }));
-    order.forEach(function (name) { idleQ(function () { ensureBuffer(name); }); });
+    const sr = S.ctx ? S.ctx.sampleRate : 48000;
+    order.forEach(function (name) { if (!awRender(name, sr)) idleQ(function () { ensureBuffer(name); }); });   // V52:speed — the worker first
   }
+  // ===== V52:speed — the synth worker =====
+  /* The static primitives (≈ 60 of them, 3–120 ms of sample-by-sample DSP each on a 4× phone) render in a Worker that
+     importScripts this very file (dev: js/audio.js; the built page: audio-core.js next to late.js) — over http(s) only; on
+     file://, an error or no Worker they render in the idle queue as before. The main thread only wraps the returned samples
+     in AudioBuffers (≈ 1 ms). Cries / grunts (roster-dependent, Off by default) stay in the idle queue. */
+  const SELF_SRC = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src) || '';
+  const AW = { w: null, dead: false, ok: false, pend: {} };
+  function awUrl() {
+    const L = G.BC && G.BC.late;
+    const u = L && L.base ? L.base + 'audio-core.js' : (/\/js\/audio\.js(\?.*)?$/.test(SELF_SRC) ? SELF_SRC : '');
+    return /^https?:/.test(u) ? u : null;
+  }
+  const AW_SHIM = 'self.onmessage=function(e){var d=e.data,x=null,la=0;try{if(d.voice){var r=self.BC.audio.synth.cryRender(d.voice,d.sr,d.cry);x=r?r.data:null;la=r?r.lastAt:0}' +
+    'else x=self.BC.audio.synth.render(d.name,d.sr);x=x?new Float32Array(x):null}catch(err){x=null}' +
+    'self.postMessage({name:d.name,sr:d.sr,data:x,lastAt:la,cry:!!d.voice},x?[x.buffer]:[])};self.postMessage({ready:1});';
+  function awStart() {
+    if (AW.w || AW.dead) return AW.w;
+    const url = awUrl();
+    if (!url || typeof G.Worker === 'undefined' || typeof G.Blob === 'undefined' || !G.URL || !G.URL.createObjectURL) { AW.dead = true; return null; }
+    try { AW.w = new G.Worker(G.URL.createObjectURL(new G.Blob(['importScripts(' + JSON.stringify(url) + ');' + AW_SHIM], { type: 'text/javascript' }))); }
+    catch (e) { AW.dead = true; AW.w = null; return null; }
+    AW.w.onmessage = function (e) {
+      const d = e.data || {};
+      if (d.ready) { AW.ok = true; return; }
+      const key = d.name + '@' + d.sr;
+      delete AW.pend[key];
+      if (d.cry) { if (d.data && !CRY_CACHE[key]) CRY_CACHE[key] = { data: d.data, lastAt: d.lastAt }; if (S.ctx && CRY_CACHE[key]) ensureBuffer(d.name); return; }
+      if (d.data && !CACHE[key]) CACHE[key] = d.data;
+      if (S.ctx && d.sr === S.ctx.sampleRate && PRIMS[d.name]) ensureBuffer(d.name);
+    };
+    AW.w.onerror = function (e) { if (e && e.preventDefault) e.preventDefault(); awFail(); };
+    return AW.w;
+  }
+  /** the worker is gone: whatever it still owed goes back to the idle queue */
+  function awFail() {
+    AW.dead = true;
+    try { if (AW.w) AW.w.terminate(); } catch (e) { /* gone */ }
+    AW.w = null;
+    const owed = Object.keys(AW.pend); AW.pend = {};
+    owed.forEach(function (k) { const name = k.split('@')[0]; idleQ(function () { ensureBuffer(name); }); });
+  }
+  /** render a static primitive off the main thread; false = do it here */
+  function awRender(name, sr) {
+    if (!PRIMS[name] || !awStart()) return false;
+    const key = name + '@' + sr;
+    if (CACHE[key] || AW.pend[key]) return true;
+    AW.pend[key] = 1;
+    try { AW.w.postMessage({ name: name, sr: sr }); } catch (e) { delete AW.pend[key]; return false; }
+    return true;
+  }
+  /** a voice's cry off the main thread too (the voice is resolved here: the worker has no roster); false = do it here */
+  function awCry(id) {
+    const name = 'cry:' + id, key = name + '@22050';
+    if (CRY_CACHE[key] || AW.pend[key]) return true;
+    const v = voiceOf(id);
+    if (!v || !awStart()) return false;
+    AW.pend[key] = 1;
+    try { AW.w.postMessage({ name: name, sr: 22050, voice: JSON.parse(JSON.stringify(v)), cry: id }); } catch (e) { delete AW.pend[key]; return false; }
+    return true;
+  }
+  // ===== /V52:speed =====
   // ===== V51:debug — the idle queue =====
   /* Each primitive / cry render is one synchronous 3–30 ms block (×4–6 on a slow phone): run under setTimeout(0) they landed
      inside the first battles as 50–120 ms frames. Now one job runs per idle period (requestIdleCallback, a 40 ms timer
@@ -1062,6 +1124,9 @@
   const IQ = { jobs: [], on: false };
   function idleBusy() {
     const d = G.document;
+    // V52:speed — nor while a ply plays or the AI thinks (BC.match busy / playing): a 30–120 ms render there was a long frame
+    const m = G.BC && G.BC.match;
+    if (m && (m._playing || m.busy)) return true;
     return !!(d && (d.hidden || (d.documentElement && d.documentElement.classList && d.documentElement.classList.contains('cine-on') && (!d.querySelector || d.querySelector('.cine')))));
   }
   function idlePump(dl) {
@@ -1169,7 +1234,7 @@
   /** render the cry prims of these voices one per tick (≈ 15–30 ms each) so a match start never janks */
   function prerenderVoices(ids) {
     const list = (ids || []).filter(Boolean).slice();
-    list.forEach(function (id) { idleQ(function () { dynPrim('cry:' + id, 22050); if (S.ctx) ensureBuffer('cry:' + id); }); });   // V51:debug — idle queue
+    list.forEach(function (id) { if (!awCry(id)) idleQ(function () { dynPrim('cry:' + id, 22050); if (S.ctx) ensureBuffer('cry:' + id); }); });   // V51:debug — idle queue · V52:speed — the worker first
     return list.length;
   }
 

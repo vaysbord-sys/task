@@ -52,25 +52,25 @@ test('teeterFor picks the neighbour whose zone differs most from the result zone
 /* V4 (docs/V4-combat.md §3.2) + V41 (owner N4) + V5 (owner: "spin both dice half a second longer"): two dice, each a PURE
    pose of time — the attacker die lands at 1050 ms; the defender die (thrown at 1100) takes 900 ms with a longer teeter (it
    decides). Each tumble is +250 ms over V41. Faces stay an input. The tumble is a free spin about a random 3D axis. */
-test('V5 timing2: att fly 110 · tumble 740 · teeter 120 · tip 80 → land 1050; def fly 100 · tumble 590 · teeter 150 · tip 60 → 900; Fast ×0.5', () => {
+test('V52 timing2 (THE timing table, BC.timing.NORMAL.dice): att fly 90 · tumble 420 · teeter 90 · tip 60 → land 660; def fly 80 · tumble 420 · teeter 110 · tip 50 → 660; Fast ×0.5', () => {
   const a = D.timing2('att', 1), d = D.timing2('def', 1);
-  assert.deepEqual([a.fly, a.tumble, a.teeter, a.tip, a.land], [110, 740, 120, 80, 1050]);
-  assert.deepEqual([d.fly, d.tumble, d.teeter, d.tip, d.land], [100, 590, 150, 60, 900]);
+  assert.deepEqual([a.fly, a.tumble, a.teeter, a.tip, a.land], [90, 420, 90, 60, 660]);
+  assert.deepEqual([d.fly, d.tumble, d.teeter, d.tip, d.land], [80, 420, 110, 50, 660]);
   assert.ok(d.teeter > a.teeter, 'the second die teeters longer');
-  assert.equal(D.timing2('att', 0.5).land, 525);
-  assert.equal(D.timing2('def', 0.5).land, 450);
-  assert.equal(D.timing2('att', 1, true).land, 400, 'reduced motion: 4 faces × 100 ms');
+  assert.equal(D.timing2('att', 0.5).land, 330);
+  assert.equal(D.timing2('def', 0.5).land, 330);
+  assert.equal(D.timing2('att', 1, true).land, 400, 'reduced motion: one 400 ms snap');
 });
 
-test('V5 timing2 extra: −250 gives back the V41 landings (800 / 650) for a throw that will be rerolled; the joint reroll tumble lands in 500 ms; rm ignores it', () => {
-  assert.equal(D.timing2('att', 1, false, -250).land, 800);
-  assert.equal(D.timing2('def', 1, false, -250).land, 650);
-  assert.equal(D.timing2('def', 1, false, -400).land, 500);
-  assert.equal(D.timing2('def', 0.5, false, -400).land, 250);
-  assert.equal(D.timing2('def', 1, true, -400).land, 400);
-  const P = D.plan2({ face: 7, seed: 99, role: 'def', extra: -400 });
-  assert.equal(P.tm.land, 500); assert.equal(D.poseAt(P, P.tm.total).phase, 'settled');
-  assert.ok(P.path.length >= 5, 'still a walk over adjacent faces');
+test('V52 timing2 extra: −200 (rerollCut) lands a rerolled first throw 200 ms early (460 / 460); the joint re-tumble (−260) lands in 400 ms; rm ignores it', () => {
+  assert.equal(D.timing2('att', 1, false, -200).land, 460);
+  assert.equal(D.timing2('def', 1, false, -200).land, 460);
+  assert.equal(D.timing2('def', 1, false, -260).land, 400);
+  assert.equal(D.timing2('def', 0.5, false, -260).land, 200);
+  assert.equal(D.timing2('def', 1, true, -260).land, 400);
+  const P = D.plan2({ face: 7, seed: 99, role: 'def', extra: -260 });
+  assert.equal(P.tm.land, 400); assert.equal(D.poseAt(P, P.tm.total).phase, 'settled');
+  assert.ok(P.path.length >= 3, 'still a walk over adjacent faces');
 });
 
 test('V41 plan2/poseAt: phases fly→tumble→teeter→tip→settle→settled, ends exactly on the face, pure; walk adjacent (reduced-motion fade)', () => {

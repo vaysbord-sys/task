@@ -10,7 +10,7 @@ const E = BC.engine;
 test('v41 N6: the STOP dial — one lap in 0.75 s at every speed, an 11 % gold arc, wrap-around handled', () => {
   assert.equal(FX.DIAL.lap, 750);
   assert.ok(Math.abs(FX.DIAL.gold - 0.11) < 1e-9);
-  assert.equal(FX.DIAL.idle, 3000, 'auto-STOP (no bonus) after 3 s');
+  assert.equal(FX.DIAL.idle, 2000, 'V52: auto-STOP (no bonus) after 2 s once the player engaged (Auto flow: 0.65 s, see v52-speed)');
   assert.equal(FX.dialPos(0), 0);
   assert.equal(FX.dialPos(375), 0.5);
   assert.equal(FX.dialPos(750), 0);

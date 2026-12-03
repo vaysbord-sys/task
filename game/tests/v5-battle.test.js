@@ -19,27 +19,28 @@ function duel(persona, el1, el2) {
     setup: { p1: [{ sq: 'd4', cls: persona.split('.')[1].replace(/\d+$/, ''), persona }, { sq: 'a1', cls: 'K' }], p2: [{ sq: 'e5', cls: 'P' }, { sq: 'h8', cls: 'K' }] } });
 }
 
-test('v5-battle 1: dice spin ~0.5 s longer, a 0.4 s read beat, K.O. TAP still inside the pace gate at every speed', () => {
+test('v5-battle 1 (V52): the dice spin ≤ 1.1 s (Fast ≤ 0.7 s) with a read beat, K.O. TAP ≤ 2 s at Normal', () => {
   const n = FX.timeline('ko', 'normal');
-  assert.ok(n.A >= 1000 && n.D >= 1950, 'both dice land ~0.5 s later than V41 (800 / 1500)');
-  assert.ok(n.R - n.cmp >= 400, 'zones + margin flyer get their own beat');
-  assert.ok(n.tap <= 5500, 'K.O. TAP ≤ 5.5 s at Normal (docs/V4-combat.md §0)');
+  assert.ok(n.cmp <= 1100 && n.D >= 900, 'both dice land, compared within 1.1 s');
+  assert.ok(n.R - n.cmp >= 150, 'zones + margin flyer get their own beat');
+  assert.ok(n.tap <= 2000, 'K.O. TAP ≤ 2 s at Normal');
   const f = FX.timeline('ko', 'fast');
   assert.equal(f.tap, Math.round(n.tap / 2));
+  assert.ok(f.cmp <= 700);
   assert.ok(FX.timeline('ko', 'turbo').tap <= 700);
   assert.ok(FX.timeline('ko', 'rm').tap <= 3000);
 });
 
-test('v5-battle 2: a rerolled throw keeps the TAP time — first faces land 250 ms early, the re-tumble ends at D', () => {
+test('v5-battle 2 (V52): a rerolled throw keeps the TAP time — first faces land rerollCut early, the re-tumble ends at D', () => {
   [['normal', 1], ['fast', 0.5]].forEach(([sp, k]) => {
-    const t = FX.timeline('minor', sp), cut = Math.round(250 * k);
-    assert.equal(D20.timing2('att', k, false, -250).land, t.A - cut, sp + ' first attacker face');
-    assert.equal(t.dStart - cut + D20.timing2('def', k, false, -250).land, t.D - t.reroll, sp + ' first defender face lands at D − reroll');
-    assert.equal(D20.timing2('def', k, false, -400).land, t.reroll, sp + ' the re-tumble lands exactly at D');
+    const t = FX.timeline('minor', sp), cut = Math.round(t.rerollCut);
+    assert.equal(D20.timing2('att', k, false, -Math.round(t.rerollCut / k)).land, t.A - cut, sp + ' first attacker face');
+    assert.equal(t.dStart - cut + D20.timing2('def', k, false, -Math.round(t.rerollCut / k)).land, t.D - t.reroll, sp + ' first defender face lands at D − reroll');
+    assert.equal(D20.timing2('def', k, false, Math.round(t.rerollExtra / k)).land, t.reroll, sp + ' the re-tumble lands exactly at D');
   });
   const rm = FX.timeline('minor', 'rm');
   assert.equal(rm.reroll, 300, 'reduced motion: the reroll adds a 300 ms snap');
-  assert.equal(D20.timing2('att', 1, true, -250).land, rm.A, 'reduced motion ignores the extra spin');
+  assert.equal(D20.timing2('att', 1, true, -200).land, rm.A, 'reduced motion ignores the extra spin');
 });
 
 test('v5-battle 3: the super row % is exact — every option\'s headline = engine odds with that option', () => {

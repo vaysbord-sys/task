@@ -125,22 +125,32 @@
   // ================================================================== V4: pure pose rolls (§3.2)
   function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
   function easeOut(p, e) { return 1 - Math.pow(1 - clamp(p, 0, 1), e || 2.2); }
-  /** Normal-speed presets (ms). 'att' lands at 1050 after the throw; 'def' takes 900 (thrown at 1100 → lands 2000). */
-  // V41 (owner N4) made both dice ~2 s quicker; V5 (owner): "after both dice are thrown, spin them half a second longer" —
-  // each die tumbles +250 ms (attacker lands 1050, defender 2000), so the pair reads as one longer, clearer throw.
-  var PRESET = {
-    att: { fly: 110, tumble: 740, teeter: 120, tip: 80, settle: 100, n: 8, bounces: [0.5, 0.2], squash: [0.18, 0.08, 0.04] },
-    def: { fly: 100, tumble: 590, teeter: 150, tip: 60, settle: 100, n: 7, bounces: [0.45, 0.18], squash: [0.16, 0.07, 0.035] }
+  /** Normal-speed presets (ms) — V52:speed: read from THE timing table (js/timing.js, BC.timing.NORMAL.dice). The attacker
+   *  die lands at 660 after the throw; the defender's, thrown at 300 while the attacker die still tumbles, lands 660 after
+   *  its own throw (D 960). History: V41 (owner N4) ~2 s quicker; V5 +250 ms each; V52 (owner: «в меню боя долго всё
+   *  крутится») both dice ≈ 40 % shorter AND overlapped — the same arc, tumble, teeter on an edge, tip and thunk. */
+  function TT() {
+    var g = typeof self !== 'undefined' ? self : (typeof globalThis !== 'undefined' ? globalThis : null);
+    if (g && g.BC && g.BC.timing) return g.BC.timing;
+    if (typeof module === 'object' && typeof require === 'function') { try { return require('./timing.js').timing; } catch (e) { /* standalone */ } }
+    return null;
+  }
+  var DICE = (TT() && TT().NORMAL.dice) || {
+    att: { fly: 90, tumble: 420, teeter: 90, tip: 60, settle: 80, n: 6, bounces: [0.5, 0.2], squash: [0.18, 0.08, 0.04] },
+    def: { fly: 80, tumble: 420, teeter: 110, tip: 50, settle: 80, n: 6, bounces: [0.45, 0.18], squash: [0.16, 0.07, 0.035] },
+    minTumble: 120, rm: 400
   };
+  var PRESET = { att: DICE.att, def: DICE.def };
   /** timing at speed k (Normal 1, Fast .5, turbo .1); rm = reduced motion (cross-fade through 4 faces, 100 ms each).
-   *  extra (Normal ms, scaled by k): added to the tumble — V5 reroll: the first throw drops the extra spin (−250) and the
-   *  second throw is a short joint tumble, so a rerolled battle keeps the same TAP time. Never below 120 ms of tumble. */
+   *  extra (Normal ms, scaled by k): added to the tumble — V5 reroll: the first throw drops some spin (rerollCut) and the
+   *  second throw is a short joint tumble (rerollExtra), so a rerolled battle keeps the same TAP time. Never below
+   *  DICE.minTumble ms of tumble. */
   function timing2(role, k, rm, extra) {
     var p = PRESET[role] || PRESET.att; k = k == null ? 1 : k;
     var o = { n: p.n, bounces: p.bounces, squash: p.squash };
-    if (rm) { o.fly = 0; o.tumble = 400; o.teeter = 0; o.tip = 0; o.settle = 0; o.n = 3; o.bounces = [0, 0]; o.squash = [0, 0, 0]; }
+    if (rm) { o.fly = 0; o.tumble = DICE.rm || 400; o.teeter = 0; o.tip = 0; o.settle = 0; o.n = 3; o.bounces = [0, 0]; o.squash = [0, 0, 0]; }
     else ['fly', 'tumble', 'teeter', 'tip', 'settle'].forEach(function (x) { o[x] = Math.round(p[x] * k); });
-    if (extra && !rm) { o.tumble = Math.max(Math.round(120 * k), o.tumble + Math.round(extra * k)); if (extra < 0) o.n = Math.max(4, o.n - Math.round(-extra / 120)); }
+    if (extra && !rm) { o.tumble = Math.max(Math.round((DICE.minTumble || 120) * k), o.tumble + Math.round(extra * k)); if (extra < 0) o.n = Math.max(3, o.n - Math.round(-extra / 120)); }
     o.roll = o.fly + o.tumble; o.land = o.roll + o.teeter + o.tip; o.total = o.land + o.settle; o.rm = !!rm;
     return o;
   }
@@ -260,7 +270,7 @@
     var sqw = document.createElement('div'); sqw.className = 'd20-sq'; el.appendChild(sqw);   // 2D squash wrapper (squash / hop / motion blur)
     // the canvas covers the die (circumradius 0.59·size, ×perspective) around the box centre; it grows with the die (grow / thunk).
     // Small on purpose: a rolling die re-uploads its canvas every frame (the commit cost is per pixel).
-    var DPR = Math.min(3, Math.max(1, (typeof window !== 'undefined' && window.devicePixelRatio) || 1)), HALF = 0;
+    var DPR0 = Math.min(3, Math.max(1, (typeof window !== 'undefined' && window.devicePixelRatio) || 1)), DPR = DPR0, HALF = 0;
     var cv = document.createElement('canvas'); cv.className = 'd20-cv';
     sqw.appendChild(cv);
     var ctx = cv.getContext ? cv.getContext('2d') : null;
@@ -270,6 +280,15 @@
       HALF = need;
       cv.style.width = cv.style.height = (2 * HALF) + 'px'; cv.style.left = cv.style.top = 'calc(50% - ' + HALF + 'px)';
       cv.width = cv.height = Math.round(2 * HALF * DPR);
+    }
+    /* V52:speed (round 2) — while the die flies and tumbles (motion-blurred, no face readable) its canvas is drawn at 1× the CSS
+       size, not the device's 2–3×: the rolling canvas is re-uploaded every frame and that commit cost is per pixel (CPU ×4,
+       phone DPR 2: commit ≈ 600 → 330 ms per battle). It is back at full resolution from the teeter on, where the number is read. */
+    function res(lo) {
+      var d = lo ? Math.min(DPR0, 1) : DPR0;
+      if (d === DPR) return;
+      DPR = d;
+      if (HALF) cv.width = cv.height = Math.round(2 * HALF * DPR);
     }
     var font = null, asc = 0, desc = 0;
     function fontStr() {
@@ -315,7 +334,22 @@
     var E2 = edge / 2, YC = h / 3 - 0.22 * edge - fs / 2;     // the number's box centre in face space (flex-end + 22% margin)
     function proj(p) { var k = PERSP / (PERSP - p[2]); return [(HALF + p[0] * k) * DPR, (HALF + p[1] * k) * DPR]; }
     function shade(c, k) { return 'rgb(' + Math.round(c[0] * k) + ',' + Math.round(c[1] * k) + ',' + Math.round(c[2] * k) + ')'; }
+    /* V52:speed — a die built (or snapped to a face) inside the battle screen's mount task draws on the next frame: the 2×10
+       face blits sat in the tap→popup long task. Animation poses still draw at once (they run inside rAF already). */
+    var lazyRaf = 0, dirty = false;
+    /* (a task of its own per die, not rAF: rAF callbacks share the frame's task with style / layout / paint) */
+    function renderSoon() { dirty = true; if (!lazyRaf) lazyRaf = setTimeout(function () { lazyRaf = 0; if (dirty) render(); }, 0); }
+    /* V52:speed (round 2) — a pose set from outside the die's own animation frame (a skip's snap, the read beat's grow, a
+       re-show) draws once, in the next frame: a skipped battle snapped, re-showed and grew both dice in ONE task — 4–6 full
+       canvas draws (~20–40 ms at CPU ×4) of which the screen only ever showed the last. Inside roll2's frame (tick) it draws at once. */
+    var tick = false, drawRaf = 0;
+    function drawSoon() {
+      dirty = true;
+      if (tick || typeof requestAnimationFrame !== 'function') { render(); return; }
+      if (!drawRaf) drawRaf = requestAnimationFrame(function () { drawRaf = 0; if (dirty) render(); });
+    }
     function render() {
+      dirty = false;
       if (!ctx) return;
       fit(S);
       if (!asc) metrics();
@@ -350,20 +384,21 @@
       });
       if (landed && now() - popT0 < 170 && !popRaf) popRaf = raf(function () { popRaf = 0; render(); });
     }
-    function setQ(nq, tx, ty, s) {
+    function setQ(nq, tx, ty, s, lazy) {
       q = nq; S = s || 1;
       var lift = s > 1 ? (s - 1) * size * 0.5 : 0;     // a grown die grows upward: its bottom stays clear of the label under it
       TX = tx || 0; TY = (ty || 0) - lift;
       var t = TX || TY ? 'translate(' + TX.toFixed(1) + 'px,' + TY.toFixed(1) + 'px)' : '';
       if (t !== cvT) { cvT = t; cv.style.transform = t; }
       sh.style.transform = 'translateX(' + (tx || 0) + 'px) scale(' + (1 - Math.min(0.5, Math.max(0, -(ty || 0)) / size)) + ')';
-      render();
+      if (lazy === 2) return;                          // V52:speed — the caller draws (setPose: once per pose)
+      if (lazy) renderSoon(); else drawSoon();
     }
     function frontFace() { var best = 0, bv = -2; FACES.forEach(function (f, i) { var z = rotv(q, f.n)[2]; if (z > bv) { bv = z; best = i; } }); return FACES[best].num; }
-    setQ(q);
+    setQ(q, 0, 0, 1, true);
     var api = { el: el, frontFace: frontFace, size: size }, cur = null;
     var G = 1, lastPose = null;          // V5: grow factor (the read beat enlarges both dice) — applied inside the 3D body's own transform
-    api.show = function (face, tx) { sqw.style.transform = ''; lastPose = null; setQ(QF[BYNUM[face]], tx || 0, 0, G); el.dataset.face = String(face); };
+    api.show = function (face, tx) { sqw.style.transform = ''; lastPose = null; res(false); setQ(QF[BYNUM[face]], tx || 0, 0, G, true); el.dataset.face = String(face); };
     /** V5: enlarge the die in place by s (1 = normal). Scales the 3D body + shadow, not the box, so the layout and the parent's
         opacity / filter stay untouched (a transform or zoom on the box can drop a faded slot from the frame in Chromium). */
     api.grow = function (sc) { G = sc > 0 ? sc : 1; if (lastPose) api.setPose(lastPose); else setQ(q, 0, 0, G); el.dataset.grow = String(G); };
@@ -426,7 +461,7 @@
             var w3 = Math.min(1, (t - T - teeterMs - tipMs) / Math.max(1, tm.settle));
             nq = QF[BYNUM[o.face]]; tx = travel / 2; sc = 1 + 0.12 * Math.sin(w3 * Math.PI);
           }
-          setQ(nq, tx, ty, sc);
+          tick = true; setQ(nq, tx, ty, sc); tick = false;
           var ff = frontFace(); if (ff !== lastFace) { lastFace = ff; if (o.onFace) o.onFace(ff, t); }
           if (t < total) raf(frame); else finish();
         }
@@ -437,7 +472,8 @@
     function frontIdx() { var best = 0, bv = -2; FACES.forEach(function (f, i) { var z = rotv(q, f.n)[2]; if (z > bv) { bv = z; best = i; } }); return best; }
     api.setPose = function (p) {
       lastPose = p;
-      setQ(p.q, 0, 0, G !== 1 ? G : 0);
+      res(p.phase === 'fly' || p.phase === 'tumble');
+      setQ(p.q, 0, 0, G !== 1 ? G : 0, 2);
       sqw.style.transform = 'translate(' + p.tx.toFixed(1) + 'px,' + p.ty.toFixed(1) + 'px) scale(' + p.sx.toFixed(3) + ',' + p.sy.toFixed(3) + ')';
       sh.style.transform = 'translateX(' + p.tx.toFixed(1) + 'px) scale(' + (p.shadow.s * G).toFixed(3) + ')';
       sh.style.opacity = p.shadow.o.toFixed(2);
@@ -447,7 +483,8 @@
       api.front = FACES[nfi].num;
       el.dataset.phase = p.phase; el.dataset.face = String(api.front);
       el.classList.toggle('landed', nl);
-      if (nfi !== fi || nl !== landed) { fi = nfi; if (nl && !landed) popT0 = now(); landed = nl; render(); }   // V51:fix — front / landed are canvas state
+      if (nfi !== fi || nl !== landed) { fi = nfi; if (nl && !landed) popT0 = now(); landed = nl; }   // V51:fix — front / landed are canvas state
+      drawSoon();
     };
     api.idle = function (t) {
       api.setPose({ q: qmul(quatAxis(norm([0.3, 1, 0.2]), t / 900), QF[BYNUM[20]]), tx: 0, ty: -4 - 3 * Math.sin(t / 300), sx: 1, sy: 1, shadow: { s: 0.9, o: 0.35 }, phase: 'idle' });
@@ -467,7 +504,7 @@
       api.seek = function (t) { if (t >= P.tm.total) end(); else show(t); };
       return new Promise(function (r) {
         res = r;
-        function fr() { if (done) return; var t = now() - t0; if (t >= P.tm.total) { end(); return; } show(t); raf(fr); }
+        function fr() { if (done) return; tick = true; try { var t = now() - t0; if (t >= P.tm.total) { end(); return; } show(t); } finally { tick = false; } raf(fr); }
         raf(function () { t0 = now(); fr(); });
         setTimeout(function () { if (!done) end(); }, P.tm.total + 60);       // lands on time even when frames are slow
       });

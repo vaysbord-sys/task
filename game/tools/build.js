@@ -1,8 +1,13 @@
 #!/usr/bin/env node
-/* TIMURAJI · build: one minified script + one stylesheet for fast loading, plus the asset manifest the preloader uses.
- *   node tools/build.js            → writes js/asset-manifest.js, dist/index.html, dist/app.js, dist/app.css
+/* TIMURAJI · build: two minified scripts + one stylesheet for fast loading, plus the asset manifest the preloader uses.
+ *   node tools/build.js            → writes js/asset-manifest.js, dist/index.html, dist/app.js, dist/late.js, dist/ai-core.js, dist/audio-core.js, dist/app.css
  * Source files stay untouched; index.html (dev) keeps loading them one by one. Minifies with esbuild when it is
- * installed (npm i --no-save esbuild); otherwise concatenates unminified, which still cuts ~35 requests to 3. */
+ * installed (npm i --no-save esbuild); otherwise concatenates unminified, which still cuts ~35 requests to 4.
+ * V52:speed (owner: «грузилось в разы быстрее») — scripts marked `data-late` in index.html (the battle screen, AI, dice,
+ * campaign, history, quips, banter: nothing the hub draws) go to dist/late.js. app.js boots the hub; its tail (LATE_LOADER)
+ * injects late.js next to it as soon as it has run, so the hub's bytes have the line to themselves. BC.late.ready /
+ * BC.late.then(fn) tell the shell when the rest is in (ui-app mount / aiTurn wait for it). Order inside each file is the
+ * index.html order; a late file never runs before the core. Works from file:// and in a sandboxed iframe (plain <script>). */
 'use strict';
 const fs = require('fs'), path = require('path');
 const ROOT = path.resolve(__dirname, '..'), OUT = path.join(ROOT, 'dist');
@@ -17,23 +22,112 @@ function manifest() {
 }
 function min(code, loader) {
   if (!esb) return code;
-  return esb.transformSync(code, { loader, minify: true, legalComments: 'none', target: loader === 'css' ? 'chrome100' : 'es2018' }).code;
+  // charset utf8: Cyrillic stays as UTF-8 bytes (escaped \\uXXXX made the bundle ~20 KB bigger gzipped); the page is <meta charset=utf-8>
+  return esb.transformSync(code, { loader, minify: true, legalComments: 'none', charset: 'utf8', target: loader === 'css' ? 'chrome100' : 'es2018' }).code;
 }
+/* V52:speed — the hub never shows a hero's story: js/data.js ROSTER `history` + `places` (~17 KB gzipped) leave app.js and
+   ride in late.js as a patch put back onto BC.data.ROSTER before any late file runs. The source stays untouched: the build
+   cuts the properties with a string/comment-aware scanner, then proves the cut file + patch equal the original data (deep,
+   key-order-free); if not, it keeps the file whole. */
+const vm = require('vm');
+const ROSTER_LATE = ['history', 'places'];
+function skipStr(s, i) { const q = s[i]; i++; while (i < s.length) { if (s[i] === '\\') { i += 2; continue; } if (s[i] === q) return i + 1; if (q === '`' && s[i] === '$' && s[i + 1] === '{') { i = skipExpr(s, i + 2, '}') + 1; continue; } i++; } return i; }
+function skipExpr(s, i, close) {
+  let d = 0;
+  while (i < s.length) {
+    const c = s[i];
+    if (c === '"' || c === "'" || c === '`') { i = skipStr(s, i); continue; }
+    if (c === '/' && s[i + 1] === '/') { i = s.indexOf('\n', i); if (i < 0) return s.length; continue; }
+    if (c === '/' && s[i + 1] === '*') { i = s.indexOf('*/', i) + 2; continue; }
+    if (c === '{' || c === '[' || c === '(') d++;
+    else if (c === '}' || c === ']' || c === ')') { if (d === 0) return i; d--; }
+    else if (c === ',' && d === 0 && close === ',') return i;
+    i++;
+  }
+  return i;
+}
+function cutProps(s, blockRe, keys) {
+  const m = blockRe.exec(s); if (!m) return null;
+  const open = s.indexOf('{', m.index), end = skipExpr(s, open + 1, '}'), cuts = [];
+  let j = open;
+  while (j < end) {
+    const c = s[j];
+    if (c === '"' || c === "'" || c === '`') { j = skipStr(s, j); continue; }
+    if (c === '/' && s[j + 1] === '/') { j = s.indexOf('\n', j); continue; }
+    if (c === '/' && s[j + 1] === '*') { j = s.indexOf('*/', j) + 2; continue; }
+    if (c === ',' || c === '{') {
+      const k = /^\s*([A-Za-z_$][\w$]*)\s*:/.exec(s.slice(j + 1, j + 64));
+      if (k && keys.indexOf(k[1]) >= 0) {
+        const v1 = skipExpr(s, j + 1 + k[0].length, ',');
+        cuts.push(c === ',' ? [j, v1] : [j + 1, s[v1] === ',' ? v1 + 1 : v1]);
+        j = v1; continue;
+      }
+    }
+    j++;
+  }
+  let out = '', p = 0; cuts.forEach(function (x) { out += s.slice(p, x[0]); p = x[1]; }); return out + s.slice(p);
+}
+function evalData(code) { const mod = { exports: {} }; vm.runInNewContext(code, { module: mod, exports: mod.exports, console }); return mod.exports.data || mod.exports; }
+function canon(o) { return JSON.stringify(o, function (k, v) { return v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).sort().reduce(function (a, x) { a[x] = v[x]; return a; }, {}) : v; }); }
+function splitRoster(src) {
+  try {
+    const cut = cutProps(src, /const ROSTER = \{/, ROSTER_LATE); if (!cut) return null;
+    const A = evalData(src), B = evalData(cut), patch = {};
+    Object.keys(A.ROSTER).forEach(function (a) { Object.keys(A.ROSTER[a]).forEach(function (k) {
+      const e = A.ROSTER[a][k], o = {}; ROSTER_LATE.forEach(function (f) { if (e && e[f] !== undefined) o[f] = e[f]; });
+      if (Object.keys(o).length) (patch[a] = patch[a] || {})[k] = o; }); });
+    Object.keys(patch).forEach(function (a) { Object.keys(patch[a]).forEach(function (k) { Object.assign(B.ROSTER[a][k], patch[a][k]); }); });
+    if (canon(A) !== canon(B)) { console.warn('build: ROSTER split does not round-trip — data.js kept whole'); return null; }
+    const code = '(function (root) { var R = root.BC && root.BC.data && root.BC.data.ROSTER, P = ' + JSON.stringify(patch) +
+      '; if (R) Object.keys(P).forEach(function (a) { Object.keys(P[a]).forEach(function (k) { if (R[a] && R[a][k]) Object.assign(R[a][k], P[a][k]); }); }); })(typeof self !== \'undefined\' ? self : this);';
+    return { core: cut, late: code };
+  } catch (e) { console.warn('build: ROSTER split failed (' + e.message + ') — data.js kept whole'); return null; }
+}
+/* the tail of app.js: BC.late + the injector of late.js (V52:speed). Plain ES5, no dependencies. */
+const LATE_LOADER = `;(function (root) {
+  var BC = root.BC = root.BC || {}, L = BC.late = { ready: false, q: [], tries: 0 };
+  L.then = function (f) { if (L.ready) { try { f(); } catch (e) { console.error(e); } } else L.q.push(f); };
+  var cs = typeof document !== 'undefined' && document.currentScript, base = cs && cs.src ? cs.src.replace(/[^\\/]*$/, '') : '';
+  L.base = base;
+  function done() { L.ready = true; var q = L.q.splice(0); q.forEach(function (f) { try { f(); } catch (e) { console.error(e); } }); }
+  function load() {
+    var s = document.createElement('script'); s.src = base + 'late.js'; s.async = true;
+    s.onload = done;
+    s.onerror = function () { if (s.parentNode) s.parentNode.removeChild(s); if (++L.tries < 4) setTimeout(load, 600 * L.tries); };
+    (document.head || document.documentElement).appendChild(s);
+  }
+  L.load = load;
+  if (typeof document !== 'undefined') load();
+})(typeof self !== 'undefined' ? self : this);
+`;
 function build() {
   const assets = manifest();
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const scripts = [...html.matchAll(/<script[^>]*\ssrc="([^"]+)"[^>]*><\/script>\s*\n?/g)].filter(m => !/^https?:/.test(m[1]));
+  const isLate = m => /\sdata-late\b/.test(m[0]);
   const sheets = [...html.matchAll(/<link rel="stylesheet" href="(css\/[^"]+)">\s*\n?/g)];
-  const js = scripts.map(m => '/* ' + m[1] + ' */\n' + min(fs.readFileSync(path.join(ROOT, m[1]), 'utf8'), 'js') + '\n;').join('\n');
+  const core = scripts.filter(m => !isLate(m)), late = scripts.filter(isLate);
+  const split = late.length && core.some(m => m[1] === 'js/data.js') ? splitRoster(fs.readFileSync(path.join(ROOT, 'js/data.js'), 'utf8')) : null;
+  const srcOf = f => (split && f === 'js/data.js') ? split.core : fs.readFileSync(path.join(ROOT, f), 'utf8');
+  const pack = list => list.map(m => '/* ' + m[1] + ' */\n' + min(srcOf(m[1]), 'js') + '\n;').join('\n');
+  const js = pack(core) + (late.length ? '\n' + min(LATE_LOADER, 'js') : '');
   const css = sheets.map(m => min(fs.readFileSync(path.join(ROOT, m[1]), 'utf8'), 'css')).join('\n');
   fs.mkdirSync(OUT, { recursive: true });
   fs.writeFileSync(path.join(OUT, 'app.js'), js);
+  // V52:speed — the AI worker's rules (ui-app importScripts it into a blob Worker over http(s)): the full data.js, no DOM files
+  const AI_CORE = ['js/util.js', 'js/rng.js', 'js/data.js', 'js/data-campaign.js', 'js/engine.js', 'js/cards.js', 'js/ai.js'];
+  fs.writeFileSync(path.join(OUT, 'ai-core.js'), AI_CORE.map(f => '/* ' + f + ' */\n' + min(fs.readFileSync(path.join(ROOT, f), 'utf8'), 'js') + '\n;').join('\n'));
+  // V52:speed — the audio worker's synth (audio.js importScripts itself into a blob Worker; in the built page it lives in late.js)
+  fs.writeFileSync(path.join(OUT, 'audio-core.js'), '/* js/audio.js */\n' + min(fs.readFileSync(path.join(ROOT, 'js/audio.js'), 'utf8'), 'js') + '\n;');
+  if (late.length) fs.writeFileSync(path.join(OUT, 'late.js'), (split ? '/* data.js ROSTER history + places */\n' + min(split.late, 'js') + '\n;\n' : '') + pack(late));
+  else { try { fs.unlinkSync(path.join(OUT, 'late.js')); } catch (e) { /* none */ } }
   fs.writeFileSync(path.join(OUT, 'app.css'), css);
   let out = html;
-  scripts.forEach((m, i) => { out = out.replace(m[0], i === scripts.length - 1 ? '<script defer src="app.js"></script>\n' : ''); });
+  const lastCore = core[core.length - 1];
+  scripts.forEach(m => { out = out.replace(m[0], m === lastCore ? '<script defer src="app.js"></script>\n' : ''); });
   sheets.forEach((m, i) => { out = out.replace(m[0], i === sheets.length - 1 ? '<link rel="stylesheet" href="app.css">\n' : ''); });
   fs.writeFileSync(path.join(OUT, 'index.html'), out);
   const kb = f => (fs.statSync(path.join(OUT, f)).size / 1024).toFixed(0) + ' KB';
-  console.log('build: ' + scripts.length + ' scripts → app.js ' + kb('app.js') + ', ' + sheets.length + ' sheets → app.css ' + kb('app.css') + ', ' + assets.length + ' assets in manifest' + (esb ? '' : ' (esbuild missing: not minified)'));
+  console.log('build: ' + core.length + ' scripts → app.js ' + kb('app.js') + (late.length ? ', ' + late.length + ' → late.js ' + kb('late.js') : '') + ', ' + sheets.length + ' sheets → app.css ' + kb('app.css') + ', ' + assets.length + ' assets in manifest' + (esb ? '' : ' (esbuild missing: not minified)'));
 }
 build();

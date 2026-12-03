@@ -1334,8 +1334,11 @@ html.cine-cover .match > .m-stage, html.cine-cover .match > .m-top, html.cine-co
    every frame of the battle (TAP read at CPU ×4: 8.2 → 4.9 ms a frame, Layerize 1.8 → 0.2 ms). The drops' rule needs the
    .match / !important weight: «.elixir[data-value="5"] .el-drops .el-drop.on» outranked the round-3 draft. They restart when the
    cover lifts (the loops are seamless, the restart is not visible). */
-html.cine-cover .match .b-pips.full i, html.cine-cover .match .elixir .el-drop.on, html.cine-cover .match .el-bolt.ready,
-html.cine-cover .match .sq.t-target::after, html.cine-cover .match .sq.t-pick::after, html.cine-cover .match .unit.sel .u-fig{ animation:none !important; }
+/* V52:speed (round 2): each selector's LAST compound is a rare class (.pip, .t-target, .t-pick): an html-level class toggle
+   invalidates every element that carries the subject compound's classes / tag, and «.b-pips.full i» / «.sq.t-target» made it every <i> of the
+   page (the battle screen's strips too, ~150) and all 64 squares — at the cover's on and off, 35–50 ms of style at CPU ×4. */
+html.cine-cover .match .b-pips.full .pip, html.cine-cover .match .elixir .el-drop, html.cine-cover .match .el-bolt,
+html.cine-cover .match .t-target::after, html.cine-cover .match .t-pick::after, html.cine-cover .match .unit.sel .u-fig{ animation:none !important; }
 /* (5) V51:fix (round 2): the battle world (both fighters) is its own compositor layer for the whole screen. The crit punch-in
    (a WAAPI scale on .cine-world) starts while the hit shake (a WAAPI translate on the same element) is still running; without a
    standing layer the two stacked transform animations ran on the main thread and re-rasterised the world every frame — ~15
@@ -1353,3 +1356,30 @@ html.cine-cover .match .sq.t-target::after, html.cine-cover .match .sq.t-pick::a
 .bdg::after{ content:''; position:absolute; inset:0; border-radius:inherit; box-shadow:inset 0 0 0 1.5px var(--gold), 0 0 10px rgba(255,201,60,.7); opacity:0; transition:opacity .3s; pointer-events:none; }
 .bdg.new::after{ opacity:1; }
 /* ===== /V51:fix ===== */
+
+/* ===== V52:speed ===== the battle screen in ~0.2 s (owner: «долго всплывает меню боя»): every intro transition fits the 170 ms
+   intro (fighters, plates, tray, the hold zone), the fade-out matches the 150 ms close, and the quips live in ONE lane at the
+   foot of the arena (owner: «диалоги — всегда снизу в одном месте»): each fighter's bubble on its own half, tail up, ≤ 3 lines. */
+.cine-v4 .fighter{ transition:transform .16s var(--ease-out), opacity .1s; }
+.cine-v4 .f-shadow{ transition:transform .16s var(--ease-out); }
+.cine-v4 .plate{ transition:opacity .12s, transform .12s var(--ease-out); }
+.cine-v4 .tray{ transition:opacity .12s, transform .14s var(--ease-out); }
+.cine-v4 .hold-zone{ transition:opacity .1s, transform .12s var(--ease-out); }
+.cine-v4 .cine-scrim{ transition:opacity .14s var(--ease-out); }
+.cine-v4.out{ transition:opacity .15s var(--ease-out); }
+.cine-v4 .hold-zone.thrown .hold-btn{ transition:transform .16s var(--ease-out), opacity .16s; }
+.quip.lane-q{ width:max-content; padding:.38em .7em .42em; border-radius:14px; text-wrap:balance; transform-origin:var(--tail, 50%) 0; }
+.quip.lane-q .q-txt{ display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; line-clamp:3; overflow:hidden; }
+.quip.lane-q .q-name{ display:none; }
+@media (min-width:1000px) and (min-height:600px){ .quip.lane-q{ border-radius:18px; } .quip.lane-q .q-name{ display:block; margin:0 0 .15em; } }
+/* the last-move tint restarts by a new animation name (no forced reflow per square) */
+.sq.t-last.t-alt::before{ animation-name:lastFade2; }
+@keyframes lastFade2{ 0%,80%{ opacity:1; } 100%{ opacity:0; } }
+/* TAP pops in from 60 % (was 0): the button can be hit from its very first frame — a tap that came while it was still a dot
+   used to land on nothing */
+@keyframes tapPop{ 0%{ transform:translateX(-50%) scale(.6); } 60%{ transform:translateX(-50%) scale(1.15); } 100%{ transform:translateX(-50%) scale(1); } }
+/* The troops' idle breathing (32 animated, drop-shadowed images) is re-sampled in every main-thread frame: while the AI
+   thinks (its search, the board's busiest stretch) it holds still (paused, not removed — no 0.5 px snap). Not keyed to the
+   tap: the toggle itself restyles every troop, and the tap's frame is the one with no room for it. */
+.match.still .u-img{ animation-play-state:paused; }
+/* ===== /V52:speed ===== */

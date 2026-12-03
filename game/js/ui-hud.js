@@ -13,7 +13,12 @@
   function ui() { return BC.ui; }
   function T(k, v) { return BC.ui.T(k, v); }
   function h() { return BC.ui.h.apply(null, arguments); }
-  function isDesktop() { return typeof window !== 'undefined' && window.innerWidth >= 1000 && window.innerHeight >= 600; }
+  /* V52:speed — cached per viewport: window.innerWidth forces a layout in Chromium, and the HUD asks after every DOM write
+     (renderBanner: ~18 ms of forced reflow per ply at CPU ×4). Invalidated by resize / orientationchange (registered at load,
+     before any other resize handler). */
+  var DESK_C = null;
+  if (typeof window !== 'undefined' && window.addEventListener) ['resize', 'orientationchange'].forEach(function (t) { window.addEventListener(t, function () { DESK_C = null; }); });
+  function isDesktop() { if (typeof window === 'undefined') return false; if (DESK_C === null) DESK_C = window.innerWidth >= 1000 && window.innerHeight >= 600; return DESK_C; }
   function D() { return BC.data; }
   function elixirMax() { return (D().ELIXIR && D().ELIXIR.max) || 5; }
   function elixirCost() { return (D().ELIXIR && D().ELIXIR.cost) || 5; }
@@ -402,16 +407,23 @@
     if (S.stagePid) stage(S.stagePid, true);
   }
   function topSide() { var b = M().bottomSide(); return b === 'p1' ? 'p2' : 'p1'; }
-  function renderBanner(el, side, isYou) {
+  function renderBanner(box, side, isYou) {
     var m = M(), s = m.state, P = s.players[side];
     var king = kingOf(s, side);
     var tm = ui().team(side, s);
-    el.innerHTML = '';
-    el.dataset.team = tm;
-    el.dataset.side = side;
+    box.dataset.team = tm;
+    box.dataset.side = side;
     var active = !s.over && s.turn === side;
-    el.classList.toggle('active', active);
-    el.classList.toggle('idle', !active && !s.over);
+    box.classList.toggle('active', active);
+    box.classList.toggle('idle', !active && !s.over);
+    /* V52:speed — the banner is built off-document and swapped in only when it differs from what is on screen: every refresh
+       (each landing) re-created both banners — portrait, hearts, medallion, score — and the style / layout / paint of that
+       sat in the landing frame. The banner's nodes are always found by query (genMedEl …), never kept. */
+    var el = document.createElement('div');
+    bannerBody(el, m, s, P, king, side, isYou);
+    if (el.innerHTML !== box.innerHTML) { box.innerHTML = ''; while (el.firstChild) box.appendChild(el.firstChild); }
+  }
+  function bannerBody(el, m, s, P, king, side, isYou) {
     if (king) {
       var ch = ui().charOf(king, s);
       var head = bust(ch.art, 'b-head', !isYou !== ch.mirror ? true : false);
@@ -452,7 +464,7 @@
     // the opponent's elixir: 5 mini pips (glowing when full, so a special can be seen coming)
     if (v3() && P.elixir != null && (!isYou || isDesktop())) {
       var full = P.elixir >= elixirCost(), pips = h('div.b-pips' + (full ? '.full' : ''), { 'data-testid': 'pips-' + side, 'data-value': String(P.elixir), 'aria-label': T('elixir.a11y', { n: P.elixir }) });
-      for (var i = 0; i < elixirMax(); i++) pips.appendChild(h('i' + (i < P.elixir ? '.on' : '')));
+      for (var i = 0; i < elixirMax(); i++) pips.appendChild(h('i.pip' + (i < P.elixir ? '.on' : '')));   // V52:speed — .pip: the cover's pause rule names the class, not the tag
       if (!isYou || m.hotseat()) el.appendChild(pips);
       if (!isYou && full && !m.hotseat() && S.foeFullAt !== s.ply && S.seenEl['foe' + side] !== 'full') {
         S.seenEl['foe' + side] = 'full';
@@ -537,7 +549,22 @@
     var el = S.oppBanner.dataset.side === side ? S.oppBanner : S.youBanner;
     return el.querySelector('.b-pips') || el;
   }
-  function lock(on) { if (S) { S.locked = on; S.root.classList.toggle('locked', !!on); } }
+  function lock(on) { if (S) { S.locked = on; S.root.classList.toggle('locked', !!on); calm(); } }
+  /* V52:speed (round 2) — the troops' idle breathing (32 composited, drop-shadowed images: Blink re-styles and re-commits all
+     of them in every frame something else animates) plays only while the board waits for a person. It holds still (paused —
+     no snap) while the board is locked (a hop, a battle, the AI's turn) or the AI thinks. Measured at CPU ×4 over a quiet
+     move: frames ≥ 33 ms 2.6 → 1.0 per move, style + commit −65 ms. The pause goes on in the frame AFTER the lock (the tap's
+     own frame has no room for 32 restyles) and comes off 250 ms after the unlock (a player move → AI turn hand-over does not
+     flap it). */
+  function calm() {
+    if (!S) return;
+    var want = !!(S.locked || S.thinkingOn), root = S.root;
+    clearTimeout(S.calmT); S.calmT = 0;
+    if (want === root.classList.contains('still')) return;
+    var go = function () { if (S && S.root === root && !!(S.locked || S.thinkingOn) === want) root.classList.toggle('still', want); };
+    if (want && typeof requestAnimationFrame === 'function' && !document.hidden) S.calmT = setTimeout(function () { requestAnimationFrame(go); }, 0);
+    else S.calmT = setTimeout(go, want ? 0 : 250);
+  }
   function clearSelection() {
     if (!S) return;
     S.board.decorate({});
@@ -549,6 +576,7 @@
     var el = S.oppBanner.dataset.side === M().state.turn ? S.oppBanner : S.youBanner;
     S.oppBanner.classList.remove('thinking'); S.youBanner.classList.remove('thinking');
     if (on) el.classList.add('thinking');
+    S.thinkingOn = !!on; calm();                             // V52:speed — the troops hold their breath while the AI thinks (board.css)
   }
   function turnStart(side) {
     if (!S) return;
@@ -564,6 +592,8 @@
       A().sound('turn', { army: s.players[side].army });
     }
   }
+  /** V52:speed — the AI's lift preview from THE timing table (was 220 ms for a move, 520 ms for an attack) */
+  function aiPv(key, dflt) { var t = BC.timing && BC.timing.NORMAL && BC.timing.NORMAL.ai; return t && t[key] != null ? t[key] : dflt; }
   function aiPreview(action) {
     if (!S) return Promise.resolve();
     var k = A().speedK();
@@ -575,9 +605,9 @@
     if (action.type === 'attack') {
       S.board.decorate({ targets: [], hint: [action.to], last: M().meta.lastMove, lastAt: M().meta.lastMoveAt });
       S.board.squares[action.to] && S.board.squares[action.to].classList.add('t-target');
-      return A().delay(520 * k).then(function () { if (S && S.board.squares[action.to]) S.board.squares[action.to].classList.remove('t-target'); });
+      return A().delay(aiPv('previewAttack', 190) * k).then(function () { if (S && S.board.squares[action.to]) S.board.squares[action.to].classList.remove('t-target'); });
     }
-    return A().delay(220 * k);
+    return A().delay(aiPv('previewMove', 110) * k);
   }
   function floatText(id, text, cls) {
     if (!S) return;
