@@ -620,11 +620,33 @@
     if (!p) return Promise.resolve();
     S.board.lift(p.id, true);
     if (action.type === 'attack') {
-      S.board.decorate({ targets: [], hint: [action.to], last: M().meta.lastMove, lastAt: M().meta.lastMoveAt });
-      S.board.squares[action.to] && S.board.squares[action.to].classList.add('t-target');
-      return A().delay(aiPv('previewAttack', 190) * k).then(function () { if (S && S.board.squares[action.to]) S.board.squares[action.to].classList.remove('t-target'); });
+      /* V53 (owner): «покажи, кто выбран, какой герой, и перед окном боя — куда он нападает: клетки пути полупрозрачным
+         красным, клетку жертвы — насыщенным красным; и только потом открывай окно битвы». */
+      S.board.decorate({ targets: [], hint: [], last: M().meta.lastMove, lastAt: M().meta.lastMoveAt });
+      var st = M().state, marks = [];
+      var mark = function (i, cls) { var q = S.board.squares[i]; if (q) { q.classList.add(cls); marks.push([q, cls]); } };
+      mark(action.from, 'ai-from');
+      var U = BC.util, n = st.size || 8;
+      attackPath(st, U.sqToIdx(action.from, n), U.sqToIdx(action.to, n), p).forEach(function (i) { mark(U.idxToSq(i, n), 'ai-path'); });
+      mark(action.to, 'ai-target');
+      try { var ch = ui().charOf(p, st); if (ch && ch.name) floatText(p.id, ch.name, 'ai-name'); } catch (e) { /* no card data */ }
+      return A().delay(aiPv('previewAttack', 190) * Math.max(k, 0.6)).then(function () { marks.forEach(function (x) { x[0].classList.remove(x[1]); }); });
     }
     return A().delay(aiPv('previewMove', 110) * k);
+  }
+  /** the squares an attacker crosses from `from` to `to` (both excluded): a slider's line; a knight's L (two along the
+      longer leg, then the turn); nothing for an adjacent strike. Board index = row * size + col. */
+  function attackPath(s, from, to, p) {
+    var n = s.size || 8, fr = Math.floor(from / n), fc = from % n, tr = Math.floor(to / n), tc = to % n, dr = tr - fr, dc = tc - fc, out = [];
+    if (p && p.cls === 'N') {
+      if (Math.abs(dr) === 2) { out.push((fr + Math.sign(dr)) * n + fc, (fr + 2 * Math.sign(dr)) * n + fc); }
+      else if (Math.abs(dc) === 2) { out.push(fr * n + fc + Math.sign(dc), fr * n + fc + 2 * Math.sign(dc)); }
+      return out.filter(function (i) { return i !== to; });
+    }
+    if (dr !== 0 && dc !== 0 && Math.abs(dr) !== Math.abs(dc)) return out;
+    var sr = Math.sign(dr), sc = Math.sign(dc), r = fr + sr, c = fc + sc;
+    while ((r !== tr || c !== tc) && out.length < n) { out.push(r * n + c); r += sr; c += sc; }
+    return out;
   }
   function floatText(id, text, cls) {
     if (!S) return;

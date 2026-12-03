@@ -21,7 +21,7 @@
     // ---- the board (ui-board.js): a hop is an arc + squash; it resolves on landing
     move: { hop: 300, hopStep: 25, hopMax: 380, knight: 340, land: 220, lift: 120, squash: 180, reducedFade: 160 },
     // ---- the AI turn (ui-app.js aiTurn, ui-hud.js aiPreview): the think floor (search runs inside it), the lift preview
-    ai: { think: { rookie: 450, veteran: 420, warlord: 380 }, thinkSecond: 300, jitter: 80, previewMove: 220, previewAttack: 380, winnerWait: 250 },
+    ai: { think: { rookie: 450, veteran: 420, warlord: 380 }, thinkSecond: 300, jitter: 80, previewMove: 420, previewAttack: 1100, winnerWait: 250 },
     // ---- battle screen intro (ui-fx.js intro), ms after mount: scrim in, fighters, plates, tray, hold zone, done
     intro: { in: 0, f: 16, p: 60, s: 80, h: 100, done: 170 },
     // ---- the dice (d20.js timing2): Normal presets

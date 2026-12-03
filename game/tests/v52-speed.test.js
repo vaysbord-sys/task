@@ -21,7 +21,7 @@ test('v52 1 (V53): THE timing table — Normal values (ms), back to the V5 battl
   assert.deepEqual(N.move, { hop: 300, hopStep: 25, hopMax: 380, knight: 340, land: 220, lift: 120, squash: 180, reducedFade: 160 });
   assert.deepEqual(N.ai.think, { rookie: 450, veteran: 420, warlord: 380 });
   assert.equal(N.ai.thinkSecond, 300); assert.equal(N.ai.jitter, 80);
-  assert.equal(N.ai.previewMove, 220); assert.equal(N.ai.previewAttack, 380);
+  assert.equal(N.ai.previewMove, 420); assert.equal(N.ai.previewAttack, 1100);
   assert.deepEqual(N.intro, { in: 0, f: 16, p: 60, s: 80, h: 100, done: 170 });
   assert.deepEqual([N.battle.aiThrow, N.battle.A, N.battle.dStart, N.battle.D, N.battle.cmp, N.battle.R], [600, 1050, 1100, 2000, 2040, 2440]);
   assert.deepEqual(N.battle.tap, { minor: 3700, wound: 4300, ko: 5450 });
