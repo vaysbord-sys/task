@@ -43,7 +43,7 @@
     // ---- the STOP dial's auto-STOP (no bonus): Auto flow (battleAuto on, nobody touched the screen) vs Tap flow / engaged
     stop: { idleAuto: 650, idleAutoSup: 700, idle: 2000, idleSup: 3000, first: 3000 },
     // ---- quips: one fixed lane at the foot of the arena; the first exchange stays on screen ≥ preMin ms
-    quips: { preMin: 1800, postMs: 1500 },
+    quips: { preMin: 1800, readMin: 1650, postMs: 1500 },   // readMin: the first exchange's time on screen before an AUTO close (V52 round 2)
     // ---- after the battle screen: the K.O. move-in hop does not hold the next turn
     after: { winnerWait: 0 }
   };

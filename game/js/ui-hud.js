@@ -561,7 +561,12 @@
     var want = !!(S.locked || S.thinkingOn), root = S.root;
     clearTimeout(S.calmT); S.calmT = 0;
     if (want === root.classList.contains('still')) return;
-    var go = function () { if (S && S.root === root && !!(S.locked || S.thinkingOn) === want) root.classList.toggle('still', want); };
+    var go = function () {
+      if (!S || S.root !== root || !!(S.locked || S.thinkingOn) !== want) return;
+      // a battle screen is up / mounting: html.cine-on already stops the troops; a 32-image restyle here would land in its mount frame
+      if (want && document.querySelector('.cine')) return;
+      root.classList.toggle('still', want);
+    };
     if (want && typeof requestAnimationFrame === 'function' && !document.hidden) S.calmT = setTimeout(function () { requestAnimationFrame(go); }, 0);
     else S.calmT = setTimeout(go, want ? 0 : 250);
   }

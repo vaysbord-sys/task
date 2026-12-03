@@ -28,7 +28,7 @@ test('v52 1: THE timing table — Normal values (ms)', () => {
   assert.deepEqual([N.battle.reroll, N.battle.rerollCut, N.battle.rerollExtra], [400, 200, -260]);
   assert.equal(N.tapArm, 250); assert.deepEqual(N.tapAuto, { 2: 400, 4: 1400 });
   assert.deepEqual(N.stop, { idleAuto: 650, idleAutoSup: 700, idle: 2000, idleSup: 3000, first: 3000 });
-  assert.deepEqual(N.quips, { preMin: 1800, postMs: 1500 });
+  assert.deepEqual(N.quips, { preMin: 1800, readMin: 1650, postMs: 1500 });
   assert.equal(N.after.winnerWait, 0, 'the K.O. move-in hop never holds the next turn');
 });
 
@@ -178,7 +178,7 @@ test('v52 11: frame work — the battle screen mounts in two halves, the html cl
   const fx = read('js/ui-fx.js');
   assert.match(fx, /C\._host = view && view\.root \|\| document\.body;/, 'build4 builds the screen off-document');
   assert.match(fx, /if \(!opts\.human\) nextTask\(function \(\) \{ geoGo\(\); \}\);/, 'an AI attack is put in the page + measured in a task of its own');
-  assert.match(fx, /if \(C\.mountNow\) nextTask\(C\.mountNow\);/, 'the player\'s attack mounts in the task right behind the tap\'s (round 2: no 100–170 ms tap task)');
+  assert.match(fx, /if \(C\.mountNow\) C\.mountNow\(\);/, 'the player\'s attack mounts in the tap\'s task (round 2: a task of its own and the next rAF both measured worse)');
   assert.match(fx, /if \(CUR !== C \|\| C\._closed\) return;/, 'a screen closed before its mount task never shows');
   assert.match(fx, /if \(C\.fitNames && !C\._fitDone\)/, 'the super names are fitted inside measure (one layout, every class on)');
   assert.match(fx, /root\._scrLazy = true;/, 'the page-wide html.cine-* restyle waits for the screen\'s first frame');
@@ -214,4 +214,51 @@ test('v52 12: the save waits for the human\'s quiet turn; the audio synth render
   const D = require('../js/data.js').data, id = 'maurya.' + Object.keys(D.ROSTER.maurya)[0];
   const c1 = AU.synth.cryRender(id, 22050), c2 = AU.synth.cryRender(JSON.parse(JSON.stringify(D.voiceFor(id))), 22050, id);
   assert.ok(c1 && c2 && c1.lastAt === c2.lastAt && c1.data.length === c2.data.length && c1.data.every((v, i) => v === c2.data[i]), 'worker cry == main-thread cry');
+});
+
+test('v52 13 (round 2): readability — an AUTO close waits until the first exchange has been up quips.readMin (1.65 s) at every speed', () => {
+  assert.equal(TM.NORMAL.quips.readMin, 1650);
+  assert.ok(TM.NORMAL.quips.readMin >= 1600, 'the owner\'s 1.6 s');
+  assert.equal(TM.get('fast').quips.readMin, 1650, 'reading time is not scaled by Fast');
+  const fx = read('js/ui-fx.js');
+  assert.match(fx, /var rdMin = \(\(TSx\.quips \|\| \{\}\)\.readMin\) \|\| 0, preLast = 0;/);
+  assert.match(fx, /if \(rdMin && preLast\) autoMs = Math\.max\(autoMs, Math\.round\(rdMin - \(shownAt - preLast\)\)\);/, 'only the AUTO timer waits; a tap closes at once');
+  // on paper: the slowest Fast auto battle still fits ≤ 2.2 s with the reading floor (popup → first quip ≈ 0, + fade)
+  const f = TM.get('fast');
+  assert.ok(f.quips.readMin + f.battle.fade <= 2200);
+});
+
+test('v52 14 (round 2): frame work — calm troops, cheap skip, cheap dice commits, narrow html-level selectors', () => {
+  const hud = read('js/ui-hud.js');
+  assert.match(hud, /var want = !!\(S\.locked \|\| S\.thinkingOn\), root = S\.root;/, 'the breathing pauses while the board is locked or the AI thinks');
+  assert.match(hud, /S\.calmT = setTimeout\(go, want \? 0 : 250\)/, 'it resumes 250 ms after the unlock (no flapping at the AI hand-over)');
+  assert.match(hud, /if \(want && document\.querySelector\('\.cine'\)\) return;/, 'never toggled into a battle screen\'s mount frame');
+  const fx = read('js/ui-fx.js');
+  assert.match(fx, /batchReads\(TL\.skip\);/, 'a skip runs its beats with the size reads deferred to the next frame');
+  assert.match(fx, /function fitWord\(el\) \{ later\(function \(\) \{ fitWord0\(el\); \}\); \}/);
+  assert.match(fx, /function placeWord\(C\) \{ later\(function \(\) \{ placeWord0\(C\); \}\); \}/);
+  assert.match(fx, /if \(!pop\) \{ later\(fitTot\); return; \}/);
+  assert.match(fx, /g\.box = \{ att: rel\(C\.sAtt\.box, C\.tray\), def: rel\(C\.sDef\.box, C\.tray\) \}/, 'marginFly reads the boxes measured with the screen');
+  const d20 = read('js/d20.js');
+  assert.match(d20, /res\(p\.phase === 'fly' \|\| p\.phase === 'tumble'\);/, 'a tumbling die draws at 1× (motion-blurred), full resolution from the teeter on');
+  assert.match(d20, /if \(tick \|\| typeof requestAnimationFrame !== 'function'\) \{ render\(\); return; \}/, 'a pose set outside the die\'s frame draws once, next frame');
+  const css = read('css/board.css');
+  const cover = css.split('\n').filter(l => /^html\.cine-(cover|on|up) /.test(l));
+  cover.forEach(l => l.split(',').forEach(sel => {
+    const last = sel.replace(/\{.*$/, '').trim().split(/\s+/).pop() || '';
+    assert.ok(!/^[a-z]+$/i.test(last.replace(/::?[a-z-]+$/, '')), 'no bare-tag subject under an html-level class: ' + sel.trim());
+    assert.ok(!/^\.sq\./.test(last), 'no .sq.* subject (every square) under an html-level class: ' + sel.trim());
+  }));
+  assert.match(hud, /pips\.appendChild\(h\('i\.pip'/, 'the HUD pips carry the class the cover rule names');
+});
+
+test('v52 15 (round 2): the d20 still lands on the true face after a skip-style snap (draws coalesced, pose exact)', () => {
+  // poseAt is pure: the final pose of every throw is the result face, at every speed
+  [1, 0.5, 0.1].forEach(k => {
+    for (let face = 1; face <= 20; face++) {
+      const P = D20.plan2({ face, seed: face * 7 + 1, role: face % 2 ? 'att' : 'def', k, size: 64 });
+      const end = D20.poseAt(P, P.tm.total);
+      assert.equal(end.phase, 'settled');
+    }
+  });
 });

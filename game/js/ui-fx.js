@@ -791,10 +791,10 @@
     var C = (isV4(s) ? build4 : build)(s, ctx.from, ctx.to, ctx.view, { chooser: canSp, human: true });
     if (!C) return Promise.resolve({ special: false, power: false });
     CUR = C; C.human = true; C.openedAt = performance.now();
-    /* V52:speed (round 2) — in the page + measured in a task of its own, queued right behind the tap's (MessageChannel: no frame
-       waits in between unless one is due). The tap's task (input, the engine, the screen built off-document) and the mount's
-       forced style + layout were ONE 100–170 ms task at CPU ×4 — the longest of every battle; now two of ≤ 60–80 ms. */
-    if (C.mountNow) nextTask(C.mountNow);
+    /* V52:speed — in the page + measured now, in the tap's task (see build4). Round 2 tried both other places and measured
+       them worse: a task of its own lets the browser render a frame of the board first (tap → popup 267/284 → 301/369 ms at
+       CPU ×4); the next frame's rAF folds the measuring into the mount frame (battles over 100 ms: 6 → 11 across a/b/c/e). */
+    if (C.mountNow) C.mountNow();
     return intro(C).then(function () { return C.v4 ? stopPhase(C) : holdPhase(C); });
   }
   /** intro: squash, scrim, fighters slide in, plates, cry bubble, strip rises; chooser + HOLD at 600 */
@@ -1440,8 +1440,8 @@
        un-measured screen — the forced style + layout happens once, in that second task. */
     var geoP = new Promise(function (res) { geoGo = res; });
     if (!opts.human) nextTask(function () { geoGo(); });
-    /* the player's own attack mounts from preRoll (mountNow, in the task queued right behind the tap's — V52 round 2); the html
-       classes, the dice faces and the name fitting still go after */
+    /* the player's own attack mounts in the tap's task (preRoll → mountNow): the tap → popup budget (≤ 350 ms) has no room
+       for the extra frame a second task waits behind; the html classes, the dice faces and the name fitting still go after */
     var M = BC.match, bottom = M.bottomSide();
     var youIsAtt = att.side === bottom;
     var chAtt = ui().charOf(att, s), chDef = ui().charOf(def, s);
@@ -2017,6 +2017,13 @@
         // V52:speed — Auto (the default since V52) closes the result by itself after tapAuto[setting] ms (quick 0.45 s · slow
         // 1.4 s at Normal); TAP stays as «close now». Hot-seat keeps the tap (the screen is shared).
         var autoMs = auto && TSx.tapAuto ? (TSx.tapAuto[auto] != null ? TSx.tapAuto[auto] : auto * 1000) : auto * 1000;
+        /* V52:speed (round 2) — readability: the first exchange (pre / preDef lines, still up) gets quips.readMin ms on screen
+           before the screen closes BY ITSELF (a short Fast battle closed them after 1.0–1.3 s). A tap still closes at once. */
+        if (auto && autoMs > 0) {
+          var rdMin = ((TSx.quips || {}).readMin) || 0, preLast = 0;
+          (C.quips || []).forEach(function (q) { if (q._phase === 'pre' && !q._gone && q._at > preLast) preLast = q._at; });
+          if (rdMin && preLast) autoMs = Math.max(autoMs, Math.round(rdMin - (shownAt - preLast)));
+        }
         if (auto && !C.hotseat) {
           var ringEl2 = h('span.tap-ring', { 'data-testid': 'tap-ring' });
           ringEl2.style.animationDuration = (autoMs / 1000) + 's';
