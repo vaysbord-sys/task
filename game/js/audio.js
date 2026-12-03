@@ -1052,13 +1052,38 @@
     const first = ['tap', 'hyoshigi', 'tablaNa', 'taikoDon', 'koto', 'bayan', 'sitar', 'wood', 'tablaTin', 'land', 'katana', 'ghungroo',
       'whooshUp', 'whoosh', 'taikoBig', 'tablaDha', 'shaku', 'bansuri', 'steel', 'manjira', 'heartBreak', 'cardLift', 'spirit', 'crown'];
     const order = first.concat(Object.keys(PRIMS).filter(function (k) { return first.indexOf(k) < 0; }));
-    let k = 0;
-    (function step() {
-      const t0 = Date.now();
-      while (k < order.length && Date.now() - t0 < 8) ensureBuffer(order[k++]);
-      if (k < order.length) setTimeout(step, 0);
-    })();
+    order.forEach(function (name) { idleQ(function () { ensureBuffer(name); }); });
   }
+  // ===== V51:debug — the idle queue =====
+  /* Each primitive / cry render is one synchronous 3–30 ms block (×4–6 on a slow phone): run under setTimeout(0) they landed
+     inside the first battles as 50–120 ms frames. Now one job runs per idle period (requestIdleCallback, a 40 ms timer
+     where there is none), never while a battle screen is up (html.cine-on) or the tab is hidden. A cue whose buffer is
+     still missing renders it on demand, as before. */
+  const IQ = { jobs: [], on: false };
+  function idleBusy() {
+    const d = G.document;
+    return !!(d && (d.hidden || (d.documentElement && d.documentElement.classList && d.documentElement.classList.contains('cine-on') && (!d.querySelector || d.querySelector('.cine')))));
+  }
+  function idlePump(dl) {
+    IQ.on = false;
+    if (!IQ.jobs.length) return;
+    if (idleBusy()) { IQ.on = true; setTimeout(idlePump, 400); return; }
+    // a short idle slice between frames (a move / the AI's preview animating) is no place for a 3–30 ms render: wait for a long
+    // one (nothing scheduled — the player is thinking); after ~6 s of busy slices it runs anyway so the queue cannot starve
+    if (dl && typeof dl.timeRemaining === 'function' && !dl.didTimeout && dl.timeRemaining() < 25 && (IQ.skips = (IQ.skips || 0) + 1) < 60) { IQ.on = true; G.requestIdleCallback(idlePump, { timeout: 6000 }); return; }
+    IQ.skips = 0;
+    const job = IQ.jobs.shift();
+    try { job(); } catch (e) { /* a bad prim never stops the queue */ }
+    idleNext();
+  }
+  function idleNext() {
+    if (IQ.on || !IQ.jobs.length) return;
+    IQ.on = true;
+    if (typeof G.requestIdleCallback === 'function') G.requestIdleCallback(idlePump, { timeout: 6000 });
+    else setTimeout(idlePump, 40);
+  }
+  function idleQ(fn) { IQ.jobs.push(fn); idleNext(); }
+  // ===== /V51:debug =====
   function unlock() {
     if (S.ctx) { if (S.ctx.state === 'suspended' && S.ctx.resume) S.ctx.resume().catch(function () {}); return true; }
     const Ctor = AC();
@@ -1144,13 +1169,7 @@
   /** render the cry prims of these voices one per tick (≈ 15–30 ms each) so a match start never janks */
   function prerenderVoices(ids) {
     const list = (ids || []).filter(Boolean).slice();
-    let k = 0;
-    (function step() {
-      if (k >= list.length) return;
-      const id = list[k++];
-      try { dynPrim('cry:' + id, 22050); if (S.ctx) ensureBuffer('cry:' + id); } catch (e) { /* skip a bad voice */ }
-      setTimeout(step, 0);
-    })();
+    list.forEach(function (id) { idleQ(function () { dynPrim('cry:' + id, 22050); if (S.ctx) ensureBuffer('cry:' + id); }); });   // V51:debug — idle queue
     return list.length;
   }
 
@@ -1171,7 +1190,8 @@
     setHaptics: function (on) { S.haptics = !!on; return S.haptics; },
     hapticsOn: function () { return S.haptics; },
     setArmy: function (army) { if (army === 'tokugawa' || army === 'maurya') S.army = army; return S.army; },
-    ready, cues: function () { return Object.keys(CUES); }, aliases: function () { return Object.keys(ALIAS); },
+    ready, idlePending: function () { return IQ.jobs.length; },   // V51:debug — test hook: jobs waiting in the idle queue
+    cues: function () { return Object.keys(CUES); }, aliases: function () { return Object.keys(ALIAS); },
     HAPTIC,
     synth: { PRIMS, render: renderPrim, renderCue, voices, totalSeconds, CUES, SCALES, cryRender, cryInfo, gait, VTYPE }
   } };

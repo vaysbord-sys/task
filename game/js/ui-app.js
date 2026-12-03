@@ -574,6 +574,7 @@
       BC.screens.hub.mount(appEl, {});
     }
     try { win().scrollTo(0, 0); } catch (e) { /* jsdom */ }
+    if (BC.fx && BC.fx.screenState) { try { BC.fx.screenState(); } catch (e) { /* no fx */ } }   // V51:debug — no html.cine-* left from a screen that went away mid-battle
   }
   function onPop() {
     var name = parseHash();
@@ -616,6 +617,7 @@
     return M._pauseP.then(function () { return delay(speed() === 'instant' ? 0 : 350); });
   };
   function freshUI() { return { sel: null, card: null, cardMode: null, inspect: null }; }
+  M.resetUI = function () { M.ui = freshUI(); };   // V51:debug — the match screen went away: no stale selection on its return
   var OPP_KEY = { rookie: 'opp.easy', veteran: 'opp.normal', warlord: 'opp.hard', hotseat: 'opp.friend' };
   var THINK = { rookie: 700, veteran: 900, warlord: 1100 };
 
@@ -774,7 +776,7 @@
     if (M.view && M.view.clearSelection) M.view.clearSelection();
     if (M.lesson) lessonNote(action, res.events, prev);
     var seq = ++M._playSeq;
-    M.play(prev, res.events, action, !!opts.ai).then(function () {
+    M.play(prev, res.events, action, !!opts.ai, seq).then(function () {
       if (seq !== M._playSeq) return;               // V51:debug — the watchdog already resolved this ply (late finish: ignore)
       // V5:generals — both generals comment on the resolved ply (moves and battles alike), after the battle screen closed
       if (BC.hud && BC.hud.generals) { try { BC.hud.generals(prev, res.events); } catch (e) { console.warn(e); } }
@@ -792,12 +794,22 @@
     if (!legalFor(M.state, a0)) return Promise.resolve(false);
     M.busy = true; clock.pause('cine');
     if (M.view) M.view.lock(true);
-    var s0 = M.state, token = M._aiToken;
-    var pre = preRollOn() ? Promise.resolve().then(function () { return BC.fx.preRoll({ state: s0, from: from, to: to, side: s0.turn, view: M.view, action: a0 }); }) : Promise.resolve(null);
+    var s0 = M.state, token = M._aiToken, scr = null;
+    var pre = preRollOn() ? Promise.resolve().then(function () {
+      var p = BC.fx.preRoll({ state: s0, from: from, to: to, side: s0.turn, view: M.view, action: a0 });
+      scr = BC.fx.current ? BC.fx.current() : null;   // V51:debug — the STOP screen this attack opened
+      return p;
+    }) : Promise.resolve(null);
     return pre.catch(function (e) { console.error(e); return null; }).then(function (ch) {
+      if (M.state !== s0 || token !== M._aiToken) {   // time ran out or the match left meanwhile
+        /* V51:debug — a stale chain (its screen went away: back / Continue, time-up) resolves late, e.g. by the dial's idle
+           STOP. It must not touch what is live now: no busy / lock reset under a newer attack, no closing of a newer
+           battle screen — only its own, if that is somehow still up. */
+        if (scr && BC.fx.current && BC.fx.current() === scr && BC.fx.closeAll) BC.fx.closeAll();
+        return false;
+      }
       M.busy = false;
       if (M.view) M.view.lock(false);
-      if (M.state !== s0 || token !== M._aiToken) { clock.resume('cine'); return false; }   // time ran out or the match left meanwhile
       ch = ch || {};
       if (ch.cancel) { clock.resume('cine'); M.refresh(); return false; }
       var a = Object.assign({}, a0);
@@ -825,17 +837,24 @@
     M.meta.lastMoveAt = Date.now();
   }
   function isBattle(events) { return (events || []).some(function (ev) { return ev.t === 'combat' || ev.t === 'duel' || ev.t === 'timeUp'; }); }
-  M.play = function (prev, events, action, byAI) {
+  M.play = function (prev, events, action, byAI, seq) {
     M.busy = true; M._playing = true;
     var cine = isBattle(events);
     if (cine) clock.pause('cine');
     if (M.view) M.view.lock(true);
-    var p = (M.view && BC.fx && BC.fx.play) ? BC.fx.play(events, { prev: prev, state: M.state, view: M.view, action: action, byAI: byAI }) : Promise.resolve();
-    return p.catch(function (e) { console.error(e); if (BC.fx && BC.fx.closeAll) BC.fx.closeAll(); }).then(function () {
+    var p;
+    try { p = (M.view && BC.fx && BC.fx.play) ? BC.fx.play(events, { prev: prev, state: M.state, view: M.view, action: action, byAI: byAI }) : Promise.resolve(); }
+    catch (e) { p = Promise.reject(e); }            // V51:debug — a synchronous throw must not leave M.busy stuck
+    return p.catch(function (e) {
+      console.error(e);
+      if (BC.fx && BC.fx.closeAll) BC.fx.closeAll();
+      if (M.view && M.view.board && M.view.board.setState && M.state) M.view.board.setState(M.state);   // the board shows the applied ply
+    }).then(function () {
+      if (seq != null && seq !== M._playSeq) return; // V51:debug — the watchdog moved on: a late finish never touches the new ply's flags
       M.busy = false; M._playing = false;
       if (cine) clock.resume('cine');
       if (M.view) M.view.lock(false);
-      M.refresh();
+      try { M.refresh(); } catch (e) { console.warn(e); }   // V51:debug — a HUD refresh error must not swallow the next turn
     });
   };
   M.after = function () {
@@ -899,45 +918,58 @@
   /* Owner: "no movement after battle, can't select pieces". Whatever leaves the shell stuck (a promise that never settles,
      an exception mid-battle, a dropped AI turn, a battle-screen remnant), the turn must still resolve. wdCheck() is pure
      bookkeeping over a snapshot (node-testable); the 1 s interval below applies its verdict:
-       'cine' — a battle screen is up but nothing drives it (not busy) for 2 s → remove it, refresh
-       'busy' — busy > 10 s with nothing on top that waits for the player (no battle screen, sheet, history, pause, hidden
-                tab) → force the ply to resolve (unlock, refresh, M.after) and warn
-       'ai'   — the AI's turn, idle (not busy) and nothing on top for 3 s → M.after() starts it
-     Game rules never change: the engine state is untouched, only the UI flow is unstuck. */
-  M.WD_MS = { busy: 10000, cine: 2000, ai: 3000 };
-  M._wd = { busy: null, cine: null, ai: null, fired: [] };
+       'cine'   — a battle screen is up but nothing drives it (not busy) for 2 s → remove it, refresh
+       'frozen' — busy under a battle screen whose phase has not changed for 15 s, in a phase that does not wait for the
+                  player (TAP, the human's STOP dial, the duel / tally wait for a person) → treated like 'busy'
+       'busy'   — busy > 10 s with nothing on top (no battle screen, sheet, history, pause, hidden tab) → force the ply to
+                  resolve (tear down, unlock, refresh, M.after) and warn
+       'ai'     — the AI's turn, idle (not busy) and nothing on top for 3 s → M.after() starts it (not in lessons / scripts:
+                  they hold the AI on purpose)
+     Game rules never change: the engine state is untouched, only the UI flow is unstuck. A late finish of the stuck chain
+     is ignored (M._playSeq / M._aiToken). */
+  M.WD_MS = { busy: 10000, cine: 2000, ai: 3000, frozen: 15000 };
+  M._wd = { busy: null, cine: null, ai: null, frozen: null, fired: [] };
+  var WD_WAIT = { tap: 1, duel: 1, tally: 1, time: 1 };
   M.wdCheck = function (t, env) {
     var W = M._wd, s = M.state;
     env = env || {};
     var live = !!(s && !s.over && !M.finished && !M.paused && !env.hidden && env.route === 'match' && !(M.lesson && M.lesson.done));
-    if (!live) { W.busy = W.cine = W.ai = null; return null; }
+    if (!live) { W.busy = W.cine = W.ai = W.frozen = null; return null; }
     var overlay = !!(env.sheet || env.hist);
     if (env.cine && !M.busy && !overlay) { if (W.cine == null) W.cine = t; if (t - W.cine >= M.WD_MS.cine) { W.cine = null; return 'cine'; } } else W.cine = null;
+    var waits = WD_WAIT[env.phase] || (env.phase === 'hold' && !M._playing);
+    if (env.cine && M.busy && !overlay && !waits && env.phaseAge != null) { if (env.phaseAge >= M.WD_MS.frozen) return 'frozen'; }
     if (M.busy && !env.cine && !overlay) { if (W.busy == null) W.busy = t; if (t - W.busy >= M.WD_MS.busy) { W.busy = null; return 'busy'; } } else W.busy = null;
-    if (!M.busy && !M.isHuman(s.turn) && !env.cine && !overlay) { if (W.ai == null) W.ai = t; if (t - W.ai >= M.WD_MS.ai) { W.ai = null; return 'ai'; } } else W.ai = null;
+    if (!M.busy && !M.isHuman(s.turn) && !env.cine && !overlay && !M.lesson && !M.script) { if (W.ai == null) W.ai = t; if (t - W.ai >= M.WD_MS.ai) { W.ai = null; return 'ai'; } } else W.ai = null;
     return null;
   };
   M.wdApply = function (verdict) {
     if (!verdict) return;
     M._wd.fired.push({ v: verdict, ply: M.state && M.state.ply, at: Date.now() });
+    if (M._wd.fired.length > 50) M._wd.fired.shift();
     console.warn('[watchdog] ' + verdict + ' at ply ' + (M.state && M.state.ply) + ' — forcing the turn on');
     if (verdict === 'cine') { if (BC.fx && BC.fx.closeAll) BC.fx.closeAll(); clock.resume('cine'); M.refresh(); return; }
-    if (verdict === 'busy') {
+    if (verdict === 'busy' || verdict === 'frozen') {
       M._aiToken++; M._playSeq++;                  // late resolutions of the stuck chain are ignored
       if (BC.fx && BC.fx.closeAll) BC.fx.closeAll();
       M.busy = false; M._playing = false; clock.resume('cine');
-      if (M.view) { M.view.lock(false); if (M.view.thinking) M.view.thinking(false); }
+      if (M.view) { M.view.lock(false); if (M.view.thinking) M.view.thinking(false); if (M.view.board && M.view.board.setState) M.view.board.setState(M.state); }
       M.ui = freshUI(); M.refresh();
       M.after();
       return;
     }
     if (verdict === 'ai') M.after();
   };
+  var wdPh = { key: null, at: 0 };
   function wdTick() {
     if (!hasDOM || !M.state) return;
-    var env = { cine: !!document.querySelector('.cine:not(.out)'), sheet: !!document.querySelector('.layer:not(.out)'), hist: !!document.querySelector('.hist:not(.out)'),
+    var c = document.querySelector('.cine:not(.out)'), t = now();
+    var key = c ? (c.__wdId || (c.__wdId = Math.random())) + '|' + (c.dataset.phase || '') : null;
+    if (key !== wdPh.key) { wdPh.key = key; wdPh.at = t; }
+    var env = { cine: !!c, phase: c ? c.dataset.phase : null, phaseAge: c ? t - wdPh.at : null, sheet: !!document.querySelector('.layer:not(.out)'), hist: !!document.querySelector('.hist:not(.out)'),
       hidden: !!document.hidden, route: currentName };
-    try { M.wdApply(M.wdCheck(now(), env)); } catch (e) { console.warn(e); }
+    if (env.hidden) wdPh.at = t;                   // a hidden tab freezes the battle on purpose: its time does not count
+    try { M.wdApply(M.wdCheck(t, env)); } catch (e) { console.warn(e); }
   }
   function aiClock() { return (win().performance && win().performance.now) ? win().performance.now() : Date.now(); }
   M.chooseAI = function (s) {

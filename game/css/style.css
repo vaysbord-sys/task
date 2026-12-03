@@ -1315,7 +1315,7 @@ html[data-motion="reduced"] .qm-node.cur .qm-disc, html[data-motion="reduced"] .
 .match.desk .gen-bub{ padding:7px 12px 9px; border-radius:16px; }
 .match.desk .gb-name{ font-size:12px; }
 .match.desk .gb-line{ font-size:15.5px; line-height:1.25; }
-body:has(.cine:not(.out)) .gen-bub{ visibility:hidden; }
+html.cine-up .gen-bub{ visibility:hidden; }   /* V51:debug: an html class (ui-fx.js), not a body-level :has() */
 html[lang="ru"] .gb-line{ font-size:13px; }
 html[lang="ru"] .match.desk .gb-line{ font-size:15px; }
 html[data-motion="reduced"] .gen-bub, html[data-motion="reduced"] .gen-med{ transition:opacity .15s; transform:none !important; animation:none !important; }

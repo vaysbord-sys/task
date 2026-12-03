@@ -132,7 +132,11 @@
       lpFired = false;
       clearTimeout(lpTimer);
       var r = down.r, s = M().state, p = r.sq && s ? pieceAt(s, r.sq) : null;
-      if (p) lpTimer = setTimeout(function () { lpFired = true; A().haptic(15); scr.openCard(p.id); }, LONG_MS);
+      /* V51:debug — on a busy main thread (a slow phone mid-animation) a quick tap's pointerup can sit in the queue past
+         LONG_MS: the timer then fired first and opened the troop's card instead of selecting it. The press counts as long
+         only if, one task later (queued input runs first), the finger is still down. */
+      var d0 = down;
+      if (p) lpTimer = setTimeout(function () { lpTimer = setTimeout(function () { if (down !== d0) return; lpFired = true; A().haptic(15); scr.openCard(p.id); }, 0); }, LONG_MS);
     }
     function onMove(e) { if (down && (Math.abs(e.clientX - down.x) > 12 || Math.abs(e.clientY - down.y) > 12)) clearTimeout(lpTimer); }
     function onUp(e) {

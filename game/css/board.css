@@ -266,7 +266,7 @@ html[data-view="hybrid"] .u-bdgs{ justify-content:flex-start; left:6%; }
 .sp-state.ready{ color:var(--orange-hi); }
 .match.desk .u-hp{ height:8px; }
 .match.desk .b-squares{ border-radius:24px; box-shadow:0 10px 0 var(--board-edge), var(--board-shadow); }
-body:has(.cine) .pct-chip, body:has(.cine) .hint-bubble, body:has(.cine) .coach{ visibility:hidden; }   /* no ghost board chips through the battle scrim */
+html.cine-on .pct-chip, html.cine-on .hint-bubble, html.cine-on .coach{ visibility:hidden; }   /* no ghost board chips through the battle scrim */
 .match.desk .pct-chip{ min-width:44px; height:24px; border-radius:12px; font-size:16px; }
 .match.desk .m-chiprow{ top:-36px; }
 .match.desk .nt-name{ font-size:15px; }
@@ -1100,7 +1100,7 @@ html[data-motion="reduced"] .u-alert{ animation:none; }
 .match:not(.desk) .m-viewbar{ z-index:59; }
 .match.desk .m-view .seg-b{ min-width:52px; padding:0 12px; }
 @media (min-width:1200px){ .match.desk .m-view .vs-l{ display:inline; } }
-body:has(.cine) .m-viewbar{ visibility:hidden; }
+html.cine-on .m-viewbar{ visibility:hidden; }
 /* (b) board mode V2: the side to move shows Classic pieces, the other side stays historical; a ~250 ms cross-fade + scale
    (the `scale` property, so the hop / lift / select transforms keep working). Classic view = every piece Classic, as before. */
 html:not([data-view="classic"]) .board.v2 .u-cls{ display:block; opacity:0; scale:.55; transform-origin:50% 90%;
@@ -1145,7 +1145,7 @@ html[data-motion="reduced"] .board.v2 .u-cls, html[data-motion="reduced"] .board
 .adv.adv-desk .adv-line{ font-size:16px; }
 .adv.adv-desk .adv-name{ font-size:14px; flex-direction:column; align-items:flex-start; gap:2px; white-space:normal; }
 .adv.adv-desk .adv-name small{ font-size:11px; }
-body:has(.cine) .adv-phone, body:has(.cine) .adv-desk{ visibility:hidden; }
+html.cine-on .adv-phone, html.cine-on .adv-desk{ visibility:hidden; }
 html[data-motion="reduced"] .adv{ transition:opacity .2s; transform:none !important; }
 /* ===== /V5:board ===== */
 /* ===== V5:battle ===== */
@@ -1241,7 +1241,7 @@ html[data-motion="reduced"] .pl-elx i{ animation:none !important; }
 .sup-banner.hold{ transform:scale(.7); }
 .sup-banner.out{ opacity:0; transform:scale(.6); }
 @media (min-width:1000px) and (min-height:600px){ .sup-banner{ padding:8px 20px 8px 10px; gap:12px; } .sup-banner .vfx-art{ width:52px; height:52px; } .sup-banner b{ font-size:26px; } .sup-banner small{ font-size:15px; } }
-body:has(.sup-banner[data-on="1"]) .toasts, body:has(.cine:not(.out)) .toasts{ opacity:0; transition:opacity .15s; }      /* a board toast never covers the banner */
+html.cine-up .toasts{ opacity:0; transition:opacity .15s; }      /* a board toast never covers the banner */
 .plate4 .pchip.sup-armed{ background:linear-gradient(180deg, #FFE58A, #FFC93C); color:var(--ink); box-shadow:0 0 0 2px var(--ink), 0 0 10px rgba(255,201,60,.7); }
 .cine-v4 .pf-chip.sup{ background:linear-gradient(180deg, #C084FC, #7C3AED); color:#fff; max-width:calc(100% - 24px); overflow:hidden; text-overflow:ellipsis; }
 .cine-v4 .slot.big .pf-chip.sup{ opacity:0; transition:opacity .15s; }      /* the read beat's margin chip takes the tray's top edge */
@@ -1289,3 +1289,38 @@ body:has(.sup-banner[data-on="1"]) .toasts, body:has(.cine:not(.out)) .toasts{ o
 .bdg.v5p{ padding:0 7px; } .bdg.v5p.ward{ box-shadow:inset 0 0 0 1.5px #9AD1FF; } .bdg.v5p.stun{ box-shadow:inset 0 0 0 1.5px #FFE45C; }
 html[data-motion="reduced"] .v5-stars{ animation:none; }
 /* ===== /V5:battle ===== */
+
+/* ===== V51:debug ===== */
+/* html.cine-on / html.cine-up / html.cine-cover are set by ui-fx.js (scrState) — they replace the old body-level :has() selectors, which
+   re-matched the whole page each time any element toggled .out. The cover: under the opaque v4 battle scrim the board is not
+   rendered (it keeps its size: .board has an explicit width/height) and the HUD's idle CSS loops hold still. */
+html.cine-cover .match .board{ content-visibility:hidden; }
+/* (V51:fix: the old «html.cine-cover .match > :not(.cine) *» pause rule is gone — see the V51:fix block below) */
+/* the TAP pulse animated box-shadow (a repaint every frame while the player reads the result): the glow ring is now a
+   pseudo-element that only scales and fades (compositor-only) */
+.tap-btn.pulse{ animation:tapPulse51 1.1s ease-in-out infinite; }
+.tap-btn.pulse::after{ content:''; position:absolute; inset:-4px; border-radius:inherit; pointer-events:none; box-shadow:0 0 0 12px rgba(255,166,61,.45); opacity:0;
+  animation:tapRing51 1.1s ease-out infinite; }
+@keyframes tapPulse51{ 0%,100%{ transform:translateX(-50%) scale(1); } 50%{ transform:translateX(-50%) scale(1.04); } }
+@keyframes tapRing51{ 0%{ opacity:.9; scale:.9; } 100%{ opacity:0; scale:1.12; } }
+html[data-motion="reduced"] .tap-btn.pulse, html[data-motion="reduced"] .tap-btn.pulse::after, .tap-btn.static.pulse, .tap-btn.static.pulse::after, .cine-v4.rm .tap-btn.pulse, .cine-v4.rm .tap-btn.pulse::after{ animation:none; }
+/* ===== /V51:debug ===== */
+
+/* ===== V51:fix ===== */
+/* Battle frame time (CPU ×4). (1) The pause of the board's idle loops (32 breathing units, the hero card) is keyed to html.cine-on,
+   from the first frame of the fade-in to the removal, and names them by class: the old «html.cine-cover .match > :not(.cine) *»
+   rule had a :not() / * subject, so every cover toggle restyled all ~1300 elements of the page (≈80 ms at ×4, one dropped
+   frame-burst per toggle) and the breathing restarted under the scrim at the TAP. (2) The cover (board content-visibility, in the
+   V51:debug block) goes on when the scrim's fade-in ends (transitionend, not a fixed timer), is held through the TAP read and
+   lifts on out / teardown; a battle skipped before it went on is never covered (js/ui-fx.js scrState). */
+html.cine-on .match .u-img, html.cine-on .match .cc-img{ animation-play-state:paused !important; }
+/* (3) the fighters' idle bob holds still while the screen is busy elsewhere (fade in / out, dice rolling, the read beat, the
+   result sequence — the body's own lunges and flinches still play): each bob frame re-composited two ~500×440 fighter layers
+   and everything under them. It breathes where the eye rests on the heroes: the STOP choice and the TAP read. */
+.cine-v4[data-phase="intro"] .f-bob, .cine-v4[data-phase="die-att"] .f-bob, .cine-v4[data-phase="att-landed"] .f-bob, .cine-v4[data-phase="die-def"] .f-bob,
+.cine-v4[data-phase="reroll"] .f-bob, .cine-v4[data-phase="compare"] .f-bob, .cine-v4[data-phase="sequence"] .f-bob, .cine-v4[data-phase="out"] .f-bob{ animation-play-state:paused; }
+/* (4) under the cover the rest of the match goes too, not only the board: on desktop the hero card and the side banners
+   (~150 elements, their own layers) were still painted, layerised and composited under the opaque scrim every frame. They are
+   small subtrees, so visibility (cheap to toggle) suits them; the 734-element board keeps content-visibility. Named by class. */
+html.cine-cover .match > .m-stage, html.cine-cover .match > .m-top, html.cine-cover .match > .m-right, html.cine-cover .match > .coach{ visibility:hidden; }
+/* ===== /V51:fix ===== */

@@ -110,7 +110,7 @@ test('V5 generals UI 4: wiring — index.html, M.act, the HUD hooks, the CSS blo
   const css = fs.readFileSync(path.join(ROOT, 'css', 'style.css'), 'utf8');
   assert.ok(css.indexOf('/* ===== V5:generals ===== */') >= 0 && css.indexOf('/* ===== /V5:generals ===== */') > css.indexOf('/* ===== V5:generals ===== */'));
   ['gloat', 'despair', 'rage', 'deadpan', 'heroic', 'panic'].forEach(m => assert.ok(css.indexOf('.gen-bub[data-mood="' + m + '"]') >= 0, 'mood tint ' + m));
-  assert.ok(/body:has\(\.cine:not\(\.out\)\) \.gen-bub/.test(css), 'hidden under the battle screen');
+  assert.ok(/html\.cine-up \.gen-bub\{ visibility:hidden/.test(css), 'hidden under the battle screen (V51:debug: an html class set by ui-fx.js, not body:has())');
 });
 
 test('V5 generals UI 5: the RU «bullseye» idiom is gone (i18n override block + the archer\'s win line)', () => {

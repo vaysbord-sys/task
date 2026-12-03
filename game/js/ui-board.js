@@ -421,7 +421,7 @@
       if (!V.tag) {
         V.tag = { el: h('button.name-tag', { type: 'button', 'data-testid': 'name-tag' }) };
         over.appendChild(V.tag.el);
-        V.tag.el.addEventListener('click', function (e) { e.stopPropagation(); if (V.tagPassAt && Date.now() - V.tagPassAt < 800) return; if (opts.onTag && V.tag.pid) opts.onTag(V.tag.pid); });   // V51:debug — a tap passed through to the board (ui-input.js tagPass)
+        V.tag.el.addEventListener('click', function (e) { e.stopPropagation(); if (V.tagPassAt && Date.now() - V.tagPassAt < 800) return; if (Date.now() - (V.tag.shownAt || 0) < 400) return; if (opts.onTag && V.tag.pid) opts.onTag(V.tag.pid); });   // V51:debug — a tap passed through to the board (ui-input.js tagPass)
       }
       var t = V.tag; t.pid = pid;
       t.el.innerHTML = '';
@@ -435,6 +435,7 @@
       positionTag();
       t.el.classList.toggle('tap', !!tappable);
       t.el.classList.remove('hide'); void t.el.offsetWidth; t.el.classList.add('on');
+      t.shownAt = Date.now();                         // V51:debug — the click of the very tap that summoned the tag (it lands on the tag under the finger) never opens the card
       clearTimeout(V.tagTimer);
       if (ms) V.tagTimer = setTimeout(V.hideTag, ms);
     };
@@ -460,7 +461,7 @@
       if (BC.app.reducedMotion()) {
         u.sqName = to; place(u);
         if (o.sound !== false) moveSound(u, dur(160));
-        return u.el.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: dur(160) }).finished.catch(function () {});
+        return settle(u.el.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: dur(160) }), dur(160));
       }
       u.el.style.zIndex = '40';
       var kf = [];
@@ -475,13 +476,22 @@
       if (u.st) u.st.animate(kf, { duration: D, easing: 'linear' });
       u.shadow.animate([{ transform: 'scale(1)' }, { transform: 'scale(.6)', opacity: 0.5 }, { transform: 'scale(1)' }], { duration: D });
       var an = u.el.animate(kf, { duration: D, easing: 'linear' });
-      return an.finished.catch(function () {}).then(function () {
+      return settle(an, D).then(function () {
         place(u);
         u.img.animate([
           { transform: 'scale(1,1)' }, { transform: 'scale(1.10,.88)', offset: 0.36 }, { transform: 'scale(.97,1.04)', offset: 0.7 }, { transform: 'scale(1,1)' }
         ], { duration: dur(250), easing: 'ease-out' });
       });
     };
+    /** V51:debug — an animation's end, or its duration + 400 ms, whichever comes first: Animation.finished never settles while
+        the document timeline is held (hidden tab, a frozen frame, an element pulled out mid-hop), and the ply waits on it */
+    function settle(an, ms) {
+      return new Promise(function (r) {
+        var done = false, t = setTimeout(fin, (ms || 0) + 400);
+        function fin() { if (done) return; done = true; clearTimeout(t); r(); }
+        if (an && an.finished) an.finished.then(fin, fin); else fin();
+      });
+    }
     /** the gait cue starts with the slide; its landing falls at t = dur (V3 §6, core audio) */
     function moveSound(u, D) {
       var p = u.piece; if (!p) return;

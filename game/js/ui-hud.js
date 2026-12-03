@@ -304,8 +304,11 @@
     if (S.adv) clearTimeout(S.adv.timer);
     if (S.input) S.input.detach();
     if (M().view === S.view) M().view = null;
-    M()._aiToken++; M().unpause();
-    if (M().state && !M().state.over) { M().busy = false; M().save(); }
+    M()._aiToken++; M()._playSeq = (M()._playSeq || 0) + 1; M().unpause();     // V51:debug — a battle still playing on the old screen never finishes into the new one
+    if (BC.fx && BC.fx.closeAll) { try { BC.fx.closeAll(); } catch (e) { /* no fx */ } }
+    if (M().state && !M().state.over) { M().busy = false; M()._playing = false; M().save(); }
+    if (M().clock && M().clock.resume) M().clock.resume('cine');   // V51:debug — the battle that held the clock went away with this screen
+    if (M().resetUI) M().resetUI();               // V51:debug — a troop selected on the old screen is not "selected" on the new one: its first tap selects, not opens its card
     S = null;
   }
 

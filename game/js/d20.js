@@ -277,9 +277,14 @@
       body.style.transform = 'translate3d(' + (tx || 0) + 'px,' + ((ty || 0) - lift) + 'px,0) ' + cssMatrix(q) + (s ? ' scale3d(' + s + ',' + s + ',' + s + ')' : '');
       sh.style.transform = 'translateX(' + (tx || 0) + 'px) scale(' + (1 - Math.min(0.5, Math.max(0, -(ty || 0)) / size)) + ')';
       FACES.forEach(function (f, i) {
-        var nn = rotv(q, f.n), L = Math.max(0, dot(nn, light));
+        var nn = rotv(q, f.n);
+        // V51:fix — a face turned away is backface-hidden: its colour waits until it turns back (it is set in that frame).
+        // The light is stepped (1/48): a tumbling die restyled + repainted ~10 face layers every frame; now only those that changed a step
+        if (nn[2] < -0.25 && faces[i]._c) return;
+        var L = Math.round(Math.max(0, dot(nn, light)) * 48) / 48;
         var k = 0.48 + 0.62 * L;
-        faces[i].style.setProperty('--d20-c', 'rgb(' + rgb.map(function (v) { return Math.min(255, Math.round(v * k + (L > 0.92 ? 40 : 0))); }).join(',') + ')');
+        var c = 'rgb(' + rgb.map(function (v) { return Math.min(255, Math.round(v * k + (L > 0.92 ? 40 : 0))); }).join(',') + ')';
+        if (faces[i]._c !== c) { faces[i]._c = c; faces[i].style.setProperty('--d20-c', c); }   // V51:debug — unlit faces keep their colour: no restyle / repaint
       });
     }
     function frontFace() { var best = 0, bv = -2; FACES.forEach(function (f, i) { var z = rotv(q, f.n)[2]; if (z > bv) { bv = z; best = i; } }); return FACES[best].num; }
@@ -364,7 +369,8 @@
       sqw.style.transform = 'translate(' + p.tx.toFixed(1) + 'px,' + p.ty.toFixed(1) + 'px) scale(' + p.sx.toFixed(3) + ',' + p.sy.toFixed(3) + ')';
       sh.style.transform = 'translateX(' + p.tx.toFixed(1) + 'px) scale(' + (p.shadow.s * G).toFixed(3) + ')';
       sh.style.opacity = p.shadow.o.toFixed(2);
-      sqw.style.filter = p.blur > 0.15 ? 'blur(' + p.blur + 'px)' : '';
+      var bl = p.blur > 0.15 ? Math.round(p.blur * 4) / 4 : 0;      // V51:fix — the motion blur in 0.25 px steps: a new filter value is a new render surface
+      if (bl !== sqw._bl) { sqw._bl = bl; sqw.style.filter = bl ? 'blur(' + bl + 'px)' : ''; }
       var fi = frontIdx();
       faces.forEach(function (d, i) { d.classList.toggle('front', i === fi); });
       api.front = FACES[fi].num;

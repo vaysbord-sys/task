@@ -275,6 +275,73 @@
   };
   var LAST = null;
 
+  // ================================================================== V51:debug — battle-screen bookkeeping
+  /* Owner: "battles lag, sometimes don't show, stutter". Three things live here:
+     1. html classes instead of body:has(.cine…) selectors: html.cine-on (a battle screen is in the DOM), html.cine-up (one is
+        showing, not fading out). A body:has() rule re-matches the whole document whenever ANY element toggles a class the
+        argument names (.out is toggled by quips, banners, bubbles, sheets…) — a full-page style recalc many times a battle.
+     2. the cover: once the opaque v4 scrim is fully in, the board under it is not rendered (content-visibility) and the match
+        HUD's idle CSS animations pause — 32 breathing units and their layers no longer cost style/paint/composite every frame.
+        V51:fix: it is held through the TAP read and lifts on out / teardown (see scrState).
+     3. closeAll(): tear down every battle screen (the shell's watchdog and refused-action paths). */
+  var SCR = { mo: null, coverT: 0 };
+  function scrState() {
+    if (typeof document === 'undefined' || !document.documentElement) return;
+    var all = document.querySelectorAll('.cine'), up = null;
+    for (var i = 0; i < all.length; i++) if (!all[i].classList.contains('out')) up = all[i];
+    var de = document.documentElement;
+    de.classList.toggle('cine-on', all.length > 0);
+    de.classList.toggle('cine-up', !!up);
+    /* V51:fix — the cover now also holds through the TAP read (it lifts only on out / teardown): the long read no longer
+       lays out and paints the board under the opaque scrim, and the cover is lifted once, where the screen fades out anyway. */
+    var coverable = !!(up && up.classList.contains('in') && (up.classList.contains('cine-v4') || up.classList.contains('timeup')) && up.dataset.phase !== 'out');
+    /* V51:fix — a battle skipped before its cover went on is a short one (straight to the TAP, often gone a second later): covering
+       it now would only add the cover's own toggle and the board's reveal at out, two heavy frames in a few dozen. It stays as it is. */
+    if (coverable && up.classList.contains('skipped') && !de.classList.contains('cine-cover')) coverable = false;
+    if (!coverable) { clearTimeout(SCR.coverT); SCR.coverT = 0; de.classList.remove('cine-cover'); return; }
+    if (!de.classList.contains('cine-cover') && !SCR.coverT) scrArm(up);
+  }
+  /* V51:fix — cover the moment the scrim is opaque: on its opacity transitionend (no transition, e.g. reduced motion: the next
+     frame), with a timer as the safety net. The fixed 280 ms after .in left ~5 extra frames of the fade compositing the whole
+     board under it, and on a slow phone the fade itself can start late (after the mount frame), which a fixed timer ignores. */
+  function scrArm(up) {
+    var scrim = up.querySelector('.cine-scrim'), dur = 0.2;
+    try { dur = scrim ? parseFloat(getComputedStyle(scrim).transitionDuration) || 0 : 0; } catch (e) { dur = 0.2; }
+    var done = false;
+    function go() { if (done) return; done = true; clearTimeout(SCR.coverT); SCR.coverT = 0; if (scrim) scrim.removeEventListener('transitionend', onEnd); scrCover(); }
+    function onEnd(e) { if (e.target === scrim && e.propertyName === 'opacity') go(); }
+    if (scrim && dur > 0) scrim.addEventListener('transitionend', onEnd);
+    SCR.coverT = setTimeout(go, dur > 0 ? Math.round(dur * 1000) + 250 : 34);
+  }
+  function scrCover() {
+    var c = null, all = document.querySelectorAll('.cine');
+    for (var i = 0; i < all.length; i++) if (!all[i].classList.contains('out')) c = all[i];
+    if (c && c.classList.contains('in') && !c.classList.contains('skipped') && c.dataset.phase !== 'out') document.documentElement.classList.add('cine-cover');
+  }
+  /** watch a battle-screen host: .cine added / removed, its class and data-phase (one observer, childList on hosts only) */
+  function scrWatch(root) {
+    if (typeof MutationObserver === 'undefined' || !root) return;
+    if (!SCR.mo) SCR.mo = new MutationObserver(function (recs) {
+      var hit = false;
+      recs.forEach(function (r) {
+        if (r.type === 'attributes') { hit = true; return; }
+        Array.prototype.forEach.call(r.addedNodes, function (n) { if (n.classList && n.classList.contains('cine')) { hit = true; SCR.mo.observe(n, { attributes: true, attributeFilter: ['class', 'data-phase'] }); } });
+        Array.prototype.forEach.call(r.removedNodes, function (n) { if (n.classList && n.classList.contains('cine')) hit = true; });
+      });
+      if (hit) scrState();
+    });
+    var host = root.parentNode;
+    if (host && !host._v51mo) { host._v51mo = true; SCR.mo.observe(host, { childList: true }); }
+    SCR.mo.observe(root, { attributes: true, attributeFilter: ['class', 'data-phase'] });
+    scrState();
+  }
+  function closeAll() {
+    closeCur();
+    if (typeof document !== 'undefined') Array.prototype.forEach.call(document.querySelectorAll('.cine'), function (c) { if (c.parentNode) c.parentNode.removeChild(c); });
+    TEST.cont = null; TEST.stopAt = null; TEST.release = null; TEST.arm = null;
+    scrState();
+  }
+
   function pieceAtSq(s, sq) { try { return s.board[E()._.I(s, sq)] || null; } catch (e) { return null; } }
   function infoOf(s, p) { try { return D().pieceInfo(s, p, ui().lang()); } catch (e) { return null; } }
   function cryOf(s, p) {
@@ -406,6 +473,7 @@
     rootEl.appendChild(scrim); rootEl.appendChild(stage);
     if (opts.human) rootEl.appendChild(x);
     (view && view.root || document.body).appendChild(rootEl);
+    scrWatch(rootEl);                                           // V51:debug
     Object.assign(C, { root: rootEl, stage: stage, fAtt: fAtt, fDef: fDef, pAtt: pAtt, pDef: pDef, bubble: bubble, word: word, sub: sub, cap: cap, icons: icons,
       SC: SC, label: label, ghost: ghost, reason: reason, legend: legend, die: die, lane: lane, dock: dock, hz: hz, hold: hold, ring: ring, hint: hint,
       chooser: chooser, bN: bN, bS: bS, sp: sp, x: x, cry: cry, tmAtt: tmAtt, tmDef: tmDef, chAtt: chAtt, chDef: chDef, skipHint: skipHint });
@@ -609,6 +677,7 @@
       }
       C.hold.addEventListener('pointerdown', press);
       document.addEventListener('keydown', key, true);
+      C.abort = cancel;                                   // V51:debug — a teardown (closeCur / closeAll) cancels this STOP: no idle STOP on a dead screen
       if (C.bN && !C.supRow) C.bN.addEventListener('click', function (e) { e.stopPropagation(); if (!done && C.special) { A().sound('tap'); C.setSpecial(false); ghost(); armIdle(); } });
       if (C.bS && !C.supRow) C.bS.addEventListener('click', function (e) {
         e.stopPropagation();
@@ -762,6 +831,7 @@
       document.addEventListener('pointercancel', up, true);
       document.addEventListener('keydown', key, true);
       document.addEventListener('keyup', key, true);
+      C.abort = cancel;                                   // V51:debug — torn down mid-HOLD: resolve as cancelled
       if (C.bN) C.bN.addEventListener('click', function (e) { e.stopPropagation(); if (!done && C.special) { A().sound('tap'); C.setSpecial(false); } });
       if (C.bS) C.bS.addEventListener('click', function (e) { e.stopPropagation(); if (!done && !C.special) { A().sound('tap'); C.setSpecial(true); if (coachHand) { var cc = C.hz.querySelector('.cine-coach'); coachHand.remove(); coachHand = null; if (cc) cc.remove(); } } });
       C.x.addEventListener('click', function (e) { e.stopPropagation(); A().sound('tap'); cancel(); });
@@ -1056,8 +1126,10 @@
     if (lost) A().haptic(35);
   }
   function closeCur() {
+    if (CUR && CUR.abort) { var ab = CUR.abort; CUR.abort = null; ab(); }   // V51:debug — a pending STOP resolves as cancelled now (its rAF dial and idle timer stop)
     if (CUR && CUR.root && CUR.root.parentNode) CUR.root.parentNode.removeChild(CUR.root);
     CUR = null;
+    scrState();                                                 // V51:debug — no cover / cine-up left behind
   }
 
   /** the combat face-off. ctx: {prev, state, view, byAI}; related = the events of the same action */
@@ -1331,6 +1403,7 @@
     rootEl.appendChild(scrim); rootEl.appendChild(stage);
     if (opts.human) rootEl.appendChild(x);
     (view && view.root || document.body).appendChild(rootEl);
+    scrWatch(rootEl);                                           // V51:debug
     Object.assign(C, { root: rootEl, stage: stage, world: world, fAtt: fAtt, fDef: fDef, pAtt: pAtt, pDef: pDef, bubble: bubble, word: word, sub: sub, rays: rays,
       sAtt: sAtt, sDef: sDef, vs: vs, margin: margin, chips: chips, ghost: ghost, tray: tray, hz: hz, hold: hold, ring: ring, hint: hint, chooser: chooser, bN: bN, bS: bS,
       sp: sp, x: x, cry: cry, tmAtt: tmAtt, tmDef: tmDef, chAtt: chAtt, chDef: chDef, skipHint: skipHint, tap: tap, resSeq: resSeq, fx: fx, hitChip: hitChip, dieSize: dieSize,
@@ -1486,6 +1559,7 @@
     }
 
     // ================= t = 0: the throw
+    C.root.classList.add('in', 'show-f', 'show-p', 'show-s');   // V51:debug — whatever happened to the intro, the screen is shown
     C.setPhase('die-att');
     // the attacker lunges at the throw: a pre-throw line in lane B (small phones, just over the heads) leaves now
     (C.quips || []).forEach(function (q) { if (q._phase === 'pre' && q.dataset.lane === 'B') quipHide(q); });
@@ -1706,7 +1780,7 @@
         losFig.classList.add('gone4');
         if (fast || rm) { losFig._body.style.opacity = '0'; }
         else {
-          losFig._body.animate([{ opacity: 1, transform: 'scale(1) rotate(0)', filter: 'blur(0) brightness(1)' }, { opacity: 0, transform: 'scale(.7) rotate(14deg)', filter: 'blur(3px) brightness(2)' }], { duration: 420 * kAnim, easing: 'ease-in', fill: 'forwards' });
+          losFig._body.animate([{ opacity: 1, transform: 'scale(1) rotate(0)', filter: 'brightness(1)' }, { opacity: 0, transform: 'scale(.7) rotate(14deg)', filter: 'brightness(2)' }], { duration: 420 * kAnim, easing: 'ease-in', fill: 'forwards' });   // V51:debug — no blur: a 3 px blur over the whole fighter re-rasterised every frame
           sparkAt(C, losFig, 16, 'dust');
         }
         A().sound('ko', { army: deathDef ? armyDef : armyAtt, victim: deathDef ? armyDef : armyAtt }); A().haptic([30, 30, 60]);
@@ -1779,6 +1853,7 @@
         b.classList.add('on');
         if (rm) b.classList.add('static');
         LAST.tapAt = performance.now();
+        var shownAt = LAST.tapAt;
         A().sound('tapReady');
         var armT = setTimeout(function () { armed = true; b.dataset.armed = '1'; }, 350);
         var pulseT = setTimeout(function () { b.classList.add('pulse'); }, 600);
@@ -1792,8 +1867,16 @@
         function key(e) {
           if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (e.type === 'keydown' && !e.repeat) close(false); }
         }
-        function click(e) { e.stopPropagation(); e.preventDefault(); close(false); }
+        /* V51:fix — a press that STARTED on the shown TAP button is deliberate, however soon: only a carry-over (the skip tap's
+           own click, whose pointerdown came before the button existed) is held off by the 350 ms guard. A tap at 0.25-0.35 s
+           was dropped and the battle sat on TAP until a second tap (probe: PHASE HANG 25 s). */
+        var pressedOn = false;
+        b.addEventListener('pointerdown', function () { pressedOn = true; });
+        function click(e) { e.stopPropagation(); e.preventDefault(); if (pressedOn) armed = true; close(false); }
         function close(force) {
+          /* V51:debug — armed by elapsed time, not by the 350 ms timer alone: on a loaded phone the timer fires late and a
+             deliberate tap at 0.6 s was dropped ("TAP doesn't respond"). A carry-over tap in the first 350 ms is still ignored. */
+          if (!armed && performance.now() - shownAt >= 350) armed = true;
           if (closed || (!armed && !force)) return;
           closed = true;
           clearTimeout(armT); clearTimeout(pulseT); clearTimeout(autoT);
@@ -2376,6 +2459,7 @@
     var stage = h('div.cine-stage');
     rootEl.appendChild(stage);
     host.appendChild(rootEl);
+    scrWatch(rootEl);                                           // V51:debug
     var skipped = false, pend = null;
     function at(ms) { return skipped ? Promise.resolve() : new Promise(function (r) { var t = setTimeout(r, ms * k); pend = function () { clearTimeout(t); r(); }; }); }
     rootEl.addEventListener('pointerdown', function (e) { if (e.target.closest && e.target.closest('[data-testid=roll]')) return; e.stopPropagation(); skipped = true; if (pend) pend(); });
@@ -2642,7 +2726,7 @@
     return found;
   }
 
-  return { fx: { play: play, preRoll: preRoll, timeUp: timeUp, winner: winner, cinematic: cinematic, scaleRoll: scaleRoll, buildScale: buildScale, stamp: stamp,
+  return { fx: { play: play, preRoll: preRoll, closeAll: closeAll, screenState: scrState, timeUp: timeUp, winner: winner, cinematic: cinematic, scaleRoll: scaleRoll, buildScale: buildScale, stamp: stamp,
     burst: burst, shake: shake, flyer: flyer, DIAL: DIAL, dialPos: dialPos, inGold: inGold, hopPlan: hopPlan, zonesFor: zonesFor, zonesOf: zonesOf, ARC: ARC, PERIOD: PERIOD, fOf: fOf, fitWord: fitWord, _test: TEST,
     current: function () { return CUR; }, timeline: timeline, groupOf: groupOf, tradeOf: tradeOf, stripInfo: stripInfo, chipsOf: chipsOf, headOf: headOf,
     VFX_KIND: VFX_KIND, VFX_ART: VFX_ART, armySlot: armySlot, supAimOf: supAimOf, vfxSprite: vfxSprite, hitRect: hit } };       // V5:battle pure parts
