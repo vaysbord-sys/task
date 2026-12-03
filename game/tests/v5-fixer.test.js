@@ -38,11 +38,12 @@ test('V5 fixer 1: the bottom general bubble never covers the view toggle, any li
   });
 });
 
-test('V5 fixer 2: d20 faces are gradient triangles (no per-face clip-path); a grown die is lifted by half its growth', () => {
+test('V5 fixer 2: d20 faces are plain filled triangles (no per-face clip-path; V51:fix: on one canvas); a grown die is lifted by half its growth', () => {
   const src = fs.readFileSync(path.join(ROOT, 'js/d20.js'), 'utf8');
   const css = src.slice(src.indexOf('var CSS ='), src.indexOf('var injected'));
   assert.ok(!/clip-path\s*:/.test(css), 'no clip-path in the d20 CSS');
-  assert.ok(/\.d20-f\{[^']*'\s*\+\s*'background:linear-gradient\(to bottom right/.test(css), 'face painted by corner gradients');
+  assert.ok(!/preserve-3d|\.d20-f\{/.test(css), 'V51:fix: no CSS-3D face layers');
+  assert.match(src, /ctx\.closePath\(\); ctx\.fillStyle = ctx\.strokeStyle = shade\(col, dim\); ctx\.fill\(\);/, 'each face is one filled triangle');
   assert.ok(/var lift = s > 1 \? \(s - 1\) \* size \* 0\.5 : 0;/.test(src), 'grow lifts the body');
 });
 

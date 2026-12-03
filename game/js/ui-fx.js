@@ -2146,6 +2146,14 @@
   }
   function quipHide(el) {
     if (!el || el._gone) return; el._gone = true; clearTimeout(el._t);
+    /* V51:fix (round 2): the fade-out is a WAAPI animation, same 180 ms / ease / opacity 0 / scale .85 as the .out transition. A
+       CSS transition on an element that has already run a WAAPI animation (the pop-in above) is refused by the compositor
+       («incompatible animations») and ran on the main thread, repainting the screen every frame; at the battle exit, with the
+       board just revealed under it, those were 30–50 ms frames. The .out class still sets the end state and pointer-events. */
+    if (!reduced() && el.animate) {
+      el.style.transition = 'none';
+      el.animate([{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.85)' }], { duration: 180, easing: 'ease', fill: 'forwards' });
+    }
     el.classList.add('out');
     setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 200);
   }

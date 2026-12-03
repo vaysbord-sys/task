@@ -1,4 +1,4 @@
-/* d20.js — BC.d20: a real-looking 3D d20 in plain CSS 3D (20 gradient-painted triangles), docs/V3.md §3.3.
+/* d20.js — BC.d20: a real-looking 3D d20 (20 lit triangles, drawn in perspective on one canvas — V51:fix), docs/V3.md §3.3.
  * Purely visual: the engine decides the face before the roll; this only animates towards it.
  *   var die = BC.d20.create({ size: 64, team: 'tk' });   host.appendChild(die.el)
  *   die.show(face)                 snap a face to the viewer (reduced motion / skip)
@@ -120,13 +120,6 @@
     return [ix * w + iw * -x + iy * -z - iz * -y, iy * w + iw * -y + iz * -x - ix * -z, iz * w + iw * -z + ix * -y - iy * -x];
   }
   var QF = FACES.map(function (f) { return quatFromMat(matFor(f)); });
-  function cssMatrix(q) {
-    var x = q[0], y = q[1], z = q[2], w = q[3];
-    var m = [1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 0,
-      2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 0,
-      2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y), 0, 0, 0, 0, 1];
-    return 'matrix3d(' + m.map(function (v) { return +v.toFixed(5); }).join(',') + ')';
-  }
 
 
   // ================================================================== V4: pure pose rolls (§3.2)
@@ -219,20 +212,16 @@
   }
 
   // ---- DOM
-  var CSS = '.d20{position:relative;perspective:600px;}' +
-    '.d20-body{position:absolute;left:50%;top:50%;width:0;height:0;transform-style:preserve-3d;}' +
-    // each face is a triangle painted by two corner gradients (no clip-path masks — 40 clipped 3D layers re-masked every frame
-    // dropped the battle screen to 2-14 fps on software GL; the gradients cost nothing and look the same)
-    '.d20-f{position:absolute;display:flex;align-items:flex-end;justify-content:center;' +
-    'background:linear-gradient(to bottom right,transparent calc(50% - .6px),var(--d20-c,#7C3AED) 50%) left/50.4% 100% no-repeat,' +
-    'linear-gradient(to bottom left,transparent calc(50% - .6px),var(--d20-c,#7C3AED) 50%) right/50.4% 100% no-repeat;font:900 var(--d20-fs,20px)/1 var(--f-display,"Arial Black",sans-serif);color:#fff;' +
-    '-webkit-text-stroke:var(--d20-st,3px) #150630;paint-order:stroke fill;-webkit-backface-visibility:hidden;backface-visibility:hidden;}' +
-    '.d20-f b{display:block;margin-bottom:22%;}' +
+  /* V51:fix — the die is drawn on ONE 2D canvas (it used to be 20 CSS-3D triangles under a preserve-3d body). Measured at
+     CPU ×4, 1280×720: the two dice's 40 composited 3D face layers (+ the 3D sorting context, + the render surfaces a dimmed /
+     faded slot puts over them) cost about half of every battle frame — even a landed, motionless die (hiding both dice took
+     the dropped frames per battle from ~31 to ~15). The canvas is a single layer that is only redrawn when the pose changes.
+     Same geometry (the icosahedron, edge = 0.62·size), same 600 px perspective from the box centre, same light, colours,
+     number font / stroke / offset, landed pop (1.28×, #FFF6C8, .16 s back-ease) and landed dimming of the other faces. */
+  var CSS = '.d20{position:relative;}' +
+    '.d20-cv{position:absolute;pointer-events:none;}' +
     '.d20-shadow{position:absolute;left:12%;right:12%;bottom:-14%;height:18%;border-radius:50%;background:rgba(21,6,48,.45);filter:blur(4px);}' +
-    '.d20-sq{position:absolute;inset:0;transform-origin:50% 92%;perspective:600px;}' +
-    '.d20-f b{transition:transform .16s cubic-bezier(.34,1.56,.64,1),color .16s;}' +
-    '.d20.landed .d20-f.front b{transform:scale(1.28);color:#FFF6C8;}' +
-    '.d20.landed .d20-f:not(.front){filter:brightness(.78);}';
+    '.d20-sq{position:absolute;inset:0;transform-origin:50% 92%;}';
   var injected = false;
   function inject() { if (injected || typeof document === 'undefined') return; injected = true; var s = document.createElement('style'); s.textContent = CSS; document.head.appendChild(s); }
   var TEAM = { tk: [124, 58, 237], mr: [255, 159, 28], cn: [31, 164, 99] };
@@ -247,45 +236,121 @@
   }
   function raf(f) { return typeof requestAnimationFrame === 'function' ? requestAnimationFrame(f) : setTimeout(function () { f(Date.now()); }, 16); }
   function now() { return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now(); }
+  function easeBack(p) { var c1 = 1.70158, c3 = c1 + 1, x = clamp(p, 0, 1) - 1; return 1 + c3 * x * x * x + c1 * x * x; }   // = cubic-bezier(.34,1.56,.64,1)
+  var PERSP = 600;
 
   function create(opts) {
     inject();
     opts = opts || {};
-    var size = opts.size || 84, edge = size * 0.62, h = edge * Math.sqrt(3) / 2, R = edge * 0.7558;
+    var size = opts.size || 84, edge = size * 0.62, h = edge * Math.sqrt(3) / 2;
     var rgb = teamRgb(opts.team);
     var el = document.createElement('div'); el.className = 'd20'; el.style.width = el.style.height = size + 'px';
     el.setAttribute('data-testid', opts.testid || 'd20');
-    el.style.setProperty('--d20-fs', Math.round(size * 0.2) + 'px'); el.style.setProperty('--d20-st', Math.max(2, Math.round(size / 28)) + 'px');
+    var fs = Math.round(size * 0.2), st = Math.max(2, Math.round(size / 28));
     var sh = document.createElement('div'); sh.className = 'd20-shadow'; el.appendChild(sh);
-    var sqw = document.createElement('div'); sqw.className = 'd20-sq'; el.appendChild(sqw);   // 2D squash wrapper (keeps the 3D body unskewed)
-    var body = document.createElement('div'); body.className = 'd20-body'; sqw.appendChild(body);
-    var faces = FACES.map(function (f) {
-      var d = document.createElement('div'); d.className = 'd20-f';
-      d.style.width = edge + 'px'; d.style.height = h + 'px'; d.style.left = (-edge / 2) + 'px'; d.style.top = (-2 * h / 3) + 'px';
-      d.style.transformOrigin = (edge / 2) + 'px ' + (2 * h / 3) + 'px';
-      var r = f.right, u = f.up, n = f.n, c = mul(f.c, R / Math.sqrt(dot(f.c, f.c)));
-      d.style.transform = 'matrix3d(' + [r[0], r[1], r[2], 0, -u[0], -u[1], -u[2], 0, n[0], n[1], n[2], 0, c[0], c[1], c[2], 1].map(function (v) { return +v.toFixed(5); }).join(',') + ') scale(1.02)';
-      var b = document.createElement('b'); b.textContent = String(f.num); if (f.num === 6 || f.num === 9) b.style.textDecoration = 'underline';
-      d.appendChild(b); body.appendChild(d);
-      return d;
-    });
-    var q = QF[BYNUM[20]];
+    var sqw = document.createElement('div'); sqw.className = 'd20-sq'; el.appendChild(sqw);   // 2D squash wrapper (squash / hop / motion blur)
+    // the canvas covers the die (circumradius 0.59·size, ×perspective) around the box centre; it grows with the die (grow / thunk).
+    // Small on purpose: a rolling die re-uploads its canvas every frame (the commit cost is per pixel).
+    var DPR = Math.min(3, Math.max(1, (typeof window !== 'undefined' && window.devicePixelRatio) || 1)), HALF = 0;
+    var cv = document.createElement('canvas'); cv.className = 'd20-cv';
+    sqw.appendChild(cv);
+    var ctx = cv.getContext ? cv.getContext('2d') : null;
+    function fit(sc) {
+      var need = Math.ceil(size * 0.66 * Math.max(1, sc || 1)) + 2;
+      if (need <= HALF) return;
+      HALF = need;
+      cv.style.width = cv.style.height = (2 * HALF) + 'px'; cv.style.left = cv.style.top = 'calc(50% - ' + HALF + 'px)';
+      cv.width = cv.height = Math.round(2 * HALF * DPR);
+    }
+    var font = null, asc = 0, desc = 0, spr = {};
+    function fontStr() {
+      if (font) return font;
+      var fam = '';
+      try { fam = getComputedStyle(document.documentElement).getPropertyValue('--f-display').trim(); } catch (e) { fam = ''; }
+      font = '900 ' + fs + 'px ' + (fam || '"Rubik","Arial Black",sans-serif');
+      return font;
+    }
+    function metrics() {
+      var f = fontStr();
+      try {
+        if (document.fonts && !document.fonts.check(f, '0123456789') && !metrics.wait) {          // draw again once the display font is in
+          metrics.wait = true; document.fonts.load(f, '0123456789').then(function () { font = null; asc = 0; spr = {}; render(); }, function () {});
+        }
+      } catch (e) { /* no FontFaceSet */ }
+      ctx.font = f;
+      var m = ctx.measureText('0123456789');
+      asc = m.fontBoundingBoxAscent || m.actualBoundingBoxAscent || fs * 0.8; desc = m.fontBoundingBoxDescent || m.actualBoundingBoxDescent || fs * 0.2;
+    }
+    /** a face number with its stroke (and the 6/9 underline), rendered once at 2× the device scale: stroking text every frame
+        was most of the draw cost. fill = the glyph colour, dim = the landed dimming. Its centre is the number box centre. */
+    var SS = 2 * DPR;
+    function sprite(num, fill, dim) {
+      var key = num + '|' + fill + '|' + dim;
+      if (spr[key]) return spr[key];
+      var txt = String(num), c = document.createElement('canvas'), g = c.getContext('2d');
+      g.font = fontStr();
+      var w = Math.ceil(g.measureText(txt).width + st + 4), hh = Math.ceil(fs + st + 4);
+      c.width = Math.ceil(w * SS); c.height = Math.ceil(hh * SS);
+      g = c.getContext('2d'); g.scale(SS, SS); g.translate(w / 2, hh / 2);
+      g.font = fontStr(); g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.lineJoin = 'round';
+      var by = (asc - desc) / 2;
+      g.lineWidth = st; g.strokeStyle = shade([21, 6, 48], dim); g.fillStyle = fill;
+      g.strokeText(txt, 0, by); g.fillText(txt, 0, by);
+      if (num === 6 || num === 9) {                                // 6 and 9 are underlined
+        var tw = g.measureText(txt).width, ut = Math.max(1, fs * 0.075), uy = by + fs * 0.09;
+        g.strokeRect(-tw / 2, uy, tw, ut); g.fillRect(-tw / 2, uy, tw, ut);
+      }
+      spr[key] = { c: c, w: w, h: hh };
+      return spr[key];
+    }
+    var q = QF[BYNUM[20]], S = 1, TX = 0, TY = 0, fi = -1, landed = false, popT0 = -1e9, popRaf = 0, cvT = '';
     var light = norm([-0.45, -0.7, 0.75]);   // upper-left, towards the viewer
-    function setQ(nq, tx, ty, s) {
-      q = nq;
-      var lift = s > 1 ? (s - 1) * size * 0.5 : 0;     // a grown die grows upward: its bottom stays clear of the label under it
-      body.style.transform = 'translate3d(' + (tx || 0) + 'px,' + ((ty || 0) - lift) + 'px,0) ' + cssMatrix(q) + (s ? ' scale3d(' + s + ',' + s + ',' + s + ')' : '');
-      sh.style.transform = 'translateX(' + (tx || 0) + 'px) scale(' + (1 - Math.min(0.5, Math.max(0, -(ty || 0)) / size)) + ')';
+    var E2 = edge / 2, YC = h / 3 - 0.22 * edge - fs / 2;     // the number's box centre in face space (flex-end + 22% margin)
+    function proj(p) { var k = PERSP / (PERSP - p[2]); return [(HALF + p[0] * k) * DPR, (HALF + p[1] * k) * DPR]; }
+    function shade(c, k) { return 'rgb(' + Math.round(c[0] * k) + ',' + Math.round(c[1] * k) + ',' + Math.round(c[2] * k) + ')'; }
+    function render() {
+      if (!ctx) return;
+      fit(S);
+      if (!asc) metrics();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      var sc = S || 1, RV = V.map(function (v) { return mul(rotv(q, v), E2 * sc); });
+      var vis = [];
       FACES.forEach(function (f, i) {
-        var nn = rotv(q, f.n);
-        // V51:fix — a face turned away is backface-hidden: its colour waits until it turns back (it is set in that frame).
-        // The light is stepped (1/48): a tumbling die restyled + repainted ~10 face layers every frame; now only those that changed a step
-        if (nn[2] < -0.25 && faces[i]._c) return;
-        var L = Math.round(Math.max(0, dot(nn, light)) * 48) / 48;
-        var k = 0.48 + 0.62 * L;
-        var c = 'rgb(' + rgb.map(function (v) { return Math.min(255, Math.round(v * k + (L > 0.92 ? 40 : 0))); }).join(',') + ')';
-        if (faces[i]._c !== c) { faces[i]._c = c; faces[i].style.setProperty('--d20-c', c); }   // V51:debug — unlit faces keep their colour: no restyle / repaint
+        var c = mul(rotv(q, f.c), E2 * sc), n = rotv(q, f.n);
+        if (n[0] * -c[0] + n[1] * -c[1] + n[2] * (PERSP - c[2]) > 0) vis.push({ i: i, f: f, c: c, n: n });   // backface-visibility: hidden
       });
+      vis.sort(function (a, b) { return a.c[2] - b.c[2]; });
+      var pop = landed ? easeBack((now() - popT0) / 160) : 0;
+      ctx.lineJoin = 'round'; ctx.imageSmoothingEnabled = true;
+      vis.forEach(function (o) {
+        var f = o.f, c = o.c, L = Math.max(0, dot(o.n, light)), k = 0.48 + 0.62 * L;
+        var col = rgb.map(function (v) { return Math.min(255, Math.round(v * k + (L > 0.92 ? 40 : 0))); });
+        var dim = landed && o.i !== fi ? 0.78 : 1;                 // the landed die dims every face but the result
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.beginPath();
+        f.v.forEach(function (j, z) { var p = proj(RV[j]); if (z) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); });
+        ctx.closePath(); ctx.fillStyle = ctx.strokeStyle = shade(col, dim); ctx.fill();
+        ctx.lineWidth = 0.7 * DPR; ctx.stroke();                   // a hairline in the face's own colour closes the anti-aliasing seam
+        // the number: the face plane mapped onto the screen at the number's centre (affine — the 600 px perspective barely bends a 13 px glyph)
+        var r = rotv(q, f.right), u = rotv(q, f.up), s1 = 1.02 * sc;
+        var A = add(c, mul(u, -YC * s1)), P0 = proj(A), Px = proj(add(A, mul(r, s1))), Py = proj(add(A, mul(u, -s1)));
+        var front = o.i === fi && landed, g = front ? 1 + 0.28 * pop : 1;
+        var pc = Math.round(Math.min(1, pop) * 4) / 4, fill = front ? shade([255, 255 - 9 * pc, 255 - 55 * pc], 1) : shade([255, 255, 255], dim);   // white → #FFF6C8 in 4 steps
+        var sp = sprite(f.num, fill, dim);
+        ctx.setTransform((Px[0] - P0[0]) * g, (Px[1] - P0[1]) * g, (Py[0] - P0[0]) * g, (Py[1] - P0[1]) * g, P0[0], P0[1]);
+        ctx.drawImage(sp.c, -sp.w / 2, -sp.h / 2, sp.w, sp.h);
+      });
+      if (landed && now() - popT0 < 170 && !popRaf) popRaf = raf(function () { popRaf = 0; render(); });
+    }
+    function setQ(nq, tx, ty, s) {
+      q = nq; S = s || 1;
+      var lift = s > 1 ? (s - 1) * size * 0.5 : 0;     // a grown die grows upward: its bottom stays clear of the label under it
+      TX = tx || 0; TY = (ty || 0) - lift;
+      var t = TX || TY ? 'translate(' + TX.toFixed(1) + 'px,' + TY.toFixed(1) + 'px)' : '';
+      if (t !== cvT) { cvT = t; cv.style.transform = t; }
+      sh.style.transform = 'translateX(' + (tx || 0) + 'px) scale(' + (1 - Math.min(0.5, Math.max(0, -(ty || 0)) / size)) + ')';
+      render();
     }
     function frontFace() { var best = 0, bv = -2; FACES.forEach(function (f, i) { var z = rotv(q, f.n)[2]; if (z > bv) { bv = z; best = i; } }); return FACES[best].num; }
     setQ(q);
@@ -371,11 +436,11 @@
       sh.style.opacity = p.shadow.o.toFixed(2);
       var bl = p.blur > 0.15 ? Math.round(p.blur * 4) / 4 : 0;      // V51:fix — the motion blur in 0.25 px steps: a new filter value is a new render surface
       if (bl !== sqw._bl) { sqw._bl = bl; sqw.style.filter = bl ? 'blur(' + bl + 'px)' : ''; }
-      var fi = frontIdx();
-      faces.forEach(function (d, i) { d.classList.toggle('front', i === fi); });
-      api.front = FACES[fi].num;
+      var nfi = frontIdx(), nl = p.phase === 'settled';
+      api.front = FACES[nfi].num;
       el.dataset.phase = p.phase; el.dataset.face = String(api.front);
-      el.classList.toggle('landed', p.phase === 'settled');
+      el.classList.toggle('landed', nl);
+      if (nfi !== fi || nl !== landed) { fi = nfi; if (nl && !landed) popT0 = now(); landed = nl; render(); }   // V51:fix — front / landed are canvas state
     };
     api.idle = function (t) {
       api.setPose({ q: qmul(quatAxis(norm([0.3, 1, 0.2]), t / 900), QF[BYNUM[20]]), tx: 0, ty: -4 - 3 * Math.sin(t / 300), sx: 1, sy: 1, shadow: { s: 0.9, o: 0.35 }, phase: 'idle' });

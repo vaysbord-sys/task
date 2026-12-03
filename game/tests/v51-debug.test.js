@@ -98,7 +98,12 @@ test('v51 6: no body:has(.cine…) selectors remain; the html classes and the co
   assert.ok(!/body:has\(\s*\.sup-banner/.test(css));
   assert.match(css, /html\.cine-cover \.match \.board\{ content-visibility:hidden; \}/);
   assert.ok(!/html\.cine-(cover|up|on)[^{,]*(:not\([^)]*\)|\*)\s*[{,]/.test(css), 'V51:fix: no html.cine-* rule with a :not() / * subject (each toggle would restyle the whole page)');
-  assert.match(css, /html\.cine-on \.match \.u-img, html\.cine-on \.match \.cc-img\{ animation-play-state:paused !important; \}/, 'V51:fix: the board idle loops hold still while a battle screen is up');
+  assert.match(css, /html\.cine-on \.match \.cc-img\{ animation-play-state:paused !important; \}/, 'V51:fix: the hero card idle loop holds still while a battle screen is up');
+  assert.match(css, /html\.cine-on \.match \.u-img\{ animation:none !important; \}/, 'V51:fix (round 2): the board units stop breathing (no paused-animation layers) under a battle screen');
+  assert.match(css, /\.cine-v4 \.cine-world\{ will-change:transform; \}/, 'V51:fix (round 2): the battle world keeps a standing layer (the crit punch-in + shake stay on the compositor)');
+  assert.match(css, /\.bdg\.new::after\{ opacity:1; \}/, 'V51:fix (round 2): the badge glow fades by opacity (compositor), not by a box-shadow transition');
+  const fxs = read('js/ui-fx.js'), qh = fxs.slice(fxs.indexOf('function quipHide('), fxs.indexOf('function quipClear('));
+  assert.match(qh, /el\.animate\(\[\{ opacity: 1, transform: 'scale\(1\)' \}, \{ opacity: 0, transform: 'scale\(\.85\)' \}\], \{ duration: 180, easing: 'ease', fill: 'forwards' \}\)/, 'V51:fix (round 2): a quip fades out by WAAPI (a CSS transition after its WAAPI pop-in is refused by the compositor)');
   assert.match(css, /html\.cine-up \.gen-bub\{ visibility:hidden; \}/);
   const m = /@keyframes tapPulse51\{([^@]*?)\}\s*\}/.exec(css);
   assert.ok(m, 'tapPulse51 keyframes');
@@ -241,5 +246,8 @@ test('v51 16 (fix): the cover goes on at the scrim\'s transitionend, holds throu
   assert.match(css, /html\.cine-cover \.match > \.m-stage, html\.cine-cover \.match > \.m-top, html\.cine-cover \.match > \.m-right/);
   assert.match(css, /\.cine-v4\[data-phase="sequence"\] \.f-bob/);
   const d20 = read('js/d20.js');
-  assert.match(d20, /if \(faces\[i\]\._c !== c\) \{ faces\[i\]\._c = c;/, 'a die face is restyled only when its colour changes');
+  // V51:fix (round 2): the die is one canvas, redrawn on a pose change only (no 40 CSS-3D face layers); numbers are cached sprites
+  assert.match(d20, /var cv = document\.createElement\('canvas'\); cv\.className = 'd20-cv';/, 'one canvas per die');
+  assert.ok(!/preserve-3d/.test(d20.slice(d20.indexOf('var CSS ='), d20.indexOf('var injected'))), 'no CSS-3D faces');
+  assert.match(d20, /if \(spr\[key\]\) return spr\[key\];/, 'a face number is rendered once, then reused');
 });

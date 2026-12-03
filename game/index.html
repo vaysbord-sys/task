@@ -54,7 +54,8 @@
     <symbol id="i-lock" viewBox="0 0 24 24"><path d="M12 2a5 5 0 0 1 5 5v3h1.5c.8 0 1.5.7 1.5 1.5v9c0 .8-.7 1.5-1.5 1.5h-13C4.7 22 4 21.3 4 20.5v-9c0-.8.7-1.5 1.5-1.5H7V7a5 5 0 0 1 5-5zm0 2.4A2.6 2.6 0 0 0 9.4 7v3h5.2V7A2.6 2.6 0 0 0 12 4.4z"/></symbol>
   </defs>
 </svg>
-<div id="app" class="app"></div>
+<div id="app" class="app"><div class="boot" aria-label="Loading"><img src="assets/ui/logo.webp" alt="" width="132" height="132"><i></i></div></div>
+<style>.boot{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;background:radial-gradient(130% 90% at 50% 0%,#4A28A8 0%,#26105C 42%,#0F0424 100%)}.boot img{width:132px;height:132px;object-fit:contain}.boot i{width:120px;height:6px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden;position:relative}.boot i::after{content:"";position:absolute;inset:0;width:40%;border-radius:3px;background:#ffb43c;animation:bootbar 1s ease-in-out infinite alternate}@keyframes bootbar{from{transform:translateX(-10%)}to{transform:translateX(160%)}}@media (prefers-reduced-motion:reduce){.boot i::after{animation:none}}</style>
 <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
 <div id="live" class="sr-only" aria-live="polite"></div>
 <noscript><p class="noscript">Battle Chess needs JavaScript to run.</p></noscript>
@@ -81,5 +82,7 @@
 <script defer src="js/ui-history.js"></script>
 <script defer src="js/ui-screens.js"></script>
 <script defer src="js/ui-campaign.js"></script>
+<script defer src="js/asset-manifest.js"></script>
+<script defer src="js/preload.js"></script>
 </body>
 </html>
