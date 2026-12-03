@@ -24,12 +24,12 @@
   function elixirCost() { return (D().ELIXIR && D().ELIXIR.cost) || 5; }
   function glyph(cls, team, size) {
     var s = h('span.gly');
-    if (BC.glyphs) s.innerHTML = BC.glyphs.svg(cls, team || 'tk', size);
+    if (BC.glyphs) BC.glyphs.put(s, BC.glyphs.svg(cls, team || 'tk', size));   // V52:speed (round 3) — parsed once, cloned
     return s;
   }
   function badgeEl(kind, n, cls) {
     var s = h('span.bdg' + (cls ? '.' + cls : ''));
-    if (BC.glyphs) s.innerHTML = BC.glyphs.badge(kind, n || 0);
+    if (BC.glyphs) BC.glyphs.put(s, BC.glyphs.badge(kind, n || 0));
     return s;
   }
   function clockPause(r) { try { if (M().clock) M().clock.pause(r); } catch (e) { /* no clock */ } }
@@ -343,11 +343,15 @@
   }
 
   // ---------------------------------------------------------------- render
-  function refresh() {
+  /* V52:speed (round 3) — refresh(true): a selection change (tap a troop / deselect). The state is the one on screen, so the
+     32 units and both banners are not rebuilt — only the board's decorations (dots, targets, % chips, the tag): the select
+     tap's task was a full refresh plus two forced tag layouts (45–70 ms at CPU ×4) */
+  function refresh(light) {
     if (!S) return;
     var m = M(), s = m.state;
     if (!s) return;
-    S.board.setState(s);
+    light = light === true && S.board.state === s;
+    if (!light) S.board.setState(s);
     var deco = { last: m.meta.lastMove, lastAt: m.meta.lastMoveAt };
     if (m.ui.sel && m.myTurn()) {
       var p = BC.input.pieceAt(s, m.ui.sel);
@@ -363,7 +367,7 @@
     dualSync();
     drawFlag(deco.flag);
     if (!m.ui.sel && S.board.tagPid() && m.myTurn() && !S.tagTimed) S.board.hideTag();
-    refreshChrome();
+    if (!light) refreshChrome();
     guideUpdate();
     advCheck();
   }
@@ -498,7 +502,7 @@
       }
       var cnt = h('b.el-count.stroke-sm', T('elixir.count', { n: n }));
       var bolt = h('button.el-bolt' + (full ? '.ready' : ''), { type: 'button', 'data-testid': 'elixir-btn', 'aria-label': full ? T('elixir.ready') : T('elixir.need', { n: n }) });
-      bolt.innerHTML = BC.glyphs ? BC.glyphs.badge('bolt', 0) : '⚡';
+      if (BC.glyphs) BC.glyphs.put(bolt, BC.glyphs.badge('bolt', 0)); else bolt.textContent = '⚡';
       if (full) bolt.appendChild(h('span.el-ready.stroke-sm', T('elixir.ready')));
       bolt.addEventListener('click', function () { A().sound('tap'); A().toast(full ? T('elixir.howto') : T('elixir.need', { n: n })); });
       S.elixir.appendChild(h('div.el-label', T('elixir.name')));
@@ -556,6 +560,7 @@
      move: frames ≥ 33 ms 2.6 → 1.0 per move, style + commit −65 ms. The pause goes on in the frame AFTER the lock (the tap's
      own frame has no room for 32 restyles) and comes off 250 ms after the unlock (a player move → AI turn hand-over does not
      flap it). */
+  var CALM_ON = 280, CALM_OFF = 600;
   function calm() {
     if (!S) return;
     var want = !!(S.locked || S.thinkingOn), root = S.root;
@@ -567,8 +572,12 @@
       if (want && document.querySelector('.cine')) return;
       root.classList.toggle('still', want);
     };
-    if (want && typeof requestAnimationFrame === 'function' && !document.hidden) S.calmT = setTimeout(function () { requestAnimationFrame(go); }, 0);
-    else S.calmT = setTimeout(go, want ? 0 : 250);
+    /* V52:speed (round 3) — the troops now STOP (not pause: a paused animation keeps its 32 image layers, and every unit box
+       overlapping one was layerised and committed with them in each frame of a hop). The stop lands just after the player's own
+       hop (~0.28 s: dropping 32 layers mid-hop was a 50 ms frame), the restart 0.6 s into the player's turn, in the quiet
+       before the next touch. */
+    if (want && typeof requestAnimationFrame === 'function' && !document.hidden) S.calmT = setTimeout(function () { requestAnimationFrame(go); }, S.thinkingOn ? 0 : CALM_ON);
+    else S.calmT = setTimeout(go, want ? 0 : CALM_OFF);
   }
   function clearSelection() {
     if (!S) return;

@@ -114,10 +114,21 @@
 
   // ================================================================== DOM helpers (BC.ui)
   /** h('div.cls#id', {attrs}, children…) — tiny hyperscript; attrs: on* → listeners, style object, dataset, html */
+  /* V52:speed (round 3) — a selector is parsed once (tag, class string, id), not by two regexes per element: the battle
+     screen builds ~250 elements in its mount task */
+  var HSEL = {};
+  function hsel(sel) {
+    var c = HSEL[sel];
+    if (c) return c;
+    var m = String(sel).match(/^([a-z0-9-]+)?((?:[.#][\w-]+)*)$/i) || [], cls = [], id = '';
+    (m[2] || '').replace(/([.#])([\w-]+)/g, function (x, k, v) { if (k === '.') { if (cls.indexOf(v) < 0) cls.push(v); } else id = v; });
+    return (HSEL[sel] = { tag: m[1] || 'div', cls: cls.join(' '), id: id });
+  }
   function h(sel, attrs) {
-    var m = String(sel).match(/^([a-z0-9-]+)?((?:[.#][\w-]+)*)$/i) || [];
-    var el = document.createElement(m[1] || 'div');
-    (m[2] || '').replace(/([.#])([\w-]+)/g, function (x, k, v) { if (k === '.') el.classList.add(v); else el.id = v; });
+    var hs = hsel(sel);
+    var el = document.createElement(hs.tag);
+    if (hs.cls) el.className = hs.cls;
+    if (hs.id) el.id = hs.id;
     var kids = Array.prototype.slice.call(arguments, 2);
     if (attrs && (typeof attrs !== 'object' || attrs.nodeType || Array.isArray(attrs))) { kids.unshift(attrs); attrs = null; }
     if (attrs) Object.keys(attrs).forEach(function (k) {
@@ -223,7 +234,7 @@
     var pills = {};
     BADGE_KINDS.forEach(function (bk) {
       var b = h('span.bdg.k-' + bk[0], { 'data-testid': 'badge-' + bk[0], 'data-n': '0', title: T('badge.' + bk[0]) });
-      if (BC.glyphs) b.innerHTML = BC.glyphs.badge(bk[0], 0);
+      if (BC.glyphs) BC.glyphs.put(b, BC.glyphs.badge(bk[0], 0));
       b.appendChild(h('b', '0'));
       pills[bk[0]] = b; row.appendChild(b);
     });
@@ -826,8 +837,10 @@
     M.play(prev, res.events, action, !!opts.ai, seq).then(function () {
       if (battle) idleSave();
       if (seq !== M._playSeq) return;               // V51:debug — the watchdog already resolved this ply (late finish: ignore)
-      // V5:generals — both generals comment on the resolved ply (moves and battles alike), after the battle screen closed
-      if (BC.hud && BC.hud.generals) { try { BC.hud.generals(prev, res.events); } catch (e) { console.warn(e); } }
+      // V5:generals — both generals comment on the resolved ply (moves and battles alike), after the battle screen closed.
+      /* V52:speed (round 3) — in a task of its own after the next frame: react() + the bubble's measuring (12–26 ms at CPU ×4)
+         sat in the landing task, on top of the HUD refresh (a 100 ms task; the bubble itself appears ~1 frame later) */
+      if (BC.hud && BC.hud.generals) { var mGen = M.meta; afterPaint(function () { if (M.meta !== mGen) return; try { BC.hud.generals(prev, res.events); } catch (e) { console.warn(e); } }); }
       if (M.script && M.script.onResolved) { try { M.script.onResolved(action, res.events); } catch (e) { console.warn(e); } }
       if (M.lesson && lessonCheck()) return;
       M.after();
@@ -909,7 +922,7 @@
       if (cine) clock.resume('cine');
       if (M._clearSel) { M._clearSel = false; if (M.view && M.view.clearSelection) { try { M.view.clearSelection(); } catch (e) { console.warn(e); } } }
       if (M.view) M.view.lock(false);
-      try { M.refresh(); } catch (e) { console.warn(e); }   // V51:debug — a HUD refresh error must not swallow the next turn
+      try { M.refresh(); M._rfDone = M.state; } catch (e) { console.warn(e); }   // V51:debug — a HUD refresh error must not swallow the next turn
     });
   };
   M.after = function () {
@@ -925,12 +938,15 @@
     var s = M.state;
     var fresh = M.meta.seenPly !== s.ply;
     M.meta.seenPly = s.ply;
-    M.refresh();
+    /* V52:speed (round 3) — M.play's end has just refreshed the HUD for this very state (same task): the second full refresh
+       (both banners, 32 units, the board's decorations: ~35 ms at CPU ×4) doubled the landing task */
+    if (M._rfDone !== s) M.refresh();
+    M._rfDone = null;
     if (saveDue) idleSave();                                  // V52:speed — the ply(s) since the last save, in the human's turn
     if (fresh && M.view && M.view.turnStart) M.view.turnStart(s.turn);
     if (M.script && M.script.onTurn) { try { M.script.onTurn(); } catch (e) { console.warn(e); } }
   };
-  M.refresh = function () { if (M.view) M.view.refresh(); };
+  M.refresh = function () { M._rfDone = null; if (M.view) M.view.refresh(); };
 
   // ------------------------------------------------------------------ AI turn (§2.1 E7, §3.6)
   function mulberry32(a) {

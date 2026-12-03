@@ -84,12 +84,12 @@
       var pr = A().progress;
       pr.hints.details = pr.hints.details || 0;
       if (pr.hints.details < 3 && !guiding && !(scr.desk && scr.desk())) { pr.hints.details++; A().saveProgress(); if (scr.hint) scr.hint(BC.ui.T('hint.details'), 1800, B.xy(sq).y > B.sq * 3.5 ? 'top' : ''); }   // away from the troop's name tag
-      scr.refresh();
+      scr.refresh(true);                           // V52:speed (round 3) — decorations only (the state is unchanged)
     }
     function deselect() {
       var m = M();
       if (!m.ui.sel) return;
-      m.ui.sel = null; B.hideTag(); scr.refresh();
+      m.ui.sel = null; B.hideTag(); scr.refresh(true);
     }
     function nudge(sq) {
       A().haptic([20, 40, 20]);

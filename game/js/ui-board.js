@@ -153,6 +153,14 @@
     }
     function updUnit(u, p, sq, state) {
       var ch = ui().charOf(p, state);
+      /* V52:speed (round 3) — a unit whose every input is unchanged is left alone: each HUD refresh re-wrote all 32 units'
+         data attributes, classes, custom properties, transform and badges (~10 ms of script at CPU ×4, plus the style
+         invalidations those writes schedule) although a ply changes two or three of them */
+      var team0 = ui().team(p.side, state);
+      var ukey = [p.cls, p.side, sq, team0, ch.shade ? 1 : 0, ch.rival ? 1 : 0, V.bottom, ch.mirror ? 1 : 0, ch.art, ch.name, p.hp, p.maxHp, p.stars, p.kos, p.blocks, p.wounds,
+        p.leader ? 1 : 0, p.courier ? 1 : 0, p.promoted ? 1 : 0, p.hunter ? 1 : 0, hasSkill(p, 'courier') ? 1 : 0, u.bolt ? 1 : 0, V.dualOn ? 1 : 0, V.dualSide, V.sq, V.N, V.flipped ? 1 : 0, hybrid() ? 1 : 0].join('|');
+      if (u.ukey === ukey && u.sqName === sq) { u.piece = p; return; }
+      u.ukey = ukey;
       u.sqName = sq; u.piece = p;
       u.el.dataset.cls = p.cls; u.el.dataset.side = p.side;
       u.el.dataset.team = ui().team(p.side, state);
@@ -165,8 +173,7 @@
       var tm = u.el.dataset.team, gk = p.cls + '/' + tm;
       if (u.glyKey !== gk && BC.glyphs) {                      // Classic glyph + Hybrid disc follow promotion and team
         u.glyKey = gk;
-        u.cls.innerHTML = BC.glyphs.svg(p.cls, tm);
-        u.gly.innerHTML = BC.glyphs.svg(p.cls, tm);
+        var gsv = BC.glyphs.svg(p.cls, tm); BC.glyphs.put(u.cls, gsv); BC.glyphs.put(u.gly, gsv);   // V52:speed (round 3) — parsed once, cloned
       }
       u.st.dataset.team = tm;
       dualMark(u, p);
@@ -226,7 +233,7 @@
       if (shown.length) { u.hpw.dataset.nb = String(shown.length); u.hpw.style.setProperty('--nb', shown.length); } else { delete u.hpw.dataset.nb; u.hpw.style.removeProperty('--nb'); }
       shown.forEach(function (k) {
         var d = h('span.u-bdg.k-' + k[0], { 'data-kind': k[0] });
-        d.innerHTML = BC.glyphs.badge(k[0], k[0] === 'plus' ? k[1] : (digits ? k[1] : 0));
+        BC.glyphs.put(d, BC.glyphs.badge(k[0], k[0] === 'plus' ? k[1] : (digits ? k[1] : 0)));
         u.bdgs.appendChild(d);
         if (grew.indexOf(k[0]) >= 0 && !BC.app.reducedMotion() && d.animate) {
           d.animate([{ transform: 'scale(0)' }, { transform: 'scale(1.3)', offset: 0.6 }, { transform: 'scale(1)' }], { duration: 260, easing: 'cubic-bezier(.34,1.56,.64,1)' });
@@ -323,15 +330,20 @@
         if (want[sq] && V.chips[sq].pct === want[sq].pct && V.chips[sq].ko === !!want[sq].ko) return;
         var c = V.chips[sq]; delete V.chips[sq]; if (c.el.parentNode) c.el.parentNode.removeChild(c.el);
       });
+      /* V52:speed (round 3) — all new chips go in first, then one measuring pass: positioning each right after its append
+         forced a layout per chip (up to 6 in the select tap) */
+      var fresh = [];
       Object.keys(want).forEach(function (sq) {
         if (V.chips[sq]) return;
         var t = want[sq];
         var c = { pct: t.pct, ko: !!t.ko, el: h('div.pct-chip', { 'data-testid': 'pct-chip', 'data-sq': sq }) };
         if (t.ko) c.el.appendChild(ui().icon('skull', 'ko'));
         var num = h('b', '0'); c.el.appendChild(num); c.el.appendChild(h('small', '%'));
-        over.appendChild(c.el); V.chips[sq] = c; positionChip(c, sq);
+        over.appendChild(c.el); V.chips[sq] = c; fresh.push([c, sq]);
         countUp(num, t.pct, 200);
       });
+      var cw = fresh.map(function (f) { return f[0].el.offsetWidth; });
+      fresh.forEach(function (f, i) { positionChip(f[0], f[1], cw[i]); });
       // last move tint (1,600 ms, then a 400 ms fade)
       var lk = d.last ? d.last.from + d.last.to + (d.lastAt || '') : '';
       if (lk !== V.lastKey) {
@@ -369,8 +381,8 @@
       });
     }
     /* the % chip sits at the bottom-right of the target square, clear of the target's face */
-    function positionChip(c, sq) {
-      var p = V.xy(sq), w = c.el.offsetWidth || 36;
+    function positionChip(c, sq, w0) {
+      var p = V.xy(sq), w = w0 || c.el.offsetWidth || 36;
       var x = Math.min(p.x + V.sq - w / 2 + 2, V.sq * V.N - w / 2);
       c.el.style.transform = 'translate(' + x + 'px,' + (p.y + V.sq * 0.5) + 'px)';
     }
@@ -381,7 +393,11 @@
     function positionTag() {
       var t = V.tag, u = V.units[t.pid]; if (!u) { V.hideTag(); return; }
       var p = V.xy(u.sqName), figH = V.sq * (FIG_K[u.piece.cls] || 1.1), S = V.sq;
-      var feet = p.y + S * 0.88, w = t.el.offsetWidth || 100, th = t.el.offsetHeight || 40;
+      /* V52:speed (round 3) — the tag's size and the board's rect are read once per showTag (its content changes there); the
+         decorate pass that follows in the same tap reuses them instead of forcing a second layout */
+      var fresh = t.mAt && performance.now() - t.mAt < 400 && t.mPid === t.pid;
+      if (!fresh) { t.mW = t.el.offsetWidth || 100; t.mH = t.el.offsetHeight || 40; t.mBl = sqLayer.getBoundingClientRect(); t.mAt = performance.now(); t.mPid = t.pid; }
+      var feet = p.y + S * 0.88, w = t.mW, th = t.mH;
       var cx = p.x + S / 2, bs = S * V.N;
       var cands = [
         { k: 'above', x: cx, y: feet - figH - 4, box: function (x, y) { return [x - w / 2, y - th, x + w / 2, y]; } },
@@ -389,7 +405,7 @@
         { k: 'side', x: cx + S / 2 + w / 2 + 2, y: feet - figH / 2, box: function (x, y) { return [x - w / 2, y - th / 2, x + w / 2, y + th / 2]; } },
         { k: 'side', x: cx - S / 2 - w / 2 - 2, y: feet - figH / 2, box: function (x, y) { return [x - w / 2, y - th / 2, x + w / 2, y + th / 2]; } }
       ];
-      var gut = 8, bl = sqLayer.getBoundingClientRect(), vw = (typeof window !== 'undefined' && window.innerWidth) || bs;
+      var gut = 8, bl = t.mBl, vw = (typeof window !== 'undefined' && window.innerWidth) || bs;
       var minX = Math.max(w / 2 - 6, w / 2 + gut - bl.left), maxX = Math.min(bs - w / 2 + 6, vw - bl.left - gut - w / 2);
       var keySq = {}, d = V.deco || {};
       (d.dots || []).forEach(function (q) { keySq[q] = 10; });
@@ -429,8 +445,9 @@
       t.el.innerHTML = '';
       var pc = u.piece, role = h('span.nt-role', ui().T('cls.' + pc.cls) + (pc.leader && pc.cls !== 'K' ? ' · ' + ui().T('role.leader') : ''));
       var gl = h('span.nt-gly');
-      if (BC.glyphs) gl.innerHTML = BC.glyphs.svg(pc.cls, ui().team(pc.side, V.state), 14);
+      if (BC.glyphs) BC.glyphs.put(gl, BC.glyphs.svg(pc.cls, ui().team(pc.side, V.state), 14));
       t.el.dataset.team = ui().team(pc.side, V.state);
+      t.mAt = 0;                                       // V52:speed (round 3) — new content: positionTag measures it again
       t.el.appendChild(h('b.nt-name', ch.name));
       t.el.appendChild(h('span.nt-sub', gl, role, ui().hearts(pc.hp, pc.maxHp, 'nt-h')));
       t.el.setAttribute('aria-label', ch.name + ', ' + ui().T('cls.' + pc.cls) + ', ' + ui().T('sq.hearts', { hp: pc.hp, max: pc.maxHp }));

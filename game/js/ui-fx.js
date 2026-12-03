@@ -94,12 +94,12 @@
   }
   function badgeEl(kind, n, cls) {
     var s = h('span.ri' + (cls ? '.' + cls : ''));
-    if (BC.glyphs) s.innerHTML = BC.glyphs.badge(kind, n || 0);
+    if (BC.glyphs) BC.glyphs.put(s, BC.glyphs.badge(kind, n || 0));   // V52:speed (round 3) — parsed once, cloned
     return s;
   }
   function glyphEl(cls, team, size) {
     var s = h('span.pl-gly');
-    if (BC.glyphs) s.innerHTML = BC.glyphs.svg(cls, team, size);
+    if (BC.glyphs) BC.glyphs.put(s, BC.glyphs.svg(cls, team, size));
     return s;
   }
   function cries() { return !(A().settings && A().settings.cries === false); }
@@ -314,7 +314,7 @@
     de.classList.toggle('cine-up', !!up);
     /* V51:fix — the cover now also holds through the TAP read (it lifts only on out / teardown): the long read no longer
        lays out and paints the board under the opaque scrim, and the cover is lifted once, where the screen fades out anyway. */
-    var coverable = !!(up && up.classList.contains('in') && (up.classList.contains('cine-v4') || up.classList.contains('timeup')) && up.dataset.phase !== 'out');
+    var coverable = !!(up && up.classList.contains('in') && (up.classList.contains('cine-v4') || up.classList.contains('timeup')) && up.dataset.phase !== 'out' && !up._uncover);
     /* V51:fix — a battle skipped before its cover went on is a short one (straight to the TAP, often gone a second later): covering
        it now would only add the cover's own toggle and the board's reveal at out, two heavy frames in a few dozen. It stays as it is. */
     if (coverable && up.classList.contains('skipped') && !de.classList.contains('cine-cover')) coverable = false;
@@ -360,10 +360,17 @@
     }
     if (scrim && dur > 0) scrim.addEventListener('transitionstart', onStart);
   }
+  /** V52:speed (round 3) — lift the cover (the board under the opaque scrim) in a task of its own after the next frame */
+  function uncoverSoon(C) {
+    var root = C && C.root; if (!root || root._uncover) return;
+    var go = function () { if (root._uncover) return; root._uncover = true; if (root.parentNode) scrState(); };
+    if (typeof requestAnimationFrame === 'function' && typeof document !== 'undefined' && !document.hidden) requestAnimationFrame(function () { setTimeout(go, 0); });
+    else setTimeout(go, 0);
+  }
   function scrCover() {
     var c = null, all = document.querySelectorAll('.cine');
     for (var i = 0; i < all.length; i++) if (!all[i].classList.contains('out')) c = all[i];
-    if (c && c.classList.contains('in') && !c.classList.contains('skipped') && c.dataset.phase !== 'out') document.documentElement.classList.add('cine-cover');
+    if (c && c.classList.contains('in') && !c.classList.contains('skipped') && c.dataset.phase !== 'out' && !c._uncover) document.documentElement.classList.add('cine-cover');
   }
   /** watch a battle-screen host: .cine added / removed, its class and data-phase (one observer, childList on hosts only) */
   /* V52:speed — lazy: the html.cine-* classes go on after the battle screen's own layout read (measure), not before it:
@@ -2007,6 +2014,10 @@
         var b = C.tap, armed = false, closed = false, autoT = 0;
         b.classList.add('on');
         if (rm) b.classList.add('static');
+        /* V52:speed (round 3) — the board comes back under the still-opaque scrim in a task of its own, one frame after the TAP
+           shows (the read is quiet: nothing else is drawn then). Lifted by the close, the board's restyle + paint + the
+           fade's first frame were one 90–140 ms task at CPU ×4 (TAP → close); now the close only starts the fade. */
+        uncoverSoon(C);
         LAST.tapAt = performance.now();
         var shownAt = LAST.tapAt;
         A().sound('tapReady');
@@ -2604,7 +2615,9 @@
       tag.style.left = cx + 'px'; tag.style.top = (p.y - S * 0.12) + 'px';
       layer.appendChild(tag);
       var cols = CONF_COLORS[team] || CONF_COLORS.tk;
-      for (var i = 0; i < 28; i++) {
+      /* V52:speed (round 3) — 20 pieces on 6-keyframe paths (was 28 × 11), made over two frames: the 28 animations created in
+         one task (with the move-in hop and the victor's pop) were a 60–125 ms task at CPU ×4 on the board right after a K.O. */
+      var NCONF = 20, confOne = function (i) {
         var c = h('i.confetti' + (i % 5 === 0 ? '.star' : ''));
         c.style.background = i % 5 === 0 ? '' : cols[i % cols.length];
         // V41 fixer (N5/N7): a ground burst — confetti and ⭐ start AT THE FEET and fan out sideways, low and falling, never across the body
@@ -2613,15 +2626,18 @@
         var side = i % 2 ? 1 : -1, up = Math.random() * 14;                       // at most 14° above the horizon: peaks a few px over the feet
         var ang = (side > 0 ? -up : -180 + up) * Math.PI / 180, v = 160 + Math.random() * 200, life = 950 + Math.random() * 200, g = 600, frames = [];
         var spin = (Math.random() * 2 - 1) * 900;
-        for (var f = 0; f <= 10; f++) {
-          var t = (f / 10) * life / 1000;
+        for (var f = 0; f <= 5; f++) {
+          var t = (f / 5) * life / 1000;
           var x = Math.cos(ang) * v * t, y = Math.sin(ang) * v * t + 0.5 * g * t * t;
-          frames.push({ transform: 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) rotate(' + (spin * t).toFixed(0) + 'deg)', opacity: f >= 7.5 ? Math.max(0, 1 - (f - 7.5) / 2.5) : 1 });
+          frames.push({ transform: 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) rotate(' + (spin * t).toFixed(0) + 'deg)', opacity: f >= 4 ? Math.max(0, 1 - (f - 4)) : 1 });
         }
         var an = c.animate(frames, { duration: life, easing: 'linear' });
         an.onfinish = (function (el) { return function () { el.remove(); }; })(c);
         setTimeout((function (el) { return function () { el.remove(); }; })(c), life + 60);
-      }
+      };
+      for (var i = 0; i < NCONF / 2; i++) confOne(i);
+      var conf2 = function () { for (var j = NCONF / 2; j < NCONF; j++) confOne(j); };
+      if (typeof requestAnimationFrame === 'function' && !document.hidden) requestAnimationFrame(function () { setTimeout(conf2, 0); }); else conf2();
       A().sound('confetti');
       A().sound('winSting', { army: o.army, voice: o.voice });
       A().haptic([10, 30, 10]);

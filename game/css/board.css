@@ -1382,4 +1382,20 @@ html.cine-cover .match .t-target::after, html.cine-cover .match .t-pick::after, 
    thinks (its search, the board's busiest stretch) it holds still (paused, not removed — no 0.5 px snap). Not keyed to the
    tap: the toggle itself restyles every troop, and the tap's frame is the one with no room for it. */
 .match.still .u-img{ animation-play-state:paused; }
+/* V52:speed (round 3): STOPPED, not paused (js/ui-hud.js calm): a paused animation keeps the image's compositor layer, and the
+   32 breathing images made every unit box that overlaps one a layer of its own (~90 layers) — each frame of a hop, the AI's
+   turn and the battle exit layerised and committed all of them. Still, the board has ~20. */
+.match.still .u-img{ animation:none; }
+/* V52:speed (round 3): the full elixir's glow (5 drops) and the rival's full pips glow by the opacity of a white overlay, not
+   by a filter: a filter animation is re-rasterised on the main thread every frame (10 elements, the whole match screen
+   repainted with them while the AI thinks and the pieces hop); an opacity loop runs on the compositor. Same pulse. */
+.elixir[data-value="5"] .el-drops .el-drop.on{ animation:none; position:relative; }
+.elixir[data-value="5"] .el-drops .el-drop.on::after{ content:''; position:absolute; inset:0; border-radius:inherit; background:#fff; opacity:0; pointer-events:none;
+  animation:dropShimmer52 1.6s ease-in-out infinite; }
+@keyframes dropShimmer52{ 0%,100%{ opacity:0; } 50%{ opacity:.2; } }
+.b-pips.full .pip{ animation:none; position:relative; }
+.b-pips.full .pip::after{ content:''; position:absolute; inset:0; border-radius:inherit; background:#fff; opacity:0; pointer-events:none; animation:pipGlow52 1.2s ease-in-out infinite; }
+@keyframes pipGlow52{ 0%,100%{ opacity:0; } 50%{ opacity:.32; } }
+html.cine-cover .match .elixir .el-drop::after, html.cine-cover .match .b-pips.full .pip::after{ animation:none !important; }
+html[data-motion="reduced"] .el-drop::after, html[data-motion="reduced"] .pip::after{ animation:none !important; }
 /* ===== /V52:speed ===== */

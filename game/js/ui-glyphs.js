@@ -100,6 +100,22 @@
     }
     host.innerHTML = '<defs>' + defsMarkup() + '</defs>';
   }
+  /* V52:speed (round 3) — put(el, markup): the glyph / badge markup parsed ONCE into a <template> and cloned after that. The
+     battle screen's build parsed ~40 SVG strings with innerHTML (plates, badges, strips: ~10 ms of its 60 ms at CPU ×4) and every
+     unit / tag / badge redraw on the board did the same; a clone of a parsed fragment is several times cheaper. */
+  var TPL = {}, nTpl = 0;
+  function put(target, html) {
+    if (!target) return target;
+    var t = TPL[html];
+    if (!t && typeof document !== 'undefined' && document.createElement) {
+      t = document.createElement('template');
+      if (!('content' in t)) t = null; else { t.innerHTML = html; if (++nTpl > 500) { TPL = {}; nTpl = 1; } TPL[html] = t; }
+    }
+    if (!t) { target.innerHTML = html; return target; }
+    target.textContent = '';
+    target.appendChild(t.content.cloneNode(true));
+    return target;
+  }
   function el(html) {
     var d = document.createElement('div'); d.innerHTML = html;
     return d.firstChild;
@@ -110,5 +126,5 @@
     if (document.body) ensureDefs();
     document.addEventListener('DOMContentLoaded', ensureDefs);
   }
-  return { glyphs: { svg: svg, badge: badge, el: el, char: char, ensureDefs: ensureDefs, defsMarkup: defsMarkup, PATHS: G, BADGE: BADGE, TEAM_GRAD: TEAM_GRAD, CHAR: CHAR } };
+  return { glyphs: { svg: svg, badge: badge, put: put, el: el, char: char, ensureDefs: ensureDefs, defsMarkup: defsMarkup, PATHS: G, BADGE: BADGE, TEAM_GRAD: TEAM_GRAD, CHAR: CHAR } };
 });

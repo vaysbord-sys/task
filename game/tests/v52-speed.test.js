@@ -231,7 +231,8 @@ test('v52 13 (round 2): readability — an AUTO close waits until the first exch
 test('v52 14 (round 2): frame work — calm troops, cheap skip, cheap dice commits, narrow html-level selectors', () => {
   const hud = read('js/ui-hud.js');
   assert.match(hud, /var want = !!\(S\.locked \|\| S\.thinkingOn\), root = S\.root;/, 'the breathing pauses while the board is locked or the AI thinks');
-  assert.match(hud, /S\.calmT = setTimeout\(go, want \? 0 : 250\)/, 'it resumes 250 ms after the unlock (no flapping at the AI hand-over)');
+  assert.match(hud, /var CALM_ON = 280, CALM_OFF = 600;/, 'round 3: stop just after the hop, restart 0.6 s into the turn');
+  assert.match(hud, /S\.calmT = setTimeout\(go, want \? 0 : CALM_OFF\)/, 'it resumes after the unlock (no flapping at the AI hand-over)');
   assert.match(hud, /if \(want && document\.querySelector\('\.cine'\)\) return;/, 'never toggled into a battle screen\'s mount frame');
   const fx = read('js/ui-fx.js');
   assert.match(fx, /batchReads\(TL\.skip\);/, 'a skip runs its beats with the size reads deferred to the next frame');

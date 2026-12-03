@@ -481,8 +481,11 @@
       if (bl !== sqw._bl) { sqw._bl = bl; sqw.style.filter = bl ? 'blur(' + bl + 'px)' : ''; }
       var nfi = frontIdx(), nl = p.phase === 'settled';
       api.front = FACES[nfi].num;
-      el.dataset.phase = p.phase; el.dataset.face = String(api.front);
-      el.classList.toggle('landed', nl);
+      /* V52:speed (round 3) — attributes written only when they change: a data-* write (even of the same value) re-matched the
+         die's attribute selectors and restyled its subtree in every frame of the roll */
+      if (el.dataset.phase !== p.phase) el.dataset.phase = p.phase;
+      var fs0 = String(api.front); if (el.dataset.face !== fs0) el.dataset.face = fs0;
+      if (el.classList.contains('landed') !== nl) el.classList.toggle('landed', nl);
       if (nfi !== fi || nl !== landed) { fi = nfi; if (nl && !landed) popT0 = now(); landed = nl; }   // V51:fix — front / landed are canvas state
       drawSoon();
     };
