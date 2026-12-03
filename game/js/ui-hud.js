@@ -236,6 +236,7 @@
     if (!m.state) { A().go('hub', {}, { replace: true }); return; }
     var root = h('div.match');
     appEl.appendChild(root);
+    document.documentElement.classList.add('in-match');           // V52:speed (round 3) — replaces body:has(.match) (style.css)
     S = { root: root, appEl: appEl, timers: [], tagPid: null, stagePid: null, locked: false, seenEl: {}, seenWp: {} };
     S.left = h('div.m-stage', { 'aria-live': 'polite' });
     S.oppBanner = h('div.banner.b-opp');
@@ -300,6 +301,7 @@
   }
   function unmount() {
     if (!S) return;
+    document.documentElement.classList.remove('in-match');
     S.timers.forEach(clearTimeout);
     window.removeEventListener('resize', S.onResize);
     document.removeEventListener('bc:view', S.onView);
@@ -426,6 +428,7 @@
     var el = document.createElement('div');
     bannerBody(el, m, s, P, king, side, isYou);
     if (el.innerHTML !== box.innerHTML) { box.innerHTML = ''; while (el.firstChild) box.appendChild(el.firstChild); }
+    box.classList.toggle('has-gen', !!box.querySelector('.gen-med'));   // V52:speed (round 3) — a class, not .banner:has(.gen-med) (see style.css)
   }
   function bannerBody(el, m, s, P, king, side, isYou) {
     if (king) {
@@ -553,7 +556,7 @@
     var el = S.oppBanner.dataset.side === side ? S.oppBanner : S.youBanner;
     return el.querySelector('.b-pips') || el;
   }
-  function lock(on) { if (S) { S.locked = on; S.root.classList.toggle('locked', !!on); calm(); } }
+  function lock(on) { if (S) { S.locked = on; S.root.classList.toggle('m-locked', !!on); calm(); } }   // V52:speed (round 3) — not «locked»: the campaign's .locked rules made that class invalidate every .ic in the match
   /* V52:speed (round 2) — the troops' idle breathing (32 composited, drop-shadowed images: Blink re-styles and re-commits all
      of them in every frame something else animates) plays only while the board waits for a person. It holds still (paused —
      no snap) while the board is locked (a hop, a battle, the AI's turn) or the AI thinks. Measured at CPU ×4 over a quiet

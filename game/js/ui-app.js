@@ -549,7 +549,7 @@
   }
 
   // ================================================================== router
-  var ROUTES = ['hub', 'match', 'results', 'army', 'campaign', 'settings', 'howto', 'tutorial'];
+  var ROUTES = ['hub', 'match', 'results', 'army', 'campaign', 'settings', 'howto', 'tutorial', 'games'];
   var current = null, currentName = null, routeParams = {};
   function parseHash() {
     var h0 = (win().location && win().location.hash || '').replace(/^#\/?/, '').split('?')[0];
@@ -595,7 +595,9 @@
     appEl.className = 'app route-' + name;
     currentName = name;
     if (name === 'match' && !M.state) { if (!M.resume()) { name = 'hub'; currentName = 'hub'; appEl.className = 'app route-hub'; } }
-    var mod = name === 'campaign' ? (BC.uiCampaign && BC.uiCampaign.mount ? BC.uiCampaign : null) : (BC.screens && BC.screens[name]);
+    var mod = name === 'campaign' ? (BC.uiCampaign && BC.uiCampaign.mount ? BC.uiCampaign : null)
+            : name === 'games' ? (BC.hub && BC.hub.screen ? BC.hub.screen : null)
+            : (BC.screens && BC.screens[name]);
     if (!mod) { mod = BC.screens.hub; currentName = 'hub'; appEl.className = 'app route-hub'; }
     current = mod;
     if (currentName === 'match' && M.state && M.state.cfg && M.state.cfg.human && M.state.cfg.human.length < 2) setTimeout(function () { try { aiwStart(); } catch (e) { /* no worker */ } }, 0);   // V52:speed — warm the AI worker
@@ -606,6 +608,7 @@
       BC.screens.hub.mount(appEl, {});
     }
     try { win().scrollTo(0, 0); } catch (e) { /* jsdom */ }
+    try { document.documentElement.classList.toggle('in-match', !!appEl.querySelector('.match')); } catch (e) { /* jsdom */ }   // V52:speed (round 3)
     if (BC.fx && BC.fx.screenState) { try { BC.fx.screenState(); } catch (e) { /* no fx */ } }   // V51:debug — no html.cine-* left from a screen that went away mid-battle
   }
   function onPop() {
@@ -621,7 +624,7 @@
       if (top) { if (top._close) top._close(); e.preventDefault(); return; }
     }
     if (current && typeof current.onKey === 'function' && current.onKey(e) === true) { e.preventDefault(); return; }
-    if (e.key === 'Escape' && (currentName === 'settings' || currentName === 'army' || currentName === 'tutorial' || currentName === 'howto')) { e.preventDefault(); go('hub'); return; }
+    if (e.key === 'Escape' && (currentName === 'settings' || currentName === 'army' || currentName === 'tutorial' || currentName === 'howto' || currentName === 'games')) { e.preventDefault(); go('hub'); return; }
     if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !/input|textarea|select/i.test(e.target.tagName)) toggleMute();
   }
 
@@ -1625,6 +1628,25 @@
     }
     saveProgress();
     drop(KEYS.match);
+    // V6 (docs/V6-hub.md §9.3): chess results feed the Barracks — gold, xp, hero chronicles. Never affects the match.
+    if (!hot && !tutorial && human && BC.meta && BC.roster) {
+      try {
+        var foe = human === 'p1' ? 'p2' : 'p1', lvl = (s.cfg.ai && s.cfg.ai[foe]) || 'rookie';
+        var alive = {}; (s.board || []).forEach(function (p) { if (p) alive[p.id] = true; });
+        var heroes = [];
+        M.meta.startSlots.forEach(function (x) {
+          var c = BC.roster.cardForKey(x.key);
+          if (c) heroes.push({ card: c.id, captures: M.stats.kos[x.id] || 0, died: !alive[x.id] });
+        });
+        var caps = heroes.reduce(function (a, x) { return a + x.captures; }, 0);
+        var rec = BC.meta.recordMatch(BC.meta.load(), {
+          game: 'chess', result: draw ? 'draw' : won ? 'win' : 'loss',
+          difficulty: { rookie: 'easy', veteran: 'normal', warlord: 'hard' }[lvl] || 'normal',
+          opponent: (s.cfg.armies && s.cfg.armies[foe]) || null,
+          captures: caps, heroes: heroes }, Date.now());
+        if (rec.ok) { BC.meta.save(rec.state); M.meta.v6 = { reward: rec.reward, levelUps: rec.levelUps, unlocks: rec.unlocks }; }
+      } catch (e) { console.warn('v6 meta', e); }
+    }
     var res = { state: s, human: human, win: won, draw: draw, stats: M.stats, meta: M.meta, rankUps: rankUps, tutorial: tutorial, unlockedCards: false,
       lossStreak: progress.lossStreak, kind: M.kind() };
     if (M.script && M.script.onFinish) { try { M.script.onFinish(res); } catch (e) { console.warn(e); } }

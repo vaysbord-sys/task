@@ -280,12 +280,16 @@
     friend.innerHTML = '';
     friend.appendChild(ui().icon('friends', 'mode-ic'));
     friend.appendChild(h('span.btn-label.stroke', T('hub.friend')));
+    var games = ui().btn('purple', '', function () { A().go('games'); }, { class: 'mode-btn games-btn', 'data-testid': 'games' });
+    games.innerHTML = '';
+    games.appendChild(ui().icon('dice', 'mode-ic'));
+    games.appendChild(h('span.btn-label.stroke', T('hub.games')));
     var center = h('div.hub-center.hub-thumb',
       diff,
       play,
       isDesktop() ? bmode : null,
       saved ? h('button.textbtn.new-game', { type: 'button', 'data-testid': 'new-battle', onClick: function () { A().sound('tap'); M().discard(); hub.onLang(); } }, T('hub.newBattle')) : null,
-      h('div.hub-modes', tut, camp, friend));
+      h('div.hub-modes', tut, camp, friend, games));
     root.appendChild(center);
     if (tutNew && !A().reducedMotion() && !A().progress.hints.hubTutHand) {
       A().progress.hints.hubTutHand = true; A().saveProgress();

@@ -239,7 +239,7 @@ test('v6 meta 12: loaded after js/i18n.js (as in index.html), ui-hub.js register
   for (const f of ['i18n.js', 'data-roster.js', 'meta.js', 'checkers.js', 'ui-hub.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), ctx, { filename: f });
   const BC = ctx.BC;
   assert.equal(typeof BC.hub.open, 'function');
-  BC.i18n.setLang('ru'); assert.equal(BC.t('hub.games'), 'Игры'); assert.equal(BC.t('gh.title'), 'ИГРЫ');
-  BC.i18n.setLang('en'); assert.equal(BC.t('hub.games'), 'Games');
+  BC.i18n.setLang('ru'); assert.equal(BC.t('hub.games'), 'ИГРЫ'); assert.equal(BC.t('gh.title'), 'ИГРЫ');
+  BC.i18n.setLang('en'); assert.equal(BC.t('hub.games'), 'GAMES');
   assert.equal(BC.t('res.draw'), 'DRAW', 'the chess results key is untouched');
 });

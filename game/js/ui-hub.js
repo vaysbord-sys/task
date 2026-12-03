@@ -179,9 +179,8 @@
     ['ck.leave', 'Leave this game? It will not count.', 'Выйти из партии? Она не будет засчитана.'],
     ['ck.leaveYes', 'LEAVE', 'ВЫЙТИ'],
     ['ck.stay', 'STAY', 'ОСТАТЬСЯ'],
-    ['ck.sq', 'Square {sq}', 'Поле {sq}'],
-    // the one key the chess hub (ui-screens.js) needs for its entry button (docs/V6-hub.md §9.4)
-    ['hub.games', 'Games', 'Игры']
+    ['ck.sq', 'Square {sq}', 'Поле {sq}']
+    // hub.games (the chess hub's entry button) lives in js/i18n.js: the hub screen draws it before this late file loads
   ];
   var DICT = { en: {}, ru: {} };
   STRINGS.forEach(function (r) { DICT.en[r[0]] = r[1]; DICT.ru[r[0]] = r[2]; });

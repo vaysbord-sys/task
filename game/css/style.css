@@ -142,7 +142,7 @@ button:disabled{ cursor:default; }
   background:rgba(26,8,64,.95); color:var(--text); padding:10px 18px; border-radius:16px; font:900 15px/1.1 var(--f-display);
   box-shadow:0 8px 20px var(--black-a35); animation:popIn var(--t-m) var(--ease-spring); max-width:calc(100vw - 32px); text-align:center;
 }
-body:has(.match) .toasts{ top:calc(max(14px, env(safe-area-inset-top)) + 54px); }   /* under the match top bar: never over the clock */
+html.in-match .toasts{ top:calc(max(14px, env(safe-area-inset-top)) + 54px); }   /* under the match top bar: never over the clock */
 .toast.out{ opacity:0; transform:translateY(-8px); transition:opacity .25s, transform .25s; }
 
 /* ================================================================ HUB (§4.1) */
@@ -1287,7 +1287,7 @@ html[data-motion="reduced"] .qm-node.cur .qm-disc, html[data-motion="reduced"] .
 .gen-med.speaking{ transform:scale(1.14); box-shadow:0 0 0 3px var(--gb-c), 0 0 16px 2px var(--gb-c); border-color:#fff; }
 .match.compact .gen-med{ width:36px; height:36px; }
 .match.desk .gen-med{ position:absolute; top:10px; right:10px; width:56px; height:56px; }
-.match.desk .banner:has(.gen-med) .b-name{ padding-right:58px; }
+.match.desk .banner.has-gen .b-name{ padding-right:58px; }
 .gen-med[data-mood="gloat"], .gen-bub[data-mood="gloat"]{ --gb-c:#FFC93C; --gb-bg:rgba(70,44,6,.97); }
 .gen-med[data-mood="despair"], .gen-bub[data-mood="despair"]{ --gb-c:#93A6CC; --gb-bg:rgba(24,30,58,.97); }
 .gen-med[data-mood="rage"], .gen-bub[data-mood="rage"]{ --gb-c:#FF5A4E; --gb-bg:rgba(70,10,26,.97); }
@@ -1321,10 +1321,13 @@ html[lang="ru"] .match.desk .gb-line{ font-size:15px; }
 html[data-motion="reduced"] .gen-bub, html[data-motion="reduced"] .gen-med{ transition:opacity .15s; transform:none !important; animation:none !important; }
 /* narrow phones: the medallion takes the room of the score's 'pts' word (the chip keeps its aria-label); the difficulty chip
    may shrink rather than slide under the medallion */
-.banner:has(.gen-med) .chip.diff{ flex:0 1 auto; min-width:0; overflow:hidden; white-space:nowrap; }
+.banner.has-gen .chip.diff{ flex:0 1 auto; min-width:0; overflow:hidden; white-space:nowrap; }
 @media (max-width:400px){
-  .match:not(.desk) .banner:has(.gen-med) .b-score small{ display:none; }
-  .match:not(.desk) .banner:has(.gen-med) .b-score{ padding-right:7px; }
-  .match:not(.desk) .banner:has(.gen-med) .b-hearts .ic{ width:13px; height:13px; }
+  .match:not(.desk) .banner.has-gen .b-score small{ display:none; }
+  .match:not(.desk) .banner.has-gen .b-score{ padding-right:7px; }
+  .match:not(.desk) .banner.has-gen .b-hearts .ic{ width:13px; height:13px; }
 }
 /* ===== /V5:generals ===== */
+
+/* V6: four hub modes (lessons, campaign, friend, games) sit as a 2×2 grid */
+.hub-modes, .hub.v41 .hub-modes{ grid-template-columns:1fr 1fr; }

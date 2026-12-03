@@ -340,6 +340,7 @@
     // hub = PLAY mode (U §2.4)
     ['hub.tutorial', 'TUTORIAL', 'ОБУЧЕНИЕ'],
     ['hub.friend', 'VS FRIEND', 'С ДРУГОМ'],
+    ['hub.games', 'GAMES', 'ИГРЫ'],
     ['hub.difficulty', 'Difficulty', 'Сложность'],
     ['hub.vs', 'vs {army}', 'Соперник: {army}'],
     ['hub.newBattle', 'New battle', 'Новый бой'],

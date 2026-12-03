@@ -202,8 +202,8 @@ html[data-view="hybrid"] .u-bdgs{ justify-content:flex-start; left:6%; }
 /* ================================================================ coach (lessons), hints, stamps */
 .coach{ position:absolute; inset:0; pointer-events:none; z-index:45; opacity:0; transition:opacity var(--t-m); }
 .coach.on{ opacity:1; }
-.match.locked .coach{ opacity:0; }
-.match.locked .coach.auto{ opacity:1; }
+.match.m-locked .coach{ opacity:0; }
+.match.m-locked .coach.auto{ opacity:1; }
 .coach-hand{ position:absolute; font-size:42px; color:var(--text); translate:-20% 0; filter:drop-shadow(0 4px 0 var(--ink)); animation:tapPulse 1.1s ease-in-out infinite; }
 .coach-hand .ic{ width:1em; height:1em; }
 .coach-bubble{ position:absolute; translate:-50% 0; width:max-content; background:var(--grad-orange); color:var(--text); padding:8px 14px; border-radius:14px; max-width:min(340px, calc(100vw - 24px));
@@ -1268,7 +1268,7 @@ html.cine-up .toasts{ opacity:0; transition:opacity .15s; }      /* a board toas
 .m-fly[data-dir="l"]{ flex-direction:row-reverse; }
 .m-fly[data-dir="l"] i{ transform:scaleX(-1); }
 .m-fly.rest{ transform:translate(-50%,-50%); }
-.cine-v4 .tray:has(.m-fly) .vs{ opacity:0; transition:opacity .15s; }
+.cine-v4 .tray.m-flying .vs{ opacity:0; transition:opacity .15s; }
 .m-cost{ position:absolute; z-index:4; transform:translateX(-50%); padding:3px 8px; border-radius:10px; white-space:nowrap; pointer-events:none;
   font:900 15px/1 var(--f-display); background:rgba(15,4,36,.9); box-shadow:0 0 0 2px var(--ink); }
 .m-cost.hurt{ color:var(--heart, #FF4D6D); box-shadow:0 0 0 2px var(--ink), inset 0 0 0 1.5px rgba(255,77,109,.6); }

@@ -190,7 +190,7 @@ test('v52 11: frame work — the battle screen mounts in two halves, the html cl
   assert.match(css, /\.match\.still \.u-img\{ animation-play-state:paused; \}/, 'the troops hold still while the AI thinks');
   const hud = read('js/ui-hud.js');
   assert.match(hud, /S\.thinkingOn = !!on; calm\(\);/, 'round 2: the troops also hold still while the board is locked (calm)');
-  assert.match(hud, /function lock\(on\) \{ if \(S\) \{ S\.locked = on; S\.root\.classList\.toggle\('locked', !!on\); calm\(\); \} \}/);
+  assert.match(hud, /function lock\(on\) \{ if \(S\) \{ S\.locked = on; S\.root\.classList\.toggle\('m-locked', !!on\); calm\(\); \} \}/);
   assert.match(hud, /if \(el\.innerHTML !== box\.innerHTML\) \{ box\.innerHTML = ''; while \(el\.firstChild\) box\.appendChild\(el\.firstChild\); \}/,
     'a banner is swapped only when it changed (no portrait / hearts re-layout every landing)');
 });
@@ -262,4 +262,32 @@ test('v52 15 (round 2): the d20 still lands on the true face after a skip-style 
       assert.equal(end.phase, 'settled');
     }
   });
+});
+
+test('v52 15 (round 3): de-jank — cloned glyphs, unit early-out, one refresh per turn, cover lifted under the scrim, still = stop', () => {
+  const G = require('../js/ui-glyphs.js').glyphs;
+  assert.equal(typeof G.put, 'function', 'glyphs.put clones a cached <template> instead of re-parsing SVG markup');
+  const gl = read('js/ui-glyphs.js');
+  assert.match(gl, /if \(!t\) \{ target\.innerHTML = html; return target; \}/, 'no <template> → plain innerHTML (same markup)');
+  const board = read('js/ui-board.js');
+  assert.match(board, /if \(u\.ukey === ukey && u\.sqName === sq\) \{ u\.piece = p; return; \}/, 'an unchanged unit is not rebuilt');
+  assert.match(board, /BC\.glyphs\.put\(/);
+  const app = read('js/ui-app.js');
+  assert.match(app, /try \{ M\.refresh\(\); M\._rfDone = M\.state; \}/);
+  assert.match(app, /if \(M\._rfDone !== s\) M\.refresh\(\);/, 'the human turn does not repeat the refresh M.play just did');
+  assert.match(read('js/ui-input.js'), /scr\.refresh\(true\);/, 'select / deselect redraw decorations only');
+  assert.match(read('js/ui-hud.js'), /light = light === true && S\.board\.state === s;/);
+  const fx = read('js/ui-fx.js');
+  assert.doesNotMatch(fx, /uncoverSoon/, 'the cover lifts with the close (lifting it at TAP added a dropped frame to every battle)');
+  assert.match(fx, /var NCONF = 20, confOne = function \(i\)/, 'K.O. confetti: 20 pieces, created over two frames');
+  assert.match(read('js/d20.js'), /if \(el\.dataset\.phase !== p\.phase\) el\.dataset\.phase = p\.phase;/, 'the dice writes attributes only on change');
+  const css = read('css/board.css');
+  assert.match(css, /\.match\.still \.u-img\{ animation:none; \}/, 'a stopped troop drops its layer (paused kept 32 layers)');
+  assert.match(css, /html\.cine-cover \.match \.elixir \.el-drop::after, html\.cine-cover \.match \.b-pips\.full \.pip::after\{ animation:none !important; \}/);
+  // :has() anchored outside the battle screen: every DOM change in the page re-styled each .ic / .chip / small / .b-score …
+  const allCss = css + read('css/style.css');
+  assert.doesNotMatch(allCss, /body:has\(|\.banner:has\(|\.tray:has\(/, 'html.in-match / .banner.has-gen / .tray.m-flying instead');
+  assert.match(read('js/ui-hud.js'), /box\.classList\.toggle\('has-gen', !!box\.querySelector\('\.gen-med'\)\);/);
+  assert.match(read('js/ui-hud.js'), /document\.documentElement\.classList\.add\('in-match'\);/);
+  assert.match(css, /\.match\.m-locked \.coach\{ opacity:0; \}/, 'the board lock is .m-locked (the campaign\'s .locked rules made it invalidate every icon)');
 });

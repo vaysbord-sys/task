@@ -314,7 +314,7 @@
     de.classList.toggle('cine-up', !!up);
     /* V51:fix — the cover now also holds through the TAP read (it lifts only on out / teardown): the long read no longer
        lays out and paints the board under the opaque scrim, and the cover is lifted once, where the screen fades out anyway. */
-    var coverable = !!(up && up.classList.contains('in') && (up.classList.contains('cine-v4') || up.classList.contains('timeup')) && up.dataset.phase !== 'out' && !up._uncover);
+    var coverable = !!(up && up.classList.contains('in') && (up.classList.contains('cine-v4') || up.classList.contains('timeup')) && up.dataset.phase !== 'out');
     /* V51:fix — a battle skipped before its cover went on is a short one (straight to the TAP, often gone a second later): covering
        it now would only add the cover's own toggle and the board's reveal at out, two heavy frames in a few dozen. It stays as it is. */
     if (coverable && up.classList.contains('skipped') && !de.classList.contains('cine-cover')) coverable = false;
@@ -360,17 +360,10 @@
     }
     if (scrim && dur > 0) scrim.addEventListener('transitionstart', onStart);
   }
-  /** V52:speed (round 3) — lift the cover (the board under the opaque scrim) in a task of its own after the next frame */
-  function uncoverSoon(C) {
-    var root = C && C.root; if (!root || root._uncover) return;
-    var go = function () { if (root._uncover) return; root._uncover = true; if (root.parentNode) scrState(); };
-    if (typeof requestAnimationFrame === 'function' && typeof document !== 'undefined' && !document.hidden) requestAnimationFrame(function () { setTimeout(go, 0); });
-    else setTimeout(go, 0);
-  }
   function scrCover() {
     var c = null, all = document.querySelectorAll('.cine');
     for (var i = 0; i < all.length; i++) if (!all[i].classList.contains('out')) c = all[i];
-    if (c && c.classList.contains('in') && !c.classList.contains('skipped') && c.dataset.phase !== 'out' && !c._uncover) document.documentElement.classList.add('cine-cover');
+    if (c && c.classList.contains('in') && !c.classList.contains('skipped') && c.dataset.phase !== 'out') document.documentElement.classList.add('cine-cover');
   }
   /** watch a battle-screen host: .cine added / removed, its class and data-phase (one observer, childList on hosts only) */
   /* V52:speed — lazy: the html.cine-* classes go on after the battle screen's own layout read (measure), not before it:
@@ -2014,10 +2007,10 @@
         var b = C.tap, armed = false, closed = false, autoT = 0;
         b.classList.add('on');
         if (rm) b.classList.add('static');
-        /* V52:speed (round 3) — the board comes back under the still-opaque scrim in a task of its own, one frame after the TAP
-           shows (the read is quiet: nothing else is drawn then). Lifted by the close, the board's restyle + paint + the
-           fade's first frame were one 90–140 ms task at CPU ×4 (TAP → close); now the close only starts the fade. */
-        uncoverSoon(C);
+        /* V52:speed (round 3) — the cover stays on through the TAP read and lifts with the close. Tried: lifting it one frame
+           after the TAP shows, in a task of its own (the close's 90–140 ms task got shorter), but that is one more dropped
+           frame in every battle: battle-probe p95 median 16.8 → 33.3 ms (2 runs of 3 failed), frame p95 of moves / AI turns
+           worse too. Measured at CPU ×4, 390×844, iframe. */
         LAST.tapAt = performance.now();
         var shownAt = LAST.tapAt;
         A().sound('tapReady');
@@ -2542,7 +2535,7 @@
     var fl = h('div.m-fly.stroke', { 'data-testid': 'margin-fly', 'data-m': String(m), 'data-dir': dir > 0 ? 'r' : 'l' }, h('b', txt), h('i', '➜'));
     var ax = (a[0] + a[2]) / 2, ay = (a[1] + a[3]) / 2, bx = (b[0] + b[2]) / 2;
     fl.style.left = Math.round(ax) + 'px'; fl.style.top = Math.round(ay) + 'px';
-    C.tray.appendChild(fl);
+    C.tray.appendChild(fl); C.tray.classList.add('m-flying');   // V52:speed (round 3) — a class, not .tray:has(.m-fly)
     var cost = lost > 0 ? T('v5b.hp', { n: lost }) : (ev.armourCrack ? T('v5b.armour') : T('v5b.noDmg'));
     function pop() {
       var c = h('div.m-cost.stroke' + (lost > 0 ? '.hurt' : '.safe'), { 'data-testid': 'margin-cost', 'data-n': String(lost) }, cost);
@@ -2575,7 +2568,7 @@
       (o.ids || [id]).forEach(function (pid) {
         var sq2 = pid && B.unitSq ? B.unitSq(pid) : sq; if (!sq2) return;
         var q = B.xy(sq2), pu = h('div.win-pulse.at-feet.k-' + (kind === 'miss' ? 'shield' : 'drop'));
-        pu.innerHTML = BC.glyphs ? BC.glyphs.badge(kind === 'miss' ? 'shield' : 'drop', 0) : '';
+        if (BC.glyphs) BC.glyphs.put(pu, BC.glyphs.badge(kind === 'miss' ? 'shield' : 'drop', 0));
         pu.style.left = (q.x + S / 2) + 'px'; pu.style.top = (q.y + S * 0.93) + 'px';          // V41 (N5): under the feet, not over the body
         layer.appendChild(pu);
         setTimeout(function () { pu.remove(); }, rm ? 400 : 650);
