@@ -1,0 +1,672 @@
+# Game mechanics V3 "Brawl": implementable spec (lead design, 2026-12-04)
+
+**Owner's vision:** V3 starts as chess and quickly turns into a brawl.
+- **Minute 1:** chess.
+- **Minute 2:** brawl. You can rob, recruit and call reserves.
+- **Minute 3 onwards:** mayhem. Every 30 s nature strikes, and each commander casts a spell once a minute.
+- **Throughout:** ranks with names, class promotion and the elixir. About 75 % of attacks kill, so matches stay short.
+- **Requirements:** playable on a 360 px phone, historically flavoured, no real-world brands.
+
+**Scope and selection:**
+- V3 is the third value of the Mechanics toggle: `cfg.mech === 'v3'`.
+- Same scope as V2: tier `v4` matches (Quick play, vs Friend, campaign skirmishes). Lessons and tutorial stay V1.
+- V1 (`docs/MECHANICS-V1.md`, frozen) and V2 (`docs/V2-mechanics.md`) are untouched. Every existing test must still pass.
+
+**Name clash warning:** "V3" already names a *tier* (`tier === 'v3'`, `ROUND_CAP_V3`, `ui-hud.js v3()`, the CSS class `.match.v3`). So:
+- Every V3-mechanics identifier uses **`m3`**: `COMBAT_M3`, `s.m3`, `p.m3`, the CSS class `.match.m3`, i18n `m3.*`, and tests `tests/m3-*.test.js`.
+- `js/timing.js` is not changed.
+
+**Base rules:**
+- V3 builds on V2's board, equal pieces, two-dice margin and class skills.
+- It **drops** V2's armour pips, grit, Exposed, wound bonus, fame, XP thresholds, Legend→Queen, last stand and the generals' gifts prelude.
+- It **keeps** V2's "Kings' roll decides who moves first; the human holds p1 at the bottom".
+
+Flavour data (spells, phase and event strings, historic names, all quips, new i18n rows) is in **`docs/V3-quips.js`** (§12).
+
+---
+
+## 1. Phases and clock
+
+**Match clock.** The 5:00 countdown (`MATCH_MS = 300000`) is owned by the UI. It already pauses during the battle screen and cinematics. The engine stays deterministic as follows:
+- The UI stamps every action it applies in the live match with `a.t = MATCH_MS − clock.left()` (elapsed playing time, ms).
+- The engine keeps `s.m3.t = max(s.m3.t, a.t || 0)`.
+- AI search and hypothetical applies carry no `t`, so they never move time.
+- Replays carry `t`, so they reproduce exactly.
+- **Ply fallback:** a threshold fires when **either** `s.m3.t ≥ ms` **or** `s.ply ≥ ply` holds, whichever comes first. The measured pace is about 15 plies per clock-minute, so the fallback uses 14 plies = 1 minute.
+- **Untimed matches** use only the ply column and keep cycling the event schedule after "5:00". The existing end rules of the tier apply.
+
+**When thresholds are checked.** At every ply boundary (in `endTurn`, after the action resolves and before the next side moves).
+- At most **one** scheduled world event fires per boundary.
+- If two event slots are due at once (a long think), only the later one fires and the earlier one is marked skipped.
+- Phase changes, charges and the war chest are never skipped. They all apply at the same boundary.
+
+| Elapsed | Ply | What happens |
+|---|---|---|
+| 0:00 | 0 | **CHESS MINUTE** banner. Moves, attacks and class skills. Elixir fills but is locked. |
+| 1:00 | 14 | **BRAWL!** banner. Unlocks Rob, reserve drops and elixir supers. Spell charge 1. War chest +2 gold. Class skills recharge. |
+| 1:30 | 21 | "Recruit unlocked" toast. Recruit unlocks. |
+| 2:00 | 28 | **MAYHEM!** banner. Spell charge. War chest +2. Class skills recharge. **Event slot 0: Downpour** (always first: the easiest to learn). |
+| 2:30 | 35 | Event slot 1: **Earthquake** |
+| 3:00 | 42 | Spell charge, war chest +2. Event slot 2: random weather |
+| 3:30 | 49 | Event slot 3: **Earthquake** |
+| 4:00 | 56 | Spell charge, war chest +2. Event slot 4: random weather |
+| 4:30 | 63 | Event slot 5: **Earthquake** |
+| 5:00 | 70 | Time up: the existing timeUp flow with V3 scoring (§4) |
+
+**Event schedule rules:**
+- Slot k is due at `120000 + 30000·k` ms or ply `28 + 7·k`.
+- Even slots are weather; odd slots are earthquakes. So there is a natural event every 30 s and an earthquake every minute, as the owner asked.
+- **Weather deck** (seeded with `s.rng`):
+  - Slot 0 is always Downpour.
+  - Later weather slots draw from a shuffled deck of `[storm, gale, tsunami, fog]`.
+  - When that deck is empty, reshuffle `[rain, storm, gale, tsunami, fog]`.
+  - The same kind never comes twice in a row.
+
+**Announcements:**
+- **Phase banners** reuse `.twist` and do **not** block input or hold the clock (§11).
+- **Event landing VFX** is a short cinematic. It holds the clock and lasts ≤ 1400 ms × `speedK`.
+
+---
+
+## 2. Battle bands per phase
+
+**Pieces:**
+- Every non-King piece has **2 HP** (a rank-4 Legend has 3 max).
+- **King:** 3 HP and no defence bonus (the owner's V2 rule "the King is like everyone"). Royal Armour applies: the first blow that would kill him leaves 1 HP.
+  - **Every landed blow on the King deals exactly 1** (wound or K.O. alike). Ram or super deals 2.
+  - So a King needs 4 landed blows: about 4.6 attacks in brawl, about 4.4 when cornered.
+  - Regicide never comes from one lucky roll.
+- **Cornered King** (no legal safe square): attackers get +2, as in V2.
+
+**The roll:** both sides throw a d20. `margin = (attD20 + A) − (defD20 + D)`, where A − D is the sum of modifiers, **clamped to ±6** (`COMBAT_M3.CAP`).
+
+| margin | band (engine id) | effect |
+|---|---|---|
+| ≤ −15 | `backfire` | the attacker takes 1 (this can kill a 1-HP attacker) |
+| −14 … −10 | `miss` | nothing |
+| −9 … KO−1 | `graze` (wound) | 1 damage |
+| ≥ KO | `crit` (K.O.) | all remaining HP (King: 1, see above) |
+
+| Phase | KO margin | Even fight: backfire / miss / wound / **K.O.** | K.O. against a 1-HP piece |
+|---|---|---|---|
+| Chess minute | ≥ −2 | 3.75 / 10.0 / 24.5 / **61.75 %** (247/400) | 86.25 % |
+| Brawl and Mayhem | ≥ −5 | 3.75 / 10.0 / 12.5 / **73.75 %** (295/400) | 86.25 % |
+
+Exact counts come from P(diff = k) = (20 − |k|)/400. Once ranks, wounds and statuses are mixed in, the expected kill rate is about 64 % in the chess minute and 76–80 % later. That meets the target of about 75 %.
+
+**Modifiers** (all go into A − D, then the ±6 cap):
+
+| source | value |
+|---|---|
+| Rank 1 / 2 / 3+ (attacker) | +1 / +2 / +3 A |
+| Rank 5 (defender) | +1 D |
+| Cornered King (defender) | +2 for the attacker |
+| Spear wall (P, passive) | +2 D |
+| Banner (K) | +1 D |
+| Charge (N) | +2 A |
+| Elixir super | +3 A |
+| Mired (Downpour or Thunderstorm), on that piece's own attack **and** defence | −2 |
+| Fog: the actor or the target stands in fog | −3 A |
+| Bound (Nāgapāśa), defender | −2 D |
+| War Curse, defender | −3 D |
+
+**Reference kill rates in brawl:**
+
+| situation | kill rate |
+|---|---|
+| attacker at −3 net | 61.75 % |
+| attacker at −2 net | 66 % |
+| +2 net | 80.5 % |
+| +3 net | 83.5 % |
+| at the +6 cap | 91 % |
+| at the −6 cap | 47.5 % |
+
+**After the roll:**
+- The kill and move-in behaviour is V2's. A **mired** or **volleying** attacker stays on its square even when it kills.
+- The battle screen, dice, bands UI and timing are unchanged; only numbers and labels change.
+
+---
+
+## 3. Battle options: Rob and Recruit
+
+Both are a **whole turn's action** performed by a non-King piece against an enemy on one of the **8 squares around it**. The actor does **not** move, so the action works even where the piece could not capture.
+
+**Shared rules:**
+- **Roll:** the same d20 margin and modifier stack as an attack (including the ±6 cap). Elixir supers and class skills cannot be used.
+- **Presentation:** the existing battle screen in its `minor` tap group (the existing `battle.tap.minor` key), with no K.O. beats.
+- **Not allowed** while the actor is bound, stunned, or standing in Tsunami water.
+- The target gets the recovery flag against the actor (§9).
+
+### 3.1 Rob (from Brawl, 1:00)
+- **Success:** margin ≥ −8, which is **83.5 %** (334/400) in an even fight.
+- **Backfire:** margin ≤ −15 (3.75 %); the robber takes 1. Anything else is a failure with no effect, and the purse stays full.
+- **Gold:** `2 + value + victim rank`. Pawn 3, N/B 5, R 7, Q 11. The King's treasury pays a flat **8**.
+- **One purse per victim per match:** after a success the victim shows a "Robbed" badge and can no longer be robbed.
+- **Rob does not count as a win** for rank.
+- **Why it exists:**
+  - A K.O. on a knight is worth 0.7375 × 3 ≈ 2.2 material.
+  - A rob on it is worth 0.835 × 5 gold × 0.4 ≈ 1.7 material, and it cannot be answered by a recapture on that square.
+  - So Rob is for squares you cannot take, or for not leaving your piece hanging.
+
+### 3.2 Recruit (from 1:30)
+- **Targets:** any enemy except the King.
+- **Limits:**
+  - At most **2 successful recruits per side per match**.
+  - A Queen can only be recruited if the Queen cap (§5) allows it.
+  - After a failed attempt, your side may never try that piece again.
+- **Success** needs a margin ≥ `need`, where:
+  - Base `need`: P 10 · N/B 12 · R 13 · Q 15.
+  - +1 per victim rank.
+  - −3 if the victim is wounded (below max HP).
+  - −2 if the victim has been robbed.
+  - −2 if your King stands next to the recruiter ("royal promise").
+- **Base odds in an even fight:** P 13.75 % (55/400) · N/B 9 % · R 7 % · Q 3.75 %.
+- **Combo line:** a rank-3 recruiter (+3) against a wounded, robbed pawn needs a raw roll ≥ +2, which is **42.75 %**.
+- **On success:**
+  - The piece changes side and keeps its HP, rank and name. Its pawn direction flips.
+  - A recruited pawn already standing on its new side's last rank promotes at once (§5).
+  - The recruiter gets +1 win.
+- **On failure:** nothing happens. On ≤ −15, the recruiter takes 1.
+
+---
+
+## 4. Economy and reserves
+
+**Gold:**
+- Each side starts with 0. The cap is **20**; anything above is lost.
+- **Income:**
+  - **War chest:** +2 at 1:00, 2:00, 3:00 and 4:00 (8 in total, even for a passive player).
+  - **Rob:** §3.1.
+  - **Kill bounty:** + the victim's rank (0–5) in gold.
+- Spell and event kills pay nobody.
+- **Reserve prices:** Pawn 4 · Knight 8 · Bishop 8 · Rook 12. Queens and Kings cannot be bought.
+
+**Reserves:**
+- **Slots:** every army has **2 reserve slots per match**. They do not refill. The type is chosen when the gold is spent.
+- **Drop** (from Brawl): a whole turn's action, at most one per turn. The target square must be:
+  - on your own half (ranks 1–4 for p1, 5–8 for p2),
+  - empty,
+  - free of any active **or telegraphed** event tile,
+  - not next to the enemy King.
+  - Pawns cannot be dropped on rank 1 or rank 8.
+  - When your side is in check, only drops that block the check are legal.
+- **The dropped piece:** rank 0, full HP. It cannot act on the turn it lands.
+  - **Art:** the roster entry of the first captured own piece of that class, or else the army's first roster piece of that class. It is labelled "Reserve".
+  - A dropped pawn moves like any pawn of its side and may double-step from its own second rank.
+
+**Pacing check:**
+- A passive player has 4 gold at 2:00, which buys a pawn.
+- Two robs plus the war chest by 2:00 give 4 + 3 + 5 = 12, which buys a rook.
+- A typical match gives about 8 + 3 robs × 4.5 + about 2 bounty ≈ 23 gold, which buys a rook and a knight.
+
+**Score at time-up:**
+- **Material on the board:** P1 N3 B3 R5 Q9. Reserves count; unspent gold scores 0.
+- **Plus bounty:** the sum of the ranks of enemies your pieces killed. Killing a rank-5 pawn is therefore worth 1 + 5 = 6.
+- Then the existing seeded King's Duel breaks a tie.
+
+---
+
+## 5. Ranks, bounty and class promotion
+
+**Rank:** rank = the piece's **wins this match** (kills plus successful recruits), capped at 5. Rob, spell and event damage do not count.
+- The rank star badge and floater reuse V2's.
+- Titles reuse i18n `rank.t1..t4`, plus the new `m3.rank.5` "Hero of History".
+
+| Rank | Title | Effect |
+|---|---|---|
+| 1 | Battle-tested | +1 A |
+| 2 | Seasoned | +2 A |
+| 3 | Veteran | +3 A, aura, **class promotion offered** |
+| 4 | Legend | max HP 3 (heals 1) |
+| 5 | Hero of History | +1 D. The piece takes a historic name: the first unused name of its army from `V3_HISTORIC` (seeded order); other armies keep the hero card's name. General's quip `historic`. |
+
+**Class promotion at rank 3:** once per piece per match. It is free, does not cost the turn, and **heals to full**.
+- **Pawn** → Bishop, Knight or Rook (the player chooses).
+- **Bishop, Knight or Rook** → Queen, optional ("Stay as is" is allowed). This includes a pawn that reached the last rank earlier.
+- **Engine flow:** when a kill or recruit lifts a piece to rank 3, the engine sets `s.m3.promo = {side, id, options}`. The only legal action is then `{type:'promo3', cls}` (`cls: null` = stay). The turn passes after it. The human sees the picker (§11); the AI chooses at once.
+- **Queen cap:** at most **2 Queens per side on the board**. When the cap is reached:
+  - The Queen is not offered at rank 3.
+  - A pawn reaching the last rank promotes to a **Rook** instead.
+  - Recruiting a Queen is illegal.
+- **Last-rank pawn promotion:** normal chess (Queen, subject to the cap). It keeps rank and wins and is not the rank-3 promotion.
+
+**Bounty:** killing a ranked piece pays its rank in gold (§4) and in time-up score.
+
+---
+
+## 6. Elixir, supers and class skills
+
+**Elixir** reuses the V1 bar and hero supers with new numbers, in `COMBAT_M3.ELIXIR`:
+- Maximum 5; a super costs 5.
+- **Start:** the side that moves first has 0, the second side has 1.
+- **Filling:** +1 on every second own turn (counting from the first turn), and +1 when you lose a non-pawn piece (comeback help).
+- **Locked until Brawl:** it fills during the chess minute but cannot be spent.
+- **Super effect** (unified in V3, for readability):
+  - +3 A, no backfire, and any landed blow is a K.O. (King: 2 damage).
+  - That is 93 % (372/400) K.O. in an even fight.
+  - Name, cry and VFX come from `HERO_SUPER` / `superFor(piece)`, or the generic "Super".
+- **Expected use:** about 4 supers per side per match.
+
+**Class skills** keep V2's ids and art.
+- Each one recharges at the **start of every phase** (chess, brawl, mayhem), so each class can use it up to 3 times per side per match.
+- Effects in V3:
+
+| Class | Skill | V3 effect |
+|---|---|---|
+| P | Spear wall | Passive: +2 D when a friendly pawn is adjacent. Spent automatically the first time it applies. |
+| N | Charge | +2 A on an attack that leaps over a piece |
+| B | Volley | Attack from range without moving in. No backfire (a backfire becomes a miss). The KO margin is 3 higher (brawl ≥ −2 = 61.75 %, chess ≥ +1). Cannot target into or out of fog. |
+| R | Ram | Any landed blow is a K.O. (King: 2 damage) |
+| K | Banner | Friends next to the King get +1 D until your next turn |
+
+---
+
+## 7. Commander's spells
+
+**Charges:**
+- One charge at each minute mark: 1:00, 2:00, 3:00, 4:00 (plies 14/28/42/56). Untimed matches keep granting one every 14 plies.
+- **Bank at most 1:** a charge that arrives while one is held is lost. The spell button glows gold when ready.
+
+**Casting:**
+- Free, at most once per own turn, **before** your move. You still move after it.
+- Action `{type:'spell', at: centre}`. Every footprint is **3×3**: a centre on files b–g, ranks 2–7 (36 centres). One footprint for every army keeps phone aiming simple.
+- **Legality:**
+  - The footprint must contain ≥ 1 enemy piece the effect can change.
+  - The cast is illegal if it would leave the caster's own King in check.
+- **Affects enemies only.**
+- **Kings:** never killed by a spell; at most 1 damage, never below 1.
+- **A spell is not an attack:** no wins, gold or bounty, and no recovery flag.
+- **Statuses** last "until the end of the affected side's next turn". The counter shows 1 turn.
+
+| Army (King) | Spell (EN / RU) | Effect on enemies in the 3×3 |
+|---|---|---|
+| tokugawa (Ieyasu) | **Kamikaze, the Divine Wind** / Камикадзе — божественный ветер | See the Kamikaze rules below. |
+| maurya (Ashoka) | **Nāgapāśa, the Serpent Noose** / Нагапаша — змеиная петля | Every non-King enemy is **Bound**: it cannot move, attack, rob or recruit, and has −2 D (an 80.5 % K.O. target for your move this turn). |
+| china (Liu Bei; Zhuge Liang's invention) | **Zhuge Volley** / Залп Чжугэ | One seeded d20 per enemy. 1–7: nothing. 8–16: 1 damage. 17–20: K.O. King: 8–20 = 1 damage, non-lethal. |
+| every other army (`_default`) | **War Curse** / Проклятие войны | Enemies have −3 D. |
+
+**Kamikaze rules:**
+- Every non-King enemy is blown **1 square straight toward its own back rank** (away from the caster). Pieces nearest that edge resolve first, so chains move together.
+- **Blocked push:** a push that hits a piece, the board edge, Tsunami water, or a pawn's own back rank is blocked. The piece stays and takes **1 damage, which can kill**.
+- Every affected piece is **Stunned**: it may move but cannot attack, rob or recruit.
+
+Expected value with about 3 enemies inside:
+
+| Spell | Expected value |
+|---|---|
+| Zhuge Volley | 0.6 K.O. + 1.35 wounds |
+| Kamikaze | 3 stuns + about 1 slam (about 0.4 K.O.) + positional chaos |
+| Nāgapāśa | 3 bound targets, one of which you usually kill on the same turn |
+
+These are roughly even. Tuning knobs: the Zhuge K.O. face (17), the Kamikaze slam damage, and the Bound −2 D.
+
+The UI and King cries are in §11 and `V3_SPELLS` in `docs/V3-quips.js`.
+
+---
+
+## 8. Mayhem events
+
+### 8.1 Universal rules
+1. **Events never kill.** HP never drops below 1 from an event.
+2. **Kings are immune** to every event effect except the Earthquake (also non-lethal; it does not consume Royal Armour). Kings still cannot enter Tsunami water, because water is terrain.
+3. **Zones:**
+   - Zones never overlap. A candidate that touches an active or telegraphed zone is rejected.
+   - At most 2 zones are active at once.
+   - Durations are in plies. The badge shows `ceil(left/2)` turns.
+4. **Telegraph:**
+   - When a slot fires, the engine picks the kind and the tiles and stores `s.m3.pending = {kind, tiles, dir, landsAt: s.ply + 2}`.
+   - The tiles show a dashed outline and a pulsing "!" for 2 plies, so each side gets exactly one move to react.
+   - At the boundary of ply `landsAt`, the effect applies to whoever stands there.
+5. **No dead ends:** if a side has no legal action at the start of its turn because of event or spell statuses, all statuses on that side's pieces are lifted for that turn.
+6. **Determinism:** tiles, the deck and bolts all use `s.rng`, never `Math.random`.
+
+### 8.2 Balanced tile selection (shared by every event)
+
+```
+val(p): P1 N3 B3 R5 Q9, King 4 (counted only where the event changes a King: Earthquake), + 0.5 × rank
+for each candidate footprint F of this event kind (enumerated list below):
+  counted = pieces in F that the effect would actually change
+            (quake: HP ≥ 2; gale: can actually be pushed; rain/storm/fog/tsunami: non-King pieces)
+  a = Σ val(p1 counted), b = Σ val(p2 counted), na / nb = their counts
+  reject F if na == 0 or nb == 0, or F touches an active/telegraphed zone
+  imb(F) = |a − b| + 0.5 · |na − nb|
+best = min imb; pool = { F : imb ≤ best + 1 } sorted by (a + b) desc, then by index; keep the top 5
+pick one with s.rng
+fallback (every F rejected): among the 180°-symmetric candidates that touch no zone, the one with the
+        minimum imb (geometric fairness on a sparse board); if none is left, the slot is skipped
+```
+
+The search uses the board at telegraph time. A side that walks in or out during the telegraph made a choice.
+
+### 8.3 The events
+
+| Event (EN / RU) | Footprint and candidates | Duration | Exact rules |
+|---|---|---|---|
+| **Downpour** / Ливень | Plus of 5 tiles, centre on files b–g, ranks 3–6 (24) | 4 plies | Non-King pieces inside are **Mired**: they cannot leave their square and get −2 on their own attack **and** defence. A mired piece may still attack, rob or recruit adjacent targets and stays put on a kill. Pieces may enter the zone; they are mired while inside. |
+| **Thunderstorm** / Гроза | 3×3, centre on files b–g, ranks 3–6 (24) | 4 plies | Downpour rules. When it lands, **one bolt per side** hits that side's highest-value non-King piece inside (seeded tie-break): 1 damage, floor 1. |
+| **Earthquake** / Землетрясение | A 3-tile fault (orthogonal or diagonal) entirely in ranks 1–4, **plus its 180° mirror** (file f→9−f, rank r→9−r): 6 tiles (64 candidates) | Instant; crack decal visible for 2 plies | Every piece on the 6 tiles, Kings included: −1 HP, floor 1. |
+| **Hurricane** / Ураган | One whole rank of 3–6, blowing east or west (8 candidates) | Instant | Every non-King piece on that rank is pushed 1 square downwind, resolving from the downwind end. A push is skipped if the target square is occupied after earlier pushes, off the board, water, or would put **either** King in check. No damage. |
+| **Tsunami** / Цунами | 2×4 water block: files a–b or g–h, ranks 2–5, 3–6 or 4–7 (6 candidates) | 4 plies | See the Tsunami rules below. |
+| **Fog of War** / Туман войны | 3×3, centre on files b–g, ranks 3–6 (24) | 4 plies | Any attack, rob or recruit where the actor **or** the target stands in fog gets −3 A. Bishop Volleys cannot target into or out of fog. |
+
+**Tsunami rules:**
+- No piece may enter or slide through water. Knights may jump over it but cannot land in it.
+- Drops cannot land in it.
+- Non-King pieces already inside cannot attack, rob or recruit and may only move out.
+
+Cut for phone readability: Wildfire, Dust storm (it duplicates Fog), Eclipse (a global effect with no on-board reading) and Spring sun.
+
+---
+
+## 9. Recovery rule
+
+**The flag:** any piece that is attacked, robbed, or targeted by a recruit attempt and is still on the board (or still on its side) gets `p.m3.rec = {id: actorId, ply: s.ply + 1}`.
+- On its side's next turn (`s.ply === rec.ply`), it may not attack, rob or recruit **that actor**.
+- It may move or act against anything else.
+
+**Implementation:**
+- It extends V2's `pendingFilter` in `js/engine.js` into a legality filter, so the AI and UI respect it for free.
+- The blocked target gets no action chip. The piece shows V2's small "recovering" tag (`m3.st.recover`).
+
+---
+
+## 10. AI under V3 (`js/ai.js`)
+
+**Gold value:** 0.4 material per gold up to 12 gold, then 0.15 per gold, so the AI does not hoard.
+
+**Action EVs** (computed with the same 400-pair enumeration as `odds()`; new `oddsRob` and `oddsRecruit` tables):
+- **Rob** = p × gold × gold value − 0.04 (backfire).
+- **Recruit** = p × 2 × (value + 0.5 × rank). Never try one below p = 0.20 for a pawn or below p = 0.07 for others.
+- **Drop** = piece value − 0.5 (tempo).
+  - Consider at most 6 squares per type: squares next to own pieces, or defending an attacked own piece.
+  - Buy a rook at ≥ 12 gold; a minor piece at ≥ 8 after 3:00; a pawn when gold would otherwise be wasted (≥ 16, or after 4:30).
+
+**Spells:**
+- Score all 36 centres.
+  - Bound or stunned enemy: 0.4 × value, +0.3 × value if one of our pieces can attack it this turn.
+  - Damage: P(K.O.) × value + 0.3 × value per wound.
+  - Kamikaze slam: as damage. War Curse: 0.35 × value.
+- Cast if the best score is ≥ 1.5, or ≥ 0.5 when the next charge is due within 7 plies or 20 s (a banked charge would be wasted).
+
+**Events:**
+- Event and status modifiers feed into `odds()`.
+- Tsunami tiles are illegal in move generation.
+- Entering a Downpour, Thunderstorm or Fog tile scores −0.6 × the piece's value. Telegraphed tiles score half of that.
+- Mired, stunned or bound enemies get +1 target priority.
+
+**Promotion:**
+- A pawn becomes a Rook (a Knight if that gives check).
+- A Bishop, Knight or Rook becomes a Queen when the cap allows.
+
+**Other rules:**
+- **Rookie level:** picks a legal rob or recruit at random 30 % of the time when one exists.
+- **Budget:** AI search never advances `s.m3.t`. Branching is bounded by the drop and recruit pre-filters above. The existing think floor in `timing.js` is unchanged.
+
+---
+
+## 11. HUD and layout (`.match.m3`, `js/ui-hud.js`, `js/ui-board.js`, `js/ui-fx.js`)
+
+**Changes from today in V3 matches:**
+- The elixir row under the board moves **inside your King widget**.
+- The view-toggle row (46 px) and the Classic/Historical segmented toggle become **one 28 px icon button** in the top bar.
+- The clock becomes a **phase chip**, e.g. "BRAWL · 3:12", coloured by phase:
+  - Chess `#6C7BD9`, Brawl `var(--orange)`, Mayhem `#E5484D`.
+  - A 3 px progress bar under the top bar has phase ticks at 1:00 and 2:00, white event ticks for weather and brown ones for earthquakes.
+  - The next tick blinks during its last 6 s.
+
+| Element | 360×640 | 390×844 | 1280×720 desktop |
+|---|---|---|---|
+| Top bar (phase chip, view icon, menu) | 40 px; chip 28, icons 28, menu 32 | 48; chip 32 | 56; chip 36 |
+| Enemy King widget (top) | 352×92 | 382×136 | right column 340×188 |
+| Enemy portrait | 76×92, bleeds 8 px above | 100×124 | 128×168 |
+| Enemy speech bubble (inside the widget, right of the portrait) | 260 wide, ≤ 76 tall, 3 lines at 14/1.25 | 270 × ≤ 110, 15 px | 196 × ≤ 150, 16 px |
+| Enemy indicators (spell ring, read-only; gold pill; 5 elixir dots) | ring 28; pill 16 tall; dots 8 | 32; 18; 10 | 40; 20; 12 |
+| Board | 352 | 382 | 570 = `min(720, H−150, W−312−340−48)` |
+| Gaps above and below the board | 6 / 6 | 10 / 10 | 24 |
+| Your King widget (bottom) | 352×124 | 382×168 | 340×220 |
+| Your portrait | 96×120, bleeds 12 px | 112×144 | 140×184 |
+| Name and rank row; elixir drops (5; tap when full = arm the super) | 16 px; drops 22 tall, ≤ 30 wide | 18; 26 tall | 22; 32×48 |
+| **Spell · Skill · Reserve** buttons in your widget | 3 × 44×44, 8 gap | 3 × 52×52 | 3 × 64×64 |
+| Vertical total | 40+92+6+352+6+124 = 620 (20 left for the safe area) | 562 used | — |
+
+**Mobile `layout()` rule:** `bs = min(W − 8, H − (top + enemy + you + 12))`, with widget heights from the table by breakpoint (H ≤ 700 / ≤ 760 / taller). The minimum stays 240.
+
+**Your widget's buttons:**
+- **Spell:** a conic ring fills toward the next charge, with a gold glow when ready.
+  - Tap → a ghost 3×3 footprint follows taps on the board, and the enemies it would hit are highlighted.
+  - Tap the same centre again (or the "Cast" chip) to confirm; ✕ cancels.
+  - The King shouts `cry` in his bubble, and the general reacts (`spellCast` / `enemySpell`).
+- **Skill:** contextual. It shows the selected piece's class skill (Spear wall shows as a passive indicator), and is greyed out with `m3.skill.none` when no skill applies.
+- **Reserve:** a 16 px gold count badge.
+  - Tap → a tray above the widget with 4 options (P4 N8 B8 R12, 52 px, greyed out if unaffordable) and "Reserves left: n".
+  - Pick one → legal drop squares light up → tap a square → the piece hops in (`m3.q.drop` / `reserveDrop`).
+
+**On the board:**
+- **Action fan for adjacent enemies:**
+  - When a selected piece has more than one option against an adjacent enemy, tapping that enemy opens a fan of up to 3 chips on `.b-over` (z 60): **Attack** (K.O. %), **Rob** (+gold and %), **Recruit** (%).
+  - Chips are 40×40, placed above the target square and clamped inside the board. Tapping outside cancels.
+  - A single-option target acts as today (V2 attack preview).
+- **Promotion picker:** a sheet with 3 options (Bishop, Knight, Rook) or 2 (Queen, Stay as is). Icons are 64 px. The clock holds, as in pawn promotion today.
+- **Unit badges** (`.u-bdgs`): Bound, Stunned, Mired, Cursed, Robbed, recovering. At most 2 show at 360, in that priority order.
+- **Weather layer `.b-wx`:** inside `.board` right after `.b-squares`, at z 1, with `pointer-events: none`. Tint alpha stays ≤ .38 so pieces remain readable.
+
+| class | look |
+|---|---|
+| `wx-rain` | `rgba(70,140,255,.28)` + moving streaks (0.6 s) |
+| `wx-storm` | `rgba(40,30,90,.38)` + a 120 ms flash every 3 s; bolts use `vfxAt('fx_thunder')` + `shake(pieceEl, 3px, 250ms)` |
+| `wx-flood` (Tsunami) | `rgba(30,120,200,.38)` + a 2 s wave gradient |
+| `wx-fog` | `rgba(235,235,255,.45)` drifting blobs, 6 s; `fx_smoke` on spawn |
+| `wx-gale` | chevrons in the wind direction, 1.2 s, + `fx_wind`; pushed units use the existing move tween at 180 ms |
+| Earthquake | `shake(board, 6px, 500ms)` + `burst(…,'dust')` per tile + a crack decal for 2 plies + `.float.dmg` "−1" |
+| Telegraph | `outline: 2px dashed #FFE27A; outline-offset: −3px`, 0.8 s opacity pulse |
+| Reduced motion | static tint and icon only, no shake |
+
+**Zone counter pill:** on the zone's centre tile in `.b-status` (z 32). It is 22 px tall at 360 and 26 on desktop, with a 14 px icon and the turns left. Tapping it calls `hintBubble(rule, 2500)`.
+
+**Banners:**
+- **Phase banner:** reuses `.twist` (top 34 %, full width). Chip 30 / 34 / 44 px, rule line 14 / 15 / 17 px, shown 1800 ms × speedK. It queues behind cinematics, never blocks input and never pauses the clock.
+- **Event band:** `.wx-band` inside `.m-board` at z 61 with `pointer-events: none`, overlaying the top of the board. Height 48 / 52 / 60, icon 28 / 28 / 36, name 20 / 22 / 26, rule line 12 / 13 / 15 px. Shown 1400 ms × speedK.
+- The human acknowledges nothing. The first time each event kind is ever seen, a one-line hint bubble shows for 2.5 s (`meta.seenWx`).
+
+**Desktop:** the left `.m-stage` card stays at 312 px and gains an "Events" list of the last 3 events (icon and one line).
+
+**Sounds** (synth, using `noiseBurst` recipes):
+
+| id | recipe |
+|---|---|
+| `wxRain` | lp 2.5 kHz noise, 1.2 s |
+| `wxThunder` | hp 3 kHz crack (60 ms), then a 1.4 s lp 120 Hz rumble |
+| `wxQuake` | 38–55 Hz sine wobble, 700 ms |
+| `wxWind` | band-pass sweep 400→1200 Hz, 1 s |
+| `wxWave` | lp swell, 900 ms |
+| `wxFog` | soft pad, 1.5 s |
+| `phaseChess` | soft gong |
+| `phaseBrawl` | taiko ×3 |
+| `phaseMayhem` | gong + thunder tail |
+| `wxWarn` | two 880 Hz ticks at telegraph time |
+
+**Settings:**
+- The Mechanics segment becomes `[V1 Classic] [V2 Growth] [V3 Brawl]` (`mech.v3.s`, `mech.v3.d`). It must fit at 360 (3 segments ≥ 96 px each).
+- `normMech` accepts `'v3'`. A running match keeps its rules.
+
+---
+
+## 12. Quips and strings
+
+**`docs/V3-quips.js`** (a docs snippet, checked: 391 strings, 0 Latin letters in RU, every quip within EN ≤ 60 / RU ≤ 56, moods from `BC.generals.MOODS`) holds:
+- `V3_SPELLS` (§7): name, short (≤ 14 characters), cry, lore and rule line.
+- `V3_HISTORIC`: rank-5 names for the three playable armies.
+- `V3_PHASES` and `V3_EVENTS`: banner, chip and band strings.
+- `V3_QUIPS`: the generals' quips (Honda Tadakatsu, Chanakya, Zhuge Liang, the court Adviser), 23 scenarios × 2–3 rows.
+- `V3_KING_QUIPS`: the Kings' bubble lines for brawl, mayhem, each event and the spell (Ieyasu, Ashoka, Liu Bei, `_default`).
+- `V3_I18N`: new `[key, EN, RU]` rows for `js/i18n.js`.
+
+**Wiring:**
+- **Kings:** at a phase change, the enemy (top) King speaks the phase line in his big bubble. At an event landing, the King of the side worse affected speaks (mood `deadpan` for weather, `heroic` for phases). At most one King bubble per beat.
+- **Generals:** through the existing `genSay` scenarios. Add these to `BC.generals.SCENARIOS`:
+
+| scenario | pr | max per side per match |
+|---|---|---|
+| phaseChess / phaseBrawl / phaseMayhem | 99 | – |
+| historic | 90 | – |
+| promoteQueen | 85 | – |
+| recruitOk / turncoat | 84 | – |
+| spellCast / enemySpell | 80 | – |
+| evRain / evStorm / evQuake / evGale / evTsunami / evFog | 75 | – |
+| legend | 72 | – |
+| promote | 70 | – |
+| rankUp | 66 (existing) | 4 |
+| reserveDrop | 65 | – |
+| lootOk / robbed | 60 | 3 |
+| recruitFail | 55 | – |
+| lootFail | 40 | 2 |
+
+**Placeholders:** `{spell}` = the caster's `short` name, written «{spell}» in RU. The RU no-Latin tests must fill placeholders before checking, as they already do for `{super}`.
+
+---
+
+## 13. Data block (`js/data.js`, exported)
+
+```js
+const COMBAT_M3 = {
+  HP:2, KING:{ hp:3, blow:1, heavyBlow:2, armour:true }, CORNERED:2, CAP:6,
+  KO:{ chess:-2, brawl:-5 }, BF:-15, MISS:-10, VOLLEY_KO:3,
+  PHASE_MS:{ brawl:60000, recruit:90000, mayhem:120000 }, PHASE_PLY:{ brawl:14, recruit:21, mayhem:28 },
+  SLOT_MS:30000, SLOT_PLY:7, MINUTE_MS:60000, MINUTE_PLY:14, TELEGRAPH_PLIES:2, ZONE_PLIES:4, MAX_ZONES:2,
+  ROB:{ need:-8, base:2, king:8 }, RECRUIT:{ P:10, N:12, B:12, R:13, Q:15, rank:1, wounded:-3, robbed:-2, king:-2, max:2 },
+  GOLD:{ cap:20, chest:2, chestMinutes:4 }, PRICE:{ P:4, N:8, B:8, R:12 }, SLOTS:2,
+  RANK_MAX:5, RANK_ATK_MAX:3, PROMO_RANK:3, LEGEND_HP:3, HISTORIC_DEF:1, QUEEN_CAP:2,
+  ELIXIR:{ max:5, cost:5, start:{ first:0, second:1 }, everyTurns:2, onLossNonPawn:1, superAtk:3 },
+  SKILL:{ spear:2, banner:1, charge:2 },
+  SPELL:{ bank:1, shape:'3x3', zhuge:{ wound:8, ko:17 }, bindDef:-2, curseDef:-3 },
+  WX:{ mired:-2, fog:-3, deck:['storm','gale','tsunami','fog'], first:'rain', fxMs:1400, bannerMs:1800 },
+  VALUE:{ P:1, N:3, B:3, R:5, Q:9, K:4 }, RANK_VAL:0.5
+};
+```
+
+**State:**
+- `s.m3 = { t, phase, recruitOn, minute, slot, deck, lastKind, zones:[{id, kind, tiles, left, dir}], pending, promo }`
+- `s.players[side].m3 = { gold, slots, recruits, spell, castPly, skills:{P,N,B,R,K} }`
+- `p.m3 = { wins, rank, robbed, promoted, rec, st:{mired, stun, bound, curse}, noRecruit:{p1, p2}, hist }`
+
+**New actions** (all carry an optional `t`):
+- `{type:'rob', from, to}`
+- `{type:'recruit', from, to}`
+- `{type:'drop', cls, to}`
+- `{type:'spell', at}`: does not pass the turn.
+- `{type:'promo3', id, cls}`
+
+**New events** (for the UI and generals):
+- `{t:'m3phase', phase}`, `{t:'m3chest', side, n}`, `{t:'m3charge', side}`
+- `{t:'m3rob', ok, gold}`, `{t:'m3recruit', ok}`, `{t:'m3drop'}`, `{t:'m3spell', army, hits}`
+- `{t:'m3wxWarn', kind, tiles}`, `{t:'m3wx', kind, tiles, hits}`
+- `{t:'m3rank', id, rank}`, `{t:'m3promo', id, cls}`
+
+---
+
+## 14. Acceptance tests (`tests/m3-*.test.js`; the existing 457 must still pass)
+
+1. **Bands:** an exact 400-pair enumeration gives:
+   - chess 15 / 40 / 98 / 247;
+   - brawl 15 / 40 / 50 / 295;
+   - Rob success 334;
+   - Recruit `need` 10 / 12 / 13 / 15 → 55 / 36 / 28 / 15;
+   - super K.O. 372;
+   - the ±6 cap → 190 and 364 (47.5 % / 91 %).
+2. **Phases:**
+   - Driven only by ply: brawl at 14, recruit at 21, mayhem at 28, slots every 7.
+   - Driven by `a.t`: brawl at 60000 even at ply 3.
+   - AI search leaves `s.m3.t` unchanged.
+   - Two overdue slots: only the later one fires.
+3. **Determinism:** the same seed and the same action list (with `t`) give an identical final state. Repeat for hotseat replay.
+4. **King:** 3 HP. Every landed blow deals 1 (Ram or super 2). Royal Armour saves once. Earthquake leaves him at ≥ 1 without using the armour.
+5. **Rob:** adjacency only, the robber does not move, gold = 2 + value + rank (King 8), once per victim, gold capped at 20, illegal before Brawl.
+6. **Recruit:**
+   - Illegal before 1:30 and against the King.
+   - The cap of 2 per side.
+   - The Queen cap.
+   - No second try on the same piece.
+   - A success keeps HP, rank and name and flips pawn direction.
+   - The recruiter gets +1 win.
+7. **Reserves:**
+   - Prices and the 2 slots.
+   - The drop zone: own half, empty, no event tile, not next to the enemy King, no pawns on ranks 1 or 8.
+   - Only check-blocking drops while in check.
+   - Rank 0, and the piece cannot act on its landing turn.
+8. **Ranks:**
+   - Wins → rank, with A +1/+2/+3.
+   - Rank 4 gets max HP 3. Rank 5 gets +1 D and a historic name.
+   - The rank-3 promo3 flow: pawn → B/N/R; B/N/R → Q or stay; heals to full; once per piece.
+   - Queen cap 2: a last-rank pawn becomes a Rook.
+   - Kill bounty gold and score: a rank-5 pawn is worth 6.
+9. **Elixir:** first mover starts at 0, second at 1; +1 every 2 own turns; +1 per non-pawn loss; cannot be spent before Brawl.
+10. **Skills:** they recharge at each phase start (3 uses). Volley has no backfire and KO −2 in brawl. Ram: a landed blow is a K.O. Charge +2.
+11. **Spells:**
+    - Charges at the minute marks, banked at most 1, one cast per turn before the move.
+    - The 3×3 legality rules, including "not leaving own King in check".
+    - Kings are never killed by a spell.
+    - Per-army effects: Kamikaze push order and slam, Nāgapāśa bind, Zhuge faces, War Curse.
+    - No wins and no recovery flag.
+12. **Events:**
+    - Never lethal. Kings are immune except the Earthquake.
+    - No overlap; at most 2 zones.
+    - A 2-ply telegraph before landing.
+    - Each kind's rules: mired movement and the −2, the storm bolt per side, the quake mirror, the gale skip rules, water blocking sliders but not knight jumps, fog −3 and no volley.
+    - The no-dead-end lift.
+13. **Fairness:** over 500 seeded random midgame boards, each event's chosen footprint has both sides present and imb ≤ best + 1. Over the whole run, the mean signed (a − b) is within ±0.5.
+14. **Recovery rule:** after being attacked, robbed or targeted by a recruit, a piece cannot act against that actor on the next ply but can act against others. The AI never generates such an action.
+15. **i18n:**
+    - Every `m3.*` / `mech.v3.*` key exists in EN and RU.
+    - `docs/V3-quips.js` / `js/data-v3.js` RU strings contain no Latin letters after placeholder filling.
+    - Quips respect the length limits.
+16. **Layout** (Playwright, EN and RU):
+    - At 360×640, the top bar, enemy widget, board, your widget and gaps total ≤ 640 and the board is 352.
+    - At 390×844 the board is 382; at 1280×720 it is 570.
+    - The spell, skill and reserve buttons are ≥ 44 px.
+    - No horizontal scroll.
+17. **Simulation gate** (`tests/m3-balance.mc.test.js`): 40 seeded veteran-vs-veteran games in CI, 200 by hand.
+
+| metric | gate |
+|---|---|
+| K.O. per attack, chess minute | 0.58–0.68 |
+| K.O. per attack, brawl and mayhem | 0.72–0.80 |
+| captures | 15–20 |
+| p1 score | 42–58 % |
+| robs | 10–25 % of combat actions |
+| recruit attempts | 0.5–2 per match |
+| drops | 1–3 per side |
+| regicide | 30–45 % |
+| rank 3 seen | ≥ 60 % of games |
+| rank 5 seen | 5–15 % of games |
+| extra Queen | ≤ 25 % of games |
+| projected real time | ≤ 1.2× V1 (≈ 29 battle screens + ≤ 40 s of event VFX) |
+
+**Tuning knobs, in order:** KO margins, King HP (2–3), Zhuge K.O. face, and prices.
+
+---
+
+## 15. Build order
+
+**(A) Engine and AI** (`js/data.js`, `js/engine.js`, `js/ai.js`). Do this first; B can mock against the §13 shapes.
+1. `COMBAT_M3`, `normMech`/`E.mech` accepting `'v3'`, and the state init.
+2. Time stamping, phases, minute grants and skill recharge.
+3. Bands, King and modifiers, plus `odds()` for V3.
+4. Recovery filter.
+5. Rob, Recruit, drop and promo3 actions, with gold and score.
+6. Ranks, bounty and elixir.
+7. Spells (shared push helper with Hurricane).
+8. Event scheduler, balanced picker, the 6 events, the telegraph and statuses.
+9. AI evaluation, pre-filters and rookie randomness.
+
+**(B) UI, HUD and VFX** (`js/ui-hud.js`, `js/ui-board.js`, `js/ui-fx.js`, `js/ui-app.js`, `js/ui-screens.js`, `js/audio.js`, `js/i18n.js`, `js/data-generals.js`, a new `js/data-v3.js` from `docs/V3-quips.js`, and `tools/build.js`).
+1. Mechanics toggle with 3 segments, and `a.t` stamping in the match loop.
+2. The `.m3` layout: top bar with phase chip and progress ticks, both King widgets, buttons, elixir in the widget.
+3. Action fan, reserve tray, spell aiming, promotion picker, unit badges.
+4. `.b-wx` layer, telegraph, zone pills, event band, phase banners, sounds.
+5. Quips and scenarios wiring; i18n rows.
+
+**(C) QA:**
+1. Write `tests/m3-*.test.js` per §14 (1–15 alongside A, 16 after B).
+2. Run the 200-game simulation and tune only the §14 knobs.
+3. Run Playwright at 360×640, 390×844 and 1280×720 in EN and RU, timed and untimed, vs AI and hotseat.
+4. Run the full regression: `node --test tests/` (V1 and V2 unchanged) and the build.
