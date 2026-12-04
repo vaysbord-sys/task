@@ -88,6 +88,27 @@
     },
     rankTitle: function (r, lang) { const t = COMBAT_V2.RANK_TITLES[lang === 'ru' ? 'ru' : 'en']; return r > 0 ? t[Math.min(5, r)] : ''; }
   };
+  /** V3 "Brawl" (docs/V3-mechanics.md §13): read when cfg.mech === 'v3' on the two-dice tier (identifiers use m3: "V3" also
+   *  names a tier). Phases by elapsed play time (a.t) or ply, whichever comes first; bands per phase; rob / recruit / reserves;
+   *  ranks = wins; class promotion at rank 3; elixir supers; commander spells; mayhem events. */
+  const COMBAT_M3 = {
+    HP:2, KING:{ hp:3, blow:1, heavyBlow:2, armour:true }, CORNERED:2, CAP:6,
+    KO:{ chess:-2, brawl:-5 }, BF:-15, MISS:-10, VOLLEY_KO:3,
+    PHASE_MS:{ brawl:60000, recruit:90000, mayhem:120000 }, PHASE_PLY:{ brawl:14, recruit:21, mayhem:28 },
+    SLOT_MS:30000, SLOT_PLY:7, MINUTE_MS:60000, MINUTE_PLY:14, TELEGRAPH_PLIES:2, ZONE_PLIES:4, MAX_ZONES:2,
+    ROB:{ need:-8, base:2, king:8 }, RECRUIT:{ P:10, N:12, B:12, R:13, Q:15, rank:1, wounded:-3, robbed:-2, king:-2, max:2 },
+    GOLD:{ cap:20, chest:2, chestMinutes:4 }, PRICE:{ P:4, N:8, B:8, R:12 }, SLOTS:2,
+    RANK_MAX:5, RANK_ATK_MAX:3, PROMO_RANK:3, LEGEND_HP:3, HISTORIC_DEF:1, QUEEN_CAP:2,
+    ELIXIR:{ max:5, cost:5, start:{ first:0, second:1 }, everyTurns:2, onLossNonPawn:1, superAtk:3 },
+    SKILL:{ spear:2, banner:1, charge:2 },
+    SPELL:{ bank:1, shape:'3x3', zhuge:{ wound:8, ko:17 }, bindDef:-2, curseDef:-3 },
+    WX:{ mired:-2, fog:-3, deck:['storm','gale','tsunami','fog'], first:'rain', fxMs:1400, bannerMs:1800 },
+    VALUE:{ P:1, N:3, B:3, R:5, Q:9, K:4 }, RANK_VAL:0.5,
+    // spell per army (§7; docs/V3-quips.js V3_SPELLS ids) and the rank-5 historic names per army (V3_HISTORIC: 6 each)
+    SPELL_BY_ARMY:{ tokugawa:'kamikaze', maurya:'nagapasha', china:'zhugeVolley', _default:'warCurse' },
+    HISTORIC_N:{ tokugawa:6, maurya:6, china:6 },
+    MATCH_PLY:70                          // the ply column of 5:00 (headless runs end there; the UI clock owns real matches)
+  };
   /** V2 class skills (§7): once per match per side per class. passive = applied by the engine on defence. */
   const SKILLS_V2 = {
     P: { id:'spear', passive:true, name:{ en:'Spear wall', ru:'Стена копий' }, desc:{ en:'Defence +2 when a friendly pawn stands next to it (once, automatic)', ru:'Защита +2, если рядом своя пешка (один раз, сама)' } },
@@ -1867,7 +1888,7 @@
   return { data: {
     CLASSES, MOD_CLAMP, BANDS, STAR_CAP, FATE_CAP, FATE_BONUS, SPIRIT_CAP, HAND_SIZE, DECK_SIZE, SUPPORT_CLAMP, LEVEL_EDGE_CLAMP,
     TIERS, BOARDS, ARMIES, FIELD_NAMES, CHARACTERS, CARDS, COMMANDERS, TRAITS, RENOWN, CHRONICLE, HINTS, LESSONS, lessonCfg, tutorialFor, CODEX, ROSTER, rosterSlot, rosterFor, slotsFor, pieceInfo,
-    MATERIAL, DUEL_PRIZE, MATCH_MS, ROUND_CAP_V3, COMBAT4, COMBAT_V2, SKILLS_V2, LINES_V2, ELIXIR, POWER_MOD, SPECIAL_MOD, PERKS, SP_FX4, SPECIALS, specialFor, SUPER_TYPES, SUPER_VFX, HERO_SUPER, superFor, ARMY_IDS, CRIES, CRY_CLASS, voiceFor,
+    MATERIAL, DUEL_PRIZE, MATCH_MS, ROUND_CAP_V3, COMBAT4, COMBAT_V2, COMBAT_M3, SKILLS_V2, LINES_V2, ELIXIR, POWER_MOD, SPECIAL_MOD, PERKS, SP_FX4, SPECIALS, specialFor, SUPER_TYPES, SUPER_VFX, HERO_SUPER, superFor, ARMY_IDS, CRIES, CRY_CLASS, voiceFor,
     WP, BASE_VALUE, ELEPHANT_VALUE, SPIRIT_START_DEFAULT, COMMANDER_COST, SPELL_TYPES,
     card, pool, deckAverage, renownLevel, unlocked
   } };

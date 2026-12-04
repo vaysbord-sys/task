@@ -25,6 +25,9 @@
  *   lowers the cap, opts.nodes overrides the node budget, opts.onlyCls and opts.timeLeftMs are honoured. plan() adds
  *   {v4:true, depth, nodes, ranked}. Missions (cfg.skirmish) and every other tier keep the search below.
  * V2 (docs/V2-mechanics.md §9, cfg.mech 'v2'): plan2 — expectimax on engine states (see the V2 search section); K4 is off.
+ * V3 (docs/V3-mechanics.md §10, cfg.mech 'v3'): plan3 — plan2's search plus rob / recruit / drops / elixir supers; a spell
+ *   comes back first as its own action ({type:'spell'}, the turn goes on: call choose() again), the rank-3 class promotion
+ *   ({type:'promo3'}) by rule. See the V3 search section.
  * Warlord: own beam 16 by 1-ply EV (≤ 3 Strike/Fate variants per attack) + every playable card / Commander followed by its
  * best actions → chance → the opponent's best reply (beam 12, ordered by a quick EV) → chance → leaf + ½ × the mover's best
  * capture. (BUILD_SPEC §8.2 says 12 × 8; widened inside the 250 ms budget for the P9 ladder — see the dated note there.)
@@ -699,7 +702,7 @@
     }
     /** is this engine state inside what K4 models exactly? */
     function simple(s) {
-      if (X().v2(s)) return false;                   // V2 (docs/V2-mechanics.md §9): plan2 below, on the engine's own states
+      if (X().v2(s) || X().m3(s)) return false;      // V2 (docs/V2-mechanics.md §9) plan2 / V3 plan3 below, on the engine's own states
       if (!X().opposed(s) || s.cfg.skirmish || s.pending || (s.effects && s.effects.length) || s.over) return false;
       const tier = X().tierOf(s);
       if (tier.support || tier.volley || tier.forts || tier.cards || !tier.autoQueen) return false;
@@ -1743,6 +1746,330 @@
     return out;
   }
 
+  // ------------------------------------------------------------------ V3 "Brawl" search (docs/V3-mechanics.md §10)
+  /* plan3: plan2's expectimax on real engine states (apply(…, {sim:true}) with representative faces), extended with the V3
+     actions. Roots: moves / attacks (+ the elixir super and class-skill variants), every legal rob, recruits above the
+     p floor (pawn 0.20, others 0.07), and drops pre-filtered by the buy rules (rook ≥ 12 gold · minor ≥ 8 after 3:00 · pawn at
+     ≥ 16 or after 4:30) on ≤ 6 squares per class. Replies are moves / attacks only (cheap). Gold is worth 0.4 material per
+     gold up to 12, then 0.15. A spell is decided before the search by the §10 centre scores (cast at ≥ 1.5, or ≥ 0.5 when a
+     banked charge would be wasted); the class promotion by rule. Rookie: 1 ply + a seeded softmax and a random rob / recruit
+     30 % of the time when one exists. Deterministic per seed and ply; the search never stamps a.t (time never moves). */
+  const L3 = {
+    rookie:  { depth: 1, beam: 0,  nodes: 4000,  top: 0, cap: 80 },
+    veteran: { depth: 2, beam: 8,  nodes: 12000, top: 0, cap: 250 },
+    warlord: { depth: 2, beam: 12, nodes: 30000, top: 5, cap: 500 }
+  };
+  const BV3 = { P: 1, N: 3, B: 3, R: 5, Q: 9, K: 4 };
+  const WIN3 = 60, KHP3 = 1.4;
+  // el = elixir point · spell = a banked charge · skill = the price of spending a class skill · zone = standing on a mired /
+  // fog tile per value point (telegraph: half) · rank = per rank · bounty = per time-up bounty point · tempo = a drop's tempo
+  // robT / recruitT = the turn a rob / recruit attempt spends standing still (keeps them to the §14 shares: robs 10–25 % of
+  // combat actions, 0.5–2 recruit attempts a match)
+  const TUNE3 = { el: 0.1, spell: 0.6, skill: 0.2, zone: 0.6, fog: 0.3, rank: 0.5, bounty: 0.5, tempo: 0.5, qtax: 0.2, robT: 0.4, recruitT: 0.8 };
+  const LO3 = { cards: false, strikes: false, fate: false, skills: false, skills2: true, supers: true, spells: false, robs: true, drops: true };
+  const LO3R = { cards: false, strikes: false, fate: false, skills: false, skills2: false, supers: false, spells: false, robs: false, drops: false };
+  function goldVal3(g) { return 0.4 * Math.min(g, 12) + 0.15 * Math.max(0, g - 12); }
+  function goldTerm3(P) { return P.m3.slots > 0 ? goldVal3(P.m3.gold) : 0.02 * P.m3.gold; }
+  function val3(p, hp) {
+    if (hp == null) hp = p.hp;
+    if (hp <= 0) return 0;
+    return BV3[p.cls] * (0.4 + 0.6 * hp / p.maxHp) + TUNE3.rank * ((p.m3 && p.m3.rank) || 0);
+  }
+  function due3(s, ms, ply) { return (!!s.cfg.clock && s.m3.t >= ms) || s.ply >= ply; }
+  /** expected gain of the attack a → d for its attacker (exact rows; backfire and King blows priced in) */
+  function gain3(s, a, d, opts) {
+    const X_ = X(), att = s.board[a], def = s.board[d];
+    const ctx = X_.combatCtx(s, a, d, opts || {}), rows = X_.table4(ctx).rows;
+    let g = 0;
+    for (let k = 0; k < rows.length; k++) {
+      const r = rows[k];
+      let x = 0;
+      if (def.cls === 'K') x += r.defHp <= 0 ? WIN3 : KHP3 * (def.hp - r.defHp) + (def.armour && !r.defArmour ? 1 : 0);
+      else x += val3(def) - val3(def, r.defHp) + (r.defHp <= 0 ? (def.m3.rank || 0) * (0.4 + TUNE3.bounty) : 0);
+      if (att.cls === 'K') x -= r.attHp <= 0 ? WIN3 : KHP3 * (att.hp - r.attHp);
+      else x -= val3(att) - val3(att, r.attHp);
+      g += r.p * x;
+    }
+    return g;
+  }
+  function static3(s, me, cx) {
+    if (s.over) return s.over.winner == null ? 0 : (s.over.winner === me ? WIN3 : -WIN3);
+    const N = s.size, b = s.board, X_ = X(), M = s.m3, pd = M.pending;
+    const tele = pd ? ({ rain: 0.5 * TUNE3.zone, storm: 0.6 * TUNE3.zone, fog: 0.5 * TUNE3.fog, tsunami: 0.1, quake: 0.12, gale: 0 })[pd.kind] || 0 : 0;
+    let v = 0;
+    for (let i = 0; i < b.length; i++) {
+      const p = b[i];
+      if (!p) continue;
+      const sg = p.side === me ? 1 : -1, c = i % N, r = (i - c) / N, fwd = p.side === 'p1' ? r : N - 1 - r;
+      let x;
+      if (p.cls === 'K') {
+        x = KHP3 * p.hp + (p.armour ? 1 : 0) - 1.5 * cx.onK[p.side] - (X_.cornered(s, i) ? 3 : 0) - 0.15 * fwd + 0.3 * (p.m3.rank || 0);
+      } else {
+        const bv = BV3[p.cls], f = M.cell[i];
+        x = val3(p);
+        if (p.cls === 'P') x += 0.06 * Math.max(0, fwd - 1) + (fwd === N - 2 ? 0.5 : 0);
+        else if (p.cls !== 'R') x += 0.04 * (3.5 - Math.max(Math.abs(c - 3.5), Math.abs(r - 3.5)));
+        if (fwd >= 1 && p.cls !== 'P' && p.moved) x += 0.05;
+        if (f & 1) x -= TUNE3.zone * bv; else if (f & 2) x -= TUNE3.fog * bv;
+        if (f & 4) x -= 0.1 * bv;
+        if ((f & 8) && tele) x -= tele * (pd.kind === 'quake' ? (p.hp >= 2 ? bv / p.maxHp : 0) : bv);
+        if (p.m3.st.bound) x -= 0.3 * bv; else if (p.m3.st.stun) x -= 0.15 * bv;
+        if (p.m3.st.curse) x -= 0.1 * bv;
+      }
+      v += sg * x;
+    }
+    ['p1', 'p2'].forEach(function (side) {
+      const P = s.players[side], sg = side === me ? 1 : -1;
+      v += sg * (goldTerm3(P) + TUNE3.el * (P.elixir || 0) + (P.m3.spell > 0 ? TUNE3.spell : 0) + TUNE3.bounty * P.m3.bounty);
+    });
+    return v;
+  }
+  function leaf3(s, me, S) {
+    S.nodes++;
+    if (s.over) return static3(s, me, null);
+    const cx = contacts2(s), mover = s.turn;
+    let best = 0, second = 0;
+    for (let k = 0; k < cx.list.length; k++) {
+      const e = cx.list[k];
+      if (e.side !== mover) continue;
+      const g = gain3(s, e.a, e.d);
+      if (g > best) { second = best; best = g; } else if (g > second) second = g;
+    }
+    return static3(s, me, cx) + (mover === me ? 1 : -1) * (0.6 * best + 0.1 * second);
+  }
+  /** chance children of an action: [{p, state}] */
+  function kids3(s, a) {
+    let rows = null;
+    if (a.type === 'attack') {
+      const o = {};
+      if (a.skill2) o.skill2 = a.skill2;
+      if (a.super) o.super = true;
+      rows = E().outcomes(s, a.from, a.to, o);
+    } else if (a.type === 'rob' || a.type === 'recruit') rows = E().m3.minorRows(s, a);
+    if (!rows) return [{ p: 1, state: E().apply(s, a, SIM).state }];
+    const out = [];
+    for (let k = 0; k < rows.length; k++) {
+      const r = rows[k];
+      if (r.p < 0.004) continue;
+      out.push({ p: r.p, state: E().apply(s, Object.assign({}, a, { faces: r.rep.slice() }), SIM).state });
+    }
+    let m = 0;
+    out.forEach(function (c) { m += c.p; });
+    out.forEach(function (c) { c.p /= m; });
+    return out;
+  }
+  function order3(s, acts, S) {
+    const me = s.turn, X_ = X(), opp = other(me), N = s.size, cx = contacts2(s), hit = {};
+    for (let k = 0; k < cx.list.length; k++) { const e = cx.list[k]; if (e.side === opp) hit[e.d] = Math.max(hit[e.d] || 0, BV3[s.board[e.d].cls] || 4); }
+    const ctr = function (i) { const c = i % N, r = (i - c) / N; return 3.5 - Math.max(Math.abs(c - 3.5), Math.abs(r - 3.5)); };
+    S.nodes++;
+    return acts.map(function (a, k) {
+      let q;
+      const f = X_.I(s, a.from), t = X_.I(s, a.to);
+      if (a.type === 'attack') {
+        const d = s.board[t];
+        q = 2 + gain3(s, f, t, a.skill2 ? { skill2: a.skill2 } : (a.super ? { super: true } : {}));
+        if (d && d.m3 && (d.m3.st.bound || d.m3.st.stun || X_.m3Mired(s, t))) q += 1;      // §10: +1 priority on a statused enemy
+      } else if (a.type === 'move') {
+        const p = s.board[f], v = BV3[p.cls];
+        const safe = !X_.strikes(s, t, opp, f), cell = s.m3.cell[t];
+        q = (hit[f] ? 0.5 * v : 0) + (safe ? 0 : -0.35 * v) + 0.05 * (ctr(t) - ctr(f)) + (p.cls === 'P' ? 0.08 : 0) + (a.promo ? 3 : 0) -
+          (p.cls !== 'K' && (cell & 3) ? TUNE3.zone * v : 0) - (p.cls !== 'K' && (cell & 8) ? 0.3 * v : 0);
+      } else if (a.type === 'rob') q = 1 + 0.3 * (E().m3.robOdds(s, a.from, a.to).gold || 0);
+      else if (a.type === 'recruit') q = 1.2;
+      else if (a.type === 'drop') q = 1.5 + BV3[a.cls] * 0.3;
+      else q = -1;
+      return { a, q, k };
+    }).sort(function (x, y) { return (y.q - x.q) || (x.k - y.k); });
+  }
+  function node3(c, me, depth, S) {
+    if (c.over || depth <= 0 || S.nodes > S.max || (S.clock && (S.nodes & 63) === 0 && S.clock() - S.t0 > S.cap)) return leaf3(c, me, S);
+    if (c.m3.promo) return node3(E().apply(c, promoPick3(c), SIM).state, me, depth, S);
+    const acts = E().legalActions(c, LO3R);
+    if (!acts.length) return leaf3(c, me, S);
+    const ord = order3(c, acts, S).slice(0, S.beam);
+    const maxi = c.turn === me;
+    let best = maxi ? -Infinity : Infinity;
+    for (let k = 0; k < ord.length; k++) {
+      const ch = kids3(c, ord[k].a);
+      let v = 0;
+      for (let j = 0; j < ch.length; j++) v += ch[j].p * node3(ch[j].state, me, depth - 1, S);
+      if (maxi ? v > best : v < best) best = v;
+      if (S.nodes > S.max) break;
+    }
+    return best;
+  }
+  /** §10 class promotion: a pawn becomes a Rook (a Knight if that gives check); B / N / R a Queen when the cap allows */
+  function promoPick3(s) {
+    const pr = s.m3.promo, E_ = E();
+    let cls = pr.options[0];
+    if (pr.options.indexOf('R') >= 0) {
+      cls = 'R';
+      const w = E_.apply(s, { type: 'promo3', id: pr.id, cls: 'N' }, SIM).state;
+      if (X().m3InCheck(w, other(pr.side))) cls = 'N';
+    } else cls = pr.options.indexOf('Q') >= 0 ? 'Q' : null;
+    return { type: 'promo3', id: pr.id, cls };
+  }
+  /** §10 spell centres: bound / stunned 0.4·v (+0.3·v if we can strike it this turn) · damage P(K.O.)·v + 0.3·v per wound ·
+   *  War Curse 0.35·v → {action, score} or null */
+  function spellPick3(s, level) {
+    const E_ = E(), X_ = X(), me = s.turn, info = E_.m3.spell(s, me);
+    if (!info.ready || s.m3.promo) return null;
+    const centres = E_.m3.spellCenters(s);
+    if (!centres.length) return null;
+    const N = s.size, Z = D.COMBAT_M3.SPELL.zhuge, reach = {};
+    for (let i = 0; i < s.board.length; i++) {
+      const p = s.board[i];
+      if (!p || p.side !== me) continue;
+      X_.moveGen(s, i, false).forEach(function (m) { if (m.type === 'attack') reach[m.to] = true; });
+    }
+    const v3 = function (p) { return (p.cls === 'K' ? 4 : BV3[p.cls]) + 0.5 * ((p.m3 && p.m3.rank) || 0); };
+    let best = null;
+    centres.forEach(function (sq) {
+      const pv = E_.m3.spellPreview(s, sq, me), id = pv.id;
+      let sc = 0;
+      if (id === 'kamikaze') {
+        const w = E_.apply(s, { type: 'spell', at: sq }, SIM), ev = w.events.filter(function (e) { return e.t === 'm3spell'; })[0];
+        (ev ? ev.hits : []).forEach(function (h) {
+          const j = X_.I(s, h.from || h.sq), p = s.board[j];
+          if (!p) return;
+          const v = v3(p);
+          sc += 0.4 * v + (reach[j] ? 0.3 * v : 0);
+          if (h.effect === 'slam') sc += h.killed ? v : 0.3 * v;
+        });
+      } else pv.targets.forEach(function (tsq) {
+        const j = X_.I(s, tsq), p = s.board[j], v = v3(p);
+        if (id === 'nagapasha') sc += 0.4 * v + (reach[j] ? 0.3 * v : 0);
+        else if (id === 'warCurse') sc += 0.35 * v;
+        else {
+          const pWound = (Z.ko - Z.wound) / 20, pKo = (21 - Z.ko) / 20;
+          if (p.cls === 'K') sc += (pWound + pKo) * KHP3;
+          else if (p.hp <= 1) sc += (pWound + pKo) * v;
+          else sc += pKo * v + pWound * 0.3 * v;
+        }
+      });
+      if (!best || sc > best.score + 1e-9) best = { at: sq, score: sc };
+    });
+    if (!best) return null;
+    const ph = E_.m3.phase(s), soon = ph.nextMinute.ply - s.ply <= 7 || (!!s.cfg.clock && ph.nextMinute.ms - s.m3.t <= 20000);
+    if (best.score >= 1.5 || (soon && best.score >= 0.5)) return { action: { type: 'spell', at: best.at }, score: best.score };
+    return null;
+  }
+  /** §10 pre-filters: recruits above the p floor; drops by the buy rules on ≤ 6 squares per class */
+  function prefilter3(s, acts) {
+    const E_ = E(), X_ = X(), me = s.turn, opp = other(me), P = s.players[me].m3, g = P.gold, N = s.size;
+    const late30 = due3(s, 180000, 42), late45 = due3(s, 270000, 63);
+    const allow = { R: g >= 12, N: g >= 8 && (late30 || late45), B: g >= 8 && (late30 || late45), P: g >= 4 && (g >= 16 || late45) };
+    const drops = {}, out = [];
+    acts.forEach(function (a) {
+      if (a.type === 'recruit') {
+        const o = E_.m3.recruitOdds(s, a.from, a.to), d = s.board[X_.I(s, a.to)];
+        if (o.p >= (d.cls === 'P' ? 0.20 : 0.07)) out.push(a);
+      } else if (a.type === 'drop') { if (allow[a.cls]) (drops[a.cls] = drops[a.cls] || []).push(a); }
+      else out.push(a);
+    });
+    const attacked = {};
+    for (let i = 0; i < s.board.length; i++) { const p = s.board[i]; if (p && p.side === me && X_.strikes(s, i, opp, -1)) attacked[i] = true; }
+    Object.keys(drops).forEach(function (cls) {
+      const sc = drops[cls].map(function (a, k) {
+        const t = X_.I(s, a.to), c = t % N, r = (t - c) / N;
+        let q = 0, nb = 0;
+        X_.NB(s, t).forEach(function (j) { const p = s.board[j]; if (p && p.side === me) { nb++; if (attacked[j]) q += 1.5; } });
+        if (!nb && !q) return { a, q: -99, k };
+        q += 0.4 * nb - (X_.strikes(s, t, opp, -1) ? 2 : 0) + 0.1 * (3.5 - Math.abs(c - 3.5));
+        return { a, q, k };
+      }).filter(function (x) { return x.q > -99; }).sort(function (x, y) { return (y.q - x.q) || (x.k - y.k); }).slice(0, 6);
+      sc.forEach(function (x) { out.push(x.a); });
+    });
+    return out;
+  }
+  /** what the root ranking adds to an action's searched value: skill price, the drop's gold refund minus tempo, Queen tax */
+  function rootAdj3(s, a, child) {
+    let v = 0;
+    if (a.skill2) v -= TUNE3.skill;
+    if (a.type === 'rob') v -= TUNE3.robT;
+    if (a.type === 'recruit') v -= TUNE3.recruitT;
+    if (a.type === 'drop' && child) { const me = s.turn; v += goldTerm3(s.players[me]) - goldTerm3(child.players[me]) - TUNE3.tempo; }
+    if (a.type === 'attack' && TUNE3.qtax) { const p = s.board[X().I(s, a.from)]; if (p && p.cls === 'Q') v -= TUNE3.qtax; }
+    return v;
+  }
+  function plan3(s, level, opts, clock) {
+    const L = L3[level] || L3.veteran, me = s.turn;
+    if (s.m3.promo) return { action: s.m3.promo.side === me ? promoPick3(s) : { type: 'pass' }, value: 0, depth: 0, m3: true, nodes: 0 };
+    const sp = opts.spells === false ? null : spellPick3(s, level);
+    if (sp) return { action: sp.action, value: sp.score, depth: 0, m3: true, spell: true, nodes: 0 };
+    const wall = typeof clock === 'function' && !opts.deterministic;
+    const cap = Math.min(L.cap, opts.budgetMs != null ? opts.budgetMs : Infinity);
+    const S = { nodes: 0, max: opts.nodes || L.nodes, beam: L.beam, clock: wall ? clock : null, t0: wall ? clock() : 0, cap };
+    const out = function () { return S.nodes > S.max || (S.clock && S.clock() - S.t0 > S.cap); };
+    let acts = prefilter3(s, rootActs(s, opts, LO3));
+    if (level === 'rookie') {
+      const minors = acts.filter(function (a) { return a.type === 'rob' || a.type === 'recruit'; });
+      const rnd = seeded(s, 0x7003);
+      if (minors.length && rnd() < 0.3) return { action: clean3(minors[Math.floor(rnd() * minors.length)]), value: 0, depth: 0, m3: true, nodes: 0, random: true };
+    }
+    if (!acts.length) return { action: { type: 'pass' }, value: 0, depth: 0, m3: true, nodes: 0 };
+    if (acts.length === 1) return { action: clean3(acts[0]), value: 0, depth: 0, m3: true, nodes: 0 };
+    const ranked = acts.map(function (a, k) {
+      const ch = kids3(s, a);
+      let v = 0;
+      for (let j = 0; j < ch.length; j++) v += ch[j].p * leaf3(ch[j].state, me, S);
+      return { a, v: v + rootAdj3(s, a, ch[0].state), k, ch };
+    });
+    const byV = function (x, y) { return (y.v - x.v) || (x.k - y.k); };
+    ranked.sort(byV);
+    let depth = 1, partial = false;
+    if (L.depth >= 2) {
+      let done = 0;
+      for (let k = 0; k < ranked.length; k++) {
+        if (out()) { partial = true; break; }
+        const r = ranked[k];
+        let v = 0;
+        for (let j = 0; j < r.ch.length; j++) v += r.ch[j].p * node3(r.ch[j].state, me, L.depth - 1, S);
+        r.d2 = v + rootAdj3(s, r.a, r.ch[0].state);
+        done++;
+      }
+      if (done) {
+        depth = 2;
+        let worst = Infinity;
+        ranked.forEach(function (r) { if (r.d2 != null && r.d2 < worst) worst = r.d2; });
+        ranked.forEach(function (r) { r.v = r.d2 != null ? r.d2 : Math.min(r.v - 0.5, worst); });
+        ranked.sort(byV);
+      }
+    }
+    if (L.top && depth === 2 && !partial && !out()) {
+      const S2 = { nodes: 0, max: S.max - S.nodes, beam: L.beam + 2, clock: S.clock, t0: S.t0, cap: S.cap };
+      const top = ranked.slice(0, L.top);
+      let ok = true;
+      for (let k = 0; k < top.length && ok; k++) {
+        const r = top[k];
+        let v = 0;
+        for (let j = 0; j < r.ch.length; j++) v += r.ch[j].p * node3(r.ch[j].state, me, 2, S2);
+        r.d3 = v + rootAdj3(s, r.a, r.ch[0].state);
+        if (S2.nodes > S2.max || (S2.clock && S2.clock() - S2.t0 > S2.cap)) ok = false;
+      }
+      if (ok) { top.forEach(function (r) { r.v3 = 0.5 * r.v + 0.5 * r.d3; }); top.sort(function (x, y) { return (y.v3 - x.v3) || (x.k - y.k); }); ranked.splice.apply(ranked, [0, top.length].concat(top)); depth = 3; }
+      S.nodes += S2.nodes;
+    }
+    let pick = ranked[0];
+    if (level === 'rookie') {
+      const rnd = seeded(s, 0x7002), vmax = ranked[0].v, T = 0.7;
+      let tot = 0;
+      const w = ranked.map(function (r) { const x = Math.exp(Math.max(-30, (r.v - vmax) / T)); tot += x; return x; });
+      let u = rnd() * tot;
+      for (let k = 0; k < ranked.length; k++) { u -= w[k]; if (u <= 0) { pick = ranked[k]; break; } }
+    }
+    return { action: clean3(pick.a), value: pick.v, depth, m3: true, nodes: S.nodes, timedOut: partial,
+      ranked: ranked.slice(0, 12).map(function (r) { return { a: r.a, v: r.v }; }) };
+  }
+  function clean3(a) {
+    if (!a) return a;
+    const o = Object.assign({}, a);
+    delete o.face; delete o.face2; delete o.faces; delete o.t;
+    if (o.type === 'attack') { o.super = !!o.super; if (!o.skill2) delete o.skill2; }
+    return o;
+  }
+
   const CHOOSERS = { rookie, veteran, warlord };
 
   /** full result of a decision */
@@ -1759,6 +2086,8 @@
     LATE = lateOf(state, opts.timeLeftMs);
     let r;
     try {
+      // V3 (docs/V3-mechanics.md §10): plan3 — plan2's search with rob / recruit / drops / supers, spells and promotion by rule
+      if (X().m3(state)) { r = plan3(state, level, opts, clock); r.level = level; r.ms = ctx.ms(); return r; }
       // V2 (docs/V2-mechanics.md §9): its own expectimax on engine states (exact V2 odds, skills, growth)
       if (X().v2(state)) { r = plan2(state, level, opts, clock); r.level = level; r.ms = ctx.ms(); return r; }
       // V4 (docs/V4-combat.md §8): Quick / vs-AI positions go to the expectimax search; missions keep the V3 search
@@ -1957,5 +2286,5 @@
   return { ai: { choose, plan, planAsync, evaluate, WEIGHTS, outcomes, special: function (state, action, level) { return special(state, action, level || 'veteran'); },
     superPick: function (state, action, level) { return superPick(state, action, level || 'veteran'); }, superValue,
     PERFECT_RATE, SPV, ev1: function (s, a, side) { return ev1(s, a, side || s.turn, null, false); },
-    quickAttack, kingDanger, LEVELS, L4, L2, _v2: { plan2, static2, leaf2, gain2, val2, TUNE2 }, _v4: { K4, plan4, plan4G, akey, Search4, set: function (k, v) { if (k === 'press') PRESS = v; else TUNE[k] = v; }, TUNE }, levelName: function (level, army) { const L = LEVELS[level]; return L ? (L.names[army] || level) : level; } } };
+    quickAttack, kingDanger, LEVELS, L4, L2, _v2: { plan2, static2, leaf2, gain2, val2, TUNE2 }, L3, _m3: { plan3, static3, leaf3, gain3, val3, goldVal3, spellPick3, promoPick3, prefilter3, TUNE3 }, _v4: { K4, plan4, plan4G, akey, Search4, set: function (k, v) { if (k === 'press') PRESS = v; else TUNE[k] = v; }, TUNE }, levelName: function (level, army) { const L = LEVELS[level]; return L ? (L.names[army] || level) : level; } } };
 });
