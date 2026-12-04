@@ -519,13 +519,33 @@
     var sc = over.score || { p1: { material: m1.pts, duel: 0, total: m1.pts }, p2: { material: m2.pts, duel: 0, total: m2.pts } };
     return { score: sc, captured: cap, duel: over.duel || null };
   }
+  /** V3 "Brawl": {board: {p1:[{cls,pts}], p2}, score: {side: {material, bounty, total}}} for the results card, else null */
+  function m3Board(s, R) {
+    var E = BC.engine;
+    if (!s || !s.m3 || !E || !E.m3 || !E.m3.on(s)) return null;
+    var sc = R.score && R.score.p1 && R.score.p1.bounty != null ? R.score : E.m3.score(s), board = (s.over && s.over.board) || { p1: [], p2: [] };
+    if (!(s.over && s.over.board)) s.board.forEach(function (p) { if (p && p.cls !== 'K') board[p.side].push({ cls: p.cls, pts: matVal(p.cls) }); });
+    return { board: board, score: sc };
+  }
   function breakdownCard(s, meSide, hot) {
     var foeSide = meSide === 'p1' ? 'p2' : 'p1', over = s.over || {};
     var R = scoreOf(s), duel = R.duel;
     var card = h('div.breakdown', { 'data-testid': 'breakdown' });
+    var m3b = m3Board(s, R);                       // V3 "Brawl" (QA #8): troops on the board + bounty, as the score counts
     function col(side, label) {
       var tm = ui().team(side, s);
       var chips = h('div.bd-chips');
+      if (m3b) {
+        var bl = m3b.board[side] || [];
+        chips.appendChild(h('div.bd-lbl', T('m3.tally.board')));
+        if (!bl.length) chips.appendChild(h('span.bd-none', T('m3.tally.none')));
+        bl.forEach(function (c) { chips.appendChild(h('span.pt-chip.sm', { title: T('cls.' + c.cls) }, glyphEl(c.cls, tm), h('b.stroke-sm', String(c.pts)))); });
+        return h('div.bd-col', { 'data-team': tm, 'data-side': side },
+          h('div.bd-head.stroke-sm', label),
+          chips,
+          h('div.bd-row', h('span', T('m3.tally.troops')), h('b.stroke-sm', { 'data-testid': 'res-sub-' + side }, String(m3b.score[side].material))),
+          h('div.bd-row', h('span', '💰 ' + T('m3.tally.bounty')), h('b.stroke-sm', { 'data-testid': 'res-bounty-' + side }, '+' + m3b.score[side].bounty)));
+      }
       var list = (R.captured[side] || []).filter(function (c) { return c && c.cls !== 'K'; });   // the King is never counted
       if (!list.length) chips.appendChild(h('span.bd-none', T('tally.none')));
       list.forEach(function (c) { chips.appendChild(h('span.pt-chip.sm', { title: c.name || T('cls.' + c.cls) }, glyphEl(c.cls, ui().team(side === 'p1' ? 'p2' : 'p1', s)), h('b.stroke-sm', String(c.pts)))); });
@@ -536,7 +556,7 @@
     }
     var myLabel = hot ? ui().armyLabel(s.players[meSide].army) : T('match.you');
     var foeLabel = ui().armyLabel(s.players[foeSide].army);
-    card.appendChild(h('div.bd-title.stroke-sm', T('tally.title')));
+    card.appendChild(h('div.bd-title.stroke-sm', T(m3b ? 'm3.tally.title' : 'tally.title')));
     card.appendChild(h('div.bd-cols', col(meSide, myLabel), col(foeSide, foeLabel)));
     if (duel) {
       var last = duel.rolls && duel.rolls.length ? duel.rolls[duel.rolls.length - 1] : null;
@@ -549,9 +569,9 @@
       card.appendChild(h('div.bd-king', T('res.kingWin')));
     }
     card.appendChild(h('div.bd-total',
-      h('b.bd-tot.stroke', { 'data-testid': 'res-total-' + meSide }, String(R.score[meSide].total)),
+      h('b.bd-tot.stroke', { 'data-testid': 'res-total-' + meSide }, String((m3b || R).score[meSide].total)),
       h('span.bd-tot-l', T('res.total')),
-      h('b.bd-tot.stroke', { 'data-testid': 'res-total-' + foeSide }, String(R.score[foeSide].total))));
+      h('b.bd-tot.stroke', { 'data-testid': 'res-total-' + foeSide }, String((m3b || R).score[foeSide].total))));
     return card;
   }
   var results = {};

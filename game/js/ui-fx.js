@@ -718,10 +718,11 @@
       }
       // V5: the option row (radio) — arm before STOP; an unaffordable super wiggles and says what is missing
       var SLOTS = C.supRow ? ['plain', 'hero', 'skill', 'charge'].filter(function (x) { return C.supBtn[x]; }) : [];   // V2 §7: 'skill' = the class skill
+      if (C.supRow && C.supBtn.super) SLOTS.splice(1, 0, 'super');      // V3 (QA #1): the elixir super's slot, after plain
       function tipPoor(b) {
         A().sound('illegal');
         if (!reduced() && b.animate) b.animate([{ translate: '0 0' }, { translate: '-6px 0' }, { translate: '6px 0' }, { translate: '-3px 0' }, { translate: '0 0' }], { duration: 260 });
-        if (C.supTip) { C.supTip.textContent = b._op.why ? T('sk2.why.' + b._op.why) : T('sup.need', { n: b._op.missing }); C.supTip.classList.add('on'); clearTimeout(C.supTip._t); C.supTip._t = setTimeout(function () { C.supTip.classList.remove('on'); }, 1600); }
+        if (C.supTip) { C.supTip.textContent = b._op.why && b._op.why !== 'elixir' ? T('sk2.why.' + b._op.why) : T('sup.need', { n: b._op.missing }); C.supTip.classList.add('on'); clearTimeout(C.supTip._t); C.supTip._t = setTimeout(function () { C.supTip.classList.remove('on'); }, 1600); }
       }
       function pick(slot) {
         var b = C.supBtn && C.supBtn[slot];
@@ -1482,17 +1483,19 @@
     var tmYou = youIsAtt ? tmAtt : tmDef, tmFoe = youIsAtt ? tmDef : tmAtt;
     var o0 = null, oS = null;
     try { o0 = E().odds(s, from, to, {}); } catch (e) { o0 = null; }
-    var canSp = !!opts.chooser;
+    var mechM3 = !!(E().m3 && E().m3.on && E().m3.on(s));
+    var canSp = !!opts.chooser && !mechM3;                   // QA #2: V3 never shows the V1 ATTACK / «Натиск» chooser
     if (canSp || opts.special) { try { oS = E().odds(s, from, to, { special: true }); } catch (e) { oS = null; canSp = false; } }
     // V5: the battle options (plain · hero super · «Натиск»), exact odds without and with PERFECT
     var sups = null, supsP = null;
     if ((opts.human || opts.super || opts.special) && E().supersFor) { try { sups = E().supersFor(s, from, to, {}); supsP = sups ? E().supersFor(s, from, to, { power: true }) : null; } catch (e) { sups = null; supsP = null; } }
     [sups, supsP].forEach(function (L) { (L || []).forEach(function (op) { if (op.slot === 'skill' && !op.vfx) op.vfx = SK2_VFX[op.id] || 'fx_charge'; }); });   // V2 §7
     var mechV2 = !!(E().mech && E().mech(s) === 'v2');
-    var rowOn = !!(opts.human && sups && sups.some(function (op) { return op.slot === 'hero' || op.slot === 'skill' || (op.slot === 'charge' && op.affordable); }));
+    // V3 (QA #1, #2): the engine names the elixir super's slot 'super' — it rides on the attack exactly like the V5 hero super
+    var rowOn = !!(opts.human && sups && sups.some(function (op) { return op.slot === 'hero' || op.slot === 'super' || op.slot === 'skill' || (op.slot === 'charge' && op.affordable); }));
     C = { v4: true, s: s, from: from, to: to, att: att, def: def, youIsAtt: youIsAtt, o0: o0, oS: oS, special: !!opts.special, super: !!opts.super && !opts.special, power: false, view: view,
       hotseat: !!(M.hotseat && M.hotseat()), sups: sups, supsP: supsP, mechV2: mechV2,
-      armed: opts.special ? 'charge' : (opts.super ? (mechV2 && sups && sups.some(function (op) { return op.slot === 'skill'; }) ? 'skill' : 'hero') : 'plain') };
+      armed: opts.special ? 'charge' : (opts.super ? (mechV2 && sups && sups.some(function (op) { return op.slot === 'skill'; }) ? 'skill' : (mechM3 ? 'super' : 'hero')) : 'plain') };
     var rootEl = h('div.cine.cine-v3.cine-v4', { 'data-testid': 'cinematic', 'data-phase': 'intro', role: 'dialog', 'aria-label': chAtt.name + ' — ' + chDef.name });
     rootEl.classList.add(youIsAtt ? 'you-att' : 'foe-att');
     rootEl.dataset.you = tmYou; rootEl.dataset.foe = tmFoe;
@@ -1592,13 +1595,13 @@
     function oddsFor(slot, power) {
       var op = opOf(slot, power);
       if (op) return op.odds;
-      try { return E().odds(s, from, to, { special: slot === 'charge', super: slot === 'hero', skill2: slot === 'skill' ? true : null, power: !!power }); } catch (e) { return slot === 'charge' ? oS : o0; }
+      try { return E().odds(s, from, to, { special: slot === 'charge', super: slot === 'hero' || slot === 'super', skill2: slot === 'skill' ? true : null, power: !!power }); } catch (e) { return slot === 'charge' ? oS : o0; }
     }
     /** arm an option: chips, the plate's headline, the readout preview, PERFECT ghost / MAX, elixir preview, banner */
     C.arm = function (slot, quiet) {
       if (slot !== 'plain' && sups && !opOf(slot)) slot = 'plain';
       if (slot === 'charge' && !sups && !oS) slot = 'plain';
-      C.armed = slot; C.special = slot === 'charge'; C.super = slot === 'hero';
+      C.armed = slot; C.special = slot === 'charge'; C.super = slot === 'hero' || slot === 'super';
       var op = opOf(slot), o = oddsFor(slot, false);
       C.skill2 = slot === 'skill' && op ? op.id : null;                // V2 §7: the class skill rides on the attack as skill2
       if (supRow) {
@@ -1752,7 +1755,7 @@
     var opUsed = null;
     if (sk2) opUsed = (C.opOf && C.opOf('skill')) || { slot: 'skill', id: sk2, type: sk2, cost: 0, vfx: SK2_VFX[sk2] || 'fx_charge', name: (D().SKILLS_V2 && Object.keys(D().SKILLS_V2).map(function (c) { return D().SKILLS_V2[c]; }).filter(function (x) { return x.id === sk2; })[0] || {}).name || null, fx: 'sk2.' + sk2 + '.desc' };
     else if (ev.super || ev.special) {
-      opUsed = (C.opOf && C.opOf(ev.special ? 'charge' : 'hero')) || null;
+      opUsed = (C.opOf && (C.opOf(ev.special ? 'charge' : 'hero') || (!ev.special && C.opOf('super')))) || null;
       if (!opUsed) { var su0 = null; try { su0 = ev.special ? (D().superFor ? D().superFor(null) : null) : (D().superFor ? D().superFor(att) : null); } catch (e) { su0 = null; } if (su0) opUsed = { slot: ev.special ? 'charge' : 'hero', id: su0.id, type: su0.type, cost: su0.cost, vfx: su0.vfx, name: su0.name, line: su0.line, fx: 'sup.fx.' + su0.type }; }
     }
     LAST = { faces: [fA, fD], mods: [mA, mD], kind: ev.kind, band: ev.band, group: group, power: !!ev.power, special: !!ev.special, super: ev.super || null, superType: ev.superType || null,
@@ -2793,20 +2796,28 @@
       tstamp.classList.add('out');
       rootEl.dataset.phase = 'tally';
       // ---------- tally
-      var sheet = h('div.tally', { 'data-testid': 'tally' }, h('div.tally-title.stroke', T('tally.title')));
+      // V3 "Brawl" (QA #8, §4): the score is the troops still on the board + bounty — the tally counts exactly that
+      var m3t = !!(tu.m3 && tu.board && tu.score);
+      var sheet = h('div.tally', { 'data-testid': 'tally' }, h('div.tally-title.stroke', T(m3t ? 'm3.tally.title' : 'tally.title')));
       var cols = h('div.tally-cols');
       var rows = [];
       [bottom, top].forEach(function (side) {
-        var army = prev.players[side].army, list = (tu.captured && tu.captured[side]) || [];
+        var army = prev.players[side].army, list = m3t ? (tu.board[side] || []) : ((tu.captured && tu.captured[side]) || []);
         var tm = ui().team(side, prev);
         var col = h('div.tally-col', { 'data-team': tm, 'data-side': side },
           h('div.tc-name.stroke-sm', ui().armyLabel(army)));
         var chips = h('div.tc-chips');
-        if (!list.length) chips.appendChild(h('span.tc-none', T('tally.none')));
+        if (m3t) chips.appendChild(h('div.tc-lbl', T('m3.tally.board')));
+        if (!list.length) chips.appendChild(h('span.tc-none', T(m3t ? 'm3.tally.none' : 'tally.none')));
         list.forEach(function (c) {
-          var chip = h('span.tc-chip', glyphEl(c.cls, ui().team(side === 'p1' ? 'p2' : 'p1', prev), 22), h('b', String(c.pts)));
+          var chip = h('span.tc-chip', glyphEl(c.cls, m3t ? tm : ui().team(side === 'p1' ? 'p2' : 'p1', prev), 22), h('b', String(c.pts)));
           chips.appendChild(chip); rows.push({ el: chip, side: side, pts: c.pts });
         });
+        if (m3t) {
+          var bty = tu.score[side].bounty || 0;
+          var bchip = h('span.tc-chip.tc-bounty', { 'data-testid': 'tally-bounty-' + side }, h('span', '💰 ' + T('m3.tally.bounty')), h('b', '+' + bty));
+          chips.appendChild(bchip); rows.push({ el: bchip, side: side, pts: bty });
+        }
         var sub = h('div.tc-sub', h('span', T('tally.subtotal')), h('b.stroke-sm', { 'data-testid': 'tally-' + side }, '0'));
         col.appendChild(chips); col.appendChild(sub);
         col._sub = sub.querySelector('b'); col._n = 0;
@@ -2827,7 +2838,7 @@
         });
       });
       return chain.then(function () {
-        Object.keys(colOf).forEach(function (sd) { colOf[sd]._sub.textContent = String(tu.material[sd]); });
+        Object.keys(colOf).forEach(function (sd) { colOf[sd]._sub.textContent = String(m3t ? tu.score[sd].total : tu.material[sd]); });
         return at(700);
       }).then(function () { sheet.classList.add('out'); return at(250); }).then(function () { sheet.remove(); });
     }).then(function () {

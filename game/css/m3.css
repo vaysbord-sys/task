@@ -275,3 +275,32 @@ html[data-motion="reduced"] .m3-fx{ animation-duration:.01s; }
 .set-mech-row .set-row.mech{ flex-wrap:wrap; row-gap:6px; }
 .set-mech-row .set-row.mech .mech-seg{ width:calc(100% + 12px); margin:0 -6px; display:flex; }
 .set-mech-row .set-row.mech .mech-seg .seg-b{ flex:1 1 0; min-width:0; padding-left:4px; padding-right:4px; }
+
+/* ================================================================ QA fixes (V3 "Brawl" QA report) */
+/* QA #3 — vs Friend: p2 plays from the top widget; its live row sits on one line (drops · Spell · Skill · Reserve) */
+.match.m3 .b-opp .m3-you{ flex-direction:row; align-items:center; gap:6px; }
+.match.m3 .b-opp .m3-you .m3-drops{ flex:1 1 auto; min-width:0; max-width:120px; height:20px; }
+.match.m3 .b-opp .m3-row{ gap:6px; }
+.match.m3:not(.desk) .b-opp .m3-btn{ width:min(var(--m3btn, 52px), 48px); height:min(var(--m3btn, 52px), 48px); }
+.match.m3.m3s .b-opp .m3-btn{ width:44px; height:44px; }
+.match.m3.desk .b-opp .m3-you{ flex-direction:column; align-items:flex-start; }
+.m3-tray.below{ transform:translate(-50%, 0); }
+/* QA #9 — on phones the bubble lives in its widget's free band (ui-hud genPlace o.free); the speaker label repeats the
+   widget's own name, so it goes and the line gets the room */
+.match.m3:not(.desk) .gen-bub .gb-name{ display:none; }
+.match.m3:not(.desk) .gen-bub{ padding:4px 10px 5px; }
+/* QA #8 — the time-up tally / results card: troops on the board + bounty */
+.tc-lbl, .bd-lbl{ flex-basis:100%; width:100%; font:800 12px/1.2 var(--f-ui); color:var(--text-2); text-align:center; }
+.tc-chip.tc-bounty, .bd-row .bd-bounty{ background:rgba(255,201,60,.18); color:var(--m3-coin); }
+.tc-chip.tc-bounty span{ font:800 12px/1 var(--f-ui); margin-right:4px; }
+/* QA #10 — Fog of War reads on the light squares too: a grey-violet veil (alpha ≤ .38), white drifting blobs, a soft rim */
+.wx-t.wx-fog{ background:radial-gradient(60% 50% at 30% 40%, rgba(255,255,255,.6), transparent 70%), radial-gradient(50% 45% at 70% 65%, rgba(255,255,255,.5), transparent 70%), rgba(96,92,140,.36);
+  background-size:200% 200%, 200% 200%, auto; box-shadow:inset 0 0 0 1px rgba(255,255,255,.35); }
+/* QA #17 — a class-promoted troop keeps its old art: a gold class glyph says what it is now */
+.m3b.k-cls{ color:var(--m3-coin); font-weight:900; text-shadow:0 1px 0 var(--ink), 0 0 2px var(--ink); letter-spacing:0; }
+/* QA #13 — desktop: the Events list never covers the left card's text; the toasts go above the board, off the event band */
+.match.m3.desk .m-stage{ height:calc(var(--bs) - 150px); }
+.m3-ev-l{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+html.in-match.m3-desk .toasts{ top:14px; }
+/* QA #15 — the spell / drop mode bar hangs under the board, over your widget's name row (vs Friend p2: above the board) */
+.match.m3:not(.desk) .m3-mode:not(.at-top){ top:auto; bottom:-8px; transform:translate(-50%, 100%); }

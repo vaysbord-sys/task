@@ -33,6 +33,7 @@ Flavour data (spells, phase and event strings, historic names, all quips, new i1
 - AI search and hypothetical applies carry no `t`, so they never move time.
 - Replays carry `t`, so they reproduce exactly.
 - **Ply fallback:** a threshold fires when **either** `s.m3.t ≥ ms` **or** `s.ply ≥ ply` holds, whichever comes first. The measured pace is about 15 plies per clock-minute, so the fallback uses 14 plies = 1 minute.
+- **Live timed matches (QA tuning):** once an action carries `a.t` in a clocked match (`s.m3.stamped`), only the ms column applies. The real pace was about 30 plies per clock-minute (the clock pauses during battle screens), so the ply fallback made phases and events come twice as early as the chip said. `ROUND_CAP_V3` is then raised ×5 so the clock, not the headless cap, ends the match.
 - **Untimed matches** use only the ply column and keep cycling the event schedule after "5:00". The existing end rules of the tier apply.
 
 **When thresholds are checked.** At every ply boundary (in `endTurn`, after the action resolves and before the next side moves).
@@ -289,6 +290,7 @@ Both are a **whole turn's action** performed by a non-King piece against an enem
 - Every non-King enemy is blown **1 square straight toward its own back rank** (away from the caster). Pieces nearest that edge resolve first, so chains move together.
 - **Blocked push:** a push that hits a piece, the board edge, Tsunami water, or a pawn's own back rank is blocked. The piece stays and takes **1 damage, which can kill**.
 - Every affected piece is **Stunned**: it may move but cannot attack, rob or recruit.
+- **Slam cap (QA tuning, `COMBAT_M3.SPELL.slams = 2`):** only the first 2 blocked pieces in resolution order take the slam; any further blocked piece is jammed in place (stunned, no damage). Without it a packed back-rank corner took 6 slams per cast and the next cast killed all 6.
 
 Expected value with about 3 enemies inside:
 

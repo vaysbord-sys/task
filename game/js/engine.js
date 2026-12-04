@@ -1435,7 +1435,7 @@
         const cap = s.cfg.skirmish.cap || (goal && goal.rounds) || B.roundCap || 12;
         if (s.round > cap) { if (goal) goalTimeEnd(s, env, goal); else capEnd(s, env); return; }
       } else if (dusk && s.round > dusk) { s.round = dusk; duskEnd(s, env, action); return; }   // Dusk ends round 16/24: the counter stays there
-      else if (clockTier(s) && s.round > D.ROUND_CAP_V3) { endByTime(s, env, null); return; }   // headless safety (V3 §2.5)
+      else if (clockTier(s) && s.round > (m3(s) && s.m3.stamped ? D.ROUND_CAP_V3 * 5 : D.ROUND_CAP_V3)) { endByTime(s, env, null); return; }   // headless safety (V3 §2.5); QA #7: a live, clock-stamped V3 match ends by its clock
     }
     s.ply++; s.dieK = 0;
     if (m3(s)) { m3Boundary(s, env); if (s.over) return; }     // V3 §1: zones, landings, phases, minute grants, event slots
@@ -2166,7 +2166,13 @@
     const side = s.turn, P = s.players[side];
     let ends = true;
     if (m3(s)) {      // V3 §1: the UI stamps a.t (elapsed play time); AI search / hypothetical applies carry none
-      if (action.t != null && +action.t > s.m3.t) s.m3.t = +action.t;
+      if (action.t != null) {
+        if (+action.t > s.m3.t) s.m3.t = +action.t;
+        /* QA #6: a live timed match stamps every action, and then the clock alone drives the schedule. The ply fallback
+           (14 plies a minute) ran twice as fast as the real pace (the clock pauses during battle screens, the AI answers in
+           about 1 s), so phases and events came about twice as early as the chip and the progress bar said. */
+        if (s.cfg.clock) s.m3.stamped = true;
+      }
       if (s.m3.promo && action.type !== 'promo3' && action.type !== 'surrender' && action.type !== 'timeUp') fail('choose the class promotion first');
       if (action.type === 'rob' || action.type === 'recruit') { m3Minor(s, action, env, action.type); if (s.m3.promo) ends = false; action = { type: '_m3' }; }
       else if (action.type === 'drop') { doDrop(s, action, env); action = { type: '_m3' }; }
@@ -2498,7 +2504,7 @@
   }
   function newM3State(s) {
     return { t: 0, phase: 'chess', recruitOn: false, minute: 0, slot: 0, deck: [], deckN: 0, lastKind: null, wx: 0, zones: [], pending: null,
-      promo: null, rk: 0, zseq: 0, hist: {}, lifted: null, crack: null, cell: new Array(s.size * s.size).fill(0), wat: null, fired: [] };
+      promo: null, rk: 0, zseq: 0, hist: {}, lifted: null, crack: null, cell: new Array(s.size * s.size).fill(0), wat: null, fired: [], stamped: false };
   }
   function cloneM3s(m) {
     const o = Object.assign({}, m);
@@ -2543,7 +2549,7 @@
     env.ev.push({ t: 'm3gold', side, delta: v - g0, value: v, reason, lost: Math.max(0, g0 + n - v) });
     return v - g0;
   }
-  function m3Due(s, ms, ply) { return (!!s.cfg.clock && s.m3.t >= ms) || s.ply >= ply; }
+  function m3Due(s, ms, ply) { if (s.m3.stamped) return s.m3.t >= ms; return (!!s.cfg.clock && s.m3.t >= ms) || s.ply >= ply; }
 
   // ---- phases, minute marks, the event schedule (§1)
   function m3Boundary(s, env) {
@@ -2985,10 +2991,20 @@
     if (id === 'kamikaze') {
       const opp = other(side), dr = opp === 'p2' ? 1 : -1;
       const order = tg.map(function (i) { return s.board[i].id; });
+      /* QA #5: a packed back-rank corner blocked every push, so all six enemies took a slam and the next cast killed them all.
+         Only the first CM.SPELL.slams blocked pieces (in resolution order: edge-nearest first) take the 1 damage; the rest are
+         jammed in place (stunned, no damage), which keeps the §7 value of "3 stuns + about 1 slam". */
+      let slams = CM.SPELL.slams == null ? 99 : CM.SPELL.slams;
       tg.slice().sort(function (x, y) { const rx = Math.floor(x / N), ry = Math.floor(y / N); return (dr > 0 ? ry - rx : rx - ry) || (x - y); })
         .forEach(function (i) {
           const p = s.board[i], to = m3Step(s, i, 0, dr);
           if (m3Blocked(s, i, to, { pawnBack: true })) {
+            if (slams <= 0) {
+              hits.push({ id: p.id, sq: S(s, i), effect: 'jam' });
+              env.ev.push({ t: 'push', from: S(s, i), to: S(s, i), id: p.id, blocked: true, source: 'spell' });
+              return;
+            }
+            slams--;
             const r = hurt(s, i, 1, 'spell', env);
             hits.push({ id: p.id, sq: S(s, i), effect: 'slam', dmg: r.dealt, killed: r.killed });
             env.ev.push({ t: 'push', from: S(s, i), to: S(s, i), id: p.id, blocked: true, source: 'spell' });
@@ -3306,8 +3322,10 @@
     return out;
   }
   function m3EndByTime(s, env, faces) {
-    const sc = m3Score(s), cap = scoreOf(s, null).captured;
-    env.ev.push({ t: 'timeUp', m3: true, material: { p1: sc.p1.material, p2: sc.p2.material }, score: sc, captured: cap });
+    const sc = m3Score(s), cap = scoreOf(s, null).captured, onBoard = { p1: [], p2: [] };
+    s.board.forEach(function (p) { if (p && p.cls !== 'K') onBoard[p.side].push({ cls: p.cls, pts: D.MATERIAL[p.cls] || 0, id: p.id }); });   // QA #8: the tally shows what scores
+    ['p1', 'p2'].forEach(function (x) { onBoard[x].sort(function (a, b) { return b.pts - a.pts; }); });
+    env.ev.push({ t: 'timeUp', m3: true, material: { p1: sc.p1.material, p2: sc.p2.material }, score: sc, captured: cap, board: onBoard });
     let res = sc.p1.total === sc.p2.total ? null : (sc.p1.total > sc.p2.total ? 'p1' : 'p2'), duel = null;
     if (!res) {
       const b1 = duelBonus(s, 'p1'), b2 = duelBonus(s, 'p2'), od = duelOdds(s), q = faces ? faces.slice() : [], rolls = [];
@@ -3322,7 +3340,7 @@
       duel = { rolls, bonus: { p1: b1, p2: b2 }, odds: { p1: od.p1, p2: od.p2 }, winner: res, prize: 0 };
       env.ev.push(Object.assign({ t: 'duel', v3: true, m3: true }, duel));
     }
-    finish(s, res, 'time', env, { score: sc, captured: cap, duel, m3: true });
+    finish(s, res, 'time', env, { score: sc, captured: cap, duel, m3: true, board: onBoard });
   }
   /** the super row for from → to in V3: plain, the elixir super, the class skill (when the class has an attack skill) */
   function superRows3(state, from, to) {
@@ -3337,7 +3355,8 @@
     const su = D.superFor(att), el = P.elixir || 0, locked = state.m3.phase === 'chess';
     const sOk = !locked && el >= CM.ELIXIR.cost;
     out.push(mk('super', { super: true, skill2: null }, oddsIdx(state, a, d, { super: true }), sOk, locked ? 'locked' : (sOk ? null : 'elixir'),
-      { id: su.id, name: su.name, missing: Math.max(0, CM.ELIXIR.cost - el) }));
+      { id: su.id, type: su.type, vfx: su.vfx, line: su.line, fx: 'sup.fx.' + su.type, missing: Math.max(0, CM.ELIXIR.cost - el),
+        name: su.id === 'charge' ? { en: 'Super', ru: 'Суперудар' } : su.name }));          // §6: the hero's super, else the generic "Super"
     const id = M3_CLS_SKILL[att.cls];
     if (id && id !== 'spear') {
       const why = m3SkillReady(state, a, d) ? null : m3SkillWhy(state, a, d), ok = !why, sk = D.SKILLS_V2[att.cls];

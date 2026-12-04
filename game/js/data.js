@@ -101,7 +101,7 @@
     RANK_MAX:5, RANK_ATK_MAX:3, PROMO_RANK:3, LEGEND_HP:3, HISTORIC_DEF:1, QUEEN_CAP:2,
     ELIXIR:{ max:5, cost:5, start:{ first:0, second:1 }, everyTurns:2, onLossNonPawn:1, superAtk:3 },
     SKILL:{ spear:2, banner:1, charge:2 },
-    SPELL:{ bank:1, shape:'3x3', zhuge:{ wound:8, ko:17 }, bindDef:-2, curseDef:-3 },
+    SPELL:{ bank:1, shape:'3x3', zhuge:{ wound:8, ko:17 }, bindDef:-2, curseDef:-3, slams:2 },   // slams: QA #5 — at most 2 Kamikaze slams per cast
     WX:{ mired:-2, fog:-3, deck:['storm','gale','tsunami','fog'], first:'rain', fxMs:1400, bannerMs:1800 },
     VALUE:{ P:1, N:3, B:3, R:5, Q:9, K:4 }, RANK_VAL:0.5,
     // spell per army (§7; docs/V3-quips.js V3_SPELLS ids) and the rank-5 historic names per army (V3_HISTORIC: 6 each)

@@ -90,6 +90,7 @@
     if (m.rank) out.push(['stars', m.rank]);
     var miss = p.maxHp && p.hp > 0 ? p.maxHp - p.hp : 0;
     if (miss > 0) out.push(['blood', miss]);
+    if ((m.promoted || p.promoted) && p.cls !== 'K' && p.cls !== 'P') out.push(['cls', p.cls]);   // QA #17: the art keeps its old class — a badge names the new one
     return out;
   }
   function badgeKey(p, st, max) { return p && p.m3 ? badgeKinds(p, st, max).map(function (x) { return x[0] + x[1]; }).join(',') + (m3Legend(p) ? '|L' : '') + (p.m3.hist != null ? '|H' : '') : ''; }
@@ -165,12 +166,25 @@
     X.events = h('div.m3-events', { 'data-testid': 'm3-events' });
     ctx.root.appendChild(X.events);
     renderLog();
+    /* QA #12 (§1): the CHESS MINUTE banner at 0:00 — once the Kings' roll (prelude) and any screen over the match are gone */
+    var s0 = S(), myX = X;
+    if (on(s0) && s0.ply <= 1 && s0.m3.phase === 'chess' && !s0.m3.t) {
+      var tries = 0, waitStart = function () {
+        if (X !== myX) return;
+        var m = M(), s1 = m.state;
+        if (!on(s1) || s1.m3.phase !== 'chess' || s1.ply > 2) return;
+        if ((m.prelude || document.querySelector('.cine:not(.out), .layer:not(.out)')) && ++tries < 80) { setTimeout(waitStart, 250); return; }
+        phaseBanner('chess');
+      };
+      setTimeout(waitStart, 400);
+    }
   }
   function unmount() {
     if (!X) return;
     if (X.clockFn) document.removeEventListener('bc:clock', X.clockFn);
     closeFan(); closeTray(); if (X.picker) { try { X.picker.close(); } catch (e) { /* gone */ } }
     if (X.ctx && X.ctx.root) X.ctx.root.classList.remove('m3');
+    document.documentElement.classList.remove('m3-desk');
     X = null;
   }
 
@@ -230,7 +244,7 @@
     });
     if (next && el != null && +next.dataset.v - el <= 6000) next.classList.add('soon');
     // your Spell ring fills toward the next charge (minute marks)
-    var ring = X.ctx.youBanner && X.ctx.youBanner.querySelector('.m3-spell');
+    var ring = X.ctx.root && X.ctx.root.querySelector('.banner .m3-spell');
     if (ring) ring.style.setProperty('--pct', String(spellPct(s, ring.dataset.side)));
   }
   function spellPct(s, side) {
@@ -264,7 +278,9 @@
     if (sub) sub.appendChild(goldPill(P.gold, side));
     var spellInfo = (V3().spellOf ? V3().spellOf(P.army) : null);
     var spName = spellInfo ? Lp(spellInfo.short) : '';
-    if (!isYou || (m.hotseat() && s.turn !== side)) {
+    /* QA #3: in vs Friend the side to move gets the live widget wherever its banner is (p2 plays from the top banner) */
+    var live = m.hotseat() ? s.turn === side : isYou;
+    if (!live) {
       // the enemy's indicators: the spell ring (read-only), 5 elixir dots
       var ind = h('div.m3-ind');
       var ring = h('button.m3-ering' + (sp.ready ? '.ready' : ''), { type: 'button', 'data-testid': 'm3-ering-' + side, 'aria-label': T('m3.spell.foe', { name: spName }), title: T('m3.spell.foe', { name: spName }) },
@@ -296,6 +312,8 @@
     var box = h('div.m3-you', drops, row);
     el.appendChild(box);
   }
+  /** the banner holding the live Spell · Skill · Reserve row (vs Friend: the side to move; else yours) */
+  function liveBanner() { var m = M(), o = X.ctx.oppBanner; return o && m.hotseat() && o.dataset.side === m.state.turn ? o : X.ctx.youBanner; }
   function skillOf(s, side) {
     var m = M(), sel = m.ui && m.ui.sel ? BC.input.pieceAt(s, m.ui.sel) : null;
     if (!sel || sel.side !== side) return { state: 'none', icon: '✦', name: '' };
@@ -368,7 +386,7 @@
         sound('select');
         closeTray();
         enterMode({ kind: 'drop', cls: o.cls, squares: sqs });
-        if (X.ctx.hint) X.ctx.hint(T('m3.res.pick'), 2200);
+        if (X.ctx.hint) X.ctx.hint(T('m3.res.pick'), 2200, side === M().bottomSide() ? 'top' : null);   // QA #14: off your own half (the drop squares)
       });
       row.appendChild(b);
     });
@@ -376,9 +394,10 @@
     tray.appendChild(h('div.m3-tray-n', T('m3.res.slots', { n: r.slots })));
     tray.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
     X.ctx.root.appendChild(tray);
-    var yb = X.ctx.youBanner.getBoundingClientRect(), rr = X.ctx.root.getBoundingClientRect();
+    var host = liveBanner(), yb = host.getBoundingClientRect(), rr = X.ctx.root.getBoundingClientRect();
     tray.style.left = Math.round(yb.left - rr.left + yb.width / 2) + 'px';
-    tray.style.top = Math.round(yb.top - rr.top - 8) + 'px';
+    if (host === X.ctx.oppBanner) { tray.classList.add('below'); tray.style.top = Math.round(yb.bottom - rr.top + 8) + 'px'; }   // vs Friend, p2: under the top widget
+    else tray.style.top = Math.round(yb.top - rr.top - 8) + 'px';
     X.tray = tray;
     X.trayOff = function (e) { if (X && X.tray && !X.tray.contains(e.target) && !(e.target.closest && e.target.closest('.m3-res'))) closeTray(); };
     setTimeout(function () { if (X && X.trayOff) document.addEventListener('pointerdown', X.trayOff, true); }, 0);
@@ -411,6 +430,8 @@
     x.addEventListener('click', function (e) { e.stopPropagation(); sound('tap'); exitMode(); });
     bar.appendChild(x);
     bar.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    /* QA #15: the bar sits by the live widget (its name row), not over the enemy's indicators; vs Friend p2 → above the board */
+    if (liveBanner() === X.ctx.oppBanner) bar.classList.add('at-top');
     X.ctx.boardWrap.appendChild(bar);
     X.modeBar = bar;
     if (X.ctx.refresh) X.ctx.refresh();
@@ -570,9 +591,12 @@
         var pill = h('button.m3-zpill', { type: 'button', 'data-testid': 'zone-pill', 'data-kind': z.kind, 'aria-label': Lp(((V3().EVENTS || {})[z.kind] || {}).name) + ' · ' + T('m3.turns', { n: turns }) },
           h('span', WX_ICON[z.kind] || '•'), h('b.stroke-sm', String(turns)));
         pill.style.left = (r.x + Bd.sq / 2) + 'px'; pill.style.top = (r.y + Bd.sq * 0.08) + 'px';
-        pill.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
-        pill.addEventListener('pointerup', function (e) { e.stopPropagation(); });
-        pill.addEventListener('click', function (e) { e.stopPropagation(); sound('tap'); if (X && X.ctx.hint) X.ctx.hint(Lp(((V3().EVENTS || {})[z.kind] || {}).name) + ': ' + eventRule(z.kind, z.dir), 2500); });
+        /* QA #4: the pill sits on the zone's centre tile — a tap that means the board there (a troop on the tile, a selected
+           troop, spell aim or a drop) falls through to the board; only an idle tap on it opens the rule */
+        var pass = function () { var m = M(), s0 = m.state; return !!(s0 && (X && X.mode || (m.myTurn() && m.ui && m.ui.sel) || BC.input.pieceAt(s0, mid))); };
+        pill.addEventListener('pointerdown', function (e) { pill._pass = pass(); if (!pill._pass) e.stopPropagation(); });
+        pill.addEventListener('pointerup', function (e) { if (!pill._pass) e.stopPropagation(); });
+        pill.addEventListener('click', function (e) { e.stopPropagation(); if (pill._pass) { pill._pass = false; return; } sound('tap'); if (X && X.ctx.hint) X.ctx.hint(Lp(((V3().EVENTS || {})[z.kind] || {}).name) + ': ' + eventRule(z.kind, z.dir), 2500); });
         st.appendChild(pill);
       }
     });
@@ -586,6 +610,7 @@
     var s = S(); if (!on(s)) return;
     drawWx(s);
     tick();
+    document.documentElement.classList.toggle('m3-desk', !!(X.ctx.root && X.ctx.root.classList.contains('desk')));
     if (X.tray && !myTurn()) closeTray();
     if (X.fan && !myTurn()) closeFan();
     var pr = s.m3.promo;
@@ -701,7 +726,7 @@
     var res = ev.band === 'backfire' ? T('m3.backfire') : (rob ? (ev.ok ? T('m3.rob.ok', { n: ev.gold || 0 }) : T('m3.rob.fail')) : (ev.ok ? T('m3.rec.ok') : T('m3.rec.fail')));
     var card = h('div.m3-roll' + (ev.ok ? '.ok' : (ev.band === 'backfire' ? '.bf' : '.no')), { 'data-testid': 'minor-roll', 'data-kind': rob ? 'rob' : 'recruit' },
       h('div.m3-rl-t.stroke-sm', (rob ? ACT_ICON.rob + ' ' + T('m3.act.rob') : ACT_ICON.recruit + ' ' + T('m3.act.recruit'))),
-      h('div.m3-rl-d', h('span.m3-die.a', h('b', '?')), h('i.vs', '×'), h('span.m3-die.d', h('b', '?'))),
+      h('div.m3-rl-d', h('span.m3-die.a', h('b', '?')), h('i.vs', T('res.vsShort')), h('span.m3-die.d', h('b', '?'))),
       h('div.m3-rl-n', ev.need != null ? T('m3.need', { n: signed(ev.need) }) : ''),
       h('div.m3-rl-r.stroke'));
     X.ctx.boardWrap.appendChild(card);
@@ -836,6 +861,7 @@
     kinds.forEach(function (x) {
       var kd = x[0], n = x[1], el;
       if (kd === 'stars') el = h('span.v2b.k-stars.m3b', { 'data-kind': 'stars', 'data-n': String(n), title: n >= 5 ? T('m3.rank.5') : '' }, n > 3 ? '⭐' + n : '⭐'.repeat(n));
+      else if (kd === 'cls') el = h('span.v2b.k-cls.m3b', { 'data-kind': 'cls', 'data-n': n, title: T('cls.' + n) }, { Q: '♛', R: '♜', B: '♝', N: '♞' }[n] || n);
       else if (kd === 'blood') el = h('span.v2b.k-blood.m3b', { 'data-kind': 'blood', 'data-n': String(n) }, n > 2 ? '🩸' + n : '🩸'.repeat(n));
       else el = h('span.v2b.k-' + kd + '.m3b.st', { 'data-kind': kd, 'data-n': '1', title: T(ST_KEY[kd]) }, ST_ICON[kd]);
       row.appendChild(el);

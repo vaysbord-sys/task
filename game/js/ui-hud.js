@@ -109,6 +109,17 @@
       return BC.v2ui.cardOf(p, s, D());
     } catch (e) { return null; }
   }
+  /** V3 "Brawl": the card's numbers for a piece of a V3 match (null otherwise) */
+  function m3Of(info) {
+    var p = info.piece || {};
+    try {
+      var s = M().state;
+      if (!s || !s.m3 || !BC.engine.m3 || !BC.engine.m3.on(s)) return null;
+      var C = D().COMBAT_M3, src = p.m3 ? p : (p.id ? s.board.filter(function (q) { return q && q.id === p.id; })[0] : null), m = (src && src.m3) || {};
+      var rank = m.rank || 0;
+      return { hp: p.cls === 'K' ? C.KING.hp : C.HP, atk: Math.min(rank, C.RANK_ATK_MAX), def: rank >= C.RANK_MAX ? C.HISTORIC_DEF : 0, rank: rank, wins: m.wins || 0, robbed: !!m.robbed };
+    } catch (e) { return null; }
+  }
   /** info = {ch, piece:{cls,hp,maxHp,stars,armour,army,side,kos,blocks,wounds,rid}, team, matchKos?, career?, extra?}
       opts = {inline: desktop left panel, onStory()} — the order is fixed (V3 §4.6). */
   function charCardContent(info, opts) {
@@ -141,9 +152,17 @@
     var stat = function (ic, val, label, key) {
       return h('div.cc-stat', { 'data-stat': key, 'aria-label': label + ' ' + val }, h('span.cs-top', ui().icon(ic), h('b', val)), h('small', label));
     };
-    var c4 = combat4Of(info), v2 = c4 ? v2Of(info) : null;
+    var c4 = combat4Of(info), v2 = c4 ? v2Of(info) : null, m3c = m3Of(info);
     var sgn = function (n) { return (n > 0 ? '+' : n < 0 ? '−' : '±') + Math.abs(n); };
-    if (v2) {
+    if (m3c) {
+      // V3 "Brawl" (QA #11, docs/V3-mechanics.md §2, §5): 2 ❤ (King 3), attack = rank (+1/+2/+3), defence +1 only at rank 5 — no class table
+      var hp3 = p.hp != null ? p.hp : m3c.hp, hm3 = p.maxHp || m3c.hp;
+      root.appendChild(h('div.cc-hp4', ui().hpBar(hp3, hm3, { testid: 'cc-hpbar', armour: cls === 'K' ? p.armour !== false : null }), h('b.hpn', hp3 + '/' + hm3)));
+      root.appendChild(h('div.lp-stats.cc-stats.cc-stats4.cc-m3', { 'data-testid': 'cc-m3-stats' },
+        stat('sword', sgn(m3c.atk), T('char.atk'), 'attack'),
+        stat('shield', sgn(m3c.def), T('char.def'), 'defence'),
+        stat('star', String(m3c.rank), T('v2.cc.rank'), 'rank')));
+    } else if (v2) {
       // V2 (docs/V2-mechanics.md §1, §3): HP, attack = rank (the gift sword included), defence = DEF + armour (cap +3), rank
       var hp2 = p.hp != null ? p.hp : c4.hp, hm2 = p.maxHp || c4.hp;
       var bar2 = ui().hpBar(hp2, hm2, { testid: 'cc-hpbar', armour: cls === 'K' ? p.armour !== false : null });
@@ -170,7 +189,11 @@
     // 5 achievements
     var ach = h('div.lp-ach.cc-ach');
     var kos = p.kos != null ? p.kos : (info.matchKos || 0);
-    if (v2) {
+    if (m3c) {
+      if (m3c.rank) ach.appendChild(h('span.ach.cc-title', { 'data-testid': 'cc-title' }, h('b', '⭐' + m3c.rank + ' ' + (m3c.rank >= 5 ? T('m3.rank.5') : T('rank.t' + m3c.rank)))));
+      ach.appendChild(h('span.ach.cc-wins', { 'data-testid': 'cc-wins' }, h('b', T('m3.cc.wins', { n: m3c.wins }))));
+      if (m3c.robbed) ach.appendChild(h('span.ach', h('b', '👛 ' + T('m3.robbed'))));
+    } else if (v2) {
       // V2 §3–§5, §8: the V2 badges (rank, gifts, armour, grit …), XP towards the next rank, the bounty / exposed state
       var vb = BC.v2ui.badgesEl(p, 'cc-v2b');
       if (vb) ach.appendChild(vb);
@@ -195,7 +218,12 @@
     var sw = h('div.lp-sw.cc-sw');
     var swTxt = r && r.sw ? (typeof r.sw === 'string' ? r.sw : (r.sw[L] || r.sw.en)) : null;
     if (swTxt && typeof swTxt === 'object') swTxt = null;
-    if (v2) {
+    if (m3c) {
+      // V3: the roster's V1 numbers («3 ❤, royal armour, 10% defence») do not apply — the V3 class skill and weak spot
+      sw.setAttribute('data-testid', 'cc-m3-sw');
+      sw.appendChild(h('p', h('b', '💪 ' + T('char.strong') + ': '), T('m3.sw.' + cls + '.s')));
+      sw.appendChild(h('p', h('b', '⚠ ' + T('char.weak') + ': '), T(cls === 'K' ? 'm3.sw.K.w' : 'm3.sw.w')));
+    } else if (v2) {
       // V2 (docs/V2-mechanics.md §1, §7): the roster's V1 numbers («+5 %, 2 ❤») do not apply — the class skill and the V2 weak spot
       sw.setAttribute('data-testid', 'cc-v2-sw');
       var skTxt = v2.skill ? T('sk2.' + v2.skill.id + '.name') + ' — ' + T('sk2.' + v2.skill.id + '.desc') + (v2.used ? ' (' + T('sk2.why.used') + ')' : '') : T('v2.sw.Q.s');
@@ -1010,6 +1038,23 @@
     if (right) { w = Math.max(120, Math.min(o.maxW || 340, roomR)); hh = o.measure(w); left = Math.min(m.r + T, W - P - w); }
     else { w = Math.max(120, Math.min(o.maxW || 340, roomL)); hh = o.measure(w); left = Math.max(minL, m.l - T - w); }
     top = clamp(mcy - hh / 2, zone.t, zone.b - hh);
+    if (o.free) {
+      /* V3 "Brawl" (QA #9): the King's bubble sits in its widget's free band — never over the Spell · Skill · Reserve row
+         or the enemy's indicators. Free vertical gaps of the zone (minus every avoid rect it would cross), the one nearest
+         the portrait's centre that fits; else the tallest (the caller retries tight). */
+      var cuts = (o.avoid || []).filter(function (a) { return a && left < a.r && left + w > a.l && a.b > zone.t && a.t < zone.b; })
+        .map(function (a) { return [Math.max(zone.t, a.t - P), Math.min(zone.b, a.b + P)]; }).sort(function (x, y) { return x[0] - y[0]; });
+      var gaps = [], y0 = zone.t;
+      cuts.forEach(function (c) { if (c[0] > y0) gaps.push([y0, c[0]]); y0 = Math.max(y0, c[1]); });
+      if (zone.b > y0) gaps.push([y0, zone.b]);
+      var fitG = gaps.filter(function (g) { return g[1] - g[0] >= hh; });
+      var pickG = fitG.length ? fitG.sort(function (x, y) { return Math.abs((x[0] + x[1]) / 2 - mcy) - Math.abs((y[0] + y[1]) / 2 - mcy); })[0]
+        : gaps.sort(function (x, y) { return (y[1] - y[0]) - (x[1] - x[0]); })[0];
+      if (pickG) {
+        top = clamp(mcy - hh / 2, pickG[0], Math.max(pickG[0], pickG[1] - hh));
+        return { pl: right ? 'right' : 'left', left: left, top: top, w: w, h: hh, tail: clamp(mcy - top, 12, hh - 12), fit: true, clash: !fitG.length };
+      }
+    }
     var over = function (a) { return a && left < a.r && left + w > a.l && top < a.b && top + hh > a.t; }, clash = false;
     if (!o.desk) (o.avoid || []).forEach(function (a) {      // never over the view toggle / clock: slide below (else above) it
       if (!over(a)) return;
@@ -1065,7 +1110,9 @@
     var measure = function (w) { b.style.width = w + 'px'; return b.offsetHeight; };
     var top = S.root.querySelector('.m-top'), avoid = top && !desk ? [rel(top.getBoundingClientRect())] : [];
     if (!desk && S.viewBar && S.viewBar.offsetWidth) avoid.push(rel(S.viewBar.getBoundingClientRect()));   // never over the view toggle under the board
-    var o = { w: rr.width, h: Math.min(rr.height, window.innerHeight - rr.top), board: rel(br), med: rel(mr), slot: b.dataset.slot, desk: desk, maxW: desk ? 300 : 340, measure: measure, avoid: avoid, right: desk && S.root.classList.contains('m3') };
+    var m3p = S.root.classList.contains('m3');
+    if (m3p) Array.prototype.forEach.call(S.root.querySelectorAll('.banner .m3-row, .banner .m3-ind'), function (x) { if (x.offsetWidth) avoid.push(rel(x.getBoundingClientRect())); });   // QA #9
+    var o = { w: rr.width, h: Math.min(rr.height, window.innerHeight - rr.top), board: rel(br), med: rel(mr), slot: b.dataset.slot, desk: desk, maxW: desk ? 300 : 340, measure: measure, avoid: avoid, right: desk && m3p, free: m3p };
     b.classList.remove('tight');
     var p = genPlace(o);
     if (!p.fit || p.clash) { b.classList.add('tight'); p = genPlace(o); }
