@@ -75,13 +75,16 @@
     BASE_DMG: { graze:1, hit:2, crit:3 }, KING_CRIT:2, BACKFIRE_DMG:1,
     VALUE: { P:1, N:3, B:3, R:5, Q:9, K:4 },          // §3 XP values
     CORNERED:2, EXPOSED:2, FAME:2, FAME_RANK:3, GRIT:2, STAND:2, DEF_CAP:3, PIP_MAX:3,
-    SPEAR:2, BANNER:1, CHARGE_DMG:1, RAM_MUL:2
+    SPEAR:2, BANNER:1, CHARGE_DMG:1, RAM_MUL:2,
+    // §3 total XP for rank r: 1, 2, 4, 6, 9, 12, 16 … (floor((r+1)²/4), no cap). V2 (docs/V2-mechanics.md §10) tuning: the spec's
+    // n(n+1)/2 (1, 3, 6 …) gave a rank-3 veteran in only ~28 % of AI games; this gives ~70 % and cuts King-kill length 1.53× → 1.40× V1
+    rankXp: function (r) { return Math.floor((r + 1) * (r + 1) / 4); }
   };
   /** V2 class skills (§7): once per match per side per class. passive = applied by the engine on defence. */
   const SKILLS_V2 = {
     P: { id:'spear', passive:true, name:{ en:'Spear wall', ru:'Стена копий' }, desc:{ en:'Defence +2 when a friendly pawn stands next to it (once, automatic)', ru:'Защита +2, если рядом своя пешка (один раз, сама)' } },
     N: { id:'charge', name:{ en:'Charge', ru:'Наскок' }, desc:{ en:'+1 damage on a landed blow after leaping over a piece', ru:'+1 урона при попадании, если прыгнул через фигуру' } },
-    B: { id:'volley', name:{ en:'Volley', ru:'Залп' }, desc:{ en:'Strike from range without moving in · no backfire', ru:'Удар издали, не входя на клетку · без осечки' } },
+    B: { id:'volley', name:{ en:'Volley', ru:'Залп' }, desc:{ en:'Strike from range without moving in · no backfire', ru:'Удар издали, не входя на клетку · без отпора' } },
     R: { id:'ram', name:{ en:'Ram', ru:'Таран' }, desc:{ en:'Damage ×2', ru:'Урон ×2' } },
     K: { id:'banner', name:{ en:'Banner', ru:'Знамя' }, desc:{ en:'Friends next to the King: defence +1 until your next turn', ru:'Свои рядом с королём: защита +1 до вашего хода' } }
   };

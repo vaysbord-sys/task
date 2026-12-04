@@ -62,14 +62,15 @@ test('V2 3: HP 3 for every piece (pawns too); King HP 4 · DEF +2 · Royal Armou
   assert.equal(at(r.state, 'd6').hp, 1); assert.equal(at(r.state, 'd6').armour, false);
 });
 
-test('V2 4: XP = victim value / own value on a kill, a third of it on a blow; ranks at n(n+1)/2; rank 3 = fame', () => {
-  assert.deepEqual([0, 0.99, 1, 2.99, 3, 5.99, 6, 10, 15, 21, 28].map(E.rankOf), [0, 0, 1, 1, 2, 2, 3, 4, 5, 6, 7]);
-  // pawn kills Queen: 9 XP → rank 3, famed (named), Slayer only when the victim was famed
+test('V2 4: XP = victim value / own value on a kill, a third of it on a blow; ranks at 1, 2, 4, 6, 9 … (§10 tuning); rank 3 = fame', () => {
+  // V2 (docs/V2-mechanics.md §10): the spec's n(n+1)/2 curve was tuned to floor((r+1)²/4) after AI self-play (veterans too rare)
+  assert.deepEqual([0, 0.99, 1, 1.99, 2, 3.99, 4, 5.99, 6, 9, 12, 16, 20, 25].map(E.rankOf), [0, 0, 1, 1, 2, 2, 3, 3, 4, 5, 6, 7, 8, 9]);
+  // pawn kills Queen: 9 XP → rank 5, famed (named), Slayer only when the victim was famed
   let s = m2([{ sq: 'd4', cls: 'P' }], [{ sq: 'e5', cls: 'Q' }]);
   let r = E.apply(s, A('d4', 'e5', { faces: [20, 1] }));
   let p = at(r.state, 'e5');
-  assert.equal(p.xp, 9); assert.equal(p.rank, 3); assert.equal(p.fame, true);
-  assert.ok(r.events.some(e => e.t === 'rank' && e.rank === 3) && r.events.some(e => e.t === 'fame'));
+  assert.equal(p.xp, 9); assert.equal(p.rank, 5); assert.equal(p.fame, true);
+  assert.ok(r.events.some(e => e.t === 'rank' && e.rank === 5) && r.events.some(e => e.t === 'fame'));
   assert.ok(E.pieceName(p).length > 0);
   // Queen kills pawn: 1/9; a graze from a Queen on a pawn: 1/27; a graze from a pawn on a Queen: 3
   s = m2([{ sq: 'd4', cls: 'Q' }], [{ sq: 'd6', cls: 'P' }]);
@@ -79,7 +80,7 @@ test('V2 4: XP = victim value / own value on a kill, a third of it on a blow; ra
   p = at(E.apply(s, A('d4', 'e5', { faces: [8, 10] })).state, 'd4');
   assert.equal(p.xp, 3); assert.equal(p.rank, 2); assert.equal(p.fame, false);
   // the rank is a +1 per rank attack line
-  s = m2([{ sq: 'd4', cls: 'P', xp: 10 }], [{ sq: 'e5', cls: 'P' }]);
+  s = m2([{ sq: 'd4', cls: 'P', xp: 6 }], [{ sq: 'e5', cls: 'P' }]);
   assert.equal(line(E.odds(s, 'd4', 'e5'), 'atk', 'rank'), 4);
   // a backfire that kills the attacker is the defender's kill
   s = m2([{ sq: 'd4', cls: 'Q', hp: 1 }], [{ sq: 'd6', cls: 'P' }]);

@@ -710,18 +710,18 @@
         C.power = power; C.holdF = f; C.idleStop = !!idle;
         if (!idle && !power) A().sound('tap');
         cleanup();
-        resolve({ special: !!C.special, power: power, super: !!C.super });
+        resolve({ special: !!C.special, power: power, super: !!C.super, skill2: C.skill2 || null });
       }
       function press(e) {
         if (e) { e.preventDefault(); e.stopPropagation(); }
         stop(dialPos(performance.now() - t0), false);
       }
       // V5: the option row (radio) — arm before STOP; an unaffordable super wiggles and says what is missing
-      var SLOTS = C.supRow ? ['plain', 'hero', 'charge'].filter(function (x) { return C.supBtn[x]; }) : [];
+      var SLOTS = C.supRow ? ['plain', 'hero', 'skill', 'charge'].filter(function (x) { return C.supBtn[x]; }) : [];   // V2 §7: 'skill' = the class skill
       function tipPoor(b) {
         A().sound('illegal');
         if (!reduced() && b.animate) b.animate([{ translate: '0 0' }, { translate: '-6px 0' }, { translate: '6px 0' }, { translate: '-3px 0' }, { translate: '0 0' }], { duration: 260 });
-        if (C.supTip) { C.supTip.textContent = T('sup.need', { n: b._op.missing }); C.supTip.classList.add('on'); clearTimeout(C.supTip._t); C.supTip._t = setTimeout(function () { C.supTip.classList.remove('on'); }, 1600); }
+        if (C.supTip) { C.supTip.textContent = b._op.why ? T('sk2.why.' + b._op.why) : T('sup.need', { n: b._op.missing }); C.supTip.classList.add('on'); clearTimeout(C.supTip._t); C.supTip._t = setTimeout(function () { C.supTip.classList.remove('on'); }, 1600); }
       }
       function pick(slot) {
         var b = C.supBtn && C.supBtn[slot];
@@ -739,7 +739,7 @@
         if (SLOTS.length && /^[123sS]$/.test(e.key)) {
           e.preventDefault(); e.stopPropagation();
           if (e.key === 's' || e.key === 'S') { var ok = SLOTS.filter(function (x) { return C.supBtn[x]._op.affordable; }); pick(ok[(ok.indexOf(C.armed) + 1) % ok.length]); }
-          else pick(['plain', 'hero', 'charge'][+e.key - 1]);
+          else pick(SLOTS[+e.key - 1]);
           return;
         }
         if ((e.key === 's' || e.key === 'S') && C.bS) { e.preventDefault(); e.stopPropagation(); C.setSpecial(!C.special); ghost(); armIdle(true); return; }
@@ -772,7 +772,7 @@
       });
       C.x.addEventListener('click', function (e) { e.stopPropagation(); A().sound('tap'); cancel(); });
       // test hooks: stopAt(pos) stops the runner at pos; release(f) keeps the V3 meaning (f in the old gold window → a gold STOP)
-      TEST.stopAt = function (pos) { stop(pos, false); return { special: !!C.special, power: C.power, super: !!C.super }; };
+      TEST.stopAt = function (pos) { stop(pos, false); return { special: !!C.special, power: C.power, super: !!C.super, skill2: C.skill2 || null }; };
       TEST.release = function (f) { var g = C.ring.g0, pos = f >= ARC[0] && f <= ARC[1] ? (g + DIAL.gold / 2) % 1 : (g + 0.5) % 1; return TEST.stopAt(pos); };
       TEST.holdF = function () { return dialPos(performance.now() - t0); };
       TEST.dial = function () { return { pos: dialPos(performance.now() - t0), gold: [C.ring.g0, (C.ring.g0 + DIAL.gold) % 1], lap: DIAL.lap, idle: stopIdle(!!C.supRow, engaged, first, autoFlow, TS()) }; };
@@ -1240,12 +1240,13 @@
     if (ev.v === 4 || (C && C.v4) || isV4(ctx.prev)) {
       if (C && C.v4) return rollAndResult4(C, ev, ctx, related);
       closeCur();
-      C = build4(ctx.prev, ev.from, ev.to, ctx.view, { special: !!ev.special, super: !!ev.super && !ev.special });
+      var sk2AI = !!(ev.v2 && ev.v2.skill2);                   // V2 §7: the AI's class skill is announced like a super
+      C = build4(ctx.prev, ev.from, ev.to, ctx.view, { special: !!ev.special, super: (!!ev.super || sk2AI) && !ev.special });
       if (!C) return Promise.resolve(null);
       CUR = C; C.openedAt = performance.now();
       // V5: an AI super / «Натиск» is shown before its throw — an armed chip on its plate and the banner (the human sees what hit them)
-      if (ev.super || ev.special) {
-        var opAI = C.opOf ? C.opOf(ev.special ? 'charge' : 'hero') : null, kk = kOf() || 1;
+      if (ev.super || ev.special || sk2AI) {
+        var opAI = C.opOf ? C.opOf(ev.special ? 'charge' : (sk2AI ? 'skill' : 'hero')) : null, kk = kOf() || 1;
         setTimeout(function () {
           if (!C.root.parentNode || C.skipAll) return;
           var nm = opAI ? nameOf(opAI.name) : T('sup.t.charge');
@@ -1372,9 +1373,25 @@
     var bar = ui().hpBar(p.hp, p.maxHp, { armour: p.cls === 'K' ? p.armour !== false : null });
     var num = h('b.hpn.stroke-sm', { 'data-testid': 'hp-num' });
     pl.appendChild(h('div.hprow', bar, num));
-    var bd = ui().badgeRow(p);
+    var isV2 = p.xp !== undefined && !!BC.v2ui;                 // V2 (docs/V2-mechanics.md §8): rank / gifts / armour / grit
+    var bd = ui().badgeRow(p, isV2 ? { none: true } : null);    // V2: no V1 ⭐ / 🩸 / 🛡 pills beside the V2 badges (QA #2)
+    var v2w = isV2 ? h('span.v2slot', { 'data-testid': 'plate-v2' }) : null;
+    if (v2w) bd.appendChild(v2w);
     pl.appendChild(bd);
     pl._bar = bar; pl._num = num; pl._bdgs = bd; pl._p = p;
+    /** V2: redraw the strip for piece q; pop = pop the badges that are new or grew (a pip gained, a rank, grit) */
+    pl.setV2 = function (q, pop) {
+      if (!v2w) return;
+      var had = v2w._kinds || {}, row = q ? BC.v2ui.badgesEl(q) : null, now = {};
+      v2w.innerHTML = '';
+      if (row) v2w.appendChild(row);
+      if (row) Array.prototype.forEach.call(row.children, function (b) {
+        var kd = b.dataset.kind, n = +b.dataset.n || 0; now[kd] = n;
+        if (pop && n > (had[kd] || 0)) { b.classList.add('new'); if (!reduced() && b.animate) b.animate([{ transform: 'scale(0)' }, { transform: 'scale(1.6)', offset: 0.6 }, { transform: 'scale(1)' }], { duration: 340, easing: 'cubic-bezier(.34,1.56,.64,1)' }); }
+      });
+      v2w._kinds = now;
+    };
+    if (v2w) { pl.setV2(p, false); var set0 = bd._set; bd._set = function (q, c) { set0(q, c); pl.setV2(q, false); }; }
     pl.setHp = function (n, mx) { mx = mx || p.maxHp; bar._set(n, mx); num.innerHTML = n + '<small>/' + mx + '</small>'; pl._hpNow = n; };
     pl.setHp(p.hp);
     return pl;
@@ -1395,6 +1412,22 @@
     S.cells = [];
     for (var f = 1; f <= 20; f++) { var c = h('i', { 'data-face': f }); S.cells.push(c); S.strip.appendChild(c); }
     sl.appendChild(h('div.strip-wrap', S.cap, S.strip));
+    // V2 (docs/V2-mechanics.md §3–§4, §7): what the modifier is made of (Rank +2 · Armour +1 · Exposed −2 …), shown on the
+    // fighter's plate (build4 hands the row in: S.lines); the slot itself stays as it is
+    S.lines = null;
+    S.setLines = function (lines) {
+      if (!S.lines) return;
+      S.lines.innerHTML = '';
+      if (!BC.v2ui || !lines) return;
+      var ls = BC.v2ui.linesOf(lines, role);
+      S.lines.classList.toggle('many', ls.length > 3);              // phones: more than three lines → the icon form (board.css)
+      ls.forEach(function (l) {
+        // the word form, and an icon form that short phones show instead (QA #6: five worded lines covered the face at 360×640)
+        var ic = BC.v2ui.lineIcon ? BC.v2ui.lineIcon(l.kind) : null;
+        S.lines.appendChild(h('span.vl' + (l.value > 0 ? '.up' : '.dn') + '.k-' + l.kind, { 'data-kind': l.kind, 'data-v': String(l.value), title: l.txt, 'aria-label': l.txt },
+          h('span.vl-t', l.txt), h('span.vl-i', { 'aria-hidden': 'true' }, ic, h('b', l.num))));
+      });
+    };
     function mods(mod, sup) {
       var base = (mod || 0) - (sup || 0), out = '';
       if (base) out += '<span class="mod">' + (base > 0 ? '+' : '−') + Math.abs(base) + '</span>';
@@ -1454,9 +1487,12 @@
     // V5: the battle options (plain · hero super · «Натиск»), exact odds without and with PERFECT
     var sups = null, supsP = null;
     if ((opts.human || opts.super || opts.special) && E().supersFor) { try { sups = E().supersFor(s, from, to, {}); supsP = sups ? E().supersFor(s, from, to, { power: true }) : null; } catch (e) { sups = null; supsP = null; } }
-    var rowOn = !!(opts.human && sups && sups.some(function (op) { return op.slot === 'hero' || (op.slot === 'charge' && op.affordable); }));
+    [sups, supsP].forEach(function (L) { (L || []).forEach(function (op) { if (op.slot === 'skill' && !op.vfx) op.vfx = SK2_VFX[op.id] || 'fx_charge'; }); });   // V2 §7
+    var mechV2 = !!(E().mech && E().mech(s) === 'v2');
+    var rowOn = !!(opts.human && sups && sups.some(function (op) { return op.slot === 'hero' || op.slot === 'skill' || (op.slot === 'charge' && op.affordable); }));
     C = { v4: true, s: s, from: from, to: to, att: att, def: def, youIsAtt: youIsAtt, o0: o0, oS: oS, special: !!opts.special, super: !!opts.super && !opts.special, power: false, view: view,
-      hotseat: !!(M.hotseat && M.hotseat()), sups: sups, supsP: supsP, armed: opts.special ? 'charge' : (opts.super ? 'hero' : 'plain') };
+      hotseat: !!(M.hotseat && M.hotseat()), sups: sups, supsP: supsP, mechV2: mechV2,
+      armed: opts.special ? 'charge' : (opts.super ? (mechV2 && sups && sups.some(function (op) { return op.slot === 'skill'; }) ? 'skill' : 'hero') : 'plain') };
     var rootEl = h('div.cine.cine-v3.cine-v4', { 'data-testid': 'cinematic', 'data-phase': 'intro', role: 'dialog', 'aria-label': chAtt.name + ' — ' + chDef.name });
     rootEl.classList.add(youIsAtt ? 'you-att' : 'foe-att');
     rootEl.dataset.you = tmYou; rootEl.dataset.foe = tmFoe;
@@ -1471,7 +1507,7 @@
     var hitChip = h('span.pchip.att', { 'data-testid': 'plate-hit' }, '');
     pAtt.appendChild(h('div.pl-chips', hitChip));
     // V5: each plate shows its side's elixir (5 drops) in the badge row, so an AI super is readable too
-    var elxOn = !!(sups || (s.players && s.players[att.side] && s.players[att.side].elixir != null && E()._ && E()._.elixirOn && E()._.elixirOn(s)));
+    var elxOn = !mechV2 && !!(sups || (s.players && s.players[att.side] && s.players[att.side].elixir != null && E()._ && E()._.elixirOn && E()._.elixirOn(s)));
     var elxAtt = null, elxDef = null;
     if (elxOn) {
       elxAtt = elixirStrip(Math.min(5, s.players[att.side].elixir || 0), tmAtt); pAtt._bdgs.appendChild(elxAtt);
@@ -1485,6 +1521,11 @@
     var rays = h('div.res-rays');
     var dieSize = desk ? 96 : (H <= 700 ? 52 : 64);
     var sAtt = slot4('att', youIsAtt ? 'you' : 'foe', tmAtt, dieSize), sDef = slot4('def', youIsAtt ? 'foe' : 'you', tmDef, dieSize);
+    if (mechV2) {                                                // V2: the modifier lines ride on each fighter's plate
+      rootEl.classList.add('v2l');
+      sAtt.lines = h('div.v2-lines', { 'data-testid': 'v2-lines-att' }); pAtt.appendChild(sAtt.lines);
+      sDef.lines = h('div.v2-lines', { 'data-testid': 'v2-lines-def' }); pDef.appendChild(sDef.lines);
+    }
     var vs = h('div.vs.stroke-sm', { 'data-testid': 'vs' }, 'VS');
     var margin = h('div.margin-chip.stroke-sm', { 'data-testid': 'margin' }, '');
     var chips = h('div.odds-chips', { 'data-testid': 'odds-chips' });
@@ -1551,7 +1592,7 @@
     function oddsFor(slot, power) {
       var op = opOf(slot, power);
       if (op) return op.odds;
-      try { return E().odds(s, from, to, { special: slot === 'charge', super: slot === 'hero', power: !!power }); } catch (e) { return slot === 'charge' ? oS : o0; }
+      try { return E().odds(s, from, to, { special: slot === 'charge', super: slot === 'hero', skill2: slot === 'skill' ? true : null, power: !!power }); } catch (e) { return slot === 'charge' ? oS : o0; }
     }
     /** arm an option: chips, the plate's headline, the readout preview, PERFECT ghost / MAX, elixir preview, banner */
     C.arm = function (slot, quiet) {
@@ -1559,6 +1600,7 @@
       if (slot === 'charge' && !sups && !oS) slot = 'plain';
       C.armed = slot; C.special = slot === 'charge'; C.super = slot === 'hero';
       var op = opOf(slot), o = oddsFor(slot, false);
+      C.skill2 = slot === 'skill' && op ? op.id : null;                // V2 §7: the class skill rides on the attack as skill2
       if (supRow) {
         supRow.dataset.armed = slot;
         Object.keys(C.supBtn).forEach(function (k) { var b = C.supBtn[k]; b.classList.toggle('on', k === slot); b.setAttribute('aria-checked', String(k === slot)); });
@@ -1568,6 +1610,7 @@
       hitChip.textContent = (slot === 'plain' ? '⚔ ' : '⚡ ') + headTxt(o);
       sAtt.preview(o && o.atk ? o.atk.mod : 0, o ? supAimOf(o.atk && o.atk.lines) : 0);
       sDef.preview(o && o.def ? o.def.mod : 0);
+      if (mechV2) { sAtt.setLines(o && o.atk && o.atk.lines); sDef.setLines(o && o.def && o.def.lines); }
       sDef.ro.classList.toggle('pierced', !!(op && op.type === 'pierce'));
       ring.setMax(maxed());
       if (elxAtt) elxAtt.preview(op ? op.cost : 0);
@@ -1611,6 +1654,62 @@
     if (C.geo || !C.v4) return Promise.resolve();
     return C._geoP || Promise.resolve();
   }
+  /** V2 (docs/V2-mechanics.md §3–§4, QA #3): short ribbons on the plates for what this blow earned — a rank, a name (fame),
+   *  Slayer, Last stand, a pip gained / shattered. Once per battle. */
+  var RIB_KEY = { rank: null, fame: 'v2.rib.fame', slayer: 'v2.rib.slayer', stand: 'v2.line.stand', pip: 'v2.ev.pip', crack: 'v2.ev.crack' };
+  function v2Ribbons(C, ev, related, fast) {
+    if (!BC.v2ui || !BC.v2ui.notesOf || C._v2rib) return;
+    var notes = BC.v2ui.notesOf(related || []);
+    if (!notes.length) return;
+    C._v2rib = true;
+    notes.forEach(function (n, i) {
+      var pl = n.id === C.att.id ? C.pAtt : (n.id === C.def.id ? C.pDef : null);
+      if (!pl || !(n.kind in RIB_KEY)) return;
+      if (n.kind === 'rank' && notes.some(function (m) { return m.kind === 'fame' && m.id === n.id; })) return;   // the name says it
+      var row = pl.querySelector('.v2-rib') || pl.appendChild(h('div.v2-rib', { 'data-testid': 'v2-rib' }));
+      pl.classList.add('ribbed');
+      var txt = RIB_KEY[n.kind] ? T(RIB_KEY[n.kind]) : n.text;
+      var r = h('span.v2r.k-' + n.kind + '.stroke-sm', { 'data-kind': n.kind }, txt);
+      row.appendChild(r);
+      if (!fast && r.animate) r.animate([{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'scale(1.12)', offset: 0.7 }, { opacity: 1, transform: 'scale(1)' }], { duration: 320, delay: i * 120, easing: 'cubic-bezier(.34,1.56,.64,1)', fill: 'backwards' });
+    });
+  }
+  /** a piece's UI name by id (the post state, else the pre-battle one for a fallen piece) */
+  function v2Name(ctx, id) {
+    var q = null;
+    [ctx && ctx.state, ctx && ctx.prev].forEach(function (st) { if (!q && st && st.board) st.board.forEach(function (x) { if (x && x.id === id) q = x; }); });
+    if (!q) return null;
+    try { return ui().charOf(q, ctx.state).name; } catch (e) { return null; }
+  }
+  /** V2 §4: the post-battle lines that replace a stock quip — «Slayer» for the one who felled a named veteran, «Last stand»
+   *  for the named veteran left at 1 ❤ ({att, def} → text) */
+  function v2Quips(C, ev, related) {
+    var out = {};
+    (related || []).forEach(function (x) {
+      var who = x.id === C.att.id ? 'att' : (x.id === C.def.id ? 'def' : null);
+      if (!who) return;
+      if (x.t === 'slayer') out[who] = T('v2.q.slayer');
+      if (x.t === 'lastStand2') out[who] = T('v2.q.stand');
+    });
+    return out;
+  }
+  /** V2 §3–§4, §7 (QA #3): after a battle the board says what changed — a rank / a pip float over the piece, a name (fame),
+   *  Slayer, Last stand or the Banner in the bubble over the board (the two most important) */
+  var NOTE_RANK = { slayer: 0, fame: 1, stand: 2, banner: 3 };
+  function v2Board(V, evs, ctx) {
+    if (!V || !BC.v2ui || !BC.v2ui.notesOf) return;
+    var notes = BC.v2ui.notesOf(evs || [], function (id) { return v2Name(ctx, id); });
+    if (!notes.length) return;
+    var k = kOf();
+    notes.filter(function (n) { return !n.big; }).forEach(function (n, i) {
+      if (!V.floatText || !n.id) return;
+      setTimeout(function () { try { V.floatText(n.id, n.text, 'v2f v2f-' + n.kind); } catch (e) { /* the screen went away */ } }, i * 260 * (k || 0));
+    });
+    var big = notes.filter(function (n) { return n.big; }).sort(function (a, b) { return NOTE_RANK[a.kind] - NOTE_RANK[b.kind]; }).slice(0, 2);
+    if (big.length && V.notice) V.notice(big.map(function (n) { return n.text; }).join(' · '), 3000);
+  }
+  /** V2 (docs/V2-mechanics.md §7): the VFX cell of each class skill */
+  var SK2_VFX = { charge: 'fx_charge', volley: 'fx_volley', ram: 'fx_stomp', banner: 'fx_drum' };
   /** the super's own share of the attacker's mod (the ⚡ part of the readout: «13 +2 ⚡+1 = 16») */
   function supAimOf(lines) { var n = 0; (lines || []).forEach(function (l) { if (l.kind === 'special') n += l.value; }); return n; }
 
@@ -1624,7 +1723,8 @@
     var deathAtt = related.filter(function (x) { return x.t === 'death' && x.id === att.id; })[0];
     var starEv = related.filter(function (x) { return x.t === 'star' || x.t === 'legend'; })[0];
     var kAnim = rm ? 1 : (k || 1);                     // choreography scale (ms × kAnim)
-    var o = null; try { o = E().odds(C.s, C.from, C.to, { special: !!ev.special, power: !!ev.power, super: !!ev.super }); } catch (e) { o = null; }
+    var sk2 = (ev.v2 && ev.v2.skill2) || ev.skill2 || null;      // V2 §7: the class skill used in this attack
+    var o = null; try { o = E().odds(C.s, C.from, C.to, { special: !!ev.special, power: !!ev.power, super: !!ev.super && !sk2, skill2: sk2 }); } catch (e) { o = null; }
     var fA = ev.faces ? ev.faces[0] : ev.face, fD = ev.faces ? ev.faces[1] : 10;
     var mA = ev.mods ? ev.mods.att : 0, mD = ev.mods ? ev.mods.def : 0;
     var supA = supAimOf(ev.lines && ev.lines.att);
@@ -1649,7 +1749,8 @@
     var C0 = C;
     // the option that was used (super / «Натиск»): its record drives the elixir drain, the VFX and the after-effects
     var opUsed = null;
-    if (ev.super || ev.special) {
+    if (sk2) opUsed = (C.opOf && C.opOf('skill')) || { slot: 'skill', id: sk2, type: sk2, cost: 0, vfx: SK2_VFX[sk2] || 'fx_charge', name: (D().SKILLS_V2 && Object.keys(D().SKILLS_V2).map(function (c) { return D().SKILLS_V2[c]; }).filter(function (x) { return x.id === sk2; })[0] || {}).name || null, fx: 'sk2.' + sk2 + '.desc' };
+    else if (ev.super || ev.special) {
       opUsed = (C.opOf && C.opOf(ev.special ? 'charge' : 'hero')) || null;
       if (!opUsed) { var su0 = null; try { su0 = ev.special ? (D().superFor ? D().superFor(null) : null) : (D().superFor ? D().superFor(att) : null); } catch (e) { su0 = null; } if (su0) opUsed = { slot: ev.special ? 'charge' : 'hero', id: su0.id, type: su0.type, cost: su0.cost, vfx: su0.vfx, name: su0.name, line: su0.line, fx: 'sup.fx.' + su0.type }; }
     }
@@ -1732,7 +1833,8 @@
       C.sAtt.el.appendChild(h('span.pf-chip', T('fx.perfectChip')));
     }
     if (ev.special) C.sAtt.el.appendChild(h('span.pf-chip.sp', '⚡ +3'));
-    if (ev.super && opUsed) C.sAtt.el.appendChild(h('span.pf-chip.sp.sup', { 'data-testid': 'sup-chip' }, '⚡ ' + nameOf(opUsed.name)));
+    if ((ev.super || sk2) && opUsed && opUsed.name) C.sAtt.el.appendChild(h('span.pf-chip.sp.sup', { 'data-testid': 'sup-chip' }, '⚡ ' + nameOf(opUsed.name)));
+    if (C.mechV2) { C.sAtt.setLines(ev.lines && ev.lines.att); C.sDef.setLines(ev.lines && ev.lines.def); }   // V2: the lines of the real throw
     // V5: the elixir it costs drains right-to-left (120 ms a drop) and the super's VFX plays from the attacker's side
     if (opUsed && C.elxAtt && opUsed.cost) C.elxAtt.drain(opUsed.cost, rm ? 0 : 120 * kAnim, true);
     if (opUsed && !skipped) vfxThrow(C, opUsed.slot === 'charge' ? { vfx: 'fx_charge' } : opUsed, kAnim);
@@ -1914,7 +2016,14 @@
       });
     }
     var badgeAt = ev.kind === 'none' ? R + RB.badge * kAnim : drainEnd + RB.koAfter * kAnim;
-    if (!victor || ev.dmgAtt) TL.at(badgeAt, function (fast) {
+    if (C.mechV2) TL.at(badgeAt, function (fast) {
+      // V2 (docs/V2-mechanics.md §3–§4, QA #2/#3): the plates show what the blow changed — a pip gained / shattered, a rank, grit
+      if (qDef) C.pDef.setV2(qDef, !(fast || rm));
+      if (qAtt) C.pAtt.setV2(qAtt, !(fast || rm));
+      v2Ribbons(C, ev, related, fast || rm);
+      if (!fast && ev.v2 && ev.v2.pips && qDef && (qDef.pips || 0) > (def.pips || 0)) A().sound('shield');
+    });
+    else if (!victor || ev.dmgAtt) TL.at(badgeAt, function (fast) {
       if (ev.kind === 'none' && qDef) { C.pDef._bdgs._earn('shield', qDef.blocks || 0, fast || rm); if (!fast) A().sound('shield'); }
       if (ev.dmgDef && qDef) { C.pDef._bdgs._earn('drop', qDef.wounds || 0, fast || rm); if (!fast) A().sound('wound'); }
       if (ev.dmgAtt && qAtt) { C.pAtt._bdgs._earn('drop', qAtt.wounds || 0, fast || rm); if (!fast) A().sound('wound'); }
@@ -1922,7 +2031,8 @@
     });
     // V5 quips after the result: K.O. → the fallen hero's «lose» as it falls, then the victor's «win»; else winner, then loser
     var winWho = victor ? victor : (attWins ? 'att' : 'def'), loseWho = winWho === 'att' ? 'def' : 'att';
-    function postSay(who, kind) { var q = quip(C, who, kind, { post: true }); if (q) postQuip = true; return q; }
+    var v2say = C.mechV2 ? v2Quips(C, ev, related) : {};        // V2 §4: «Slayer» for the winner, «Last stand» for the one at 1 ❤
+    function postSay(who, kind) { var q = quip(C, who, kind, { post: true, text: v2say[who] || null }); if (q) postQuip = true; return q; }
     // K.O.: dissolve, dust, K.O. line, ⭐ flyer into the victor's ⭐ pill, "+N pts", victor hop + cry
     if (victor) {
       var vicFig = victor === 'att' ? C.fAtt : C.fDef, losFig = victor === 'att' ? C.fDef : C.fAtt;
@@ -1946,7 +2056,8 @@
         flyer('⭐', feetOf(losFig), feetOf(vicFig), RB.koStarFly * kAnim, 'star small ground');     // V41 (N5): along the ground, never across a face
       }, true);
       TL.at(koAt + RB.koEarn * kAnim, function (fast) {
-        vicPl._bdgs._earn('star', vicP ? (vicP.kos || 0) : 1, fast || rm);
+        if (C.mechV2) { if (vicP) vicPl.setV2(vicP, !(fast || rm)); v2Ribbons(C, ev, related, fast || rm); }   // V2: rank / XP, not a ⭐ count
+        else vicPl._bdgs._earn('star', vicP ? (vicP.kos || 0) : 1, fast || rm);
         if (!fast) A().sound('star', { army: victor === 'att' ? armyAtt : armyDef });
       });
       if (pts && V && V.scoreTarget) TL.at(koAt + RB.koPts * kAnim, function () {
@@ -2277,7 +2388,7 @@
     if (!C || !C.geo || !quipsOn() || (C.root && !C.root.parentNode)) return null;
     var g = C.geo, L = g.laneQ;
     if (!L) return null;
-    var p = who === 'att' ? C.att : C.def, text = quipLine(C, p, kind);
+    var p = who === 'att' ? C.att : C.def, text = o.text || quipLine(C, p, kind);
     if (!text) return null;
     var fig = g.fig[who], team = who === 'att' ? C.tmAtt : C.tmDef, cx = (fig[0] + fig[2]) / 2, left = cx < g.W / 2, slot = left ? 'L' : 'R';
     var QT = (TS() || {}).quips || { preMin: 1800 }, now = performance.now();
@@ -2371,15 +2482,21 @@
     C.supBtn = {};
     ops.forEach(function (op) {
       if (op.slot === 'charge' && !op.affordable) return;
+      // V2 (docs/V2-mechanics.md §7, QA #10): a class skill that adds nothing here (Ram / Charge on a 1-❤ target) is not offered —
+      // it would burn the one use per match; Volley's gain is the backfire it removes, so the button says so
+      var gain = BC.v2ui && BC.v2ui.skillGain ? BC.v2ui.skillGain(op) : null;
+      if (gain === 'none') op = Object.assign({}, op, { affordable: false, available: false, why: 'noGain' });
       var hd = headOf(op.odds), b = h('button.sup-b.s-' + op.slot, { type: 'button', role: 'radio', 'data-testid': 'sup-' + op.slot, 'data-cost': String(op.cost), 'data-p': String(hd.p), 'data-kind': hd.kind, 'aria-checked': 'false' });
       if (op.slot !== 'plain') b.appendChild(vfxArt(op.vfx || 'fx_charge', true));
       var top = h('span.sb-n.stroke-sm', op.slot === 'plain' ? '⚔ ' + supName(op) : (op.slot === 'charge' ? '⚡ ' : '') + supName(op));
       var line2 = h('span.sb-s');
       if (op.cost) line2.appendChild(pipsEl(op.cost, Math.min(op.cost, el)));
+      if (op.slot === 'skill') { top.appendChild(h('span.sb-once', { title: T('sk2.once') }, '1×')); b.setAttribute('title', nameOf(op.desc) + ' · ' + T('sk2.once')); }
       var kw = T(hd.kind === 'wound' ? 'fx.chip.wound' : 'fx.chip.ko', { p: '' }).replace('%', '').trim();      // «Сражён» / «Рана»
       line2.appendChild(h('b', h('span.sb-k', kw + ' '), hd.p + '%'));
+      var nobf = gain === 'nobf' ? h('small.sb-nobf', { 'data-testid': 'sk2-nobf' }, T('sk2.nobf')) : null;
       b.setAttribute('aria-label', (op.slot === 'plain' ? T('sup.plain') : supName(op)) + ' · ' + T(hd.kind === 'wound' ? 'fx.chip.wound' : 'fx.chip.ko', { p: hd.p }) + (op.cost ? ' · ' + T('sup.cost', { n: op.cost }) : ''));
-      b.appendChild(h('span.sb-t', top, line2));
+      b.appendChild(h('span.sb-t', top, line2, nobf));
       if (!op.affordable) { b.classList.add('poor'); b.setAttribute('aria-disabled', 'true'); }
       b._op = op;
       C.supBtn[op.slot] = b; row.appendChild(b);
@@ -2424,6 +2541,9 @@
     (C.quips || []).forEach(function (q) { if (q._phase === 'pre' && (!q._box || hit(q._box, bb, -2))) quipHide(q); });
     if (!reduced() && b.animate) b.animate([{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'scale(1.08)', offset: 0.7 }, { opacity: 1, transform: 'scale(1)' }], { duration: 360, easing: 'cubic-bezier(.34,1.56,.64,1)' });
     b._t = setTimeout(function () { b.classList.add('hold'); }, 600);
+    // V2 (docs/V2-mechanics.md §7, QA #9): on short phones the banner sits on both faces while STOP waits — the armed button
+    // already says what is armed, so the banner fades after its stamp
+    if (C.mechV2 && C.human && !g.laneA) setTimeout(function () { if (C.banner === b) hideBanner(C); }, reduced() ? 900 : 1300);
     C.banner = b;
     return b;
   }
@@ -2607,6 +2727,9 @@
       var tag = h('div.win-tag.stroke-sm', T('fx.winner'));
       tag.style.left = cx + 'px'; tag.style.top = (p.y - S * 0.12) + 'px';
       layer.appendChild(tag);
+      // QA #12: a WINNER! tag over an a- / h-file troop was cut by the board's edge — slide it in (the tag is centred on cx)
+      var tw = tag.offsetWidth, LW = layer.clientWidth;
+      if (tw && LW && (cx - tw / 2 < 2 || cx + tw / 2 > LW - 2)) tag.style.left = Math.round(Math.max(tw / 2 + 2, Math.min(LW - tw / 2 - 2, cx))) + 'px';
       var cols = CONF_COLORS[team] || CONF_COLORS.tk;
       /* V52:speed (round 3) — 20 pieces on 6-keyframe paths (was 28 × 11), made over two frames: the 28 animations created in
          one task (with the move-in hop and the victor's pop) were a 60–125 ms task at CPU ×4 on the board right after a K.O. */
@@ -2890,6 +3013,7 @@
                hold it ~1 s: hop 440 ms + up to 600 ms of winner moment before the AI could start / the board unlocked) */
             var after = moveIn && k ? B.hop(moveIn.id, moveIn.from, moveIn.to) : Promise.resolve();
             after.then(function () {
+              if (ev.v2) v2Board(V, related, ctx);                         // V2 §3–§4: rank / fame / Slayer / pips / Last stand / Banner (after the move-in hop)
               if (!res || !k) return null;
               var zone = res.zone, victorId = res.deathDef ? ev.attId : (res.deathAtt ? ev.defId : null);
               var team = function (id) { var pc = ctx.state.board.filter(function (q) { return q && q.id === id; })[0]; return pc ? ui().team(pc.side, ctx.state) : 'tk'; };

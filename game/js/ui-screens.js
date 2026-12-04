@@ -669,7 +669,9 @@
       var strip = h('div.ko-strip');
       r.rankUps.forEach(function (ru) {
         var nm = charOfQ(pieceById(ru.id)).name;
-        strip.appendChild(h('span.chip.rankup', T('res.rankUp', { name: nm, rank: T('rank.' + ru.rank).toUpperCase() })));
+        // V2 (docs/V2-mechanics.md §4): «→ VETERAN!» read like the in-match named veteran — say it is the career rank
+        var v2r = !!(BC.engine && BC.engine.mech && BC.engine.mech(s) === 'v2');
+        strip.appendChild(h('span.chip.rankup', T(v2r ? 'res.careerUp' : 'res.rankUp', { name: nm, rank: T('rank.' + ru.rank).toUpperCase() })));
       });
       col.appendChild(strip);
     }
@@ -710,8 +712,20 @@
     var view = ui().seg(A().VIEWS.map(function (v) { return { v: v, label: T('view.' + v) }; }), S.view, function (v) { A().setView(v); }, 'set-view');
     view.setAttribute('data-testid', 'set-view');
     ui().live(view, 'bc:view', function () { Array.prototype.forEach.call(view.children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.v === A().settings.view)); }); });
+    // V2 (docs/V2-mechanics.md): the rules row — label + V1 · V2 on one line, what it means under it; in a running match a
+    // note that the new rules start with the next match (the match being played keeps its own)
+    var mechD = h('small.mech-d', { 'data-testid': 'mech-d' }, T('mech.' + A().settings.mech + '.d'));
+    var mm = M(), mRun = !!(mm && mm.view && mm.state && !mm.state.over && !mm.lesson && BC.engine && BC.engine.mech);
+    var mechN = mRun ? h('small.mech-n', { 'data-testid': 'mech-next' }) : null;
+    var mechNote = function () {
+      mechD.textContent = T('mech.' + A().settings.mech + '.d');
+      if (mechN) { var cur = BC.engine.mech(mm.state); mechN.textContent = T('mech.now', { v: cur.toUpperCase() }) + (cur !== A().settings.mech ? ' · ' + T('mech.next') : ''); }
+    };
+    mechNote();
+    ui().live(mechD, 'bc:mech', mechNote);
     return h('div.set-panel',
       row(T('set.volume'), vol),
+      h('div.set-mech-row', row(T('mech.set'), ui().mechSeg('set-mech'), 'mech'), mechD, mechN),   // V2 (docs/V2-mechanics.md): MECHANICS V1 · V2
       row(T('set.view'), view, 'wrap'),
       row(T('bm.set'), ui().boardSeg('set-bm'), 'wrap'),
       row(T('adv.set'), onOff(S.advisor !== false, function (v) { A().setAdvisor(v); })),

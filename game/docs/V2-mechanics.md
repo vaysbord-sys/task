@@ -27,7 +27,8 @@ Keep the existing battle screen, dice, bands UI and timing (owner likes the curr
 ## 3. Growth — no cap, chess-logical
 - Value: P1 N3 B3 R5 Q9 (K counts 4 for XP purposes).
 - **XP** on a kill = victim value / own value; on a non-lethal blow = one third of that. (Queen kills pawn: 0.11. Pawn kills Queen: 9.)
-- **Rank** thresholds (total XP): 1, 3, 6, 10, 15, 21, 28 … (n(n+1)/2). No cap. Each rank = +1 to A.
+- **Rank** thresholds (total XP): 1, 2, 4, 6, 9, 12, 16, 20, 25 … (floor((r+1)²/4)). No cap. Each rank = +1 to A.
+  (Tuned by the 200-match AI sim: the original n(n+1)/2 gave a rank-3 veteran in only 26–30 % of games. Pending owner sign-off.)
 - **Armour pips (defence):** every enemy attack that misses or backfires against a piece gives it 1 armour pip (shield gift = 1 pip).
   Each pip = +1 to D. Any landed blow shatters ONE pip. **Total defence bonus from all sources ≤ +3** (King: his +2 counts).
 - Promotion keeps XP, rank, pips, name.

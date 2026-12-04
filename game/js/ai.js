@@ -1537,7 +1537,9 @@
   };
   const BV2 = { P: 1, N: 3, B: 3, R: 5, Q: 9, K: 0 };
   const WIN2 = 60, KHP2 = 1.4, SKILL_COST2 = 0.45;
-  const TUNE2 = { expo: 0.08, qrisk: 1, qtax: 0 };          // tuning hook (self-play experiments): the price of a turn exposed, per value point
+  // tuning hooks: expo = the price of a turn exposed, per value point; qtax = V2 (docs/V2-mechanics.md §10) premium on a root
+  // Queen attack — 0.2 brings the Queen's kill share from ~1.7× to ~1.2× the average N/B/R (200 warlord + veteran self-play)
+  const TUNE2 = { expo: 0.08, qrisk: 1, qtax: 0.2 };
   const LO2 = { cards: false, strikes: false, fate: false, skills: false, skills2: true };
   function val2(p, hp) {
     if (hp == null) hp = p.hp;

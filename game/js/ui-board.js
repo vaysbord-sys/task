@@ -138,7 +138,9 @@
       // objective marker), the badge pills and the Hybrid chess-sign disc, all kept in the strip under the feet.
       u.bdgs = h('div.u-bdgs');
       u.gly = h('div.u-gly');
+      u.v2 = h('div.u-v2', { 'aria-hidden': 'true' });             // V2 (docs/V2-mechanics.md §8): rank / gifts / armour / grit
       u.st = h('div.u-st', { 'data-id': p.id }, u.hpw, u.bdgs, u.gly);
+      u.st.appendChild(u.v2);
       stLayer.appendChild(u.st);
       u.counts = {};
       return u;
@@ -158,7 +160,8 @@
          invalidations those writes schedule) although a ply changes two or three of them */
       var team0 = ui().team(p.side, state);
       var ukey = [p.cls, p.side, sq, team0, ch.shade ? 1 : 0, ch.rival ? 1 : 0, V.bottom, ch.mirror ? 1 : 0, ch.art, ch.name, p.hp, p.maxHp, p.stars, p.kos, p.blocks, p.wounds,
-        p.leader ? 1 : 0, p.courier ? 1 : 0, p.promoted ? 1 : 0, p.hunter ? 1 : 0, hasSkill(p, 'courier') ? 1 : 0, u.bolt ? 1 : 0, V.dualOn ? 1 : 0, V.dualSide, V.sq, V.N, V.flipped ? 1 : 0, hybrid() ? 1 : 0].join('|');
+        p.leader ? 1 : 0, p.courier ? 1 : 0, p.promoted ? 1 : 0, p.hunter ? 1 : 0, hasSkill(p, 'courier') ? 1 : 0, u.bolt ? 1 : 0, V.dualOn ? 1 : 0, V.dualSide, V.sq, V.N, V.flipped ? 1 : 0, hybrid() ? 1 : 0,
+        BC.v2ui ? BC.v2ui.badgeKey(p) : ''].join('|');
       if (u.ukey === ukey && u.sqName === sq) { u.piece = p; return; }
       u.ukey = ukey;
       u.sqName = sq; u.piece = p;
@@ -203,18 +206,40 @@
         if (p.hunter || /^p2-hunter/.test(p.id)) u.hp.insertBefore(h('span.u-pip.skull', ui().icon('skull')), u.hp.firstChild);
       }
       badges(u, p);
+      v2Badges(u, p);
       place(u);
+    }
+    /* V2 (docs/V2-mechanics.md §8): the tiny strip over the HP bar (rank chevrons, sword / shield gifts, armour pips, grit ember,
+       last stand, banner) and the aura of a named veteran (rank ≥ 3); exposed troops look a little shaken */
+    function v2Badges(u, p) {
+      var key = BC.v2ui ? BC.v2ui.badgeKey(p) : '';
+      if (u.v2Key === key) return;
+      var had = u.v2Kinds || null;
+      u.v2Key = key;
+      u.v2.innerHTML = '';
+      var row = key && BC.v2ui ? BC.v2ui.badgesEl(p) : null;
+      if (row) u.v2.appendChild(row);
+      // a badge that is new or grew (rank up, a pip gained, grit) pops, like the V1 counters did
+      var now = {};
+      if (row) Array.prototype.forEach.call(row.children, function (b) {
+        var kd = b.dataset.kind, n = +b.dataset.n || 0; now[kd] = n;
+        if (had && n > (had[kd] || 0) && !BC.app.reducedMotion() && b.animate) b.animate([{ transform: 'scale(0)' }, { transform: 'scale(1.5)', offset: 0.6 }, { transform: 'scale(1)' }], { duration: 320, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+      });
+      u.v2Kinds = now;
+      u.st.classList.toggle('has-v2', !!row);
+      u.el.classList.toggle('fame', !!(p && p.fame));
+      u.el.classList.toggle('exposed', !!(p && p.exposed));
     }
     /* badges (V3 §4.8): ⚡ (selected troop, special ready) ⭐ K.O. 🛡 blocks 🩸 wounds; max 3 (Hybrid 2), "+N" overflow;
        the count digit only when the badge is ≥ 18 px. A badge pops when its counter rises. */
     function hybrid() { return document.documentElement.getAttribute('data-view') === 'hybrid'; }
     function badges(u, p) {
       if (!BC.glyphs) return;
-      var kinds = [];
+      var kinds = [], v1c = p.xp === undefined;       // V2 (docs/V2-mechanics.md §8): no V1 ⭐ / 🛡 / 🩸 counters on a V2 piece
       if (u.bolt) kinds.push(['bolt', 1]);
-      if (p.kos) kinds.push(['star', p.kos]);
-      if (p.blocks) kinds.push(['shield', p.blocks]);
-      if (p.wounds) kinds.push(['drop', p.wounds]);
+      if (p.kos && v1c) kinds.push(['star', p.kos]);
+      if (p.blocks && v1c) kinds.push(['shield', p.blocks]);
+      if (p.wounds && v1c) kinds.push(['drop', p.wounds]);
       // V41 (owner N5): small pills in the HP-bar row under the feet (never over the body); the bar shortens to make room
       var max = hybrid() ? 2 : 3, b = Math.max(10, Math.min(16, V.sq * 0.22)), digits = b >= 15;
       // V42: Hybrid shares the strip with the chess-sign disc; on small squares keep ≥ 8 px of HP bar (else "+N" folds the rest)

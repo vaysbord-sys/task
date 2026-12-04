@@ -232,7 +232,8 @@
     o = o || {};
     var row = h('div.bdgs' + (o.cls ? '.' + o.cls : ''), { 'data-testid': o.testid || 'plate-badges' });
     var pills = {};
-    BADGE_KINDS.forEach(function (bk) {
+    // V2 (docs/V2-mechanics.md §8): o.none — no V1 pills (a V2 piece shows its own badges in the same row)
+    (o.none ? [] : BADGE_KINDS).forEach(function (bk) {
       var b = h('span.bdg.k-' + bk[0], { 'data-testid': 'badge-' + bk[0], 'data-n': '0', title: T('badge.' + bk[0]) });
       if (BC.glyphs) BC.glyphs.put(b, BC.glyphs.badge(bk[0], 0));
       b.appendChild(h('b', '0'));
@@ -240,6 +241,7 @@
     });
     row._set = function (q, counts) {
       BADGE_KINDS.forEach(function (bk) {
+        if (!pills[bk[0]]) return;
         var n = counts && counts[bk[0]] != null ? counts[bk[0]] : ((q && q[bk[1]]) || 0), b = pills[bk[0]];
         b.dataset.n = String(n); b.lastChild.textContent = String(n);
         b.classList.toggle('zero', !n); b.hidden = !n && !o.zeros;
@@ -423,11 +425,14 @@
 
   var VIEWS = ['cinematic', 'hybrid', 'classic'];
   var SETTINGS0 = { v: 1, volume: 0.7, muted: false, vibration: true, speed: 'normal', reducedMotion: false, view: 'cinematic', cries: false, battleAuto: 2,
-    boardMode: 'v1', advisor: true };
+    boardMode: 'v1', advisor: true, mech: 'v2' };
   function normView(v) { return VIEWS.indexOf(v) >= 0 ? v : 'cinematic'; }
   /* V5:board — board mode V1 (one view for everyone) / V2 (the side to move turns into chess pieces, the rest stay heroes) */
   var BOARD_MODES = ['v1', 'v2'];
   function normBoardMode(v) { return BOARD_MODES.indexOf(v) >= 0 ? v : 'v1'; }
+  /* V2 (docs/V2-mechanics.md): the rules version of new v4 matches — V1 (frozen) / V2 (default) */
+  var MECHS = ['v1', 'v2'];
+  function normMech(v) { return MECHS.indexOf(v) >= 0 ? v : 'v2'; }
   var LESSON_IDS = ['move', 'fight', 'special', 'win'];
   function progress0() {
     return { v: 1, matches: 0, wins: 0, draws: 0, lossStreak: 0, career: {}, cardsUnlocked: false, tutorialDone: false, lastSetup: null, hints: {},
@@ -482,6 +487,13 @@
   function setAdvisor(on) {
     settings.advisor = !!on; saveSettings();
     if (hasDOM) document.dispatchEvent(new CustomEvent('bc:advisor', { detail: { on: settings.advisor } }));
+  }
+  /** V2 (docs/V2-mechanics.md): the MECHANICS toggle V1 / V2 (bc1.settings.mech); a match already running keeps its rules */
+  function setMech(v) {
+    v = normMech(v);
+    if (settings.mech === v) return;
+    settings.mech = v; saveSettings();          // the in-match settings sheet says the match being played keeps its rules (mech.next)
+    if (hasDOM) document.dispatchEvent(new CustomEvent('bc:mech', { detail: { mech: v } }));
   }
   function setCries(on) { settings.cries = !!on; settings.criesV41 = true; saveSettings(); }
   function reducedMotion() { return hasDOM && document.documentElement.getAttribute('data-motion') === 'reduced'; }
@@ -631,7 +643,7 @@
   // ================================================================== match controller (BC.match)
   function E() { return BC.engine; }
   var M = { state: null, script: null, meta: null, stats: null, busy: false, view: null, finished: false, ui: null, _aiToken: 0, guide: null,
-    paused: false, _pauseP: null, _unpause: null, lesson: null, _playing: false, _playSeq: 0 };
+    paused: false, _pauseP: null, _unpause: null, lesson: null, _playing: false, _playSeq: 0, prelude: null };
   /* pause (§4.6): the AI and event playback wait while the pause sheet / ☰ panel is open; the clock holds too */
   M.pause = function () {
     clock.pause('menu');
@@ -661,7 +673,9 @@
   /** the side drawn at the bottom: the human (vs AI) or always p1 (vs Friend: no board flip, §4.9) */
   M.bottomSide = function () { if (!M.state) return 'p1'; return M.state.cfg.human.length === 1 ? M.state.cfg.human[0] : 'p1'; };
   M.flipped = function () { return M.bottomSide() === 'p2'; };
-  M.myTurn = function () { return !!(M.state && !M.state.over && M.isHuman(M.state.turn) && !M.busy && !(M.lesson && M.lesson.done)); };
+  M.myTurn = function () { return !!(M.state && !M.state.over && !M.prelude && M.isHuman(M.state.turn) && !M.busy && !(M.lesson && M.lesson.done)); };
+  /** V2 (docs/V2-mechanics.md): the rules version new v4 matches get from the settings toggle ('v1' | 'v2') */
+  M.mech = function () { return normMech(settings.mech); };
   M.hotseat = function () { return !!(M.state && M.state.cfg.human.length > 1); };
   M.speed = speed;
   M.tierHas = function (flag) {
@@ -704,7 +718,7 @@
   M.start = function (opts) {
     if (!lateReady()) { lateSplash(); lateP().then(function () { if (lateWant === '') { lateWant = null; M.start(opts); } }); return; }   // V52:speed — built page: rules + battle screen still loading
     opts = opts || {};
-    M.script = null;
+    M.script = null; M.prelude = null;
     var seed = opts.seed != null ? opts.seed >>> 0 : (params.seed != null ? (+params.seed >>> 0) : randomSeed());
     var kind = opts.kind || (opts.tutorial ? 'lesson' : (opts.opponent === 'hotseat' ? 'friend' : 'quick'));
     var ids = armyIds();
@@ -714,26 +728,65 @@
       var C = BC.campaign;
       if (C && typeof C.buildCfg === 'function') {
         var mc = C.buildCfg(opts.mission, army);
-        M.begin(E().newMatch(mc), { kind: 'mission', mission: opts.mission, opponent: (mc.ai && (mc.ai.p2 || mc.ai.p1)) || 'veteran', army: army, humanSide: 'p1' });
+        if (mc.tier === 'v4') mc.mech = M.mech();                 // V2 (docs/V2-mechanics.md): campaign skirmishes read the toggle
+        var ms = E().newMatch(mc);
+        M.begin(ms, { kind: 'mission', mission: opts.mission, opponent: (mc.ai && (mc.ai.p2 || mc.ai.p1)) || 'veteran', army: army, humanSide: 'p1' }, M.preludeFor(mc, ms, { roll: false }));
         return;
       }
       kind = 'quick';
     }
     var hot = kind === 'friend';
     var rival = opts.rival && opts.rival !== 'random' && ids.indexOf(opts.rival) >= 0 && opts.rival !== army ? opts.rival : randomRival(army, seed);
+    var tier = tierFor(), mech = tier === 'v4' ? M.mech() : 'v1';
     var first = E().coinFlip(seed);
-    var humanSide = hot || first === 0 ? 'p1' : 'p2', aiSide = humanSide === 'p1' ? 'p2' : 'p1';
+    // V2 (docs/V2-mechanics.md §6): the Kings' roll decides who moves first, so the player always holds p1 (the bottom)
+    var humanSide = hot || first === 0 || mech === 'v2' ? 'p1' : 'p2', aiSide = humanSide === 'p1' ? 'p2' : 'p1';
     var armies = {}; armies[humanSide] = army; armies[aiSide] = rival;
     var ai = { p1: null, p2: null }; if (!hot) ai[aiSide] = opts.opponent && opts.opponent !== 'hotseat' ? opts.opponent : 'veteran';
-    var tier = tierFor();
     var cfg = { board: 'sekigahara8', tier: tier, mode: hot ? 'hotseat' : 'ai', armies: armies, ai: ai,
       human: hot ? ['p1', 'p2'] : [humanSide], seed: seed, speed: speed(), clock: { ms: matchMs() } };
+    if (tier === 'v4') cfg.mech = mech;
     if (BC.data.TIERS[tier] && BC.data.TIERS[tier].cards) { cfg.decks = { p1: deckFor(armies.p1), p2: deckFor(armies.p2) }; }
-    M.begin(E().newMatch(cfg), { kind: kind, opponent: hot ? 'hotseat' : ai[aiSide], army: army, rival: rival, humanSide: humanSide });
+    var st = E().newMatch(cfg);
+    M.begin(st, { kind: kind, opponent: hot ? 'hotseat' : ai[aiSide], army: army, rival: rival, humanSide: humanSide }, M.preludeFor(cfg, st, { roll: true }));
   };
-  M.begin = function (state, meta) {
+  /* V2 (docs/V2-mechanics.md §5–§6): the pre-match prelude — the General's gifts (each human side on its screen, the AI side
+     placed by E.autoGifts) and the Kings' roll (cfg.first). The match is begun on a gift-less preview state; nothing moves,
+     saves or ticks until BC.v2ui hands back {gifts, first} and the match is rebuilt with cfg.gifts / cfg.first. */
+  /** the prelude record for a fresh V2 match (null under V1): {cfg, sides (human sides with a full gift set), ai (sides
+   *  gifted automatically), roll} — a side whose army lacks a category (custom mission setups) gets no gifts */
+  M.preludeFor = function (cfg, state, o) {
+    o = o || {};
+    if (!state || !E().mech || E().mech(state) !== 'v2') return null;
+    var full = function (side) { return ['sword1', 'shield1', 'sword2', 'shield2'].every(function (k) { return E().giftTargets(state, side, k).length > 0; }); };
+    var sides = [], ai = [];
+    ['p1', 'p2'].forEach(function (side) { if (!full(side)) return; if (state.cfg.human.indexOf(side) >= 0) sides.push(side); else ai.push(side); });
+    var roll = o.roll !== false;
+    if (!sides.length && !ai.length && !roll) return null;
+    return { cfg: Object.assign({}, cfg), sides: sides, ai: ai, roll: roll, ui: null };
+  };
+  /** the prelude is over: rebuild the match with the gifts and the first mover, then play on (the screen stays mounted) */
+  M.finishPrelude = function (res) {
+    var P = M.prelude; if (!P) return false;
+    res = res || {};
+    var c = Object.assign({}, P.cfg, { gifts: res.gifts || null });
+    if (P.roll && (res.first === 'p1' || res.first === 'p2')) c.first = res.first;
+    var st;
+    try { st = E().newMatch(c); } catch (e) { console.error(e); delete c.gifts; st = E().newMatch(c); }
+    M.prelude = null;
+    M._aiToken++;
+    M.state = st; M.busy = false; M._playing = false; M.ui = freshUI();
+    M.meta.first = st.first || 'p1'; M.meta.gifts = st.gifts || null;
+    M.save();
+    if (M.view) { M.refresh(); }
+    M.after();
+    return true;
+  };
+  M.begin = function (state, meta, prelude) {
     M._aiToken++; M.unpause();
     M.state = state; M.finished = false; M.busy = false; M._playing = false;
+    M.prelude = prelude || null;
+    if (M.prelude) M.discard();                                // V2 prelude: the old save goes now (a new match was started)
     M.stats = { kos: {}, attacks: 0 };
     M.meta = Object.assign({ lastMove: null, opponent: 'veteran', startedAt: Date.now(), humanAttacks: 0, yourTurnShown: false }, meta || {});
     if (!M.meta.kind) M.meta.kind = M.script ? 'campaign' : (state.cfg.human.length > 1 ? 'friend' : 'quick');
@@ -751,7 +804,7 @@
     M.save();
   };
   M.save = function () {
-    if (!M.state || M.script || ['tutorial', 'lesson'].indexOf(M.state.cfg.mode) >= 0 || M.meta.kind === 'lesson' || M.meta.kind === 'mission') return;
+    if (!M.state || M.prelude || M.script || ['tutorial', 'lesson'].indexOf(M.state.cfg.mode) >= 0 || M.meta.kind === 'lesson' || M.meta.kind === 'mission') return;
     if (M.state.over) { drop(KEYS.match); return; }
     if (clock.live()) M.meta.clockMs = Math.round(clock.left());
     store(KEYS.match, { v: MATCH_V, kind: 'match', tier: M.state.cfg.tier, state: M.state, meta: M.meta, stats: M.stats, savedAt: Date.now() });
@@ -776,7 +829,7 @@
     if (!validSave(s)) return false;
     M._aiToken++; M.script = null;
     M.state = s.state; M.meta = s.meta || {}; M.stats = s.stats || { kos: {}, attacks: 0 };
-    M.ui = freshUI(); M.busy = false; M.finished = false; M.guide = null; M.lesson = null; M._playing = false;
+    M.ui = freshUI(); M.busy = false; M.finished = false; M.guide = null; M.lesson = null; M._playing = false; M.prelude = null;
     clock.reset(M.state.cfg.clock ? (M.meta.clockMs != null ? M.meta.clockMs : M.state.cfg.clock.ms) : null);
     return true;
   };
@@ -879,9 +932,10 @@
       var a = Object.assign({}, a0);
       if (ch.special) a.special = true;
       if (ch.super && !ch.special) a.super = true;             // V5:battle — the hero's super armed in the battle window
+      if (ch.skill2 && !ch.special) a.skill2 = ch.skill2;      // V2 (docs/V2-mechanics.md §7): the class skill armed in the super row
       if (ch.power) a.power = true;
       var ok = M.act(a, { rolled: true });
-      if (!ok && (a.special || a.power || a.super)) ok = M.act(a0, { rolled: true });   // never lose the turn to a refused option
+      if (!ok && (a.special || a.power || a.super || a.skill2)) ok = M.act(a0, { rolled: true });   // never lose the turn to a refused option
       if (!ok) { clock.resume('cine'); if (BC.fx && BC.fx.closeAll) BC.fx.closeAll(); M.refresh(); }   // V51:debug — no stale STOP screen
       return ok;
     });
@@ -930,6 +984,7 @@
   };
   M.after = function () {
     var s = M.state; if (!s) return;
+    if (M.prelude) { preludeShow(); return; }                // V2 §5–§6: gifts + Kings' roll first (nothing moves meanwhile)
     if (s.over) { M.finish(); return; }
     if (M.lesson && M.lesson.done) return;
     clock.start();
@@ -937,6 +992,14 @@
     if (!M.isHuman(s.turn)) { M.aiTurn(); return; }
     M.beginHumanTurn();
   };
+  /** V2 (docs/V2-mechanics.md §5–§6): open the prelude screens over the match screen (once per mount) */
+  function preludeShow() {
+    var P = M.prelude;
+    if (!P || !hasDOM || !M.view || !M.view.root) return;
+    if (P.ui && P.ui.isConnected) return;
+    if (!BC.v2ui || !BC.v2ui.run) { M.finishPrelude({ gifts: null, first: 'p1' }); return; }
+    P.ui = BC.v2ui.run(M.view.root, M.state, P, function (res) { if (M.prelude === P) M.finishPrelude(res); });
+  }
   M.beginHumanTurn = function () {
     var s = M.state;
     var fresh = M.meta.seenPly !== s.ply;
@@ -1014,7 +1077,7 @@
   M.wdCheck = function (t, env) {
     var W = M._wd, s = M.state;
     env = env || {};
-    var live = !!(s && !s.over && !M.finished && !M.paused && !env.hidden && env.route === 'match' && !(M.lesson && M.lesson.done));
+    var live = !!(s && !s.over && !M.finished && !M.paused && !M.prelude && !env.hidden && env.route === 'match' && !(M.lesson && M.lesson.done));
     if (!live) { W.busy = W.cine = W.ai = W.frozen = null; return null; }
     var overlay = !!(env.sheet || env.hist);
     if (env.cine && !M.busy && !overlay) { if (W.cine == null) W.cine = t; if (t - W.cine >= M.WD_MS.cine) { W.cine = null; return 'cine'; } } else W.cine = null;
@@ -1708,6 +1771,15 @@
     live(el, 'bc:boardmode', function () { Array.prototype.forEach.call(el.children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.v === settings.boardMode)); }); });
     return el;
   }
+  /** V2 (docs/V2-mechanics.md): the MECHANICS segment [V1] [V2] (settings) */
+  function mechSeg(cls) {
+    // V2 (docs/V2-mechanics.md): «V1 · Classic» / «V2 · Growth» — never two bare V1 · V2 rows next to each other (Board mode)
+    var el = seg(MECHS.map(function (v) { return { v: v, node: h('span.mech-in', h('b.mech-v', v.toUpperCase()), h('small.mech-w', T('mech.' + v + '.s'))) }; }), settings.mech, function (v) { setMech(v); }, 'mech-seg' + (cls ? ' ' + cls : ''));
+    el.setAttribute('aria-label', T('mech.set')); el.setAttribute('data-testid', 'mech-seg');
+    Array.prototype.forEach.call(el.children, function (b) { var d = T('mech.' + b.dataset.v + '.d'); b.setAttribute('title', d); b.setAttribute('aria-label', b.dataset.v.toUpperCase() + ': ' + d); });
+    live(el, 'bc:mech', function () { Array.prototype.forEach.call(el.children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.v === settings.mech)); }); });
+    return el;
+  }
   function openHowto() { try { if (BC.screens && BC.screens.howtoCarousel) BC.screens.howtoCarousel(); } catch (e) { console.warn(e); } }
   function openSettings(inMatch) {
     if (inMatch && BC.screens && BC.screens.settingsSheet) { BC.screens.settingsSheet(); return; }
@@ -1860,6 +1932,7 @@
       /* V52:speed — one-time move of the old Tap default to Auto · quick (owner: «всё очень долго»); a later Tap pick sticks */
       if (!settings.autoV52) { if (settings.battleAuto === 0) settings.battleAuto = 2; settings.autoV52 = true; }
       settings.boardMode = normBoardMode(settings.boardMode);                    // V5:board
+      settings.mech = normMech(settings.mech);                                   // V2 (docs/V2-mechanics.md)
       if (typeof settings.advisor !== 'boolean') settings.advisor = true;
       progress = migrateProgress(Object.assign(progress0(), load(KEYS.progress) || {}));
       api.progress = progress;
@@ -1897,7 +1970,7 @@
   var ui = { h: h, icon: icon, cut: cut, btn: btn, iconBtn: iconBtn, langToggle: langToggle, seg: seg, hearts: hearts, hpBar: hpBar, badgeRow: badgeRow, stars: stars, sheet: sheet,
     T: T, TX: TX, lang: lang, setLang: setLang, charOf: charOf, team: team, armyLabel: armyLabel, audioArmy: audioArmy, rankOf: rankOf,
     CAREER_RANKS: CAREER_RANKS, FALLBACK_ART: FALLBACK_ART, fill: fill,
-    topBar: topBar, menuPanel: menuPanel, menuButton: menuButton, clockChip: clockChip, viewSeg: viewSeg, boardSeg: boardSeg, soundBtn: soundBtn, teamOf: teamOf, armyIds: armyIds, isDesk: isDesk, live: live };
+    topBar: topBar, menuPanel: menuPanel, menuButton: menuButton, clockChip: clockChip, viewSeg: viewSeg, boardSeg: boardSeg, mechSeg: mechSeg, soundBtn: soundBtn, teamOf: teamOf, armyIds: armyIds, isDesk: isDesk, live: live };
   var api = {
     settings: settings, progress: progress, params: function () { return params; },
     load: load, store: store, drop: drop, KEYS: KEYS,
@@ -1905,7 +1978,7 @@
     speed: speed, speedK: speedK, sound: sound, haptic: haptic, toggleMute: toggleMute, toast: toast, clearToasts: clearToasts, announce: announce,
     go: go, back: back, current: function () { return currentName; }, routeParams: function (n) { return routeParams[n] || {}; },
     resetProgress: resetProgress, otherArmy: otherArmy, randomRival: randomRival, armyIds: armyIds, delay: delay, raf2: raf2, firstGesture: firstGesture, ui: ui,
-    setView: setView, setCries: setCries, VIEWS: VIEWS, setBoardMode: setBoardMode, setAdvisor: setAdvisor, BOARD_MODES: BOARD_MODES, normBoardMode: normBoardMode, SETTINGS0: SETTINGS0, normView: normView, migrateProgress: migrateProgress, LESSON_IDS: LESSON_IDS, MATCH_V: MATCH_V,
+    setView: setView, setCries: setCries, VIEWS: VIEWS, setBoardMode: setBoardMode, setMech: setMech, MECHS: MECHS, normMech: normMech, setAdvisor: setAdvisor, BOARD_MODES: BOARD_MODES, normBoardMode: normBoardMode, SETTINGS0: SETTINGS0, normView: normView, migrateProgress: migrateProgress, LESSON_IDS: LESSON_IDS, MATCH_V: MATCH_V,
     openSettings: openSettings, openHowto: openHowto
   };
   if (hasDOM) win().BCT = { app: api, match: M, state: function () { return M.state; }, lang: lang, clock: clock };

@@ -214,8 +214,9 @@
     p.pips = Math.min(D.COMBAT_V2.PIP_MAX, (x.pips || 0) + p.shield); p.grit = 0; p.exposed = false;
     p.fame = p.rank >= D.COMBAT_V2.FAME_RANK; p.banner = false; p.lsReady = false; p.lsUsed = false;
   }
-  /** V2 §3: rank for a total XP — thresholds n(n+1)/2 (1, 3, 6, 10, 15 …), no cap */
-  function rankOf(xp) { return xp > 0 ? Math.floor((Math.sqrt(8 * xp + 1) - 1) / 2 + 1e-9) : 0; }
+  /** V2 §3: rank for a total XP — thresholds from data COMBAT_V2.rankXp (V2 (docs/V2-mechanics.md §10) tuning), no cap */
+  function rankXp2(r) { return D.COMBAT_V2.rankXp(r); }
+  function rankOf(xp) { let r = 0; while (xp >= rankXp2(r + 1) - 1e-9) r++; return r; }
   function personaById(id) {
     const k = String(id).split('.'), e = D.ROSTER && D.ROSTER[k[0]] && D.ROSTER[k[0]][k[1]];
     if (e) return e;
@@ -1988,7 +1989,7 @@
       if (x.xp.att) addXp(s, ai, x.xp.att, env, x);
       x.rank.att = att.rank;
       if (x.slayer) {
-        env.ev.push({ t: 'slayer', sq: S(s, ai), id: att.id, name: pieceName(att), victim: pieceName(def), xp: x.slayer.xp });
+        env.ev.push({ t: 'slayer', sq: S(s, ai), id: att.id, of: def.id, name: pieceName(att), victim: pieceName(def), xp: x.slayer.xp });
         logLine(s, env, pieceName(att) + ' slays ' + pieceName(def) + ' (Slayer, +' + (Math.round(x.slayer.xp * 10) / 10) + ' XP).', 'combat');
       }
       if (ctx.sk2 === 'banner') {                        // §7 Banner: adjacent friends +1 D until our next turn
@@ -2015,6 +2016,8 @@
         x.xp.def = gain;
         addXp(s, di, gain, env, x);
         x.rank.def = def.rank;
+        // V2 (docs/V2-mechanics.md §4): a named attacker felled by the defender's backfire makes the defender a Slayer too
+        if (x.slayer && x.slayer.id === def.id) env.ev.push({ t: 'slayer', sq: S(s, di), id: def.id, of: att.id, name: pieceName(def), victim: pieceName(att), xp: x.slayer.xp });
       }
     }
   }
@@ -2497,7 +2500,7 @@
     // V2 (docs/V2-mechanics.md): rules version, gifts (§5), the Kings' roll (§6), class skills (§7), growth helpers (§3)
     mech: function (state) { return v2(state) ? 'v2' : 'v1'; },
     giftsValid, applyGifts, autoGifts, randomGifts, giftTargets, firstRoll, skillsFor, rankOf,
-    rankXp: function (r) { return r * (r + 1) / 2; },
+    rankXp: rankXp2,
     cornered: function (state, sq) { const i = I(state, sq); return i >= 0 && !!state.board[i] && state.board[i].cls === 'K' && cornered(state, i); },
     skillReady2: function (state, from, to) { return skill2Ready(state, I(state, from), I(state, to)); },
     /** display info for a piece object, a square ('e4') or a piece id ('p1-e2'); see data.pieceInfo */

@@ -391,10 +391,11 @@
     if (!m || !match) return false;
     var army = chapterArmy(m.ch);
     var cfg = C().buildCfg(id, army, { seed: opts.seed != null ? opts.seed : seedNow(), speed: A().speed ? A().speed() : 'standard' });
+    if (cfg.tier === 'v4' && match.mech) cfg.mech = match.mech();       // V2 (docs/V2-mechanics.md): skirmishes read the toggle
     var state;
     try { state = BC.engine.newMatch(cfg); } catch (e) { console.error(e); A().toast(TX(m.title)); return false; }
     match.script = null;
-    match.begin(state, { kind: 'mission', mission: id, opponent: m.ai || 'veteran', army: army, humanSide: 'p1' });
+    match.begin(state, { kind: 'mission', mission: id, opponent: m.ai || 'veteran', army: army, humanSide: 'p1' }, match.preludeFor ? match.preludeFor(cfg, state, { roll: false }) : null);
     match.script = missionScript(id);
     viewCh = m.ch;
     A().go('match');

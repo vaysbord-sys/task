@@ -774,6 +774,8 @@ html[lang="ru"] .cine-word{ letter-spacing:0; }
 .cine-v4.has-chooser{ --below:192px; }
 .cine-world{ position:absolute; inset:0; transform-origin:50% 45%; }
 .cine-v4 .cine-x{ z-index:12; }
+/* QA #12: on phones the ✕ touched the right-hand fighter's name — a little smaller and higher, still a 42 px target */
+@media (max-width:999px){ .cine-v4 .cine-x{ top:max(6px, env(safe-area-inset-top)); right:8px; width:42px; height:42px; border-radius:13px; } }
 .cine-v4:not([data-phase="intro"]):not([data-phase="hold"]) .cine-x{ display:none; }
 .cine-v4 .hold-zone.ai{ display:none; }
 .cine-v4 .hold-die{ top:40%; font-size:30px; line-height:1; filter:drop-shadow(0 2px 0 var(--ink)); }
@@ -1407,3 +1409,236 @@ html[data-motion="reduced"] .el-drop::after, html[data-motion="reduced"] .pip::a
 @keyframes aiTgt{ from{ opacity:.75 } to{ opacity:1 } }
 html[data-motion="reduced"] .sq.ai-target::after{ animation:none; }
 .float.ai-name{ color:#fff; font-size:15px; background:rgba(160,10,20,.85); padding:2px 8px; border-radius:10px; white-space:nowrap; }
+
+/* ===== V2:ui (docs/V2-mechanics.md §5–§8): badges under pieces, the General's gifts, the Kings' roll, battle lines ===== */
+/* badge icons (board units, battle plates, the gifts board) */
+.v2bs{ display:inline-flex; align-items:center; gap:1px; height:var(--v2s, 12px); pointer-events:none; }
+.v2b{ display:inline-flex; align-items:center; justify-content:center; height:100%; width:var(--v2s, 12px); flex:none; }
+.v2b svg{ display:block; width:100%; height:100%; overflow:visible; }
+.v2b.k-pips{ width:auto; }
+.v2b.k-pips svg{ width:auto; height:100%; }
+.v2b.k-pips.n1 svg{ width:var(--v2s, 12px); }
+.v2b .ch{ fill:var(--gold); stroke:var(--ink); stroke-width:1.6px; paint-order:stroke; stroke-linejoin:round; }
+.v2b.k-rank.wide{ width:auto; padding:0 2px; border-radius:6px; background:var(--ink); color:var(--gold);
+  font:900 calc(var(--v2s, 12px) * .78)/1 var(--f-display); }
+.v2b .bg{ fill:var(--ink); }
+.v2b.k-sword .bg{ fill:#B4123A; }
+.v2b.k-shield .bg{ fill:#1C5FD0; }
+.v2b .fg{ fill:#FFFFFF; }
+.v2b.k-shield .fg{ fill:var(--gold); }
+.v2b .pp{ fill:#DCE9F7; stroke:var(--ink); stroke-width:3.6px; paint-order:stroke; stroke-linejoin:round; }
+.v2b .em{ fill:#FF6A1A; stroke:var(--ink); stroke-width:1.6px; paint-order:stroke; }
+.v2b .em2{ fill:#FFD23C; }
+.v2b .ht{ fill:var(--heart); stroke:var(--ink); stroke-width:1.8px; paint-order:stroke; }
+.v2b .fl{ fill:var(--gold); stroke:var(--ink); stroke-width:1.6px; paint-order:stroke; }
+/* on the board: a strip over the HP bar, left, kept tiny (360 px phones: --sq ≈ 44 px → 10 px icons) */
+.u-v2{ position:absolute; left:3%; right:3%; bottom:calc(9% + 8px); height:var(--v2s); --v2s:clamp(9px, calc(var(--sq) * .22), 15px);
+  display:flex; justify-content:flex-start; pointer-events:none; }
+.u-v2 .v2bs{ background:rgba(21,6,48,.55); border-radius:6px; padding:1px 2px; height:calc(var(--v2s) + 2px); }
+.u-st.ghost .u-v2, .u-st.gone .u-v2{ opacity:0; }
+.unit.fame .u-img{ filter:drop-shadow(0 0 3px var(--gold)) drop-shadow(0 0 7px rgba(255,201,60,.55)); }
+html[data-motion="reduced"] .unit.fame .u-img{ filter:drop-shadow(0 0 3px var(--gold)); }
+/* battle plates */
+.plate4 .v2bs{ --v2s:16px; margin-left:4px; }
+.match.desk ~ * .plate4 .v2bs, .cine-v4 .plate4 .v2bs{ --v2s:clamp(13px, 3.6vw, 18px); }
+/* battle readouts: the V2 lines under each die (Rank +2 · Armour +1 · Exposed −2 …) */
+.v2-lines{ display:flex; flex-wrap:wrap; justify-content:flex-start; gap:3px; margin-top:4px; max-width:100%; min-height:0; }
+.plate4.p-foe .v2-lines, .plate4[data-side="r"] .v2-lines{ justify-content:flex-end; }
+.v2-lines:empty{ display:none; }
+.v2-lines .vl{ font:800 clamp(10px, 2.8vw, 12px)/1 var(--f-ui); padding:3px 6px 4px; border-radius:8px; white-space:nowrap;
+  background:rgba(21,6,48,.72); color:var(--text); }
+.v2-lines .vl.up{ color:#7CF0A8; }
+.v2-lines .vl.dn{ color:#FF9BB0; }
+.v2-lines .vl.k-fame{ color:var(--gold); }
+.cine-v4[data-phase="tap"] .v2-lines, .cine-v4.skipped .v2-lines{ opacity:.85; }
+/* each line has a word form and an icon form (.vl-i: the badge mark + the value); short phones show the icons (QA #6) */
+.v2-lines .vl-i{ display:none; align-items:center; gap:2px; --v2s:12px; }
+.v2-lines .vl-i .v2b{ height:12px; width:12px; }
+.v2-lines .vl-i b{ font:inherit; }
+.v2b .wd{ fill:var(--heart); stroke:var(--ink); stroke-width:1.8px; paint-order:stroke; }
+.v2b .wx{ fill:none; stroke:var(--ink); stroke-width:1.8px; stroke-linejoin:round; }
+.v2b .xo{ fill:none; stroke:#FF9BB0; stroke-width:2.4px; }
+.v2b .xx{ stroke:#FF9BB0; stroke-width:2.6px; stroke-linecap:round; }
+/* small phones: the lines take the hit chip's row (the same % is on the option row and the odds chips) and shrink to icons.
+   Desktop 1280×720 is ≤ 740 px tall too, so the rule is for narrow screens only (QA #6: 10 px lines on desktop) */
+@media (max-height:740px) and (max-width:999px){
+  .cine-v4.v2l .plate4 .pl-chips{ display:none; }
+  .cine-v4.v2l .v2-lines{ gap:2px; margin-top:2px; }
+  .cine-v4.v2l .v2-lines .vl{ font-size:11px; padding:2px 4px 2px 3px; border-radius:7px; }
+  .cine-v4.v2l .v2-lines .vl-t{ display:none; }
+  .cine-v4.v2l .v2-lines .vl-i{ display:inline-flex; }
+}
+/* QA #6: on ≤ 700 px phones the attacker's «🎲 +9» under the die ran 8 px into the odds chips — a smaller die, a taller tray */
+@media (max-height:700px) and (max-width:999px){
+  .cine-v4.v2l{ --tray-h:146px; --die:46px; }
+  .cine-v4.v2l .odds-chips{ bottom:3px; }
+}
+@media (max-width:999px){
+  .cine-v4.v2l .v2-lines.many .vl{ padding:3px 5px 3px 4px; }
+  .cine-v4.v2l .v2-lines.many .vl-t{ display:none; }
+  .cine-v4.v2l .v2-lines.many .vl-i{ display:inline-flex; }
+}
+@media (min-width:1000px){
+  .v2-lines{ gap:5px; margin-top:6px; }
+  .v2-lines .vl{ font-size:14px; padding:4px 9px 5px; border-radius:10px; }
+}
+/* the plates: what the blow just earned (Rank 3! · +1 armour · Slayer! · Last stand) — QA #3 */
+.v2-rib{ display:flex; flex-wrap:wrap; gap:3px; margin-top:4px; }
+.plate4.p-foe .v2-rib{ justify-content:flex-end; }
+.v2r{ font:900 11px/1 var(--f-display); text-transform:uppercase; letter-spacing:.3px; padding:4px 7px; border-radius:8px; background:var(--gold); color:var(--ink); text-shadow:none; white-space:nowrap; }
+.v2r.k-pip{ background:#DCE9F7; }
+.v2r.k-crack{ background:#3B2A66; color:#DCE9F7; }
+.v2r.k-stand{ background:var(--heart); color:#fff; }
+.v2r.k-slayer, .v2r.k-fame{ background:linear-gradient(180deg, #FFE27A, #E09A12); }
+@media (min-width:1000px){ .v2r{ font-size:14px; padding:5px 9px; } }
+.plate4 .v2slot{ display:inline-flex; }
+.plate4 .v2b.new{ filter:drop-shadow(0 0 4px var(--gold)); }
+/* the board: growth floaters and the notice bubble */
+.float.v2f{ font-size:14px; white-space:nowrap; padding:2px 7px; border-radius:9px; background:rgba(21,6,48,.82); color:var(--gold); }
+.float.v2f-pip{ color:#DCE9F7; }
+.float.v2f-crack{ color:#B9A8E8; }
+.v2-notice{ position:absolute; left:50%; top:auto; bottom:calc(100% + 6px); translate:-50% 0; z-index:64; pointer-events:none; width:max-content; max-width:min(calc(100vw - 32px), 520px);
+  background:linear-gradient(180deg, #FFE27A, #FFC93C); color:var(--ink); text-shadow:none; padding:8px 14px; border-radius:14px; text-align:center;
+  font:900 clamp(13px, 3.6vw, 16px)/1.25 var(--f-ui); box-shadow:0 4px 0 rgba(21,6,48,.45), 0 8px 18px rgba(0,0,0,.35); animation:v2NoteIn .32s cubic-bezier(.34,1.56,.64,1); }
+.v2-notice.out{ opacity:0; transition:opacity .3s; }
+.match.desk .v2-notice{ bottom:auto; top:8px; }
+@keyframes v2NoteIn{ from{ opacity:0; transform:scale(.6); } to{ opacity:1; transform:scale(1); } }
+html[data-motion="reduced"] .v2-notice{ animation:none; }
+html.cine-on .v2-notice{ visibility:hidden; }
+/* the result ribbons take the modifier lines' place on that plate (the sum is in the tray) — one block, not two, over the face */
+.plate4.ribbed .v2-lines{ display:none; }
+/* the class skill's «no backfire» gain (Volley) and the why-tip over the row instead of over the odds chips (QA #10, #11) */
+.sup-b .sb-nobf{ display:block; font:800 10px/1.1 var(--f-ui); color:#7CF0A8; white-space:nowrap; margin-top:1px; }
+.cine-v4.v2l .sup-tip{ bottom:auto; top:50%; translate:-50% -50%; z-index:3; white-space:normal; text-align:center; max-width:calc(100% - 8px); line-height:1.2; }
+/* the super row in V2: the class skill (free, once per match) */
+.sup-b.s-skill .sb-once{ font:800 10px/1 var(--f-ui); color:var(--text-2); margin-left:4px; }
+.sup-b.s-skill.poor{ filter:grayscale(.7); opacity:.7; }
+
+/* ---- the prelude layers (inside the match root, over everything) */
+.v2-host{ position:absolute; inset:0; z-index:900; pointer-events:none; }
+.v2-layer{ position:fixed; inset:0; z-index:900; pointer-events:auto; background:var(--grad-bg); color:var(--text);
+  display:flex; align-items:center; justify-content:center; overflow:hidden; opacity:0; transition:opacity var(--t-m) var(--ease-out);
+  padding:max(10px, env(safe-area-inset-top)) 16px max(10px, env(safe-area-inset-bottom)); touch-action:manipulation; }
+.v2-layer.in{ opacity:1; }
+.v2-layer.out{ opacity:0; pointer-events:none; }
+.v2-layer.rm{ transition:none; }
+.v2-back{ position:absolute; left:max(10px, env(safe-area-inset-left)); top:max(10px, env(safe-area-inset-top)); background:rgba(52,26,122,.85); }
+
+/* ---- the General's gifts (§5) */
+.gf-wrap{ width:100%; max-width:560px; display:flex; flex-direction:column; align-items:center; gap:clamp(6px, 1.6vh, 14px); }
+.gf-head{ text-align:center; display:flex; flex-direction:column; align-items:center; gap:4px; padding:0 40px; }
+.gf-who{ font:900 13px/1 var(--f-display); text-transform:uppercase; letter-spacing:.5px; padding:5px 12px 6px; border-radius:999px; background:var(--tk); }
+.gf-who[data-team="mr"]{ background:var(--mr-lo); }
+.gf-who[data-team="cn"]{ background:var(--cn-lo); }
+.gf-title{ font:900 clamp(24px, 7.4vw, 34px)/1.02 var(--f-display); text-transform:uppercase; margin:2px 0 0; }
+.gf-sub{ font:700 clamp(13px, 3.7vw, 16px)/1.3 var(--f-ui); color:var(--text-2); margin:0; max-width:440px; }
+.gf-board{ --gq:min(calc((100vw - 32px) / 8), 62px, calc((100vh - 400px) / 4.6)); position:relative; display:grid;
+  grid-template-columns:repeat(8, var(--gq)); grid-template-rows:repeat(4, var(--gq)); margin-top:calc(var(--gq) * .5);
+  border-radius:10px; box-shadow:var(--board-shadow); }
+.gf-sq{ position:relative; border:0; padding:0; margin:0; width:var(--gq); height:var(--gq); background:var(--sq-light); color:inherit;
+  grid-column:calc(var(--c) + 1); grid-row:calc(var(--r) + 1); cursor:default; touch-action:manipulation; overflow:visible; }
+.gf-sq.dk{ background:var(--sq-dark); }
+.gf-sq:nth-child(1){ border-top-left-radius:10px; } .gf-sq:nth-child(8){ border-top-right-radius:10px; }
+.gf-sq:nth-child(25){ border-bottom-left-radius:10px; } .gf-sq:nth-child(32){ border-bottom-right-radius:10px; }
+.gf-sq:disabled{ cursor:default; }
+.gf-sq[data-id]{ cursor:pointer; }
+.gf-sq:focus-visible{ outline:3px solid var(--orange); outline-offset:-3px; }
+.gf-fig{ position:absolute; z-index:calc(2 + var(--r)); left:50%; bottom:8%; width:112%; height:132%; translate:-50% 0; pointer-events:none; display:flex; align-items:flex-end; justify-content:center; }
+.gf-fig img{ max-width:100%; max-height:100%; object-fit:contain; object-position:bottom; filter:drop-shadow(0 2px 2px rgba(21,6,48,.4)); }
+.gf-fig.mirror img{ transform:scaleX(-1); }
+.gf-sq[data-cls="P"] .gf-fig{ height:108%; width:100%; }
+.gf-gly{ position:absolute; right:2px; top:2px; width:clamp(13px, calc(var(--gq) * .3), 20px); height:clamp(13px, calc(var(--gq) * .3), 20px);
+  border-radius:50%; background:rgba(255,255,255,.92); display:flex; align-items:center; justify-content:center; box-shadow:0 1px 2px rgba(21,6,48,.4); z-index:20; pointer-events:none; }
+.gf-gly svg{ width:84%; height:84%; }
+/* QA #7: the badge sits in the troop's OWN square, top-left (at the foot it sat on the head of the piece in the row below) */
+.gf-bd{ position:absolute; left:2px; top:2px; display:flex; gap:1px; --v2s:clamp(14px, calc(var(--gq) * .36), 22px); z-index:30; pointer-events:none; }
+.gf-sq.gifted::before{ content:""; position:absolute; inset:1px; border-radius:7px; box-shadow:inset 0 0 0 2.5px var(--gold); background:rgba(255,201,60,.16); pointer-events:none; z-index:1; }
+.gf-bd .v2b{ filter:drop-shadow(0 1px 1px rgba(0,0,0,.5)); }
+.gf-layer.arming .gf-sq[data-id]:not(.ok) .gf-fig{ opacity:.45; filter:grayscale(.6); }
+.gf-sq.ok::after{ content:""; position:absolute; inset:2px; border-radius:8px; background:rgba(47,210,122,.28); box-shadow:inset 0 0 0 3px #2FD27A;
+  animation:gfGlow 1s ease-in-out infinite alternate; pointer-events:none; z-index:1; }
+.gf-sq.ok.hov::after{ background:rgba(255,201,60,.45); box-shadow:inset 0 0 0 3px var(--gold); }
+@keyframes gfGlow{ from{ opacity:.65; } to{ opacity:1; } }
+html[data-motion="reduced"] .gf-sq.ok::after, .v2-layer.rm .gf-sq.ok::after{ animation:none; }
+.gf-tray{ display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; width:100%; max-width:440px; margin-top:4px; }
+.gf-tok{ position:relative; border:0; padding:8px 4px 16px; border-radius:14px 14px 4px 4px; color:var(--text); cursor:grab; touch-action:none;
+  display:flex; flex-direction:column; align-items:center; gap:4px; user-select:none; -webkit-user-select:none;
+  clip-path:polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 10px), 0 100%); transition:transform var(--t-s) var(--ease-spring), opacity var(--t-s); }
+.gf-tok.sword{ background:linear-gradient(180deg, #E5395F 0%, #A30F33 100%); }
+.gf-tok.shield{ background:linear-gradient(180deg, #4C8DF6 0%, #1A4FB0 100%); }
+.gf-tok .gt-flag{ display:flex; flex-direction:column; align-items:center; gap:3px; }
+.gf-tok .gt-flag > svg{ width:clamp(24px, 7vw, 32px); height:clamp(24px, 7vw, 32px); fill:#fff; filter:drop-shadow(0 2px 0 var(--ink)); }
+.gf-tok.shield .gt-flag > svg{ fill:var(--gold); }
+.gt-cls{ display:flex; gap:1px; }
+.gt-cls i{ width:15px; height:15px; border-radius:50%; background:rgba(255,255,255,.92); display:flex; align-items:center; justify-content:center; }
+.gt-cls i svg{ width:86%; height:86%; }
+.gt-cap{ font:800 clamp(9px, 2.6vw, 11px)/1.05 var(--f-ui); text-align:center; color:rgba(255,255,255,.92); max-width:100%; }
+.gt-ok{ position:absolute; right:5px; top:5px; width:18px; height:18px; border-radius:50%; background:#2FD27A; display:none; align-items:center; justify-content:center; }
+.gt-ok svg{ width:13px; height:13px; fill:#fff; }
+.gf-tok.done{ opacity:.55; }
+.gf-tok.done .gt-ok{ display:flex; }
+.gf-tok.armed{ transform:translateY(-6px) scale(1.04); box-shadow:0 0 0 3px var(--gold); opacity:1; }
+.gf-tok.lifted{ opacity:.35; }
+.gf-tok:focus-visible{ outline:3px solid var(--gold); outline-offset:2px; }
+.gf-ghost{ position:absolute; left:0; top:0; width:52px; height:52px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+  pointer-events:none; z-index:20; box-shadow:0 8px 18px rgba(0,0,0,.45), 0 0 0 3px #fff; }
+.gf-ghost.sword{ background:#B4123A; } .gf-ghost.shield{ background:#1C5FD0; }
+.gf-ghost svg{ width:30px; height:30px; fill:#fff; }
+.gf-ghost.shield svg{ fill:var(--gold); }
+.gf-hint{ min-height:2.6em; font:700 clamp(12px, 3.4vw, 14px)/1.3 var(--f-ui); color:var(--text-2); text-align:center; display:flex; align-items:center; padding:0 6px; }
+.gf-act{ display:flex; gap:10px; width:100%; max-width:440px; }
+.gf-act .btn{ flex:1; min-width:0; height:54px; font-size:clamp(14px, 4.4vw, 19px); padding:0 10px; }
+.gf-act .gf-rnd .btn-label{ white-space:normal; line-height:1.05; text-align:center; font-size:clamp(12px, 3.6vw, 16px); }
+.gf-act .btn.off{ filter:grayscale(.75) brightness(.8); }
+.gf-act .btn:disabled{ cursor:not-allowed; }
+@media (max-height:700px){
+  .gf-sub{ font-size:12.5px; }
+  .gf-tok{ padding:6px 4px 14px; }
+  .gf-hint{ min-height:2.4em; font-size:12px; }
+  .gf-act .btn{ height:48px; }
+}
+@media (min-width:1000px) and (min-height:600px){
+  .gf-board{ --gq:min(60px, calc((100vh - 420px) / 4.6)); }
+}
+
+/* ---- the Kings' roll (§6) */
+.kr-wrap{ width:100%; max-width:620px; display:flex; flex-direction:column; align-items:center; gap:clamp(8px, 2vh, 18px); text-align:center; }
+.kr-title{ font:900 clamp(24px, 7.4vw, 36px)/1.02 var(--f-display); text-transform:uppercase; margin:0; }
+.kr-sub{ font:700 clamp(13px, 3.7vw, 16px)/1.3 var(--f-ui); color:var(--text-2); margin:0; max-width:420px; }
+.kr-duel{ display:grid; grid-template-columns:1fr auto 1fr; align-items:end; gap:8px; width:100%; padding-top:40px; }
+.kr-col{ position:relative; display:flex; flex-direction:column; align-items:center; gap:4px; min-width:0; transition:transform var(--t-m) var(--ease-spring), opacity var(--t-m); }
+.kr-face{ width:clamp(96px, 30vw, 170px); height:clamp(110px, 34vw, 196px); display:flex; align-items:flex-end; justify-content:center;
+  border-radius:50% 50% 18px 18px; background:radial-gradient(70% 70% at 50% 60%, rgba(255,255,255,.18), rgba(255,255,255,0)); }
+.kr-col[data-team="tk"] .kr-face{ background:radial-gradient(70% 70% at 50% 60%, rgba(124,58,237,.55), rgba(124,58,237,0)); }
+.kr-col[data-team="mr"] .kr-face{ background:radial-gradient(70% 70% at 50% 60%, rgba(255,159,28,.5), rgba(255,159,28,0)); }
+.kr-col[data-team="cn"] .kr-face{ background:radial-gradient(70% 70% at 50% 60%, rgba(31,164,99,.5), rgba(31,164,99,0)); }
+.kr-face img{ max-width:100%; max-height:100%; object-fit:contain; object-position:bottom; filter:drop-shadow(0 6px 10px rgba(0,0,0,.45)); }
+.kr-face.mirror img{ transform:scaleX(-1); }
+.kr-name{ font:900 clamp(13px, 3.8vw, 17px)/1.1 var(--f-display); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.kr-army{ font:700 12px/1.2 var(--f-ui); color:var(--text-2); }
+.kr-die{ min-height:64px; display:flex; align-items:center; justify-content:center; padding-top:clamp(22px, 5vh, 44px); }   /* room for the die's hops */
+.kr-num{ font:900 clamp(26px, 8vw, 40px)/1 var(--f-display); min-height:1em; color:var(--gold); }
+.kr-vs{ font:900 clamp(20px, 6vw, 30px)/1 var(--f-display); color:var(--orange-hi); align-self:center; margin-bottom:40px; }
+.kr-col.win{ transform:scale(1.06); }
+.kr-col.win .kr-face img{ filter:drop-shadow(0 0 10px var(--gold)) drop-shadow(0 6px 10px rgba(0,0,0,.45)); }
+.kr-col.lose{ opacity:.6; }
+.kr-quip{ position:absolute; top:-6px; left:50%; translate:-50% -100%; background:#fff; color:var(--ink); text-shadow:none; font:800 clamp(12px, 3.4vw, 14px)/1.2 var(--f-ui);
+  padding:6px 10px; border-radius:12px; white-space:nowrap; max-width:46vw; overflow:hidden; text-overflow:ellipsis; opacity:0; transform:scale(.6); transition:opacity var(--t-s), transform var(--t-m) var(--ease-spring); }
+.kr-quip::after{ content:""; position:absolute; left:50%; bottom:-6px; translate:-50% 0; border:6px solid transparent; border-top-color:#fff; border-bottom:0; }
+.kr-quip.on{ opacity:1; transform:scale(1); }
+.kr-line{ font:900 clamp(18px, 5.4vw, 26px)/1.15 var(--f-display); min-height:1.2em; color:var(--gold); }
+.kr-go{ min-width:200px; }
+.v2-layer.rm .kr-col, .v2-layer.rm .kr-quip{ transition:none; }
+@media (max-height:700px){ .kr-face{ height:clamp(90px, 26vh, 150px); width:clamp(80px, 24vh, 130px); } .kr-sub{ display:none; } }
+/* ---- settings: MECHANICS V1 · Classic / V2 · Growth (QA #4: one aligned row, the meaning under it) */
+.set-mech-row{ display:flex; flex-direction:column; gap:2px; padding-bottom:6px; }
+.set-mech-row .set-row{ flex-wrap:nowrap; }
+.mech-seg .seg-b{ min-width:0; }
+.mech-in{ display:inline-flex; align-items:baseline; gap:5px; }
+.mech-in small.mech-w{ font:800 11px/1 var(--f-ui); text-transform:none; opacity:.85; }
+.mech-d{ font:700 12px/1.3 var(--f-ui); color:var(--text-3); text-align:left; }
+.mech-n{ font:800 12px/1.3 var(--f-ui); color:var(--gold); text-align:left; }
+/* the V2 character card */
+.cc-v2b{ --v2s:20px; height:24px; padding:2px 6px; border-radius:12px; background:rgba(26,8,64,.7); }
+.cc-inline .cc-v2b{ --v2s:16px; height:20px; }
+/* ===== /V2:ui ===== */

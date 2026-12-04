@@ -96,7 +96,17 @@
     try {
       var s = M().state, C4 = D().COMBAT4;
       if (!C4 || !s || !(BC.engine._ && BC.engine._.opposed && BC.engine._.opposed(s))) return null;
+      if (v2Of(info)) return D().COMBAT_V2.CLS[p.cls] || null;       // V2 (docs/V2-mechanics.md §1): equal pieces, not the V1 class table
       return C4.CLS[p.cls] || null;
+    } catch (e) { return null; }
+  }
+  /** V2 (docs/V2-mechanics.md §1, §3): the card's numbers for a piece of a V2 match (null under V1) */
+  function v2Of(info) {
+    var p = info.piece || {};
+    try {
+      var s = M().state;
+      if (!s || p.xp === undefined || !BC.engine.mech || BC.engine.mech(s) !== 'v2' || !BC.v2ui || !BC.v2ui.cardOf) return null;
+      return BC.v2ui.cardOf(p, s, D());
     } catch (e) { return null; }
   }
   /** info = {ch, piece:{cls,hp,maxHp,stars,armour,army,side,kos,blocks,wounds,rid}, team, matchKos?, career?, extra?}
@@ -131,12 +141,21 @@
     var stat = function (ic, val, label, key) {
       return h('div.cc-stat', { 'data-stat': key, 'aria-label': label + ' ' + val }, h('span.cs-top', ui().icon(ic), h('b', val)), h('small', label));
     };
-    var c4 = combat4Of(info);
-    if (c4) {
+    var c4 = combat4Of(info), v2 = c4 ? v2Of(info) : null;
+    var sgn = function (n) { return (n > 0 ? '+' : n < 0 ? '−' : '±') + Math.abs(n); };
+    if (v2) {
+      // V2 (docs/V2-mechanics.md §1, §3): HP, attack = rank (the gift sword included), defence = DEF + armour (cap +3), rank
+      var hp2 = p.hp != null ? p.hp : c4.hp, hm2 = p.maxHp || c4.hp;
+      var bar2 = ui().hpBar(hp2, hm2, { testid: 'cc-hpbar', armour: cls === 'K' ? p.armour !== false : null });
+      root.appendChild(h('div.cc-hp4', bar2, h('b.hpn', hp2 + '/' + hm2)));
+      root.appendChild(h('div.lp-stats.cc-stats.cc-stats4.cc-v2', { 'data-testid': 'cc-v2-stats' },
+        stat('sword', sgn(v2.atk), T('char.atk'), 'attack'),
+        stat('shield', sgn(v2.def), T('char.def'), 'defence'),
+        stat('star', String(v2.rank), T('v2.cc.rank'), 'rank')));
+    } else if (c4) {
       // V4 §3.6: the same segmented HP bar as the battle plate + the class's die bonuses (ATK / DEF / POW from COMBAT4)
       var hpN = p.hp != null ? p.hp : c4.hp, hpM = p.maxHp || c4.hp;
       var bar = ui().hpBar(hpN, hpM, { testid: 'cc-hpbar', armour: cls === 'K' ? p.armour !== false : null });
-      var sgn = function (n) { return (n > 0 ? '+' : n < 0 ? '−' : '±') + Math.abs(n); };
       root.appendChild(h('div.cc-hp4', bar, h('b.hpn', hpN + '/' + hpM)));
       root.appendChild(h('div.lp-stats.cc-stats.cc-stats4',
         stat('sword', sgn(c4.atk), T('char.atk'), 'attack'),
@@ -151,14 +170,21 @@
     // 5 achievements
     var ach = h('div.lp-ach.cc-ach');
     var kos = p.kos != null ? p.kos : (info.matchKos || 0);
-    if (c4) ach.appendChild(ui().badgeRow({ kos: kos, wounds: p.wounds || 0, blocks: p.blocks || 0 }, { zeros: true, testid: 'cc-badges', cls: 'cc-bdgs' }));   // all three, zeros greyed
+    if (v2) {
+      // V2 §3–§5, §8: the V2 badges (rank, gifts, armour, grit …), XP towards the next rank, the bounty / exposed state
+      var vb = BC.v2ui.badgesEl(p, 'cc-v2b');
+      if (vb) ach.appendChild(vb);
+      ach.appendChild(h('span.ach.cc-xp', { 'data-testid': 'cc-xp' }, h('b', T('v2.cc.xp', { xp: v2.xp, next: v2.next }))));
+      if (v2.fame) ach.appendChild(h('span.ach.cc-fame', h('b', T('v2.badge.fame'))));
+      if (v2.exposed) ach.appendChild(h('span.ach.cc-exp', h('b', T('v2.badge.exposed'))));
+    } else if (c4) ach.appendChild(ui().badgeRow({ kos: kos, wounds: p.wounds || 0, blocks: p.blocks || 0 }, { zeros: true, testid: 'cc-badges', cls: 'cc-bdgs' }));   // all three, zeros greyed
     else {
       if (kos) ach.appendChild(h('span.ach', badgeEl('star', 0), h('b', T('char.kos', { n: kos }))));
       if (p.blocks) ach.appendChild(h('span.ach', badgeEl('shield', 0), h('b', T('char.blocks', { n: p.blocks }))));
       if (p.wounds) ach.appendChild(h('span.ach', badgeEl('drop', 0), h('b', T('char.wounds', { n: p.wounds }))));
     }
     if (cls === 'K') ach.appendChild(h('span.ach.armour' + (p.armour === false ? '.broken' : ''), ui().icon('shield'), h('b', p.armour === false ? T('char.armourBroken') : T('char.armour'))));
-    if (info.career && info.career.kos) { var rk = ui().rankOf(info.career.kos); if (rk !== 'recruit') ach.appendChild(h('span.ach.rank.r-' + rk, h('b', T('rank.' + rk)))); }
+    if (info.career && info.career.kos) { var rk = ui().rankOf(info.career.kos); if (rk !== 'recruit') ach.appendChild(h('span.ach.rank.r-' + rk, h('b', v2 ? T('v2.cc.career', { rank: T('rank.' + rk) }) : T('rank.' + rk)))); }
     if (info.extra && info.extra.level) ach.appendChild(h('span.ach', h('b', T('char.level', { n: info.extra.level }))));
     if (info.extra && info.extra.skill) ach.appendChild(h('span.ach', h('b', ui().TX(info.extra.skill))));
     if (!ach.firstChild) ach.appendChild(h('span.ach-none', T('char.noBattles')));
@@ -167,7 +193,13 @@
     var sw = h('div.lp-sw.cc-sw');
     var swTxt = r && r.sw ? (typeof r.sw === 'string' ? r.sw : (r.sw[L] || r.sw.en)) : null;
     if (swTxt && typeof swTxt === 'object') swTxt = null;
-    if (swTxt) { sw.appendChild(h('div.cc-h', T('hist.sw'))); sw.appendChild(h('p', swTxt)); }
+    if (v2) {
+      // V2 (docs/V2-mechanics.md §1, §7): the roster's V1 numbers («+5 %, 2 ❤») do not apply — the class skill and the V2 weak spot
+      sw.setAttribute('data-testid', 'cc-v2-sw');
+      var skTxt = v2.skill ? T('sk2.' + v2.skill.id + '.name') + ' — ' + T('sk2.' + v2.skill.id + '.desc') + (v2.used ? ' (' + T('sk2.why.used') + ')' : '') : T('v2.sw.Q.s');
+      sw.appendChild(h('p', h('b', '💪 ' + T('char.strong') + ': '), skTxt));
+      sw.appendChild(h('p', h('b', '⚠ ' + T('char.weak') + ': '), T('v2.sw.' + cls + '.w')));
+    } else if (swTxt) { sw.appendChild(h('div.cc-h', T('hist.sw'))); sw.appendChild(h('p', swTxt)); }
     else {
       sw.appendChild(h('p', h('b', '💪 ' + T('char.strong') + ': '), T('sw.' + cls + '.s')));
       sw.appendChild(h('p', h('b', '⚠ ' + T('char.weak') + ': '), T('sw.' + cls + '.w')));
@@ -229,7 +261,8 @@
     var lead = state.board.filter(function (p) { return p && p.side === side && (p.leader || p.crewUid === 'hero'); })[0];
     return lead || state.board.filter(function (p) { return p && p.side === side; })[0] || null;
   }
-  function v3() { return M().tierHas && M().tierHas('elixir'); }
+  /* V2 (docs/V2-mechanics.md §7): no elixir under V2 — the bar, the pips and the ⚡ badge stay hidden */
+  function v3() { var m = M(); return !!(m.tierHas && m.tierHas('elixir') && !(m.state && BC.engine && BC.engine.mech && BC.engine.mech(m.state) === 'v2')); }
 
   function mount(appEl) {
     var m = M();
@@ -263,7 +296,8 @@
     S.view = {
       root: root, board: S.board, refresh: refresh, refreshChrome: refreshChrome, lock: lock, thinking: thinking, aiPreview: aiPreview, clearSelection: clearSelection,
       cardFx: function () { return Promise.resolve(); }, floatText: floatText, crownTarget: scoreTarget, scoreTarget: scoreTarget, elixirTarget: elixirTarget,
-      turnStart: turnStart, nudge: function () {}, guideUpdate: guideUpdate, stage: stage
+      turnStart: turnStart, nudge: function () {}, guideUpdate: guideUpdate, stage: stage,
+      notice: notice
     };
     m.view = S.view;
     S.input = BC.input.attach({ board: S.board, openCard: openCard, stage: stage, refresh: refresh, hint: hintBubble, desk: isDesktop, pulseStage: pulseStage });
@@ -655,6 +689,9 @@
     var r = el.getBoundingClientRect(), br = S.board.el.getBoundingClientRect();
     f.style.left = (r.left - br.left + r.width / 2) + 'px'; f.style.top = (r.top - br.top) + 'px';
     S.board.overlay.appendChild(f);
+    // QA #12: a name tag over an a- / h-file troop was cut by the board's edge — keep the whole text on the board
+    var fw = f.offsetWidth, cx = r.left - br.left + r.width / 2, half = fw / 2, W0 = br.width;
+    if (fw && W0 && (cx - half < 2 || cx + half > W0 - 2)) f.style.left = Math.round(Math.max(half + 2, Math.min(W0 - half - 2, cx))) + 'px';
     setTimeout(function () { if (f.parentNode) f.parentNode.removeChild(f); }, 1100);
   }
 
@@ -666,7 +703,8 @@
     S.stagePid = p ? pid : null;
     if (!isDesktop()) return;
     if (!p) { S.left.innerHTML = ''; S.left.classList.remove('on'); return; }
-    var key = pid + ':' + p.hp + ':' + p.kos + ':' + p.blocks + ':' + p.wounds + ':' + p.cls + ':' + p.armour + ':' + ui().lang() + ':' + ((M().stats && M().stats.kos[pid]) || 0);
+    var key = pid + ':' + p.hp + ':' + p.kos + ':' + p.blocks + ':' + p.wounds + ':' + p.cls + ':' + p.armour + ':' + ui().lang() + ':' + ((M().stats && M().stats.kos[pid]) || 0) +
+      (p.xp !== undefined && BC.v2ui ? ':' + p.xp + ':' + BC.v2ui.badgeKey(p) : '');          // V2: rank / armour / XP changes refresh the panel
     if (quiet && S.stageKey === key) return;
     S.stageKey = key;
     S.left.innerHTML = '';
@@ -686,6 +724,18 @@
     if (!p) return;
     stage(pid);
     openCharCard(infoForPiece(p, s), function () { return infoForPiece(p, M().state || s); });
+  }
+  /** V2 (docs/V2-mechanics.md §3–§4, QA #3): a growth notice over the board (fame, Slayer, Last stand, Banner). Its own element:
+   *  clearSelection() wipes the hint bubbles right after the ply that raised it */
+  function notice(text, ms) {
+    if (!S || !text) return;
+    Array.prototype.forEach.call(S.boardWrap.querySelectorAll('.v2-notice'), function (x) { x.remove(); });
+    var b = h('div.v2-notice.stroke-sm', { 'data-testid': 'v2-notice', role: 'status' }, text);
+    S.boardWrap.appendChild(b);
+    ms = ms || 2800;
+    S.timers.push(setTimeout(function () { b.classList.add('out'); }, ms));
+    S.timers.push(setTimeout(function () { if (b.parentNode) b.parentNode.removeChild(b); }, ms + 400));
+    try { A().announce(text); } catch (e) { /* no live region */ }
   }
   function hintBubble(text, ms, cls) {
     if (!S) return;
