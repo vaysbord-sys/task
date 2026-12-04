@@ -3,7 +3,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { E, CM, mk, at, phase, zone, idx, quietMove, K1, K2 } = require('./m3-helpers.js');
+const { E, CM, mk, at, phase, zone, idx, quietMove, undaze, K1, K2 } = require('./m3-helpers.js');
 const WIN = [20, 1], LOSE = [1, 20];
 
 function pass(s) { return E.apply(s, quietMove(s)).state; }        // the side to move makes a quiet move
@@ -137,7 +137,7 @@ test('m3 §14.7: the drop zone — own half, empty, no active or telegraphed eve
   assert.strictEqual(E.m3.canDrop(s, 'N', 'd4').ok, true);
   assert.strictEqual(E.m3.canDrop(s, 'P', 'c1').why, 'pawnRank');
   assert.strictEqual(E.m3.canDrop(s, 'N', 'c1').ok, true);
-  zone(s, 'rain', ['c2', 'c3', 'd2', 'd3']);
+  zone(s, 'storm', ['c2', 'c3', 'd2', 'd3']);
   assert.strictEqual(E.m3.canDrop(s, 'N', 'c3').why, 'event');
   s.m3.pending = { kind: 'storm', tiles: [idx('g3')], slot: 1, landsAt: 99 };
   E._.m3Cells(s);
@@ -182,7 +182,7 @@ test('m3 §14.8: rank 4 = Legend (max HP 3, heals 1); rank 5 = a historic name (
   assert.strictEqual(at(s, 'b8').hp, 1, 'the attacker took the backfire');
   assert.strictEqual(at(s, 'd6').m3.rank, 4, 'surviving a backfire is not a win');
   // a second backfire kills the bishop → the defender gets the win
-  s = E.apply(s, { type: 'move', from: 'a1', to: 'a2' }).state;
+  s = undaze(E.apply(s, { type: 'move', from: 'a1', to: 'a2' }).state);   // round 4: the wounded bishop would sit out a turn
   r = E.apply(s, { type: 'attack', from: 'b8', to: 'd6', faces: LOSE });
   s = r.state;
   p = at(s, 'd6');
@@ -227,7 +227,7 @@ test('m3 §14.8: the rank-3 promotion — pawn → B/N/R; heals to full; the onl
 test('m3 §5: a piece of the side not to move that reaches rank 3 is offered the promotion free at its next turn', function () {
   let s = phase(mk({ p1: [K1, { sq: 'd4', cls: 'B' }, { sq: 'h2', cls: 'P' }], p2: [K2, { sq: 'e5', cls: 'P', wins: 2 }] }), 'brawl');
   let r = E.apply(s, { type: 'attack', from: 'd4', to: 'e5', faces: LOSE });
-  s = E.apply(r.state, { type: 'move', from: 'h8', to: 'h7' }).state;
+  s = undaze(E.apply(r.state, { type: 'move', from: 'h8', to: 'h7' }).state);   // round 4: skip the daze of the wounded bishop
   r = E.apply(s, { type: 'attack', from: 'd4', to: 'e5', faces: LOSE });  // the second backfire kills the bishop
   s = r.state;
   assert.ok(!at(s, 'd4')); assert.strictEqual(at(s, 'e5').m3.rank, 3);

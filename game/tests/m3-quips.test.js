@@ -57,5 +57,5 @@ test('m3 §7, §5: spell ids and historic-name counts in the quips match COMBAT_
   });
   Object.keys(CM.HISTORIC_N).forEach(function (army) { assert.strictEqual(Q.V3_HISTORIC[army].length, CM.HISTORIC_N[army], army); });
   ['rain', 'storm', 'quake', 'gale', 'tsunami', 'fog'].forEach(function (k) { assert.ok(Q.V3_EVENTS[k], k); });
-  [CM.WX.first].concat(CM.WX.deck).forEach(function (k) { assert.ok(Q.V3_EVENTS[k], 'deck kind ' + k); });
+  CM.WX.deck.forEach(function (k) { assert.ok(Q.V3_EVENTS[k], 'deck kind ' + k); });
 });

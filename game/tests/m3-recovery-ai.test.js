@@ -2,7 +2,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { BC, E, CM, mk, at, phase, facesFor, K1, K2 } = require('./m3-helpers.js');
+const { BC, E, CM, mk, at, phase, facesFor, undaze, K1, K2 } = require('./m3-helpers.js');
 const AI = BC.ai, D = BC.data;
 const LEVELS = ['rookie', 'veteran', 'warlord'];
 
@@ -15,6 +15,10 @@ test('m3 §14.14: attacked — the survivor may not strike back at that actor on
   s = E.apply(s, { type: 'attack', from: 'd4', to: 'd6', faces: facesFor(-7) }).state;   // a graze
   assert.strictEqual(at(s, 'd6').hp, 1);
   assert.strictEqual(E.m3.statusOf(s, 'd6').recover, 'p1-d4');
+  // round 4: the wounded rook is dazed — it sits out this turn entirely; the recovery rule is checked without the daze
+  assert.ok(E.m3.statusOf(s, 'd6').dazeNow);
+  assert.ok(!E.legalActions(s).some(function (a) { return a.from === 'd6'; }), 'a dazed piece has no action');
+  undaze(s);
   assert.deepStrictEqual(blockedVs(s, 'd6', 'd4'), []);
   assert.ok(E.legalActions(s).some(function (a) { return a.from === 'd6' && a.to === 'a6' && a.type === 'attack'; }));
   assert.ok(E.legalActions(s).some(function (a) { return a.from === 'd6' && a.type === 'move'; }));
@@ -59,13 +63,15 @@ test('m3 §10: the AI answers a pending rank-3 promotion by rule (pawn → Rook,
   assert.strictEqual(AI.choose(q, 'rookie', null, { deterministic: true }).cls, 'Q');
 });
 
-test('m3 §10: the AI casts a strong spell before its move (Zhuge Volley into a crowd)', function () {
+test('m3 §10 (round 4): the AI casts its one-tap spell before its move when the enemy is crowded (Zhuge Volley)', function () {
   const s = phase(mk({ p1: [K1, { sq: 'b2', cls: 'P' }, { sq: 'c2', cls: 'P' }], p2: [K2, { sq: 'd6', cls: 'R' }, { sq: 'e6', cls: 'Q' }, { sq: 'f6', cls: 'R' }, { sq: 'e7', cls: 'B' }] }, { armies: { p1: 'china', p2: 'maurya' } }), 'brawl');
   s.players.p1.m3.spell = 1;
   ['veteran', 'warlord'].forEach(function (lv) {
     const a = AI.choose(s, lv, null, { deterministic: true });
     assert.strictEqual(a.type, 'spell', lv);
-    assert.ok(['d6', 'e6', 'f6', 'd7', 'e7', 'f7', 'd5', 'e5', 'f5'].indexOf(a.at) >= 0, lv + ' aims at the crowd: ' + a.at);
+    assert.strictEqual(a.at, undefined, lv + ' does not aim (the engine picks the zone)');
+    const ev = E.apply(s, a).events.find(function (e) { return e.t === 'm3spell'; });
+    assert.ok(ev.tiles.some(function (t) { return ['d6', 'f6', 'e7'].indexOf(t) >= 0; }), lv + ' the random zone holds an eligible enemy');
   });
   s.players.p1.m3.spell = 0;
   assert.notStrictEqual(AI.choose(s, 'veteran', null, { deterministic: true }).type, 'spell');

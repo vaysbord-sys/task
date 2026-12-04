@@ -31,5 +31,7 @@ function quietMove(s) {
   const acts = E.legalActions(s, { spells: false, robs: false, drops: false });
   return acts.find(function (a) { return a.type === 'move'; }) || acts.find(function (a) { return a.type === 'pass'; }) || acts[0];
 }
+/** round 4: clear every piece's daze (a wounded piece sits out its next turn) so a test can look at another rule in isolation */
+function undaze(s) { s.board.forEach(function (p) { if (p && p.m3) p.m3.dz = null; }); return s; }
 const K1 = { sq: 'a1', cls: 'K' }, K2 = { sq: 'h8', cls: 'K' };
-module.exports = { BC, E, U, CM, mk, idx, at, phase, zone, facesFor, quietMove, K1, K2 };
+module.exports = { BC, E, U, CM, mk, idx, at, phase, zone, facesFor, quietMove, undaze, K1, K2 };

@@ -43,15 +43,16 @@
   var WX_SOUND = { rain: 'wxRain', storm: 'wxThunder', quake: 'wxQuake', gale: 'wxWind', tsunami: 'wxWave', fog: 'wxFog' };
   var SPELL_ICON = { kamikaze: '🌪', nagapasha: '⛓', zhugeVolley: '🏹', warCurse: '💀' };
   var ACT_ICON = { attack: '⚔', rob: '💰', recruit: '🤝' };
-  var ST_ORDER = ['bound', 'stun', 'mired', 'curse', 'robbed', 'recover'];
-  var ST_ICON = { bound: '⛓', stun: '💫', mired: '🟫', curse: '💀', robbed: '👛', recover: '🔄' };
-  var ST_KEY = { bound: 'm3.st.bound', stun: 'm3.st.stunned', mired: 'm3.st.mired', curse: 'm3.st.cursed', robbed: 'm3.robbed', recover: 'm3.st.recover' };
+  // round 4: 💫 = dazed (wounded: sits out its side's next turn; never the King); the Kamikaze stun is 🌀
+  var ST_ORDER = ['daze', 'bound', 'stun', 'mired', 'curse', 'robbed', 'recover'];
+  var ST_ICON = { daze: '💫', bound: '⛓', stun: '🌀', mired: '🟫', curse: '💀', robbed: '👛', recover: '🔄' };
+  var ST_KEY = { daze: 'm3.st.daze', bound: 'm3.st.bound', stun: 'm3.st.stunned', mired: 'm3.st.mired', curse: 'm3.st.cursed', robbed: 'm3.robbed', recover: 'm3.st.recover' };
 
   /** round 3: the schedule of a match of totalMs (no clock: the 3:00 table) — E.m3.sched / schedFor scale CM.SCHED */
   function schedOf(totalMs) {
     var e = BC.engine && BC.engine.m3;
     if (e && e.schedFor) return e.schedFor(totalMs || null);
-    var T = totalMs || 180000, f = (T - 30000) / 150000, ms = { total: T, brawl: 30000, recruit: 30000 + 10000 * f, mayhem: 30000 + 20000 * f, slot: 15000 * f, tick: 30000 * f };
+    var T = totalMs || 240000, f = (T - 30000) / 150000, ms = { total: T, brawl: 30000, recruit: 30000 + 10000 * f, mayhem: 30000 + 20000 * f, slot: 13000 * f, tick: 30000 * f };
     var P = function (x) { return Math.max(1, Math.round(x / 1500)); };
     return { T: T, ms: ms, plyOf: P, ply: { brawl: P(ms.brawl), recruit: P(ms.recruit), mayhem: P(ms.mayhem), end: P(T) },
       slotMs: function (k) { return ms.mayhem + ms.slot * k; }, tickMs: function (k) { return k <= 1 ? ms.brawl : ms.mayhem + ms.tick * (k - 2); } };
@@ -63,12 +64,12 @@
     return leftMs == null ? name : name + ' · ' + fmt(leftMs);
   }
   /** the progress bar's ticks over a match of totalMs (no clock: plies of the 3:00 table): phase ticks at Brawl, Recruit and
-      Mayhem (0:30 / 0:40 / 0:50 on a 3:00 clock), then one event tick per slot from Mayhem — white for weather (even slots),
-      brown for earthquakes (odd slots, §8). v = the mark in ms (or plies when byPly) */
+      Mayhem (0:30 / 0:44 / 0:58 on the 4:00 clock), then one white event tick per slot from Mayhem (round 4: no Earthquake).
+      v = the mark in ms (or plies when byPly) */
   function ticks(totalMs, byPly) {
     var SC = schedOf(byPly ? null : totalMs), out = [], N = byPly ? SC.ply.end : SC.T, at = function (ms) { return byPly ? SC.plyOf(ms) : ms; };
     ['brawl', 'recruit', 'mayhem'].forEach(function (ph) { out.push({ at: at(SC.ms[ph]) / N, kind: 'phase', v: at(SC.ms[ph]), phase: ph }); });
-    for (var k = 0; at(SC.slotMs(k)) < N; k++) out.push({ at: at(SC.slotMs(k)) / N, kind: k % 2 ? 'quake' : 'weather', v: at(SC.slotMs(k)) });
+    for (var k = 0; at(SC.slotMs(k)) < N; k++) out.push({ at: at(SC.slotMs(k)) / N, kind: 'weather', v: at(SC.slotMs(k)) });
     return out;
   }
   /** §11 size table → {bs, top, opp, you, gap, w, bp, portrait sizes}; desk: the right column 340 */
@@ -86,7 +87,7 @@
   function badgeKinds(p, st, max) {
     if (!p || !p.m3) return [];
     var out = [], m = p.m3, s3 = m.st || {};
-    var flags = { bound: !!s3.bound, stun: !!s3.stun, mired: !!(st && st.mired), curse: !!s3.curse, robbed: !!m.robbed, recover: !!(st && st.recover) || p.recov != null };
+    var flags = { daze: !!(st && st.daze), bound: !!s3.bound, stun: !!s3.stun, mired: !!(st && st.mired), curse: !!s3.curse, robbed: !!m.robbed, recover: !!(st && st.recover) || p.recov != null };
     ST_ORDER.forEach(function (kd) { if (flags[kd] && out.length < (max || 2)) out.push([kd, 1]); });
     if (m.rank) out.push(['stars', m.rank]);
     var miss = p.maxHp && p.hp > 0 ? p.maxHp - p.hp : 0;
@@ -300,7 +301,7 @@
       var ind = h('div.m3-ind');
       var ring = h('button.m3-ering' + (sp.ready ? '.ready' : ''), { type: 'button', 'data-testid': 'm3-ering-' + side, 'aria-label': T('m3.spell.foe', { name: spName }), title: T('m3.spell.foe', { name: spName }) },
         h('span.m3-ic', SPELL_ICON[sp.id] || '✨'));
-      ring.addEventListener('click', function (e) { e.stopPropagation(); sound('tap'); toast(T('m3.spell.foe', { name: spName }) + (spellInfo ? ' · ' + Lp(spellInfo.rule) : '') + (kingBindOn() ? ' · ' + T('m3.spell.kingBind') : '')); });
+      ring.addEventListener('click', function (e) { e.stopPropagation(); sound('tap'); toast(T('m3.spell.foe', { name: spName }) + (spellInfo ? ' · ' + Lp(spellInfo.rule) : '') + ' · ' + T('m3.spell.random')); });
       ind.appendChild(ring);
       var dots = h('div.b-pips.m3-dots' + (full ? '.full' : '') + (locked ? '.locked' : ''), { 'data-testid': 'pips-' + side, 'data-value': String(P.elixir), 'aria-label': T('elixir.a11y', { n: P.elixir }) });
       for (var i = 0; i < max; i++) dots.appendChild(h('i.pip' + (i < P.elixir ? '.on' : '')));
@@ -313,7 +314,7 @@
     for (var j = 0; j < max; j++) drops.appendChild(h('i.m3-drop' + (j < P.elixir ? '.on' : '')));
     drops.addEventListener('click', function (e) { e.stopPropagation(); sound('tap'); toast(locked ? T('m3.elixir.locked') : (full ? T('m3.elixir.ready') : T('elixir.need', { n: P.elixir }))); });
     var row = h('div.m3-row');
-    var spB = btn('m3-spell' + (sp.ready && !sp.castThisTurn ? '.ready' : ''), T('m3.act.spell') + ': ' + spName, SPELL_ICON[sp.id] || '✨', function () { tapSpell(); });
+    var spB = btn('m3-spell.sp-' + (sp.id || 'warCurse') + (sp.ready && !sp.castThisTurn ? '.ready' : ''), T('m3.act.spell') + ': ' + spName + ' · ' + T('m3.spell.random'), SPELL_ICON[sp.id] || '✨', function () { tapSpell(); });
     spB.dataset.side = side;
     spB.style.setProperty('--pct', String(spellPct(s, side)));
     if (X && X.mode && X.mode.kind === 'spell') spB.classList.add('armed');
@@ -395,10 +396,9 @@
     if (sp.castThisTurn) { toast(T('m3.spell.used')); return; }
     if (!sp.ready) { var sec = spellSecs(s); toast(sec != null ? T('m3.spell.next', { s: sec }) : T('m3.spell.empty')); return; }
     if (s.m3.promo) return;
-    enterMode({ kind: 'spell', at: null });
-    var hint = X.ctx.hint; if (hint) hint(T('m3.spell.aim') + (kingBindOn() ? ' · ' + T('m3.spell.kingBind') : ''), 2800);
+    /* round 4 (owner): no aiming, no "Cast" — one tap casts; the engine drops it on a seeded random 3×3 over the enemy army */
+    if (!M().act({ type: 'spell' })) { toast(T('m3.spell.none')); M().refresh(); }
   }
-  function kingBindOn() { var C = BC.data && BC.data.COMBAT_M3; return !!(C && C.SPELL && C.SPELL.kingBind); }
   function snapCenter(s, sq) {
     var cr = BC.util.sqToCR(sq), N = s.size;
     return BC.util.crToSq(Math.max(1, Math.min(N - 2, cr.c)), Math.max(1, Math.min(N - 2, cr.r)));
@@ -748,12 +748,24 @@
   function idAt(sq) { var Bd = B(), f = null; if (!Bd) return null; Object.keys(Bd.units).forEach(function (id) { if (Bd.units[id].sqName === sq) f = id; }); return f; }
   function wait(ms) { return new Promise(function (r) { setTimeout(r, Math.max(0, ms)); }); }
 
+  /** round 4 (owner): a short cast banner — the spell's picture on its coloured disc and «Камикадзе!» (~1.3 s, no input block) */
+  function castBanner(ev, spI, kk) {
+    if (!X || !X.ctx.boardWrap) return;
+    var name = Lp(spI.short) || T('m3.act.spell');
+    var el = h('div.m3-castban.sp-' + (ev.spell || 'warCurse') + (ev.side === mySide() ? '.mine' : '.foe'), { 'data-testid': 'spell-banner', 'data-spell': ev.spell || '', role: 'status' },
+      h('span.m3-cb-ic', SPELL_ICON[ev.spell] || '✨'),
+      h('span.m3-cb-tx', h('b.stroke', name + '!'), h('small', ui().armyLabel(ev.army))));
+    X.ctx.boardWrap.appendChild(el);
+    setTimeout(function () { el.classList.add('out'); setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 260); }, Math.max(700, 1300 * kk));
+  }
   /** the commander's spell: the 3×3 lights up in the spell's colour, its glyph swells over the centre, the hits flash */
   function spellFx(ev, ctx) {
     var Bd = B(); if (!Bd) return Promise.resolve();
     var kk = k(); if (!kk) return Promise.resolve();
     sound('spellCast', { army: ev.army });
-    logEvent(SPELL_ICON[ev.spell] || '✨', ui().armyLabel(ev.army) + ': ' + Lp(((V3().spellOf ? V3().spellOf(ev.army) : null) || {}).short));
+    var spI = (V3().spellOf ? V3().spellOf(ev.army) : null) || {};
+    logEvent(SPELL_ICON[ev.spell] || '✨', ui().armyLabel(ev.army) + ': ' + Lp(spI.short));
+    castBanner(ev, spI, kk);
     var L = wxLayer(), tiles = [];
     (ev.tiles || []).forEach(function (sq, i) {
       if (!L) return;
@@ -920,15 +932,18 @@
 
   // ---------------------------------------------------------------- ui-board unit badges (in the .u-v2 strip)
   function statusAt(s, sq) { try { return E().m3.statusOf(s, sq); } catch (e) { return null; } }
+  /* round 4 (owner): every badge stays inside its own square — at most 2 compact badges (⭐N, 🩸N) and a "+N" overflow */
   function badgesEl(p, st, max) {
     var kinds = badgeKinds(p, st, max);
     if (!kinds.length) return null;
+    if (max && kinds.length > 2) kinds = kinds.slice(0, 1).concat([['more', kinds.length - 1]]);
     var row = h('span.v2bs.m3bs', { 'data-testid': 'm3-badges' });
     kinds.forEach(function (x) {
       var kd = x[0], n = x[1], el;
-      if (kd === 'stars') el = h('span.v2b.k-stars.m3b', { 'data-kind': 'stars', 'data-n': String(n), title: T('rank.t' + Math.min(5, n)) }, h('b', starsText(n)));
+      if (kd === 'stars') el = h('span.v2b.k-stars.m3b', { 'data-kind': 'stars', 'data-n': String(n), title: T('rank.t' + Math.min(5, n)) }, h('b', max ? (n > 1 ? '⭐' + n : '⭐') : starsText(n)));
+      else if (kd === 'more') el = h('span.v2b.k-more.m3b', { 'data-kind': 'more', 'data-n': String(n) }, '+' + n);
       else if (kd === 'cls') el = h('span.v2b.k-cls.m3b', { 'data-kind': 'cls', 'data-n': n, title: T('cls.' + n) }, { Q: '♛', R: '♜', B: '♝', N: '♞' }[n] || n);
-      else if (kd === 'blood') el = h('span.v2b.k-blood.m3b', { 'data-kind': 'blood', 'data-n': String(n) }, n > 2 ? '🩸' + n : '🩸'.repeat(n));
+      else if (kd === 'blood') el = h('span.v2b.k-blood.m3b', { 'data-kind': 'blood', 'data-n': String(n) }, max ? (n > 1 ? '🩸' + n : '🩸') : (n > 2 ? '🩸' + n : '🩸'.repeat(n)));
       else el = h('span.v2b.k-' + kd + '.m3b.st', { 'data-kind': kd, 'data-n': '1', title: T(ST_KEY[kd]) }, ST_ICON[kd]);
       row.appendChild(el);
     });

@@ -1655,17 +1655,17 @@ html[data-motion="reduced"] .gf-sq.ok::after, .v2-layer.rm .gf-sq.ok::after{ ani
 .cc-inline .cc-v2b{ --v2s:16px; height:20px; }
 /* ===== /V2:ui ===== */
 
-/* owner round 2 (2026-12-04): who is who — a green outline round the player's pieces, a red one round the enemy's (every view,
-   every mechanic). Four 1px drop-shadows trace the sprite's silhouette; the u-fig carries it so it stacks with the u-img filters. */
-:root{ --own-line:#3BE37A; --foe-line:#FF4D4D; }
-.unit.own .u-fig{ filter:drop-shadow(1.2px 0 0 var(--own-line)) drop-shadow(-1.2px 0 0 var(--own-line)) drop-shadow(0 1.2px 0 var(--own-line)) drop-shadow(0 -1.2px 0 var(--own-line)); }
-.unit.foe .u-fig{ filter:drop-shadow(1.2px 0 0 var(--foe-line)) drop-shadow(-1.2px 0 0 var(--foe-line)) drop-shadow(0 1.2px 0 var(--foe-line)) drop-shadow(0 -1.2px 0 var(--foe-line)); }
-.unit.own .u-cls svg{ filter:drop-shadow(1px 0 0 var(--own-line)) drop-shadow(-1px 0 0 var(--own-line)) drop-shadow(0 1px 0 var(--own-line)) drop-shadow(0 -1px 0 var(--own-line)) drop-shadow(0 3px 0 rgba(21,6,48,.35)); }
-.unit.foe .u-cls svg{ filter:drop-shadow(1px 0 0 var(--foe-line)) drop-shadow(-1px 0 0 var(--foe-line)) drop-shadow(0 1px 0 var(--foe-line)) drop-shadow(0 -1px 0 var(--foe-line)) drop-shadow(0 3px 0 rgba(21,6,48,.35)); }
-.unit.own .u-gly{ box-shadow:0 0 0 1.5px var(--own-line); }
-.unit.foe .u-gly{ box-shadow:0 0 0 1.5px var(--foe-line); }
-.unit.own.m3-stun .u-fig{ filter:saturate(.6) drop-shadow(1.2px 0 0 var(--own-line)) drop-shadow(-1.2px 0 0 var(--own-line)) drop-shadow(0 1.2px 0 var(--own-line)) drop-shadow(0 -1.2px 0 var(--own-line)); }
-.unit.foe.m3-stun .u-fig{ filter:saturate(.6) drop-shadow(1.2px 0 0 var(--foe-line)) drop-shadow(-1.2px 0 0 var(--foe-line)) drop-shadow(0 1.2px 0 var(--foe-line)) drop-shadow(0 -1.2px 0 var(--foe-line)); }
+/* owner round 4 (2026-12-04): who is who, delicately — no outline round the figures any more. Each piece stands on a soft
+   coloured ground ellipse (own: green, enemy: red-orange, low opacity) that replaces the grey shadow; Classic (no shadow)
+   gets the same ellipse under the Staunton glyph. Every view, every mechanic. */
+:root{ --own-base:rgba(46,214,110,.62); --foe-base:rgba(255,92,56,.62); }
+.unit.own .u-shadow, .unit.foe .u-shadow{ left:8%; width:84%; top:74%; height:22%; }
+.unit.own .u-shadow{ background:radial-gradient(closest-side, var(--own-base), rgba(46,214,110,.22) 72%, transparent); }
+.unit.foe .u-shadow{ background:radial-gradient(closest-side, var(--foe-base), rgba(255,92,56,.22) 72%, transparent); }
+.unit.own::before, .unit.foe::before{ content:''; position:absolute; left:18%; width:64%; top:80%; height:14%; border-radius:50%; display:none; pointer-events:none; }
+.unit.own::before{ background:radial-gradient(closest-side, var(--own-base), transparent); }
+.unit.foe::before{ background:radial-gradient(closest-side, var(--foe-base), transparent); }
+html[data-view="classic"] .unit.own::before, html[data-view="classic"] .unit.foe::before{ display:block; }
 
 /* V3 round 2 (owner 2026-12-04): the battle window's two sections — ⚔ STRIKE [strike · the hero's special] and 🎭 DECEPTION
    [theft · strike + theft · recruit]. Each section's name is a small tab on its row's top edge (no extra line of height); the

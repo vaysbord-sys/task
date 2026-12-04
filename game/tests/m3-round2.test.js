@@ -163,7 +163,9 @@ test('m3 r2: UI wiring — no action fan, the minor roll and the promotion are a
   assert.ok(/minorBattle: minorBattle/.test(fx) && /promoAnnounce: promoAnnounce/.test(fx));
   assert.ok(/data-testid': 'm3-opts'/.test(fx) && /k-deceit/.test(fx) && /k-strike/.test(fx));
   assert.ok(/classList\.toggle\('own', p\.side === V\.bottom\)/.test(bd) && /classList\.toggle\('foe', p\.side !== V\.bottom\)/.test(bd));
-  assert.ok(/--own-line:#3BE37A/.test(css) && /--foe-line:#FF4D4D/.test(css));
+  // round 4 (owner): no outline round the figures — a soft coloured ground ellipse marks the side
+  assert.ok(/--own-base:/.test(css) && /--foe-base:/.test(css) && /\.unit\.foe \.u-shadow\{/.test(css));
+  assert.ok(!/drop-shadow\([^)]*var\(--foe-line\)/.test(css) && !/--foe-line/.test(css), 'the red outline is gone');
   assert.ok(/'data-testid': 'reserve-strip'/.test(m3) && /'data-testid': 'coins'/.test(m3) && /\.m3-ri\.lock/.test(m3css));
   assert.ok(/ch\.deceit && ch\.action/.test(app), 'M.attack applies the DECEPTION pick');
   assert.ok(/ev\.t === 'm3rob' \|\| ev\.t === 'm3recruit'/.test(app), 'the clock holds during a Theft / Recruit roll');

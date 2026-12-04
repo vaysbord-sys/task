@@ -1,9 +1,9 @@
 # Game mechanics V3 "Brawl": implementable spec (lead design, 2026-12-04)
 
-**Owner's vision:** V3 starts as chess and quickly turns into a brawl. Round 3 (owner, 2026-12-04): V3 is the **default** mechanics and a match is a **3-minute** sprint (§1).
+**Owner's vision:** V3 starts as chess and quickly turns into a brawl. Round 3 (owner, 2026-12-04): V3 is the **default** mechanics. Round 4 (owner, 2026-12-04): a match is a **4-minute** sprint (§1).
 - **0:00–0:30:** the chess opening.
-- **0:30:** brawl. Strike + Theft, auto-loot and the elixir unlock; reserves can be called. Recruit opens at 0:40.
-- **0:50 onwards:** mayhem. Nature strikes every 15 s (an earthquake every 30 s); a spell charge and a gold chest every 30 s; the elixir fills faster.
+- **0:30:** brawl. Strike + Theft, auto-loot and the elixir unlock; reserves can be called. Recruit opens at 0:44.
+- **0:58 onwards:** mayhem. Nature strikes every ≈ 18 s (storm, hurricane, tsunami, fog — no earthquake, no downpour); a spell charge and a gold chest every 42 s; the elixir fills faster.
 - **Throughout:** ranks with names, class promotion and the elixir. About 75 % of attacks kill, so matches stay short.
 - **Requirements:** playable on a 360 px phone, historically flavoured, no real-world brands.
 
@@ -23,6 +23,15 @@
 - It **keeps** V2's "Kings' roll decides who moves first; the human holds p1 at the bottom".
 
 Flavour data (spells, phase and event strings, historic names, all quips, new i18n rows) is in **`docs/V3-quips.js`** (§12).
+
+**Round 4 (owner, 2026-12-04) — what changed, overriding the older text below:**
+- **Spells (§7):** one tap casts — no aiming, no "Cast" chip. The engine drops the 3×3 on a **seeded random zone over the enemy army** (`m3rnd`, the match seed: a replay lands on the same zone) chosen among the centres holding ≥ 1 enemy the spell can change. Spells **only wound** (1 damage, never below 1 HP — a 1-HP piece is not harmed), **never touch the King** (no King Bind any more: `SPELL.kingBind:false`) and **never wound the Queen** (she can still be pushed, bound or cursed). Zhuge Volley: 8–20 = 1 damage (no K.O. face). The spell button shows the spell's picture (its emoji on a disc in the spell's colour) and a cast banner names it («Камикадзе!», `data-testid="spell-banner"`). The AI casts the same way.
+- **Events (§8):** the **Earthquake and the Downpour are gone**. Every slot draws from `[storm, gale, tsunami, fog]` (never the same twice running). Events never kill, never daze and never stop a piece from moving: a storm zone is −2 on attack and defence only (it no longer pins a piece; a mired attacker moves in on a kill). The 2-ply telegraph stays. Slot base 13 s (≈ 18.2 s on 4:00).
+- **Wounds daze (§9b):** a piece wounded by a blow, a backfire, a caught recruit or a spell **cannot act on its side's next turn** (💫 on the piece and the char card; engine legal-move generation, so the AI and UI respect it). The **King is exempt**. A piece wounded on its own turn sits out its next own turn. Events never daze. The recovery rule (§9) stays.
+- **Clock (§1):** 4:00 (`SCHED.ms = 240000`, `SCHED.base = 180000` = the length the table is written for), so f = 1.4: Brawl 0:30, Recruit 0:44, Mayhem 0:58, events every 18.2 s, grants every 42 s (0:30, 0:58, 1:40, 2:22, 3:04, 3:46 → 6 chests). Ply column: 160 (`MATCH_PLY`).
+- **Side marks (§11, all mechanics):** no outline round the figures. Each piece stands on a soft coloured ground ellipse (own green, enemy red-orange, low opacity; `--own-base` / `--foe-base`), the same ellipse under the Classic glyph.
+- **Badges (§11):** the V3 badge row sits inside the square's top edge, clipped to the square: at most 2 badges (statuses first, 💫 first of all; ⭐N, 🩸N compact) and a "+N" overflow.
+- **AI (§10):** spells priced as the average over the random centres; king hunt `TUNE3.kz` 3 (× the King-zone weight of the V7 search on V3 boards) and `TUNE3.kTrop` 0.1 (pull toward the enemy King in Brawl / Mayhem), which brought regicide back from ≈ 17 % to ≈ 30 % (§14 round 4).
 
 ---
 
@@ -308,8 +317,8 @@ Every option is chosen **inside the battle window** (the screen with the spinnin
   - The footprint must contain ≥ 1 enemy piece the effect can change.
   - The cast is illegal if it would leave the caster's own King in check.
 - **Affects enemies only.**
-- **Kings:** never killed by a spell; at most 1 damage, never below 1.
-- **King Bind (round 3, `SPELL.kingBind`):** every commander's spell also **Binds** an enemy King inside its 3×3: he cannot move or attack until the end of his side's next turn (the spell hit is `{effect:'bind', king:true}`). A footprint holding only the enemy King is legal. Kamikaze does not push or slam him and the Serpent Noose binds him; Zhuge Volley still rolls for him. This is the regicide lever of the short match: without it veteran-vs-veteran regicide fell to ≈ 25 % at 3:00.
+- **Kings:** never affected by a spell (round 4).
+- **King Bind: removed in round 4** (`SPELL.kingBind:false`). Spells never touch the King and never wound the Queen; they only wound (1 damage, floor 1 HP). One tap casts on a seeded random 3×3 over the enemy army (see the round-4 block at the top).
 - **A spell is not an attack:** no wins, gold or bounty, and no recovery flag.
 - **Statuses** last "until the end of the affected side's next turn". The counter shows 1 turn.
 
@@ -343,8 +352,8 @@ The UI and King cries are in §11 and `V3_SPELLS` in `docs/V3-quips.js`.
 ## 8. Mayhem events
 
 ### 8.1 Universal rules
-1. **Events never kill.** HP never drops below 1 from an event.
-2. **Kings are immune** to every event effect except the Earthquake (also non-lethal, floor 1 HP). Kings still cannot enter Tsunami water, because water is terrain.
+1. **Events never kill and never stop a piece from moving** (round 4). HP never drops below 1 from an event; an event wound does not daze.
+2. **Kings are immune** to every event effect (round 4: the Earthquake is gone). Kings still cannot enter Tsunami water, because water is terrain.
 3. **Zones:**
    - Zones never overlap. A candidate that touches an active or telegraphed zone is rejected.
    - At most 2 zones are active at once.
@@ -378,9 +387,9 @@ The search uses the board at telegraph time. A side that walks in or out during 
 
 | Event (EN / RU) | Footprint and candidates | Duration | Exact rules |
 |---|---|---|---|
-| **Downpour** / Ливень | Plus of 5 tiles, centre on files b–g, ranks 3–6 (24) | 4 plies | Non-King pieces inside are **Mired**: they cannot leave their square and get −2 on their own attack **and** defence. A mired piece may still attack, rob or recruit adjacent targets and stays put on a kill. Pieces may enter the zone; they are mired while inside. |
-| **Thunderstorm** / Гроза | 3×3, centre on files b–g, ranks 3–6 (24) | 4 plies | Downpour rules. When it lands, **one bolt per side** hits that side's highest-value non-King piece inside (seeded tie-break): 1 damage, floor 1. |
-| **Earthquake** / Землетрясение | A 3-tile fault (orthogonal or diagonal) entirely in ranks 1–4, **plus its 180° mirror** (file f→9−f, rank r→9−r): 6 tiles (64 candidates) | Instant; crack decal visible for 2 plies | Every piece on the 6 tiles, Kings included: −1 HP, floor 1. |
+| ~~Downpour~~ | removed in round 4 | | |
+| **Thunderstorm** / Гроза | 3×3, centre on files b–g, ranks 3–6 (24) | 4 plies | Non-King pieces inside are **Mired**: −2 on their own attack **and** defence (round 4: they may move freely and move in on a kill). When it lands, **one bolt per side** hits that side's highest-value non-King piece inside (seeded tie-break): 1 damage, floor 1, no daze. |
+| ~~Earthquake~~ | removed in round 4 | | |
 | **Hurricane** / Ураган | One whole rank of 3–6, blowing east or west (8 candidates) | Instant | Every non-King piece on that rank is pushed 1 square downwind, resolving from the downwind end. A push is skipped if the target square is occupied after earlier pushes, off the board, water, or would put **either** King in check. No damage. |
 | **Tsunami** / Цунами | 2×4 water block: files a–b or g–h, ranks 2–5, 3–6 or 4–7 (6 candidates) | 4 plies | See the Tsunami rules below. |
 | **Fog of War** / Туман войны | 3×3, centre on files b–g, ranks 3–6 (24) | 4 plies | Any attack, rob or recruit where the actor **or** the target stands in fog gets −3 A. Bishop Volleys cannot target into or out of fog. |
@@ -393,6 +402,12 @@ The search uses the board at telegraph time. A side that walks in or out during 
 Cut for phone readability: Wildfire, Dust storm (it duplicates Fog), Eclipse (a global effect with no on-board reading) and Spring sun.
 
 ---
+
+## 9b. Wounds daze (round 4)
+
+- A non-King piece that loses HP to a blow (wound band, backfire, the caught-recruit band) or to a spell and survives gets `p.m3.dz` = the ply of its side's next turn (`s.ply + 1` when wounded on the other side's turn, `s.ply + 2` on its own). On that ply `moveGen` gives it nothing and `m3ActorOk` refuses Theft / Recruit, so it sits the turn out. The flag clears at the end of that turn.
+- The King is exempt. Event damage (the storm bolt) never dazes. The no-dead-end lift (§8.1 rule 5) also lifts the daze.
+- UI: 💫 badge first on the piece (`ST_ORDER[0] = 'daze'`; the Kamikaze stun is now 🌀) and "💫 Wounded: sits out its next turn" on the char card (`cc-daze`). The AI's compact board holds a dazed piece still (`mxId` noMove).
 
 ## 9. Recovery rule
 
@@ -570,8 +585,8 @@ Cut for phone readability: Wildfire, Dust storm (it duplicates Fog), Eclipse (a 
 const COMBAT_M3 = {
   HP:2, KING:{ hp:2, like:true, blow:1, heavyBlow:2, armour:false, mayhemBlow:0 }, CORNERED:2, CAP:6,
   KO:{ chess:-2, brawl:-5 }, BF:-15, MISS:-10, VOLLEY_KO:3,
-  SCHED:{ ms:180000, open:30000, recruit:10000, mayhem:20000, slot:15000, tick:30000, plyMs:1500 }, MATCH_PLY:120,
-  // derived for 3:00: PHASE_MS {30000, 40000, 50000}, PHASE_PLY {20, 27, 33}, SLOT_MS 15000, SLOT_PLY 10, TICK_MS 30000, TICK_PLY 20
+  SCHED:{ ms:240000, base:180000, open:30000, recruit:10000, mayhem:20000, slot:13000, tick:30000, plyMs:1500 }, MATCH_PLY:160,
+  // derived for 4:00 (f = 1.4): PHASE_MS {30000, 44000, 58000}, PHASE_PLY {20, 29, 39}, SLOT_MS 18200, SLOT_PLY 12, TICK_MS 42000, TICK_PLY 28
   TELEGRAPH_PLIES:2, ZONE_PLIES:4, MAX_ZONES:2,
   ROB:{ need:-9, base:2, king:8 }, STRIKE_ROB:{ pen:3 }, LOOT:{ base:1, king:3 },
   RECRUIT:{ P:4, N:7, B:7, R:9, Q:12, rank:1, wounded:-3, robbed:-2, king:-2, max:2, bf:-12 },
@@ -579,8 +594,9 @@ const COMBAT_M3 = {
   RANK_MAX:5, RANK_ATK_MAX:5, PROMO_RANK:3, QUEEN_RANK:4, LEGEND_HP:3, HISTORIC_DEF:1, QUEEN_CAP:2,
   ELIXIR:{ max:5, cost:5, start:{ first:0, second:1 }, everyTurns:2, everyMayhem:1, onLossNonPawn:1, superAtk:3 },
   SKILL:{ spear:2, banner:1, charge:2 },
-  SPELL:{ bank:1, shape:'3x3', zhuge:{ wound:8, ko:17 }, bindDef:-2, curseDef:-3, kingBind:true },
-  WX:{ mired:-2, fog:-3, deck:['storm','gale','tsunami','fog'], first:'rain', fxMs:1400, bannerMs:1800 },
+  SPELL:{ bank:1, shape:'3x3', zhuge:{ wound:8 }, bindDef:-2, curseDef:-3, slams:2, kingBind:false },   // round 4
+  WX:{ mired:-2, fog:-3, deck:['storm','gale','tsunami','fog'], first:null, fxMs:1400, bannerMs:1800 },     // round 4: no rain / quake
+  DAZE:true,                                                                                            // round 4 (§9b)
   VALUE:{ P:1, N:3, B:3, R:5, Q:9, K:4 }, RANK_VAL:0.5
 };
 ```
@@ -668,6 +684,7 @@ const COMBAT_M3 = {
     - At 390×844 the board is 382; at 1280×720 it is 570.
     - The spell, skill and reserve buttons are ≥ 44 px.
     - No horizontal scroll.
+17b. **Round 4** (`tests/m3-round4.test.js`, 6 tests): the daze (attack and backfire; the King exempt), the seeded random cast (deterministic per seed, varied across seeds), spells never kill and never wound the Queen, one-tap UI and the AI's aimless cast, the 4:00 table, contained badges and the 💫 card line. Updated: the 4:00 phase / tick tests, the event tests (no quake / rain, storms never pin), the spell tests (no King Bind, no K.O. face).
 17. **Round 3** (`tests/m3-round3.test.js`, 7 tests): the default + one-time migration, the 3:00 clock and the derived table, the battle time charged to the V3 clock (V1 not), `E.m3.phase().nextTick` / `E.m3.due`, ranks (+1..+5 A lines, titles, ⭐ text, the floater, `linesOf`), the King Bind, and the economy constants. Updated: `m3-phases` (the 3:00 table, a 5:00 stretch, overdue slots, chest ticks, the Mayhem elixir), `m3-qa-fixes`, `m3-ui` (ticks for 3:00 / 5:00 / ply), `m3-actions`, `m3-bands`, `m3-events`, `m3-spells`, `v2-mayhem`, `v2-ui`.
 18. **Simulation gate** (`tests/m3-balance.mc.test.js`): 40 seeded veteran-vs-veteran games in CI, 200 by hand.
     - Not added yet: one veteran game takes about 2.4 s headless, so 40 games need about 100 s (over the 20 s CI budget). The gate is checked by hand with the headless runner (seeds `5000 + 13·g`, armies rotating Tokugawa / Maurya / China).
@@ -711,6 +728,8 @@ const COMBAT_M3 = {
 | AI time | – | 88 ms | 40 ms a decision |
 
 Notes: without battle charging (the round-2 clock model) a 3:00 match would hold ≈ 120 plies and regicide rose to ≈ 83 %; with real-time charging and no King Bind it fell to ≈ 25 %. King levers that did not move it reliably: `KING.like`, King HP 3, ±2 King defence, cornered 4, a deeper KO margin, AI check / brawl-attack bonuses, Kings inside weather. Vet vs rookie 40 %, rookie vs rookie 56 % regicide (before King Bind).
+
+**Round 4 (owner, 2026-12-04; 4:00 clock, 30 veteran games, seeds `5000 + 13·(200+g)`, real pace +1.5 s a ply, +6 s a battle; `scratchpad/v3r4 sim3.js / agg3.js`):** plies 49.0 · regicide 37 % (time-up 63 %) · p1 53 % · K.O. per attack chess 0.65 (1.8 att) · brawl 0.76 (2.7) · mayhem 0.76 (12.8) · captures 13.2 · events 5.4 landed (5.7 warnings, 2.6 slots skipped for want of tiles / zones; storm 56 · fog 49 · tsunami 46 · gale 12 over 30 games) · spells 9.6 a match, 7.5 spell wounds a match · dazed piece-turns 12.5 a match · gold per side in 34.8 (loot 15.4 · chest 5.1 · Theft 14.3) / spent 27.5 / left 7.3, 0 lost to the cap · drops 2.45 a side · extra Queen 20 % · rank 3 60 % · rank 5 10 % · AI 81 ms a decision. Before the king-hunt tune the same model gave ≈ 15–20 % regicide on 60 games (King attacks 0.18 a match): spells no longer bind the King. `TUNE3.kz` 3 + `kTrop` 0.1 gave 28 % on those 60 games.
 
 **Other levels:** rookie (10 games): robs 31.7 % → 27 %, recruit attempts 4.2 → 1.6 a match. Warlord (12 games): K.O. chess 0.64, later 0.77, robs 22 %, regicide 17 %, extra Queen 25 %.
 

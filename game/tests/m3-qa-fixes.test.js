@@ -43,10 +43,11 @@ test('m3 QA #6: a live timed match (stamped a.t) follows the clock only — no p
 test('m3 QA #7: ROUND_CAP_V3 does not end a live, clock-stamped V3 match; it still guards headless ones', function () {
   let s = mk({ p1: [K1, { sq: 'c3', cls: 'R' }], p2: [K2, { sq: 'f6', cls: 'R' }] });
   let t = 0;
-  for (let k = 0; k < 2 * (BC.data.ROUND_CAP_V3 + 5) && !s.over; k++) { t += 500; s = E.apply(s, Object.assign({}, quietMove(s), { t: Math.min(t, 179000) })).state; }
+  const CAP = Math.max(BC.data.ROUND_CAP_V3, Math.ceil(CM.MATCH_PLY / 2));   // round 4: the 4:00 ply column (160 → 80 rounds)
+  for (let k = 0; k < 2 * (CAP + 5) && !s.over; k++) { t += 500; s = E.apply(s, Object.assign({}, quietMove(s), { t: Math.min(t, CM.SCHED.ms - 1000) })).state; }
   assert.ok(!s.over, 'still playing at round ' + s.round);
   let u = mk({ p1: [K1, { sq: 'c3', cls: 'R' }], p2: [K2, { sq: 'f6', cls: 'R' }] });
-  for (let k = 0; k < 2 * (BC.data.ROUND_CAP_V3 + 5) && !u.over; k++) u = E.apply(u, quietMove(u)).state;
+  for (let k = 0; k < 2 * (CAP + 5) && !u.over; k++) u = E.apply(u, quietMove(u)).state;
   assert.ok(u.over && u.over.reason === 'time', 'the headless safety cap still applies');
 });
 

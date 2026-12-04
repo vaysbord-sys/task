@@ -1135,7 +1135,7 @@
         }
         if (gn > thr[t]) thr[t] = gn;
       }
-      v -= (chess ? W.kzone * (0.5 + mg) : 0.12) * (me > 0 ? kz1 - kz2 : kz2 - kz1);
+      v -= (chess ? W.kzone * (0.5 + mg) : 0.12) * (M && M.m3 ? TUNE3.kz : 1) * (me > 0 ? kz1 - kz2 : kz2 - kz1);   // round 4: TUNE3.kz = the V3 king hunt
       // threats per side: the side to move can save one piece (half of the second threat counts); the other side
       // faces the mover's best capture next (quiescence plays it; leafTac adds half of it at the horizon)
       let mx1 = [0, 0], mx2 = [0, 0], sm = [0, 0];
@@ -1178,7 +1178,7 @@
         cell: new Uint8Array(NN), wat: new Uint8Array(NN), zp: new Float32Array(NN), lifted: m3 ? s.m3.lifted : null, rkw: m3 ? TUNE3.rank : 0.7, dflt: null };
       if (m3) {
         const T = s.m3, pd = T.pending;
-        const tele = pd ? ({ rain: 0.5 * TUNE3.zone, storm: 0.6 * TUNE3.zone, fog: 0.5 * TUNE3.fog, tsunami: 0.1, quake: 0.06, gale: 0 })[pd.kind] || 0 : 0;
+        const tele = pd ? ({ storm: 0.6 * TUNE3.zone, fog: 0.5 * TUNE3.fog, tsunami: 0.1, gale: 0 })[pd.kind] || 0 : 0;
         for (let i = 0; i < NN; i++) {
           const f = T.cell[i] | 0;
           M.cell[i] = f;
@@ -1196,7 +1196,9 @@
       if (k >= 64) return -1;
       M.idOf.set(q.id, k); M.ids.push(q.id); M.base.push(s);
       const st = q.m3 && q.m3.st;
-      M.noMove[k] = !!(st && st.bound); M.noAtk[k] = !!(st && (st.stun || st.bound));
+      // round 4: a wounded piece sits out its side's next turn (the King never) — the compact board holds it still
+      const dz = M.m3 && q.cls !== 'K' && q.m3 && q.m3.dz != null && q.m3.dz >= s.ply && D.COMBAT_M3.DAZE;
+      M.noMove[k] = !!(st && st.bound) || !!dz; M.noAtk[k] = !!(st && (st.stun || st.bound)) || !!dz;
       M.xv[k] = M.m3 ? 0 : 0.7 * (q.sword || 0) + 0.5 * (q.pips || 0) + (q.grit ? 0.15 : 0);
       return k;
     }
@@ -1270,7 +1272,7 @@
       if (M.wat[t] && (Math.abs(a[f]) === 2 || Math.abs(a[f]) === 6)) return false;
       if (M.lifted === side) return true;
       if (M.noAtk[a[5 * NN + f]]) return false;
-      if (Math.abs(a[f]) !== 6) { const c = M.cell[f]; if (c & 4) return false; if ((c & 1) && !cheb1(p.g, f, t)) return false; }
+      if (Math.abs(a[f]) !== 6) { const c = M.cell[f]; if (c & 4) return false; }
       return true;
     }
     function fromStateX(s, M) {
@@ -1313,7 +1315,7 @@
         if (!free) {
           if (M.noMove[id]) continue;
           if (M.noAtk[id]) canAtk = false;
-          if (pc !== 6) { const f = cell[i]; if (f & 4) canAtk = false; if (f & 1) { canMove = false; adj = true; } }
+          if (pc !== 6) { const f = cell[i]; if (f & 4) canAtk = false; }   // round 4: mired no longer pins (−2 only)
         }
         if (capsOnly && !canAtk) continue;
         const rec = i === p.rf ? p.rt : -1;
@@ -1965,6 +1967,18 @@
       const P = st.players[side], sg = side === me ? 1 : -1;
       v += sg * (goldTerm3(P) + TUNE3.el * (P.elixir || 0) + (P.m3.spell > 0 ? TUNE3.spell : 0) + TUNE3.bounty * (P.m3.bounty || 0));
     });
+    // round 4: the king hunt — spells no longer touch the King, so pieces are nudged toward the enemy King (Brawl / Mayhem)
+    if (TUNE3.kTrop && st.m3 && st.m3.phase !== 'chess') {
+      const N = st.size, kI = { p1: X().kingIdx(st, 'p1'), p2: X().kingIdx(st, 'p2') };
+      for (let i = 0; i < st.board.length; i++) {
+        const p = st.board[i];
+        if (!p || p.cls === 'K') continue;
+        const ek = kI[p.side === 'p1' ? 'p2' : 'p1'];
+        if (ek < 0) continue;
+        const d = Math.max(Math.abs(ek % N - i % N), Math.abs(Math.floor(ek / N) - Math.floor(i / N)));
+        v += (p.side === me ? 1 : -1) * TUNE3.kTrop * Math.max(0, 4 - d);
+      }
+    }
     return v;
   }
   // ------------------------------------------------------------------ V2 / V3 on the same search (mx positions)
@@ -2299,7 +2313,7 @@
   // combat actions, 0.5–2 recruit attempts a match) · chessAtk = the chess-minute bonus for an even-or-better attack (no
   // volley) and chessJit = a seeded ± jitter on the chess-minute root ranking (opening variety: the minute is not one fixed line)
   // · rookieMinor = the rookie's random rob / recruit chance, rookieRecruit = the share of recruits it keeps in that pool
-  const TUNE3 = { el: 0.1, spell: 0.6, skill: 0.45, zone: 0.6, fog: 0.3, rank: 0.5, bounty: 0.5, tempo: 0.5, qtax: 0.2, robT: 0.6, recruitT: 1.6, chessAtk: 2.0, chessJit: 0.2, rookieMinor: 0.15, rookieRecruit: 0.4, buyMinor: 0.35, buyPawn: 0.75, kingBind: 1.0 };
+  const TUNE3 = { el: 0.1, spell: 0.6, skill: 0.45, zone: 0.6, fog: 0.3, rank: 0.5, bounty: 0.5, tempo: 0.5, qtax: 0.2, robT: 0.6, recruitT: 1.6, chessAtk: 2.0, chessJit: 0.2, rookieMinor: 0.15, rookieRecruit: 0.4, buyMinor: 0.35, buyPawn: 0.75, kHunt: 1.5, kingAtk: 0, kTrop: 0.1, kz: 3 };   // round 4: kz × the V3 King-zone weight, kTrop = pull toward the enemy King
   const LO3 = { cards: false, strikes: false, fate: false, skills: false, skills2: true, supers: true, spells: false, robs: true, drops: true };
   const LO3R = { cards: false, strikes: false, fate: false, skills: false, skills2: false, supers: false, spells: false, robs: false, drops: false };
   function goldVal3(g) { return 0.4 * Math.min(g, 12) + 0.15 * Math.max(0, g - 12); }
@@ -2330,7 +2344,7 @@
   function static3(s, me, cx) {
     if (s.over) return s.over.winner == null ? 0 : (s.over.winner === me ? WIN3 : -WIN3);
     const N = s.size, b = s.board, X_ = X(), M = s.m3, pd = M.pending;
-    const tele = pd ? ({ rain: 0.5 * TUNE3.zone, storm: 0.6 * TUNE3.zone, fog: 0.5 * TUNE3.fog, tsunami: 0.1, quake: 0.12, gale: 0 })[pd.kind] || 0 : 0;
+    const tele = pd ? ({ storm: 0.6 * TUNE3.zone, fog: 0.5 * TUNE3.fog, tsunami: 0.1, gale: 0 })[pd.kind] || 0 : 0;
     let v = 0;
     for (let i = 0; i < b.length; i++) {
       const p = b[i];
@@ -2338,7 +2352,7 @@
       const sg = p.side === me ? 1 : -1, c = i % N, r = (i - c) / N, fwd = p.side === 'p1' ? r : N - 1 - r;
       let x;
       if (p.cls === 'K') {
-        x = KHP3 * p.hp + (p.armour ? 1 : 0) - 1.5 * cx.onK[p.side] - (X_.cornered(s, i) ? 3 : 0) - 0.15 * fwd + 0.3 * (p.m3.rank || 0);
+        x = KHP3 * p.hp + (p.armour ? 1 : 0) - TUNE3.kHunt * cx.onK[p.side] - (X_.cornered(s, i) ? 3 : 0) - 0.15 * fwd + 0.3 * (p.m3.rank || 0);
       } else {
         const bv = BV3[p.cls], f = M.cell[i];
         x = val3(p);
@@ -2347,7 +2361,7 @@
         if (fwd >= 1 && p.cls !== 'P' && p.moved) x += 0.05;
         if (f & 1) x -= TUNE3.zone * bv; else if (f & 2) x -= TUNE3.fog * bv;
         if (f & 4) x -= 0.1 * bv;
-        if ((f & 8) && tele) x -= tele * (pd.kind === 'quake' ? (p.hp >= 2 ? bv / p.maxHp : 0) : bv);
+        if ((f & 8) && tele) x -= tele * bv;
         if (p.m3.st.bound) x -= 0.3 * bv; else if (p.m3.st.stun) x -= 0.15 * bv;
         if (p.m3.st.curse) x -= 0.1 * bv;
       }
@@ -2446,21 +2460,23 @@
     } else cls = pr.options.indexOf('Q') >= 0 ? 'Q' : null;
     return { type: 'promo3', id: pr.id, cls };
   }
-  /** §10 spell centres: bound / stunned 0.4·v (+0.3·v if we can strike it this turn) · damage P(K.O.)·v + 0.3·v per wound ·
-   *  War Curse 0.35·v → {action, score} or null */
+  /** §10 spells (round 4: one tap, a seeded random 3×3 over the enemy — the AI casts the same way, so it prices the
+   *  AVERAGE centre): bound / stunned 0.4·v (+0.3·v if we can strike it this turn) · a wound (never lethal, dazes the piece
+   *  for a turn) 0.6·v · War Curse 0.35·v. Cast when the mean ≥ 0.8, or ≥ 0.2 with a grant tick close (a banked charge
+   *  would be lost) → {action:{type:'spell'}, score} or null */
   function spellPick3(s, level) {
     const E_ = E(), X_ = X(), me = s.turn, info = E_.m3.spell(s, me);
     if (!info.ready || s.m3.promo) return null;
     const centres = E_.m3.spellCenters(s);
     if (!centres.length) return null;
-    const N = s.size, Z = D.COMBAT_M3.SPELL.zhuge, reach = {};
+    const Z = D.COMBAT_M3.SPELL.zhuge, reach = {}, pW = (21 - Z.wound) / 20;
     for (let i = 0; i < s.board.length; i++) {
       const p = s.board[i];
       if (!p || p.side !== me) continue;
       X_.moveGen(s, i, false).forEach(function (m) { if (m.type === 'attack') reach[m.to] = true; });
     }
-    const v3 = function (p) { return (p.cls === 'K' ? 4 : BV3[p.cls]) + 0.5 * ((p.m3 && p.m3.rank) || 0); };
-    let best = null;
+    const v3 = function (p) { return BV3[p.cls] + 0.5 * ((p.m3 && p.m3.rank) || 0); };
+    let sum = 0;
     centres.forEach(function (sq) {
       const pv = E_.m3.spellPreview(s, sq, me), id = pv.id;
       let sc = 0;
@@ -2468,29 +2484,22 @@
         const w = E_.apply(s, { type: 'spell', at: sq }, SIM), ev = w.events.filter(function (e) { return e.t === 'm3spell'; })[0];
         (ev ? ev.hits : []).forEach(function (h) {
           const j = X_.I(s, h.from || h.sq), p = s.board[j];
-          if (!p || h.king) return;
+          if (!p) return;
           const v = v3(p);
           sc += 0.4 * v + (reach[j] ? 0.3 * v : 0);
-          if (h.effect === 'slam') sc += h.killed ? v : 0.3 * v;
+          if (h.effect === 'slam' && h.dmg) sc += 0.6 * v;
         });
       } else pv.targets.forEach(function (tsq) {
         const j = X_.I(s, tsq), p = s.board[j], v = v3(p);
-        if (p.cls === 'K' && (id === 'nagapasha' || id === 'kamikaze')) return;     // a King inside: priced by TUNE3.kingBind below
         if (id === 'nagapasha') sc += 0.4 * v + (reach[j] ? 0.3 * v : 0);
         else if (id === 'warCurse') sc += 0.35 * v;
-        else {
-          const pWound = (Z.ko - Z.wound) / 20, pKo = (21 - Z.ko) / 20;
-          if (p.cls === 'K') sc += (pWound + pKo) * KHP3;
-          else if (p.hp <= 1) sc += (pWound + pKo) * v;
-          else sc += pKo * v + pWound * 0.3 * v;
-        }
+        else sc += pW * 0.6 * v;
       });
-      if (TUNE3.kingBind) sc += TUNE3.kingBind * (pv.kings || []).length;            // round 3: a Bound enemy King cannot run
-      if (!best || sc > best.score + 1e-9) best = { at: sq, score: sc };
+      sum += sc;
     });
-    if (!best) return null;
+    const avg = sum / centres.length;
     const ph = E_.m3.phase(s), nt = ph.nextTick, soon = nt.ply - s.ply <= Math.ceil(nt.per.ply / 2) || (!!s.cfg.clock && nt.ms - s.m3.t <= nt.per.ms / 3);
-    if (best.score >= 1.5 || (soon && best.score >= 0.5)) return { action: { type: 'spell', at: best.at }, score: best.score };
+    if (avg >= 0.8 || (soon && avg >= 0.2)) return { action: { type: 'spell' }, score: avg };
     return null;
   }
   /** §10 pre-filters: recruits above the p floor; drops by the buy rules on ≤ 6 squares per class */
@@ -2532,6 +2541,7 @@
     if (a.type === 'recruit') v -= TUNE3.recruitT;
     if (a.type === 'drop' && child) { const me = s.turn; v += goldTerm3(s.players[me]) - goldTerm3(child.players[me]) - TUNE3.tempo; }
     if (a.type === 'attack' && TUNE3.qtax) { const p = s.board[X().I(s, a.from)]; if (p && p.cls === 'Q') v -= TUNE3.qtax; }
+    if (a.type === 'attack' && TUNE3.kingAtk) { const q = s.board[X().I(s, a.to)]; if (q && q.cls === 'K') v += TUNE3.kingAtk; }   // round 4: the king hunt
     if (a.type === 'attack' && TUNE3.chessAtk && s.m3.phase === 'chess') {          // chess minute: take the even-or-better fights
       const X_ = X(), c = X_.combatCtx(s, X_.I(s, a.from), X_.I(s, a.to), a.skill2 ? { skill2: a.skill2 } : {});
       if (c.mod >= 0 && a.skill2 !== 'volley') v += TUNE3.chessAtk;

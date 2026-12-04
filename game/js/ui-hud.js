@@ -117,7 +117,8 @@
       if (!s || !s.m3 || !BC.engine.m3 || !BC.engine.m3.on(s)) return null;
       var C = D().COMBAT_M3, src = p.m3 ? p : (p.id ? s.board.filter(function (q) { return q && q.id === p.id; })[0] : null), m = (src && src.m3) || {};
       var rank = m.rank || 0;
-      return { hp: p.cls === 'K' ? C.KING.hp : C.HP, atk: Math.min(rank, C.RANK_ATK_MAX), def: rank >= C.RANK_MAX ? C.HISTORIC_DEF : 0, rank: rank, wins: m.wins || 0, robbed: !!m.robbed };
+      var daze = !!(C.DAZE && src && src.cls !== 'K' && m.dz != null && m.dz >= s.ply);   // round 4: wounded → sits out its next turn
+      return { hp: p.cls === 'K' ? C.KING.hp : C.HP, atk: Math.min(rank, C.RANK_ATK_MAX), def: rank >= C.RANK_MAX ? C.HISTORIC_DEF : 0, rank: rank, wins: m.wins || 0, robbed: !!m.robbed, daze: daze };
     } catch (e) { return null; }
   }
   /** info = {ch, piece:{cls,hp,maxHp,stars,armour,army,side,kos,blocks,wounds,rid}, team, matchKos?, career?, extra?}
@@ -198,6 +199,7 @@
       }
       ach.appendChild(h('span.ach.cc-wins', { 'data-testid': 'cc-wins' }, h('b', T('m3.cc.wins', { n: m3c.wins }))));
       if (m3c.robbed) ach.appendChild(h('span.ach', h('b', '👛 ' + T('m3.robbed'))));
+      if (m3c.daze) ach.appendChild(h('span.ach.cc-daze', { 'data-testid': 'cc-daze' }, h('b', '💫 ' + T('m3.st.daze'))));
     } else if (v2) {
       // V2 §3–§5, §8: the V2 badges (rank, gifts, armour, grit …), XP towards the next rank, the bounty / exposed state
       var vb = BC.v2ui.badgesEl(p, 'cc-v2b');

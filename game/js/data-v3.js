@@ -23,7 +23,7 @@
       short: ['Kamikaze', 'Камикадзе'],
       cry: ['Kamikaze! Blow them home!', 'Камикадзе! Сдуть их домой!'],
       lore: ['The typhoons of 1274 and 1281 wrecked two invasion fleets.', 'Тайфуны 1274 и 1281 годов разбили два флота вторжения.'],
-      rule: ['Enemies blown 1 back and stunned; blocked: −1 heart', 'Враги отброшены на клетку и оглушены; упёрлись: −1 сердце']
+      rule: ['Enemies blown 1 back and stunned; blocked: −1 heart (never the last)', 'Враги отброшены на клетку и оглушены; упёрлись: −1 сердце (не последнее)']
     },
     maurya: {
       id: 'nagapasha',
@@ -41,7 +41,7 @@
       short: ['Zhuge Volley', 'Залп Чжугэ'],
       cry: ['Ten bolts a pull! Loose!', 'Десять болтов за раз! Залп!'],
       lore: ['The repeating crossbow credited to Zhuge Liang: ten bolts a load.', 'Многозарядный арбалет Чжугэ Ляна: десять болтов за зарядку.'],
-      rule: ['A die per enemy: 8–16 wounds, 17–20 knocks out', 'Кубик на врага: 8–16 ранит, 17–20 сражает']
+      rule: ['A die per enemy: 8–20 wounds (never the last heart, never the Queen)', 'Кубик на врага: 8–20 ранит (не последнее сердце, не ферзя)']
     },
     _default: {
       id: 'warCurse',
@@ -116,7 +116,7 @@
     },
     storm: {
       name: ['THUNDERSTORM', 'ГРОЗА'],
-      rule: ['Mired, and lightning strikes one fighter a side', 'Увязли, а молния бьёт по бойцу с каждой стороны']
+      rule: ['Fights −2, lightning wounds one fighter a side (never the last heart)', 'Бой −2, молния ранит по бойцу с каждой стороны (не последнее сердце)']
     },
     quake: {
       name: ['EARTHQUAKE', 'ЗЕМЛЕТРЯСЕНИЕ'],

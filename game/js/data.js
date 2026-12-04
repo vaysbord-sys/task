@@ -103,7 +103,10 @@
     // natural event every `slot` ms (odd slots: the Earthquake → one every 2 slots) and a spell charge + war chest every `tick`.
     // A longer clock keeps the opening and stretches the rest by (T − open) / (ms − open) (5:00: ×1.8). plyMs = the measured
     // real pace in clock ms per ply (battle screens hold the clock) → the ply column of untimed / headless play (E.m3.sched).
-    SCHED:{ ms:180000, open:30000, recruit:10000, mayhem:20000, slot:15000, tick:30000, plyMs:1500 },
+    // round 4 (owner 2026-12-04: «матч 4 минуты»): ms = the match clock 4:00; `base` = the length the table is written for
+    // (3:00), so 4:00 stretches everything after the opening by f = 1.4 (recruit 0:44, Mayhem 0:58, grants every 42 s).
+    // slot 13 s (was 15 s with every other slot an Earthquake): quake and rain are gone, so every slot is weather → ≈ 18 s.
+    SCHED:{ ms:240000, base:180000, open:30000, recruit:10000, mayhem:20000, slot:13000, tick:30000, plyMs:1500 },
     TELEGRAPH_PLIES:2, ZONE_PLIES:4, MAX_ZONES:2,
     // the battle window's options (owner round 2): ROB = Theft (no damage, 86.25 % even) · STRIKE_ROB = Strike + Theft (−3 on the
     // roll; a landed blow also takes the Theft purse) · LOOT = the automatic loot of every landed blow (wound or K.O.):
@@ -115,20 +118,26 @@
     RANK_MAX:5, RANK_ATK_MAX:5, PROMO_RANK:3, QUEEN_RANK:4, LEGEND_HP:3, HISTORIC_DEF:1, QUEEN_CAP:2,
     ELIXIR:{ max:5, cost:5, start:{ first:0, second:1 }, everyTurns:2, everyMayhem:1, onLossNonPawn:1, superAtk:3 },
     SKILL:{ spear:2, banner:1, charge:2 },
-    SPELL:{ bank:1, shape:'3x3', zhuge:{ wound:8, ko:17 }, bindDef:-2, curseDef:-3, slams:2, kingBind:true },   // slams: QA #5 — at most 2 Kamikaze slams per cast · kingBind: round 3 — an enemy King inside any spell's 3×3 is Bound
-    WX:{ mired:-2, fog:-3, deck:['storm','gale','tsunami','fog'], first:'rain', fxMs:1400, bannerMs:1800 },
+    // round 4 (owner): spells only wound (1 damage, never below 1 HP), never touch the King, never wound the Queen; one tap
+    // casts on a seeded random 3×3 over the enemy (no aiming) · slams: QA #5 — at most 2 Kamikaze slams per cast
+    SPELL:{ bank:1, shape:'3x3', zhuge:{ wound:8 }, bindDef:-2, curseDef:-3, slams:2, kingBind:false },
+    // round 4 (owner): no Earthquake, no Downpour; events never kill and never stop a piece from moving (mired = −2 only)
+    WX:{ mired:-2, fog:-3, deck:['storm','gale','tsunami','fog'], first:null, fxMs:1400, bannerMs:1800 },
+    // round 4 (owner): a piece wounded by a blow or a spell cannot act on its side's next turn (💫); the King is exempt
+    DAZE:true,
     VALUE:{ P:1, N:3, B:3, R:5, Q:9, K:4 }, RANK_VAL:0.5,
     // spell per army (§7; docs/V3-quips.js V3_SPELLS ids) and the rank-5 historic names per army (V3_HISTORIC: 6 each)
     SPELL_BY_ARMY:{ tokugawa:'kamikaze', maurya:'nagapasha', china:'zhugeVolley', _default:'warCurse' },
     HISTORIC_N:{ tokugawa:6, maurya:6, china:6 },
-    MATCH_PLY:120                         // the ply column of 3:00 (headless runs end there; the UI clock owns real matches)
+    MATCH_PLY:160                         // the ply column of 4:00 (headless runs end there; the UI clock owns real matches)
   };
-  // the 3:00 table in the older flat names (docs and tests; the engine reads SCHED through E.m3.sched, which scales it)
+  // the match table (4:00) in the older flat names (docs and tests; the engine reads SCHED through E.m3.sched, which scales it)
   (function () {
-    const C = COMBAT_M3, S = C.SCHED, P = function (ms) { return Math.round(ms / S.plyMs); };
-    C.PHASE_MS = { brawl: S.open, recruit: S.open + S.recruit, mayhem: S.open + S.mayhem };
+    const C = COMBAT_M3, S = C.SCHED, P = function (ms) { return Math.round(ms / S.plyMs); }, R = Math.round;
+    const f = (S.ms - S.open) / ((S.base || S.ms) - S.open);
+    C.PHASE_MS = { brawl: S.open, recruit: R(S.open + S.recruit * f), mayhem: R(S.open + S.mayhem * f) };
     C.PHASE_PLY = { brawl: P(C.PHASE_MS.brawl), recruit: P(C.PHASE_MS.recruit), mayhem: P(C.PHASE_MS.mayhem) };
-    C.SLOT_MS = S.slot; C.SLOT_PLY = P(S.slot); C.TICK_MS = S.tick; C.TICK_PLY = P(S.tick);
+    C.SLOT_MS = R(S.slot * f); C.SLOT_PLY = P(C.SLOT_MS); C.TICK_MS = R(S.tick * f); C.TICK_PLY = P(C.TICK_MS);
   })();
   /** V2 class skills (§7): once per match per side per class. passive = applied by the engine on defence. */
   const SKILLS_V2 = {

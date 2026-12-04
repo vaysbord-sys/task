@@ -23,41 +23,42 @@ function burn(s, n, stamp) {
   return { s, evs };
 }
 
-test('m3 §14.2 (round 3): ply-driven phases of the 3:00 table — brawl at 20, recruit at 27, mayhem at 33, an event every 15 s', function () {
+test('m3 §14.2 (round 4): ply-driven phases of the 4:00 match — brawl at 20, recruit at 29, mayhem at 39, an event every 18.2 s', function () {
   const SC = E.m3.schedFor(null);
-  assert.deepStrictEqual(SC.ms, { total: 180000, brawl: 30000, recruit: 40000, mayhem: 50000, slot: 15000, tick: 30000 });
-  assert.deepStrictEqual([SC.ply.brawl, SC.ply.recruit, SC.ply.mayhem, SC.ply.end], [20, 27, 33, 120]);
+  assert.deepStrictEqual(SC.ms, { total: 240000, brawl: 30000, recruit: 44000, mayhem: 58000, slot: 18200, tick: 42000 });
+  assert.deepStrictEqual([SC.ply.brawl, SC.ply.recruit, SC.ply.mayhem, SC.ply.end], [20, 29, 39, 160]);
   let s = mk(MID, { clock: null });
   let r = burn(s, 19); s = r.s;
   assert.strictEqual(s.m3.phase, 'chess');
   r = burn(s, 1); s = r.s;
   assert.strictEqual(s.ply, 20); assert.strictEqual(s.m3.phase, 'brawl'); assert.strictEqual(s.m3.recruitOn, false);
   assert.ok(r.evs.some(function (e) { return e.t === 'm3phase' && e.phase === 'brawl'; }));
-  r = burn(s, 6); s = r.s; assert.strictEqual(s.m3.recruitOn, false);
-  r = burn(s, 1); s = r.s; assert.strictEqual(s.ply, 27); assert.strictEqual(s.m3.recruitOn, true);
+  r = burn(s, 8); s = r.s; assert.strictEqual(s.m3.recruitOn, false);
+  r = burn(s, 1); s = r.s; assert.strictEqual(s.ply, 29); assert.strictEqual(s.m3.recruitOn, true);
   assert.ok(r.evs.some(function (e) { return e.t === 'm3phase' && e.phase === 'recruit'; }));
-  r = burn(s, 6); s = r.s;
-  assert.strictEqual(s.ply, 33); assert.strictEqual(s.m3.phase, 'mayhem');
-  assert.strictEqual(s.m3.fired[0].slot, 0); assert.strictEqual(s.m3.fired[0].kind, 'rain', 'slot 0 is always the Downpour');
-  assert.ok(s.m3.pending && s.m3.pending.landsAt === 35, 'the telegraph still gives each side one move');
   r = burn(s, 10); s = r.s;
-  assert.strictEqual(s.m3.fired[1].slot, 1); assert.strictEqual(s.m3.fired[1].kind, 'quake'); assert.strictEqual(s.m3.fired[1].ply, 43, '1:05');
-  r = burn(s, 10); s = r.s;
-  assert.strictEqual(s.m3.fired[2].slot, 2); assert.strictEqual(s.m3.fired[2].ply, 53, '1:20'); assert.notStrictEqual(s.m3.fired[2].kind, 'quake');
+  assert.strictEqual(s.ply, 39); assert.strictEqual(s.m3.phase, 'mayhem');
+  assert.strictEqual(s.m3.fired[0].slot, 0); assert.ok(CM.WX.deck.indexOf(s.m3.fired[0].kind) >= 0, 'slot 0 draws from the weather deck');
+  assert.ok(s.m3.pending && s.m3.pending.landsAt === 41, 'the telegraph still gives each side one move');
+  r = burn(s, 12); s = r.s;
+  assert.strictEqual(s.m3.fired[1].slot, 1); assert.strictEqual(s.m3.fired[1].ply, 51, '1:16');
+  assert.notStrictEqual(s.m3.fired[1].kind, s.m3.fired[0].kind, 'never the same kind twice in a row');
+  r = burn(s, 12); s = r.s;
+  assert.strictEqual(s.m3.fired[2].slot, 2); assert.strictEqual(s.m3.fired[2].ply, 63, '1:34');
 });
 
 test('m3 round 3: a 5:00 clock keeps the 0:30 opening and stretches the rest ×1.8; the ply column scales with it', function () {
   const SC = E.m3.schedFor(300000);
-  assert.deepStrictEqual(SC.ms, { total: 300000, brawl: 30000, recruit: 48000, mayhem: 66000, slot: 27000, tick: 54000 });
+  assert.deepStrictEqual(SC.ms, { total: 300000, brawl: 30000, recruit: 48000, mayhem: 66000, slot: 23400, tick: 54000 });
   assert.deepStrictEqual([SC.ply.brawl, SC.ply.recruit, SC.ply.mayhem, SC.ply.end], [20, 32, 44, 200]);
-  assert.deepStrictEqual([0, 1, 2, 3].map(SC.slotMs), [66000, 93000, 120000, 147000]);
+  assert.deepStrictEqual([0, 1, 2, 3].map(SC.slotMs), [66000, 89400, 112800, 136200]);
   assert.deepStrictEqual([1, 2, 3, 4].map(SC.tickMs), [30000, 66000, 120000, 174000]);
   let s = mk(MID, { clock: { ms: 300000 } });
   assert.strictEqual(E.m3.sched(s).T, 300000);
   s = burn(s, 2, function (x) { return [47000, 48000][x.ply]; }).s;
   assert.strictEqual(s.m3.phase, 'brawl'); assert.strictEqual(s.m3.recruitOn, true);
   s = burn(s, 1, function () { return 66000; }).s;
-  assert.strictEqual(s.m3.phase, 'mayhem'); assert.strictEqual(s.m3.fired[0].kind, 'rain');
+  assert.strictEqual(s.m3.phase, 'mayhem'); assert.ok(CM.WX.deck.indexOf(s.m3.fired[0].kind) >= 0);
 });
 
 test('m3 §14.2: a.t drives the clock — brawl at 30000 (0:30) even at ply 3; untimed matches ignore a.t', function () {
@@ -84,7 +85,7 @@ test('m3 §14.2: AI search and hypothetical applies leave s.m3.t alone', functio
 
 test('m3 §14.2: two overdue slots — only the later one fires, the earlier one is marked skipped', function () {
   let s = mk(MID);
-  const ts = [50000, 51000, 52000, 81000];
+  const ts = [58000, 59000, 60000, 101000];          // round 4 (4:00): slots at 0:58, 1:16.2, 1:34.4; grants 0:30, 0:58, 1:40
   const r = burn(s, 4, function (x) { return ts[x.ply]; }); s = r.s;
   assert.strictEqual(s.m3.phase, 'mayhem');
   const f = s.m3.fired;
@@ -94,25 +95,25 @@ test('m3 §14.2: two overdue slots — only the later one fires, the earlier one
   assert.ok(f[2].kind, 'slot 2 drew a kind');
   assert.strictEqual(s.m3.slot, 3);
   if (!f[2].skipped) assert.ok(s.m3.pending && s.m3.pending.slot === 2);
-  // phase changes / charges / the war chest are never skipped: 3 grant ticks happened (0:30, 0:50, 1:20)
+  // phase changes / charges / the war chest are never skipped: 3 grant ticks happened (0:30, 0:58, 1:40)
   assert.strictEqual(s.m3.minute, 3); assert.strictEqual(s.players.p1.m3.gold, 3 * CM.GOLD.chest); assert.strictEqual(s.players.p2.m3.gold, 3 * CM.GOLD.chest);
 });
 
-test('m3 §4, §7 (round 3): a war chest and a spell charge at 0:30, 0:50 and every 30 s after (6 chests); charges bank at most 1', function () {
+test('m3 §4, §7 (round 4): a war chest and a spell charge at 0:30, 0:58 and every 42 s after (6 chests); charges bank at most 1', function () {
   let s = mk(MID, { clock: null });
   let r = burn(s, 20); s = r.s;
   assert.strictEqual(s.players.p1.m3.spell, 1); assert.strictEqual(s.players.p2.m3.gold, CM.GOLD.chest);
-  r = burn(s, 13); s = r.s;
-  assert.strictEqual(s.ply, 33);
+  r = burn(s, 19); s = r.s;
+  assert.strictEqual(s.ply, 39);
   assert.strictEqual(s.players.p1.m3.spell, 1, 'a charge that arrives while one is held is lost');
   assert.ok(r.evs.some(function (e) { return e.t === 'm3charge' && e.lost; }));
   assert.strictEqual(s.players.p1.m3.gold, 2 * CM.GOLD.chest);
-  r = burn(s, 20); s = r.s;
-  assert.strictEqual(s.ply, 53); assert.strictEqual(s.players.p1.m3.gold, 3 * CM.GOLD.chest, '1:20 = ply 53');
-  // the clock column: every tick up to 2:50 pays (6 chests), the 7th (3:20, an untimed overtime) only charges the spell
-  let t = burn(mk(MID), 1, function () { return 170000; }).s;
+  r = burn(s, 28); s = r.s;
+  assert.strictEqual(s.ply, 67); assert.strictEqual(s.players.p1.m3.gold, 3 * CM.GOLD.chest, '1:40 = ply 67');
+  // the clock column: every tick up to 3:46 pays (6 chests), the 7th (4:28, an untimed overtime) only charges the spell
+  let t = burn(mk(MID), 1, function () { return 230000; }).s;
   assert.strictEqual(t.m3.minute, 6); assert.strictEqual(t.players.p1.m3.gold, CM.GOLD.chestTicks * CM.GOLD.chest);
-  r = burn(t, 1, function () { return 200000; });
+  r = burn(t, 1, function () { return 270000; });
   assert.strictEqual(r.s.m3.minute, 7); assert.strictEqual(r.s.players.p2.m3.gold, CM.GOLD.chestTicks * CM.GOLD.chest);
   assert.ok(r.evs.some(function (e) { return e.t === 'm3charge'; }));
 });

@@ -484,9 +484,9 @@
     }
     let adjOnly3 = false;
     if (!ignoreStatus && s.m3 && p.m3 && s.m3.lifted !== side) {   // V3 statuses (§7, §8): bound / stunned / mired / in the water
-      if (p.m3.st.bound) return res;
+      if (p.m3.st.bound || m3Dazed(s, p)) return res;           // round 4: a wounded piece sits out its side's next turn
       if (p.m3.st.stun) canAttack = false;
-      if (p.cls !== 'K') { const f = s.m3.cell[i]; if (f & 4) canAttack = false; if (f & 1) { canMove = false; adjOnly3 = true; } }
+      if (p.cls !== 'K') { const f = s.m3.cell[i]; if (f & 4) canAttack = false; }   // round 4: mired no longer pins a piece
     }
     if (hasSkill(p, 'palanquin')) canMove = false;
     if (hasSkill(p, 'courier')) canAttack = false;                // campaign heist courier: runs, never fights (REDESIGN R1)
@@ -1268,6 +1268,7 @@
     }
     p.hp = Math.max(0, hp);
     env.ev.push({ t: 'damage', sq: S(s, i), id: p.id, side: p.side, amount: hp0 - p.hp, hp: p.hp, source });
+    if (p.m3 && s.m3 && p.hp > 0 && p.hp < hp0) m3Daze(s, p, source);   // V3 round 4: wounded → dazed next turn
     if (cracked) {
       env.ev.push({ t: 'armourCrack', sq: S(s, i), id: p.id, side: p.side });
       beat(s, env, 'armour', { name: by || 'A blow', target: pieceName(p), sq: S(s, i), army: armyName(p.army) });
@@ -2489,20 +2490,28 @@
      public helpers (E.m3.*) and events speak in square names. */
   const CM = D.COMBAT_M3;
   const M3_CLS_SKILL = { P: 'spear', N: 'charge', B: 'volley', R: 'ram', K: 'banner' };
-  const M3_ZONE = { rain: 1, storm: 1, fog: 2, tsunami: 4 };          // cell flags: 1 mired · 2 fog · 4 water · 8 telegraph · 16 crack
+  const M3_ZONE = { storm: 1, fog: 2, tsunami: 4 };   // round 4: no Downpour (rain) and no Earthquake          // cell flags: 1 mired · 2 fog · 4 water · 8 telegraph · 16 crack
   function m3Val(p) { return (CM.VALUE[p.cls] || 0) + CM.RANK_VAL * ((p.m3 && p.m3.rank) || 0); }
   function m3MaxHp(p) { return p.cls === 'K' ? CM.KING.hp : ((p.m3 && p.m3.rank >= 4) ? CM.LEGEND_HP : CM.HP); }
+  /** round 4 (owner): a piece wounded by a blow or a spell sits out its side's next turn (💫 dazed); the King never does.
+   *  p.m3.dz = the ply of that turn (wounded on its own turn: two plies on, else the next ply). Events never daze. */
+  const M3_NODAZE = { storm: 1, quake: 1, gale: 1, wx: 1 };
+  function m3Daze(s, p, source) {
+    if (!CM.DAZE || !p || !p.m3 || p.cls === 'K' || p.hp <= 0 || M3_NODAZE[source]) return;
+    p.m3.dz = s.ply + (p.side === s.turn ? 2 : 1);
+  }
+  function m3Dazed(s, p) { return !!CM.DAZE && !!p && !!p.m3 && p.cls !== 'K' && p.m3.dz === s.ply && s.m3.lifted !== p.side; }
   function initM3Piece(p, x) {
     const w = x.wins || 0;
     p.m3 = { wins: w, rank: Math.min(CM.RANK_MAX, w), robbed: !!x.robbed, promoted: !!x.promoted3, rec: null,
       st: { stun: false, bound: false, curse: false }, noRecruit: { p1: false, p2: false }, hist: null, reserve: !!x.reserve,
-      promoDue: false, banner: false };
+      promoDue: false, banner: false, dz: null };
     if (p.cls !== 'K' && p.m3.rank >= 4) { p.maxHp = CM.LEGEND_HP; if (x.hp == null) p.hp = p.maxHp; }
   }
   function cloneM3p(m) {
     return { wins: m.wins, rank: m.rank, robbed: m.robbed, promoted: m.promoted, rec: m.rec,
       st: { stun: m.st.stun, bound: m.st.bound, curse: m.st.curse }, noRecruit: { p1: m.noRecruit.p1, p2: m.noRecruit.p2 }, hist: m.hist,
-      reserve: m.reserve, promoDue: m.promoDue, banner: m.banner };
+      reserve: m.reserve, promoDue: m.promoDue, banner: m.banner, dz: m.dz == null ? null : m.dz };
   }
   function newM3Player() {
     return { gold: 0, slots: CM.SLOTS, recruits: 0, spell: 0, castPly: -1, skills: { P: true, N: true, B: true, R: true, K: true },
@@ -2563,7 +2572,7 @@
     const C = CM.SCHED;
     T = Math.max(C.open * 2, Math.round(+T) || C.ms);
     if (M3SC[T]) return M3SC[T];
-    const f = (T - C.open) / (C.ms - C.open), R = Math.round;
+    const f = (T - C.open) / ((C.base || C.ms) - C.open), R = Math.round;
     const ms = { total: T, brawl: C.open, recruit: R(C.open + C.recruit * f), mayhem: R(C.open + C.mayhem * f), slot: R(C.slot * f), tick: R(C.tick * f) };
     const plyOf = function (x) { return Math.max(1, Math.round(x / C.plyMs)); };
     const o = { T, f, ms, plyOf,
@@ -2636,10 +2645,10 @@
   function m3Weather(s) {
     const M = s.m3;
     let kind;
-    if (!M.wx) kind = CM.WX.first;
+    if (!M.wx && CM.WX.first) kind = CM.WX.first;
     else {
       if (!M.deck.length) {
-        let d = m3Shuffle(s, M.deckN ? [CM.WX.first].concat(CM.WX.deck) : CM.WX.deck);
+        let d = m3Shuffle(s, CM.WX.deck);
         if (d[0] === M.lastKind && d.length > 1) { const t = d[0]; d[0] = d[1]; d[1] = t; }
         M.deck = d; M.deckN++;
       }
@@ -2650,7 +2659,7 @@
     return kind;
   }
   function m3Fire(s, k, env) {
-    const M = s.m3, kind = k % 2 === 1 ? 'quake' : m3Weather(s);
+    const M = s.m3, kind = m3Weather(s);          // round 4: every slot is weather (the Earthquake is gone)
     const pick = m3Pick(s, kind);
     if (!pick) { M.fired.push({ slot: k, kind, ply: s.ply, skipped: 'noTiles' }); env.ev.push({ t: 'm3wxSkip', slot: k, kind, reason: 'noTiles' }); return; }
     M.pending = { kind, tiles: pick.tiles, dir: pick.dir || null, landsAt: s.ply + CM.TELEGRAPH_PLIES, slot: k };
@@ -2663,24 +2672,12 @@
   function m3Cands(kind) {
     if (M3C[kind]) return M3C[kind];
     const N = 8, out = [], ix = function (c, r) { return r * N + c; }, srt = function (t) { return t.sort(function (x, y) { return x - y; }); };
-    if (kind === 'rain' || kind === 'storm' || kind === 'fog') {
+    if (kind === 'storm' || kind === 'fog') {
       for (let r = 2; r <= 5; r++) for (let c = 1; c <= 6; c++) {
         const t = [];
-        if (kind === 'rain') t.push(ix(c, r), ix(c - 1, r), ix(c + 1, r), ix(c, r - 1), ix(c, r + 1));
-        else for (let y = r - 1; y <= r + 1; y++) for (let x = c - 1; x <= c + 1; x++) t.push(ix(x, y));
+        for (let y = r - 1; y <= r + 1; y++) for (let x = c - 1; x <= c + 1; x++) t.push(ix(x, y));
         out.push({ tiles: srt(t), centre: ix(c, r) });
       }
-    } else if (kind === 'quake') {
-      [[1, 0], [0, 1], [1, 1], [1, -1]].forEach(function (dv) {
-        for (let r = 0; r <= 3; r++) for (let c = 0; c < N; c++) {
-          const f = [];
-          for (let k = 0; k < 3; k++) f.push([c + dv[0] * k, r + dv[1] * k]);
-          if (f.some(function (q) { return q[0] < 0 || q[0] >= N || q[1] < 0 || q[1] > 3; })) continue;
-          const t = [];
-          f.forEach(function (q) { t.push(ix(q[0], q[1])); t.push(ix(N - 1 - q[0], N - 1 - q[1])); });
-          out.push({ tiles: srt(t), fault: f.map(function (q) { return ix(q[0], q[1]); }) });
-        }
-      });
     } else if (kind === 'gale') {
       for (let r = 2; r <= 5; r++) ['e', 'w'].forEach(function (dir) { const t = []; for (let c = 0; c < N; c++) t.push(ix(c, r)); out.push({ tiles: t, dir, rank: r }); });
     } else if (kind === 'tsunami') {
@@ -2703,7 +2700,7 @@
     else F.tiles.forEach(function (t) {
       const p = s.board[t];
       if (!p) return;
-      if (kind === 'quake' ? p.hp >= 2 : p.cls !== 'K') add(p);
+      if (p.cls !== 'K') add(p);
     });
     out.imb = Math.abs(out.a - out.b) + 0.5 * Math.abs(out.na - out.nb);
     return out;
@@ -2763,7 +2760,7 @@
     }
     return out;
   }
-  // ---- landing (§8.3): events never kill; Kings are immune except to the Earthquake
+  // ---- landing (§8.3): events never kill, never daze, never pin a piece; Kings are immune
   function m3Chip(s, i, source, env) {
     const p = s.board[i];
     if (!p || p.hp < 2) return 0;
@@ -2787,9 +2784,6 @@
         const dmg = m3Chip(s, t, 'storm', env);
         hits.push({ id: p.id, sq: S(s, t), effect: 'bolt', dmg });
       });
-    } else if (kind === 'quake') {
-      tiles.forEach(function (t) { const p = s.board[t]; if (!p) return; const dmg = m3Chip(s, t, 'quake', env); hits.push({ id: p.id, sq: S(s, t), effect: 'quake', dmg }); });
-      M.crack = { tiles, until: s.ply + CM.TELEGRAPH_PLIES };
     } else if (kind === 'gale') {
       const F = m3Cands('gale').filter(function (c) { return c.dir === pd.dir && c.tiles[0] === tiles[0]; })[0];
       m3GalePlan(s, F).forEach(function (mv) {
@@ -2936,7 +2930,7 @@
     const p = s.board[i];
     if (!p || p.cls === 'K') return false;
     if (s.m3.lifted === p.side) return true;
-    if (p.m3.st.bound || p.m3.st.stun || p.status.stun) return false;
+    if (p.m3.st.bound || p.m3.st.stun || p.status.stun || m3Dazed(s, p)) return false;
     return !(s.m3.cell[i] & 4);
   }
   /** the battle window's reach for Theft / Recruit: the 8 squares around the actor, or any enemy it may legally attack now */
@@ -3033,8 +3027,9 @@
     tiles.forEach(function (t) {
       const p = s.board[t];
       if (!p || p.side === side) return;
-      if (id === 'kamikaze' || id === 'nagapasha') { if (p.cls !== 'K') out.push(t); }
-      else if (id === 'zhugeVolley') { if (p.cls !== 'K' || p.hp >= 2) out.push(t); }
+      if (p.cls === 'K') return;                     // round 4: a spell never touches the King
+      if (id === 'kamikaze' || id === 'nagapasha') out.push(t);
+      else if (id === 'zhugeVolley') { if (p.cls !== 'Q' && p.hp >= 2) out.push(t); }   // wound only, never the Queen
       else if (!p.m3.st.curse) out.push(t);
     });
     return out;
@@ -3045,10 +3040,16 @@
     p.m3.st[st] = on;
     env.ev.push({ t: 'm3status', sq: S(s, i), id: p.id, side: p.side, st, on, source: source || null });
   }
-  /** resolves a spell in place → hits [{id, sq, effect, from?, to?, dmg?, killed?, face?}] */
+  /** round 4: a spell wound — 1 damage, never below 1 HP, never the King or the Queen; the piece is dazed (sits out a turn) */
+  function m3SpellWound(s, i, env) {
+    const p = s.board[i];
+    if (!p || p.cls === 'K' || p.cls === 'Q' || p.hp < 2) return 0;
+    return wound(s, i, 1, false, 'spell', env);
+  }
+  /** resolves a spell in place → hits [{id, sq, effect, from?, to?, dmg?, face?}] (round 4: never kills) */
   function m3Cast(s, side, at, env) {
     const id = m3SpellId(s, side), tiles = m3Foot(s, at), N = s.size, hits = [];
-    const tg = m3SpellTargets(s, side, tiles, id), kings = m3SpellKings(s, side, tiles).map(function (t) { return s.board[t].id; });
+    const tg = m3SpellTargets(s, side, tiles, id);
     if (id === 'kamikaze') {
       const opp = other(side), dr = opp === 'p2' ? 1 : -1;
       const order = tg.map(function (i) { return s.board[i].id; });
@@ -3060,14 +3061,14 @@
         .forEach(function (i) {
           const p = s.board[i], to = m3Step(s, i, 0, dr);
           if (m3Blocked(s, i, to, { pawnBack: true })) {
-            if (slams <= 0) {
+            if (slams <= 0 || p.cls === 'Q' || p.hp < 2) {     // round 4: a slam only wounds (no Queen, no 1-HP piece)
               hits.push({ id: p.id, sq: S(s, i), effect: 'jam' });
               env.ev.push({ t: 'push', from: S(s, i), to: S(s, i), id: p.id, blocked: true, source: 'spell' });
               return;
             }
             slams--;
-            const r = hurt(s, i, 1, 'spell', env);
-            hits.push({ id: p.id, sq: S(s, i), effect: 'slam', dmg: r.dealt, killed: r.killed });
+            const dmg = m3SpellWound(s, i, env);
+            hits.push({ id: p.id, sq: S(s, i), effect: 'slam', dmg, killed: false });
             env.ev.push({ t: 'push', from: S(s, i), to: S(s, i), id: p.id, blocked: true, source: 'spell' });
           } else {
             relocate(s, i, to);
@@ -3084,25 +3085,19 @@
       tg.forEach(function (i) {
         const p = s.board[i], f = roll(s, env, { kind: 'zhuge', sq: S(s, i), id: p.id });
         const h = { id: p.id, sq: S(s, i), effect: 'none', face: f };
-        if (p.cls === 'K') { if (f >= Z.wound) { h.dmg = m3Chip(s, i, 'spell', env); h.effect = h.dmg ? 'wound' : 'none'; } }
-        else if (f >= Z.ko) { wound(s, i, 0, true, 'spell', env); kill(s, i, 'spell', env); h.effect = 'ko'; h.killed = true; }
-        else if (f >= Z.wound) { const r = hurt(s, i, 1, 'spell', env); h.effect = r.killed ? 'ko' : 'wound'; h.dmg = r.dealt; h.killed = r.killed; }
+        if (f >= Z.wound) { h.dmg = m3SpellWound(s, i, env); h.effect = h.dmg ? 'wound' : 'none'; }   // round 4: no K.O. face
         hits.push(h);
       });
     } else {
       tg.forEach(function (i) { m3SetSt(s, i, 'curse', true, env, id); hits.push({ id: s.board[i].id, sq: S(s, i), effect: 'curse' }); });
     }
-    kings.forEach(function (pid) { const j = findId(s, pid); if (j >= 0) { m3SetSt(s, j, 'bound', true, env, 'kingBind'); hits.push({ id: pid, sq: S(s, j), effect: 'bind', king: true }); } });
     return { id, tiles, hits };
   }
-  /** round 3: an enemy King inside any spell's 3×3 is Bound until the end of his side's next turn (CM.SPELL.kingBind) */
-  function m3SpellKings(s, side, tiles) {
-    if (!CM.SPELL.kingBind) return [];
-    return tiles.filter(function (t) { const p = s.board[t]; return !!p && p.side !== side && p.cls === 'K' && !p.m3.st.bound; });
-  }
+  /** round 4: the King Bind is gone (spells never touch the King); kept as a stub for the UI preview */
+  function m3SpellKings() { return []; }
   function m3SpellLegal(s, side, at) {
     const tiles = m3Foot(s, at);
-    if (!tiles || (!m3SpellTargets(s, side, tiles, m3SpellId(s, side)).length && !m3SpellKings(s, side, tiles).length)) return false;
+    if (!tiles || !m3SpellTargets(s, side, tiles, m3SpellId(s, side)).length) return false;
     const w = cloneState(s, true);
     m3Cast(w, side, at, { ev: [], sim: true });
     return !m3InCheck(w, side);
@@ -3260,7 +3255,7 @@
     if (defDead) kill(s, d, 'combat', env);
     if (attDead) kill(s, a, 'combat', env);
     let at = attDead ? -1 : a;
-    if (defDead && !attDead && !ctx.ranged && !mired) {          // a mired or volleying attacker stays on its square
+    if (defDead && !attDead && !ctx.ranged) {          // a volleying attacker stays on its square (round 4: mired no longer pins)
       relocate(s, a, d); at = d; att.moved = true; cev.movedIn = true;
       env.ev.push({ t: 'move', from: act.from, to: act.to, id: att.id, side, capture: true });
       const far = side === 'p1' ? s.size - 1 : 0;
@@ -3334,11 +3329,19 @@
     if (s.m3.promo) fail('choose the promotion first');
     if (P.m3.spell < 1) fail('no spell charge');
     if (P.m3.castPly === s.ply) fail('one spell per turn');
-    if (!m3SpellLegal(s, side, at)) fail('no legal spell at ' + act.at);
+    /* round 4 (owner): no aiming — one tap casts on a seeded random 3×3 over the enemy army (m3rnd: the match seed, so a
+       replay lands on the same zone). `at` is only a test hook. */
+    let c = at;
+    if (act.at == null) {
+      const cs = m3SpellCenters(s, side);
+      if (!cs.length) fail('no enemy in reach of the spell');
+      c = cs[Math.floor(m3rnd(s) * cs.length)];
+    } else if (!m3SpellLegal(s, side, at)) fail('no legal spell at ' + act.at);
     P.m3.spell--; P.m3.castPly = s.ply; P.m3.casts++;
-    const r = m3Cast(s, side, at, env);
-    env.ev.push({ t: 'm3spell', side, army: P.army, spell: r.id, at: act.at, tiles: r.tiles.map(function (i) { return S(s, i); }), hits: r.hits });
-    logLine(s, env, armyName(P.army) + ' cast ' + r.id + ' on ' + act.at + '.', 'card');
+    const r = m3Cast(s, side, c, env);
+    const sq = S(s, c);
+    env.ev.push({ t: 'm3spell', side, army: P.army, spell: r.id, at: sq, tiles: r.tiles.map(function (i) { return S(s, i); }), hits: r.hits });
+    logLine(s, env, armyName(P.army) + ' cast ' + r.id + ' on ' + sq + '.', 'card');
   }
   /** → true when the choice is free (offered at the start of the turn): the side still has its turn */
   function doPromo3(s, act, env) {
@@ -3382,7 +3385,7 @@
   function m3LiftCheck(s, side, env) {
     const b = s.board;
     let any = false;
-    for (let i = 0; i < b.length && !any; i++) { const p = b[i]; if (p && p.side === side && p.cls !== 'K' && (p.m3.st.stun || p.m3.st.bound || (s.m3.cell[i] & 5))) any = true; }
+    for (let i = 0; i < b.length && !any; i++) { const p = b[i]; if (p && p.side === side && p.cls !== 'K' && (p.m3.st.stun || p.m3.st.bound || m3Dazed(s, p) || (s.m3.cell[i] & 4))) any = true; }
     if (!any || m3HasAction(s, side)) return;
     s.m3.lifted = side;
     if (!m3HasAction(s, side)) { s.m3.lifted = null; return; }
@@ -3396,6 +3399,7 @@
       if (!p || p.side !== side) continue;
       ['stun', 'bound', 'curse'].forEach(function (st) { if (p.m3.st[st]) m3SetSt(s, i, st, false, env, 'expire'); });
       if (p.m3.rec && p.m3.rec.ply <= s.ply) p.m3.rec = null;
+      if (p.m3.dz != null && p.m3.dz <= s.ply) p.m3.dz = null;
     }
     s.m3.lifted = null;
   }
@@ -3478,7 +3482,7 @@
   function legalActions3(s, opts) {
     const side = s.turn, P = s.players[side], out = [], M = s.m3;
     if (M.promo) { if (M.promo.side === side) M.promo.options.forEach(function (c) { out.push({ type: 'promo3', id: M.promo.id, cls: c }); }); return out; }
-    if (opts.spells !== false && P.m3.spell > 0 && P.m3.castPly !== s.ply) m3SpellCenters(s, side).forEach(function (at) { out.push({ type: 'spell', at: S(s, at) }); });
+    if (opts.spells !== false && P.m3.spell > 0 && P.m3.castPly !== s.ply && m3SpellCenters(s, side).length) out.push({ type: 'spell' });   // round 4: one random cast
     const canSup = !!opts.supers && M.phase !== 'chess' && (P.elixir || 0) >= CM.ELIXIR.cost;
     let moveCount = 0;
     for (let i = 0; i < s.board.length; i++) {
@@ -3521,7 +3525,7 @@
       const nt = { k, ms: SC.tickMs(k), ply: SC.plyOf(SC.tickMs(k)), per: { ms: SC.tickMs(k) - (k > 1 ? SC.tickMs(k - 1) : 0), ply: SC.plyOf(SC.tickMs(k)) - (k > 1 ? SC.plyOf(SC.tickMs(k - 1)) : 0) } };
       return { phase: M.phase, recruitOn: M.recruitOn, t: M.t, ply: state.ply, minute: M.minute,
         nextMinute: nt, nextTick: nt,               // the next spell charge + war chest (nextMinute: the pre-round-3 name)
-        nextSlot: { k: sl, ms: SC.slotMs(sl), ply: SC.plyOf(SC.slotMs(sl)), kind: sl % 2 ? 'quake' : 'weather' },
+        nextSlot: { k: sl, ms: SC.slotMs(sl), ply: SC.plyOf(SC.slotMs(sl)), kind: 'weather' },
         fired: M.fired.slice() };
     },
     /** round 3: the schedule of this match ({T, ms, ply, slotMs(k), tickMs(k), plyOf(ms)}) and whether a mark is due now */
@@ -3584,7 +3588,7 @@
     statusOf: function (state, sq) {
       const i = I(state, sq), p = i >= 0 ? state.board[i] : null, c = i >= 0 ? state.m3.cell[i] : 0;
       const o = { mired: !!(c & 1), fog: !!(c & 2), water: !!(c & 4), telegraph: !!(c & 8), crack: !!(c & 16) };
-      if (p && p.m3) Object.assign(o, { stun: p.m3.st.stun, bound: p.m3.st.bound, curse: p.m3.st.curse, robbed: p.m3.robbed,
+      if (p && p.m3) Object.assign(o, { daze: !!CM.DAZE && p.cls !== 'K' && p.m3.dz != null && p.m3.dz >= state.ply, dazeNow: m3Dazed(state, p), stun: p.m3.st.stun, bound: p.m3.st.bound, curse: p.m3.st.curse, robbed: p.m3.robbed,
         recover: p.m3.rec && p.m3.rec.ply === state.ply ? p.m3.rec.id : null, reserve: p.m3.reserve, rank: p.m3.rank, wins: p.m3.wins, hist: p.m3.hist, promoted: p.m3.promoted });
       return o;
     },

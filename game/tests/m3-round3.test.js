@@ -29,15 +29,15 @@ test('m3 r3 1: V3 is the default for new matches; every save moves to V3 once (m
   assert.match(src, /function setMech\(v\) \{[\s\S]{0,160}settings\.mech = v; saveSettings\(\);/);
 });
 
-test('m3 r3 2: a V3 match runs a 3:00 clock (COMBAT_M3.SCHED.ms); V1 / V2 keep 5:00; ?clock= still overrides', () => {
-  assert.equal(CM.SCHED.ms, 180000); assert.equal(BC.data.MATCH_MS, 300000);
+test('m3 r3 2 (round 4): a V3 match runs a 4:00 clock (COMBAT_M3.SCHED.ms); V1 / V2 keep 5:00; ?clock= still overrides', () => {
+  assert.equal(CM.SCHED.ms, 240000); assert.equal(CM.SCHED.base, 180000); assert.equal(BC.data.MATCH_MS, 300000);
   const src = rd('js/ui-app.js');
   assert.match(src, /if \(mech === 'v3' && C3 && C3\.SCHED\) return C3\.SCHED\.ms;/);
   assert.match(src, /clock: \{ ms: matchMs\(tier === 'v4' \? mech : 'v1'\) \}/);
-  // the 3:00 table in the flat names (docs / tests)
-  assert.deepEqual(CM.PHASE_MS, { brawl: 30000, recruit: 40000, mayhem: 50000 });
-  assert.deepEqual(CM.PHASE_PLY, { brawl: 20, recruit: 27, mayhem: 33 });
-  assert.equal(CM.SLOT_MS, 15000); assert.equal(CM.TICK_MS, 30000); assert.equal(CM.MATCH_PLY, 120);
+  // the 4:00 table in the flat names (docs / tests): the 3:00 base stretched ×1.4 after the 0:30 opening
+  assert.deepEqual(CM.PHASE_MS, { brawl: 30000, recruit: 44000, mayhem: 58000 });
+  assert.deepEqual(CM.PHASE_PLY, { brawl: 20, recruit: 29, mayhem: 39 });
+  assert.equal(CM.SLOT_MS, 18200); assert.equal(CM.TICK_MS, 42000); assert.equal(CM.MATCH_PLY, 160);
 });
 
 test('m3 r3 3: the V3 clock is real time — a battle screen holds it but its length is charged on close (V1 / V2: not)', async () => {
@@ -63,11 +63,11 @@ test('m3 r3 4: E.m3.phase names the next grant tick (spell charge + chest) with 
   let s = mk(null, { clock: null });
   let ph = E.m3.phase(s);
   assert.deepEqual([ph.nextTick.k, ph.nextTick.ms, ph.nextTick.ply], [1, 30000, 20]);
-  for (let k = 0; k < 33; k++) s = E.apply(s, quietMove(s)).state;
+  for (let k = 0; k < 39; k++) s = E.apply(s, quietMove(s)).state;
   ph = E.m3.phase(s);
   assert.equal(s.m3.phase, 'mayhem');
-  assert.deepEqual([ph.nextTick.k, ph.nextTick.ms, ph.nextTick.per.ms, ph.nextTick.per.ply], [3, 80000, 30000, 20]);
-  assert.deepEqual([ph.nextSlot.ms, ph.nextSlot.kind], [65000, 'quake']);
+  assert.deepEqual([ph.nextTick.k, ph.nextTick.ms, ph.nextTick.per.ms, ph.nextTick.per.ply], [3, 100000, 42000, 28]);
+  assert.deepEqual([ph.nextSlot.ms, ph.nextSlot.kind], [76200, 'weather']);
   const t = mk(null);
   t.m3.stamped = true; t.m3.t = 39999;
   assert.equal(E.m3.due(t, 40000), false); t.m3.t = 40000; assert.equal(E.m3.due(t, 40000), true);
@@ -98,15 +98,15 @@ test('m3 r3 5: ranks like V2 — +1 attack per rank (Rank +5 at rank 5), the V2 
   assert.match(rd('js/ui-hud.js'), /cc-rank-atk/);
 });
 
-test('m3 r3 6: every commander\'s spell Binds an enemy King inside its 3×3 (he cannot run); the AI prices it', () => {
-  assert.equal(CM.SPELL.kingBind, true);
-  const s = phase(mk({ p1: [K1, { sq: 'd4', cls: 'R' }], p2: [{ sq: 'e7', cls: 'K' }, { sq: 'a6', cls: 'P' }] }, { armies: { p1: 'china', p2: 'maurya' } }), 'mayhem');
+test('m3 r3 6 (round 4): the King Bind is gone — no spell touches the King; a footprint holding only the King is not a target', () => {
+  assert.equal(CM.SPELL.kingBind, false);
+  const s = phase(mk({ p1: [K1, { sq: 'd4', cls: 'R' }], p2: [{ sq: 'e7', cls: 'K' }, { sq: 'a6', cls: 'P' }] }, { armies: { p1: 'maurya', p2: 'china' } }), 'mayhem');
   s.players.p1.m3.spell = 1;
-  const r = E.apply(s, { type: 'spell', at: 'e6', faces: [1] });
-  const k = at(r.state, 'e7');
-  assert.equal(k.m3.st.bound, true);
-  assert.ok(!E.legalActions(r.state).some(a => a.from === 'e7'), 'a Bound King has no move');
-  assert.ok(BC.ai._m3.TUNE3.kingBind > 0);
+  assert.throws(() => E.apply(s, { type: 'spell', at: 'e6' }), 'only the King inside: illegal');
+  const r = E.apply(s, { type: 'spell' });                      // the random zone finds the pawn, never binds the King
+  assert.equal(at(r.state, 'e7').m3.st.bound, false);
+  assert.equal(at(r.state, 'a6').m3.st.bound, true);
+  assert.equal(BC.ai._m3.TUNE3.kingBind, undefined);
 });
 
 test('m3 r3 7: the round-3 economy — chest 1 every tick (6 a 3:00 match), Theft / loot / prices unchanged, cap 24; Queen at rank 4', () => {

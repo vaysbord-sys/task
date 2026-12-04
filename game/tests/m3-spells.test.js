@@ -18,7 +18,8 @@ test('m3 §14.11: a charge is needed; one cast per turn; the cast is free and co
   assert.ok(!E.legalActions(s).some(function (a) { return a.type === 'spell'; }));
   assert.throws(function () { E.apply(s, { type: 'spell', at: 'd5' }); }, /no spell charge/);
   s = armed(setup);
-  assert.ok(E.legalActions(s).some(function (a) { return a.type === 'spell' && a.at === 'd5'; }));
+  // round 4: one spell action, no aim — the engine picks the zone
+  assert.deepStrictEqual(E.legalActions(s).filter(function (a) { return a.type === 'spell'; }), [{ type: 'spell' }]);
   const r = E.apply(s, { type: 'spell', at: 'd5' });
   s = r.state;
   assert.strictEqual(s.turn, 'p1', 'the caster still moves');
@@ -43,16 +44,12 @@ test('m3 §14.11: legality — 3×3 centres on files b–g, ranks 2–7; ≥ 1 c
   assert.ok(cs.indexOf('c7') < 0, 'no enemy inside');
   assert.throws(function () { E.apply(s, { type: 'spell', at: 'c2' }); }, /no legal spell/);
   assert.throws(function () { E.apply(s, { type: 'spell', at: 'h4' }); }, /no legal spell/);
-  // round 3: a footprint with only the enemy King is legal — every spell Binds an enemy King inside (he is not blown away)
+  // round 4: a footprint with only the enemy King is not a target (spells never touch the King)
   const k = armed({ p1: [K1, { sq: 'b2', cls: 'P' }], p2: [{ sq: 'f6', cls: 'K' }, { sq: 'a7', cls: 'P' }] });
-  const pv = E.m3.spellPreview(k, 'f6');
-  assert.strictEqual(pv.legal, true); assert.deepStrictEqual(pv.kings, ['f6']); assert.deepStrictEqual(pv.targets, ['f6']);
-  const rk = E.apply(k, { type: 'spell', at: 'f6' });
-  assert.strictEqual(at(rk.state, 'f6').cls, 'K', 'Kamikaze does not push the King');
-  assert.strictEqual(at(rk.state, 'f6').m3.st.bound, true, 'the King is Bound');
-  assert.ok(rk.events.find(function (e) { return e.t === 'm3spell'; }).hits.some(function (h) { return h.king && h.effect === 'bind'; }));
-  CM.SPELL.kingBind = false;
-  try { assert.strictEqual(E.m3.spellPreview(k, 'f6').legal, false, 'without kingBind: not a Kamikaze / Nāgapāśa target'); } finally { CM.SPELL.kingBind = true; }
+  assert.strictEqual(E.m3.spellPreview(k, 'f6').legal, false);
+  const rk = E.apply(k, { type: 'spell' });
+  assert.strictEqual(at(rk.state, 'f6').m3.st.stun, false, 'the King is never affected');
+  assert.ok(!at(rk.state, 'a7') || at(rk.state, 'a7').m3.st.stun || at(rk.state, 'a8'), 'the random zone found the pawn');
 });
 
 test('m3 §14.11: Kamikaze — blown toward the own back rank, edge-nearest first (chains), blocked pushes slam for 1, all stunned', function () {
@@ -67,6 +64,7 @@ test('m3 §14.11: Kamikaze — blown toward the own back rank, edge-nearest firs
   assert.deepStrictEqual(ev.hits.map(function (h) { return h.effect; }).sort(), ['push', 'push', 'push', 'push', 'slam', 'slam']);
   ['d6', 'd7', 'e7', 'e8', 'f6', 'f7'].forEach(function (sq) { assert.strictEqual(at(s, sq).m3.st.stun, true, sq); });
   assert.strictEqual(at(s, 'h8').m3.st.stun, false, 'the King is never affected');
+  ['f6', 'f7'].forEach(function (sq) { assert.ok(E.m3.statusOf(s, sq).daze, sq + ' wounded by the spell: dazed'); });
   s = E.apply(s, { type: 'move', from: 'b2', to: 'b3' }).state;
   // stunned: may move, may not attack / rob / recruit
   const acts = E.legalActions(s);
@@ -74,11 +72,12 @@ test('m3 §14.11: Kamikaze — blown toward the own back rank, edge-nearest firs
   assert.ok(!acts.some(function (a) { return ['d6', 'd7', 'e7', 'e8', 'f6', 'f7'].indexOf(a.from) >= 0 && a.type !== 'move'; }));
   s = E.apply(s, { type: 'move', from: 'h8', to: 'g8' }).state;
   assert.strictEqual(at(s, 'd6').m3.st.stun, false, 'the status ends with the affected side\'s next turn');
-  // a slam can kill
-  let k = armed({ p1: [K1, { sq: 'b2', cls: 'P' }], p2: [K2, { sq: 'c7', cls: 'N', hp: 1 }, { sq: 'c8', cls: 'R' }] });
+  // round 4: a slam only wounds — a 1-HP piece and a Queen are jammed (stunned, no damage); the slammed piece is dazed
+  let k = armed({ p1: [K1, { sq: 'b2', cls: 'P' }], p2: [K2, { sq: 'c7', cls: 'N', hp: 1 }, { sq: 'c8', cls: 'R' }, { sq: 'd7', cls: 'Q' }, { sq: 'd8', cls: 'B' }] });
   k = E.apply(k, { type: 'spell', at: 'c7' }).state;
-  assert.ok(!at(k, 'c7'));
-  assert.strictEqual(k.players.p1.m3.gold, 0, 'spell kills pay nobody');
+  assert.strictEqual(at(k, 'c7').hp, 1, 'a 1-HP piece survives');
+  assert.strictEqual(at(k, 'd7').hp, 2, 'the Queen is never wounded');
+  assert.ok(at(k, 'c7').m3.st.stun && at(k, 'd7').m3.st.stun);
 });
 
 test('m3 §14.11: Nāgapāśa — every non-King enemy is Bound (no move, attack, rob or recruit; −2 D)', function () {
@@ -93,28 +92,23 @@ test('m3 §14.11: Nāgapāśa — every non-King enemy is Bound (no move, attack
   assert.ok(!acts.some(function (a) { return a.from === 'd5' || a.from === 'c6'; }));
 });
 
-test('m3 §14.11: Zhuge Volley — one d20 per enemy: 1–7 nothing, 8–16 1 damage, 17–20 K.O.; the King at most 1 and never below 1', function () {
-  const setup = { p1: [K1, { sq: 'b2', cls: 'P' }], p2: [{ sq: 'e7', cls: 'K' }, { sq: 'd6', cls: 'N' }, { sq: 'e6', cls: 'R', wins: 2 }, { sq: 'f6', cls: 'B' }] };
+test('m3 §14.11 (round 4): Zhuge Volley — one d20 per enemy: 1–7 nothing, 8–20 1 damage; never kills, never the King or the Queen', function () {
+  const setup = { p1: [K1, { sq: 'b2', cls: 'P' }], p2: [{ sq: 'e7', cls: 'K' }, { sq: 'd6', cls: 'N' }, { sq: 'e6', cls: 'R', wins: 2 }, { sq: 'f6', cls: 'B' }, { sq: 'd7', cls: 'Q' }, { sq: 'f7', cls: 'P', hp: 1 }] };
   let s = armed(setup, { p1: 'china', p2: 'tokugawa' });
-  const r = E.apply(s, { type: 'spell', at: 'e6', faces: [17, 8, 7, 20] });   // board order: d6 e6 f6 e7
+  const r = E.apply(s, { type: 'spell', at: 'e6', faces: [20, 8, 7] });   // board order of the eligible: d6 e6 f6
   s = r.state;
-  const all = r.events.find(function (e) { return e.t === 'm3spell'; }).hits, hits = all.filter(function (h) { return !h.king; });
-  assert.ok(all.some(function (h) { return h.king && h.effect === 'bind'; }) && at(s, 'e7').m3.st.bound, 'round 3: the King inside is Bound too');
-  assert.deepStrictEqual(hits.map(function (h) { return h.face; }), [17, 8, 7, 20]);
-  assert.deepStrictEqual(hits.map(function (h) { return h.effect; }), ['ko', 'wound', 'none', 'wound']);
-  assert.strictEqual(at(s, 'e7').hp, 1, 'King (2 HP): a single point of damage (face 20 is no K.O.)');
-  assert.strictEqual(at(s, 'e7').armour, false, 'owner round 2: no Royal Armour');
-  assert.ok(!at(s, 'd6'), 'face 17: K.O.');
-  assert.strictEqual(at(s, 'e6').hp, 1, 'face 8: 1 damage');
-  assert.strictEqual(at(s, 'f6').hp, 2, 'face 7: nothing');
+  const hits = r.events.find(function (e) { return e.t === 'm3spell'; }).hits;
+  assert.deepStrictEqual(hits.map(function (h) { return h.sq; }), ['d6', 'e6', 'f6'], 'no King, no Queen, no 1-HP piece');
+  assert.deepStrictEqual(hits.map(function (h) { return h.effect; }), ['wound', 'wound', 'none']);
+  assert.strictEqual(at(s, 'd6').hp, 1, 'face 20: a wound, not a K.O.');
+  assert.strictEqual(at(s, 'e6').hp, 1); assert.strictEqual(at(s, 'f6').hp, 2);
+  assert.strictEqual(at(s, 'e7').hp, 2); assert.strictEqual(at(s, 'e7').m3.st.bound, false, 'the King is untouched');
+  assert.strictEqual(at(s, 'd7').hp, 2); assert.strictEqual(at(s, 'f7').hp, 1);
   assert.strictEqual(s.players.p1.m3.gold, 0); assert.strictEqual(s.players.p1.m3.bounty, 0);
-  // a King on 1 HP takes no Zhuge damage (round 3: he is still Bound, so the cast is legal)
-  const k = armed({ p1: [K1, { sq: 'b2', cls: 'P' }], p2: [{ sq: 'e7', cls: 'K', hp: 1 }, { sq: 'a7', cls: 'P' }] }, { p1: 'china', p2: 'tokugawa' });
-  assert.strictEqual(E.m3.spellPreview(k, 'e6').legal, true);
-  const rk = E.apply(k, { type: 'spell', at: 'e6', faces: [20] }).state;
-  assert.strictEqual(at(rk, 'e7').hp, 1); assert.strictEqual(at(rk, 'e7').m3.st.bound, true);
-  const k2 = armed({ p1: [K1, { sq: 'b2', cls: 'P' }], p2: [{ sq: 'e7', cls: 'K', hp: 2 }, { sq: 'a7', cls: 'P' }] }, { p1: 'china', p2: 'tokugawa' });
-  assert.strictEqual(at(E.apply(k2, { type: 'spell', at: 'e6', faces: [20] }).state, 'e7').hp, 1);
+  // only Kings, Queens and 1-HP pieces in reach: no target
+  const k = armed({ p1: [K1, { sq: 'b2', cls: 'P' }], p2: [{ sq: 'e7', cls: 'K' }, { sq: 'd7', cls: 'Q' }, { sq: 'f7', cls: 'P', hp: 1 }] }, { p1: 'china', p2: 'tokugawa' });
+  assert.strictEqual(E.m3.spellCenters(k).length, 0);
+  assert.ok(!E.legalActions(k).some(function (a) { return a.type === 'spell'; }));
 });
 
 test('m3 §14.11: War Curse (every other army) — −3 D on enemies in the 3×3', function () {

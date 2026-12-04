@@ -17,10 +17,11 @@ function movesFrom(s, sq) { return E.legalActions(s).filter(function (a) { retur
 
 test('m3 §14.12: a slot telegraphs for 2 plies, then lands at the boundary of landsAt', function () {
   let s = mk({ p1: [KA, { sq: 'c4', cls: 'N' }, { sq: 'd4', cls: 'P' }, { sq: 'e4', cls: 'P' }], p2: [KH, { sq: 'c5', cls: 'N' }, { sq: 'd5', cls: 'P' }, { sq: 'e5', cls: 'P' }] }, { clock: null });
-  const M0 = CM.PHASE_PLY.mayhem;                  // round 3: Mayhem at 0:50 of a 3:00 match = ply 33
+  const M0 = CM.PHASE_PLY.mayhem;                  // round 4: Mayhem at 0:58 of a 4:00 match = ply 39
+  s.m3.deck = ['fog'];                             // round 4: the first slot draws from the deck (no Downpour); fix it to fog
   for (let k = 0; k < M0; k++) s = E.apply(s, quietMove(s)).state;
   const pd = E.m3.pending(s);
-  assert.ok(pd && pd.kind === 'rain' && pd.landsAt === M0 + 2 && pd.plies === 2);
+  assert.ok(pd && pd.kind === 'fog' && pd.landsAt === M0 + 2 && pd.plies === 2);
   assert.ok(pd.tiles.every(function (t) { return s.m3.cell[idx(t)] & 8; }), 'telegraphed tiles are flagged');
   assert.strictEqual(s.m3.zones.length, 0);
   s = E.apply(s, quietMove(s)).state;
@@ -28,24 +29,22 @@ test('m3 §14.12: a slot telegraphs for 2 plies, then lands at the boundary of l
   const r = E.apply(s, quietMove(s));
   s = r.state;
   assert.strictEqual(E.m3.pending(s), null);
-  assert.deepStrictEqual(E.m3.zones(s).map(function (z) { return [z.kind, z.left, z.turns]; }), [['rain', 4, 2]]);
-  assert.ok(r.events.some(function (e) { return e.t === 'm3wx' && e.kind === 'rain'; }));
+  assert.deepStrictEqual(E.m3.zones(s).map(function (z) { return [z.kind, z.left, z.turns]; }), [['fog', 4, 2]]);
+  assert.ok(r.events.some(function (e) { return e.t === 'm3wx' && e.kind === 'fog'; }));
   for (let k = 0; k < 4; k++) s = E.apply(s, quietMove(s)).state;
   assert.strictEqual(s.m3.zones.length, 0, 'a zone lasts 4 plies');
 });
 
-test('m3 §14.12: Downpour — mired pieces cannot leave, attack only adjacent targets, stay put on a kill; −2 A and D; Kings unaffected', function () {
+test('m3 §14.12 (round 4): a storm zone mires (−2 A and D) but never pins — the piece may leave and moves in on a kill', function () {
   const s = phase(mk({ p1: [{ sq: 'e3', cls: 'K' }, { sq: 'd4', cls: 'R' }, { sq: 'c1', cls: 'R' }], p2: [KH, { sq: 'd5', cls: 'N', hp: 1 }, { sq: 'd8', cls: 'B' }, { sq: 'a4', cls: 'P' }] }), 'mayhem');
-  land(s, 'rain', ['d3', 'c4', 'd4', 'e4', 'd5']);
-  assert.ok(movesFrom(s, 'd4').every(function (a) { return a.type !== 'move'; }), 'no moves out');
-  assert.deepStrictEqual(movesFrom(s, 'd4').filter(function (a) { return a.type === 'attack' && !a.super && !a.skill2 && !a.rob; }).map(function (a) { return a.to; }), ['d5']);
-  assert.ok(movesFrom(s, 'e3').some(function (a) { return a.type === 'move'; }), 'the King is not mired');
+  zone(s, 'storm', ['c3', 'd3', 'e3', 'c4', 'd4', 'e4', 'c5', 'd5', 'e5']);
+  assert.ok(movesFrom(s, 'd4').some(function (a) { return a.type === 'move' && a.to === 'h4'; }), 'a mired piece can still move out');
   assert.ok(movesFrom(s, 'c1').some(function (a) { return a.to === 'c4'; }), 'pieces may enter');
   const c = E._.combatCtx3(s, idx('d4'), idx('d5'), {});
   assert.deepStrictEqual([c.atkMod, c.defMod], [-2, -2]);
   assert.strictEqual(E.m3.statusOf(s, 'd4').mired, true);
   const r = E.apply(s, { type: 'attack', from: 'd4', to: 'd5', faces: [20, 1] });
-  assert.ok(!at(r.state, 'd5')); assert.strictEqual(at(r.state, 'd4').cls, 'R', 'a mired attacker stays put on a kill');
+  assert.ok(!at(r.state, 'd4')); assert.strictEqual(at(r.state, 'd5').cls, 'R', 'round 4: a mired attacker moves in on a kill');
 });
 
 test('m3 §14.12: Thunderstorm — one bolt per side on its most valuable non-King piece inside, floor 1', function () {
@@ -60,15 +59,17 @@ test('m3 §14.12: Thunderstorm — one bolt per side on its most valuable non-Ki
   assert.strictEqual(at(t, 'c3').hp, 1, 'events never kill');
 });
 
-test('m3 §14.4, §14.12: Earthquake — a fault plus its 180° mirror; −1 HP to everyone, Kings included (2 HP, no armour), floor 1', function () {
-  assert.strictEqual(E.m3.candidates('quake').length, 64);
-  assert.ok(E.m3.candidates('quake').every(function (F) { return F.sym && F.tiles.length === 6; }));
-  const s = phase(mk({ p1: [KA, { sq: 'b1', cls: 'N', hp: 1 }, { sq: 'c1', cls: 'R' }], p2: [{ sq: 'h8', cls: 'K', hp: 1 }, { sq: 'g8', cls: 'Q' }, { sq: 'f8', cls: 'B' }] }), 'mayhem');
-  land(s, 'quake', ['a1', 'b1', 'c1', 'f8', 'g8', 'h8']);
-  assert.strictEqual(at(s, 'a1').hp, 1); assert.strictEqual(at(s, 'a1').armour, false);
-  assert.strictEqual(at(s, 'h8').hp, 1); assert.strictEqual(at(s, 'b1').hp, 1);
-  assert.strictEqual(at(s, 'c1').hp, 1); assert.strictEqual(at(s, 'g8').hp, 1); assert.strictEqual(at(s, 'f8').hp, 1);
-  assert.deepStrictEqual(E.m3.crack(s).sort(), ['a1', 'b1', 'c1', 'f8', 'g8', 'h8']);
+test('m3 round 4: no Earthquake and no Downpour — every slot is weather from the deck, events never daze a piece', function () {
+  assert.deepStrictEqual(CM.WX.deck.slice().sort(), ['fog', 'gale', 'storm', 'tsunami']);
+  assert.strictEqual(E.m3.candidates('quake').length, 0); assert.strictEqual(E.m3.candidates('rain').length, 0);
+  let s = mk({ p1: [KA, { sq: 'c4', cls: 'N' }, { sq: 'd4', cls: 'P' }, { sq: 'e4', cls: 'P' }], p2: [KH, { sq: 'c5', cls: 'N' }, { sq: 'd5', cls: 'P' }, { sq: 'e5', cls: 'P' }] }, { clock: null });
+  for (let k = 0; k < CM.MATCH_PLY && !s.over; k++) s = E.apply(s, quietMove(s)).state;
+  assert.ok(s.m3.fired.length >= 6, 'events keep coming: ' + s.m3.fired.length);
+  assert.ok(s.m3.fired.every(function (f) { return !f.kind || CM.WX.deck.indexOf(f.kind) >= 0; }));
+  const t = phase(mk({ p1: [{ sq: 'e3', cls: 'K' }, { sq: 'c3', cls: 'R' }], p2: [KH, { sq: 'e5', cls: 'P' }] }), 'mayhem');
+  land(t, 'storm', ['c3', 'd3', 'e3', 'c4', 'd4', 'e4', 'c5', 'd5', 'e5']);
+  assert.strictEqual(at(t, 'c3').hp, 1);
+  assert.ok(!E.m3.statusOf(t, 'c3').daze && movesFrom(t, 'c3').some(function (a) { return a.type === 'move'; }), 'a bolt never stops a piece from moving');
 });
 
 test('m3 §14.12: Hurricane — pushes 1 downwind from the downwind end; skips occupied, edge, water and any push that gives check', function () {
@@ -152,7 +153,7 @@ test('m3 §8.1 rule 5: no dead ends — a side with no legal action because of s
 });
 
 test('m3 §14.13: fairness — over 500 seeded random midgame boards both sides are in every pick, imb ≤ best + 1, mean (a − b) within ±0.5', function () {
-  const rnd = BC.rng.mulberry32(20261204), KINDS = ['rain', 'storm', 'fog', 'quake', 'gale', 'tsunami'];
+  const rnd = BC.rng.mulberry32(20261204), KINDS = ['storm', 'fog', 'gale', 'tsunami']   // round 4: no rain, no quake;
   const CLS = ['P', 'P', 'P', 'P', 'N', 'B', 'R', 'Q'];
   let sum = 0, n = 0, fb = 0, skip = 0;
   for (let g = 0; g < 500; g++) {
@@ -178,6 +179,6 @@ test('m3 §14.13: fairness — over 500 seeded random midgame boards both sides 
       sum += p.a - p.b; n++;
     });
   }
-  assert.ok(n > 2500, 'most picks are regular (n=' + n + ', fallback ' + fb + ', skipped ' + skip + ')');
+  assert.ok(n > 1600, 'most picks are regular (n=' + n + ', fallback ' + fb + ', skipped ' + skip + ')');
   assert.ok(Math.abs(sum / n) <= 0.5, 'mean signed (a − b) = ' + (sum / n).toFixed(3));
 });

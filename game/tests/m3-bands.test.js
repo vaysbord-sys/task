@@ -57,7 +57,7 @@ test('m3 §14.1 (round 2): Theft 345, Recruit need 4/7/7/9/12 → 136/91/91/66/3
   assert.ok(oc.atk.lines.some(function (l) { return l.kind === 'cap' && l.value === -2; }));
   // −6: the attacker mired (−2) and in fog... fog −3 on the actor's tile, the defender a rank-5 hero (+1 D) → 190
   const m = phase(mk({ p1: [K1, { sq: 'd4', cls: 'N' }], p2: [K2, { sq: 'e6', cls: 'N', wins: 5 }] }), 'brawl');
-  zone(m, 'rain', ['d4']); zone(m, 'fog', ['e6']);
+  zone(m, 'storm', ['d4']); zone(m, 'fog', ['e6']);
   const om = E.odds(m, 'd4', 'e6');
   assert.strictEqual(om.mod, -6); assert.strictEqual(n400(om.kinds.ko), 190);
 });
@@ -87,7 +87,7 @@ test('m3 §2: the modifier table (rank A, rank-5 D, cornered King, Spear wall, B
   assert.strictEqual(E.odds(b, 'd4', 'e6').def.mod, -3);
   // mired: −2 on its own attack and on its defence; fog: −3 A when either stands in it
   const z = mk({ p1: [K1, { sq: 'd4', cls: 'N' }], p2: [K2, { sq: 'e6', cls: 'N' }] });
-  zone(z, 'rain', ['e6']);
+  zone(z, 'storm', ['e6']);
   assert.strictEqual(E.odds(z, 'd4', 'e6').def.mod, -2);
   const z2 = mk({ p1: [K1, { sq: 'd4', cls: 'N' }], p2: [K2, { sq: 'e6', cls: 'N' }] });
   zone(z2, 'fog', ['d4']);
