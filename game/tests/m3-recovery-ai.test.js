@@ -54,7 +54,7 @@ test('m3 §10: the AI answers a pending rank-3 promotion by rule (pawn → Rook,
   let n = phase(mk({ p1: [K1, { sq: 'e6', cls: 'P', wins: 2 }], p2: [K2, { sq: 'f7', cls: 'B' }, { sq: 'a7', cls: 'P' }] }), 'brawl');
   n = E.apply(n, { type: 'attack', from: 'e6', to: 'f7', faces: [20, 1] }).state;
   assert.strictEqual(AI.choose(n, 'veteran', null, { deterministic: true }).cls, 'N');
-  let q = phase(mk({ p1: [K1, { sq: 'd4', cls: 'R', wins: 2 }], p2: [K2, { sq: 'd6', cls: 'N' }] }), 'brawl');
+  let q = phase(mk({ p1: [K1, { sq: 'd4', cls: 'R', wins: 3 }], p2: [K2, { sq: 'd6', cls: 'N' }] }), 'brawl');      // B/N/R: at rank 4
   q = E.apply(q, { type: 'attack', from: 'd4', to: 'd6', faces: [20, 1] }).state;
   assert.strictEqual(AI.choose(q, 'rookie', null, { deterministic: true }).cls, 'Q');
 });

@@ -73,10 +73,11 @@ Flavour data (spells, phase and event strings, historic names, all quips, new i1
 
 **Pieces:**
 - Every non-King piece has **2 HP** (a rank-4 Legend has 3 max).
-- **King:** 3 HP and no defence bonus (the owner's V2 rule "the King is like everyone"). Royal Armour applies: the first blow that would kill him leaves 1 HP.
+- **King:** 3 HP and no defence bonus (the owner's V2 rule "the King is like everyone"). **Royal Armour guards him in the chess minute only** (balance tuning, `KING.armour: 'chess'`): there, the first blow that would kill him leaves 1 HP. At the **BRAWL!** boundary both Kings lose it (event `m3unarmour`).
   - **Every landed blow on the King deals exactly 1** (wound or K.O. alike). Ram or super deals 2.
-  - So a King needs 4 landed blows: about 4.6 attacks in brawl, about 4.4 when cornered.
-  - Regicide never comes from one lucky roll.
+  - So from the Brawl a fresh King needs 3 landed blows (about 3.5 attacks); each Earthquake can take one of them (floor 1 HP).
+  - Regicide never comes from one lucky roll on a healthy King.
+  - Tuning history: with armour all match (4 landed blows) the sim gave 10–15 % regicide; armour only in the chess minute gives about 40 % (§14.17). `KING.mayhemBlow` (0 = off) can make blows from Mayhem deal more if a later pass needs it.
 - **Cornered King** (no legal safe square): attackers get +2, as in V2.
 
 **The roll:** both sides throw a d20. `margin = (attD20 + A) − (defD20 + D)`, where A − D is the sum of modifiers, **clamped to ±6** (`COMBAT_M3.CAP`).
@@ -217,16 +218,16 @@ Both are a **whole turn's action** performed by a non-King piece against an enem
 |---|---|---|
 | 1 | Battle-tested | +1 A |
 | 2 | Seasoned | +2 A |
-| 3 | Veteran | +3 A, aura, **class promotion offered** |
-| 4 | Legend | max HP 3 (heals 1) |
+| 3 | Veteran | +3 A, aura, **pawn class promotion offered** |
+| 4 | Legend | max HP 3 (heals 1), **Bishop / Knight / Rook → Queen offered** |
 | 5 | Hero of History | +1 D. The piece takes a historic name: the first unused name of its army from `V3_HISTORIC` (seeded order); other armies keep the hero card's name. General's quip `historic`. |
 
-**Class promotion at rank 3:** once per piece per match. It is free, does not cost the turn, and **heals to full**.
-- **Pawn** → Bishop, Knight or Rook (the player chooses).
-- **Bishop, Knight or Rook** → Queen, optional ("Stay as is" is allowed). This includes a pawn that reached the last rank earlier.
-- **Engine flow:** when a kill or recruit lifts a piece to rank 3, the engine sets `s.m3.promo = {side, id, options}`. The only legal action is then `{type:'promo3', cls}` (`cls: null` = stay). The turn passes after it. The human sees the picker (§11); the AI chooses at once.
+**Class promotion:** once per piece per match. It is free, does not cost the turn, and **heals to full**.
+- **Pawn**, at rank 3 (`PROMO_RANK`) → Bishop, Knight or Rook (the player chooses).
+- **Bishop, Knight or Rook**, at rank 4 (`QUEEN_RANK`, balance tuning: at rank 3 the sim saw an extra Queen in 57–70 % of games, gate ≤ 25 %) → Queen, optional ("Stay as is" is allowed). This includes a pawn that reached the last rank earlier. A pawn already promoted at rank 3 has used its promotion.
+- **Engine flow:** when a kill or recruit lifts a piece to its promotion rank, the engine sets `s.m3.promo = {side, id, options}`. The only legal action is then `{type:'promo3', cls}` (`cls: null` = stay). The turn passes after it. The human sees the picker (§11); the AI chooses at once.
 - **Queen cap:** at most **2 Queens per side on the board**. When the cap is reached:
-  - The Queen is not offered at rank 3.
+  - The Queen is not offered at rank 4.
   - A pawn reaching the last rank promotes to a **Rook** instead.
   - Recruiting a Queen is illegal.
 - **Last-rank pawn promotion:** normal chess (Queen, subject to the cap). It keeps rank and wins and is not the rank-3 promotion.
@@ -398,10 +399,12 @@ Cut for phone readability: Wildfire, Dust storm (it duplicates Fog), Eclipse (a 
 
 **Promotion:**
 - A pawn becomes a Rook (a Knight if that gives check).
-- A Bishop, Knight or Rook becomes a Queen when the cap allows.
+- A Bishop, Knight or Rook (offered at rank 4) becomes a Queen when the cap allows.
 
 **Other rules:**
-- **Rookie level:** picks a legal rob or recruit at random 30 % of the time when one exists.
+- **Rookie level:** picks a legal rob or recruit at random 15 % of the time when one exists (`TUNE3.rookieMinor`); only 40 % of its legal recruits enter that random pool (`rookieRecruit`). At 30 % / all recruits the rookie robbed in 32 % of combat actions and tried 4.2 recruits a match.
+- **Chess minute** (balance tuning): an attack at net modifier ≥ 0 that is not a Volley gets +2.0 at the root (`TUNE3.chessAtk`), so the AI takes even-or-better fights instead of only shuffling; the root ranking also gets a seeded ±0.2 jitter (`chessJit`, not the rookie) so the minute is not one fixed line for every seed. Before this the veteran made 0 attacks in the chess minute.
+- **Rob tempo:** `TUNE3.robT` 0.6 (was 0.4) is the price of a rob's standing turn.
 - **Budget:** AI search never advances `s.m3.t`. Branching is bounded by the drop and recruit pre-filters above. The existing think floor in `timing.js` is unchanged.
 
 ---
@@ -531,13 +534,13 @@ Cut for phone readability: Wildfire, Dust storm (it duplicates Fog), Eclipse (a 
 
 ```js
 const COMBAT_M3 = {
-  HP:2, KING:{ hp:3, blow:1, heavyBlow:2, armour:true }, CORNERED:2, CAP:6,
+  HP:2, KING:{ hp:3, blow:1, heavyBlow:2, armour:'chess', mayhemBlow:0 }, CORNERED:2, CAP:6,
   KO:{ chess:-2, brawl:-5 }, BF:-15, MISS:-10, VOLLEY_KO:3,
   PHASE_MS:{ brawl:60000, recruit:90000, mayhem:120000 }, PHASE_PLY:{ brawl:14, recruit:21, mayhem:28 },
   SLOT_MS:30000, SLOT_PLY:7, MINUTE_MS:60000, MINUTE_PLY:14, TELEGRAPH_PLIES:2, ZONE_PLIES:4, MAX_ZONES:2,
   ROB:{ need:-8, base:2, king:8 }, RECRUIT:{ P:10, N:12, B:12, R:13, Q:15, rank:1, wounded:-3, robbed:-2, king:-2, max:2 },
   GOLD:{ cap:20, chest:2, chestMinutes:4 }, PRICE:{ P:4, N:8, B:8, R:12 }, SLOTS:2,
-  RANK_MAX:5, RANK_ATK_MAX:3, PROMO_RANK:3, LEGEND_HP:3, HISTORIC_DEF:1, QUEEN_CAP:2,
+  RANK_MAX:5, RANK_ATK_MAX:3, PROMO_RANK:3, QUEEN_RANK:4, LEGEND_HP:3, HISTORIC_DEF:1, QUEEN_CAP:2,
   ELIXIR:{ max:5, cost:5, start:{ first:0, second:1 }, everyTurns:2, onLossNonPawn:1, superAtk:3 },
   SKILL:{ spear:2, banner:1, charge:2 },
   SPELL:{ bank:1, shape:'3x3', zhuge:{ wound:8, ko:17 }, bindDef:-2, curseDef:-3 },
@@ -562,7 +565,7 @@ const COMBAT_M3 = {
 - `{t:'m3phase', phase}`, `{t:'m3chest', side, n}`, `{t:'m3charge', side}`
 - `{t:'m3rob', ok, gold}`, `{t:'m3recruit', ok}`, `{t:'m3drop'}`, `{t:'m3spell', army, hits}`
 - `{t:'m3wxWarn', kind, tiles}`, `{t:'m3wx', kind, tiles, hits}`
-- `{t:'m3rank', id, rank}`, `{t:'m3promo', id, cls}`
+- `{t:'m3rank', id, rank}`, `{t:'m3promo', id, cls}`, `{t:'m3unarmour', side, sq}` (Royal Armour falls at the Brawl)
 
 ---
 
@@ -581,7 +584,7 @@ const COMBAT_M3 = {
    - AI search leaves `s.m3.t` unchanged.
    - Two overdue slots: only the later one fires.
 3. **Determinism:** the same seed and the same action list (with `t`) give an identical final state. Repeat for hotseat replay.
-4. **King:** 3 HP. Every landed blow deals 1 (Ram or super 2). Royal Armour saves once. Earthquake leaves him at ≥ 1 without using the armour.
+4. **King:** 3 HP. Every landed blow deals 1 (Ram or super 2). Royal Armour saves once, in the chess minute only; both Kings lose it at the Brawl (`tests/m3-tuning.test.js`). Earthquake leaves him at ≥ 1 without using the armour.
 5. **Rob:** adjacency only, the robber does not move, gold = 2 + value + rank (King 8), once per victim, gold capped at 20, illegal before Brawl.
 6. **Recruit:**
    - Illegal before 1:30 and against the King.
@@ -598,7 +601,7 @@ const COMBAT_M3 = {
 8. **Ranks:**
    - Wins → rank, with A +1/+2/+3.
    - Rank 4 gets max HP 3. Rank 5 gets +1 D and a historic name.
-   - The rank-3 promo3 flow: pawn → B/N/R; B/N/R → Q or stay; heals to full; once per piece.
+   - The promo3 flow: pawn → B/N/R at rank 3; B/N/R → Q or stay at rank 4 (nothing at rank 3); heals to full; once per piece.
    - Queen cap 2: a last-rank pawn becomes a Rook.
    - Kill bounty gold and score: a rank-5 pawn is worth 6.
 9. **Elixir:** first mover starts at 0, second at 1; +1 every 2 own turns; +1 per non-pawn loss; cannot be spent before Brawl.
@@ -627,23 +630,27 @@ const COMBAT_M3 = {
     - The spell, skill and reserve buttons are ≥ 44 px.
     - No horizontal scroll.
 17. **Simulation gate** (`tests/m3-balance.mc.test.js`): 40 seeded veteran-vs-veteran games in CI, 200 by hand.
+    - Not added yet: one veteran game takes about 2.4 s headless, so 40 games need about 100 s (over the 20 s CI budget). The gate is checked by hand with the headless runner (seeds `5000 + 13·g`, armies rotating Tokugawa / Maurya / China).
+    - Measured after the balance pass (2026-12-04): 240 veteran games, before = the first 20-game run.
 
-| metric | gate |
-|---|---|
-| K.O. per attack, chess minute | 0.58–0.68 |
-| K.O. per attack, brawl and mayhem | 0.72–0.80 |
-| captures | 15–20 |
-| p1 score | 42–58 % |
-| robs | 10–25 % of combat actions |
-| recruit attempts | 0.5–2 per match |
-| drops | 1–3 per side |
-| regicide | 30–45 % |
-| rank 3 seen | ≥ 60 % of games |
-| rank 5 seen | 5–15 % of games |
-| extra Queen | ≤ 25 % of games |
-| projected real time | ≤ 1.2× V1 (≈ 29 battle screens + ≤ 40 s of event VFX) |
+| metric | gate | before (20 vet) | after (240 vet) |
+|---|---|---|---|
+| K.O. per attack, chess minute | 0.58–0.68 | – (0 attacks) | 0.60 (≈ 4 attacks a match) |
+| K.O. per attack, brawl and mayhem | 0.72–0.80 | 0.74 | 0.79 |
+| captures | 15–20 | 21.1 | 17.7 |
+| p1 score | 42–58 % | 50 % | 53 % |
+| robs | 10–25 % of combat actions | 25.8 % | 21.0 % |
+| recruit attempts | 0.5–2 per match | 1.15 | 1.56 |
+| drops | 1–3 per side | 1.9 | 1.7 |
+| regicide | 30–45 % | 15 % | 40.5 % |
+| rank 3 seen | ≥ 60 % of games | 70 % | 70.5 % |
+| rank 5 seen | 5–15 % of games | 15 % | 15 % |
+| extra Queen | ≤ 25 % of games | 70 % | 24.5 % |
+| projected real time | ≤ 1.2× V1 (≈ 29 battle screens + ≤ 40 s of event VFX) | 68 plies, 26.5 battles | 60 plies, 24.5 battles |
 
-**Tuning knobs, in order:** KO margins, King HP (2–3), Zhuge K.O. face, and prices.
+**Other levels:** rookie (10 games): robs 31.7 % → 27 %, recruit attempts 4.2 → 1.6 a match. Warlord (12 games): K.O. chess 0.64, later 0.77, robs 22 %, regicide 17 %, extra Queen 25 %.
+
+**Tuning knobs, in order:** KO margins, King HP (2–3), Zhuge K.O. face, and prices. Used in the 2026-12-04 pass: `KING.armour` ('chess'), `QUEEN_RANK` (4), and in `js/ai.js` `TUNE3`: `robT` 0.4 → 0.6, `chessAtk` 2.0, `chessJit` 0.2, `rookieMinor` 0.3 → 0.15, `rookieRecruit` 0.4.
 
 ---
 

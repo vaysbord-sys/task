@@ -987,7 +987,7 @@
     const key = att.cls + att.hp + (att.armour ? 'a' : '') + (att.lastStand ? 'l' : '') + '|' + def.cls + def.hp + (def.armour ? 'a' : '') +
       (def.lastStand ? 'l' : '') + '|' + ctx.atkMod + '|' + ctx.defMod + (sp ? 's' : '') + (rg ? 'r' : '') + (su ? '|' + su.type : '') +
       (ctx.v2 ? '|v2:' + (ctx.dmgAdd || 0) + 'x' + (ctx.dmgMul || 1) : '') +
-      (ctx.m3 ? '|m3:' + ctx.m3.ko + (ctx.m3.heavy ? 'h' : '') + (ctx.m3.volley ? 'v' : '') + (ctx.m3.sup ? 's' : '') : '');
+      (ctx.m3 ? '|m3:' + ctx.m3.ko + (ctx.m3.heavy ? 'h' : '') + (ctx.m3.volley ? 'v' : '') + (ctx.m3.sup ? 's' : '') + (ctx.m3.kb > 1 ? 'k' + ctx.m3.kb : '') : '');
     let t = T4 && T4.get(key);
     if (t) return t;
     const off = ctx.atkMod - ctx.defMod, oc = { att, def, special: sp, ranged: rg, sup: su, v2: !!ctx.v2, dmgAdd: ctx.dmgAdd || 0, dmgMul: ctx.dmgMul || 1, m3: ctx.m3 || null };
@@ -2587,6 +2587,7 @@
       env.ev.push({ t: 'm3phase', phase: M.phase });
       ['p1', 'p2'].forEach(function (x) { s.players[x].m3.skills = { P: true, N: true, B: true, R: true, K: true }; });
       env.ev.push({ t: 'm3skills', phase: M.phase });
+      if (CM.KING.armour === (k === 1 ? 'chess' : 'brawl')) m3Unarmour(s, env);     // Royal Armour lasts through that phase only
       logLine(s, env, (k === 1 ? 'BRAWL!' : 'MAYHEM!'), 'info');
     }
     ['p1', 'p2'].forEach(function (x) {
@@ -2596,6 +2597,13 @@
       if (!lost) P.spell++;
       env.ev.push({ t: 'm3charge', side: x, lost, value: P.spell });
     });
+  }
+  /** KING.armour 'chess' / 'brawl': Royal Armour guards the King only until that phase ends (true: all match) */
+  function m3Unarmour(s, env) {
+    for (let i = 0; i < s.board.length; i++) {
+      const p = s.board[i];
+      if (p && p.cls === 'K' && p.armour) { p.armour = false; env.ev.push({ t: 'm3unarmour', side: p.side, sq: S(s, i) }); }
+    }
   }
   function m3Weather(s) {
     const M = s.m3;
@@ -2837,7 +2845,8 @@
     ctx.breakdown = atkL.concat(defL.map(function (l) { return { label: l.label, value: -l.value, kind: l.kind }; }));
     ctx.mod = mod; ctx.rawMod = raw;
     ctx.ranged = volley;
-    ctx.m3 = { ko: (s.m3.phase === 'chess' ? CM.KO.chess : CM.KO.brawl) + (volley ? CM.VOLLEY_KO : 0), heavy, volley, sup, kind, phase: s.m3.phase };
+    ctx.m3 = { ko: (s.m3.phase === 'chess' ? CM.KO.chess : CM.KO.brawl) + (volley ? CM.VOLLEY_KO : 0), heavy, volley, sup, kind, phase: s.m3.phase,
+      kb: s.m3.phase === 'mayhem' && CM.KING.mayhemBlow ? CM.KING.mayhemBlow : CM.KING.blow };
     ctx.add = function () {};
     return ctx;
   }
@@ -2851,7 +2860,7 @@
     if (o.band === 'backfire' && (m.volley || m.sup)) o.band = 'miss';
     if (o.band === 'miss') return o;
     if (o.band === 'backfire') { o.dmgAtt = 1; return o; }
-    if (oc.def.cls === 'K') o.dmgDef = m.heavy ? CM.KING.heavyBlow : CM.KING.blow;
+    if (oc.def.cls === 'K') o.dmgDef = m.heavy ? Math.max(CM.KING.heavyBlow, m.kb || 0) : (m.kb || CM.KING.blow);
     else if (o.band === 'crit' || m.heavy) o.destroy = true;
     else o.dmgDef = 1;
     return o;
@@ -3089,7 +3098,8 @@
         env.ev.push({ t: 'm3hist', sq: S(s, i), id: p.id, side: p.side, army: p.army, idx: p.m3.hist });
       }
     }
-    if (r >= CM.PROMO_RANK && r0 < CM.PROMO_RANK && !p.m3.promoted) m3Offer(s, i, env, false);
+    const pr = p.cls === 'P' ? CM.PROMO_RANK : (CM.QUEEN_RANK || CM.PROMO_RANK);     // pawn → B/N/R at rank 3 · B/N/R → Queen later
+    if (r >= pr && r0 < pr && !p.m3.promoted) m3Offer(s, i, env, false);
   }
   /** a kill by the piece `killer` (alive, at index ki) of `victim` (a copy of its state before death): wins, bounty gold + score */
   function m3Killed(s, ki, victim, env) {

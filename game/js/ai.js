@@ -1764,8 +1764,10 @@
   // el = elixir point · spell = a banked charge · skill = the price of spending a class skill · zone = standing on a mired /
   // fog tile per value point (telegraph: half) · rank = per rank · bounty = per time-up bounty point · tempo = a drop's tempo
   // robT / recruitT = the turn a rob / recruit attempt spends standing still (keeps them to the §14 shares: robs 10–25 % of
-  // combat actions, 0.5–2 recruit attempts a match)
-  const TUNE3 = { el: 0.1, spell: 0.6, skill: 0.2, zone: 0.6, fog: 0.3, rank: 0.5, bounty: 0.5, tempo: 0.5, qtax: 0.2, robT: 0.4, recruitT: 0.8 };
+  // combat actions, 0.5–2 recruit attempts a match) · chessAtk = the chess-minute bonus for an even-or-better attack (no
+  // volley) and chessJit = a seeded ± jitter on the chess-minute root ranking (opening variety: the minute is not one fixed line)
+  // · rookieMinor = the rookie's random rob / recruit chance, rookieRecruit = the share of recruits it keeps in that pool
+  const TUNE3 = { el: 0.1, spell: 0.6, skill: 0.2, zone: 0.6, fog: 0.3, rank: 0.5, bounty: 0.5, tempo: 0.5, qtax: 0.2, robT: 0.6, recruitT: 0.8, chessAtk: 2.0, chessJit: 0.2, rookieMinor: 0.15, rookieRecruit: 0.4 };
   const LO3 = { cards: false, strikes: false, fate: false, skills: false, skills2: true, supers: true, spells: false, robs: true, drops: true };
   const LO3R = { cards: false, strikes: false, fate: false, skills: false, skills2: false, supers: false, spells: false, robs: false, drops: false };
   function goldVal3(g) { return 0.4 * Math.min(g, 12) + 0.15 * Math.max(0, g - 12); }
@@ -1991,6 +1993,10 @@
     if (a.type === 'recruit') v -= TUNE3.recruitT;
     if (a.type === 'drop' && child) { const me = s.turn; v += goldTerm3(s.players[me]) - goldTerm3(child.players[me]) - TUNE3.tempo; }
     if (a.type === 'attack' && TUNE3.qtax) { const p = s.board[X().I(s, a.from)]; if (p && p.cls === 'Q') v -= TUNE3.qtax; }
+    if (a.type === 'attack' && TUNE3.chessAtk && s.m3.phase === 'chess') {          // chess minute: take the even-or-better fights
+      const X_ = X(), c = X_.combatCtx(s, X_.I(s, a.from), X_.I(s, a.to), a.skill2 ? { skill2: a.skill2 } : {});
+      if (c.mod >= 0 && a.skill2 !== 'volley') v += TUNE3.chessAtk;
+    }
     return v;
   }
   function plan3(s, level, opts, clock) {
@@ -2004,9 +2010,9 @@
     const out = function () { return S.nodes > S.max || (S.clock && S.clock() - S.t0 > S.cap); };
     let acts = prefilter3(s, rootActs(s, opts, LO3));
     if (level === 'rookie') {
-      const minors = acts.filter(function (a) { return a.type === 'rob' || a.type === 'recruit'; });
       const rnd = seeded(s, 0x7003);
-      if (minors.length && rnd() < 0.3) return { action: clean3(minors[Math.floor(rnd() * minors.length)]), value: 0, depth: 0, m3: true, nodes: 0, random: true };
+      const minors = acts.filter(function (a) { return a.type === 'rob' || (a.type === 'recruit' && (TUNE3.rookieRecruit >= 1 || rnd() < TUNE3.rookieRecruit)); });
+      if (minors.length && rnd() < TUNE3.rookieMinor) return { action: clean3(minors[Math.floor(rnd() * minors.length)]), value: 0, depth: 0, m3: true, nodes: 0, random: true };
     }
     if (!acts.length) return { action: { type: 'pass' }, value: 0, depth: 0, m3: true, nodes: 0 };
     if (acts.length === 1) return { action: clean3(acts[0]), value: 0, depth: 0, m3: true, nodes: 0 };
@@ -2036,6 +2042,11 @@
         ranked.forEach(function (r) { r.v = r.d2 != null ? r.d2 : Math.min(r.v - 0.5, worst); });
         ranked.sort(byV);
       }
+    }
+    if (TUNE3.chessJit && s.m3.phase === 'chess' && level !== 'rookie') {          // a seeded opening variety (chess minute only)
+      const jr = seeded(s, 0x7004);
+      ranked.forEach(function (r) { r.v += TUNE3.chessJit * (2 * jr() - 1); });
+      ranked.sort(byV);
     }
     if (L.top && depth === 2 && !partial && !out()) {
       const S2 = { nodes: 0, max: S.max - S.nodes, beam: L.beam + 2, clock: S.clock, t0: S.t0, cap: S.cap };

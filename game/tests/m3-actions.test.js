@@ -202,14 +202,18 @@ test('m3 §14.8: the rank-3 promotion — pawn → B/N/R; heals to full; the onl
   assert.deepStrictEqual({ cls: p.cls, hp: p.hp, max: p.maxHp, promoted: p.m3.promoted, rank: p.m3.rank }, { cls: 'N', hp: 2, max: 2, promoted: true, rank: 3 });
   assert.strictEqual(s.turn, 'p2');
   assert.ok(r.events.some(function (e) { return e.t === 'm3promo' && e.from === 'P' && e.cls === 'N'; }));
-  // B/N/R → Queen or stay (null)
-  let q = phase(mk({ p1: [K1, { sq: 'd4', cls: 'R', wins: 2 }], p2: [K2, { sq: 'd6', cls: 'N' }] }), 'brawl');
+  // B/N/R → Queen or stay (null): offered later, at QUEEN_RANK (4), not at rank 3
+  assert.strictEqual(CM.QUEEN_RANK, 4);
+  let q3 = phase(mk({ p1: [K1, { sq: 'd4', cls: 'R', wins: 2 }], p2: [K2, { sq: 'd6', cls: 'N' }] }), 'brawl');
+  q3 = E.apply(q3, { type: 'attack', from: 'd4', to: 'd6', faces: WIN }).state;
+  assert.strictEqual(at(q3, 'd6').m3.rank, 3); assert.strictEqual(q3.m3.promo, null, 'no Queen at rank 3'); assert.strictEqual(q3.turn, 'p2');
+  let q = phase(mk({ p1: [K1, { sq: 'd4', cls: 'R', wins: 3 }], p2: [K2, { sq: 'd6', cls: 'N' }] }), 'brawl');
   q = E.apply(q, { type: 'attack', from: 'd4', to: 'd6', faces: WIN }).state;
   assert.deepStrictEqual(q.m3.promo.options, ['Q', null]);
   q = E.apply(q, { type: 'promo3', cls: null }).state;
   assert.strictEqual(at(q, 'd6').cls, 'R'); assert.strictEqual(at(q, 'd6').m3.promoted, true);
   // once per piece: a piece already promoted is not offered again
-  let o = phase(mk({ p1: [K1, { sq: 'd4', cls: 'R', wins: 2, promoted3: true }], p2: [K2, { sq: 'd6', cls: 'N' }] }), 'brawl');
+  let o = phase(mk({ p1: [K1, { sq: 'd4', cls: 'R', wins: 3, promoted3: true }], p2: [K2, { sq: 'd6', cls: 'N' }] }), 'brawl');
   o = E.apply(o, { type: 'attack', from: 'd4', to: 'd6', faces: WIN }).state;
   assert.strictEqual(o.m3.promo, null); assert.strictEqual(o.turn, 'p2');
 });
@@ -227,8 +231,8 @@ test('m3 §5: a piece of the side not to move that reaches rank 3 is offered the
   assert.strictEqual(at(s, 'e5').cls, 'R'); assert.strictEqual(s.turn, 'p2', 'a free choice does not cost the turn');
 });
 
-test('m3 §14.8: the Queen cap (2) — no Queen at rank 3, a last-rank pawn becomes a Rook', function () {
-  let s = phase(mk({ p1: [K1, { sq: 'b1', cls: 'Q' }, { sq: 'c1', cls: 'Q' }, { sq: 'd4', cls: 'R', wins: 2 }, { sq: 'g7', cls: 'P' }], p2: [{ sq: 'a8', cls: 'K' }, { sq: 'd6', cls: 'N' }] }), 'brawl');
+test('m3 §14.8: the Queen cap (2) — no Queen at rank 4, a last-rank pawn becomes a Rook', function () {
+  let s = phase(mk({ p1: [K1, { sq: 'b1', cls: 'Q' }, { sq: 'c1', cls: 'Q' }, { sq: 'd4', cls: 'R', wins: 3 }, { sq: 'g7', cls: 'P' }], p2: [{ sq: 'a8', cls: 'K' }, { sq: 'd6', cls: 'N' }] }), 'brawl');
   const mv = E.legalActions(s).find(function (a) { return a.from === 'g7' && a.to === 'g8'; });
   assert.strictEqual(mv.promo, 'R');
   const a = E.apply(s, mv).state;

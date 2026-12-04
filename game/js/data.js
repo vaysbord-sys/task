@@ -92,13 +92,15 @@
    *  names a tier). Phases by elapsed play time (a.t) or ply, whichever comes first; bands per phase; rob / recruit / reserves;
    *  ranks = wins; class promotion at rank 3; elixir supers; commander spells; mayhem events. */
   const COMBAT_M3 = {
-    HP:2, KING:{ hp:3, blow:1, heavyBlow:2, armour:true }, CORNERED:2, CAP:6,
+    // KING.armour 'chess': Royal Armour guards him only in the chess minute ('brawl': until Mayhem; true: all match) · mayhemBlow:
+    // a landed blow on him from Mayhem (0 = blow) · QUEEN_RANK: B/N/R → Queen offered at this rank (pawns keep PROMO_RANK)
+    HP:2, KING:{ hp:3, blow:1, heavyBlow:2, armour:'chess', mayhemBlow:0 }, CORNERED:2, CAP:6,
     KO:{ chess:-2, brawl:-5 }, BF:-15, MISS:-10, VOLLEY_KO:3,
     PHASE_MS:{ brawl:60000, recruit:90000, mayhem:120000 }, PHASE_PLY:{ brawl:14, recruit:21, mayhem:28 },
     SLOT_MS:30000, SLOT_PLY:7, MINUTE_MS:60000, MINUTE_PLY:14, TELEGRAPH_PLIES:2, ZONE_PLIES:4, MAX_ZONES:2,
     ROB:{ need:-8, base:2, king:8 }, RECRUIT:{ P:10, N:12, B:12, R:13, Q:15, rank:1, wounded:-3, robbed:-2, king:-2, max:2 },
     GOLD:{ cap:20, chest:2, chestMinutes:4 }, PRICE:{ P:4, N:8, B:8, R:12 }, SLOTS:2,
-    RANK_MAX:5, RANK_ATK_MAX:3, PROMO_RANK:3, LEGEND_HP:3, HISTORIC_DEF:1, QUEEN_CAP:2,
+    RANK_MAX:5, RANK_ATK_MAX:3, PROMO_RANK:3, QUEEN_RANK:4, LEGEND_HP:3, HISTORIC_DEF:1, QUEEN_CAP:2,
     ELIXIR:{ max:5, cost:5, start:{ first:0, second:1 }, everyTurns:2, onLossNonPawn:1, superAtk:3 },
     SKILL:{ spear:2, banner:1, charge:2 },
     SPELL:{ bank:1, shape:'3x3', zhuge:{ wound:8, ko:17 }, bindDef:-2, curseDef:-3, slams:2 },   // slams: QA #5 — at most 2 Kamikaze slams per cast
