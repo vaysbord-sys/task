@@ -1,0 +1,277 @@
+/* TIMURAJI · Battle Chess — the V3 "Brawl" match screen (docs/V3-mechanics.md §11): .match.m3 layout by breakpoint
+   (m3s ≤ 700 px tall, m3m ≤ 760, m3l taller, m3d desktop), the top bar's phase chip + progress, the King widgets (gold,
+   spell ring, elixir drops, Spell · Skill · Reserve), the reserve tray, the mode bar, the action fan, the Rob / Recruit
+   roll, the promotion picker, unit badges, the weather layer (.b-wx), zone pills, the phase banner and the event band.
+   Sizes come from js/ui-m3.js sizes() as --m3top / --m3opp / --m3you / --m3gap / --m3w / --m3btn / --m3chip. */
+
+:root{ --m3-chess:#6C7BD9; --m3-mayhem:#E5484D; --m3-tele:#FFE27A; --m3-quake:#8B5A2B; --m3-coin:#FFC93C; --m3-coin-lo:#B7791F; }
+
+/* ================================================================ layout (phone) */
+.match.m3{ padding:calc(var(--m3top, 48px) + 10px) 0 max(6px, env(safe-area-inset-bottom)); grid-template-areas:"opp" "board" "you"; align-content:center; align-content:safe center; }
+.match.m3 .elixir, .match.m3 .m-viewbar{ display:none !important; }
+.match.m3:not(.desk) .m-board{ margin:var(--m3gap, 10px) 0 !important; }   /* not the 56 px view-toggle row (hidden in V3) */
+.match.m3 .banner{ justify-self:center; margin:0; width:var(--m3w, 382px); flex-direction:column; align-items:stretch; justify-content:center; gap:4px;
+  padding:6px 8px 6px calc(var(--pw) + 12px); }
+.match.m3 .b-opp{ height:var(--m3opp, 136px); --pw:100px; --ph:124px; }
+.match.m3 .b-you{ height:var(--m3you, 168px); margin-top:0; --pw:112px; --ph:144px; justify-content:flex-start; padding-top:8px; }
+.match.m3.m3s .b-opp{ --pw:76px; --ph:92px; padding-top:4px; padding-bottom:4px; gap:2px; }
+.match.m3.m3s .b-you{ --pw:96px; --ph:120px; padding-top:6px; gap:3px; }
+.match.m3.m3m .b-opp{ --pw:88px; --ph:108px; }
+.match.m3.m3m .b-you{ --pw:104px; --ph:132px; }
+.match.m3 .b-head, .match.m3 .b-you .b-head{ width:var(--pw); height:var(--ph); left:4px; bottom:0; }
+.match.m3 .b-opp .b-head{ bottom:0; }
+.match.m3 .b-name{ font-size:18px; }
+.match.m3.m3s .b-name{ font-size:16px; }
+.match.m3 .b-sub{ gap:6px; flex-wrap:nowrap; }
+.match.m3 .think{ left:calc(var(--pw) - 10px); }
+.match.m3.compact, .match.m3.tiny{ padding-top:calc(var(--m3top, 40px) + 10px); }
+
+/* the top bar: phase chip (left) · view icon · menu, a 3 px progress bar under it */
+.match.m3 .m-top.m3-top{ left:4px; right:4px; top:max(4px, env(safe-area-inset-top)); height:var(--m3top, 48px); gap:8px; justify-content:flex-end; }
+.m3-chip{ margin-right:auto; display:inline-flex; align-items:center; gap:7px; height:var(--m3chip, 32px); padding:0 12px 0 10px; border-radius:calc(var(--m3chip, 32px) / 2);
+  background:var(--ph, var(--m3-chess)); color:var(--text); font:900 calc(var(--m3chip, 32px) * .47)/1 var(--f-display); letter-spacing:.4px; white-space:nowrap;
+  box-shadow:0 3px 0 rgba(0,0,0,.28), inset 0 2px 0 var(--white-a20); transition:background var(--t-m); }
+.m3-chip .m3-dot{ width:8px; height:8px; border-radius:4px; background:var(--text); opacity:.9; }
+.m3-chip.urgent .m3-dot{ animation:m3blink .8s steps(2) infinite; }
+.m3-view{ width:28px; height:28px; flex:none; border:0; border-radius:9px; background:var(--white-a10); color:var(--text); display:inline-flex; align-items:center; justify-content:center; padding:0; cursor:pointer; }
+.m3-view .ic{ width:18px; height:18px; }
+.m3-view .vs-two{ display:inline-flex; align-items:flex-end; }
+.m3-view .vs-two .ic{ width:14px; height:14px; }
+.m3-view .vs-small{ width:10px !important; height:10px !important; }
+/* the 28 px view icon gets a 44 px hit area */
+.m3-view{ position:relative; }
+.m3-view::after{ content:''; position:absolute; inset:-8px; }
+.match.m3 .m3-top .menu-btn{ width:32px; height:32px; border-radius:11px; padding:0; font-size:18px; }
+.match.m3 .m3-top .menu-btn .mb-l{ display:none; }
+.match.m3 .m3-top .menu-btn::after{ content:''; position:absolute; inset:-6px; }
+.match.m3 .m3-top .menu-btn{ position:relative; }
+.m3-prog{ position:absolute; left:0; right:0; bottom:-6px; height:3px; border-radius:2px; background:var(--white-a10); overflow:visible; pointer-events:none; }
+.m3-fill{ position:absolute; left:0; top:0; bottom:0; width:0; border-radius:2px; background:var(--m3-chess); transition:width .9s linear, background var(--t-m); }
+.m3-tick{ position:absolute; top:-2px; width:3px; height:7px; margin-left:-1.5px; border-radius:1px; background:var(--text-3); }
+.m3-tick.k-weather{ background:var(--text); }
+.m3-tick.k-quake{ background:var(--m3-quake); }
+.m3-tick.k-phase{ background:var(--orange-hi); height:9px; top:-3px; }
+.m3-tick.past{ opacity:.35; }
+.m3-tick.soon{ animation:m3blink .5s steps(2) infinite; }
+@keyframes m3blink{ 50%{ opacity:.15; } }
+
+/* ================================================================ the King widgets */
+.m3-gold{ display:inline-flex; align-items:center; gap:3px; height:18px; padding:0 7px 0 3px; border-radius:9px; background:rgba(15,4,36,.6); color:var(--m3-coin); font:900 13px/1 var(--f-display); flex:none; }
+.m3s .m3-gold{ height:16px; font-size:12px; }
+.m3-coin{ display:inline-block; width:12px; height:12px; border-radius:50%; background:radial-gradient(circle at 35% 30%, #FFF2B0 0 18%, var(--m3-coin) 45%, var(--m3-coin-lo) 100%); box-shadow:0 0 0 1px var(--ink); }
+.m3-ind{ display:flex; align-items:center; gap:8px; }
+.m3-ering{ position:relative; width:32px; height:32px; flex:none; border:0; border-radius:50%; padding:0; cursor:pointer; color:var(--text);
+  background:conic-gradient(var(--white-a20) 0 100%); box-shadow:inset 0 0 0 3px var(--bg-2); display:inline-flex; align-items:center; justify-content:center; font-size:16px; }
+.m3s .m3-ering{ width:28px; height:28px; font-size:14px; }
+.m3-ering.ready{ background:var(--gold); box-shadow:0 0 12px 2px rgba(255,201,60,.55), inset 0 0 0 3px var(--ink); }
+.m3-ering::after{ content:''; position:absolute; inset:-8px; }
+.match.m3 .m3-dots{ position:static; padding:3px 5px; gap:3px; background:rgba(15,4,36,.6); }
+.match.m3 .m3-dots i{ width:10px; height:10px; }
+.match.m3.m3s .m3-dots i{ width:8px; height:8px; }
+.m3-dots.locked{ opacity:.5; }
+
+.m3-you{ display:flex; flex-direction:column; gap:6px; }
+.m3s .m3-you{ gap:4px; }
+.m3-drops{ display:flex; gap:4px; height:26px; padding:0; border:0; background:none; cursor:pointer; align-items:stretch; width:100%; max-width:190px; }
+.m3s .m3-drops{ height:22px; max-width:166px; }
+.m3-drop{ flex:1 1 0; max-width:30px; border-radius:7px 7px 10px 10px; background:var(--heart-empty); box-shadow:inset 0 -2px 0 rgba(0,0,0,.25); }
+.m3-drop.on{ background:var(--grad-spirit); }
+.m3-drops.full .m3-drop{ box-shadow:0 0 8px 1px var(--spirit-hi); animation:pipGlow 1.2s ease-in-out infinite; }
+.m3-drops.locked{ opacity:.45; }
+.m3-row{ display:flex; gap:8px; }
+.m3-btn{ position:relative; width:var(--m3btn, 52px); height:var(--m3btn, 52px); flex:none; border:0; border-radius:14px; padding:0; cursor:pointer; color:var(--text);
+  background:var(--grad-dark); box-shadow:0 3px 0 var(--purple-lo), inset 0 2px 0 var(--white-a20); display:inline-flex; align-items:center; justify-content:center; }
+.m3-btn .m3-ic{ position:relative; font-size:calc(var(--m3btn, 52px) * .44); line-height:1; z-index:1; }
+.m3-btn:active{ transform:translateY(2px); box-shadow:0 1px 0 var(--purple-lo); }
+.m3-btn .m3-ring{ position:absolute; inset:0; border-radius:14px; padding:3px; pointer-events:none;
+  -webkit-mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite:xor; mask:linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+.m3-btn.m3-spell .m3-ring{ background:conic-gradient(var(--gold) calc(var(--pct, 0) * 1turn), var(--white-a10) 0); }
+.m3-btn.m3-spell.ready{ background:var(--grad-orange); box-shadow:0 3px 0 var(--orange-lo), 0 0 16px 3px rgba(255,201,60,.55); animation:boltPulse 1.2s ease-in-out infinite; }
+.m3-btn.armed{ outline:3px solid var(--m3-tele); outline-offset:2px; }
+.m3-btn.off, .m3-btn.m3-skill.off{ filter:saturate(.3) brightness(.8); }
+.m3-btn.m3-skill.passive{ background:var(--grad-teal); box-shadow:0 3px 0 var(--teal-lo); }
+.m3-btn.m3-skill.ready{ background:var(--grad-purple); }
+.m3-badge{ position:absolute; right:-5px; top:-6px; min-width:16px; height:16px; padding:0 4px; border-radius:8px; background:var(--m3-coin); color:var(--ink); font:900 11px/16px var(--f-display); text-shadow:none; box-shadow:0 0 0 2px var(--ink); z-index:2; }
+
+/* ================================================================ desktop: right column 340, the Events list under the left card */
+.match.m3.desk{ grid-template-columns:312px var(--bs) 340px; grid-template-areas:"stage board right"; padding:0; }
+.match.m3.desk .m-right{ height:auto; gap:16px; }
+.match.m3.desk .banner{ width:340px; flex-wrap:nowrap; padding:12px 12px 12px calc(var(--pw) + 14px); }
+.match.m3.desk .b-opp{ height:188px; --pw:128px; --ph:168px; justify-content:center; }
+.match.m3.desk .b-you{ height:220px; --pw:140px; --ph:184px; }
+.match.m3.desk .b-name{ font-size:22px; white-space:normal; }
+.match.m3.desk .m3-gold{ height:20px; font-size:14px; }
+.match.m3.desk .m3-ering{ width:40px; height:40px; font-size:20px; }
+.match.m3.desk .m3-dots i{ width:12px; height:12px; }
+.match.m3.desk .m3-drops{ height:32px; max-width:180px; }
+.match.m3.desk .m3-drop{ max-width:32px; }
+.match.m3.desk .m3-row{ gap:8px; }
+.match.m3.desk .m3-btn{ width:56px; height:56px; }
+.match.m3.desk .m3-top{ left:auto; right:16px; top:16px; height:56px; }
+.match.m3.desk .m3-top .menu-btn{ width:auto; height:40px; padding:0 14px; }
+.match.m3.desk .m3-top .menu-btn .mb-l{ display:inline; font-size:15px; }
+.match.m3.desk .m3-prog{ position:fixed; left:0; right:0; top:0; bottom:auto; height:4px; border-radius:0; }
+.match.m3.desk .m3-chip{ margin-right:8px; }
+.m3-events{ display:none; }
+.match.m3.desk .m3-events{ display:flex; flex-direction:column; gap:6px; position:absolute; left:calc(50% - var(--bs) / 2 - 24px - 312px); bottom:calc(50% - var(--bs) / 2); width:312px;
+  padding:10px 12px; border-radius:16px; background:var(--panel-solid); box-shadow:var(--panel-shadow); z-index:5; pointer-events:none; }
+.match.m3.desk .m3-events.empty{ display:none; }
+.m3-ev-t{ font:900 13px/1 var(--f-display); text-transform:uppercase; letter-spacing:.5px; color:var(--text-2); }
+.m3-ev{ display:flex; align-items:center; gap:8px; font:800 14px/1.2 var(--f-ui); color:var(--text); }
+.m3-ev-i{ width:22px; text-align:center; font-size:16px; }
+
+/* the enemy King's bubble is bigger in V3 (§11: 14 / 15 / 16 px) */
+.match.m3 .gen-bub[data-slot="top"] .gb-line{ font-size:15px; line-height:1.25; }
+.match.m3.m3s .gen-bub[data-slot="top"] .gb-line{ font-size:14px; }
+.match.m3.desk .gen-bub[data-slot="top"] .gb-line{ font-size:16px; }
+.match.m3 .gen-bub[data-slot="bottom"]{ pointer-events:none; }   /* your widget's buttons stay usable under your King's line */
+.match.m3 .gen-bub[data-role="king"]{ box-shadow:0 0 0 2px var(--gb-c, #FFE27A) inset, 0 8px 20px rgba(0,0,0,.45); }
+
+/* ================================================================ the reserve tray (above your widget) */
+.m3-tray{ position:absolute; z-index:70; transform:translate(-50%, -100%); padding:10px 12px 8px; border-radius:18px; background:var(--panel-solid);
+  box-shadow:0 12px 30px rgba(0,0,0,.5); display:flex; flex-direction:column; align-items:center; gap:8px; animation:popIn var(--t-m) var(--ease-spring); }
+.m3-tray-t{ font:900 14px/1 var(--f-display); text-transform:uppercase; }
+.m3-tray-r{ display:flex; gap:8px; }
+.m3-opt{ position:relative; width:56px; height:68px; border:0; border-radius:14px; background:var(--grad-dark); box-shadow:0 3px 0 var(--purple-lo); color:var(--text);
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; padding:4px 0; cursor:pointer; }
+.m3-opt.off{ filter:saturate(.25) brightness(.7); }
+.m3-gly{ width:36px; height:36px; display:inline-flex; }
+.m3-gly svg{ width:100%; height:100%; }
+.m3-price{ display:inline-flex; align-items:center; gap:3px; font:900 14px/1 var(--f-display); color:var(--m3-coin); }
+.m3-tray-n{ font:800 12px/1 var(--f-ui); color:var(--text-2); }
+
+/* ================================================================ the mode bar (spell aim / drop) over the board */
+.m3-mode{ position:absolute; left:50%; top:-8px; transform:translate(-50%, -100%); z-index:64; display:flex; align-items:center; gap:8px; padding:4px 4px 4px 12px;
+  border-radius:16px; background:var(--grad-purple); box-shadow:0 4px 0 var(--purple-lo), 0 8px 18px rgba(0,0,0,.4); white-space:nowrap; }
+.m3-mode b{ font:900 14px/1 var(--f-display); text-transform:uppercase; }
+.m3-cast{ height:36px; padding:0 14px; border:0; border-radius:12px; background:var(--grad-orange); box-shadow:0 3px 0 var(--orange-lo); color:var(--text); font:900 14px/1 var(--f-display); text-transform:uppercase; cursor:pointer; }
+.m3-cast[disabled]{ filter:saturate(.2) brightness(.75); cursor:default; }
+.m3-x{ width:36px; height:36px; border:0; border-radius:12px; background:var(--white-a20); color:var(--text); font:900 16px/1 var(--f-ui); cursor:pointer; }
+.match.m3 .m-chiprow{ z-index:63; }
+
+/* ================================================================ the action fan (on .b-over) */
+.m3-fan{ position:absolute; pointer-events:auto; border:0; border-radius:12px; padding:0; cursor:pointer; color:var(--text); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:0;
+  background:var(--grad-dark); box-shadow:0 3px 0 var(--purple-lo), 0 6px 14px rgba(0,0,0,.45); z-index:2; }
+.m3-fan.t-attack{ background:var(--grad-orange); box-shadow:0 3px 0 var(--orange-lo), 0 6px 14px rgba(0,0,0,.45); }
+.m3-fan.t-rob{ background:linear-gradient(180deg, #FFD86B 0%, #E0A21A 100%); box-shadow:0 3px 0 var(--m3-coin-lo), 0 6px 14px rgba(0,0,0,.45); }
+.m3-fan.t-recruit{ background:var(--grad-teal); box-shadow:0 3px 0 var(--teal-lo), 0 6px 14px rgba(0,0,0,.45); }
+.m3-fi{ font-size:17px; line-height:1; }
+.m3-fp{ font:900 11px/1 var(--f-display); margin-top:1px; }
+.m3-fg{ position:absolute; top:-8px; right:-8px; padding:1px 4px; border-radius:7px; background:var(--ink); color:var(--m3-coin); font:900 10px/1.2 var(--f-display); font-style:normal; }
+.m3-fan::after{ content:''; position:absolute; inset:-3px; }
+
+/* ================================================================ the Rob / Recruit roll card */
+.m3-roll{ position:absolute; left:50%; top:50%; transform:translate(-50%, -50%); z-index:65; min-width:200px; padding:12px 16px; border-radius:20px; background:var(--panel-solid);
+  box-shadow:0 14px 34px rgba(0,0,0,.55); text-align:center; animation:popIn var(--t-m) var(--ease-spring); }
+.m3-roll.out{ opacity:0; transform:translate(-50%, -50%) scale(.9); transition:opacity .2s, transform .2s; }
+.m3-rl-t{ font:900 16px/1 var(--f-display); text-transform:uppercase; }
+.m3-rl-d{ display:flex; align-items:center; justify-content:center; gap:12px; margin:10px 0 6px; }
+.m3-die{ width:52px; height:52px; border-radius:14px; display:inline-flex; align-items:center; justify-content:center; background:var(--text); color:var(--ink); font:900 26px/1 var(--f-display); box-shadow:0 4px 0 var(--purple-lo); }
+.m3-die.d{ background:var(--sq-dark); }
+.m3-rl-d .vs{ font:900 18px/1 var(--f-display); color:var(--text-3); font-style:normal; }
+.m3-rl-n{ font:800 12px/1.2 var(--f-ui); color:var(--text-2); min-height:14px; }
+.m3-rl-r{ font:900 20px/1.1 var(--f-display); margin-top:6px; min-height:22px; }
+.m3-roll.ok .m3-rl-r{ color:var(--z-hit); }
+.m3-roll.no .m3-rl-r{ color:var(--text-2); }
+.m3-roll.bf .m3-rl-r{ color:var(--z-clash); }
+
+/* ================================================================ the promotion picker */
+.m3-promo .sheet{ text-align:center; padding-bottom:22px; }
+.m3-pk-h{ display:flex; flex-direction:column; gap:4px; margin:6px 0 14px; }
+.m3-pk-h b{ font:900 22px/1.1 var(--f-display); text-transform:uppercase; }
+.m3-pk-h small{ font:800 14px/1.2 var(--f-ui); color:var(--text-2); }
+.m3-pk-r{ display:flex; gap:12px; justify-content:center; flex-wrap:wrap; }
+.m3-pk{ width:96px; min-height:112px; border:0; border-radius:18px; background:var(--grad-dark); box-shadow:0 4px 0 var(--purple-lo); color:var(--text); cursor:pointer;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; padding:8px 4px; font:900 13px/1.1 var(--f-display); text-transform:uppercase; }
+.m3-pk:hover, .m3-pk:focus-visible{ background:var(--grad-purple); }
+.m3-pk-g{ width:64px; height:64px; display:inline-flex; align-items:center; justify-content:center; font-size:40px; }
+.m3-pk-g svg{ width:100%; height:100%; }
+.m3-pk.keep{ background:var(--white-a10); box-shadow:none; }
+
+/* ================================================================ unit badges (statuses, stars, blood) */
+.m3bs{ gap:1px; }
+.m3b{ width:auto !important; min-width:var(--v2s, 12px); font-size:calc(var(--v2s, 12px) * .82); line-height:1; letter-spacing:-1px; }
+.m3b.st{ border-radius:4px; background:rgba(255,255,255,.12); }
+.unit.m3-stun .u-fig{ filter:saturate(.6); }
+
+/* ================================================================ the weather layer (.b-wx, z 1, under the troops) */
+.b-wx{ position:absolute; inset:0; z-index:1; pointer-events:none; border-radius:20px; overflow:hidden; }
+.match.desk .b-wx{ border-radius:24px; }
+.wx-t{ position:absolute; display:block; }
+.wx-t.wx-rain{ background:rgba(70,140,255,.28) repeating-linear-gradient(105deg, transparent 0 9px, rgba(255,255,255,.35) 9px 10px, transparent 10px 18px); background-size:auto, 18px 18px; animation:wxRain .6s linear infinite; }
+.wx-t.wx-storm{ background:rgba(40,30,90,.38) repeating-linear-gradient(105deg, transparent 0 8px, rgba(255,255,255,.3) 8px 9px, transparent 9px 16px); animation:wxRain .5s linear infinite, wxFlash 3s steps(1) infinite; }
+.wx-t.wx-flood{ background:linear-gradient(100deg, rgba(30,120,200,.38) 0%, rgba(120,200,255,.38) 45%, rgba(30,120,200,.38) 90%); background-size:300% 100%; animation:wxWave 2s linear infinite; }
+.wx-t.wx-fog{ background:radial-gradient(60% 50% at 30% 40%, rgba(235,235,255,.45), transparent 70%), radial-gradient(50% 45% at 70% 65%, rgba(235,235,255,.4), transparent 70%), rgba(235,235,255,.18);
+  background-size:200% 200%, 200% 200%, auto; animation:wxFog 6s ease-in-out infinite alternate; }
+.wx-t.wx-gale{ background:repeating-linear-gradient(90deg, transparent 0 10px, rgba(255,255,255,.55) 10px 13px, transparent 13px 22px); -webkit-mask:linear-gradient(90deg, transparent, #000 30%, #000 70%, transparent); animation:wxGale 1.2s linear infinite; }
+.wx-t.wx-gale.w{ animation-direction:reverse; }
+.wx-t.wx-tele{ outline:2px dashed var(--m3-tele); outline-offset:-3px; background:rgba(255,226,122,.12); animation:wxTele .8s ease-in-out infinite alternate; }
+.wx-t.wx-crack{ background:linear-gradient(115deg, transparent 46%, rgba(70,40,10,.75) 47%, rgba(70,40,10,.75) 50%, transparent 51%),
+  linear-gradient(60deg, transparent 58%, rgba(70,40,10,.6) 59%, rgba(70,40,10,.6) 61%, transparent 62%), rgba(139,90,43,.18); }
+.wx-t[class*="sp-"]{ animation:spTile .9s ease-out both; }
+.wx-t.sp-kamikaze{ background:rgba(180,230,255,.45); }
+.wx-t.sp-nagapasha{ background:rgba(60,200,120,.42); }
+.wx-t.sp-zhugeVolley{ background:rgba(255,190,60,.45); }
+.wx-t.sp-warCurse{ background:rgba(150,40,200,.42); }
+@keyframes wxRain{ to{ background-position:0 0, -18px 18px; } }
+@keyframes wxFlash{ 0%{ filter:none; } 96%{ filter:brightness(2.2); } 100%{ filter:none; } }
+@keyframes wxWave{ to{ background-position:-300% 0; } }
+@keyframes wxFog{ to{ background-position:100% 60%, 0% 30%, 0 0; } }
+@keyframes wxGale{ to{ background-position:22px 0; } }
+@keyframes wxTele{ from{ opacity:.45; } to{ opacity:1; } }
+@keyframes spTile{ 0%{ opacity:0; transform:scale(.6); } 30%{ opacity:1; transform:scale(1.04); } 100%{ opacity:0; transform:scale(1); } }
+
+/* zone counter pills (in .b-status, z 32): the turns left; tap = the rule */
+.m3-zpill{ position:absolute; z-index:40; transform:translate(-50%, 0); height:22px; padding:0 7px 0 4px; border:0; border-radius:11px; display:inline-flex; align-items:center; gap:3px; pointer-events:auto; cursor:pointer;
+  background:rgba(21,6,48,.82); color:var(--text); font:900 13px/1 var(--f-display); box-shadow:0 2px 6px rgba(0,0,0,.4); }
+.m3-zpill span{ font-size:14px; line-height:1; }
+.match.desk .m3-zpill{ height:26px; font-size:15px; }
+.m3-zpill::after{ content:''; position:absolute; inset:-8px -4px; }
+
+/* board VFX glyphs (spell swell, hits, bolts, smoke, waves) */
+.m3-fx{ position:absolute; transform:translate(-50%, -50%); pointer-events:none; z-index:5; line-height:1; animation:m3fx .9s ease-out forwards; filter:drop-shadow(0 4px 6px rgba(0,0,0,.45)); }
+.m3-fx.m3-spellfx{ animation:m3swell 1s ease-out forwards; }
+.m3-fx.m3-bolt{ animation:m3bolt .6s ease-out forwards; }
+.m3-fx.m3-smoke, .m3-fx.m3-wave{ opacity:.85; }
+@keyframes m3fx{ 0%{ opacity:0; transform:translate(-50%, -30%) scale(.5); } 25%{ opacity:1; transform:translate(-50%, -50%) scale(1.1); } 100%{ opacity:0; transform:translate(-50%, -80%) scale(1); } }
+@keyframes m3swell{ 0%{ opacity:0; transform:translate(-50%, -50%) scale(.3) rotate(-15deg); } 40%{ opacity:1; transform:translate(-50%, -50%) scale(1.1) rotate(0); } 100%{ opacity:0; transform:translate(-50%, -50%) scale(1.4); } }
+@keyframes m3bolt{ 0%{ opacity:0; transform:translate(-50%, -120%) scale(1.2); } 30%{ opacity:1; transform:translate(-50%, -60%) scale(1); } 100%{ opacity:0; transform:translate(-50%, -50%); } }
+.spark.gold{ background:var(--m3-coin); width:9px; height:9px; border-radius:50%; }
+
+/* ================================================================ the phase banner (.twist) and the event band (.wx-band) */
+.twist.m3-ph{ background:linear-gradient(180deg, var(--ph, var(--m3-chess)) 0%, rgba(21,6,48,.92) 140%); pointer-events:none; }
+.twist.m3-ph .tw-chip{ font-size:34px; }
+.twist.m3-ph .tw-rule{ font-size:15px; }
+.match.m3s .twist.m3-ph .tw-chip{ font-size:30px; }
+.match.m3s .twist.m3-ph .tw-rule{ font-size:14px; }
+.match.m3.desk .twist.m3-ph .tw-chip{ font-size:44px; }
+.match.m3.desk .twist.m3-ph .tw-rule{ font-size:17px; }
+.wx-band{ position:absolute; left:0; right:0; top:0; z-index:61; pointer-events:none; height:52px; display:flex; align-items:center; gap:10px; padding:0 14px;
+  background:linear-gradient(90deg, rgba(21,6,48,.92), rgba(52,26,122,.88)); border-radius:20px 20px 0 0; animation:wxBandIn .3s var(--ease-out); }
+.wx-band.warn{ background:linear-gradient(90deg, rgba(90,70,0,.9), rgba(52,26,122,.85)); height:44px; }
+.wx-band.out{ opacity:0; transform:translateY(-8px); transition:opacity .3s, transform .3s; }
+.wx-bi{ font-size:28px; line-height:1; }
+.wx-bt{ display:flex; flex-direction:column; gap:3px; min-width:0; }
+.wx-bt b{ font:900 22px/1 var(--f-display); text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.wx-bt small{ font:800 13px/1.15 var(--f-ui); color:var(--text-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.m3s .wx-band{ height:48px; }
+.m3s .wx-bt b{ font-size:20px; }
+.m3s .wx-bt small{ font-size:12px; }
+.match.m3.desk .wx-band{ height:60px; border-radius:24px 24px 0 0; }
+.match.m3.desk .wx-bi{ font-size:36px; }
+.match.m3.desk .wx-bt b{ font-size:26px; }
+.match.m3.desk .wx-bt small{ font-size:15px; }
+@keyframes wxBandIn{ from{ opacity:0; transform:translateY(-12px); } }
+
+/* reduced motion: static tints and icons, no shake */
+html[data-motion="reduced"] .wx-t, html[data-motion="reduced"] .m3-btn.m3-spell.ready, html[data-motion="reduced"] .m3-tick.soon,
+html[data-motion="reduced"] .m3-drops.full .m3-drop, html[data-motion="reduced"] .m3-chip .m3-dot{ animation:none !important; }
+html[data-motion="reduced"] .m3-fx{ animation-duration:.01s; }
+/* desktop: the left card leaves room for the Events list under it; no empty special card under your widget */
+.match.m3.desk .m-stage{ align-self:start; height:calc(var(--bs) - 128px); }
+.match.m3 .sp-card{ display:none !important; }
+.match.m3 .m3-btn.m3-res:not(.off){ background:var(--grad-purple); box-shadow:0 3px 0 var(--purple-lo), inset 0 2px 0 var(--white-a20); }
+/* settings: three mechanics [V1 Classic] [V2 Growth] [V3 Brawl] — the segment takes its own full-width line (fits 360) */
+.set-mech-row .set-row.mech{ flex-wrap:wrap; row-gap:6px; }
+.set-mech-row .set-row.mech .mech-seg{ width:calc(100% + 12px); margin:0 -6px; display:flex; }
+.set-mech-row .set-row.mech .mech-seg .seg-b{ flex:1 1 0; min-width:0; padding-left:4px; padding-right:4px; }

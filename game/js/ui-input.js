@@ -31,6 +31,7 @@
     // V2 recovery rule: the attacker this piece may not strike back at this turn gets a small «recovering» tag (no chip)
     var me = pieceAt(s, sq);
     if (me && me.recov != null) s.board.forEach(function (q, i) { if (q && q.id === me.recov) out.recov = BC.util.idxToSq(i, s.size); });
+    if (s.m3 && BC.m3ui) BC.m3ui.extendSel(s, sq, out);      // V3 "Brawl": Rob / Recruit-only targets
     return out;
   }
 
@@ -42,6 +43,7 @@
     function tapAt(sq, unitId) {
       var m = M(), s = m.state;
       if (!s || s.over) return;
+      if (s.m3 && BC.m3ui && BC.m3ui.tap(sq)) return;          // V3 "Brawl": spell aim, drop squares, the action fan, the promotion pick
       var piece = sq ? pieceAt(s, sq) : null;
       if (!m.myTurn()) {
         if (piece) { B.showTag(piece.id, 2500, true); scr.stage(piece.id); A().sound('tap'); }

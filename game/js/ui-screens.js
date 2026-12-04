@@ -783,6 +783,7 @@
     if (m.lesson) mid = h('div.tb-chip.lesson-chip.stroke-sm', { 'data-testid': 'lesson-chip' }, lessonChipText());
     else if (m.clock && m.clock.live()) mid = ui().clockChip();
     var wrap = h('span.pause-wrap', { 'data-testid': 'pause' }, ui().menuButton(matchCtx));
+    if (!m.lesson && BC.m3ui && BC.m3ui.on(m.state)) { BC.m3ui.topBar(top, wrap); return; }   // V3 "Brawl" §11: phase chip · progress · view icon · menu
     if (mid) top.appendChild(mid);
     top.appendChild(wrap);
   }

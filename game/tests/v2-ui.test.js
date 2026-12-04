@@ -16,7 +16,8 @@ const vars = s => (String(s).match(/\{\w+\}/g) || []).sort().join(',');
 test('V2 ui 1: settings — mechanics defaults to V1 (owner 2026-12-04), unknown values normalise to V1, the toggle exists', () => {
   assert.equal(A.SETTINGS0.mech, 'v1');
   assert.equal(A.SETTINGS0.mechV3, undefined, 'the migration mark must not come from defaults');
-  assert.deepEqual(A.MECHS, ['v1', 'v2']);
+  assert.deepEqual(A.MECHS, ['v1', 'v2', 'v3']);       // V3 "Brawl" (docs/V3-mechanics.md §11: normMech accepts 'v3')
+  assert.equal(A.normMech('v3'), 'v3');
   assert.equal(A.normMech('v1'), 'v1');
   assert.equal(A.normMech('v2'), 'v2');
   assert.equal(A.normMech('V3'), 'v1');

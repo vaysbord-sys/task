@@ -313,6 +313,10 @@
     document.addEventListener('bc:boardmode', S.onBoardMode);
     document.addEventListener('bc:clock', S.onClock);
     document.addEventListener('bc:advisor', S.onAdvisor);
+    /* V3 "Brawl" (docs/V3-mechanics.md §11): phase chip, King widgets, fan, reserves, spells, weather — js/ui-m3.js */
+    if (BC.m3ui && BC.m3ui.on(m.state)) BC.m3ui.mount({ root: root, boardWrap: S.boardWrap, board: S.board, oppBanner: S.oppBanner, youBanner: S.youBanner,
+      hint: hintBubble, notice: notice, floatText: floatText, refreshChrome: refreshChrome,
+      refresh: function () { if (S) { refresh(true); refreshChrome(); } }, nudge: function (sq) { if (S && S.input) S.input.nudge(sq); } });
     layout();
     refresh();
     // default left panel: your King (V3 §4.6: never blank)
@@ -346,6 +350,7 @@
     document.removeEventListener('bc:advisor', S.onAdvisor);
     if (S.adv) clearTimeout(S.adv.timer);
     if (S.input) S.input.detach();
+    if (BC.m3ui) BC.m3ui.unmount();
     if (M().view === S.view) M().view = null;
     M()._aiToken++; M()._playSeq = (M()._playSeq || 0) + 1; M().unpause();     // V51:debug — a battle still playing on the old screen never finishes into the new one
     if (BC.fx && BC.fx.closeAll) { try { BC.fx.closeAll(); } catch (e) { /* no fx */ } }
@@ -367,7 +372,18 @@
     S.root.classList.toggle('compact', !desk && H <= 740);
     S.root.classList.toggle('tiny', !desk && H <= 700);
     S.root.classList.toggle('guiding', !!m.guide);
-    var bs;
+    var bs, m3 = !!(BC.m3ui && BC.m3ui.on(m.state));
+    S.root.classList.toggle('m3', m3);
+    if (m3) {
+      /* V3 §11: the size table (top bar · enemy widget · board · your widget) by breakpoint */
+      var z = BC.m3ui.sizes(W, H, desk);
+      ['s', 'm', 'l', 'd'].forEach(function (b) { S.root.classList.toggle('m3' + b, z.bp === b); });
+      ['top', 'opp', 'you', 'gap', 'w', 'btn', 'chip'].forEach(function (key) { S.root.style.setProperty('--m3' + key, z[key] + 'px'); });
+      S.root.style.setProperty('--bs', z.bs + 'px');
+      S.board.layout(z.bs);
+      genRelayout();
+      return;
+    }
     if (desk) bs = Math.min(720, H - 150, W - 2 * 330 - 40);
     else {
       /* top bar 60 + opp banner + your banner + elixir row + gaps */
@@ -401,6 +417,8 @@
       } else m.ui.sel = null;
     }
     if (m.lesson && m.lesson.flag && !m.lesson.done) deco.flag = m.lesson.flag;
+    var m3 = !!(BC.m3ui && BC.m3ui.on(s));
+    if (m3) BC.m3ui.deco(deco);
     S.board.decorate(deco);
     dualSync();
     drawFlag(deco.flag);
@@ -408,6 +426,7 @@
     if (!light) refreshChrome();
     guideUpdate();
     advCheck();
+    if (m3) BC.m3ui.refresh();
   }
   // ---------------------------------------------------------------- V5:board — board mode V2 (strategic + historical at once)
   /* V2: the side to move sees ITS pieces as Classic chess pieces (the strategy read), the other side stays historical.
@@ -483,7 +502,8 @@
     var sub = h('div.b-sub');
     if (king) sub.appendChild(ui().hearts(king.hp, king.maxHp, 'b-hearts'));
     if (!isYou && !m.hotseat() && !m.script) sub.appendChild(h('span.chip.diff', m.oppLabel()));
-    if (sub.firstChild) mid.appendChild(sub);
+    var m3 = !!(BC.m3ui && BC.m3ui.on(s));
+    if (sub.firstChild || m3) mid.appendChild(sub);
     el.appendChild(mid);
     /* V53 (owner): «внутри виджетов королей не надо в жёлтом кружочке ещё лицо воина — все комментарии от этих королей».
        No general's medallion: the King's own portrait (.b-head) is the speaker and the bubble's anchor (genMedEl). */
@@ -493,7 +513,7 @@
       var ob = sc.objective, nm = ob.name ? ui().TX(ob.name) : '';
       var key = { leader: 'obj.leader', courier: 'obj.courier', escort: 'obj.escort' }[ob.kind] || 'obj.leader';
       el.appendChild(h('div.b-obj', { 'data-testid': 'objective' }, T(key, { name: nm, n: ob.n })));
-    } else if ((s.cfg.clock || M().tierHas('material')) && pointsOn()) {
+    } else if (!m3 && (s.cfg.clock || M().tierHas('material')) && pointsOn()) {
       // running score (V3 §4.11): material points = players[side].wp
       var n = P.wp || 0;
       var chip = h('div.b-score', { 'data-testid': 'score-' + side, 'data-value': String(n), 'aria-label': T('score.a11y', { army: ui().armyLabel(P.army), n: n }) },
@@ -505,6 +525,7 @@
       el.appendChild(chip);
     }
     // the opponent's elixir: 5 mini pips (glowing when full, so a special can be seen coming)
+    if (m3) { BC.m3ui.banner(el, side, isYou); return; }   // V3 "Brawl": gold, spell, elixir, Spell · Skill · Reserve (ui-m3.js)
     if (v3() && P.elixir != null && (!isYou || isDesktop())) {
       var full = P.elixir >= elixirCost(), pips = h('div.b-pips' + (full ? '.full' : ''), { 'data-testid': 'pips-' + side, 'data-value': String(P.elixir), 'aria-label': T('elixir.a11y', { n: P.elixir }) });
       for (var i = 0; i < elixirMax(); i++) pips.appendChild(h('i.pip' + (i < P.elixir ? '.on' : '')));   // V52:speed — .pip: the cover's pause rule names the class, not the tag
@@ -519,7 +540,7 @@
   /* the elixir bar under your banner (V3 §4.7). Tapping ⚡ never arms anything: the choice is made when you aim. */
   function renderElixir() {
     var m = M(), s = m.state;
-    if (!v3()) { S.elixir.innerHTML = ''; S.elixir.classList.add('off'); S.spCard.innerHTML = ''; return; }
+    if (!v3() || (BC.m3ui && BC.m3ui.on(s))) { S.elixir.innerHTML = ''; S.elixir.classList.add('off'); S.spCard.innerHTML = ''; S.elKey = null; return; }   // V3 "Brawl": the drops live in your King widget
     if (m.lesson && (m.lesson.id === 'move' || m.lesson.id === 'fight')) { S.elixir.classList.add('off'); return; }   // taught in lesson 3: no noise before it
     var side = m.hotseat() ? (s.turn) : m.bottomSide();
     var P = s.players[side], n = P.elixir || 0, max = elixirMax(), full = n >= elixirCost();
@@ -590,7 +611,7 @@
     if (!S) return null;
     if (S.elixir.dataset.side === side) return S.elixir.querySelector('.el-drops') || S.elixir;
     var el = S.oppBanner.dataset.side === side ? S.oppBanner : S.youBanner;
-    return el.querySelector('.b-pips') || el;
+    return el.querySelector('.b-pips, .m3-drops') || el;
   }
   function lock(on) { if (S) { S.locked = on; S.root.classList.toggle('m-locked', !!on); calm(); } }   // V52:speed (round 3) — not «locked»: the campaign's .locked rules made that class invalidate every .ic in the match
   /* V52:speed (round 2) — the troops' idle breathing (32 composited, drop-shadowed images: Blink re-styles and re-commits all
@@ -985,7 +1006,7 @@
        The speaker is the King's portrait at the banner's LEFT edge: on a phone the bubble opens to its RIGHT whenever
        there is more room there, sized to the free width, kept inside the strip and off the clock / view toggle. */
     var roomR = W - P - (m.r + T), roomL = m.l - T - minL;
-    var right = !o.desk && roomR >= roomL;
+    var right = (!o.desk || o.right) && roomR >= roomL;          // V3 "Brawl" desktop (o.right): inside the widget, right of the portrait
     if (right) { w = Math.max(120, Math.min(o.maxW || 340, roomR)); hh = o.measure(w); left = Math.min(m.r + T, W - P - w); }
     else { w = Math.max(120, Math.min(o.maxW || 340, roomL)); hh = o.measure(w); left = Math.max(minL, m.l - T - w); }
     top = clamp(mcy - hh / 2, zone.t, zone.b - hh);
@@ -1044,7 +1065,7 @@
     var measure = function (w) { b.style.width = w + 'px'; return b.offsetHeight; };
     var top = S.root.querySelector('.m-top'), avoid = top && !desk ? [rel(top.getBoundingClientRect())] : [];
     if (!desk && S.viewBar && S.viewBar.offsetWidth) avoid.push(rel(S.viewBar.getBoundingClientRect()));   // never over the view toggle under the board
-    var o = { w: rr.width, h: Math.min(rr.height, window.innerHeight - rr.top), board: rel(br), med: rel(mr), slot: b.dataset.slot, desk: desk, maxW: desk ? 300 : 340, measure: measure, avoid: avoid };
+    var o = { w: rr.width, h: Math.min(rr.height, window.innerHeight - rr.top), board: rel(br), med: rel(mr), slot: b.dataset.slot, desk: desk, maxW: desk ? 300 : 340, measure: measure, avoid: avoid, right: desk && S.root.classList.contains('m3') };
     b.classList.remove('tight');
     var p = genPlace(o);
     if (!p.fit || p.clash) { b.classList.add('tight'); p = genPlace(o); }
@@ -1104,6 +1125,7 @@
       out = BC.generals.react({ prev: prev, next: s, events: events || [], side: m.hotseat() ? undefined : m.bottomSide(), mover: prev.turn,
         armies: { p1: s.players.p1.army, p2: s.players.p2.army }, memory: genMem(), timeLeftMs: genClockLeft() }) || [];
     } catch (e) { console.warn(e); out = []; }
+    if (BC.m3ui && BC.m3ui.on(s)) { try { out = BC.m3ui.withKing(prev, events, out, m.bottomSide(), s); } catch (e) { console.warn(e); } }   // V3 §12: the King's bubble line first
     advCheck(true, out.length > 0);              // the old advisor speaks only on a ply without an exchange
     if (out.length) { S.adv.last = s.ply; genShow(out); }
     return out;

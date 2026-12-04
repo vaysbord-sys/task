@@ -25,7 +25,9 @@
        name tag and % chips. */
     var sqLayer = h('div.b-squares'), unitLayer = h('div.b-units'), stLayer = h('div.b-status', { 'aria-hidden': 'true' }),
       dotLayer = h('div.b-dots', { 'aria-hidden': 'true' }), fxLayer = h('div.b-fx', { 'aria-hidden': 'true' }), over = h('div.b-over');
+    var wxLayer = h('div.b-wx', { 'aria-hidden': 'true' });       // V3 "Brawl" §11: weather tints, telegraph, crack (ui-m3.js)
     el.appendChild(sqLayer); el.appendChild(unitLayer); el.appendChild(stLayer); el.appendChild(dotLayer); el.appendChild(fxLayer); el.appendChild(over);
+    el.insertBefore(wxLayer, unitLayer);                          // right after .b-squares, under the troops
     host.appendChild(el);
 
     var V = { el: el, N: 0, sq: 48, flipped: false, bottom: 'p1', state: null, units: {}, squares: {}, chips: {}, tag: null,
@@ -161,7 +163,7 @@
       var team0 = ui().team(p.side, state);
       var ukey = [p.cls, p.side, sq, team0, ch.shade ? 1 : 0, ch.rival ? 1 : 0, V.bottom, ch.mirror ? 1 : 0, ch.art, ch.name, p.hp, p.maxHp, p.stars, p.kos, p.blocks, p.wounds,
         p.leader ? 1 : 0, p.courier ? 1 : 0, p.promoted ? 1 : 0, p.hunter ? 1 : 0, hasSkill(p, 'courier') ? 1 : 0, u.bolt ? 1 : 0, V.dualOn ? 1 : 0, V.dualSide, V.sq, V.N, V.flipped ? 1 : 0, hybrid() ? 1 : 0,
-        BC.v2ui ? BC.v2ui.badgeKey(p) : ''].join('|');
+        BC.v2ui ? BC.v2ui.badgeKey(p) : '', m3Key(p, sq, state)].join('|');
       if (u.ukey === ukey && u.sqName === sq) { u.piece = p; return; }
       u.ukey = ukey;
       u.sqName = sq; u.piece = p;
@@ -206,18 +208,23 @@
         if (p.hunter || /^p2-hunter/.test(p.id)) u.hp.insertBefore(h('span.u-pip.skull', ui().icon('skull')), u.hp.firstChild);
       }
       badges(u, p);
-      v2Badges(u, p);
+      v2Badges(u, p, sq, state);
       place(u);
     }
+    /* V3 "Brawl" (docs/V3-mechanics.md §11): statuses (Bound, Stunned, Mired, Cursed, Robbed, recovering — at most 2 on small
+       squares), rank stars and blood drops, in the same strip as the V2 badges */
+    function m3Max() { return V.sq < 50 ? 2 : 3; }
+    function m3Key(p, sq, state) { return p && p.m3 && BC.m3ui && state ? BC.m3ui.badgeKey(p, BC.m3ui.statusAt(state, sq), m3Max()) : ''; }
     /* V2 (docs/V2-mechanics.md §8): the tiny strip over the HP bar (rank chevrons, sword / shield gifts, armour pips, grit ember,
        last stand, banner) and the aura of a named veteran (rank ≥ 3); exposed troops look a little shaken */
-    function v2Badges(u, p) {
-      var key = BC.v2ui ? BC.v2ui.badgeKey(p) : '';
+    function v2Badges(u, p, sq, state) {
+      var m3 = !!(p && p.m3 && BC.m3ui && state);
+      var key = m3 ? 'm3:' + m3Key(p, sq, state) : (BC.v2ui ? BC.v2ui.badgeKey(p) : '');
       if (u.v2Key === key) return;
       var had = u.v2Kinds || null;
       u.v2Key = key;
       u.v2.innerHTML = '';
-      var row = key && BC.v2ui ? BC.v2ui.badgesEl(p) : null;
+      var row = m3 ? BC.m3ui.badgesEl(p, BC.m3ui.statusAt(state, sq), m3Max()) : (key && BC.v2ui ? BC.v2ui.badgesEl(p) : null);
       if (row) u.v2.appendChild(row);
       // a badge that is new or grew (rank up, a pip gained, grit) pops, like the V1 counters did
       var now = {};
@@ -235,7 +242,7 @@
     function hybrid() { return document.documentElement.getAttribute('data-view') === 'hybrid'; }
     function badges(u, p) {
       if (!BC.glyphs) return;
-      var kinds = [], v1c = p.xp === undefined;       // V2 (docs/V2-mechanics.md §8): no V1 ⭐ / 🛡 / 🩸 counters on a V2 piece
+      var kinds = [], v1c = p.xp === undefined && !p.m3;   // V3 "Brawl": its own stars / statuses (ui-m3.js), no V1 counters       // V2 (docs/V2-mechanics.md §8): no V1 ⭐ / 🛡 / 🩸 counters on a V2 piece
       if (u.bolt) kinds.push(['bolt', 1]);
       if (p.kos && v1c) kinds.push(['star', p.kos]);
       if (p.blocks && v1c) kinds.push(['shield', p.blocks]);

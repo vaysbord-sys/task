@@ -281,12 +281,23 @@
     var P0 = prev.players && prev.players[side], P1 = next.players && next.players[side];
     if (P1 && P1.fullTurns != null && (P1.fullTurns === 3 || P1.fullTurns === 6) && (!P0 || (P0.fullTurns || 0) < P1.fullTurns)) add('elixirIdle', { turns: P1.fullTurns });
     if (st1.timeLow && !st0.timeLow) add('timeLow', { pr: SCENARIOS.timeLow.pr + (lead1 < 0 ? 6 : 0) });
+    // V3 "Brawl" (docs/V3-mechanics.md §12): the scenarios js/data-v3.js registered (only V3 states carry their events)
+    HOOKS.forEach(function (fn) { try { fn(prev, next, events, side, function (id, extra) { if (SCENARIOS[id]) add(id, extra); }, ctx); } catch (e) { /* display only */ } });
     out.sort(function (a, b) { return b.pr - a.pr || (a.id < b.id ? -1 : 1); });
     return out;
   }
 
   // ---------------------------------------------------------------- lines (filled below)
   var POOLS = {}, GENERIC = {}, RETORT = {}, ARMY_RETORT = {}, ESC = {}, ESC_VAL = {};
+  /* V3 "Brawl" (docs/V3-mechanics.md §12): js/data-v3.js registers its scenarios, pools (army → scenario → rows) and an
+     analyse hook here at load. Kept apart from POOLS so V1 / V2 matches pick exactly the lines they always did. */
+  var POOLS3 = {}, HOOKS = [];
+  function register3(o) {
+    if (!o) return;
+    Object.keys(o.scenarios || {}).forEach(function (k) { SCENARIOS[k] = o.scenarios[k]; });
+    Object.keys(o.pools || {}).forEach(function (a) { POOLS3[a] = o.pools[a]; });
+    if (typeof o.analyse === 'function' && HOOKS.indexOf(o.analyse) < 0) HOOKS.push(o.analyse);
+  }
   var SHORT = { tokugawa: ['Honda', 'Хонда'], maurya: ['Chanakya', 'Чанакья'], china: ['Zhuge Liang', 'Чжугэ Лян'], _default: ['Adviser', 'Советник'] };
 
   // [mood, EN, RU]. GENERIC[scenario] = the speaking general's lines (any army; the court Adviser too);
@@ -1174,8 +1185,8 @@
     return (src || []).map(toLine);
   }
   function fill(t, tag, foeArmy) {
-    var sn = tag.superName || { en: 'a super', ru: 'суперприём' }, fs = SHORT[foeArmy] || SHORT._default;
-    return { en: t.en.replace('{super}', sn.en).replace('{foe}', fs[0]), ru: t.ru.replace('{super}', sn.ru).replace('{foe}', fs[1]) };
+    var sn = tag.superName || { en: 'a super', ru: 'суперприём' }, fs = SHORT[foeArmy] || SHORT._default, sp = tag.spell || { en: 'spell', ru: 'чары' };
+    return { en: t.en.replace('{super}', sn.en).replace('{foe}', fs[0]).replace('{spell}', sp.en), ru: t.ru.replace('{super}', sn.ru).replace('{foe}', fs[1]).replace('{spell}', sp.ru) };
   }
   function choose(cands, mem, seed) {
     var free = cands.filter(function (c) { return !mem.used[c.en]; });
@@ -1183,6 +1194,11 @@
   }
   function pickLine(tag, army, foeArmy, mem, h, kind) {
     var pool = poolOf(army), sid = tag.id, cands = [];
+    if (tag.m3) {                                  // V3: the general's own V3 rows only (no generic, no escalation, no retort)
+      if (kind === 'retort') return null;
+      var p3 = POOLS3[army] || POOLS3._default || {};
+      return choose((p3[sid] || []).map(toLine), mem, h >>> 3);
+    }
     if (kind === 'retort') {
       var own = ARMY_RETORT[pool] && ARMY_RETORT[pool][sid] ? lines(pool, sid, 'retort') : [];
       var gen = lines(null, sid, 'retort');
@@ -1252,5 +1268,5 @@
 
   return { generals: { SCENARIOS: SCENARIOS, SCEN_IDS: SCEN_IDS, POOLS: POOLS, GENERIC: GENERIC, RETORT: RETORT, ARMY_RETORT: ARMY_RETORT,
     ESC: ESC, ESC_VAL: ESC_VAL, SHORT: SHORT, LIMITS: LIMITS, MOODS: MOODS, TIME_LOW_MS: TIME_LOW_MS, RETORT_MS: RETORT_MS, TTL_MS: TTL_MS, SAME_GAP: SAME_GAP,
-    analyse: analyse, advance: advance, react: react, newMemory: newMemory, newStats: newStats, feat: feat, lines: lines, general: general, hash: hash } };
+    analyse: analyse, advance: advance, react: react, register3: register3, POOLS3: POOLS3, newMemory: newMemory, newStats: newStats, feat: feat, lines: lines, general: general, hash: hash } };
 });

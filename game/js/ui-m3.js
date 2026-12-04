@@ -1,0 +1,855 @@
+/* ui-m3.js — the V3 "Brawl" match UI (docs/V3-mechanics.md §11–§12): the phase chip + progress bar, the King widgets
+   (gold, elixir drops, Spell · Skill · Reserve), the reserve tray and drop flow, the commander's spell aim (3×3 ghost) and
+   its VFX, the action fan (Attack / Rob / Recruit), the compact Rob / Recruit roll, the class-promotion picker, the unit
+   status badges, the weather layer (.b-wx: zones, telegraph, crack, zone pills), the phase banner and the event band, the
+   Kings' bubble lines and the desktop "Events" list. Everything is keyed on BC.engine.m3.on(state): V1 / V2 never see it.
+
+   Hooks (all optional, guarded by `BC.m3ui && BC.m3ui.on(state)`):
+     ui-hud.js     mount / unmount / layout (sizes) / refresh (deco + refresh) / bannerBody (banner) / genSay (withKing)
+     ui-board.js   the .b-wx layer, unit badges (badgeKey / badgesEl)
+     ui-input.js   tap (modes, fan) / extendSel (Rob / Recruit-only targets)
+     ui-screens.js topBar (phase chip, view icon, menu)
+     ui-fx.js      BC.fx.play is wrapped (m3 events around the original choreography) */
+(function (root, factory) {
+  var api = factory(root.BC || {});
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.BC = Object.assign(root.BC || {}, api);
+})(typeof self !== 'undefined' ? self : this, function (BC) {
+  'use strict';
+  if (!BC.engine && typeof global !== 'undefined' && global.BC) BC = global.BC;     // node tests: the shared namespace
+  function E() { return BC.engine; }
+  function M() { return BC.match; }
+  function A() { return BC.app; }
+  function ui() { return BC.ui; }
+  function V3() { return BC.v3 || {}; }
+  function T(k, v) { return BC.ui.T(k, v); }
+  function h() { return BC.ui.h.apply(null, arguments); }
+  function lang() { try { return BC.ui.lang(); } catch (e) { return 'en'; } }
+  function Lp(pair) { return pair ? (lang() === 'ru' ? pair[1] : pair[0]) || pair[0] : ''; }
+  function k() { var x = 1; try { x = A().speedK(); } catch (e) { x = 1; } return x == null ? 1 : x; }
+  function reduced() { try { return !!A().reducedMotion(); } catch (e) { return false; } }
+  function sound(c, o) { try { A().sound(c, o); } catch (e) { /* audio is optional */ } }
+  function toast(t) { try { A().toast(t); } catch (e) { /* no toasts */ } }
+  function other(side) { return side === 'p1' ? 'p2' : 'p1'; }
+  function signed(n) { n = Math.round(n || 0); return (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n); }
+
+  /** is this a V3 "Brawl" state? */
+  function on(s) { try { return !!(s && s.m3 && E() && E().m3 && E().m3.on(s)); } catch (e) { return false; } }
+
+  // ================================================================== pure parts (node-testable)
+  var PHASE_COLOR = { chess: '#6C7BD9', brawl: 'var(--orange)', mayhem: '#E5484D' };
+  var WX_ICON = { rain: '🌧', storm: '⛈', quake: '💥', gale: '🌪', tsunami: '🌊', fog: '🌫', warn: '⚠' };
+  var WX_CLASS = { rain: 'wx-rain', storm: 'wx-storm', tsunami: 'wx-flood', fog: 'wx-fog', gale: 'wx-gale', quake: 'wx-quake' };
+  var WX_SOUND = { rain: 'wxRain', storm: 'wxThunder', quake: 'wxQuake', gale: 'wxWind', tsunami: 'wxWave', fog: 'wxFog' };
+  var SPELL_ICON = { kamikaze: '🌪', nagapasha: '⛓', zhugeVolley: '🏹', warCurse: '💀' };
+  var ACT_ICON = { attack: '⚔', rob: '💰', recruit: '🤝' };
+  var ST_ORDER = ['bound', 'stun', 'mired', 'curse', 'robbed', 'recover'];
+  var ST_ICON = { bound: '⛓', stun: '💫', mired: '🟫', curse: '💀', robbed: '👛', recover: '🔄' };
+  var ST_KEY = { bound: 'm3.st.bound', stun: 'm3.st.stunned', mired: 'm3.st.mired', curse: 'm3.st.cursed', robbed: 'm3.robbed', recover: 'm3.st.recover' };
+
+  function CMc() { return (BC.data && BC.data.COMBAT_M3) || { PHASE_MS: { brawl: 60000, recruit: 90000, mayhem: 120000 }, SLOT_MS: 30000, MATCH_PLY: 70, PHASE_PLY: { brawl: 14, recruit: 21, mayhem: 28 }, SLOT_PLY: 7 }; }
+  function fmt(ms) { ms = Math.max(0, Math.ceil((ms || 0) / 1000)); var m = Math.floor(ms / 60), s = ms % 60; return m + ':' + (s < 10 ? '0' : '') + s; }
+  /** "BRAWL · 3:12" (no clock: the phase name alone) */
+  function chipText(phase, leftMs) {
+    var P = (V3().PHASES || {})[phase], name = P && P.chip ? Lp(P.chip) : String(phase || '').toUpperCase();
+    return leftMs == null ? name : name + ' · ' + fmt(leftMs);
+  }
+  /** the progress bar's ticks over a match of totalMs (no clock: plies): phase ticks at 1:00 / 2:00, then one event tick per
+      30 s slot from 2:00 — white for weather (even slots), brown for earthquakes (odd slots, §8) */
+  function ticks(totalMs, byPly) {
+    var C = CMc(), out = [];
+    if (byPly) {
+      var N = C.MATCH_PLY || 70;
+      out.push({ at: C.PHASE_PLY.brawl / N, kind: 'phase', v: C.PHASE_PLY.brawl }, { at: C.PHASE_PLY.mayhem / N, kind: 'phase', v: C.PHASE_PLY.mayhem });
+      for (var j = 1; C.PHASE_PLY.mayhem + C.SLOT_PLY * j < N; j++) out.push({ at: (C.PHASE_PLY.mayhem + C.SLOT_PLY * j) / N, kind: j % 2 ? 'quake' : 'weather', v: C.PHASE_PLY.mayhem + C.SLOT_PLY * j });
+      out.splice(2, 0, { at: C.PHASE_PLY.mayhem / N, kind: 'weather', v: C.PHASE_PLY.mayhem });
+      return out;
+    }
+    var T0 = totalMs || 300000;
+    out.push({ at: C.PHASE_MS.brawl / T0, kind: 'phase', v: C.PHASE_MS.brawl }, { at: C.PHASE_MS.mayhem / T0, kind: 'phase', v: C.PHASE_MS.mayhem });
+    for (var i = 0; C.PHASE_MS.mayhem + C.SLOT_MS * i < T0; i++) out.push({ at: (C.PHASE_MS.mayhem + C.SLOT_MS * i) / T0, kind: i % 2 ? 'quake' : 'weather', v: C.PHASE_MS.mayhem + C.SLOT_MS * i });
+    return out;
+  }
+  /** §11 size table → {bs, top, opp, you, gap, w, bp, portrait sizes}; desk: the right column 340 */
+  function sizes(W, H, desk) {
+    if (desk) {
+      var bsD = Math.max(240, Math.min(720, H - 150, W - 312 - 340 - 48));
+      return { desk: true, bp: 'd', bs: bsD, top: 56, opp: 188, you: 220, gap: 24, w: 340, btn: 64, chip: 36 };
+    }
+    var bp = H <= 700 ? 's' : (H <= 760 ? 'm' : 'l');
+    var t = { s: { top: 40, opp: 92, you: 124, gap: 6, btn: 44, chip: 28 }, m: { top: 44, opp: 112, you: 146, gap: 8, btn: 48, chip: 30 }, l: { top: 48, opp: 136, you: 168, gap: 10, btn: 52, chip: 32 } }[bp];
+    var bs = Math.max(240, Math.min(W - 8, H - (t.top + t.opp + t.you + 12)));
+    return { desk: false, bp: bp, bs: bs, top: t.top, opp: t.opp, you: t.you, gap: t.gap, w: Math.max(bs, Math.min(W - 8, 420)), btn: t.btn, chip: t.chip };
+  }
+  /** a piece's V3 status kinds, in the §11 priority order (at most `max`), then its rank stars and missing hearts */
+  function badgeKinds(p, st, max) {
+    if (!p || !p.m3) return [];
+    var out = [], m = p.m3, s3 = m.st || {};
+    var flags = { bound: !!s3.bound, stun: !!s3.stun, mired: !!(st && st.mired), curse: !!s3.curse, robbed: !!m.robbed, recover: !!(st && st.recover) || p.recov != null };
+    ST_ORDER.forEach(function (kd) { if (flags[kd] && out.length < (max || 2)) out.push([kd, 1]); });
+    if (m.rank) out.push(['stars', m.rank]);
+    var miss = p.maxHp && p.hp > 0 ? p.maxHp - p.hp : 0;
+    if (miss > 0) out.push(['blood', miss]);
+    return out;
+  }
+  function badgeKey(p, st, max) { return p && p.m3 ? badgeKinds(p, st, max).map(function (x) { return x[0] + x[1]; }).join(',') + (m3Legend(p) ? '|L' : '') + (p.m3.hist != null ? '|H' : '') : ''; }
+  function m3Legend(p) { return !!(p && p.m3 && p.m3.rank >= 4 && p.cls !== 'K'); }
+  /** the fan's chip centres (board px) above the target square, clamped inside the board */
+  function fanPlace(x, y, sq, n, bs, chip) {
+    chip = chip || 40;
+    var gap = 6, w = n * chip + (n - 1) * gap, cx = x + sq / 2, top = y - chip - 6;
+    if (top < 2) top = y + sq + 6;
+    if (top + chip > bs - 2) top = Math.max(2, y - chip / 2);
+    var left = Math.max(2, Math.min(bs - 2 - w, cx - w / 2)), out = [];
+    for (var i = 0; i < n; i++) out.push({ x: left + i * (chip + gap), y: top });
+    return out;
+  }
+  /** who speaks in his big bubble this beat (§12): a phase change → the top King; an event landing → the King of the side
+      worse affected (ties: the top King); a spell → the caster's King shouts its cry. → {side, key, mood} | null */
+  function kingBeat(prev, events, bottom) {
+    var top = other(bottom), ev = events || [];
+    var ph = ev.filter(function (e) { return e.t === 'm3phase' && (e.phase === 'brawl' || e.phase === 'mayhem'); }).pop();
+    if (ph) return { side: top, key: ph.phase, mood: 'heroic' };
+    var sp = ev.filter(function (e) { return e.t === 'm3spell'; }).pop();
+    if (sp) return { side: sp.side, key: 'cry', mood: 'heroic' };
+    var wx = ev.filter(function (e) { return e.t === 'm3wx'; }).pop();
+    if (wx) {
+      var cnt = { p1: 0, p2: 0 }, sideOf = {};
+      ((prev && prev.board) || []).forEach(function (p) { if (p) sideOf[p.id] = p.side; });
+      (wx.hits || []).forEach(function (x) { var sd = sideOf[x.id]; if (sd) cnt[sd] += 1 + (x.dmg || 0); });
+      var worse = cnt[bottom] > cnt[top] ? bottom : top;
+      return { side: worse, key: wx.kind, mood: 'deadpan' };
+    }
+    return null;
+  }
+  /** the King's line for a beat → {en, ru} | null */
+  function kingText(army, key) {
+    var D = V3();
+    if (key === 'cry') { var sp = D.spellOf ? D.spellOf(army) : null; return sp && sp.cry ? { en: sp.cry[0], ru: sp.cry[1] } : null; }
+    var l = D.kingLine ? D.kingLine(army, key) : null;
+    return l ? { en: l[0], ru: l[1] } : null;
+  }
+  /** genSay hook: the King's bubble line first, the generals' exchange ~1.8 s later */
+  function withKing(prev, events, out, bottom, state) {
+    if (!on(state)) return out;
+    var b = kingBeat(prev, events, bottom);
+    if (!b) return out;
+    var army = state.players[b.side].army, text = kingText(army, b.key);
+    if (!text) return out;
+    var king = { side: b.side, army: army, mood: b.mood, role: 'king', text: text, ttlMs: 2600, delayMs: 0, scenario: 'king.' + b.key };
+    var shift = (out || []).length ? 1800 : 0;
+    return [king].concat((out || []).map(function (x) { return Object.assign({}, x, { delayMs: (x.delayMs || 0) + shift }); }));
+  }
+  /** a spell's / event's rule line with its placeholders filled */
+  function eventRule(kind, dir) {
+    var ev = (V3().EVENTS || {})[kind]; if (!ev) return '';
+    var r = Lp(ev.rule);
+    if (dir && ev.dir && ev.dir[dir]) r = r.replace('{dir}', Lp(ev.dir[dir]));
+    return r.replace('{dir}', '');
+  }
+
+  // ================================================================== live state (one match screen at a time)
+  var X = null;          // {ctx, mode, fan, tray, picker, log, seen, top}
+  function S() { return M() && M().state; }
+  function B() { return X && X.ctx && X.ctx.board; }
+  function mySide() { var m = M(); return m.hotseat && m.hotseat() ? m.state.turn : m.bottomSide(); }
+  function myTurn() { var m = M(); return !!(m && m.myTurn && m.myTurn()); }
+
+  function mount(ctx) {
+    unmount();
+    X = { ctx: ctx, mode: null, fan: null, tray: null, picker: null, log: [], seen: {}, wxKey: '', clockFn: null };
+    wrapPlay();
+    ctx.root.classList.add('m3');
+    X.clockFn = function (e) { tick(e && e.detail); };
+    document.addEventListener('bc:clock', X.clockFn);
+    X.events = h('div.m3-events', { 'data-testid': 'm3-events' });
+    ctx.root.appendChild(X.events);
+    renderLog();
+  }
+  function unmount() {
+    if (!X) return;
+    if (X.clockFn) document.removeEventListener('bc:clock', X.clockFn);
+    closeFan(); closeTray(); if (X.picker) { try { X.picker.close(); } catch (e) { /* gone */ } }
+    if (X.ctx && X.ctx.root) X.ctx.root.classList.remove('m3');
+    X = null;
+  }
+
+  // ---------------------------------------------------------------- top bar: phase chip · progress · view icon · menu
+  function totalMs(s) { return (s && s.cfg && s.cfg.clock && s.cfg.clock.ms) || 0; }
+  function liveClock() { var c = M().clock; return !!(c && c.live && c.live()); }
+  function leftMs() { var c = M().clock; try { return c && c.live() ? c.left() : null; } catch (e) { return null; } }
+  function elapsed(s) { var l = leftMs(); return l == null ? null : Math.max(0, totalMs(s) - l); }
+  function topBar(top, menuWrap) {
+    var s = S();
+    top.classList.add('m3-top');
+    var chip = h('div.m3-chip.stroke-sm', { 'data-testid': 'phase-chip', role: 'timer' }, h('i.m3-dot'), h('b.m3-ct'));
+    var view = h('button.m3-view', { type: 'button', 'data-testid': 'm3-view', 'aria-label': T('view.title'), title: T('view.title') });
+    view.addEventListener('click', function (e) {
+      e.stopPropagation(); sound('tap');
+      var Vs = A().VIEWS || ['cinematic', 'hybrid', 'classic'], cur = A().settings.view, nx = Vs[(Vs.indexOf(cur) + 1) % Vs.length];
+      A().setView(nx); paintView(view);
+      toast(T('view.' + nx));
+    });
+    paintView(view);
+    var prog = h('div.m3-prog', { 'data-testid': 'phase-progress', 'aria-hidden': 'true' }, h('i.m3-fill'));
+    var byPly = !totalMs(s);
+    ticks(totalMs(s), byPly).forEach(function (t) { var el = h('i.m3-tick.k-' + t.kind); el.style.left = (t.at * 100).toFixed(2) + '%'; el.dataset.v = String(t.v); prog.appendChild(el); });
+    top.appendChild(chip);
+    top.appendChild(view);
+    top.appendChild(menuWrap);
+    top.appendChild(prog);
+    if (X) X.top = { chip: chip, prog: prog, view: view };
+    tick();
+  }
+  function paintView(btn) {
+    var v = A().settings.view; btn.innerHTML = '';
+    btn.appendChild(v === 'classic' ? ui().icon('pawn') : v === 'hybrid' ? h('span.vs-two', ui().icon('hero'), ui().icon('pawn', 'vs-small')) : ui().icon('hero'));
+    btn.dataset.v = v;
+  }
+  /** the chip, the progress fill, the blinking next tick, the spell rings — every clock tick */
+  function tick(d) {
+    if (!X || !X.top) return;
+    var s = S(); if (!on(s)) return;
+    var ph = s.m3.phase, l = d && d.left != null ? d.left : leftMs();
+    var chip = X.top.chip, txt = chipText(ph, liveClock() ? l : null);
+    var ct = chip.querySelector('.m3-ct'); if (ct.textContent !== txt) ct.textContent = txt;
+    chip.dataset.phase = ph;
+    chip.style.setProperty('--ph', PHASE_COLOR[ph] || PHASE_COLOR.chess);
+    chip.classList.toggle('urgent', l != null && l <= 30000);
+    chip.setAttribute('aria-label', txt);
+    var T0 = totalMs(s), frac, el = null;
+    if (T0 && l != null) { el = Math.max(0, T0 - l); frac = el / T0; } else frac = Math.min(1, s.ply / (CMc().MATCH_PLY || 70));
+    X.top.prog.querySelector('.m3-fill').style.width = (Math.max(0, Math.min(1, frac)) * 100).toFixed(2) + '%';
+    X.top.prog.querySelector('.m3-fill').style.background = PHASE_COLOR[ph] || PHASE_COLOR.chess;
+    var next = null;
+    Array.prototype.forEach.call(X.top.prog.querySelectorAll('.m3-tick'), function (t) {
+      var v = +t.dataset.v, past = el != null ? v <= el : v <= s.ply;
+      t.classList.toggle('past', past);
+      if (!past && next == null) next = t;
+      t.classList.remove('soon');
+    });
+    if (next && el != null && +next.dataset.v - el <= 6000) next.classList.add('soon');
+    // your Spell ring fills toward the next charge (minute marks)
+    var ring = X.ctx.youBanner && X.ctx.youBanner.querySelector('.m3-spell');
+    if (ring) ring.style.setProperty('--pct', String(spellPct(s, ring.dataset.side)));
+  }
+  function spellPct(s, side) {
+    var info = E().m3.spell(s, side || mySide());
+    if (info.ready) return 1;
+    var ph = E().m3.phase(s), el = elapsed(s);
+    if (el == null) { var C = CMc(); var per = (C.MINUTE_PLY || 14); return Math.max(0, Math.min(1, 1 - (ph.nextMinute.ply - s.ply) / per)); }
+    return Math.max(0, Math.min(1, 1 - (ph.nextMinute.ms - el) / ((CMc().MINUTE_MS) || 60000)));
+  }
+  function spellSecs(s) {
+    var ph = E().m3.phase(s), el = elapsed(s);
+    if (el == null) return null;
+    return Math.max(0, Math.ceil((ph.nextMinute.ms - el) / 1000));
+  }
+
+  // ---------------------------------------------------------------- the King widgets (inside .banner, built by ui-hud bannerBody)
+  function btn(cls, label, icon, onTap, extra) {
+    var b = h('button.m3-btn.' + cls, { type: 'button', 'aria-label': label, title: label, 'data-testid': cls.split('.')[0] }, h('span.m3-ring'), h('span.m3-ic', icon));
+    if (extra) b.appendChild(extra);
+    b.addEventListener('click', function (e) { e.stopPropagation(); onTap(b); });
+    return b;
+  }
+  function goldPill(n, side) { return h('span.m3-gold.stroke-sm', { 'data-testid': 'gold-' + side, 'data-value': String(n), 'aria-label': T('m3.gold', { n: n }), title: T('m3.gold', { n: n }) }, h('i.m3-coin'), h('b', String(n))); }
+  function banner(el, side, isYou) {
+    var m = M(), s = m.state; if (!on(s)) return;
+    var P = E().m3.player(s, side), sp = E().m3.spell(s, side), locked = s.m3.phase === 'chess';
+    var C = (BC.data && BC.data.COMBAT_M3) || { ELIXIR: { max: 5, cost: 5 } }, max = C.ELIXIR.max || 5, full = P.elixir >= (C.ELIXIR.cost || 5);
+    var mid = el.querySelector('.b-mid');
+    var sub = mid && mid.querySelector('.b-sub');
+    if (!sub && mid) { sub = h('div.b-sub'); mid.appendChild(sub); }
+    if (sub) sub.appendChild(goldPill(P.gold, side));
+    var spellInfo = (V3().spellOf ? V3().spellOf(P.army) : null);
+    var spName = spellInfo ? Lp(spellInfo.short) : '';
+    if (!isYou || (m.hotseat() && s.turn !== side)) {
+      // the enemy's indicators: the spell ring (read-only), 5 elixir dots
+      var ind = h('div.m3-ind');
+      var ring = h('button.m3-ering' + (sp.ready ? '.ready' : ''), { type: 'button', 'data-testid': 'm3-ering-' + side, 'aria-label': T('m3.spell.foe', { name: spName }), title: T('m3.spell.foe', { name: spName }) },
+        h('span.m3-ic', SPELL_ICON[sp.id] || '✨'));
+      ring.addEventListener('click', function (e) { e.stopPropagation(); sound('tap'); toast(T('m3.spell.foe', { name: spName }) + (spellInfo ? ' · ' + Lp(spellInfo.rule) : '')); });
+      ind.appendChild(ring);
+      var dots = h('div.b-pips.m3-dots' + (full ? '.full' : '') + (locked ? '.locked' : ''), { 'data-testid': 'pips-' + side, 'data-value': String(P.elixir), 'aria-label': T('elixir.a11y', { n: P.elixir }) });
+      for (var i = 0; i < max; i++) dots.appendChild(h('i.pip' + (i < P.elixir ? '.on' : '')));
+      ind.appendChild(dots);
+      el.appendChild(ind);
+      return;
+    }
+    // your widget: elixir drops (tap when full = how to arm the super) + Spell · Skill · Reserve
+    var drops = h('button.m3-drops' + (full ? '.full' : '') + (locked ? '.locked' : ''), { type: 'button', 'data-testid': 'elixir', 'data-value': String(P.elixir), 'aria-label': T('elixir.a11y', { n: P.elixir }) });
+    for (var j = 0; j < max; j++) drops.appendChild(h('i.m3-drop' + (j < P.elixir ? '.on' : '')));
+    drops.addEventListener('click', function (e) { e.stopPropagation(); sound('tap'); toast(locked ? T('m3.elixir.locked') : (full ? T('m3.elixir.ready') : T('elixir.need', { n: P.elixir }))); });
+    var row = h('div.m3-row');
+    var spB = btn('m3-spell' + (sp.ready && !sp.castThisTurn ? '.ready' : ''), T('m3.act.spell') + ': ' + spName, SPELL_ICON[sp.id] || '✨', function () { tapSpell(); });
+    spB.dataset.side = side;
+    spB.style.setProperty('--pct', String(spellPct(s, side)));
+    if (X && X.mode && X.mode.kind === 'spell') spB.classList.add('armed');
+    var sk = skillOf(s, side);
+    var skB = btn('m3-skill' + (sk.state === 'ready' ? '.ready' : sk.state === 'passive' ? '.passive' : '.off'), T('m3.act.skill') + (sk.name ? ': ' + sk.name : ''), sk.icon, function () { tapSkill(); });
+    var res = E().m3.reserves(s, side);
+    var rsB = btn('m3-res' + (res.locked || !res.slots ? '.off' : '') + (X && X.tray ? '.armed' : ''), T('m3.act.reserve'), '⚑', function () { tapReserve(); },
+      h('b.m3-badge.stroke-sm', { 'data-testid': 'res-gold' }, String(P.gold)));
+    if (X && X.mode && X.mode.kind === 'drop') rsB.classList.add('armed');
+    row.appendChild(spB); row.appendChild(skB); row.appendChild(rsB);
+    var box = h('div.m3-you', drops, row);
+    el.appendChild(box);
+  }
+  function skillOf(s, side) {
+    var m = M(), sel = m.ui && m.ui.sel ? BC.input.pieceAt(s, m.ui.sel) : null;
+    if (!sel || sel.side !== side) return { state: 'none', icon: '✦', name: '' };
+    var sk = BC.data && BC.data.SKILLS_V2 ? BC.data.SKILLS_V2[sel.cls] : null;
+    if (!sk || sel.cls === 'Q') return { state: 'none', icon: '✦', name: '', cls: sel.cls };
+    var name = ui().TX(sk.name), icon = { P: '🛡', N: '🐎', B: '🏹', R: '🐏', K: '👑' }[sel.cls] || '✦';
+    if (sk.passive) return { state: 'passive', icon: icon, name: name, cls: sel.cls, desc: ui().TX(sk.desc) };
+    var P = E().m3.player(s, side), used = P.skills && P.skills[sel.cls] === false;
+    return { state: used ? 'used' : 'ready', icon: icon, name: name, cls: sel.cls, desc: ui().TX(sk.desc) };
+  }
+  function tapSkill() {
+    sound('tap');
+    var s = S(), sk = skillOf(s, mySide());
+    if (sk.state === 'none') { toast(sk.cls ? T('m3.skill.none') : T('m3.skill.pick')); return; }
+    if (sk.state === 'passive') { toast(sk.name + ' · ' + T('m3.skill.passive')); return; }
+    if (sk.state === 'used') { toast(T('m3.skill.none')); return; }
+    toast(T('m3.skill.ready', { name: sk.name }));
+  }
+
+  // ---------------------------------------------------------------- spell aim
+  function tapSpell() {
+    var s = S(); if (!on(s)) return;
+    sound('tap');
+    if (X && X.mode && X.mode.kind === 'spell') { exitMode(); return; }
+    if (!myTurn()) return;
+    var sp = E().m3.spell(s, s.turn);
+    if (sp.castThisTurn) { toast(T('m3.spell.used')); return; }
+    if (!sp.ready) { var sec = spellSecs(s); toast(sec != null ? T('m3.spell.next', { s: sec }) : T('m3.spell.empty')); return; }
+    if (s.m3.promo) return;
+    enterMode({ kind: 'spell', at: null });
+    var hint = X.ctx.hint; if (hint) hint(T('m3.spell.aim'), 2400);
+  }
+  function snapCenter(s, sq) {
+    var cr = BC.util.sqToCR(sq), N = s.size;
+    return BC.util.crToSq(Math.max(1, Math.min(N - 2, cr.c)), Math.max(1, Math.min(N - 2, cr.r)));
+  }
+  function castAt(at) {
+    var s = S(); exitMode(true);
+    if (!M().act({ type: 'spell', at: at })) { toast(T('m3.spell.none')); M().refresh(); }
+  }
+
+  // ---------------------------------------------------------------- reserve tray + drop
+  function tapReserve() {
+    var s = S(); if (!on(s)) return;
+    sound('tap');
+    if (X.tray) { closeTray(); return; }
+    if (X.mode && X.mode.kind === 'drop') { exitMode(); return; }
+    var side = mySide(), r = E().m3.reserves(s, side);
+    if (r.locked) { toast(T('m3.lockedBrawl')); return; }
+    if (!r.slots) { toast(T('m3.res.none')); return; }
+    openTray(r, side);
+  }
+  function openTray(r, side) {
+    closeFan(); exitMode(true);
+    var s = S(), tm = ui().team(side, s);
+    var tray = h('div.m3-tray', { 'data-testid': 'reserve-tray', role: 'dialog', 'aria-label': T('m3.res.title') });
+    tray.appendChild(h('div.m3-tray-t.stroke-sm', T('m3.res.title')));
+    var row = h('div.m3-tray-r');
+    r.options.forEach(function (o) {
+      var b = h('button.m3-opt' + (o.affordable && myTurn() ? '' : '.off'), { type: 'button', 'data-testid': 'res-' + o.cls, 'data-cls': o.cls, 'aria-label': T('cls.' + o.cls) + ' · ' + T('m3.gold', { n: o.price }) });
+      var g = h('span.m3-gly'); if (BC.glyphs) BC.glyphs.put(g, BC.glyphs.svg(o.cls, tm)); else g.textContent = o.cls;
+      b.appendChild(g);
+      b.appendChild(h('b.m3-price.stroke-sm', h('i.m3-coin'), String(o.price)));
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (!myTurn()) return;
+        if (!o.affordable) { sound('illegal'); toast(T('m3.res.poor')); return; }
+        var sqs = E().m3.dropSquares(S(), o.cls, side) || [];
+        if (!sqs.length) { sound('illegal'); toast(T('m3.res.nowhere')); return; }
+        sound('select');
+        closeTray();
+        enterMode({ kind: 'drop', cls: o.cls, squares: sqs });
+        if (X.ctx.hint) X.ctx.hint(T('m3.res.pick'), 2200);
+      });
+      row.appendChild(b);
+    });
+    tray.appendChild(row);
+    tray.appendChild(h('div.m3-tray-n', T('m3.res.slots', { n: r.slots })));
+    tray.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    X.ctx.root.appendChild(tray);
+    var yb = X.ctx.youBanner.getBoundingClientRect(), rr = X.ctx.root.getBoundingClientRect();
+    tray.style.left = Math.round(yb.left - rr.left + yb.width / 2) + 'px';
+    tray.style.top = Math.round(yb.top - rr.top - 8) + 'px';
+    X.tray = tray;
+    X.trayOff = function (e) { if (X && X.tray && !X.tray.contains(e.target) && !(e.target.closest && e.target.closest('.m3-res'))) closeTray(); };
+    setTimeout(function () { if (X && X.trayOff) document.addEventListener('pointerdown', X.trayOff, true); }, 0);
+    if (X.ctx.refreshChrome) X.ctx.refreshChrome();
+  }
+  function closeTray() {
+    if (!X || !X.tray) return;
+    if (X.trayOff) document.removeEventListener('pointerdown', X.trayOff, true);
+    X.trayOff = null;
+    var t = X.tray; X.tray = null;
+    if (t.parentNode) t.parentNode.removeChild(t);
+    if (X.ctx.refreshChrome) X.ctx.refreshChrome();
+  }
+
+  // ---------------------------------------------------------------- modes (spell aim / drop): a bar over the board
+  function enterMode(md) {
+    var m = M();
+    if (m.ui) m.ui.sel = null;
+    if (B()) B().hideTag();
+    X.mode = md;
+    var bar = h('div.m3-mode', { 'data-testid': 'm3-mode', 'data-kind': md.kind });
+    var label = md.kind === 'spell' ? T('m3.act.spell') : T('m3.act.reserve') + ' · ' + T('cls.' + md.cls);
+    bar.appendChild(h('b.stroke-sm', label));
+    if (md.kind === 'spell') {
+      var cast = h('button.m3-cast', { type: 'button', 'data-testid': 'm3-cast', disabled: 'disabled' }, T('m3.cast'));
+      cast.addEventListener('click', function (e) { e.stopPropagation(); if (X && X.mode && X.mode.at && X.mode.legal) castAt(X.mode.at); });
+      bar.appendChild(cast);
+    }
+    var x = h('button.m3-x', { type: 'button', 'data-testid': 'm3-cancel', 'aria-label': T('m3.cancel'), title: T('m3.cancel') }, '✕');
+    x.addEventListener('click', function (e) { e.stopPropagation(); sound('tap'); exitMode(); });
+    bar.appendChild(x);
+    bar.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    X.ctx.boardWrap.appendChild(bar);
+    X.modeBar = bar;
+    if (X.ctx.refresh) X.ctx.refresh();
+  }
+  function exitMode(quiet) {
+    if (!X || !X.mode) return;
+    X.mode = null;
+    if (X.modeBar && X.modeBar.parentNode) X.modeBar.parentNode.removeChild(X.modeBar);
+    X.modeBar = null;
+    if (!quiet && X.ctx.refresh) X.ctx.refresh();
+    else if (X.ctx.refresh) X.ctx.refresh();
+  }
+  /** ui-hud refresh hook: the mode's decorations replace the selection's */
+  function deco(d) {
+    if (!X) return d;
+    var s = S(); if (!on(s)) return d;
+    if (X.mode && !myTurn()) { var md0 = X.mode; X.mode = null; if (X.modeBar && X.modeBar.parentNode) X.modeBar.parentNode.removeChild(X.modeBar); X.modeBar = null; void md0; }
+    if (!X.mode) return d;
+    d.sel = null; d.dots = []; d.targets = []; d.selId = null; d.recov = null;
+    if (X.mode.kind === 'drop') d.picks = X.mode.squares.slice();
+    if (X.mode.kind === 'spell') {
+      var legal = E().m3.spellCenters(s) || [];
+      if (X.mode.at) {
+        var pv = E().m3.spellPreview(s, X.mode.at, s.turn);
+        X.mode.legal = !!pv.legal;
+        d.hint = pv.tiles.slice();
+        d.picks = (pv.targets || []).map(function (t) { return typeof t === 'string' ? t : t.sq; });
+        var cast = X.modeBar && X.modeBar.querySelector('.m3-cast'); if (cast) { if (pv.legal) cast.removeAttribute('disabled'); else cast.setAttribute('disabled', 'disabled'); }
+      } else d.picks = legal.slice();
+    }
+    return d;
+  }
+
+  // ---------------------------------------------------------------- the action fan
+  function closeFan() {
+    if (!X || !X.fan) return;
+    var f = X.fan; X.fan = null;
+    f.els.forEach(function (e) { if (e.parentNode) e.parentNode.removeChild(e); });
+  }
+  function openFan(from, to, opts) {
+    closeFan();
+    var Bd = B(), r = Bd.xy(to), chip = Bd.sq >= 70 ? 48 : 40;
+    var pos = fanPlace(r.x, r.y, Bd.sq, opts.length, Bd.N * Bd.sq, chip), els = [];
+    opts.forEach(function (o, i) {
+      var pct = o.type === 'attack' ? (o.odds && o.odds.headline ? o.odds.headline.value : Math.round((o.p || 0) * 100)) : Math.round((o.p || 0) * 100);
+      var lab = o.type === 'rob' && o.gold ? '+' + o.gold : '';
+      var c = h('button.m3-fan.t-' + o.type, { type: 'button', 'data-testid': 'fan-' + o.type, 'aria-label': T('m3.act.' + o.type) + ' ' + pct + '%', title: T('m3.act.' + o.type) },
+        h('span.m3-fi', ACT_ICON[o.type] || '?'), h('b.m3-fp.stroke-sm', pct + '%'), lab ? h('i.m3-fg.stroke-sm', lab) : null);
+      c.style.left = pos[i].x + 'px'; c.style.top = pos[i].y + 'px'; c.style.width = c.style.height = chip + 'px';
+      c.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+      c.addEventListener('pointerup', function (e) { e.stopPropagation(); });
+      c.addEventListener('click', function (e) {
+        e.stopPropagation(); closeFan(); sound('tap');
+        var act = Object.assign({}, o.action || { type: o.type, from: from, to: to });
+        if (!M().act(act)) { if (X && X.ctx.nudge) X.ctx.nudge(to); }
+      });
+      Bd.overlay.appendChild(c);
+      if (!reduced() && c.animate) c.animate([{ transform: 'scale(.3)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 160, delay: i * 40, fill: 'backwards', easing: 'cubic-bezier(.34,1.56,.64,1)' });
+      els.push(c);
+    });
+    X.fan = { from: from, to: to, els: els };
+  }
+
+  // ---------------------------------------------------------------- input hooks (ui-input.js)
+  /** tapAt hook → true when the tap is consumed */
+  function tap(sq) {
+    if (!X) return false;
+    var m = M(), s = m.state; if (!on(s) || s.over) return false;
+    if (X.tray) { closeTray(); return true; }
+    if (X.fan) { closeFan(); return true; }
+    if (s.m3.promo && s.m3.promo.side === s.turn && myTurn()) { openPicker(); return true; }
+    if (X.mode) {
+      if (!myTurn()) { exitMode(); return true; }
+      if (X.mode.kind === 'drop') {
+        if (sq && X.mode.squares.indexOf(sq) >= 0) { var cls = X.mode.cls; exitMode(true); if (!m.act({ type: 'drop', cls: cls, to: sq })) { sound('illegal'); m.refresh(); } return true; }
+        exitMode(); return true;
+      }
+      if (X.mode.kind === 'spell') {
+        if (!sq) { exitMode(); return true; }
+        var c = snapCenter(s, sq);
+        if (X.mode.at === c && X.mode.legal) { castAt(c); return true; }
+        X.mode.at = c; sound('select');
+        if (X.ctx.refresh) X.ctx.refresh();
+        return true;
+      }
+    }
+    if (!myTurn() || !m.ui.sel || !sq) return false;
+    var p = BC.input.pieceAt(s, sq), me = BC.input.pieceAt(s, m.ui.sel);
+    if (!p || !me || p.side === me.side) return false;
+    var opts = [];
+    try { opts = E().m3.optionsAt(s, m.ui.sel, sq) || []; } catch (e) { opts = []; }
+    if (opts.length > 1) { openFan(m.ui.sel, sq, opts); sound('select'); return true; }
+    if (opts.length === 1 && opts[0].type !== 'attack') { if (!m.act(Object.assign({}, opts[0].action))) sound('illegal'); return true; }
+    return false;
+  }
+  /** selection hook: Rob / Recruit-only targets get a target ring + their % */
+  function extendSel(s, sq, out) {
+    if (!on(s)) return out;
+    var mt = null;
+    try { mt = E().m3.minorTargets(s, sq); } catch (e) { mt = null; }
+    if (!mt) return out;
+    var have = {}; out.targets.forEach(function (t) { have[t.sq] = 1; });
+    (mt.rob || []).concat(mt.recruit || []).forEach(function (to) {
+      if (have[to]) return; have[to] = 1;
+      var o = null; try { o = (E().m3.optionsAt(s, sq, to) || []).filter(function (x) { return x.type !== 'attack'; })[0]; } catch (e) { o = null; }
+      out.targets.push({ sq: to, pct: o ? Math.round((o.p || 0) * 100) : 50, ko: false });
+    });
+    return out;
+  }
+
+  // ---------------------------------------------------------------- promotion picker (§5)
+  function openPicker() {
+    var s = S(), pr = E().m3.promo(s);
+    if (!pr || !X || X.picker || !myTurn()) return;
+    var p = s.board.filter(function (q) { return q && q.id === pr.id; })[0]; if (!p) return;
+    var tm = ui().team(pr.side, s), queen = pr.options.indexOf('Q') >= 0;
+    try { M().clock.pause('promo'); } catch (e) { /* no clock */ }
+    var sh = ui().sheet({ cls: 'm3-promo', testid: 'promo-picker', dismiss: false, onClose: function () { if (X) X.picker = null; try { M().clock.resume('promo'); } catch (e) { /* no clock */ } } });
+    X.picker = sh;
+    var ch = ui().charOf(p, s);
+    sh.body.appendChild(h('div.m3-pk-h', h('b.stroke', queen ? T('m3.promo.queen') : T('m3.promo.title')), h('small', ch.name + (pr.free ? ' · ' + T('m3.promo.free') : ''))));
+    var row = h('div.m3-pk-r');
+    pr.options.forEach(function (c) {
+      var b = h('button.m3-pk' + (c ? '' : '.keep'), { type: 'button', 'data-testid': 'promo-' + (c || 'keep') });
+      var g = h('span.m3-pk-g');
+      if (c && BC.glyphs) BC.glyphs.put(g, BC.glyphs.svg(c, tm)); else if (c) g.textContent = c; else g.textContent = '✋';
+      b.appendChild(g);
+      b.appendChild(h('b.stroke-sm', c ? T('cls.' + c) : T('m3.promo.keep')));
+      b.addEventListener('click', function () {
+        sound(c ? 'promote' : 'tap');
+        sh.close();
+        if (!M().act({ type: 'promo3', id: pr.id, cls: c })) M().refresh();
+      });
+      row.appendChild(b);
+    });
+    sh.body.appendChild(row);
+  }
+
+  // ---------------------------------------------------------------- the weather layer (.b-wx) + zone pills + telegraph
+  function wxLayer() { var Bd = B(); return Bd && Bd.el ? Bd.el.querySelector('.b-wx') : null; }
+  function drawWx(s) {
+    var L = wxLayer(), Bd = B(); if (!L || !Bd) return;
+    var zs = E().m3.zones(s) || [], pd = E().m3.pending(s), cr = E().m3.crack(s);
+    var key = JSON.stringify([zs, pd, cr, Bd.sq, Bd.flipped, lang()]);
+    if (key === X.wxKey) return;
+    X.wxKey = key;
+    L.innerHTML = '';
+    var st = Bd.el.querySelector('.b-status');
+    Array.prototype.forEach.call(Bd.el.querySelectorAll('.m3-zpill'), function (x) { x.remove(); });
+    var tile = function (sq, cls) { var r = Bd.xy(sq), t = h('i.wx-t.' + cls); t.style.left = r.x + 'px'; t.style.top = r.y + 'px'; t.style.width = t.style.height = Bd.sq + 'px'; t.dataset.sq = sq; L.appendChild(t); return t; };
+    zs.forEach(function (z) {
+      var cls = WX_CLASS[z.kind] || 'wx-rain';
+      (z.tiles || []).forEach(function (sq) { tile(sq, cls); });
+      var mid = (z.tiles || [])[Math.floor((z.tiles || []).length / 2)];
+      if (mid && st) {
+        var turns = Math.max(1, Math.ceil((z.left || z.turns || 1) / 2)), r = Bd.xy(mid);
+        var pill = h('button.m3-zpill', { type: 'button', 'data-testid': 'zone-pill', 'data-kind': z.kind, 'aria-label': Lp(((V3().EVENTS || {})[z.kind] || {}).name) + ' · ' + T('m3.turns', { n: turns }) },
+          h('span', WX_ICON[z.kind] || '•'), h('b.stroke-sm', String(turns)));
+        pill.style.left = (r.x + Bd.sq / 2) + 'px'; pill.style.top = (r.y + Bd.sq * 0.08) + 'px';
+        pill.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+        pill.addEventListener('pointerup', function (e) { e.stopPropagation(); });
+        pill.addEventListener('click', function (e) { e.stopPropagation(); sound('tap'); if (X && X.ctx.hint) X.ctx.hint(Lp(((V3().EVENTS || {})[z.kind] || {}).name) + ': ' + eventRule(z.kind, z.dir), 2500); });
+        st.appendChild(pill);
+      }
+    });
+    if (pd) (pd.tiles || []).forEach(function (sq) { tile(sq, 'wx-tele'); });
+    if (cr) (cr.tiles || cr || []).forEach(function (sq) { if (typeof sq === 'string') tile(sq, 'wx-crack'); });
+  }
+
+  // ---------------------------------------------------------------- ui-hud refresh hook
+  function refresh() {
+    if (!X) return;
+    var s = S(); if (!on(s)) return;
+    drawWx(s);
+    tick();
+    if (X.tray && !myTurn()) closeTray();
+    if (X.fan && !myTurn()) closeFan();
+    var pr = s.m3.promo;
+    if (pr && myTurn() && pr.side === s.turn && !X.picker) setTimeout(function () { if (X && !X.picker && S() === s && myTurn()) openPicker(); }, 120);
+  }
+
+  // ---------------------------------------------------------------- the events log (desktop: under the left card)
+  function logEvent(icon, text) {
+    if (!X) return;
+    X.log.unshift({ icon: icon, text: text });
+    X.log = X.log.slice(0, 3);
+    renderLog();
+  }
+  function renderLog() {
+    if (!X || !X.events) return;
+    X.events.innerHTML = '';
+    if (!X.log.length) { X.events.classList.add('empty'); return; }
+    X.events.classList.remove('empty');
+    X.events.appendChild(h('div.m3-ev-t.stroke-sm', T('m3.events')));
+    X.log.forEach(function (x) { X.events.appendChild(h('div.m3-ev', h('span.m3-ev-i', x.icon), h('span.m3-ev-l', x.text))); });
+  }
+
+  // ---------------------------------------------------------------- banners: phase (.twist) and event band (.wx-band)
+  function phaseBanner(ph) {
+    if (!X) return;
+    var P = (V3().PHASES || {})[ph]; if (!P) return;
+    if (P.toast) { toast(Lp(P.name)); logEvent('🤝', Lp(P.name)); return; }
+    sound({ chess: 'phaseChess', brawl: 'phaseBrawl', mayhem: 'phaseMayhem' }[ph] || 'stamp');
+    logEvent(ph === 'mayhem' ? '🌩' : '⚔', Lp(P.name));
+    var go = function () {
+      if (!X) return;
+      Array.prototype.forEach.call(X.ctx.root.querySelectorAll('.twist.m3-ph'), function (x) { x.remove(); });
+      var tw = h('div.twist.m3-ph', { 'data-testid': 'phase-banner', 'data-phase': ph }, h('div.tw-chip.stroke', Lp(P.name)), h('div.tw-rule', Lp(P.sub)));
+      tw.style.setProperty('--ph', P.color || PHASE_COLOR[ph]);
+      X.ctx.root.appendChild(tw);
+      var D = 1800 * (k() || 0.01);
+      setTimeout(function () { tw.classList.add('out'); }, D);
+      setTimeout(function () { if (tw.parentNode) tw.parentNode.removeChild(tw); }, D + 400);
+    };
+    // queues behind a battle screen (never blocks input, never pauses the clock)
+    var wait = function (n) { if (document.querySelector('.cine:not(.out)') && n < 40) setTimeout(function () { wait(n + 1); }, 200); else go(); };
+    wait(0);
+  }
+  function band(kind, warn, dir) {
+    if (!X) return;
+    var ev = (V3().EVENTS || {})[warn ? 'warn' : kind] || {};
+    Array.prototype.forEach.call(X.ctx.boardWrap.querySelectorAll('.wx-band'), function (x) { x.remove(); });
+    var b = h('div.wx-band' + (warn ? '.warn' : ''), { 'data-testid': 'wx-band', 'data-kind': kind },
+      h('span.wx-bi', WX_ICON[warn ? 'warn' : kind] || '•'),
+      h('div.wx-bt', h('b.stroke-sm', Lp(ev.name)), warn ? h('small', (WX_ICON[kind] || '') + ' ' + Lp(((V3().EVENTS || {})[kind] || {}).name)) : h('small', eventRule(kind, dir))));
+    X.ctx.boardWrap.appendChild(b);
+    var D = (warn ? 1100 : 1400) * (k() || 0.01);
+    setTimeout(function () { b.classList.add('out'); }, D);
+    setTimeout(function () { if (b.parentNode) b.parentNode.removeChild(b); }, D + 350);
+  }
+  function firstSeen(kind) {
+    var seen = {};
+    try { seen = JSON.parse(localStorage.getItem('bc3.seenWx') || '{}') || {}; } catch (e) { seen = {}; }
+    try { var mt = M().meta; if (mt) { mt.seenWx = mt.seenWx || {}; if (mt.seenWx[kind]) return false; mt.seenWx[kind] = 1; } } catch (e) { /* no meta */ }
+    if (seen[kind]) return false;
+    seen[kind] = 1;
+    try { localStorage.setItem('bc3.seenWx', JSON.stringify(seen)); } catch (e) { /* private mode */ }
+    return true;
+  }
+
+  // ---------------------------------------------------------------- board VFX helpers
+  function fxAt(sq, txt, cls, ms) {
+    var Bd = B(); if (!Bd || !sq || !Bd.squares[sq]) return null;
+    var r = Bd.xy(sq), el = h('div.m3-fx' + (cls ? '.' + cls : ''), txt);
+    el.style.left = (r.x + Bd.sq / 2) + 'px'; el.style.top = (r.y + Bd.sq / 2) + 'px'; el.style.fontSize = Math.round(Bd.sq * 0.6) + 'px';
+    Bd.fxLayer.appendChild(el);
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, (ms || 900) * (k() || 1) + 100);
+    return el;
+  }
+  function floatOn(id, text, cls) { var V = X && X.ctx; if (V && V.floatText) V.floatText(id, text, cls); }
+  function idAt(sq) { var Bd = B(), f = null; if (!Bd) return null; Object.keys(Bd.units).forEach(function (id) { if (Bd.units[id].sqName === sq) f = id; }); return f; }
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, Math.max(0, ms)); }); }
+
+  /** the commander's spell: the 3×3 lights up in the spell's colour, its glyph swells over the centre, the hits flash */
+  function spellFx(ev, ctx) {
+    var Bd = B(); if (!Bd) return Promise.resolve();
+    var kk = k(); if (!kk) return Promise.resolve();
+    sound('spellCast', { army: ev.army });
+    logEvent(SPELL_ICON[ev.spell] || '✨', ui().armyLabel(ev.army) + ': ' + Lp(((V3().spellOf ? V3().spellOf(ev.army) : null) || {}).short));
+    var L = wxLayer(), tiles = [];
+    (ev.tiles || []).forEach(function (sq, i) {
+      if (!L) return;
+      var r = Bd.xy(sq), t = h('i.wx-t.sp-' + (ev.spell || 'warCurse'));
+      t.style.left = r.x + 'px'; t.style.top = r.y + 'px'; t.style.width = t.style.height = Bd.sq + 'px';
+      t.style.animationDelay = (i * 25) + 'ms';
+      L.appendChild(t); tiles.push(t);
+    });
+    var c = ev.at || (ev.tiles || [])[4];
+    var big = fxAt(c, SPELL_ICON[ev.spell] || '✨', 'm3-spellfx', 1000);
+    if (big) big.style.fontSize = Math.round(Bd.sq * 2) + 'px';
+    if (BC.fx && BC.fx.shake && !reduced()) BC.fx.shake(Bd.el, 3, 260);
+    var hits = (ev.hits || []);
+    return wait(520 * kk).then(function () {
+      hits.forEach(function (x) {
+        if (x.id) Bd.flash(x.id);
+        var lab = { bind: '⛓', curse: '💀', ko: '💥', wound: '−1', slam: '−1', push: '' }[x.effect];
+        if (lab && x.effect !== 'wound' && x.effect !== 'slam') fxAt(x.sq, lab, 'm3-hitfx', 700);
+      });
+      var pushes = (ctx.events || []).filter(function (e) { return e.t === 'push' && e.source === 'spell' && !e.blocked; });
+      return Promise.all(pushes.map(function (p) { return Bd.hop(p.id, p.from, p.to, { sound: false }); }));
+    }).then(function () { return wait(260 * kk); }).then(function () { tiles.forEach(function (t) { if (t.parentNode) t.parentNode.removeChild(t); }); });
+  }
+  /** the compact Rob / Recruit roll over the board: both dice, the totals, the need line and the result (~1.3 s, tap skips) */
+  function minorFx(ev) {
+    var kk = k(); if (!X || !kk) return Promise.resolve();
+    sound('dice');
+    var rob = ev.t === 'm3rob', faces = ev.faces || [], tot = ev.totals || [];
+    var res = ev.band === 'backfire' ? T('m3.backfire') : (rob ? (ev.ok ? T('m3.rob.ok', { n: ev.gold || 0 }) : T('m3.rob.fail')) : (ev.ok ? T('m3.rec.ok') : T('m3.rec.fail')));
+    var card = h('div.m3-roll' + (ev.ok ? '.ok' : (ev.band === 'backfire' ? '.bf' : '.no')), { 'data-testid': 'minor-roll', 'data-kind': rob ? 'rob' : 'recruit' },
+      h('div.m3-rl-t.stroke-sm', (rob ? ACT_ICON.rob + ' ' + T('m3.act.rob') : ACT_ICON.recruit + ' ' + T('m3.act.recruit'))),
+      h('div.m3-rl-d', h('span.m3-die.a', h('b', '?')), h('i.vs', '×'), h('span.m3-die.d', h('b', '?'))),
+      h('div.m3-rl-n', ev.need != null ? T('m3.need', { n: signed(ev.need) }) : ''),
+      h('div.m3-rl-r.stroke'));
+    X.ctx.boardWrap.appendChild(card);
+    var done = false, fin;
+    var p = new Promise(function (r) { fin = r; });
+    var close = function () { if (done) return; done = true; card.classList.add('out'); setTimeout(function () { if (card.parentNode) card.parentNode.removeChild(card); }, 220); fin(); };
+    card.addEventListener('pointerdown', function (e) { e.stopPropagation(); close(); });
+    var dA = card.querySelector('.m3-die.a b'), dD = card.querySelector('.m3-die.d b'), n = 0;
+    var spin = reduced() ? null : setInterval(function () { n++; dA.textContent = String(1 + ((n * 7) % 20)); dD.textContent = String(1 + ((n * 13) % 20)); }, 60);
+    setTimeout(function () {
+      if (spin) clearInterval(spin);
+      dA.textContent = String(tot[0] != null ? tot[0] : (faces[0] != null ? faces[0] : '–'));
+      dD.textContent = String(tot[1] != null ? tot[1] : (faces[1] != null ? faces[1] : '–'));
+      if (faces[0] != null && tot[0] != null && tot[0] !== faces[0]) dA.parentNode.setAttribute('title', faces[0] + ' → ' + tot[0]);
+      var nl = card.querySelector('.m3-rl-n'); if (ev.margin != null) nl.textContent = T('m3.margin', { n: signed(ev.margin) }) + (ev.need != null ? ' · ' + T('m3.need', { n: signed(ev.need) }) : '');
+      card.querySelector('.m3-rl-r').textContent = res;
+      card.classList.add('shown');
+      sound(ev.ok ? (rob ? 'gold' : 'crown') : (ev.band === 'backfire' ? 'hurt' : 'miss'));
+      if (ev.ok && !rob) logEvent(ACT_ICON.recruit, res);
+    }, 520 * kk);
+    setTimeout(close, 1400 * kk);
+    return p;
+  }
+
+  // ---------------------------------------------------------------- BC.fx.play wrapper
+  function wrapPlay() {
+    if (!BC.fx || !BC.fx.play || BC.fx.play._m3) return;
+    var orig = BC.fx.play;
+    var w = function (events, ctx) {
+      if (!ctx || !on(ctx.state) || !X) return orig(events, ctx);
+      return playM3(orig, events || [], ctx);
+    };
+    w._m3 = true; w._orig = orig;
+    BC.fx.play = w;
+  }
+  function playM3(orig, events, ctx) {
+    var c2 = Object.assign({}, ctx, { events: events }), pre = Promise.resolve();
+    events.forEach(function (ev) {
+      if (ev.t === 'm3spell') pre = pre.then(function () { return spellFx(ev, c2); });
+      if (ev.t === 'm3rob' || ev.t === 'm3recruit') pre = pre.then(function () { return minorFx(ev); });
+    });
+    return pre.then(function () { return orig(events, ctx); }).then(function (r) {
+      try { post(events, ctx); } catch (e) { console.warn(e); }
+      return r;
+    });
+  }
+  /** after the ply's choreography: drops pop in, gold flies, ranks / statuses float, phases and events announce themselves */
+  function post(events, ctx) {
+    var Bd = B(); if (!Bd || !X) return;
+    var s = ctx.state, bottom = M().bottomSide(), sk = k();
+    events.forEach(function (ev) {
+      switch (ev.t) {
+        case 'm3drop': {
+          if (ev.id) { Bd.pop(ev.id); var r = Bd.xy(ev.to); if (BC.fx && BC.fx.burst) BC.fx.burst(Bd.fxLayer, r.x + Bd.sq / 2, r.y + Bd.sq / 2, 10, 'gold'); }
+          sound('land');
+          if (ev.side !== bottom || M().hotseat()) logEvent('⚑', T('m3.drop.who', { army: ui().armyLabel(s.players[ev.side].army) }));
+          break;
+        }
+        case 'm3gold':
+          if (ev.delta > 0 && ev.reason !== 'chest' && ev.reason !== 'rob') { var gp = goldEl(ev.side); if (gp) pulse(gp); }
+          break;
+        case 'm3chest': {
+          if (ev.n > 0) { var g = goldEl(ev.side); if (g) pulse(g); if (ev.side === bottom) { sound('gold'); toast(T('m3.chest', { n: ev.n })); } }
+          break;
+        }
+        case 'm3charge':
+          if (ev.side === bottom && !ev.lost) { var sb = X.ctx.youBanner.querySelector('.m3-spell'); if (sb) pulse(sb); }
+          break;
+        case 'm3rank':
+          if (ev.delta > 0) floatOn(ev.id, '⭐'.repeat(Math.min(5, ev.rank || 1)), 'heal');
+          break;
+        case 'm3hist': {
+          var nm = V3().histName ? V3().histName(ev.army, ev.idx) : null;
+          if (nm) { toast(T('m3.hist', { name: Lp(nm) })); logEvent('📜', T('m3.hist', { name: Lp(nm) })); }
+          sound('crown');
+          break;
+        }
+        case 'm3legend': {
+          var pc = s.board.filter(function (q) { return q && q.id === ev.id; })[0], nm2 = pc ? ui().charOf(pc, s).name : (ev.name || '');
+          floatOn(ev.id, '+❤', 'heal'); toast(T('m3.legend', { name: nm2 }));
+          break;
+        }
+        case 'm3promo': Bd.pop(ev.id); sound('promote'); break;
+        case 'm3status':
+          if (ev.on && ev.source !== 'kamikaze' && ev.source !== 'nagapasha' && ev.source !== 'warCurse') floatOn(ev.id, ST_ICON[ev.st === 'stun' ? 'stun' : ev.st] || '•', 'dmg');
+          break;
+        case 'm3lift': if (X.ctx.notice) X.ctx.notice(T('m3.lift'), 1800); break;
+        case 'm3phase': phaseBanner(ev.phase); break;
+        case 'm3wxWarn': {
+          sound('wxWarn');
+          band(ev.kind, true, ev.dir);
+          if (firstSeen('warn') && X.ctx.hint) X.ctx.hint(T('m3.st.telegraph'), 2500);
+          break;
+        }
+        case 'm3wx': wxLand(ev, ctx); break;
+        default: break;
+      }
+    });
+    drawWx(s);
+  }
+  function goldEl(side) { var bn = X.ctx.oppBanner.dataset.side === side ? X.ctx.oppBanner : X.ctx.youBanner; return bn.querySelector('.m3-gold'); }
+  function pulse(el) { if (!reduced() && el && el.animate) el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.35)' }, { transform: 'scale(1)' }], { duration: 420, easing: 'cubic-bezier(.34,1.56,.64,1)' }); }
+  function wxLand(ev, ctx) {
+    var Bd = B(); if (!Bd) return;
+    sound(WX_SOUND[ev.kind] || 'wxRain');
+    band(ev.kind, false, ev.dir);
+    var nm = Lp(((V3().EVENTS || {})[ev.kind] || {}).name);
+    logEvent(WX_ICON[ev.kind] || '•', nm);
+    if (firstSeen(ev.kind) && X.ctx.hint) setTimeout(function () { if (X && X.ctx.hint) X.ctx.hint(nm + ': ' + eventRule(ev.kind, ev.dir), 2500); }, 1500 * (k() || 0.01));
+    var L = wxLayer();
+    if (ev.kind === 'quake') {
+      if (BC.fx && BC.fx.shake && !reduced()) BC.fx.shake(Bd.el, 6, 500);
+      (ev.tiles || []).forEach(function (sq) { var r = Bd.xy(sq); if (BC.fx && BC.fx.burst) BC.fx.burst(Bd.fxLayer, r.x + Bd.sq / 2, r.y + Bd.sq / 2, 5, 'dust'); });
+    }
+    if (ev.kind === 'storm') (ev.hits || []).filter(function (x) { return x.effect === 'bolt'; }).forEach(function (x, i) {
+      setTimeout(function () { fxAt(x.sq, '⚡', 'm3-bolt', 600); var u = Bd.unitEl(x.id); if (u && BC.fx && BC.fx.shake) BC.fx.shake(u, 3, 250); }, 200 + i * 260);
+    });
+    if (ev.kind === 'fog') (ev.tiles || []).forEach(function (sq, i) { if (i % 3 === 0) fxAt(sq, '☁', 'm3-smoke', 900); });
+    if (ev.kind === 'gale' && L) {
+      (ev.tiles || []).forEach(function (sq) { var r = Bd.xy(sq), t = h('i.wx-t.wx-gale' + (ev.dir === 'w' ? '.w' : '')); t.style.left = r.x + 'px'; t.style.top = r.y + 'px'; t.style.width = t.style.height = Bd.sq + 'px'; L.appendChild(t); setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 1400 * (k() || 0.01)); });
+      (ctx.events || []).filter(function (e) { return e.t === 'push' && e.source === 'gale' && !e.blocked; }).forEach(function (p) { Bd.hop(p.id, p.from, p.to, { sound: false }); });
+    }
+    if (ev.kind === 'tsunami') (ev.tiles || []).forEach(function (sq, i) { if (i % 2 === 0) fxAt(sq, '🌊', 'm3-wave', 900); });
+  }
+
+  // ---------------------------------------------------------------- ui-board unit badges (in the .u-v2 strip)
+  function statusAt(s, sq) { try { return E().m3.statusOf(s, sq); } catch (e) { return null; } }
+  function badgesEl(p, st, max) {
+    var kinds = badgeKinds(p, st, max);
+    if (!kinds.length) return null;
+    var row = h('span.v2bs.m3bs', { 'data-testid': 'm3-badges' });
+    kinds.forEach(function (x) {
+      var kd = x[0], n = x[1], el;
+      if (kd === 'stars') el = h('span.v2b.k-stars.m3b', { 'data-kind': 'stars', 'data-n': String(n), title: n >= 5 ? T('m3.rank.5') : '' }, n > 3 ? '⭐' + n : '⭐'.repeat(n));
+      else if (kd === 'blood') el = h('span.v2b.k-blood.m3b', { 'data-kind': 'blood', 'data-n': String(n) }, n > 2 ? '🩸' + n : '🩸'.repeat(n));
+      else el = h('span.v2b.k-' + kd + '.m3b.st', { 'data-kind': kd, 'data-n': '1', title: T(ST_KEY[kd]) }, ST_ICON[kd]);
+      row.appendChild(el);
+    });
+    row.setAttribute('aria-label', kinds.map(function (x) { return x[0] + (x[1] > 1 ? ' ' + x[1] : ''); }).join(', '));
+    return row;
+  }
+
+  return { m3ui: {
+    on: on, mount: mount, unmount: unmount, sizes: sizes, banner: banner, topBar: topBar, refresh: refresh, deco: deco, tap: tap, extendSel: extendSel,
+    withKing: withKing, badgesEl: badgesEl, badgeKey: badgeKey, badgeKinds: badgeKinds, statusAt: statusAt, openPicker: openPicker, wrapPlay: wrapPlay,
+    // pure parts (tests)
+    chipText: chipText, ticks: ticks, fmt: fmt, fanPlace: fanPlace, kingBeat: kingBeat, kingText: kingText, eventRule: eventRule,
+    PHASE_COLOR: PHASE_COLOR, WX_CLASS: WX_CLASS, WX_ICON: WX_ICON, SPELL_ICON: SPELL_ICON, ST_ORDER: ST_ORDER,
+    active: function () { return !!X; }, mode: function () { return X && X.mode ? X.mode.kind : null; }
+  } };
+});

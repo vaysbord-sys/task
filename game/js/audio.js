@@ -497,8 +497,58 @@
       partial(x, sr, 1000, 0.6, 0.006);
       mix(x, noiseBurst(sr, 0.015, 0.003, 111, [['hp', 2500, 0.7]]), 0.3, 0, sr);
       return fadeOut(fadeIn(x, sr, 1), sr, 6);
+    }],
+    // ===== V3 "Brawl" (docs/V3-mechanics.md §11): weather, phases, the telegraph ticks =====
+    wxRain: [1.2, function (sr) {                                  // lp 2.5 kHz noise, 1.2 s, with a few drops
+      const x = noiseBurst(sr, 1.2, 10, 131, [['lp', 2500, 0.7], ['hp', 300, 0.7]]), r = rng(132);
+      for (let i = 0; i < x.length; i++) { const t = i / sr; x[i] *= Math.min(1, t / 0.25) * Math.min(1, (1.2 - t) / 0.4); }
+      normalize(x, 0.5);
+      for (let k = 0; k < 9; k++) partial(x, sr, 1500 + 900 * (r() + 1) / 2, 0.18, 0.012, 0.1 + 0.11 * k);
+      return fadeOut(fadeIn(x, sr, 5), sr, 60);
+    }],
+    wxThunder: [1.46, function (sr) {                              // hp 3 kHz crack (60 ms), then a 1.4 s lp 120 Hz rumble
+      const x = buf(sr, 1.46);
+      mix(x, noiseBurst(sr, 0.06, 0.02, 133, [['hp', 3000, 0.7]]), 1, 0, sr);
+      const rb = noiseBurst(sr, 1.4, 0.45, 134, [['lp', 120, 0.9], ['lp', 160, 0.7]]);
+      for (let i = 0; i < rb.length; i++) rb[i] *= Math.min(1, (i / sr) / 0.08);
+      normalize(rb, 0.9); mix(x, rb, 1, 0.05, sr);
+      return fadeOut(fadeIn(x, sr, 1), sr, 120);
+    }],
+    wxQuake: [0.7, function (sr) {                                 // 38–55 Hz sine wobble, 700 ms
+      const env = function (t) { return Math.min(1, t / 0.06) * Math.min(1, (0.7 - t) / 0.25); };
+      const x = tone(sr, 0.7, function (t) { return 46 + 8.5 * Math.sin(TAU * 7 * t); }, [1, 0.35, 0.12], env);
+      mix(x, noiseBurst(sr, 0.5, 0.2, 135, [['lp', 200, 0.7]]), 0.5, 0, sr);
+      return fadeOut(fadeIn(x, sr, 3), sr, 80);
+    }],
+    wxWind: [1.0, function (sr) {                                  // band-pass sweep 400 → 1200 Hz, 1 s
+      const x = noiseBurst(sr, 1.0, 10, 136, [['bp', 400, 1.6, 1200]]);
+      for (let i = 0; i < x.length; i++) { const t = i / sr; x[i] *= Math.sin(Math.PI * t); }
+      return fadeOut(fadeIn(x, sr, 5), sr, 40);
+    }],
+    wxWave: [0.9, function (sr) {                                  // lp swell, 900 ms
+      const x = noiseBurst(sr, 0.9, 10, 137, [['lp', 700, 0.8, 1800], ['hp', 80, 0.7]]);
+      for (let i = 0; i < x.length; i++) { const t = i / sr; x[i] *= Math.pow(Math.sin(Math.PI * Math.min(1, t / 0.9)), 1.5); }
+      return fadeOut(fadeIn(x, sr, 5), sr, 40);
+    }],
+    wxFog: [1.5, function (sr) {                                   // a soft pad, 1.5 s
+      const env = function (t) { return Math.min(1, t / 0.5) * Math.min(1, (1.5 - t) / 0.6); };
+      const x = tone(sr, 1.5, function () { return 220; }, [1, 0.3, 0.15], env, { rate: 4.2, depth: 0.006 });
+      mix(x, tone(sr, 1.5, function () { return 329.6; }, [0.7, 0.2], env), 0.7, 0, sr);
+      mix(x, breath(sr, 1.5, 900, 1200, 138, 1.5, env), 0.25, 0, sr);
+      return fadeOut(fadeIn(x, sr, 8), sr, 80);
+    }],
+    taikoTrio: [0.9, function (sr) {                               // the Brawl: three taiko strokes
+      const x = buf(sr, 0.9);
+      [0, 0.18, 0.36].forEach(function (t0, k) { mix(x, drum(sr, 0.5, 120, 62, 0.02, 0.16, { lp: 900, tau: 0.012, g: 0.8 }, 140 + k), k === 2 ? 1 : 0.8, t0, sr); });
+      return fadeOut(fadeIn(x, sr, 1), sr, 60);
+    }],
+    warnTick: [0.26, function (sr) {                               // the telegraph: two 880 Hz ticks
+      const x = buf(sr, 0.26);
+      partial(x, sr, 880, 0.8, 0.02); partial(x, sr, 1760, 0.2, 0.01);
+      partial(x, sr, 880, 0.8, 0.02, 0.14); partial(x, sr, 1760, 0.2, 0.01, 0.14);
+      return fadeOut(fadeIn(x, sr, 1), sr, 20);
     }]
-
+    // ===== /V3 "Brawl" =====
   };
   const PRIM_LEVEL = {                       // loudness after peak normalisation (kept gentle: nothing shrill is loud)
     tap: 0.4, land: 0.7, cardLift: 0.45, spirit: 0.4, crown: 0.45, heartBreak: 0.45, whoosh: 0.45, stamp: 0.85,
@@ -507,7 +557,8 @@
     bansuri: 0.45, bansuriLong: 0.42, conch: 0.6, ghanta: 0.45,
     stepSoft: 0.8, stepLight: 0.6, stomp: 0.95, tread: 0.95, hoof: 0.8, snort: 0.5, eleStomp: 0.95, bowTwang: 0.8, arrowWhizz: 0.6,
     arrowThunk: 0.75, silk: 0.35, dieTick: 0.7, dieClack: 0.85, dieTeeter: 0.5, charge: 0.5, impactBody: 0.95, shieldClang: 0.9,
-    woundDrip: 0.7, confettiPop: 0.8, clockTick: 0.6
+    woundDrip: 0.7, confettiPop: 0.8, clockTick: 0.6,
+    wxRain: 0.45, wxThunder: 0.9, wxQuake: 0.9, wxWind: 0.45, wxWave: 0.55, wxFog: 0.4, taikoTrio: 0.9, warnTick: 0.45   // V3 "Brawl"
   };
   const CACHE = {};
   // ------------------------------------------------------------------ V3 battle cries: one formant synth, 45+ voices (V3 Appendix C.3)
@@ -957,8 +1008,22 @@
       if (k === 'proj') return [['arrowWhizz', 0, 0.6, 1], ['whoosh', 0.02, 0.5, 1.2]];
       if (k === 'slash') return [[M ? 'manjira' : 'steel', 0, 0.7, 1], ['whoosh', 0, 0.45, 0.9]];
       return [[M ? 'tablaDha' : 'taikoBig', 0, 0.6, 0.9], ['gong', 0.04, 0.3, 1.1]];
-    }, h: 'hit' }
+    }, h: 'hit' },
     // ===== /V5:battle =====
+    // ===== V3 "Brawl" (docs/V3-mechanics.md §11): weather, phase banners, the telegraph, spells, gold =====
+    wxRain: { v: function () { return [['wxRain', 0, 1, 1]]; } },
+    wxThunder: { v: function () { return [['wxThunder', 0, 1, 1]]; }, h: 'hit' },
+    wxQuake: { v: function () { return [['wxQuake', 0, 1, 1], ['wxQuake', 0.12, 0.5, 0.85]]; }, h: [40, 30, 60] },
+    wxWind: { v: function () { return [['wxWind', 0, 1, 1]]; } },
+    wxWave: { v: function () { return [['wxWave', 0, 1, 1]]; } },
+    wxFog: { v: function () { return [['wxFog', 0, 1, 1]]; } },
+    wxWarn: { v: function () { return [['warnTick', 0, 1, 1]]; }, h: [8, 60, 8] },
+    phaseChess: { v: function () { return [['gong', 0, 0.55, 1.25]]; } },
+    phaseBrawl: { v: function () { return [['taikoTrio', 0, 1, 1]]; }, h: [25, 60, 25, 60, 40] },
+    phaseMayhem: { v: function () { return [['gong', 0, 0.8, 1], ['wxThunder', 0.25, 0.5, 1]]; }, h: [40, 40, 80] },
+    spellCast: { v: function (o) { return [['spirit', 0, 1, 0.8], ['whoosh', 0.05, 0.7, 0.8], [A(o) === 'maurya' ? 'ghanta' : 'rin', 0.1, 0.6, 1]]; }, h: [20, 30, 20] },
+    gold: { v: function () { return [['crown', 0, 1, 1], ['crown', 0.09, 0.6, 1.12]]; } }
+    // ===== /V3 "Brawl" =====
   };
   const ALIAS = {
     pick: 'select', place: 'move', 'dice-land': 'land', diceLand: 'land', dieLand: 'land', roll: 'tick',

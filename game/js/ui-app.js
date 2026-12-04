@@ -431,7 +431,7 @@
   var BOARD_MODES = ['v1', 'v2'];
   function normBoardMode(v) { return BOARD_MODES.indexOf(v) >= 0 ? v : 'v1'; }
   /* V2 (docs/V2-mechanics.md): the rules version of new v4 matches — V1 (default again, owner 2026-12-04) / V2 */
-  var MECHS = ['v1', 'v2'];
+  var MECHS = ['v1', 'v2', 'v3'];          // V3 "Brawl" (docs/V3-mechanics.md §11): the third segment
   function normMech(v) { return MECHS.indexOf(v) >= 0 ? v : 'v1'; }
   var LESSON_IDS = ['move', 'fight', 'special', 'win'];
   function progress0() {
@@ -740,7 +740,7 @@
     var tier = tierFor(), mech = tier === 'v4' ? M.mech() : 'v1';
     var first = E().coinFlip(seed);
     // V2 (docs/V2-mechanics.md §6): the Kings' roll decides who moves first, so the player always holds p1 (the bottom)
-    var humanSide = hot || first === 0 || mech === 'v2' ? 'p1' : 'p2', aiSide = humanSide === 'p1' ? 'p2' : 'p1';
+    var humanSide = hot || first === 0 || mech === 'v2' || mech === 'v3' ? 'p1' : 'p2', aiSide = humanSide === 'p1' ? 'p2' : 'p1';
     var armies = {}; armies[humanSide] = army; armies[aiSide] = rival;
     var ai = { p1: null, p2: null }; if (!hot) ai[aiSide] = opts.opponent && opts.opponent !== 'hotseat' ? opts.opponent : 'veteran';
     var cfg = { board: 'sekigahara8', tier: tier, mode: hot ? 'hotseat' : 'ai', armies: armies, ai: ai,
@@ -757,6 +757,7 @@
    *  gifted automatically), roll} — a side whose army lacks a category (custom mission setups) gets no gifts */
   M.preludeFor = function (cfg, state, o) {
     o = o || {};
+    if (state && E().mech && E().mech(state) === 'v3') return o.roll !== false ? { cfg: Object.assign({}, cfg), sides: [], ai: [], roll: true, ui: null } : null;   // V3: no gifts, the Kings' roll only
     if (!state || !E().mech || E().mech(state) !== 'v2') return null;
     var full = function (side) { return ['sword1', 'shield1', 'sword2', 'shield2'].every(function (k) { return E().giftTargets(state, side, k).length > 0; }); };
     var sides = [], ai = [];
@@ -869,6 +870,9 @@
       return true;
     }
     if (!opts.ai) action = decorate(action);
+    /* V3 "Brawl" (docs/V3-mechanics.md §1): every action applied in the live match carries the elapsed playing time a.t
+       (the engine keeps s.m3.t = max(s.m3.t, a.t)); AI search and hypothetical applies never carry one */
+    if (M.state.m3 && clock.live() && M.state.cfg.clock && action.t == null) action = Object.assign({}, action, { t: Math.max(0, Math.round((M.state.cfg.clock.ms || matchMs()) - clock.left())) });
     var prev = M.state, res;
     try { res = E().apply(prev, action); }
     catch (e) { haptic([20, 40, 20]); if (M.view && M.view.nudge) M.view.nudge(); return false; }
