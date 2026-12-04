@@ -172,6 +172,9 @@
       u.el.classList.toggle('shade', !!ch.shade);
       u.el.classList.toggle('rival', !!ch.rival);
       u.el.classList.toggle('top', p.side !== V.bottom);
+      // owner round 2: who is who at a glance — the player's pieces get a green outline, the enemy's a red one (css/board.css)
+      u.el.classList.toggle('own', p.side === V.bottom);
+      u.el.classList.toggle('foe', p.side !== V.bottom);
       var face = (p.side !== V.bottom) !== !!ch.mirror;
       u.el.classList.toggle('face-l', face);
       if (u.src !== ch.art) { u.src = ch.art; u.img.src = ch.art; }

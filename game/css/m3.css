@@ -304,3 +304,29 @@ html[data-motion="reduced"] .m3-fx{ animation-duration:.01s; }
 html.in-match.m3-desk .toasts{ top:14px; }
 /* QA #15 — the spell / drop mode bar hangs under the board, over your widget's name row (vs Friend p2: above the board) */
 .match.m3:not(.desk) .m3-mode:not(.at-top){ top:auto; bottom:-8px; transform:translate(-50%, 100%); }
+
+/* owner round 2 (2026-12-04): the reserve strip at the foot of your King widget — the coin counter, reserves left, and the four
+   reserve pieces as small icons: grey + 🔒 + price while the purse is short, lit (gold rim) when affordable (tap = drop) */
+.m3-shop{ flex:1 1 auto; min-width:0; max-width:176px; height:var(--m3btn, 52px); display:flex; flex-direction:column; gap:2px; }
+.m3-shop-h{ display:flex; align-items:center; justify-content:space-between; gap:4px; height:16px; padding:0 2px; }
+.m3-shop-c{ display:inline-flex; align-items:center; gap:3px; font:900 15px/1 var(--f-display); color:var(--m3-coin); }
+.m3-shop-c .m3-coin{ width:13px; height:13px; }
+.m3-shop-n{ font:900 11px/1 var(--f-display); color:var(--text); opacity:.75; white-space:nowrap; }
+.m3-shop-r{ display:flex; gap:3px; flex:1 1 auto; min-height:0; }
+.m3-ri{ position:relative; flex:1 1 0; min-width:0; border:0; padding:0; border-radius:8px; cursor:pointer; color:var(--text);
+  background:rgba(255,255,255,.07); box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.16); display:flex; align-items:flex-start; justify-content:center; }
+.m3-ri .m3-ri-g{ display:flex; width:80%; height:64%; margin-top:1px; }
+.m3-ri .m3-ri-g svg{ width:100%; height:100%; }
+.m3-ri.lock .m3-ri-g{ filter:grayscale(1) brightness(.7); opacity:.5; }
+.m3-ri .m3-ri-l{ position:absolute; top:-4px; right:-3px; font-size:9px; line-height:1; font-style:normal; filter:grayscale(.3); }
+.m3-ri .m3-ri-p{ position:absolute; left:0; right:0; bottom:1px; text-align:center; font:900 10px/1 var(--f-display); color:#C9C2D9; }
+.m3-ri.lit{ background:linear-gradient(180deg, #FFF6D6, #FFD86B); box-shadow:0 2px 0 var(--m3-coin-lo), 0 0 8px rgba(255,201,60,.5); }
+.m3-ri.lit .m3-ri-p{ color:var(--ink); text-shadow:none; -webkit-text-stroke:0; }
+.m3-ri.armed{ outline:2px solid var(--m3-tele); outline-offset:1px; }
+.m3-ri:active{ transform:translateY(1px); }
+.m3-shop.locked .m3-ri, .m3-shop.spent .m3-ri{ opacity:.75; }
+.match.m3.desk .m3-shop{ height:56px; max-width:200px; }
+.match.m3.desk .m3-ri .m3-ri-p{ font-size:11px; }
+.match.m3 .b-opp .m3-shop{ height:min(var(--m3btn, 52px), 48px); }
+.match.m3.m3s .b-opp .m3-shop{ height:44px; }
+.m3-lootf{ color:var(--m3-coin) !important; }

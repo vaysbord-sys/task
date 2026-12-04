@@ -1654,3 +1654,72 @@ html[data-motion="reduced"] .gf-sq.ok::after, .v2-layer.rm .gf-sq.ok::after{ ani
 .cc-v2b{ --v2s:20px; height:24px; padding:2px 6px; border-radius:12px; background:rgba(26,8,64,.7); }
 .cc-inline .cc-v2b{ --v2s:16px; height:20px; }
 /* ===== /V2:ui ===== */
+
+/* owner round 2 (2026-12-04): who is who — a green outline round the player's pieces, a red one round the enemy's (every view,
+   every mechanic). Four 1px drop-shadows trace the sprite's silhouette; the u-fig carries it so it stacks with the u-img filters. */
+:root{ --own-line:#3BE37A; --foe-line:#FF4D4D; }
+.unit.own .u-fig{ filter:drop-shadow(1.2px 0 0 var(--own-line)) drop-shadow(-1.2px 0 0 var(--own-line)) drop-shadow(0 1.2px 0 var(--own-line)) drop-shadow(0 -1.2px 0 var(--own-line)); }
+.unit.foe .u-fig{ filter:drop-shadow(1.2px 0 0 var(--foe-line)) drop-shadow(-1.2px 0 0 var(--foe-line)) drop-shadow(0 1.2px 0 var(--foe-line)) drop-shadow(0 -1.2px 0 var(--foe-line)); }
+.unit.own .u-cls svg{ filter:drop-shadow(1px 0 0 var(--own-line)) drop-shadow(-1px 0 0 var(--own-line)) drop-shadow(0 1px 0 var(--own-line)) drop-shadow(0 -1px 0 var(--own-line)) drop-shadow(0 3px 0 rgba(21,6,48,.35)); }
+.unit.foe .u-cls svg{ filter:drop-shadow(1px 0 0 var(--foe-line)) drop-shadow(-1px 0 0 var(--foe-line)) drop-shadow(0 1px 0 var(--foe-line)) drop-shadow(0 -1px 0 var(--foe-line)) drop-shadow(0 3px 0 rgba(21,6,48,.35)); }
+.unit.own .u-gly{ box-shadow:0 0 0 1.5px var(--own-line); }
+.unit.foe .u-gly{ box-shadow:0 0 0 1.5px var(--foe-line); }
+.unit.own.m3-stun .u-fig{ filter:saturate(.6) drop-shadow(1.2px 0 0 var(--own-line)) drop-shadow(-1.2px 0 0 var(--own-line)) drop-shadow(0 1.2px 0 var(--own-line)) drop-shadow(0 -1.2px 0 var(--own-line)); }
+.unit.foe.m3-stun .u-fig{ filter:saturate(.6) drop-shadow(1.2px 0 0 var(--foe-line)) drop-shadow(-1.2px 0 0 var(--foe-line)) drop-shadow(0 1.2px 0 var(--foe-line)) drop-shadow(0 -1.2px 0 var(--foe-line)); }
+
+/* V3 round 2 (owner 2026-12-04): the battle window's two sections — ⚔ STRIKE [strike · the hero's special] and 🎭 DECEPTION
+   [theft · strike + theft · recruit]. Each section's name is a small tab on its row's top edge (no extra line of height); the
+   DECEPTION buttons are purple, their line is "success % · +coins". */
+.m3-opts{ display:flex; flex-direction:column; align-items:center; width:min(100vw - 16px, 420px); }
+.m3-opts .sup-row{ width:100%; }
+.m3-opts.gone{ opacity:0; transform:scale(.85); transition:opacity .2s, transform .2s; pointer-events:none; }
+.m3-sec-t{ align-self:flex-start; position:relative; z-index:3; margin:0 0 -6px 6px; padding:3px 8px 2px; border-radius:8px; color:#fff;
+  font:900 10px/1 var(--f-display); text-transform:uppercase; letter-spacing:.04em; pointer-events:none; box-shadow:0 2px 0 rgba(21,6,48,.5); }
+.m3-sec-t.k-strike{ background:linear-gradient(180deg, #FF9A4D, #E2541B); }
+.m3-sec-t.k-deceit{ background:linear-gradient(180deg, #C08CFF, #7C3AED); margin-top:10px; }
+.m3-deceit .sup-b{ background:linear-gradient(180deg, #3B1D6E, #24104A); box-shadow:0 4px 0 var(--ink), inset 0 0 0 1.5px rgba(192,140,255,.35); }
+.m3-deceit .sup-b.on{ background:var(--grad-purple); box-shadow:0 4px 0 var(--purple-lo), 0 0 18px 3px rgba(168,85,247,.6); }
+.m3-deceit .sup-b.on .sb-s{ color:#fff; }
+.sup-b .sb-ic{ flex:none; font-size:18px; line-height:1; }
+.sup-b .sb-g{ display:inline-flex; align-items:center; gap:2px; font-style:normal; font-weight:900; color:var(--m3-coin, #FFC93C); }
+.sup-b .sb-g .m3-coin{ width:10px; height:10px; }
+.m3-opts[data-armed="rob"] .k-deceit, .m3-opts[data-armed="strikeRob"] .k-deceit, .m3-opts[data-armed="recruit"] .k-deceit{ box-shadow:0 0 0 2px #fff, 0 2px 0 rgba(21,6,48,.5); }
+.m3-opts:not([data-armed="rob"]):not([data-armed="strikeRob"]):not([data-armed="recruit"]) .k-strike{ box-shadow:0 0 0 2px #fff, 0 2px 0 rgba(21,6,48,.5); }
+@media (max-width:999px){
+  .cine-v4.has-deceit{ --below:296px; }
+  .cine-v4.has-deceit .hold-zone{ gap:8px; }
+}
+@media (max-height:700px) and (max-width:999px){ .cine-v4.has-deceit{ --below:258px; } }
+@media (max-width:380px){ .m3-deceit .sup-b .sb-ic{ font-size:15px; } }
+@media (min-width:1000px) and (min-height:600px){
+  /* desktop: the two sections side by side in one band under the tray (STRIKE left, DECEPTION right) */
+  .cine-v4.has-deceit .m3-opts{ position:absolute; left:50%; top:calc(var(--tray-h) + 2px); translate:-50% 0; width:auto;
+    display:grid; grid-template-rows:auto auto; grid-auto-flow:column; column-gap:18px; justify-items:start; }
+  .cine-v4.has-deceit .m3-opts .sup-row{ position:static; translate:none; width:auto; }
+  .cine-v4.has-deceit .sup-b{ width:156px; height:52px; padding-top:8px; }
+  .cine-v4.has-deceit .sup-b .sb-n{ font-size:13px; } .cine-v4.has-deceit .sup-b .sb-n.two{ font-size:11.5px; } .cine-v4.has-deceit .sup-b .sb-s{ font-size:12px; }
+  .m3-sec-t{ font-size:12px; padding:4px 10px 3px; margin-bottom:-8px; }
+  .m3-sec-t.k-deceit{ margin-top:0; }
+}
+.pchip.m3-lootc{ background:rgba(255,201,60,.92); color:var(--ink); }
+.minor-roll .res-rays{ display:none; }
+
+/* owner round 2: a promotion is announced — the new figure + class glyph and «Promoted! Name becomes a Queen» */
+.promo-ann{ position:fixed; left:50%; top:22%; z-index:120; translate:-50% 0; display:flex; align-items:center; gap:10px; padding:10px 16px 10px 10px; border-radius:20px;
+  background:linear-gradient(180deg, rgba(59,29,110,.97), rgba(26,10,56,.97)); box-shadow:0 0 0 3px var(--gold, #FFC93C), 0 10px 30px rgba(0,0,0,.55);
+  max-width:calc(100vw - 32px); box-sizing:border-box; animation:promoIn .45s cubic-bezier(.34,1.56,.64,1) both; cursor:pointer; }
+.promo-ann.foe{ box-shadow:0 0 0 3px #FF4D4D, 0 10px 30px rgba(0,0,0,.55); }
+.promo-ann .pa-fig{ position:relative; flex:none; width:64px; height:72px; }
+.promo-ann .pa-art{ width:100%; height:100%; object-fit:contain; object-position:50% 100%; filter:drop-shadow(0 0 6px rgba(255,201,60,.8)); }
+.promo-ann .pa-gly{ position:absolute; right:-6px; bottom:-4px; width:28px; height:28px; border-radius:50%; background:#fff; display:flex; align-items:center; justify-content:center; box-shadow:0 2px 0 rgba(21,6,48,.45); }
+.promo-ann .pa-gly svg{ width:84%; height:84%; }
+.promo-ann .pa-t{ display:flex; flex-direction:column; gap:4px; min-width:0; }
+.promo-ann .pa-h{ font:900 22px/1 var(--f-display); color:var(--gold, #FFC93C); text-transform:uppercase; }
+.promo-ann .pa-s{ font:800 14px/1.15 var(--f-ui); color:#fff; overflow-wrap:anywhere; }
+@keyframes promoIn{ from{ opacity:0; transform:scale(.5) translateY(-20px); } to{ opacity:1; transform:none; } }
+html[data-motion="reduced"] .promo-ann{ animation:none; }
+/* the STOP gold bonus is for blows: no "+1 on gold" hint while a Theft / Recruit is armed */
+.hold-zone:has(.m3-opts[data-armed="rob"]) .hold-hint, .hold-zone:has(.m3-opts[data-armed="recruit"]) .hold-hint{ display:none; }
+/* the loot chip stays in sight while the other pre-roll chips fade out for the dice sequence / TAP */
+.cine-v4[data-phase="sequence"] .plate4 .pl-chips:has(.m3-lootc), .cine-v4[data-phase="tap"] .plate4 .pl-chips:has(.m3-lootc){ opacity:1; }
+.cine-v4[data-phase="sequence"] .plate4 .pl-chips:has(.m3-lootc) .pchip:not(.m3-lootc), .cine-v4[data-phase="tap"] .plate4 .pl-chips:has(.m3-lootc) .pchip:not(.m3-lootc){ display:none; }

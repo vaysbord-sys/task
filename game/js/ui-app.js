@@ -363,8 +363,15 @@
       var rp = String(p.rid).split('.'); r = (BC.data.ROSTER[rp[0]] || {})[rp[1]] || null;
     }
     var army = p.army in FALLBACK_ART ? p.army : (String(p.skin || '').indexOf('in-') >= 0 ? 'maurya' : 'tokugawa');
-    var cls = p.cls, startCls = p.promoted ? 'P' : cls;
-    var art = p.skin ? cut(p.skin) : (r ? cut(r.art) : cut(FALLBACK_ART[army][startCls] || FALLBACK_ART[army].P));
+    var cls = p.cls;
+    // owner round 2: a promoted pawn changes its figure — the new class's portrait (the army's own Queen / Knight / Rook / Bishop)
+    var promoArt = null;
+    if (p.promoted && cls !== 'P' && !p.skin) {
+      var ros = BC.data && BC.data.ROSTER && (BC.data.ROSTER[p.army] || BC.data.ROSTER[army]);
+      var re = ros ? (ros[cls === 'Q' ? 'Q' : cls + '1'] || ros[cls]) : null;
+      promoArt = re && re.art ? re.art : (FALLBACK_ART[army][cls] || null);
+    }
+    var art = p.skin ? cut(p.skin) : (promoArt ? cut(promoArt) : (r ? cut(r.art) : cut(FALLBACK_ART[army][cls] || FALLBACK_ART[army].P)));
     var d = null;
     if (sc && typeof sc.describe === 'function') { try { d = sc.describe(p); } catch (e) { d = null; } }
     var name = (sc && sc.names && sc.names[p.id]) ? TX(sc.names[p.id]) : (r ? TX(r.name) : (p.name ? TX(p.name) : T('cls.' + cls)));
@@ -912,7 +919,8 @@
     if (!M.myTurn()) return Promise.resolve(false);
     var a0 = Object.assign({}, base || {}, { type: 'attack', from: from, to: to });
     delete a0.special; delete a0.power;
-    if (!legalFor(M.state, a0)) return Promise.resolve(false);
+    var canHit = legalFor(M.state, a0), dec = deceitAt(M.state, from, to);
+    if (!canHit && !dec) return Promise.resolve(false);
     M.busy = true; clock.pause('cine');
     if (M.view) M.view.lock(true);
     var s0 = M.state, token = M._aiToken, scr = null;
@@ -933,6 +941,13 @@
       if (M.view) M.view.lock(false);
       ch = ch || {};
       if (ch.cancel) { clock.resume('cine'); M.refresh(); return false; }
+      if (ch.deceit && ch.action) {                            // V3 round 2: Theft · Strike + Theft · Recruit (the DECEPTION section)
+        var okD = M.act(Object.assign({}, ch.action), { rolled: true });
+        if (!okD && canHit) okD = M.act(a0, { rolled: true });
+        if (!okD) { clock.resume('cine'); if (BC.fx && BC.fx.closeAll) BC.fx.closeAll(); M.refresh(); }
+        return okD;
+      }
+      if (!canHit) { clock.resume('cine'); if (BC.fx && BC.fx.closeAll) BC.fx.closeAll(); M.refresh(); return false; }
       var a = Object.assign({}, a0);
       if (ch.special) a.special = true;
       if (ch.super && !ch.special) a.super = true;             // V5:battle — the hero's super armed in the battle window
@@ -964,7 +979,17 @@
     if (w && typeof w.requestAnimationFrame === 'function' && !(w.document && w.document.hidden)) w.requestAnimationFrame(function () { setTimeout(f, 0); });
     else setTimeout(f, 0);
   }
-  function isBattle(events) { return (events || []).some(function (ev) { return ev.t === 'combat' || ev.t === 'duel' || ev.t === 'timeUp'; }); }
+  function isBattle(events) { return (events || []).some(function (ev) { return ev.t === 'combat' || ev.t === 'duel' || ev.t === 'timeUp' || ev.t === 'm3rob' || ev.t === 'm3recruit'; }); }
+  /** V3 round 2: is any DECEPTION option (Theft / Strike + Theft / Recruit) open from → to? (the battle window opens for it even when
+   *  a plain blow is not legal there, e.g. a Theft on a neighbour the piece cannot capture) */
+  function deceitAt(state, from, to) {
+    try {
+      var E = BC.engine;
+      if (!E || !E.m3 || !E.m3.deceitRows || !state || !state.cfg || state.cfg.mech !== 'v3') return false;
+      return E.m3.deceitRows(state, from, to).some(function (r) { return r.available; });
+    } catch (e) { return false; }
+  }
+  M.deceitAt = function (from, to) { return deceitAt(M.state, from, to); };
   M.play = function (prev, events, action, byAI, seq) {
     M.busy = true; M._playing = true;
     var cine = isBattle(events);

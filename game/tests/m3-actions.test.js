@@ -8,16 +8,17 @@ const WIN = [20, 1], LOSE = [1, 20];
 
 function pass(s) { return E.apply(s, quietMove(s)).state; }        // the side to move makes a quiet move
 
-test('m3 §14.5: Rob — adjacency only, the robber stays, gold 2 + value + rank, once per victim, illegal before the Brawl', function () {
-  let s = mk({ p1: [K1, { sq: 'd4', cls: 'N' }], p2: [K2, { sq: 'e5', cls: 'R', wins: 2 }, { sq: 'f7', cls: 'B' }] });
+test('m3 §14.5 (round 2): Theft — a neighbour or any piece it could strike, the thief stays, gold 2 + value + rank, once per victim, illegal before the Brawl', function () {
+  let s = mk({ p1: [K1, { sq: 'd4', cls: 'N' }], p2: [K2, { sq: 'e5', cls: 'R', wins: 2 }, { sq: 'f5', cls: 'B' }, { sq: 'f7', cls: 'B' }] });
   assert.strictEqual(E.m3.canRob(s, 'd4', 'e5').why, 'locked');
   assert.throws(function () { E.apply(s, { type: 'rob', from: 'd4', to: 'e5', faces: WIN }); }, /locked/);
   assert.ok(!E.legalActions(s).some(function (a) { return a.type === 'rob'; }));
   phase(s, 'brawl');
   assert.strictEqual(E.m3.canRob(s, 'd4', 'e5').ok, true);
-  assert.strictEqual(E.m3.canRob(s, 'd4', 'f7').why, 'range', 'a knight robs only adjacent pieces, not its jump squares');
+  assert.strictEqual(E.m3.canRob(s, 'd4', 'f5').ok, true, 'owner round 2: a knight may rob the pieces it could strike (its jump squares) too');
+  assert.strictEqual(E.m3.canRob(s, 'd4', 'f7').why, 'range', 'not a neighbour, not a target');
   assert.strictEqual(E.m3.robOdds(s, 'd4', 'e5').gold, 2 + 5 + 2);
-  assert.strictEqual(E.m3.robOdds(s, 'd4', 'e5').p, 334 / 400);
+  assert.strictEqual(E.m3.robOdds(s, 'd4', 'e5').p, 345 / 400);
   const r = E.apply(s, { type: 'rob', from: 'd4', to: 'e5', faces: WIN });
   s = r.state;
   assert.strictEqual(at(s, 'd4').cls, 'N', 'the robber does not move'); assert.strictEqual(at(s, 'e5').side, 'p2');
@@ -35,32 +36,33 @@ test('m3 §14.5: Rob — adjacency only, the robber stays, gold 2 + value + rank
   assert.strictEqual(at(rf.state, 'd4').hp, 1, 'backfire: the robber takes 1');
 });
 
-test('m3 §14.5: Rob — the King pays 8; gold is capped at 20 (the excess is lost); a King cannot rob', function () {
+test('m3 §14.5: Rob — the King pays 8; gold is capped at 24 (the excess is lost); a King cannot rob', function () {
   let s = phase(mk({ p1: [{ sq: 'f6', cls: 'K' }, { sq: 'g7', cls: 'N' }], p2: [K2, { sq: 'e5', cls: 'R' }] }), 'brawl');
   assert.strictEqual(E.m3.robOdds(s, 'g7', 'h8').gold, 8);
   assert.strictEqual(E.m3.canRob(s, 'f6', 'e5').why, 'king');
-  s.players.p1.m3.gold = 15;
+  s.players.p1.m3.gold = 20;
   const r = E.apply(s, { type: 'rob', from: 'g7', to: 'h8', faces: WIN });
-  assert.strictEqual(r.state.players.p1.m3.gold, 20);
+  assert.strictEqual(r.state.players.p1.m3.gold, CM.GOLD.cap);
+  assert.strictEqual(CM.GOLD.cap, 24);
   const g = r.events.find(function (e) { return e.t === 'm3gold' && e.reason === 'rob'; });
-  assert.deepStrictEqual({ delta: g.delta, lost: g.lost }, { delta: 5, lost: 3 });
+  assert.deepStrictEqual({ delta: g.delta, lost: g.lost }, { delta: 4, lost: 4 });
 });
 
-test('m3 §14.6: Recruit — locked before 1:30, never the King, need table, odds 55/36/28/15', function () {
+test('m3 §14.6 (round 2): Recruit — locked before 1:30, never the King, need table 4/7/7/9/12, odds 136/91/91/66/36', function () {
   const s = phase(mk({ p1: [K1, { sq: 'd4', cls: 'N' }], p2: [{ sq: 'c5', cls: 'K' }, { sq: 'e5', cls: 'P' }, { sq: 'e4', cls: 'R' }] }), 'brawl');
   assert.strictEqual(E.m3.canRecruit(s, 'd4', 'e5').why, 'locked');
   phase(s, 'recruit');
   assert.strictEqual(E.m3.canRecruit(s, 'd4', 'e5').ok, true);
   assert.strictEqual(E.m3.canRecruit(s, 'd4', 'c5').why, 'targetKing');
-  assert.strictEqual(E.m3.recruitOdds(s, 'd4', 'e5').need, 10); assert.strictEqual(E.m3.recruitOdds(s, 'd4', 'e5').counts.ok, 55);
-  assert.strictEqual(E.m3.recruitOdds(s, 'd4', 'e4').need, 13); assert.strictEqual(E.m3.recruitOdds(s, 'd4', 'e4').counts.ok, 28);
+  assert.strictEqual(E.m3.recruitOdds(s, 'd4', 'e5').need, 4); assert.strictEqual(E.m3.recruitOdds(s, 'd4', 'e5').counts.ok, 136);
+  assert.strictEqual(E.m3.recruitOdds(s, 'd4', 'e4').need, 9); assert.strictEqual(E.m3.recruitOdds(s, 'd4', 'e4').counts.ok, 66);
   // wounded −3, robbed −2, royal promise −2, +1 per rank
   const w = phase(mk({ p1: [{ sq: 'c3', cls: 'K' }, { sq: 'd4', cls: 'N', wins: 3, promoted3: true }], p2: [K2, { sq: 'e5', cls: 'P', hp: 1, robbed: true, wins: 1 }] }), 'recruit');
   const o = E.m3.recruitOdds(w, 'd4', 'e5');
-  assert.strictEqual(o.need, 10 + 1 - 3 - 2 - 2);
+  assert.strictEqual(o.need, 4 + 1 - 3 - 2 - 2);
   assert.deepStrictEqual(o.needLines.map(function (l) { return l.kind; }), ['base', 'rank', 'wounded', 'robbed', 'king']);
   const combo = phase(mk({ p1: [K1, { sq: 'd4', cls: 'N', wins: 3, promoted3: true }], p2: [K2, { sq: 'e5', cls: 'P', hp: 1, robbed: true }] }), 'recruit');
-  assert.strictEqual(E.m3.recruitOdds(combo, 'd4', 'e5').p, 0.4275, 'the §3.2 combo line');
+  assert.strictEqual(E.m3.recruitOdds(combo, 'd4', 'e5').p, 280 / 400, 'the §3.2 combo line (need −1, +3 rank)');
 });
 
 test('m3 §14.6: Recruit success keeps HP, rank and name, flips the pawn direction, +1 win to the recruiter', function () {
@@ -77,7 +79,7 @@ test('m3 §14.6: Recruit success keeps HP, rank and name, flips the pawn directi
   assert.deepStrictEqual(mv, ['e6'], 'it now marches up the board (no double step)');
 });
 
-test('m3 §14.6: Recruit limits — 2 per side, the Queen cap, no second try after a failure (≤ −15 hurts the recruiter)', function () {
+test('m3 §14.6: Recruit limits — 2 per side, the Queen cap, no second try after a failure (≤ −12 hurts the recruiter)', function () {
   let s = phase(mk({ p1: [K1, { sq: 'd4', cls: 'N' }, { sq: 'b1', cls: 'Q' }, { sq: 'c1', cls: 'Q' }], p2: [K2, { sq: 'e5', cls: 'Q' }, { sq: 'c5', cls: 'P' }] }), 'recruit');
   assert.strictEqual(E.m3.canRecruit(s, 'd4', 'e5').why, 'queenCap');
   assert.strictEqual(E.m3.canRecruit(s, 'd4', 'c5').ok, true);
@@ -96,28 +98,32 @@ test('m3 §14.6: Recruit limits — 2 per side, the Queen cap, no second try aft
   assert.strictEqual(at(rf.state, 'd4').hp, 2);
 });
 
-test('m3 §14.7: reserves — prices, 2 slots, rank 0 at full HP, the drop ends the turn', function () {
+test('m3 §14.7 (round 2): reserves — prices 5/10/10/15, 3 slots, rank 0 at full HP, the drop ends the turn', function () {
   let s = mk({ p1: [K1, { sq: 'h2', cls: 'P' }], p2: [K2, { sq: 'a7', cls: 'P' }] });
   s.players.p1.m3.gold = 20;
   assert.strictEqual(E.m3.canDrop(s, 'N', 'd3').why, 'locked');
   phase(s, 'brawl');
-  assert.deepStrictEqual(E.m3.reserves(s, 'p1').options.map(function (o) { return o.cls + o.price; }), ['P4', 'N8', 'B8', 'R12']);
+  assert.deepStrictEqual(E.m3.reserves(s, 'p1').options.map(function (o) { return o.cls + o.price; }), ['P5', 'N10', 'B10', 'R15']);
+  assert.strictEqual(s.players.p1.m3.slots, 3);
+  s.players.p1.m3.gold = 36;
   assert.strictEqual(E.m3.canDrop(s, 'Q', 'd3').why, 'cls');
   let r = E.apply(s, { type: 'drop', cls: 'R', to: 'd3' });
   s = r.state;
   const p = at(s, 'd3');
   assert.deepStrictEqual({ cls: p.cls, side: p.side, hp: p.hp, rank: p.m3.rank, reserve: p.m3.reserve, id: p.id }, { cls: 'R', side: 'p1', hp: 2, rank: 0, reserve: true, id: 'p1-r1' });
-  assert.strictEqual(s.players.p1.m3.gold, 8); assert.strictEqual(s.players.p1.m3.slots, 1);
+  assert.strictEqual(s.players.p1.m3.gold, 21); assert.strictEqual(s.players.p1.m3.slots, 2);
   assert.strictEqual(s.turn, 'p2', 'it cannot act on its landing turn: the drop is the whole turn');
   assert.ok(r.events.some(function (e) { return e.t === 'm3drop' && e.cls === 'R' && e.to === 'd3'; }));
   s = pass(s);
   assert.strictEqual(E.m3.canDrop(s, 'B', 'e3').ok, true);
   assert.strictEqual(E.m3.canDrop(s, 'N', 'e3').ok, true);
-  assert.strictEqual(E.m3.canDrop(s, 'R', 'e3').why, 'gold');
   s = E.apply(s, { type: 'drop', cls: 'N', to: 'e3' }).state;
   s = pass(s);
+  assert.strictEqual(E.m3.canDrop(s, 'R', 'f3').why, 'gold');
+  s = E.apply(s, { type: 'drop', cls: 'P', to: 'f3' }).state;
+  s = pass(s);
   assert.strictEqual(s.players.p1.m3.slots, 0);
-  assert.strictEqual(E.m3.canDrop(s, 'P', 'f3').why, 'slots', 'slots do not refill');
+  assert.strictEqual(E.m3.canDrop(s, 'P', 'g3').why, 'slots', 'slots do not refill');
   assert.strictEqual(E.m3.reserves(s, 'p1').options.some(function (o) { return o.affordable; }), false);
 });
 
@@ -243,11 +249,12 @@ test('m3 §14.8: the Queen cap (2) — no Queen at rank 4, a last-rank pawn beco
   assert.strictEqual(at(E.apply(one, { type: 'move', from: 'g7', to: 'g8' }).state, 'g8').cls, 'Q');
 });
 
-test('m3 §14.8: kill bounty — gold and score = the victim\'s rank (a rank-5 pawn is worth 6); spell / event kills pay nobody', function () {
+test('m3 §14.8 (round 2): kill bounty — score = the victim\'s rank (a rank-5 pawn is worth 6); the coins come from the loot (1 + value/2 + rank)', function () {
   const s = phase(mk({ p1: [K1, { sq: 'd4', cls: 'R' }], p2: [K2, { sq: 'd6', cls: 'P', wins: 5 }] }), 'brawl');
   const sc0 = E.m3.score(s);
   const r = E.apply(s, { type: 'attack', from: 'd4', to: 'd6', faces: WIN });
   const sc1 = E.m3.score(r.state);
-  assert.strictEqual(r.state.players.p1.m3.gold, 5); assert.strictEqual(r.state.players.p1.m3.bounty, 5);
+  assert.strictEqual(r.state.players.p1.m3.gold, 1 + 0 + 5, 'the loot: 1 + ⌊1/2⌋ + rank 5'); assert.strictEqual(r.state.players.p1.m3.bounty, 5);
+  assert.ok(r.events.some(function (e) { return e.t === 'm3loot' && e.gold === 6 && !e.theft && e.by === 'p1-d4'; }));
   assert.strictEqual((sc1.p1.total - sc1.p2.total) - (sc0.p1.total - sc0.p2.total), 6);
 });

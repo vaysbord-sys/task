@@ -6,30 +6,28 @@ const assert = require('node:assert');
 const { BC, E, CM, mk, at, phase, quietMove, K1, K2 } = require('./m3-helpers.js');
 const AI = BC.ai, T3 = AI._m3.TUNE3;
 
-test('m3 tuning: the tuned numbers (KING.armour chess, QUEEN_RANK 4, robT, chess-minute bonus, rookie minors)', function () {
-  assert.strictEqual(CM.KING.armour, 'chess'); assert.strictEqual(CM.KING.blow, 1); assert.strictEqual(CM.KING.hp, 3);
+test('m3 tuning: the tuned numbers (King 2 HP no armour, QUEEN_RANK 4, robT, chess-minute bonus, rookie minors)', function () {
+  assert.strictEqual(CM.KING.armour, false); assert.strictEqual(CM.KING.blow, 1); assert.strictEqual(CM.KING.hp, 2); assert.strictEqual(CM.KING.like, true);
   assert.strictEqual(CM.PROMO_RANK, 3); assert.strictEqual(CM.QUEEN_RANK, 4); assert.strictEqual(CM.QUEEN_CAP, 2);
   assert.deepStrictEqual({ robT: T3.robT, recruitT: T3.recruitT, chessAtk: T3.chessAtk, chessJit: T3.chessJit, rookieMinor: T3.rookieMinor, rookieRecruit: T3.rookieRecruit },
-    { robT: 0.6, recruitT: 0.8, chessAtk: 2.0, chessJit: 0.2, rookieMinor: 0.15, rookieRecruit: 0.4 });
+    { robT: 0.6, recruitT: 1.6, chessAtk: 2.0, chessJit: 0.2, rookieMinor: 0.15, rookieRecruit: 0.4 });
 });
 
-test('m3 tuning §2: Royal Armour guards the King in the chess minute only — it falls away at the Brawl (ply 14)', function () {
+test('m3 tuning §2 (owner round 2): no Royal Armour at all — the King is a 2-HP piece from the first ply, no m3unarmour at the Brawl', function () {
   let s = mk();
-  assert.strictEqual(at(s, 'e1').armour, true); assert.strictEqual(at(s, 'e8').armour, true);
-  let fell = null;
+  assert.strictEqual(at(s, 'e1').armour, false); assert.strictEqual(at(s, 'e8').armour, false);
+  let fell = 0;
   while (s.m3.phase === 'chess') {
     const r = E.apply(s, quietMove(s));
-    if (r.events.some(function (e) { return e.t === 'm3unarmour'; })) fell = r.events.filter(function (e) { return e.t === 'm3unarmour'; });
+    fell += r.events.filter(function (e) { return e.t === 'm3unarmour'; }).length;
     s = r.state;
-    if (s.m3.phase === 'chess') { assert.strictEqual(at(s, 'e1').armour, true); }
   }
   assert.strictEqual(s.ply, CM.PHASE_PLY.brawl);
-  assert.ok(fell && fell.length === 2, 'one m3unarmour event per King');
-  assert.deepStrictEqual(fell.map(function (e) { return e.side; }).sort(), ['p1', 'p2']);
-  s.board.forEach(function (p) { if (p && p.cls === 'K') { assert.strictEqual(p.armour, false); assert.strictEqual(p.hp, 3); } });
+  assert.strictEqual(fell, 0);
+  s.board.forEach(function (p) { if (p && p.cls === 'K') { assert.strictEqual(p.armour, false); assert.strictEqual(p.hp, 2); } });
 });
 
-test('m3 tuning §2: without the armour a King on 1 HP falls to the next landed blow (3 blows kill a fresh King)', function () {
+test('m3 tuning §2 (owner round 2): a K.O. band kills a fresh King at once, like any piece', function () {
   let s = phase(mk({ p1: [K1, { sq: 'e5', cls: 'R' }], p2: [{ sq: 'e7', cls: 'K' }, { sq: 'a7', cls: 'P' }] }), 'brawl');
   at(s, 'e7').armour = false;
   const hp = [];
@@ -38,7 +36,7 @@ test('m3 tuning §2: without the armour a King on 1 HP falls to the next landed 
     hp.push(s.over ? 0 : at(s, 'e7').hp);
     if (!s.over) s = E.apply(s, { type: 'move', from: k ? 'a6' : 'a7', to: k ? 'a5' : 'a6' }).state;
   }
-  assert.deepStrictEqual(hp, [2, 1, 0]);
+  assert.deepStrictEqual(hp, [0]);
   assert.strictEqual(s.over.reason, 'regicide');
 });
 
@@ -50,7 +48,7 @@ test('m3 tuning §10: the chess minute adds chessAtk to an even-or-better attack
   const vals = function (ph) {
     const s = pos(); if (ph) phase(s, ph);
     const p = AI.plan(s, 'veteran', null, { deterministic: true }), m = {};
-    p.ranked.forEach(function (r) { if (r.a.type === 'attack' && !r.a.skill2) m[r.a.from + r.a.to] = r.v; });
+    p.ranked.forEach(function (r) { if (r.a.type === 'attack' && !r.a.skill2 && !r.a.rob) m[r.a.from + r.a.to] = r.v; });
     return { m, pick: p.action };
   };
   const keep = T3.chessAtk;

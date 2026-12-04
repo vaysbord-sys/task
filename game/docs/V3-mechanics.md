@@ -73,11 +73,10 @@ Flavour data (spells, phase and event strings, historic names, all quips, new i1
 
 **Pieces:**
 - Every non-King piece has **2 HP** (a rank-4 Legend has 3 max).
-- **King:** 3 HP and no defence bonus (the owner's V2 rule "the King is like everyone"). **Royal Armour guards him in the chess minute only** (balance tuning, `KING.armour: 'chess'`): there, the first blow that would kill him leaves 1 HP. At the **BRAWL!** boundary both Kings lose it (event `m3unarmour`).
-  - **Every landed blow on the King deals exactly 1** (wound or K.O. alike). Ram or super deals 2.
-  - So from the Brawl a fresh King needs 3 landed blows (about 3.5 attacks); each Earthquake can take one of them (floor 1 HP).
-  - Regicide never comes from one lucky roll on a healthy King.
-  - Tuning history: with armour all match (4 landed blows) the sim gave 10–15 % regicide; armour only in the chess minute gives about 40 % (§14.17). `KING.mayhemBlow` (0 = off) can make blows from Mayhem deal more if a later pass needs it.
+- **King (owner round 2, 2026-12-04: "the King has too much life — make him like the other pieces"):** **2 HP like every piece, no defence bonus, no Royal Armour** (`KING:{ hp:2, like:true, armour:false }`).
+  - A wound takes 1, a K.O. kills him (regicide), exactly as for any piece. Ram or super is a K.O. on him too.
+  - Spells and events still never kill him (Zhuge / Earthquake: at most 1, floor 1 HP).
+  - History: 3 HP with "every landed blow 1" and Royal Armour in the chess minute (`KING.armour:'chess'`, event `m3unarmour`) gave ≈ 40 % regicide; the old branch is kept in `engine.outcome3` behind `KING.like` for a later tuning pass.
 - **Cornered King** (no legal safe square): attackers get +2, as in V2.
 
 **The roll:** both sides throw a d20. `margin = (attD20 + A) − (defD20 + D)`, where A − D is the sum of modifiers, **clamped to ±6** (`COMBAT_M3.CAP`).
@@ -87,7 +86,7 @@ Flavour data (spells, phase and event strings, historic names, all quips, new i1
 | ≤ −15 | `backfire` | the attacker takes 1 (this can kill a 1-HP attacker) |
 | −14 … −10 | `miss` | nothing |
 | −9 … KO−1 | `graze` (wound) | 1 damage |
-| ≥ KO | `crit` (K.O.) | all remaining HP (King: 1, see above) |
+| ≥ KO | `crit` (K.O.) | all remaining HP (the King too) |
 
 | Phase | KO margin | Even fight: backfire / miss / wound / **K.O.** | K.O. against a 1-HP piece |
 |---|---|---|---|
@@ -129,26 +128,39 @@ Exact counts come from P(diff = k) = (20 − |k|)/400. Once ranks, wounds and st
 
 ---
 
-## 3. Battle options: Rob and Recruit
+## 3. Battle options: the STRIKE and DECEPTION sections (owner round 2)
 
-Both are a **whole turn's action** performed by a non-King piece against an enemy on one of the **8 squares around it**. The actor does **not** move, so the action works even where the piece could not capture.
+Every option is chosen **inside the battle window** (the screen with the spinning STOP dial). Tapping any enemy the selected piece can reach opens it; there is no action fan on the board any more. The window shows two labelled rows, each button with its exact odds:
 
-**Shared rules:**
+| Section | Option | Roll | Odds in an even Brawl fight (exact /400) | Trade-off |
+|---|---|---|---|---|
+| ⚔ STRIKE | **Strike** | the V3 bands (§2) | K.O. 73.75 % (295), landed 86.25 % (345) | none — the blow loots (§4) |
+| ⚔ STRIKE | **Special** (the hero's elixir super, when 5 elixir are banked) | +3, no backfire, any landed blow is a K.O. | K.O. 93 % (372) | spends 5 elixir |
+| 🎭 DECEPTION | **Theft** (§3.1) | margin ≥ −9 | 86.25 % (345); caught ≤ −15: 3.75 % | no damage; once per victim |
+| 🎭 DECEPTION | **Strike + Theft** (§3.3) | a Strike at −3 | K.O. 61.75 % (247), landed 77.25 % (309) | −3 to the roll; a landed blow pays the full Theft purse |
+| 🎭 DECEPTION | **Recruit** (§3.2) | margin ≥ need | P 34 % · N/B 22.75 % · R 16.5 % · Q 9 % | caught ≤ −12 (9 %): the recruiter takes 1; 2 per side |
+
+- **Reach:** Theft and Recruit work on an enemy on one of the **8 squares around** the actor **or on any enemy it could strike** (a knight's jump square, a rook's open file). Strike + Theft needs a legal attack. The actor of a Theft / Recruit does **not** move.
+- Options that are not open are greyed with the reason (out of reach, locked until 1:00 / 1:30, already robbed, the cap). A target the piece can only rob opens the window with Theft armed.
+- The minor rolls (Theft, Recruit) play in the same window: both dice, the totals against the `need` chip, then the result word ("Stolen +5", "Recruited!", "Caught!"). The AI's choice is named on its plate and in the banner before its throw.
+
+**Shared rules (Theft, Recruit):**
+- A **whole turn's action** by a non-King piece; the actor does not move, so it works even where the piece could not capture.
 - **Roll:** the same d20 margin and modifier stack as an attack (including the ±6 cap). Elixir supers and class skills cannot be used.
 - **Presentation:** the existing battle screen in its `minor` tap group (the existing `battle.tap.minor` key), with no K.O. beats.
 - **Not allowed** while the actor is bound, stunned, or standing in Tsunami water.
 - The target gets the recovery flag against the actor (§9).
 
-### 3.1 Rob (from Brawl, 1:00)
-- **Success:** margin ≥ −8, which is **83.5 %** (334/400) in an even fight.
+### 3.1 Theft (engine `rob`, from Brawl, 1:00)
+- **Success:** margin ≥ −9, which is **86.25 %** (345/400) in an even fight (round 2: was −8 / 83.5 %).
 - **Backfire:** margin ≤ −15 (3.75 %); the robber takes 1. Anything else is a failure with no effect, and the purse stays full.
 - **Gold:** `2 + value + victim rank`. Pawn 3, N/B 5, R 7, Q 11. The King's treasury pays a flat **8**.
 - **One purse per victim per match:** after a success the victim shows a "Robbed" badge and can no longer be robbed.
 - **Rob does not count as a win** for rank.
 - **Why it exists:**
-  - A K.O. on a knight is worth 0.7375 × 3 ≈ 2.2 material.
-  - A rob on it is worth 0.835 × 5 gold × 0.4 ≈ 1.7 material, and it cannot be answered by a recapture on that square.
-  - So Rob is for squares you cannot take, or for not leaving your piece hanging.
+  - A K.O. on a knight is worth 0.7375 × 3 ≈ 2.2 material (and loots 2 gold).
+  - A Theft on it is worth 0.8625 × 5 gold × 0.4 ≈ 1.7 material, and it cannot be answered by a recapture on that square.
+  - So Theft is for squares you cannot take, or for not leaving your piece hanging.
 
 ### 3.2 Recruit (from 1:30)
 - **Targets:** any enemy except the King.
@@ -157,34 +169,41 @@ Both are a **whole turn's action** performed by a non-King piece against an enem
   - A Queen can only be recruited if the Queen cap (§5) allows it.
   - After a failed attempt, your side may never try that piece again.
 - **Success** needs a margin ≥ `need`, where:
-  - Base `need`: P 10 · N/B 12 · R 13 · Q 15.
+  - Base `need` (round 2, easier): P 4 · N/B 7 · R 9 · Q 12 (was 10 / 12 / 13 / 15).
   - +1 per victim rank.
   - −3 if the victim is wounded (below max HP).
   - −2 if the victim has been robbed.
   - −2 if your King stands next to the recruiter ("royal promise").
-- **Base odds in an even fight:** P 13.75 % (55/400) · N/B 9 % · R 7 % · Q 3.75 %.
-- **Combo line:** a rank-3 recruiter (+3) against a wounded, robbed pawn needs a raw roll ≥ +2, which is **42.75 %**.
+- **Base odds in an even fight:** P 34 % (136/400) · N/B 22.75 % (91) · R 16.5 % (66) · Q 9 % (36). A wounded pawn: 47.5 %.
+- **Combo line:** a rank-3 recruiter (+3) against a wounded, robbed pawn needs a margin ≥ −1, which is **70 %** (280).
 - **On success:**
   - The piece changes side and keeps its HP, rank and name. Its pawn direction flips.
   - A recruited pawn already standing on its new side's last rank promotes at once (§5).
   - The recruiter gets +1 win.
-- **On failure:** nothing happens. On ≤ −15, the recruiter takes 1.
+- **On failure:** nothing happens. **Caught** on a margin ≤ −12 (`RECRUIT.bf`, 9 % in an even fight — the price of the easier table): the recruiter takes 1.
+
+### 3.3 Strike + Theft (round 2, from Brawl)
+- An attack action with `rob:true`: the normal blow with a **−3 "Theft"** line on the attacker (`STRIKE_ROB.pen`, inside the ±6 cap). Not with the super or a class skill.
+- If it lands (wound or K.O.) it pays the **full Theft purse** (`2 + value + rank`, King 8) instead of the plain loot, and marks the victim **Robbed** (no second Theft on it). A miss pays nothing; a backfire hurts the attacker as usual.
+- Event: the `combat` event carries `m3.rob` and `loot:{side, gold, nominal, theft:true}`; an `m3loot` event follows.
 
 ---
 
 ## 4. Economy and reserves
 
 **Gold:**
-- Each side starts with 0. The cap is **20**; anything above is lost.
+- Each side starts with 0. The cap is **24**; anything above is lost.
 - **Income:**
   - **War chest:** +2 at 1:00, 2:00, 3:00 and 4:00 (8 in total, even for a passive player).
-  - **Rob:** §3.1.
-  - **Kill bounty:** + the victim's rank (0–5) in gold.
+  - **Auto-loot (round 2):** every blow that wounds or kills robs at once: the attacker gets `1 + ⌊value/2⌋ + victim rank` (P 1 · N/B 2 · R 3 · Q 5, King 3; `LOOT`). A backfire that hurts the attacker lets the defender loot it. Smaller than a Theft.
+  - **Theft:** §3.1; **Strike + Theft:** §3.3 (the Theft purse instead of the loot).
+  - **Kill bounty:** score only now (the loot already counts the victim's rank).
 - Spell and event kills pay nobody.
-- **Reserve prices:** Pawn 4 · Knight 8 · Bishop 8 · Rook 12. Queens and Kings cannot be bought.
+- **Reserve prices (round 2):** Pawn 5 · Knight 10 · Bishop 10 · Rook 15 (was 4 / 8 / 8 / 12). Queens and Kings cannot be bought.
+- **On screen:** the foot of your King widget holds the coin counter, the reserves left (⚑) and the four reserve pieces as small grey locked icons with the price on each; an icon lights (gold) when the purse covers it, and a tap on it starts the drop.
 
 **Reserves:**
-- **Slots:** every army has **2 reserve slots per match**. They do not refill. The type is chosen when the gold is spent.
+- **Slots:** every army has **3 reserve slots per match** (round 2: was 2). They do not refill. The type is chosen when the gold is spent.
 - **Drop** (from Brawl): a whole turn's action, at most one per turn. The target square must be:
   - on your own half (ranks 1–4 for p1, 5–8 for p2),
   - empty,
@@ -196,10 +215,10 @@ Both are a **whole turn's action** performed by a non-King piece against an enem
   - **Art:** the roster entry of the first captured own piece of that class, or else the army's first roster piece of that class. It is labelled "Reserve".
   - A dropped pawn moves like any pawn of its side and may double-step from its own second rank.
 
-**Pacing check:**
-- A passive player has 4 gold at 2:00, which buys a pawn.
-- Two robs plus the war chest by 2:00 give 4 + 3 + 5 = 12, which buys a rook.
-- A typical match gives about 8 + 3 robs × 4.5 + about 2 bounty ≈ 23 gold, which buys a rook and a knight.
+**Pacing check (round 2):**
+- A passive player has 4 gold at 2:00 and a pawn at 2:30–3:00.
+- Two wounding blows, a Theft and the war chest by 2:00 give 4 + 2 × 2 + 5 = 13, which buys a knight.
+- The 24-game veteran sim (§14.17) gives ≈ 92 gold in per match (both sides: chest 15, loot 42, Theft purses 35) and 2.6 drops per side.
 
 **Score at time-up:**
 - **Material on the board:** P1 N3 B3 R5 Q9. Reserves count; unspent gold scores 0.
@@ -311,7 +330,7 @@ The UI and King cries are in §11 and `V3_SPELLS` in `docs/V3-quips.js`.
 
 ### 8.1 Universal rules
 1. **Events never kill.** HP never drops below 1 from an event.
-2. **Kings are immune** to every event effect except the Earthquake (also non-lethal; it does not consume Royal Armour). Kings still cannot enter Tsunami water, because water is terrain.
+2. **Kings are immune** to every event effect except the Earthquake (also non-lethal, floor 1 HP). Kings still cannot enter Tsunami water, because water is terrain.
 3. **Zones:**
    - Zones never overlap. A candidate that touches an active or telegraphed zone is rejected.
    - At most 2 zones are active at once.
@@ -534,12 +553,13 @@ Cut for phone readability: Wildfire, Dust storm (it duplicates Fog), Eclipse (a 
 
 ```js
 const COMBAT_M3 = {
-  HP:2, KING:{ hp:3, blow:1, heavyBlow:2, armour:'chess', mayhemBlow:0 }, CORNERED:2, CAP:6,
+  HP:2, KING:{ hp:2, like:true, blow:1, heavyBlow:2, armour:false, mayhemBlow:0 }, CORNERED:2, CAP:6,
   KO:{ chess:-2, brawl:-5 }, BF:-15, MISS:-10, VOLLEY_KO:3,
   PHASE_MS:{ brawl:60000, recruit:90000, mayhem:120000 }, PHASE_PLY:{ brawl:14, recruit:21, mayhem:28 },
   SLOT_MS:30000, SLOT_PLY:7, MINUTE_MS:60000, MINUTE_PLY:14, TELEGRAPH_PLIES:2, ZONE_PLIES:4, MAX_ZONES:2,
-  ROB:{ need:-8, base:2, king:8 }, RECRUIT:{ P:10, N:12, B:12, R:13, Q:15, rank:1, wounded:-3, robbed:-2, king:-2, max:2 },
-  GOLD:{ cap:20, chest:2, chestMinutes:4 }, PRICE:{ P:4, N:8, B:8, R:12 }, SLOTS:2,
+  ROB:{ need:-9, base:2, king:8 }, STRIKE_ROB:{ pen:3 }, LOOT:{ base:1, king:3 },
+  RECRUIT:{ P:4, N:7, B:7, R:9, Q:12, rank:1, wounded:-3, robbed:-2, king:-2, max:2, bf:-12 },
+  GOLD:{ cap:24, chest:2, chestMinutes:4 }, PRICE:{ P:5, N:10, B:10, R:15 }, SLOTS:3,
   RANK_MAX:5, RANK_ATK_MAX:3, PROMO_RANK:3, QUEEN_RANK:4, LEGEND_HP:3, HISTORIC_DEF:1, QUEEN_CAP:2,
   ELIXIR:{ max:5, cost:5, start:{ first:0, second:1 }, everyTurns:2, onLossNonPawn:1, superAtk:3 },
   SKILL:{ spear:2, banner:1, charge:2 },
@@ -555,7 +575,7 @@ const COMBAT_M3 = {
 - `p.m3 = { wins, rank, robbed, promoted, rec, st:{mired, stun, bound, curse}, noRecruit:{p1, p2}, hist }`
 
 **New actions** (all carry an optional `t`):
-- `{type:'rob', from, to}`
+- `{type:'rob', from, to}` (Theft), `{type:'attack', from, to, rob:true}` (Strike + Theft)
 - `{type:'recruit', from, to}`
 - `{type:'drop', cls, to}`
 - `{type:'spell', at}`: does not pass the turn.
@@ -565,7 +585,9 @@ const COMBAT_M3 = {
 - `{t:'m3phase', phase}`, `{t:'m3chest', side, n}`, `{t:'m3charge', side}`
 - `{t:'m3rob', ok, gold}`, `{t:'m3recruit', ok}`, `{t:'m3drop'}`, `{t:'m3spell', army, hits}`
 - `{t:'m3wxWarn', kind, tiles}`, `{t:'m3wx', kind, tiles, hits}`
-- `{t:'m3rank', id, rank}`, `{t:'m3promo', id, cls}`, `{t:'m3unarmour', side, sq}` (Royal Armour falls at the Brawl)
+- `{t:'m3rank', id, rank}`, `{t:'m3promo', id, cls}` (announced on screen with the new figure; a promoted piece takes its new class's portrait)
+- `{t:'m3loot', side, gold, nominal, theft, id, sq, cls, by}` (round 2: the loot of a wounding blow / Strike + Theft)
+- API for the battle window: `E.m3.superRows(s, from, to)` (STRIKE rows, `section:'strike'`, reach-gated), `E.m3.deceitRows(s, from, to)` (DECEPTION rows `rob · strikeRob · recruit` with `p`, `gold`, `available`, `why`, `action`), `canStrikeRob`, `lootGold`, `robGold`.
 
 ---
 
@@ -574,8 +596,9 @@ const COMBAT_M3 = {
 1. **Bands:** an exact 400-pair enumeration gives:
    - chess 15 / 40 / 98 / 247;
    - brawl 15 / 40 / 50 / 295;
-   - Rob success 334;
-   - Recruit `need` 10 / 12 / 13 / 15 → 55 / 36 / 28 / 15;
+   - Theft success 345 (round 2);
+   - Recruit `need` 4 / 7 / 9 / 12 → 136 / 91 / 66 / 36, caught 36 (round 2);
+   - Strike + Theft K.O. 247, landed 309;
    - super K.O. 372;
    - the ±6 cap → 190 and 364 (47.5 % / 91 %).
 2. **Phases:**
@@ -584,8 +607,8 @@ const COMBAT_M3 = {
    - AI search leaves `s.m3.t` unchanged.
    - Two overdue slots: only the later one fires.
 3. **Determinism:** the same seed and the same action list (with `t`) give an identical final state. Repeat for hotseat replay.
-4. **King:** 3 HP. Every landed blow deals 1 (Ram or super 2). Royal Armour saves once, in the chess minute only; both Kings lose it at the Brawl (`tests/m3-tuning.test.js`). Earthquake leaves him at ≥ 1 without using the armour.
-5. **Rob:** adjacency only, the robber does not move, gold = 2 + value + rank (King 8), once per victim, gold capped at 20, illegal before Brawl.
+4. **King (round 2):** 2 HP, no armour; a wound takes 1, a K.O. kills him (`tests/m3-bands.test.js`, `tests/m3-round2.test.js`). Earthquake / Zhuge leave him at ≥ 1.
+5. **Theft:** a neighbour or a strikable enemy, the thief does not move, gold = 2 + value + rank (King 8), once per victim, gold capped at 24, illegal before Brawl. Auto-loot and Strike + Theft: `tests/m3-round2.test.js`.
 6. **Recruit:**
    - Illegal before 1:30 and against the King.
    - The cap of 2 per side.
@@ -594,7 +617,7 @@ const COMBAT_M3 = {
    - A success keeps HP, rank and name and flips pawn direction.
    - The recruiter gets +1 win.
 7. **Reserves:**
-   - Prices and the 2 slots.
+   - Prices 5 / 10 / 10 / 15 and the 3 slots.
    - The drop zone: own half, empty, no event tile, not next to the enemy King, no pawns on ranks 1 or 8.
    - Only check-blocking drops while in check.
    - Rank 0, and the piece cannot act on its landing turn.
@@ -647,6 +670,8 @@ const COMBAT_M3 = {
 | rank 5 seen | 5–15 % of games | 15 % | 15 % |
 | extra Queen | ≤ 25 % of games | 70 % | 24.5 % |
 | projected real time | ≤ 1.2× V1 (≈ 29 battle screens + ≤ 40 s of event VFX) | 68 plies, 26.5 battles | 60 plies, 24.5 battles |
+
+**Round 2 (owner, 2026-12-04; the new AI search of the parallel AI pass, 24 veteran games, seeds `5000 + 13·g`):** plies 61.6 · K.O. per attack chess 0.70 / later 0.83 · captures 22.4 · regicide 46 % (the King now dies like anyone) · p1 42 % · Theft 2.6 and Strike + Theft 5.4 a match · recruit attempts 2.5 a match, ≈ 1 turncoat a match (25 in 24) · drops 2.6 per side · gold in ≈ 92 a match (chest 15, loot 42, Theft purses 35), ≈ 23 left at the end · extra Queen 42 % · 88 ms per decision (max 0.67 s). AI: `TUNE3.recruitT` 0.8 → 1.6 (at 0.8 it tried 5 recruits a match).
 
 **Other levels:** rookie (10 games): robs 31.7 % → 27 %, recruit attempts 4.2 → 1.6 a match. Warlord (12 games): K.O. chess 0.64, later 0.77, robs 22 %, regicide 17 %, extra Queen 25 %.
 

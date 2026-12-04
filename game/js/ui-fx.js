@@ -710,7 +710,7 @@
         C.power = power; C.holdF = f; C.idleStop = !!idle;
         if (!idle && !power) A().sound('tap');
         cleanup();
-        resolve({ special: !!C.special, power: power, super: !!C.super, skill2: C.skill2 || null });
+        resolve({ special: !!C.special, power: power, super: !!C.super, skill2: C.skill2 || null, deceit: C.deceit ? C.deceit.slot : null, action: C.deceit ? Object.assign({}, C.deceit.action) : null });
       }
       function press(e) {
         if (e) { e.preventDefault(); e.stopPropagation(); }
@@ -719,10 +719,11 @@
       // V5: the option row (radio) — arm before STOP; an unaffordable super wiggles and says what is missing
       var SLOTS = C.supRow ? ['plain', 'hero', 'skill', 'charge'].filter(function (x) { return C.supBtn[x]; }) : [];   // V2 §7: 'skill' = the class skill
       if (C.supRow && C.supBtn.super) SLOTS.splice(1, 0, 'super');      // V3 (QA #1): the elixir super's slot, after plain
+      if (C.dRow) ['rob', 'strikeRob', 'recruit'].forEach(function (x) { if (C.supBtn[x]) SLOTS.push(x); });   // V3 round 2: the DECEPTION section
       function tipPoor(b) {
         A().sound('illegal');
         if (!reduced() && b.animate) b.animate([{ translate: '0 0' }, { translate: '-6px 0' }, { translate: '6px 0' }, { translate: '-3px 0' }, { translate: '0 0' }], { duration: 260 });
-        if (C.supTip) { C.supTip.textContent = b._op.why && b._op.why !== 'elixir' ? T('sk2.why.' + b._op.why) : T('sup.need', { n: b._op.missing }); C.supTip.classList.add('on'); clearTimeout(C.supTip._t); C.supTip._t = setTimeout(function () { C.supTip.classList.remove('on'); }, 1600); }
+        if (C.supTip) { C.supTip.textContent = whyText(b._op); C.supTip.classList.add('on'); clearTimeout(C.supTip._t); C.supTip._t = setTimeout(function () { C.supTip.classList.remove('on'); }, 1600); }
       }
       function pick(slot) {
         var b = C.supBtn && C.supBtn[slot];
@@ -737,7 +738,7 @@
       TEST.arm = function (slot) { return pick(slot); };
       function key(e) {
         if (done) return;
-        if (SLOTS.length && /^[123sS]$/.test(e.key)) {
+        if (SLOTS.length && /^[1-6sS]$/.test(e.key)) {
           e.preventDefault(); e.stopPropagation();
           if (e.key === 's' || e.key === 'S') { var ok = SLOTS.filter(function (x) { return C.supBtn[x]._op.affordable; }); pick(ok[(ok.indexOf(C.armed) + 1) % ok.length]); }
           else pick(SLOTS[+e.key - 1]);
@@ -1258,6 +1259,13 @@
         }, 150 * kk);
         // the banner is the AI's pre-throw line (its super's quip) — no attacker / defender bubbles under it this time
       }
+      if (ev.m3 && ev.m3.rob) {                                // V3 round 2: the AI's Strike + Theft is named on its plate before the throw
+        setTimeout(function () {
+          if (!C.root.parentNode || C.skipAll) return;
+          C.pAtt.querySelector('.pl-chips').appendChild(h('span.pchip.sup-armed', { 'data-testid': 'deceit-armed' }, DECEIT.strikeRob + ' ' + T('m3.opt.strikeRob')));
+          showBanner(C, deceitDecor({ slot: 'strikeRob' }), C.tmAtt);
+        }, 150 * (kOf() || 1));
+      }
       // AI / scripted attack: the intro, then the AI throws by itself (no HOLD ring). A tap before the throw skips to the TAP.
       C.root.addEventListener('pointerdown', function (e) { if (C.phase === 'intro' || C.phase === 'hold') { e.stopPropagation(); C.skipAll = true; if (C.skipIntro) C.skipIntro(); } });
       return intro(C, true).then(function () {
@@ -1491,11 +1499,19 @@
     if ((opts.human || opts.super || opts.special) && E().supersFor) { try { sups = E().supersFor(s, from, to, {}); supsP = sups ? E().supersFor(s, from, to, { power: true }) : null; } catch (e) { sups = null; supsP = null; } }
     [sups, supsP].forEach(function (L) { (L || []).forEach(function (op) { if (op.slot === 'skill' && !op.vfx) op.vfx = SK2_VFX[op.id] || 'fx_charge'; }); });   // V2 §7
     var mechV2 = !!(E().mech && E().mech(s) === 'v2');
+    // V3 round 2 (owner): the DECEPTION section — Theft · Strike + Theft · Recruit — beside the STRIKE section, all on the dice
+    var dRows = null;
+    if (mechM3 && opts.human && E().m3 && E().m3.deceitRows) { try { dRows = E().m3.deceitRows(s, from, to); } catch (e) { dRows = null; } }
+    if (dRows) dRows.forEach(deceitDecor);
     // V3 (QA #1, #2): the engine names the elixir super's slot 'super' — it rides on the attack exactly like the V5 hero super
-    var rowOn = !!(opts.human && sups && sups.some(function (op) { return op.slot === 'hero' || op.slot === 'super' || op.slot === 'skill' || (op.slot === 'charge' && op.affordable); }));
+    var rowOn = !!(opts.human && sups && (dRows || sups.some(function (op) { return op.slot === 'hero' || op.slot === 'super' || op.slot === 'skill' || (op.slot === 'charge' && op.affordable); })));
     C = { v4: true, s: s, from: from, to: to, att: att, def: def, youIsAtt: youIsAtt, o0: o0, oS: oS, special: !!opts.special, super: !!opts.super && !opts.special, power: false, view: view,
-      hotseat: !!(M.hotseat && M.hotseat()), sups: sups, supsP: supsP, mechV2: mechV2,
+      hotseat: !!(M.hotseat && M.hotseat()), sups: sups, supsP: supsP, mechV2: mechV2, dRows: dRows, mechM3: mechM3,
       armed: opts.special ? 'charge' : (opts.super ? (mechV2 && sups && sups.some(function (op) { return op.slot === 'skill'; }) ? 'skill' : (mechM3 ? 'super' : 'hero')) : 'plain') };
+    if (dRows && sups && sups[0] && sups[0].slot === 'plain' && !sups[0].available) {      // a Theft / Recruit-only target: arm the first open deception
+      var d0 = dRows.filter(function (r) { return r.available; })[0];
+      if (d0) C.armed = d0.slot;
+    }
     var rootEl = h('div.cine.cine-v3.cine-v4', { 'data-testid': 'cinematic', 'data-phase': 'intro', role: 'dialog', 'aria-label': chAtt.name + ' — ' + chDef.name });
     rootEl.classList.add(youIsAtt ? 'you-att' : 'foe-att');
     rootEl.dataset.you = tmYou; rootEl.dataset.foe = tmFoe;
@@ -1542,7 +1558,17 @@
       supRow = superRow(C, sups, s.players[att.side].elixir || 0);
       supTip = h('div.sup-tip', { 'aria-live': 'polite' }, '');
       supRow.appendChild(supTip);
-      hz.appendChild(supRow);
+      if (dRows) {
+        // two labelled sections (owner round 2): ⚔ STRIKE [strike · super · skill] / 🎭 DECEPTION [theft · strike + theft · recruit]
+        supRow.classList.add('m3-strike');
+        var dRow = deceitRow(C, dRows);
+        C.dRow = dRow;
+        C.optsBox = h('div.m3-opts', { 'data-testid': 'm3-opts' },
+          h('div.m3-sec-t.k-strike.stroke-sm', { 'data-testid': 'sec-strike' }, '⚔ ' + T('m3.sec.strike')), supRow,
+          h('div.m3-sec-t.k-deceit.stroke-sm', { 'data-testid': 'sec-deceit' }, '🎭 ' + T('m3.sec.deceit')), dRow);
+        hz.appendChild(C.optsBox);
+        rootEl.classList.add('has-deceit');
+      } else hz.appendChild(supRow);
       bN = C.supBtn.plain || null; bS = C.supBtn.charge || null;          // the lesson coach still points at «Натиск»
       rootEl.classList.add('has-chooser', 'has-sups');
     } else if (canSp) {
@@ -1588,6 +1614,7 @@
     }
     /** the option record for a slot (plain | hero | charge), from supersFor (power = with PERFECT) */
     function opOf(slot, power) {
+      if (dRows && DECEIT[slot]) return dRows.filter(function (op) { return op.slot === slot; })[0] || null;
       var L = power ? supsP : sups;
       return L ? L.filter(function (op) { return op.slot === slot; })[0] || null : null;
     }
@@ -1595,6 +1622,7 @@
     function oddsFor(slot, power) {
       var op = opOf(slot, power);
       if (op) return op.odds;
+      if (DECEIT[slot]) return o0;
       try { return E().odds(s, from, to, { special: slot === 'charge', super: slot === 'hero' || slot === 'super', skill2: slot === 'skill' ? true : null, power: !!power }); } catch (e) { return slot === 'charge' ? oS : o0; }
     }
     /** arm an option: chips, the plate's headline, the readout preview, PERFECT ghost / MAX, elixir preview, banner */
@@ -1604,13 +1632,23 @@
       C.armed = slot; C.special = slot === 'charge'; C.super = slot === 'hero' || slot === 'super';
       var op = opOf(slot), o = oddsFor(slot, false);
       C.skill2 = slot === 'skill' && op ? op.id : null;                // V2 §7: the class skill rides on the attack as skill2
+      C.deceit = DECEIT[slot] && op ? op : null;                       // V3 round 2: the whole action to apply (Theft / Strike + Theft / Recruit)
+      if (C.optsBox) C.optsBox.dataset.armed = slot;
       if (supRow) {
         supRow.dataset.armed = slot;
         Object.keys(C.supBtn).forEach(function (k) { var b = C.supBtn[k]; b.classList.toggle('on', k === slot); b.setAttribute('aria-checked', String(k === slot)); });
       }
       if (chooser) { bN.classList.toggle('on', !C.special); bS.classList.toggle('on', C.special); bN.setAttribute('aria-pressed', String(!C.special)); bS.setAttribute('aria-pressed', String(C.special)); }
-      renderChips(o);
-      hitChip.textContent = (slot === 'plain' ? '⚔ ' : '⚡ ') + headTxt(o);
+      if (C.deceit && C.deceit.slot !== 'strikeRob') {                // Theft / Recruit: success · caught, no K.O. chips
+        chips.innerHTML = '';
+        chips.appendChild(h('span.oc.k-ko', { 'data-kind': 'ok', 'data-p': String(Math.round(op.p * 100)) }, T('m3.opt.okP', { p: Math.round(op.p * 100) })));
+        if (op.backfire > 0) chips.appendChild(h('span.oc.k-backfire', { 'data-kind': 'backfire' }, T('m3.opt.bfP', { p: Math.max(1, Math.round(op.backfire * 100)) })));
+        chips.appendChild(ghost);
+        hitChip.textContent = DECEIT[slot] + ' ' + T('m3.opt.okP', { p: Math.round(op.p * 100) });
+      } else {
+        renderChips(o);
+        hitChip.textContent = (C.deceit ? DECEIT[slot] + ' ' : (slot === 'plain' ? '⚔ ' : '⚡ ')) + headTxt(o);
+      }
       sAtt.preview(o && o.atk ? o.atk.mod : 0, o ? supAimOf(o.atk && o.atk.lines) : 0);
       sDef.preview(o && o.def ? o.def.mod : 0);
       if (mechV2) { sAtt.setLines(o && o.atk && o.atk.lines); sDef.setLines(o && o.def && o.def.lines); }
@@ -1623,6 +1661,7 @@
     };
     C.setSpecial = function (on, quiet) { C.arm(on ? 'charge' : 'plain', quiet); };
     function maxed() {
+      if (DECEIT[C.armed]) return true;
       var o = oddsFor(C.armed, false), op = oddsFor(C.armed, true);
       return !op || !o || headOf(op).p <= headOf(o).p;          // PERFECT adds 0 points: the arc greys out with MAX
     }
@@ -1709,7 +1748,7 @@
       if (!V.floatText || !n.id) return;
       setTimeout(function () { try { V.floatText(n.id, n.text, 'v2f v2f-' + n.kind); } catch (e) { /* the screen went away */ } }, i * 260 * (k || 0));
     });
-    var big = notes.filter(function (n) { return n.big; }).sort(function (a, b) { return NOTE_RANK[a.kind] - NOTE_RANK[b.kind]; }).slice(0, 2);
+    var big = notes.filter(function (n) { return n.big && n.kind !== 'queen'; }).sort(function (a, b) { return NOTE_RANK[a.kind] - NOTE_RANK[b.kind]; }).slice(0, 2);
     if (big.length && V.notice) V.notice(big.map(function (n) { return n.text; }).join(' · '), 3000);
   }
   /** V2 (docs/V2-mechanics.md §7): the VFX cell of each class skill */
@@ -1822,11 +1861,11 @@
     // the attacker lunges at the throw: a pre-throw line in lane B (small phones, just over the heads) leaves now
     C.hz.classList.add('thrown');
     if (C.chooser) C.chooser.classList.add('gone');
-    if (C.supRow) C.supRow.classList.add('gone');
+    if (C.supRow) C.supRow.classList.add('gone'); if (C.optsBox) C.optsBox.classList.add('gone');
     if (C.human || !C.banner) hideBanner(C);
     else TL.at(T2.D, function () { hideBanner(C); });            // the AI's super stays named (held small) while both dice roll
     // V41 fixer: STOP and the chooser are gone for sure once their fade-out is over (even if a CSS transition stalls)
-    setTimeout(function () { if (C.hold) C.hold.style.visibility = 'hidden'; if (C.chooser) C.chooser.style.visibility = 'hidden'; if (C.supRow) C.supRow.style.visibility = 'hidden'; }, 300);
+    setTimeout(function () { if (C.hold) C.hold.style.visibility = 'hidden'; if (C.chooser) C.chooser.style.visibility = 'hidden'; if (C.supRow) C.supRow.style.visibility = 'hidden'; if (C.optsBox) C.optsBox.style.visibility = 'hidden'; }, 300);
     C.root.classList.add('rolling');
     C.tray.classList.add('thrown');
     C.skipHint.classList.add('on');
@@ -2032,6 +2071,15 @@
       if (ev.dmgDef && qDef) { C.pDef._bdgs._earn('drop', qDef.wounds || 0, fast || rm); if (!fast) A().sound('wound'); }
       if (ev.dmgAtt && qAtt) { C.pAtt._bdgs._earn('drop', qAtt.wounds || 0, fast || rm); if (!fast) A().sound('wound'); }
       if (ev.kind === 'backfire' && qDef && (qDef.blocks || 0) > (def.blocks || 0)) C.pDef._bdgs._earn('shield', qDef.blocks, true);
+    });
+    // V3 round 2: every blow that wounds also robs — the coins fly from the hurt fighter to the one who hurt it (Strike + Theft: the
+    // full Theft purse, with a 🎭 chip)
+    if (ev.loot && ev.loot.gold > 0) TL.at(drainAt + 120 * kAnim, function (fast) {
+      var toAtt = ev.loot.side === att.side, from = toAtt ? C.fDef : C.fAtt, to = toAtt ? C.fAtt : C.fDef;
+      if (!fast) flyer((ev.loot.theft ? '🎭 ' : '') + '💰 +' + ev.loot.gold, feetOf(from), feetOf(to), 520 * kAnim, 'pts loot');
+      var pl = toAtt ? C.pAtt : C.pDef, chips = pl && pl.querySelector('.pl-chips');
+      if (chips) chips.appendChild(h('span.pchip.m3-lootc', { 'data-testid': 'loot-chip' }, '💰 +' + ev.loot.gold));
+      if (!fast) A().sound('gold');
     });
     // V5 quips after the result: K.O. → the fallen hero's «lose» as it falls, then the victor's «win»; else winner, then loser
     var winWho = victor ? victor : (attWins ? 'att' : 'def'), loseWho = winWho === 'att' ? 'def' : 'att';
@@ -2481,6 +2529,150 @@
     return w;
   }
   /** the super row (radio): plain · the hero's super · «Натиск» (only when affordable) — from engine supersFor */
+  /* ---------------------------------------------------------------- V3 round 2: the DECEPTION section (owner 2026-12-04) */
+  var DECEIT = { rob: '💰', strikeRob: '🗡', recruit: '🤝' };
+  var DECEIT_VFX = { rob: 'fx_smoke', strikeRob: 'fx_hunt', recruit: 'fx_incense' };
+  var DECEIT_LINE = { rob: 'm3.opt.robLine', strikeRob: 'm3.opt.srLine', recruit: 'm3.opt.recLine' };
+  /** an i18n key in both languages ({en, ru}) for the banner / nameOf */
+  function dual(key, vars) {
+    var I = BC.i18n, out = {};
+    ['en', 'ru'].forEach(function (L) { var v = I && I.DICT && I.DICT[L] ? I.DICT[L][key] : null; v = v == null ? T(key) : v; Object.keys(vars || {}).forEach(function (k) { v = v.split('{' + k + '}').join(String(vars[k])); }); out[L] = v; });
+    return out;
+  }
+  function deceitDecor(op) {
+    op.name = dual('m3.opt.' + op.slot); op.line = dual(DECEIT_LINE[op.slot]); op.vfx = DECEIT_VFX[op.slot]; op.type = op.slot; op.missing = 0;
+    return op;
+  }
+  /** the reason an option cannot be taken, in words */
+  function whyText(op) {
+    var w = op && op.why;
+    if (!w) return '';
+    if (w === 'elixir') return T('sup.need', { n: op.missing });
+    if (op.section === 'deceit' || w === 'reach') {
+      if (w === 'locked' && op.slot === 'recruit') return T('m3.why.recLocked');
+      var I = BC.i18n, k = 'm3.why.' + w;
+      return I && I.has && I.has(k) ? T(k) : T('m3.why.status');
+    }
+    return T('sk2.why.' + w);
+  }
+  /** the DECEPTION row: Theft (success % · +gold) · Strike + Theft (hit % · +gold) · Recruit (success %) — radio buttons in the
+   *  same group as the STRIKE row (C.supBtn) */
+  function deceitRow(C, ops) {
+    var row = h('div.sup-row.m3-deceit', { 'data-testid': 'deceit-row', role: 'radiogroup', 'aria-label': T('m3.sec.deceit') });
+    ops.forEach(function (op) {
+      var pc = Math.round((op.p || 0) * 100);
+      var b = h('button.sup-b.s-' + op.slot, { type: 'button', role: 'radio', 'data-testid': 'sup-' + op.slot, 'data-p': String(pc), 'aria-checked': 'false' });
+      b.appendChild(h('span.sb-ic', { 'aria-hidden': 'true' }, DECEIT[op.slot]));
+      var line2 = h('span.sb-s', h('b', pc + '%'));
+      if (op.gold) line2.appendChild(h('i.sb-g', h('i.m3-coin'), '+' + op.gold));
+      var nm = T('m3.opt.' + op.slot);
+      b.appendChild(h('span.sb-t', h('span.sb-n.stroke-sm' + (nm.length > 9 ? '.two' : ''), nm), line2));
+      var lab = T('m3.opt.' + op.slot) + ' · ' + T(op.slot === 'strikeRob' ? 'm3.opt.landP' : 'm3.opt.okP', { p: pc }) + (op.gold ? ' · ' + T('m3.gold', { n: op.gold }) : '');
+      b.setAttribute('aria-label', lab + (op.why ? ' · ' + whyText(op) : ''));
+      b.setAttribute('title', nameOf(op.line));
+      if (!op.affordable) { b.classList.add('poor'); b.setAttribute('aria-disabled', 'true'); }
+      b._op = op;
+      C.supBtn[op.slot] = b; row.appendChild(b);
+    });
+    return row;
+  }
+  /** V3 round 2: a Theft / Recruit roll inside the battle window — both dice, the totals against the need, the result word and the
+   *  coins / the turncoat. ev = the engine's m3rob / m3recruit event. The human's window (CUR) carries on after STOP; the AI's
+   *  opens here first (with its option named on the plate). Resolves when the window has gone. */
+  function minorBattle(ev, ctx) {
+    var k = kOf();
+    if (k === 0 || !ctx || !ctx.view) { closeCur(); return Promise.resolve(null); }
+    var C = CUR && CUR.v4 && CUR.from === ev.from && CUR.to === ev.to && CUR.root.parentNode ? CUR : null;
+    var first = Promise.resolve();
+    if (!C) {
+      closeCur();
+      C = build4(ctx.prev, ev.from, ev.to, ctx.view, {});
+      if (!C) return Promise.resolve(null);
+      CUR = C; C.openedAt = performance.now();
+      var slot = ev.t === 'm3rob' ? 'rob' : 'recruit';
+      C.root.addEventListener('pointerdown', function (e) { if (C.phase === 'intro' || C.phase === 'hold') { e.stopPropagation(); C.skipAll = true; if (C.skipIntro) C.skipIntro(); } });
+      first = intro(C, true).then(function () {
+        if (!C.root.parentNode) return null;
+        var pc0 = C.pAtt.querySelector('.pl-chips');
+        Array.prototype.forEach.call(pc0.querySelectorAll('.pchip'), function (x) { if (x.parentNode) x.parentNode.removeChild(x); });   // not a blow: no K.O. % here
+        pc0.appendChild(h('span.pchip.sup-armed', { 'data-testid': 'deceit-armed' }, DECEIT[slot] + ' ' + T('m3.opt.' + slot) + (ev.p != null ? ' · ' + Math.round(ev.p * 100) + '%' : '')));
+        showBanner(C, deceitDecor({ slot: slot }), C.tmAtt);
+        return C.skipAll ? null : wait(420 * k);
+      });
+    }
+    return first.then(function () { return minorRoll4(C, ev, ctx); });
+  }
+  function minorRoll4(C, ev, ctx) {
+    var k = kOf() || 1, rm = reduced(), rob = ev.t === 'm3rob', kA = rm ? 1 : k;
+    var fA = ev.faces[0], fD = ev.faces[1], mA = ev.mods ? ev.mods.att : 0, mD = ev.mods ? ev.mods.def : 0;
+    var C0 = C, done = false, fin = null, timers = [];
+    var p = new Promise(function (r) { fin = r; });
+    function later2(f, ms) { timers.push(setTimeout(function () { if (!done) f(); }, ms)); }
+    C.setPhase('die-att');
+    later2(function () { hideBanner(C); quipClear(C); }, 520 * kA);    // the result word lands where the banner / the bubbles were
+    C.root.classList.add('in', 'show-f', 'show-p', 'show-s', 'rolling', 'minor-roll');
+    C.hz.classList.add('thrown');
+    if (C.optsBox) C.optsBox.classList.add('gone');
+    if (C.supRow) C.supRow.classList.add('gone');
+    if (C.chooser) C.chooser.classList.add('gone');
+    later2(function () { if (C.hold) C.hold.style.visibility = 'hidden'; if (C.optsBox) C.optsBox.style.visibility = 'hidden'; if (C.supRow) C.supRow.style.visibility = 'hidden'; }, 300);
+    C.tray.classList.add('thrown');
+    C.sAtt.preview(mA); C.sDef.preview(mD);
+    C.margin.textContent = T('m3.need', { n: (ev.need > 0 ? '+' : ev.need < 0 ? '−' : '±') + Math.abs(ev.need) });
+    C.margin.className = 'margin-chip stroke-sm on';
+    var size = C.dieSize, seed = ((ctx.state.cfg.seed >>> 0) ^ (ctx.prev.ply * 2654435761) ^ 0x51 ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
+    A().sound('dieThrow', { role: 'att' });
+    if (C.sAtt.die) C.sAtt.die.roll2({ face: fA, seed: seed, role: 'att', k: k, rm: rm, size: size, x0: 0, x1: 0, y0: size * 1.3, onBounce: function (n) { A().sound('dieClack', { k: n }); } });
+    var TT = timeline('minor', speedName());
+    var tA = Math.min(TT.A, 900 * kA), tD = Math.min(TT.D, 1500 * kA), tR = tD + 260 * kA;
+    later2(function () { if (C.sAtt.die) C.sAtt.die.snap(); C.sAtt.show(fA, mA, !rm); A().sound('dieSettle'); }, tA);
+    later2(function () {
+      C.setPhase('die-def');
+      if (C.sDef.die) { C.sDef.die.el.classList.remove('waiting'); C.sDef.die.roll2({ face: fD, seed: (seed ^ 0x9E37) >>> 0, role: 'def', k: k, rm: rm, size: size, x0: 0, x1: 0, y0: size * 1.2, onBounce: function (n) { A().sound('dieClack', { k: n, role: 'def' }); } }); }
+      A().sound('dieThrow', { role: 'def' });
+    }, Math.min(TT.dStart, 400 * kA));
+    later2(function () { if (C.sDef.die) C.sDef.die.snap(); C.sDef.show(fD, mD, !rm); A().sound('dieSettle', { role: 'def' }); }, tD);
+    later2(function () {
+      C.setPhase('sequence');
+      var m = ev.margin, ok = !!ev.ok, bf = ev.band === 'backfire';
+      C.margin.textContent = T('m3.margin', { n: (m > 0 ? '+' : m < 0 ? '−' : '±') + Math.abs(m) }) + ' · ' + T('m3.need', { n: (ev.need > 0 ? '+' : ev.need < 0 ? '−' : '±') + Math.abs(ev.need) });
+      C.margin.className = 'margin-chip stroke-sm on b-' + (ok ? 'crit' : bf ? 'backfire' : 'miss');
+      var word = bf ? T('m3.w.caught') : (rob ? (ok ? T('m3.w.robOk', { n: ev.gold || 0 }) : T('m3.w.robFail')) : (ok ? T('m3.w.recOk') : T('m3.w.recFail')));
+      C.word.textContent = word; C.word.dataset.kind = ok ? 'ok' : (bf ? 'backfire' : 'miss');
+      C.word.className = 'cine-word stroke on b-' + (ok ? 'crit' : bf ? 'backfire' : 'miss');
+      fitWord(C.word); placeWord(C);
+      var bottom = BC.match && BC.match.bottomSide ? BC.match.bottomSide() : 'p1';
+      var subK = bf ? 'm3.w.sub.caught' : (!rob && ok ? (ev.side === bottom ? 'm3.w.sub.recOk' : 'm3.w.sub.foeRec') : null);
+      if (subK) { C.sub.textContent = T(subK); C.sub.classList.add('on'); placeWord(C); }
+      (ok ? C.fAtt : C.fDef).classList.add('victor');
+      A().sound(ok ? (rob ? 'gold' : 'crown') : (bf ? 'hurt' : 'miss')); A().haptic(ok ? [20, 20, 40] : 15);
+      if (ok && rob) flyer('💰 +' + (ev.gold || 0), feetOf(C.fDef), feetOf(C.fAtt), 520 * kA, 'pts');
+      if (ok && !rob && !rm && C.fDef._body.animate) {         // the turncoat turns round and takes the recruiter's colours
+        C.fDef._body.animate([{ transform: 'scaleX(1)' }, { transform: 'scaleX(-1)' }], { duration: 360 * kA, fill: 'forwards' });
+        C.pDef.dataset.team = C.tmAtt;
+      }
+      if (bf) { var q = null; (ctx.state.board || []).forEach(function (x) { if (x && x.id === ev.attId) q = x; }); C.pAtt.setHp(q ? q.hp : 0); floater(C, C.fAtt, '−1', 'backfire', true); }
+    }, tR);
+    later2(function () { C.setPhase('tap'); C.tap.classList.add('on'); }, tR + 420 * kA);
+    function close() {
+      if (done) return; done = true;
+      timers.forEach(clearTimeout);
+      C.root.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('keydown', onKey, true);
+      quipClear(C); hideBanner(C);
+      if (C.root.parentNode) C.root.parentNode.removeChild(C.root);
+      if (CUR === C0) CUR = null;
+      scrState();
+      afterFrame().then(function () { fin(null); });
+    }
+    var opened = performance.now();
+    function onDown(e) { if (e.target.closest && e.target.closest('.cine-x')) return; e.stopPropagation(); if (performance.now() - opened > 250) close(); }
+    function onKey(e) { if (e.key === ' ' || e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } }
+    C.root.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('keydown', onKey, true);
+    later2(close, tR + 1900 * kA);                          // closes by itself (a tap closes it sooner)
+    return p;
+  }
   function superRow(C, ops, el) {
     var row = h('div.sup-row', { 'data-testid': 'sup-row', 'data-armed': 'plain', role: 'radiogroup', 'aria-label': T('sup.row') });
     C.supBtn = {};
@@ -3050,6 +3242,7 @@
     return chain.then(function () {
       B.setState(ctx.state);
       closeCur();
+      try { promoAnnounce(events, ctx); } catch (e) { console.warn(e); }
       /* the board takes taps at once; when the AI moves next it waits for the winner moment to settle a little */
       var next = ctx.state && !ctx.state.over && BC.match && BC.match.isHuman && !BC.match.isHuman(ctx.state.turn);
       var ww = ((TS() || {}).after || {}).winnerWait || 0;          // V52:speed — the AI's own think floor is the pause now
@@ -3057,13 +3250,38 @@
       return null;
     });
   }
+  /** owner round 2: a promotion is announced — the piece's new figure, the new class glyph, «Promoted! Name becomes a Queen»
+   *  (a pawn reaching the last rank, a V2 Legend crowned Queen, a V3 rank-3 class choice). Taps through; leaves by itself. */
+  var PA_T = null;
+  function promoAnnounce(evs, ctx) {
+    var seen = {}, list = [];
+    (evs || []).forEach(function (ev) { if ((ev.t === 'promote' || ev.t === 'm3promo') && ev.cls && ev.id && !seen[ev.id]) { seen[ev.id] = 1; list.push(ev); } });
+    if (!list.length || !ctx || !ctx.state || typeof document === 'undefined') return null;
+    var ev = list[list.length - 1], s = ctx.state, p = null;
+    (s.board || []).forEach(function (x) { if (x && x.id === ev.id) p = x; });
+    if (!p) return null;
+    var ch = ui().charOf(p, s), tm = ui().team(p.side, s), k = kOf();
+    var old = document.querySelector('.promo-ann'); if (old && old.parentNode) old.parentNode.removeChild(old);
+    if (PA_T) clearTimeout(PA_T);
+    var g = h('span.pa-gly', { 'aria-hidden': 'true' }); if (BC.glyphs) BC.glyphs.put(g, BC.glyphs.svg(p.cls, tm)); else g.textContent = p.cls;
+    var bottom = BC.match && BC.match.bottomSide ? BC.match.bottomSide() : 'p1';
+    var el = h('div.promo-ann' + (p.side === bottom ? '.own' : '.foe'), { 'data-testid': 'promo-ann', 'data-cls': p.cls, 'data-team': tm, role: 'status', 'aria-live': 'polite' },
+      h('span.pa-fig', h('img.pa-art', { src: ch.art, alt: '' }), g),
+      h('span.pa-t', h('b.pa-h.stroke', T('promo.ann')), h('span.pa-s.stroke-sm', T('promo.ann.to', { name: ch.name, cls: T('cls.' + p.cls) }))));
+    document.body.appendChild(el);
+    A().sound('promote'); A().haptic([15, 30, 15]);
+    var gone = function () { if (PA_T) clearTimeout(PA_T); PA_T = null; if (el.parentNode) el.parentNode.removeChild(el); };
+    el.addEventListener('pointerdown', function (e) { e.stopPropagation(); gone(); });
+    PA_T = setTimeout(gone, Math.max(1400, 2600 * (k || 0.5)));
+    return el;
+  }
   function pieceIdAt(B, sq) {
     var found = null;
     Object.keys(B.units || {}).forEach(function (id) { if (B.units[id].sqName === sq) found = id; });
     return found;
   }
 
-  return { fx: { play: play, preRoll: preRoll, closeAll: closeAll, screenState: scrState, timeUp: timeUp, winner: winner, cinematic: cinematic, scaleRoll: scaleRoll, buildScale: buildScale, stamp: stamp,
+  return { fx: { play: play, preRoll: preRoll, minorBattle: minorBattle, whyText: whyText, DECEIT: DECEIT, promoAnnounce: promoAnnounce, closeAll: closeAll, screenState: scrState, timeUp: timeUp, winner: winner, cinematic: cinematic, scaleRoll: scaleRoll, buildScale: buildScale, stamp: stamp,
     burst: burst, shake: shake, flyer: flyer, DIAL: DIAL, stopIdle: stopIdle, dialPos: dialPos, inGold: inGold, hopPlan: hopPlan, zonesFor: zonesFor, zonesOf: zonesOf, ARC: ARC, PERIOD: PERIOD, fOf: fOf, fitWord: fitWord, _test: TEST,
     current: function () { return CUR; }, timeline: timeline, groupOf: groupOf, tradeOf: tradeOf, stripInfo: stripInfo, chipsOf: chipsOf, headOf: headOf,
     VFX_KIND: VFX_KIND, VFX_ART: VFX_ART, armySlot: armySlot, supAimOf: supAimOf, vfxSprite: vfxSprite, hitRect: hit } };       // V5:battle pure parts

@@ -37,7 +37,7 @@ test('m3 §14.12: Downpour — mired pieces cannot leave, attack only adjacent t
   const s = phase(mk({ p1: [{ sq: 'e3', cls: 'K' }, { sq: 'd4', cls: 'R' }, { sq: 'c1', cls: 'R' }], p2: [KH, { sq: 'd5', cls: 'N', hp: 1 }, { sq: 'd8', cls: 'B' }, { sq: 'a4', cls: 'P' }] }), 'mayhem');
   land(s, 'rain', ['d3', 'c4', 'd4', 'e4', 'd5']);
   assert.ok(movesFrom(s, 'd4').every(function (a) { return a.type !== 'move'; }), 'no moves out');
-  assert.deepStrictEqual(movesFrom(s, 'd4').filter(function (a) { return a.type === 'attack' && !a.super && !a.skill2; }).map(function (a) { return a.to; }), ['d5']);
+  assert.deepStrictEqual(movesFrom(s, 'd4').filter(function (a) { return a.type === 'attack' && !a.super && !a.skill2 && !a.rob; }).map(function (a) { return a.to; }), ['d5']);
   assert.ok(movesFrom(s, 'e3').some(function (a) { return a.type === 'move'; }), 'the King is not mired');
   assert.ok(movesFrom(s, 'c1').some(function (a) { return a.to === 'c4'; }), 'pieces may enter');
   const c = E._.combatCtx3(s, idx('d4'), idx('d5'), {});
@@ -51,7 +51,7 @@ test('m3 §14.12: Thunderstorm — one bolt per side on its most valuable non-Ki
   const s = phase(mk({ p1: [{ sq: 'e3', cls: 'K' }, { sq: 'c3', cls: 'R' }, { sq: 'd3', cls: 'N' }], p2: [KH, { sq: 'e5', cls: 'Q' }, { sq: 'd5', cls: 'P' }] }), 'mayhem');
   const ev = land(s, 'storm', ['c3', 'd3', 'e3', 'c4', 'd4', 'e4', 'c5', 'd5', 'e5']);
   assert.strictEqual(at(s, 'c3').hp, 1); assert.strictEqual(at(s, 'e5').hp, 1);
-  assert.strictEqual(at(s, 'd3').hp, 2); assert.strictEqual(at(s, 'd5').hp, 2); assert.strictEqual(at(s, 'e3').hp, 3, 'the King is immune');
+  assert.strictEqual(at(s, 'd3').hp, 2); assert.strictEqual(at(s, 'd5').hp, 2); assert.strictEqual(at(s, 'e3').hp, 2, 'the King is immune (2 HP: owner round 2)');
   const wx = ev.find(function (e) { return e.t === 'm3wx'; });
   assert.strictEqual(wx.hits.filter(function (h) { return h.effect === 'bolt'; }).length, 2);
   const t = phase(mk({ p1: [KA, { sq: 'c3', cls: 'R', hp: 1 }], p2: [KH, { sq: 'e5', cls: 'P' }] }), 'mayhem');
@@ -59,12 +59,12 @@ test('m3 §14.12: Thunderstorm — one bolt per side on its most valuable non-Ki
   assert.strictEqual(at(t, 'c3').hp, 1, 'events never kill');
 });
 
-test('m3 §14.4, §14.12: Earthquake — a fault plus its 180° mirror; −1 HP to everyone, Kings included, floor 1, Royal Armour untouched', function () {
+test('m3 §14.4, §14.12: Earthquake — a fault plus its 180° mirror; −1 HP to everyone, Kings included (2 HP, no armour), floor 1', function () {
   assert.strictEqual(E.m3.candidates('quake').length, 64);
   assert.ok(E.m3.candidates('quake').every(function (F) { return F.sym && F.tiles.length === 6; }));
   const s = phase(mk({ p1: [KA, { sq: 'b1', cls: 'N', hp: 1 }, { sq: 'c1', cls: 'R' }], p2: [{ sq: 'h8', cls: 'K', hp: 1 }, { sq: 'g8', cls: 'Q' }, { sq: 'f8', cls: 'B' }] }), 'mayhem');
   land(s, 'quake', ['a1', 'b1', 'c1', 'f8', 'g8', 'h8']);
-  assert.strictEqual(at(s, 'a1').hp, 2); assert.strictEqual(at(s, 'a1').armour, true);
+  assert.strictEqual(at(s, 'a1').hp, 1); assert.strictEqual(at(s, 'a1').armour, false);
   assert.strictEqual(at(s, 'h8').hp, 1); assert.strictEqual(at(s, 'b1').hp, 1);
   assert.strictEqual(at(s, 'c1').hp, 1); assert.strictEqual(at(s, 'g8').hp, 1); assert.strictEqual(at(s, 'f8').hp, 1);
   assert.deepStrictEqual(E.m3.crack(s).sort(), ['a1', 'b1', 'c1', 'f8', 'g8', 'h8']);

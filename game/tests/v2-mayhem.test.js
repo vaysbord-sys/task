@@ -39,12 +39,13 @@ test('mayhem 1: exact enumeration of the 400 face pairs — equal fresh pieces: 
   assert.equal(Math.round(E.odds(v1, 'd4', 'e5').p.crit * 400), 78);
 });
 
-test('mayhem 2: King HP 3, no extra DEF; Royal Armour turns his first kill into 1 ❤', () => {
+test('mayhem 2 (owner round 2): King HP 3, no extra DEF, no Royal Armour — his first K.O. ends the match', () => {
   assert.deepEqual(D.COMBAT_V2.CLS.K, { hp: 3, atk: 0, def: 0, pow: 0 });
+  assert.equal(D.COMBAT_V2.KING_ARMOUR, false);
   const s = m2([{ sq: 'd4', cls: 'Q' }], [{ sq: 'd6', cls: 'K' }]);
-  assert.equal(at(s, 'd6').maxHp, 3); assert.equal(at(s, 'd6').armour, true);
+  assert.equal(at(s, 'd6').maxHp, 3); assert.equal(at(s, 'd6').armour, false);
   const r = E.apply(s, A('d4', 'd6', { faces: [12, 3] }));
-  assert.equal(at(r.state, 'd6').hp, 1); assert.equal(r.state.over, null);
+  assert.ok(r.state.over && r.state.over.reason === 'regicide');
 });
 
 test('mayhem 3: recovery rule — the survivor may not strike back at its attacker on its side\'s next turn (may move or hit others)', () => {

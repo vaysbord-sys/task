@@ -68,8 +68,9 @@
   const COMBAT_V2 = {
     CLS: {
       P: { hp:3, atk:0, def:0, pow:0 }, N: { hp:3, atk:0, def:0, pow:0 }, B: { hp:3, atk:0, def:0, pow:0 },
-      R: { hp:3, atk:0, def:0, pow:0 }, Q: { hp:3, atk:0, def:0, pow:0 }, K: { hp:3, atk:0, def:0, pow:0 }   // King = everyone (Royal Armour stays)
+      R: { hp:3, atk:0, def:0, pow:0 }, Q: { hp:3, atk:0, def:0, pow:0 }, K: { hp:3, atk:0, def:0, pow:0 }   // King = everyone
     },
+    KING_ARMOUR: false,                                // owner 2026-12-04 round 2: no Royal Armour in V2 either (the King is like everyone)
     // 2026-12-04 «mayhem»: ≤ −14 backfire 5.25 % · −13…−9 miss 11.25 % · −8…−6 wound 9.75 % · ≥ −5 KILL 73.75 % (equal fresh pieces)
     BANDS: { backfire:-14, miss:-9, graze:-6, hit:-6 }, CRIT_KILLS: true,
     ORDER: ['backfire', 'miss', 'graze', 'hit', 'crit'],
@@ -92,14 +93,20 @@
    *  names a tier). Phases by elapsed play time (a.t) or ply, whichever comes first; bands per phase; rob / recruit / reserves;
    *  ranks = wins; class promotion at rank 3; elixir supers; commander spells; mayhem events. */
   const COMBAT_M3 = {
-    // KING.armour 'chess': Royal Armour guards him only in the chess minute ('brawl': until Mayhem; true: all match) · mayhemBlow:
-    // a landed blow on him from Mayhem (0 = blow) · QUEEN_RANK: B/N/R → Queen offered at this rank (pawns keep PROMO_RANK)
-    HP:2, KING:{ hp:3, blow:1, heavyBlow:2, armour:'chess', mayhemBlow:0 }, CORNERED:2, CAP:6,
+    // KING (owner 2026-12-04 round 2: «у короля слишком много жизни — как у остальных»): like:true = 2 HP, no Royal Armour, a
+    // wound takes 1 and a K.O. kills him like anyone (like:false restores the old per-blow cap: blow / heavyBlow / mayhemBlow;
+    // armour 'chess' | 'brawl' | true restores Royal Armour) · QUEEN_RANK: B/N/R → Queen offered at this rank (pawns: PROMO_RANK)
+    HP:2, KING:{ hp:2, like:true, blow:1, heavyBlow:2, armour:false, mayhemBlow:0 }, CORNERED:2, CAP:6,
     KO:{ chess:-2, brawl:-5 }, BF:-15, MISS:-10, VOLLEY_KO:3,
     PHASE_MS:{ brawl:60000, recruit:90000, mayhem:120000 }, PHASE_PLY:{ brawl:14, recruit:21, mayhem:28 },
     SLOT_MS:30000, SLOT_PLY:7, MINUTE_MS:60000, MINUTE_PLY:14, TELEGRAPH_PLIES:2, ZONE_PLIES:4, MAX_ZONES:2,
-    ROB:{ need:-8, base:2, king:8 }, RECRUIT:{ P:10, N:12, B:12, R:13, Q:15, rank:1, wounded:-3, robbed:-2, king:-2, max:2 },
-    GOLD:{ cap:20, chest:2, chestMinutes:4 }, PRICE:{ P:4, N:8, B:8, R:12 }, SLOTS:2,
+    // the battle window's options (owner round 2): ROB = Theft (no damage, 86.25 % even) · STRIKE_ROB = Strike + Theft (−3 on the
+    // roll; a landed blow also takes the Theft purse) · LOOT = the automatic loot of every landed blow (wound or K.O.):
+    // base + ⌊value/2⌋ + victim rank (King: king) · RECRUIT = need per class (+rank, wounded / robbed / royal promise make it
+    // easier), bf = the "caught bribing" band (the recruiter takes 1), max per side per match
+    ROB:{ need:-9, base:2, king:8 }, STRIKE_ROB:{ pen:3 }, LOOT:{ base:1, king:3 },
+    RECRUIT:{ P:4, N:7, B:7, R:9, Q:12, rank:1, wounded:-3, robbed:-2, king:-2, max:2, bf:-12 },
+    GOLD:{ cap:24, chest:2, chestMinutes:4 }, PRICE:{ P:5, N:10, B:10, R:15 }, SLOTS:3,
     RANK_MAX:5, RANK_ATK_MAX:3, PROMO_RANK:3, QUEEN_RANK:4, LEGEND_HP:3, HISTORIC_DEF:1, QUEEN_CAP:2,
     ELIXIR:{ max:5, cost:5, start:{ first:0, second:1 }, everyTurns:2, onLossNonPawn:1, superAtk:3 },
     SKILL:{ spear:2, banner:1, charge:2 },

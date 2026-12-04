@@ -10,7 +10,7 @@ Lessons/tutorial keep V1 (their scripts assume V1 numbers). The hub's checkers /
 
 ## 1. Equal pieces
 - ATK 0, DEF 0, POW 0 for P N B R Q. **HP 3 for every piece, pawns included.**
-- King: **HP 3, no extra DEF** (2026-12-04: the King is like everyone), Royal Armour as in V1 (the first lethal blow leaves 1 ❤).
+- King: **HP 3, no extra DEF, no Royal Armour** (2026-12-04: the King is like everyone; owner round 2 dropped the armour too, `COMBAT_V2.KING_ARMOUR: false` — a KILL on him ends the match like any K.O.).
 - **Cornered King:** if the King has no legal safe square (every king move is blocked or attacked), attackers get +2 vs him.
 
 ## 2. The roll — «mayhem» (owner 2026-12-04: too many wounds and misses → ~75 % of equal fights end in a KILL)
@@ -20,7 +20,7 @@ Both throw a d20. margin = (attD20 + A) − (defD20 + D). Bands (same for every 
 | ≤ −14 | backfire | attacker takes 1 | 5.25 % (21/400) |
 | −13 … −9 | miss | nothing | 11.25 % (45/400) |
 | −8 … −6 | wound (`graze`) | 1 dmg (Charge +1, Ram ×2) | 9.75 % (39/400) |
-| ≥ −5 | KILL (`crit`) | all remaining HP (King: Royal Armour leaves 1 ❤ once) | **73.75 % (295/400)** |
+| ≥ −5 | KILL (`crit`) | all remaining HP (the King too) | **73.75 % (295/400)** |
 The `hit` band is empty in V2. Modifiers push the kill rate past 75 %: a wounded defender (+1) 77.25 %, + rank 1 80.5 %.
 Exact enumeration test: tests/v2-mayhem.test.js. Measured in AI self-play (10 veteran games): 70.8 % of attacks kill, 17.6 % wound
 (Royal Armour cracks and armour pips included), 10 % miss, 1.6 % backfire; 90 plies per game (V1: 99).

@@ -94,8 +94,8 @@ test('m3 §14.11: Zhuge Volley — one d20 per enemy: 1–7 nothing, 8–16 1 da
   const hits = r.events.find(function (e) { return e.t === 'm3spell'; }).hits;
   assert.deepStrictEqual(hits.map(function (h) { return h.face; }), [17, 8, 7, 20]);
   assert.deepStrictEqual(hits.map(function (h) { return h.effect; }), ['ko', 'wound', 'none', 'wound']);
-  assert.strictEqual(at(s, 'e7').hp, 2, 'King: a single point of damage (face 20 is no K.O.)');
-  assert.strictEqual(at(s, 'e7').armour, true, 'the spell does not consume Royal Armour');
+  assert.strictEqual(at(s, 'e7').hp, 1, 'King (2 HP): a single point of damage (face 20 is no K.O.)');
+  assert.strictEqual(at(s, 'e7').armour, false, 'owner round 2: no Royal Armour');
   assert.ok(!at(s, 'd6'), 'face 17: K.O.');
   assert.strictEqual(at(s, 'e6').hp, 1, 'face 8: 1 damage');
   assert.strictEqual(at(s, 'f6').hp, 2, 'face 7: nothing');

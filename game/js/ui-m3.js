@@ -275,11 +275,11 @@
     var mid = el.querySelector('.b-mid');
     var sub = mid && mid.querySelector('.b-sub');
     if (!sub && mid) { sub = h('div.b-sub'); mid.appendChild(sub); }
-    if (sub) sub.appendChild(goldPill(P.gold, side));
-    var spellInfo = (V3().spellOf ? V3().spellOf(P.army) : null);
-    var spName = spellInfo ? Lp(spellInfo.short) : '';
     /* QA #3: in vs Friend the side to move gets the live widget wherever its banner is (p2 plays from the top banner) */
     var live = m.hotseat() ? s.turn === side : isYou;
+    if (sub && !live) sub.appendChild(goldPill(P.gold, side));    // owner round 2: your coins are counted at the foot of your widget
+    var spellInfo = (V3().spellOf ? V3().spellOf(P.army) : null);
+    var spName = spellInfo ? Lp(spellInfo.short) : '';
     if (!live) {
       // the enemy's indicators: the spell ring (read-only), 5 elixir dots
       var ind = h('div.m3-ind');
@@ -304,13 +304,50 @@
     if (X && X.mode && X.mode.kind === 'spell') spB.classList.add('armed');
     var sk = skillOf(s, side);
     var skB = btn('m3-skill' + (sk.state === 'ready' ? '.ready' : sk.state === 'passive' ? '.passive' : '.off'), T('m3.act.skill') + (sk.name ? ': ' + sk.name : ''), sk.icon, function () { tapSkill(); });
-    var res = E().m3.reserves(s, side);
-    var rsB = btn('m3-res' + (res.locked || !res.slots ? '.off' : '') + (X && X.tray ? '.armed' : ''), T('m3.act.reserve'), '⚑', function () { tapReserve(); },
-      h('b.m3-badge.stroke-sm', { 'data-testid': 'res-gold' }, String(P.gold)));
-    if (X && X.mode && X.mode.kind === 'drop') rsB.classList.add('armed');
-    row.appendChild(spB); row.appendChild(skB); row.appendChild(rsB);
+    row.appendChild(spB); row.appendChild(skB);
+    row.appendChild(shopEl(s, side, P));
     var box = h('div.m3-you', drops, row);
     el.appendChild(box);
+  }
+  /** owner round 2: the reserve pieces at the foot of the King widget — small grey locked icons with the price on each, lit when the
+   *  purse covers it (tap = pick the square to drop it on), and the coin counter. Replaces the Reserve button + its tray. */
+  function shopEl(s, side, P) {
+    var res = E().m3.reserves(s, side), tm = ui().team(side, s), armed = X && X.mode && X.mode.kind === 'drop' ? X.mode.cls : null;
+    var shop = h('div.m3-shop' + (res.locked ? '.locked' : '') + (!res.slots ? '.spent' : ''), { 'data-testid': 'reserve-strip', role: 'group', 'aria-label': T('m3.res.strip') + ' · ' + T('m3.res.slots', { n: res.slots }) });
+    var head = h('div.m3-shop-h');
+    head.appendChild(h('span.m3-shop-c.stroke-sm', { 'data-testid': 'coins', 'data-value': String(P.gold), 'aria-label': T('m3.coins', { n: P.gold }), title: T('m3.coins', { n: P.gold }) },
+      h('i.m3-coin'), h('b', String(P.gold))));
+    head.appendChild(h('span.m3-shop-n.stroke-sm', { 'data-testid': 'res-slots', title: T('m3.res.slots', { n: res.slots }) }, '⚑' + res.slots));
+    shop.appendChild(head);
+    var row = h('div.m3-shop-r');
+    res.options.forEach(function (o) {
+      var lit = o.affordable && myTurn();
+      var b = h('button.m3-ri' + (lit ? '.lit' : '.lock') + (armed === o.cls ? '.armed' : ''), { type: 'button', 'data-testid': 'res-' + o.cls, 'data-cls': o.cls, 'data-price': String(o.price),
+        'aria-label': T('cls.' + o.cls) + ' · ' + (o.affordable ? T('m3.gold', { n: o.price }) : T('m3.res.lock', { n: o.price })), title: T('cls.' + o.cls) + ' · ' + T('m3.res.lock', { n: o.price }) });
+      var g = h('span.m3-ri-g', { 'aria-hidden': 'true' }); if (BC.glyphs) BC.glyphs.put(g, BC.glyphs.svg(o.cls, tm)); else g.textContent = o.cls;
+      b.appendChild(g);
+      if (!o.affordable) b.appendChild(h('i.m3-ri-l', { 'aria-hidden': 'true' }, '🔒'));
+      b.appendChild(h('b.m3-ri-p.stroke-sm', String(o.price)));
+      b.addEventListener('click', function (e) { e.stopPropagation(); tapReserveCls(o.cls, side); });
+      row.appendChild(b);
+    });
+    shop.appendChild(row);
+    return shop;
+  }
+  function tapReserveCls(cls, side) {
+    var s = S(); if (!on(s)) return;
+    if (X.mode && X.mode.kind === 'drop' && X.mode.cls === cls) { sound('tap'); exitMode(); return; }
+    var r = E().m3.reserves(s, side), o = r.options.filter(function (x) { return x.cls === cls; })[0];
+    if (r.locked) { sound('illegal'); toast(T('m3.lockedBrawl')); return; }
+    if (!r.slots) { sound('illegal'); toast(T('m3.res.none')); return; }
+    if (!o || !o.affordable) { sound('illegal'); toast(T('cls.' + cls) + ' · ' + T('m3.res.lock', { n: o ? o.price : '?' })); return; }
+    if (!myTurn()) { sound('illegal'); return; }
+    var sqs = E().m3.dropSquares(s, cls, side) || [];
+    if (!sqs.length) { sound('illegal'); toast(T('m3.res.nowhere')); return; }
+    sound('select');
+    closeTray();
+    enterMode({ kind: 'drop', cls: cls, squares: sqs });
+    if (X.ctx.hint) X.ctx.hint(T('m3.res.pick'), 2200, side === M().bottomSide() ? 'top' : null);
   }
   /** the banner holding the live Spell · Skill · Reserve row (vs Friend: the side to move; else yours) */
   function liveBanner() { var m = M(), o = X.ctx.oppBanner; return o && m.hotseat() && o.dataset.side === m.state.turn ? o : X.ctx.youBanner; }
@@ -523,9 +560,15 @@
     if (!p || !me || p.side === me.side) return false;
     var opts = [];
     try { opts = E().m3.optionsAt(s, m.ui.sel, sq) || []; } catch (e) { opts = []; }
-    if (opts.length > 1) { openFan(m.ui.sel, sq, opts); sound('select'); return true; }
-    if (opts.length === 1 && opts[0].type !== 'attack') { if (!m.act(Object.assign({}, opts[0].action))) sound('illegal'); return true; }
-    return false;
+    /* owner round 2: no fan — Strike, the hero's special, Theft, Strike + Theft and Recruit are all chosen in the battle window
+       (STRIKE and DECEPTION sections). A target the piece can capture goes the usual way (ui-input → M.attack); a Theft / Recruit-
+       only target (a neighbour it cannot capture) opens the same window here. */
+    if (!opts.length || opts.some(function (o) { return o.type === 'attack'; })) return false;
+    if (!m.attack) return false;
+    var from = m.ui.sel; m.ui.sel = null;
+    sound('select');
+    m.attack(from, sq, {});
+    return true;
   }
   /** selection hook: Rob / Recruit-only targets get a target ring + their % */
   function extendSel(s, sq, out) {
@@ -766,7 +809,7 @@
     var c2 = Object.assign({}, ctx, { events: events }), pre = Promise.resolve();
     events.forEach(function (ev) {
       if (ev.t === 'm3spell') pre = pre.then(function () { return spellFx(ev, c2); });
-      if (ev.t === 'm3rob' || ev.t === 'm3recruit') pre = pre.then(function () { return minorFx(ev); });
+      if (ev.t === 'm3rob' || ev.t === 'm3recruit') pre = pre.then(function () { return BC.fx && BC.fx.minorBattle ? BC.fx.minorBattle(ev, c2) : minorFx(ev); });
     });
     return pre.then(function () { return orig(events, ctx); }).then(function (r) {
       try { post(events, ctx); } catch (e) { console.warn(e); }
@@ -809,7 +852,14 @@
           floatOn(ev.id, '+❤', 'heal'); toast(T('m3.legend', { name: nm2 }));
           break;
         }
-        case 'm3promo': Bd.pop(ev.id); sound('promote'); break;
+        case 'm3promo': Bd.pop(ev.id); break;                   // announced (sound, banner, new figure) by BC.fx.promoAnnounce
+        case 'm3loot': {                                         // owner round 2: every wounding blow loots
+          if (ev.gold > 0 && ev.by) floatOn(ev.by, '+' + ev.gold + ' 💰', 'heal m3-lootf');
+          var gl = goldEl(ev.side); if (gl) pulse(gl);
+          var sh = X.ctx.youBanner && X.ctx.youBanner.querySelector('.m3-shop-c'); if (sh && ev.side === bottom) pulse(sh);
+          logEvent('💰', T(ev.theft ? 'm3.loot.theft' : 'm3.loot', { n: ev.gold }));
+          break;
+        }
         case 'm3status':
           if (ev.on && ev.source !== 'kamikaze' && ev.source !== 'nagapasha' && ev.source !== 'warCurse') floatOn(ev.id, ST_ICON[ev.st === 'stun' ? 'stun' : ev.st] || '•', 'dmg');
           break;
@@ -827,7 +877,7 @@
     });
     drawWx(s);
   }
-  function goldEl(side) { var bn = X.ctx.oppBanner.dataset.side === side ? X.ctx.oppBanner : X.ctx.youBanner; return bn.querySelector('.m3-gold'); }
+  function goldEl(side) { var bn = X.ctx.oppBanner.dataset.side === side ? X.ctx.oppBanner : X.ctx.youBanner; return bn.querySelector('.m3-gold') || bn.querySelector('.m3-shop-c'); }
   function pulse(el) { if (!reduced() && el && el.animate) el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.35)' }, { transform: 'scale(1)' }], { duration: 420, easing: 'cubic-bezier(.34,1.56,.64,1)' }); }
   function wxLand(ev, ctx) {
     var Bd = B(); if (!Bd) return;

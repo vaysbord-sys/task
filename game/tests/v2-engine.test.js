@@ -47,21 +47,19 @@ test('V2 2: bands — ≤ −14 backfire · −13…−9 miss · −8…−6 wou
   assert.equal(r(10, 15).band, 'crit'); assert.equal(r(10, 15).killedDef, true); assert.equal(r(10, 15).dmgDef, 3);
 });
 
-test('V2 3: HP 3 for every piece, the King too (no extra DEF); Royal Armour: the first kill on the King leaves him on 1', () => {
+test('V2 3 (owner round 2): HP 3 for every piece, the King too (no extra DEF), and no Royal Armour — a K.O. kills him like anyone', () => {
   const s = E.newMatch({ tier: 'v4', mech: 'v2', seed: 3 });
   s.board.filter(Boolean).forEach(p => assert.equal(p.maxHp, 3, p.id));
   const k = m2([{ sq: 'd4', cls: 'R' }], [{ sq: 'd6', cls: 'K' }]);
   const o = E.odds(k, 'd4', 'd6');
   assert.equal(line(o, 'def', 'def'), undefined, 'no King DEF bonus in V2');
   assert.equal(o.def.mod, 0);
-  assert.equal(Math.round(o.ko * 400), 0, 'the armoured King cannot be killed in one blow');
+  assert.equal(at(k, 'd6').armour, false, 'no Royal Armour');
+  assert.equal(Math.round(o.ko * 400), 295, 'the King falls to a K.O. like any piece');
   const r0 = E.apply(k, A('d4', 'd6', { faces: [20, 1] }));
   const c = r0.events.find(e => e.t === 'combat');
-  assert.equal(c.band, 'crit'); assert.equal(c.dmgDef, 2); assert.equal(c.armourCrack, 'def');
-  assert.equal(at(r0.state, 'd6').hp, 1); assert.equal(at(r0.state, 'd6').armour, false);
-  // armour spent: the next kill ends him
-  const k2 = m2([{ sq: 'd4', cls: 'R' }], [{ sq: 'd6', cls: 'K', hp: 3, armour: false }]);
-  assert.equal(Math.round(E.odds(k2, 'd4', 'd6').ko * 400), 295);
+  assert.equal(c.band, 'crit'); assert.equal(c.armourCrack, null); assert.ok(c.killedDef);
+  assert.ok(r0.state.over && r0.state.over.winner === 'p1');
 });
 
 test('V2 4: XP = victim value / own value on a kill, a third of it on a blow; ranks at 1, 2, 4, 6, 9 … (§10 tuning); rank 3 = fame', () => {
