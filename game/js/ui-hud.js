@@ -190,7 +190,12 @@
     var ach = h('div.lp-ach.cc-ach');
     var kos = p.kos != null ? p.kos : (info.matchKos || 0);
     if (m3c) {
-      if (m3c.rank) ach.appendChild(h('span.ach.cc-title', { 'data-testid': 'cc-title' }, h('b', '⭐' + m3c.rank + ' ' + (m3c.rank >= 5 ? T('m3.rank.5') : T('rank.t' + m3c.rank)))));
+      // V3 round 3 (owner: V2-style ranks): ⭐ per rank («⭐4» beyond 3), the V2 title, and the attack it adds (+1 per rank)
+      if (m3c.rank) {
+        var atkN = Math.min(m3c.rank, ((BC.data && BC.data.COMBAT_M3) || {}).RANK_ATK_MAX || 5);
+        ach.appendChild(h('span.ach.cc-title', { 'data-testid': 'cc-title' }, h('b', (BC.v2ui ? BC.v2ui.starsText(m3c.rank) : '⭐' + m3c.rank) + ' ' + T('rank.t' + Math.min(5, m3c.rank)))));
+        ach.appendChild(h('span.ach.cc-atk', { 'data-testid': 'cc-rank-atk' }, h('b', '⚔ ' + T('m3.rank.atk', { n: atkN }))));
+      }
       ach.appendChild(h('span.ach.cc-wins', { 'data-testid': 'cc-wins' }, h('b', T('m3.cc.wins', { n: m3c.wins }))));
       if (m3c.robbed) ach.appendChild(h('span.ach', h('b', '👛 ' + T('m3.robbed'))));
     } else if (v2) {

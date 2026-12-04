@@ -1428,12 +1428,14 @@
       if (!S.lines) return;
       S.lines.innerHTML = '';
       if (!BC.v2ui || !lines) return;
-      var ls = BC.v2ui.linesOf(lines, role);
+      var m3l = !!S.m3lines, ls = BC.v2ui.linesOf(lines, role, m3l);
       S.lines.classList.toggle('many', ls.length > 3);              // phones: more than three lines → the icon form (board.css)
       ls.forEach(function (l) {
         // the word form, and an icon form that short phones show instead (QA #6: five worded lines covered the face at 360×640)
-        var ic = BC.v2ui.lineIcon ? BC.v2ui.lineIcon(l.kind) : null;
-        S.lines.appendChild(h('span.vl' + (l.value > 0 ? '.up' : '.dn') + '.k-' + l.kind, { 'data-kind': l.kind, 'data-v': String(l.value), title: l.txt, 'aria-label': l.txt },
+        // V3 round 3: emoji marks (⭐ Rank, as on the piece's badge)
+        var ic = m3l ? h('span.m3-li', M3_LINE_IC[l.kind] || '•') : (BC.v2ui.lineIcon ? BC.v2ui.lineIcon(l.kind) : null);
+        var up = m3l ? l.up : l.value > 0;
+        S.lines.appendChild(h('span.vl' + (up ? '.up' : '.dn') + '.k-' + l.kind, { 'data-kind': l.kind, 'data-v': String(l.value), title: l.txt, 'aria-label': l.txt },
           h('span.vl-t', l.txt), h('span.vl-i', { 'aria-hidden': 'true' }, ic, h('b', l.num))));
       });
     };
@@ -1540,10 +1542,12 @@
     var rays = h('div.res-rays');
     var dieSize = desk ? 96 : (H <= 700 ? 52 : 64);
     var sAtt = slot4('att', youIsAtt ? 'you' : 'foe', tmAtt, dieSize), sDef = slot4('def', youIsAtt ? 'foe' : 'you', tmDef, dieSize);
-    if (mechV2) {                                                // V2: the modifier lines ride on each fighter's plate
+    if (mechV2 || mechM3) {                                      // V2: the modifier lines ride on each fighter's plate (V3 round 3: Rank +N too)
       rootEl.classList.add('v2l');
+      if (mechM3) rootEl.classList.add('m3l');
       sAtt.lines = h('div.v2-lines', { 'data-testid': 'v2-lines-att' }); pAtt.appendChild(sAtt.lines);
       sDef.lines = h('div.v2-lines', { 'data-testid': 'v2-lines-def' }); pDef.appendChild(sDef.lines);
+      sAtt.m3lines = sDef.m3lines = mechM3;
     }
     var vs = h('div.vs.stroke-sm', { 'data-testid': 'vs' }, 'VS');
     var margin = h('div.margin-chip.stroke-sm', { 'data-testid': 'margin' }, '');
@@ -1651,7 +1655,7 @@
       }
       sAtt.preview(o && o.atk ? o.atk.mod : 0, o ? supAimOf(o.atk && o.atk.lines) : 0);
       sDef.preview(o && o.def ? o.def.mod : 0);
-      if (mechV2) { sAtt.setLines(o && o.atk && o.atk.lines); sDef.setLines(o && o.def && o.def.lines); }
+      if (mechV2 || mechM3) { sAtt.setLines(o && o.atk && o.atk.lines); sDef.setLines(o && o.def && o.def.lines); }
       sDef.ro.classList.toggle('pierced', !!(op && op.type === 'pierce'));
       ring.setMax(maxed());
       if (elxAtt) elxAtt.preview(op ? op.cost : 0);
@@ -1752,6 +1756,12 @@
     if (big.length && V.notice) V.notice(big.map(function (n) { return n.text; }).join(' · '), 3000);
   }
   /** V2 (docs/V2-mechanics.md §7): the VFX cell of each class skill */
+  /* V3 round 3: the battle window's modifier lines (odds().atk / def.lines kinds) as emoji marks */
+  /** V3 round 3: when Recruit opens in this match ('0:40' on a 3:00 clock) */
+  function recruitAt(s) {
+    try { var ms = E().m3.sched(s).ms.recruit, t = Math.round(ms / 1000); return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2); } catch (e) { return '0:40'; }
+  }
+  var M3_LINE_IC = { rank: '⭐', cornered: '👑', charge: '🐎', super: '⚡', theft: '💰', mired: '🟫', fog: '🌫', cap: '⛔', spear: '🔱', banner: '🚩', bound: '⛓', curse: '💀' };
   var SK2_VFX = { charge: 'fx_charge', volley: 'fx_volley', ram: 'fx_stomp', banner: 'fx_drum' };
   /** the super's own share of the attacker's mod (the ⚡ part of the readout: «13 +2 ⚡+1 = 16») */
   function supAimOf(lines) { var n = 0; (lines || []).forEach(function (l) { if (l.kind === 'special') n += l.value; }); return n; }
@@ -1877,7 +1887,7 @@
     }
     if (ev.special) C.sAtt.el.appendChild(h('span.pf-chip.sp', '⚡ +3'));
     if ((ev.super || sk2) && opUsed && opUsed.name) C.sAtt.el.appendChild(h('span.pf-chip.sp.sup', { 'data-testid': 'sup-chip' }, '⚡ ' + nameOf(opUsed.name)));
-    if (C.mechV2) { C.sAtt.setLines(ev.lines && ev.lines.att); C.sDef.setLines(ev.lines && ev.lines.def); }   // V2: the lines of the real throw
+    if (C.mechV2 || C.mechM3) { C.sAtt.setLines(ev.lines && ev.lines.att); C.sDef.setLines(ev.lines && ev.lines.def); }   // V2 / V3: the lines of the real throw
     // V5: the elixir it costs drains right-to-left (120 ms a drop) and the super's VFX plays from the attacker's side
     if (opUsed && C.elxAtt && opUsed.cost) C.elxAtt.drain(opUsed.cost, rm ? 0 : 120 * kAnim, true);
     if (opUsed && !skipped) vfxThrow(C, opUsed.slot === 'charge' ? { vfx: 'fx_charge' } : opUsed, kAnim);
@@ -2549,7 +2559,7 @@
     if (!w) return '';
     if (w === 'elixir') return T('sup.need', { n: op.missing });
     if (op.section === 'deceit' || w === 'reach') {
-      if (w === 'locked' && op.slot === 'recruit') return T('m3.why.recLocked');
+      if (w === 'locked' && op.slot === 'recruit') return T('m3.why.recLocked', { n: recruitAt(BC.match && BC.match.state) });
       var I = BC.i18n, k = 'm3.why.' + w;
       return I && I.has && I.has(k) ? T(k) : T('m3.why.status');
     }

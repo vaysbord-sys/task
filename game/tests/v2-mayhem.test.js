@@ -147,10 +147,10 @@ test('mayhem 7: generals\' quips for rank-up, Legend → Queen, a Legend slain, 
   void G;
 });
 
-test('mayhem 8: V1 is the default mechanics again; the play sheet stacks full-width buttons on phones', () => {
+test('mayhem 8: V3 "Brawl" is the default mechanics (owner round 3); the play sheet stacks full-width buttons on phones', () => {
   const UA = require('../js/ui-app.js');
-  assert.equal(UA.app.SETTINGS0.mech, 'v1');
-  assert.equal(UA.app.normMech('nope'), 'v1');
+  assert.equal(UA.app.SETTINGS0.mech, 'v3');
+  assert.equal(UA.app.normMech('nope'), 'v3');
   const css = rd('css/style.css');
   assert.match(css, /\.chooser-layer \.chooser \.ch-in\{[^}]*flex-direction:column;[^}]*align-items:stretch/);
   assert.match(css, /\.chooser-layer \.chooser \.ch-in > \.btn\{[^}]*width:100%/);

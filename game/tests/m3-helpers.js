@@ -5,7 +5,7 @@ const E = BC.engine, U = BC.util, CM = BC.data.COMBAT_M3;
 
 /** a V3 match: setup = {p1:[{sq, cls, …}], p2:[…]} (optional: the standard army when omitted) */
 function mk(setup, extra) {
-  const cfg = Object.assign({ tier: 'v4', mech: 'v3', seed: 11, mode: 'hotseat', clock: { ms: 300000 } }, extra || {});
+  const cfg = Object.assign({ tier: 'v4', mech: 'v3', seed: 11, mode: 'hotseat', clock: { ms: CM.SCHED.ms } }, extra || {});   // round 3: the 3:00 V3 clock
   if (setup) cfg.setup = setup;
   return E.newMatch(cfg);
 }

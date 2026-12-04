@@ -17,9 +17,10 @@ function movesFrom(s, sq) { return E.legalActions(s).filter(function (a) { retur
 
 test('m3 §14.12: a slot telegraphs for 2 plies, then lands at the boundary of landsAt', function () {
   let s = mk({ p1: [KA, { sq: 'c4', cls: 'N' }, { sq: 'd4', cls: 'P' }, { sq: 'e4', cls: 'P' }], p2: [KH, { sq: 'c5', cls: 'N' }, { sq: 'd5', cls: 'P' }, { sq: 'e5', cls: 'P' }] }, { clock: null });
-  for (let k = 0; k < 28; k++) s = E.apply(s, quietMove(s)).state;
+  const M0 = CM.PHASE_PLY.mayhem;                  // round 3: Mayhem at 0:50 of a 3:00 match = ply 33
+  for (let k = 0; k < M0; k++) s = E.apply(s, quietMove(s)).state;
   const pd = E.m3.pending(s);
-  assert.ok(pd && pd.kind === 'rain' && pd.landsAt === 30 && pd.plies === 2);
+  assert.ok(pd && pd.kind === 'rain' && pd.landsAt === M0 + 2 && pd.plies === 2);
   assert.ok(pd.tiles.every(function (t) { return s.m3.cell[idx(t)] & 8; }), 'telegraphed tiles are flagged');
   assert.strictEqual(s.m3.zones.length, 0);
   s = E.apply(s, quietMove(s)).state;

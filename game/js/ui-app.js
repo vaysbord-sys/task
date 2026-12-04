@@ -432,14 +432,14 @@
 
   var VIEWS = ['cinematic', 'hybrid', 'classic'];
   var SETTINGS0 = { v: 1, volume: 0.7, muted: false, vibration: true, speed: 'normal', reducedMotion: false, view: 'cinematic', cries: false, battleAuto: 2,
-    boardMode: 'v1', advisor: true, mech: 'v1' };
+    boardMode: 'v1', advisor: true, mech: 'v3' };
   function normView(v) { return VIEWS.indexOf(v) >= 0 ? v : 'cinematic'; }
   /* V5:board — board mode V1 (one view for everyone) / V2 (the side to move turns into chess pieces, the rest stay heroes) */
   var BOARD_MODES = ['v1', 'v2'];
   function normBoardMode(v) { return BOARD_MODES.indexOf(v) >= 0 ? v : 'v1'; }
-  /* V2 (docs/V2-mechanics.md): the rules version of new v4 matches — V1 (default again, owner 2026-12-04) / V2 */
+  /* V2 (docs/V2-mechanics.md): the rules version of new v4 matches — V3 "Brawl" is the default (owner 2026-12-04 round 3) */
   var MECHS = ['v1', 'v2', 'v3'];          // V3 "Brawl" (docs/V3-mechanics.md §11): the third segment
-  function normMech(v) { return MECHS.indexOf(v) >= 0 ? v : 'v1'; }
+  function normMech(v) { return MECHS.indexOf(v) >= 0 ? v : 'v3'; }
   var LESSON_IDS = ['move', 'fight', 'special', 'win'];
   function progress0() {
     return { v: 1, matches: 0, wins: 0, draws: 0, lossStreak: 0, career: {}, cardsUnlocked: false, tutorialDone: false, lastSetup: null, hints: {},
@@ -714,8 +714,12 @@
     var TI = BC.data.TIERS;
     return TI.v4 ? 'v4' : (TI.v3 ? 'v3' : (TI.basic ? 'basic' : 1));     // V4 §0.2 R12: every new match is tier v4
   }
-  function matchMs() {
+  /** the match clock: 5:00, a V3 "Brawl" match 3:00 (round 3: COMBAT_M3.SCHED.ms); ?clock=<seconds> overrides (300 = the old 5:00
+   *  V3 match, its schedule stretched by E.m3.sched) */
+  function matchMs(mech) {
     if (params.clock != null && isFinite(+params.clock) && +params.clock > 0) return Math.round(+params.clock * 1000);
+    var C3 = BC.data && BC.data.COMBAT_M3;
+    if (mech === 'v3' && C3 && C3.SCHED) return C3.SCHED.ms;
     return (BC.data && BC.data.MATCH_MS) || 300000;
   }
   function deckFor(army) { var A = BC.data.ARMIES[army]; return ((A && (A.deck || A.starter)) || []).slice(); }
@@ -751,7 +755,7 @@
     var armies = {}; armies[humanSide] = army; armies[aiSide] = rival;
     var ai = { p1: null, p2: null }; if (!hot) ai[aiSide] = opts.opponent && opts.opponent !== 'hotseat' ? opts.opponent : 'veteran';
     var cfg = { board: 'sekigahara8', tier: tier, mode: hot ? 'hotseat' : 'ai', armies: armies, ai: ai,
-      human: hot ? ['p1', 'p2'] : [humanSide], seed: seed, speed: speed(), clock: { ms: matchMs() } };
+      human: hot ? ['p1', 'p2'] : [humanSide], seed: seed, speed: speed(), clock: { ms: matchMs(tier === 'v4' ? mech : 'v1') } };
     if (tier === 'v4') cfg.mech = mech;
     if (BC.data.TIERS[tier] && BC.data.TIERS[tier].cards) { cfg.decks = { p1: deckFor(armies.p1), p2: deckFor(armies.p2) }; }
     var st = E().newMatch(cfg);
@@ -879,7 +883,7 @@
     if (!opts.ai) action = decorate(action);
     /* V3 "Brawl" (docs/V3-mechanics.md §1): every action applied in the live match carries the elapsed playing time a.t
        (the engine keeps s.m3.t = max(s.m3.t, a.t)); AI search and hypothetical applies never carry one */
-    if (M.state.m3 && clock.live() && M.state.cfg.clock && action.t == null) action = Object.assign({}, action, { t: Math.max(0, Math.round((M.state.cfg.clock.ms || matchMs()) - clock.left())) });
+    if (M.state.m3 && clock.live() && M.state.cfg.clock && action.t == null) action = Object.assign({}, action, { t: Math.max(0, Math.round((M.state.cfg.clock.ms || matchMs('v3')) - clock.left())) });
     var prev = M.state, res;
     try { res = E().apply(prev, action); }
     catch (e) { haptic([20, 40, 20]); if (M.view && M.view.nudge) M.view.nudge(); return false; }
@@ -1597,11 +1601,11 @@
   // ------------------------------------------------------------------ the 5-minute match clock (V3 D1, D2, §4.1)
   /* UI-owned wall time; the engine never reads it. Runs only for a live V3 Quick / vs Friend match with no hold reason.
      Reasons: cine (battle screen), menu (☰ / pause), sheet (character card), history (history board), hidden (tab), timeup. */
-  var CL = { ms: null, total: null, holds: {}, t0: null, timer: null, watch: null, fns: [], lastSec: null, started: false, firing: false };
+  var CL = { ms: null, total: null, holds: {}, t0: null, bt0: null, timer: null, watch: null, fns: [], lastSec: null, started: false, firing: false };
   function now() { return (win().performance && win().performance.now) ? win().performance.now() : Date.now(); }
   var clock = {
     /** ms left (null when this match has no clock) */
-    left: function () { if (CL.ms == null) return null; return Math.max(0, CL.t0 != null ? CL.ms - (now() - CL.t0) : CL.ms); },
+    left: function () { if (CL.ms == null) return null; return Math.max(0, CL.t0 != null ? CL.ms - (now() - CL.t0) : (CL.bt0 != null ? CL.ms - (now() - CL.bt0) : CL.ms)); },
     total: function () { return CL.total; },
     live: function () { return CL.ms != null && !!M.state && !M.state.over; },
     running: function () { return clock.live() && CL.started && CL.t0 != null; },
@@ -1612,7 +1616,7 @@
     onTick: function (fn) { CL.fns.push(fn); return function () { CL.fns = CL.fns.filter(function (f) { return f !== fn; }); }; },
     start: function () { if (CL.ms == null || CL.started) return; CL.started = true; sync(); tick(); },
     reset: function (ms) {
-      CL.ms = ms == null ? null : Math.max(0, ms); CL.total = CL.ms; CL.t0 = null; CL.started = false; CL.firing = false; CL.lastSec = null;
+      CL.ms = ms == null ? null : Math.max(0, ms); CL.total = CL.ms; CL.t0 = null; CL.bt0 = null; CL.started = false; CL.firing = false; CL.lastSec = null;
       var keep = {}; if (CL.holds.hidden) keep.hidden = 1; CL.holds = keep;
       sync(); emit();
     },
@@ -1621,18 +1625,43 @@
   function settle() { if (CL.t0 != null) { CL.ms = clock.left(); CL.t0 = null; } }
   /* safety net: any battle screen, history board or sheet on top of the match holds the clock ('overlay'), even when the
      code that opened it did not call pause() itself */
-  var OVERLAY_SEL = '.cine, .hist, .layer:not(.out)';
+  var OVERLAY_SEL = '.hist, .layer:not(.out)', CINE_SEL = '.cine';     // a battle screen holds as 'cineov' (V3: charged, below)
   function watchOverlays() {
     var want = CL.ms != null && CL.started && !!M.state && !M.state.over && hasDOM;
     if (want && !CL.watch) CL.watch = setInterval(function () {
       if (!(CL.ms != null && CL.started && M.state && !M.state.over)) { clearInterval(CL.watch); CL.watch = null; return; }
-      var on = !!document.querySelector(OVERLAY_SEL);
+      var on = !!document.querySelector(OVERLAY_SEL), cn = !!document.querySelector(CINE_SEL);
       if (on && !CL.holds.overlay) clock.pause('overlay');
       else if (!on && CL.holds.overlay) clock.resume('overlay');
+      if (cn && !CL.holds.cineov) clock.pause('cineov');
+      else if (!cn && CL.holds.cineov) clock.resume('cineov');
     }, 150);
+  }
+  /* V3 round 3 (owner: a 3-minute match): in a Brawl match the 3:00 is real time. A battle screen still holds the clock (time-up
+     never lands mid-fight), but its length is charged to the clock when it closes; menus, the history board, the promotion
+     picker and a hidden tab stay free. CL.bt0 = when the charged hold began. */
+  var CHARGED = { cine: 1, cineov: 1 };
+  function charging() {
+    if (CL.ms == null || !CL.started || !M.state || !M.state.m3 || M.state.over) return false;
+    var ks = Object.keys(CL.holds);
+    return ks.length > 0 && ks.every(function (k) { return CHARGED[k]; });
+  }
+  function chargeSync() {
+    var on = charging();
+    if (on && CL.bt0 == null) CL.bt0 = now();
+    else if (!on && CL.bt0 != null) {
+      CL.ms = Math.max(0, CL.ms - (now() - CL.bt0)); CL.bt0 = null;
+      if (CL.ms <= 0) setTimeout(lateTimeUp, 0);
+    }
+  }
+  function lateTimeUp() {
+    if (CL.ms == null || CL.ms > 0 || CL.firing || !CL.started || !M.state || M.state.over || CL.bt0 != null) return;
+    if (M._playing) { setTimeout(lateTimeUp, 150); return; }
+    emit(); M.timeUp();
   }
   function sync() {
     watchOverlays();
+    chargeSync();
     var run = CL.ms != null && CL.started && !!M.state && !M.state.over && !Object.keys(CL.holds).length && CL.ms > 0;
     if (run && CL.t0 == null) CL.t0 = now();
     if (!run) settle();
@@ -1651,7 +1680,7 @@
       CL.lastSec = sec; emit();
       if (clock.running() && sec <= 10 && sec > 0) sound('clockTick', { rate: sec <= 3 ? 1.15 : 1 });
     }
-    if (l <= 0 && CL.started && !CL.firing && M.state && !M.state.over) {
+    if (l <= 0 && CL.started && !CL.firing && M.state && !M.state.over && CL.bt0 == null) {
       settle(); CL.ms = 0;
       if (M._playing) return;            // a move is still sliding: try on the next tick
       M.timeUp();
@@ -1964,6 +1993,8 @@
       settings.mech = normMech(settings.mech);                                   // V2 (docs/V2-mechanics.md)
       /* V2 fix: one-time move back to V1 (the old default was V2); a later explicit V2 pick sticks (mechV3 stays true) */
       if (!settings.mechV3) { settings.mech = 'v1'; settings.mechV3 = true; }
+      /* V3 round 3 (owner): one-time move of every save to V3 "Brawl", the new default; a later explicit V1 / V2 pick sticks */
+      if (!settings.mechR3) { settings.mech = 'v3'; settings.mechR3 = true; }
       if (typeof settings.advisor !== 'boolean') settings.advisor = true;
       progress = migrateProgress(Object.assign(progress0(), load(KEYS.progress) || {}));
       api.progress = progress;

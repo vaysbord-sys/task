@@ -75,7 +75,7 @@ var V3_HISTORIC = {
 /** phase banners and the phase chip (§1, §11) */
 var V3_PHASES = {
   chess: {
-    name: ['CHESS MINUTE', 'ШАХМАТНАЯ МИНУТА'],
+    name: ['CHESS OPENING', 'ШАХМАТНЫЙ ДЕБЮТ'],
     chip: ['CHESS', 'ШАХМАТЫ'],
     sub: ['Classic duels. Think two moves ahead.', 'Честные поединки. Думай на два хода вперёд.'],
     color: '#6C7BD9'
@@ -83,7 +83,7 @@ var V3_PHASES = {
   brawl: {
     name: ['BRAWL!', 'СВАЛКА!'],
     chip: ['BRAWL', 'СВАЛКА'],
-    sub: ['Rob, reserves, spells, supers · Recruit at 1:30', 'Грабёж, резерв, чары, суперудары · вербовка с 1:30'],
+    sub: ['Theft, reserves, spells, supers · Recruit at {n}', 'Кража, резерв, чары, суперудары · вербовка с {n}'],
     color: 'var(--orange)'
   },
   recruit: {
@@ -93,7 +93,7 @@ var V3_PHASES = {
   mayhem: {
     name: ['MAYHEM!', 'ХАОС!'],
     chip: ['MAYHEM', 'ХАОС'],
-    sub: ['Nature joins the war every 30 s', 'Каждые 30 секунд в войну вступает природа'],
+    sub: ['Nature strikes every {s} s · spells and gold every {n} s', 'Природа бьёт каждые {s} с · чары и золото каждые {n} с'],
     color: '#E5484D'
   }
 };
@@ -137,7 +137,7 @@ var V3_EVENTS = {
 var V3_QUIPS = {
   tokugawa: {
     phaseChess: [
-      ['deadpan', 'One minute of chess. Then we do it my way.', 'Минута шахмат. Потом — по-моему.'],
+      ['deadpan', 'Half a minute of chess. Then my way.', 'Полминуты шахмат. Потом — по-моему.'],
       ['heroic', 'Ranks straight, spears up. As Lord Ieyasu likes.', 'Ряды ровно, копья вверх. Как любит Иэясу.'],
       ['deadpan', 'A calm opening. I\'ll pretend to enjoy it.', 'Спокойный дебют. Сделаю вид, что мне нравится.']
     ],
@@ -489,7 +489,7 @@ var V3_QUIPS = {
   _default: {
     phaseChess: [
       ['deadpan', 'A calm start, milord. Enjoy it. Briefly.', 'Спокойное начало, милорд. Ненадолго.'],
-      ['heroic', 'The chess minute, milord. Think first.', 'Шахматная минута, милорд. Сначала думаем.']
+      ['heroic', 'The chess opening, milord. Think first.', 'Шахматный дебют, милорд. Сначала думаем.']
     ],
     phaseBrawl: [
       ['gloat', 'The brawl begins, milord. Purses out.', 'Началась свалка, милорд. Доставайте кошели.'],
@@ -654,7 +654,7 @@ var V3_I18N = [
   ['m3.promo.title', 'Veteran! Choose a new class', 'Ветеран! Выберите новый класс'],
   ['m3.promo.queen', 'Crown a Queen?', 'Короновать ферзём?'],
   ['m3.promo.keep', 'Stay as is', 'Остаться'],
-  ['m3.rank.5', 'Hero of History', 'Герой истории'],
+  ['m3.rank.5', 'Immortal of History', 'Бессмертный'],
   ['m3.st.mired', 'Mired', 'Увяз'],
   ['m3.st.stunned', 'Stunned', 'Оглушён'],
   ['m3.st.bound', 'Bound', 'Связан'],

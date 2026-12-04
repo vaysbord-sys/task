@@ -68,7 +68,8 @@ test('m3 §2: the modifier table (rank A, rank-5 D, cornered King, Spear wall, B
   assert.strictEqual(E.odds(r, 'd4', 'e6').atk.mod, 1);
   const s = mk({ p1: [K1, { sq: 'd4', cls: 'N', wins: 4 }], p2: [K2, { sq: 'e6', cls: 'N', wins: 5 }] });
   const o = E.odds(s, 'd4', 'e6');
-  assert.strictEqual(o.atk.mod, 3, 'rank 4 still gives +3 A (cap at rank 3)');
+  assert.strictEqual(o.atk.mod, 4, 'round 3: rank 4 gives +4 A (+1 per rank, like V2)');
+  assert.deepStrictEqual(o.atk.lines.filter(function (l) { return l.kind === 'rank'; }).map(function (l) { return l.value; }), [4], 'the battle window shows «Rank +4»');
   assert.strictEqual(o.def.mod, 1, 'rank 5 gives +1 D');
   // Spear wall: a pawn with a friendly pawn next to it: +2 D
   const p = mk({ p1: [K1, { sq: 'd4', cls: 'P' }], p2: [K2, { sq: 'e5', cls: 'P' }, { sq: 'f5', cls: 'P' }] });

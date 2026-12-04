@@ -46,14 +46,15 @@
   }
   /** V2 breakdown lines (odds().atk.lines / def.lines, combat event lines.att / lines.def) → labelled chips; side 'att' | 'def'.
    *  Only the V2 kinds the readout explains (§3–§4, §7); the King's DEF +2 shows as «DEF +2». */
-  function linesOf(lines, side) {
+  function linesOf(lines, side, m3) {
     var want = side === 'def' ? LINE_DEF : LINE_ATT, out = [];
     (lines || []).forEach(function (l) {
-      if (!l || !l.value || want.indexOf(l.kind) < 0) return;
-      var label = T('v2.line.' + l.kind);
+      if (!l || !l.value || (!m3 && want.indexOf(l.kind) < 0)) return;
+      var label = m3 ? T('m3.line.' + l.kind) : 'm3.line.' + l.kind;          // V3 round 3: every V3 line (Rank +N first)
+      if (label === 'm3.line.' + l.kind) label = T('v2.line.' + l.kind);
       if (label === 'v2.line.' + l.kind) label = l.label || l.kind;
-      var v = l.value, sign = side === 'def' ? (l.kind === 'exposed' || l.kind === 'cap' ? (v < 0 ? '−' : '+') : '+') : (v < 0 ? '−' : '+');
-      out.push({ kind: l.kind, label: label, value: v, txt: label + ' ' + sign + Math.abs(v), num: sign + Math.abs(v) });
+      var v = l.value, sign = side === 'def' && !m3 ? (l.kind === 'exposed' || l.kind === 'cap' ? (v < 0 ? '−' : '+') : '+') : (v < 0 ? '−' : '+');
+      out.push({ kind: l.kind, label: label, value: v, txt: label + ' ' + sign + Math.abs(v), num: sign + Math.abs(v), up: side === 'def' ? v < 0 : v > 0 });
     });
     return out;
   }

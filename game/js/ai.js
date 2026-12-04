@@ -2299,7 +2299,7 @@
   // combat actions, 0.5–2 recruit attempts a match) · chessAtk = the chess-minute bonus for an even-or-better attack (no
   // volley) and chessJit = a seeded ± jitter on the chess-minute root ranking (opening variety: the minute is not one fixed line)
   // · rookieMinor = the rookie's random rob / recruit chance, rookieRecruit = the share of recruits it keeps in that pool
-  const TUNE3 = { el: 0.1, spell: 0.6, skill: 0.45, zone: 0.6, fog: 0.3, rank: 0.5, bounty: 0.5, tempo: 0.5, qtax: 0.2, robT: 0.6, recruitT: 1.6, chessAtk: 2.0, chessJit: 0.2, rookieMinor: 0.15, rookieRecruit: 0.4 };
+  const TUNE3 = { el: 0.1, spell: 0.6, skill: 0.45, zone: 0.6, fog: 0.3, rank: 0.5, bounty: 0.5, tempo: 0.5, qtax: 0.2, robT: 0.6, recruitT: 1.6, chessAtk: 2.0, chessJit: 0.2, rookieMinor: 0.15, rookieRecruit: 0.4, buyMinor: 0.35, buyPawn: 0.75, kingBind: 1.0 };
   const LO3 = { cards: false, strikes: false, fate: false, skills: false, skills2: true, supers: true, spells: false, robs: true, drops: true };
   const LO3R = { cards: false, strikes: false, fate: false, skills: false, skills2: false, supers: false, spells: false, robs: false, drops: false };
   function goldVal3(g) { return 0.4 * Math.min(g, 12) + 0.15 * Math.max(0, g - 12); }
@@ -2309,7 +2309,8 @@
     if (hp <= 0) return 0;
     return BV3[p.cls] * (0.4 + 0.6 * hp / p.maxHp) + TUNE3.rank * ((p.m3 && p.m3.rank) || 0);
   }
-  function due3(s, ms, ply) { return (!!s.cfg.clock && s.m3.t >= ms) || s.ply >= ply; }
+  /** round 3: a share of the match is behind us (E.m3.sched scales the 3:00 table to this clock; clock or ply column) */
+  function late3(s, frac) { const SC = E().m3.sched(s); return (!!s.cfg.clock && s.m3.t >= frac * SC.T) || s.ply >= frac * SC.ply.end; }
   /** expected gain of the attack a → d for its attacker (exact rows; backfire and King blows priced in) */
   function gain3(s, a, d, opts) {
     const X_ = X(), att = s.board[a], def = s.board[d];
@@ -2467,13 +2468,14 @@
         const w = E_.apply(s, { type: 'spell', at: sq }, SIM), ev = w.events.filter(function (e) { return e.t === 'm3spell'; })[0];
         (ev ? ev.hits : []).forEach(function (h) {
           const j = X_.I(s, h.from || h.sq), p = s.board[j];
-          if (!p) return;
+          if (!p || h.king) return;
           const v = v3(p);
           sc += 0.4 * v + (reach[j] ? 0.3 * v : 0);
           if (h.effect === 'slam') sc += h.killed ? v : 0.3 * v;
         });
       } else pv.targets.forEach(function (tsq) {
         const j = X_.I(s, tsq), p = s.board[j], v = v3(p);
+        if (p.cls === 'K' && (id === 'nagapasha' || id === 'kamikaze')) return;     // a King inside: priced by TUNE3.kingBind below
         if (id === 'nagapasha') sc += 0.4 * v + (reach[j] ? 0.3 * v : 0);
         else if (id === 'warCurse') sc += 0.35 * v;
         else {
@@ -2483,19 +2485,20 @@
           else sc += pKo * v + pWound * 0.3 * v;
         }
       });
+      if (TUNE3.kingBind) sc += TUNE3.kingBind * (pv.kings || []).length;            // round 3: a Bound enemy King cannot run
       if (!best || sc > best.score + 1e-9) best = { at: sq, score: sc };
     });
     if (!best) return null;
-    const ph = E_.m3.phase(s), soon = ph.nextMinute.ply - s.ply <= 7 || (!!s.cfg.clock && ph.nextMinute.ms - s.m3.t <= 20000);
+    const ph = E_.m3.phase(s), nt = ph.nextTick, soon = nt.ply - s.ply <= Math.ceil(nt.per.ply / 2) || (!!s.cfg.clock && nt.ms - s.m3.t <= nt.per.ms / 3);
     if (best.score >= 1.5 || (soon && best.score >= 0.5)) return { action: { type: 'spell', at: best.at }, score: best.score };
     return null;
   }
   /** §10 pre-filters: recruits above the p floor; drops by the buy rules on ≤ 6 squares per class */
   function prefilter3(s, acts) {
     const E_ = E(), X_ = X(), me = s.turn, opp = other(me), P = s.players[me].m3, g = P.gold, N = s.size;
-    const late30 = due3(s, 180000, 42), late45 = due3(s, 270000, 63);
-    // V3 round 2: the buy rules follow the data prices (rook when affordable · a minor after 3:00 or with rook money · a pawn when
-    // gold would otherwise be wasted near the cap, or after 4:30)
+    const late30 = late3(s, TUNE3.buyMinor), late45 = late3(s, TUNE3.buyPawn);
+    // V3 round 2: the buy rules follow the data prices (rook when affordable · a minor late (round 3: past TUNE3.buyMinor of the
+    // match) or with rook money · a pawn when gold would otherwise be wasted near the cap, or past TUNE3.buyPawn)
     const PR = D.COMBAT_M3.PRICE, cap = D.COMBAT_M3.GOLD.cap;
     const allow = { R: g >= PR.R, N: g >= PR.N && (late30 || late45 || g >= PR.R), B: g >= PR.B && (late30 || late45 || g >= PR.R), P: g >= PR.P && (g >= cap - 4 || late45) };
     const drops = {}, out = [];

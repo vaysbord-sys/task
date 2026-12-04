@@ -1,14 +1,15 @@
 # Game mechanics V3 "Brawl": implementable spec (lead design, 2026-12-04)
 
-**Owner's vision:** V3 starts as chess and quickly turns into a brawl.
-- **Minute 1:** chess.
-- **Minute 2:** brawl. You can rob, recruit and call reserves.
-- **Minute 3 onwards:** mayhem. Every 30 s nature strikes, and each commander casts a spell once a minute.
+**Owner's vision:** V3 starts as chess and quickly turns into a brawl. Round 3 (owner, 2026-12-04): V3 is the **default** mechanics and a match is a **3-minute** sprint (§1).
+- **0:00–0:30:** the chess opening.
+- **0:30:** brawl. Strike + Theft, auto-loot and the elixir unlock; reserves can be called. Recruit opens at 0:40.
+- **0:50 onwards:** mayhem. Nature strikes every 15 s (an earthquake every 30 s); a spell charge and a gold chest every 30 s; the elixir fills faster.
 - **Throughout:** ranks with names, class promotion and the elixir. About 75 % of attacks kill, so matches stay short.
 - **Requirements:** playable on a 360 px phone, historically flavoured, no real-world brands.
 
 **Scope and selection:**
 - V3 is the third value of the Mechanics toggle: `cfg.mech === 'v3'`.
+- **Default (round 3):** `SETTINGS0.mech = 'v3'` and `normMech` falls back to `'v3'`. Every saved settings object is moved to V3 **once** (flag `settings.mechR3`, applied after the older `mechV3` move to V1); an explicit V1 / V2 pick made after that is saved with the flag and sticks.
 - Same scope as V2: tier `v4` matches (Quick play, vs Friend, campaign skirmishes). Lessons and tutorial stay V1.
 - V1 (`docs/MECHANICS-V1.md`, frozen) and V2 (`docs/V2-mechanics.md`) are untouched. Every existing test must still pass.
 
@@ -27,36 +28,41 @@ Flavour data (spells, phase and event strings, historic names, all quips, new i1
 
 ## 1. Phases and clock
 
-**Match clock.** The 5:00 countdown (`MATCH_MS = 300000`) is owned by the UI. It already pauses during the battle screen and cinematics. The engine stays deterministic as follows:
-- The UI stamps every action it applies in the live match with `a.t = MATCH_MS − clock.left()` (elapsed playing time, ms).
+**Match clock (round 3).** A V3 match runs a **3:00** countdown (`COMBAT_M3.SCHED.ms = 180000`; V1 / V2 keep `MATCH_MS = 300000`; `?clock=` still overrides). There is no clock setting in the app, so there is no 5-minute option on screen, but the schedule stretches to any clock length (below). The engine stays deterministic as follows:
+- The UI stamps every action it applies in the live match with `a.t = clock.total − clock.left()` (elapsed playing time, ms).
 - The engine keeps `s.m3.t = max(s.m3.t, a.t || 0)`.
 - AI search and hypothetical applies carry no `t`, so they never move time.
 - Replays carry `t`, so they reproduce exactly.
-- **Ply fallback:** a threshold fires when **either** `s.m3.t ≥ ms` **or** `s.ply ≥ ply` holds, whichever comes first. The measured pace is about 15 plies per clock-minute, so the fallback uses 14 plies = 1 minute.
-- **Live timed matches (QA tuning):** once an action carries `a.t` in a clocked match (`s.m3.stamped`), only the ms column applies. The real pace was about 30 plies per clock-minute (the clock pauses during battle screens), so the ply fallback made phases and events come twice as early as the chip said. `ROUND_CAP_V3` is then raised ×5 so the clock, not the headless cap, ends the match.
-- **Untimed matches** use only the ply column and keep cycling the event schedule after "5:00". The existing end rules of the tier apply.
+- **Battle time is charged (round 3, V3 only).** The battle screen (`.cine`, and a cinematic layered over it) still holds the clock while it is open, so time never runs out mid-fight, but its length is taken off the clock when it closes (`CHARGED = {cine, cineov}` in `js/ui-app.js`); a time-up that falls inside the battle fires right after it. A menu or pause over the battle stays free. So 3:00 on the chip is ≈ 3 minutes of real play. V1 / V2 battles still hold the clock for free.
+- **Ply fallback:** a threshold fires when **either** `s.m3.t ≥ ms` **or** `s.ply ≥ ply` holds. The ply column assumes the real UI pace of **1.5 s per ply** (`SCHED.plyMs`; ≈ 1.5 s a move plus ≈ 6 s a battle averages out near it once battles are charged).
+- **Live timed matches:** once an action carries `a.t` in a clocked match (`s.m3.stamped`), only the ms column applies. `ROUND_CAP_V3` is then raised ×5 so the clock, not the headless cap, ends the match.
+- **Untimed / headless matches** use only the ply column; the round cap is `max(ROUND_CAP_V3, ⌈ply.end / 2⌉)` and the event schedule keeps cycling after the end mark.
+
+**The schedule table (`COMBAT_M3.SCHED`):** `{ ms:180000, open:30000, recruit:10000, mayhem:20000, slot:15000, tick:30000, plyMs:1500 }`.
+- The chess opening is always `open` = 0:30. Everything after it scales by `f = (T − open) / (ms − open)` for a clock of T ms (`E.m3.schedFor(T)`; 3:00 → f = 1, 5:00 → f = 1.8).
+- Recruit at `open + recruit·f`, Mayhem at `open + mayhem·f`, event slot k at `mayhem + slot·f·k`, grant tick k (k ≥ 2) at `mayhem + tick·f·(k − 2)`; tick 1 is the Brawl mark.
+- The ply of a mark is `round(ms / 1500)`.
+- The flat names `PHASE_MS`, `PHASE_PLY`, `SLOT_MS`, `SLOT_PLY`, `TICK_MS`, `TICK_PLY` are derived for 3:00 (docs, tests); the engine always reads the scaled table.
+- API: `E.m3.sched(s)`, `E.m3.schedFor(ms)`, `E.m3.due(s, ms)`; `E.m3.phase(s)` returns `nextTick {k, ms, ply, per:{ms, ply}}` and `nextSlot`.
 
 **When thresholds are checked.** At every ply boundary (in `endTurn`, after the action resolves and before the next side moves).
-- At most **one** scheduled world event fires per boundary.
+- At most **one** scheduled world event fires per boundary, and at most one is pending: an event is telegraphed 2 plies ahead (`TELEGRAPH_PLIES`), so each side always gets a move before it lands.
 - If two event slots are due at once (a long think), only the later one fires and the earlier one is marked skipped.
 - Phase changes, charges and the war chest are never skipped. They all apply at the same boundary.
 
-| Elapsed | Ply | What happens |
-|---|---|---|
-| 0:00 | 0 | **CHESS MINUTE** banner. Moves, attacks and class skills. Elixir fills but is locked. |
-| 1:00 | 14 | **BRAWL!** banner. Unlocks Rob, reserve drops and elixir supers. Spell charge 1. War chest +2 gold. Class skills recharge. |
-| 1:30 | 21 | "Recruit unlocked" toast. Recruit unlocks. |
-| 2:00 | 28 | **MAYHEM!** banner. Spell charge. War chest +2. Class skills recharge. **Event slot 0: Downpour** (always first: the easiest to learn). |
-| 2:30 | 35 | Event slot 1: **Earthquake** |
-| 3:00 | 42 | Spell charge, war chest +2. Event slot 2: random weather |
-| 3:30 | 49 | Event slot 3: **Earthquake** |
-| 4:00 | 56 | Spell charge, war chest +2. Event slot 4: random weather |
-| 4:30 | 63 | Event slot 5: **Earthquake** |
-| 5:00 | 70 | Time up: the existing timeUp flow with V3 scoring (§4) |
+| Elapsed (3:00) | Ply | 5:00 clock | What happens |
+|---|---|---|---|
+| 0:00 | 0 | 0:00 | **CHESS OPENING** banner. Moves, attacks and class skills. Elixir fills but is locked. |
+| 0:30 | 20 | 0:30 | **BRAWL!** banner. Unlocks Theft, Strike + Theft, auto-loot, reserve drops and elixir supers. Spell charge 1. Chest +1. Class skills recharge. |
+| 0:40 | 27 | 0:48 | "Recruit open" toast. Recruit unlocks. |
+| 0:50 | 33 | 1:06 | **MAYHEM!** banner. Spell charge, chest +1. Class skills recharge. Elixir +1 every own turn from now. **Event slot 0: Downpour.** |
+| 1:05 | 43 | 1:33 | Event slot 1: **Earthquake** |
+| 1:20 | 53 | 2:00 | Spell charge, chest +1. Slot 2: random weather |
+| 1:35 · 1:50 · 2:05 · 2:20 · 2:35 · 2:50 | … | every 27 s | Slots 3–8, alternating **Earthquake** / weather; spell charge + chest at 1:50, 2:20, 2:50 |
+| 3:00 | 120 | 5:00 | Time up: the existing timeUp flow with V3 scoring (§4) |
 
 **Event schedule rules:**
-- Slot k is due at `120000 + 30000·k` ms or ply `28 + 7·k`.
-- Even slots are weather; odd slots are earthquakes. So there is a natural event every 30 s and an earthquake every minute, as the owner asked.
+- Odd slots are earthquakes, even slots weather: a natural event every 15 s and an earthquake every 30 s.
 - **Weather deck** (seeded with `s.rng`):
   - Slot 0 is always Downpour.
   - Later weather slots draw from a shuffled deck of `[storm, gale, tsunami, fog]`.
@@ -64,8 +70,10 @@ Flavour data (spells, phase and event strings, historic names, all quips, new i1
   - The same kind never comes twice in a row.
 
 **Announcements:**
-- **Phase banners** reuse `.twist` and do **not** block input or hold the clock (§11).
+- **Phase banners** reuse `.twist` and do **not** block input or hold the clock (§11). The banner lines fill in the live schedule ("Recruit at 0:40", "Nature strikes every 15 s · spells and gold every 30 s").
 - **Event landing VFX** is a short cinematic. It holds the clock and lasts ≤ 1400 ms × `speedK`.
+
+**Before round 3:** a 5:00 clock with the chess minute to 1:00, Brawl 1:00, Recruit 1:30, Mayhem 2:00, events every 30 s, a spell charge and war chest +2 each minute, a 14-ply minute, and battle screens that held the clock for free (≈ 60 plies a match).
 
 ---
 
@@ -194,7 +202,7 @@ Every option is chosen **inside the battle window** (the screen with the spinnin
 **Gold:**
 - Each side starts with 0. The cap is **24**; anything above is lost.
 - **Income:**
-  - **War chest:** +2 at 1:00, 2:00, 3:00 and 4:00 (8 in total, even for a passive player).
+  - **War chest (round 3):** +1 at every grant tick (0:30, 0:50, then every 30 s), at most 6 a match (`GOLD.chestTicks`): 6 gold, even for a passive player. Was +2 at each minute mark.
   - **Auto-loot (round 2):** every blow that wounds or kills robs at once: the attacker gets `1 + ⌊value/2⌋ + victim rank` (P 1 · N/B 2 · R 3 · Q 5, King 3; `LOOT`). A backfire that hurts the attacker lets the defender loot it. Smaller than a Theft.
   - **Theft:** §3.1; **Strike + Theft:** §3.3 (the Theft purse instead of the loot).
   - **Kill bounty:** score only now (the loot already counts the victim's rank).
@@ -215,7 +223,9 @@ Every option is chosen **inside the battle window** (the screen with the spinnin
   - **Art:** the roster entry of the first captured own piece of that class, or else the army's first roster piece of that class. It is labelled "Reserve".
   - A dropped pawn moves like any pawn of its side and may double-step from its own second rank.
 
-**Pacing check (round 2):**
+**Pacing check (round 3, 3:00):** the 96-game veteran sim (§14) gives per side ≈ 26.7 gold in (chest 5.0, loot 9.6, Theft purses 12.1), 18.9 spent, **7.8 left** (round 2: ≈ 23 left in total per side on a 5:00 clock), 1.8 drops per side and nothing lost to the cap.
+
+**Pacing check (round 2, 5:00 clock):**
 - A passive player has 4 gold at 2:00 and a pawn at 2:30–3:00.
 - Two wounding blows, a Theft and the war chest by 2:00 give 4 + 2 × 2 + 5 = 13, which buys a knight.
 - The 24-game veteran sim (§14.17) gives ≈ 92 gold in per match (both sides: chest 15, loot 42, Theft purses 35) and 2.6 drops per side.
@@ -230,16 +240,19 @@ Every option is chosen **inside the battle window** (the screen with the spinnin
 ## 5. Ranks, bounty and class promotion
 
 **Rank:** rank = the piece's **wins this match** (kills plus successful recruits), capped at 5. Rob, spell and event damage do not count.
-- The rank star badge and floater reuse V2's.
-- Titles reuse i18n `rank.t1..t4`, plus the new `m3.rank.5` "Hero of History".
+- **Emblems like V2 (round 3):** one ⭐ per rank on the piece badge, `⭐4` / `⭐5` beyond 3 (`m3ui.starsText`); the badge title is the rank name. Outlines and the 🩸 wound mark stay readable at 360 px.
+- **Rank-up floater:** "⭐⭐ Seasoned · attack +2" / "⭐⭐ Бывалый · атака +2" (`m3.rank.up`, `m3ui.rankUpText`).
+- **Character card:** the stars + title and "⚔ attack +N" (`m3.rank.atk`, `data-testid="cc-rank-atk"`).
+- **Battle window:** the V3 modifier lines ride V2's plate row under the fighter; "Rank +N" (⭐) comes first, followed by theft, mired, bound, spear and the rest, with emoji marks.
+- Titles reuse i18n `rank.t1..t4`, plus `m3.rank.5` "Immortal of History" / «Бессмертный».
 
 | Rank | Title | Effect |
 |---|---|---|
-| 1 | Battle-tested | +1 A |
-| 2 | Seasoned | +2 A |
-| 3 | Veteran | +3 A, aura, **pawn class promotion offered** |
-| 4 | Legend | max HP 3 (heals 1), **Bishop / Knight / Rook → Queen offered** |
-| 5 | Hero of History | +1 D. The piece takes a historic name: the first unused name of its army from `V3_HISTORIC` (seeded order); other armies keep the hero card's name. General's quip `historic`. |
+| 1 | Battle-tested / Обстрелянный | +1 A |
+| 2 | Seasoned / Бывалый | +2 A |
+| 3 | Veteran / Ветеран | +3 A, aura, **pawn class promotion offered** |
+| 4 | Legend / Легенда | +4 A, max HP 3 (heals 1), **Bishop / Knight / Rook → Queen offered** |
+| 5 | Immortal of History / Бессмертный | +5 A, +1 D. The piece takes a historic name: the first unused name of its army from `V3_HISTORIC` (seeded order); other armies keep the hero card's name. General's quip `historic`. |
 
 **Class promotion:** once per piece per match. It is free, does not cost the turn, and **heals to full**.
 - **Pawn**, at rank 3 (`PROMO_RANK`) → Bishop, Knight or Rook (the player chooses).
@@ -284,8 +297,8 @@ Every option is chosen **inside the battle window** (the screen with the spinnin
 
 ## 7. Commander's spells
 
-**Charges:**
-- One charge at each minute mark: 1:00, 2:00, 3:00, 4:00 (plies 14/28/42/56). Untimed matches keep granting one every 14 plies.
+**Charges (round 3):**
+- One charge at every grant tick: 0:30 (Brawl), 0:50 (Mayhem), then every 30 s (plies 20, 33, 53, 73, …; on a 5:00 clock every 54 s). Untimed matches keep granting one every tick in the ply column.
 - **Bank at most 1:** a charge that arrives while one is held is lost. The spell button glows gold when ready.
 
 **Casting:**
@@ -296,6 +309,7 @@ Every option is chosen **inside the battle window** (the screen with the spinnin
   - The cast is illegal if it would leave the caster's own King in check.
 - **Affects enemies only.**
 - **Kings:** never killed by a spell; at most 1 damage, never below 1.
+- **King Bind (round 3, `SPELL.kingBind`):** every commander's spell also **Binds** an enemy King inside its 3×3: he cannot move or attack until the end of his side's next turn (the spell hit is `{effect:'bind', king:true}`). A footprint holding only the enemy King is legal. Kamikaze does not push or slam him and the Serpent Noose binds him; Zhuge Volley still rolls for him. This is the regicide lever of the short match: without it veteran-vs-veteran regicide fell to ≈ 25 % at 3:00.
 - **A spell is not an attack:** no wins, gold or bounty, and no recovery flag.
 - **Statuses** last "until the end of the affected side's next turn". The counter shows 1 turn.
 
@@ -401,14 +415,15 @@ Cut for phone readability: Wildfire, Dust storm (it duplicates Fog), Eclipse (a 
 - **Recruit** = p × 2 × (value + 0.5 × rank). Never try one below p = 0.20 for a pawn or below p = 0.07 for others.
 - **Drop** = piece value − 0.5 (tempo).
   - Consider at most 6 squares per type: squares next to own pieces, or defending an attacked own piece.
-  - Buy a rook at ≥ 12 gold; a minor piece at ≥ 8 after 3:00; a pawn when gold would otherwise be wasted (≥ 16, or after 4:30).
+  - Buy a rook at ≥ 12 gold; a minor piece at ≥ 8 once 35 % of the clock is gone (`TUNE3.buyMinor`, `late3(s, frac)`); a pawn when gold would otherwise be wasted (≥ 16, or after 75 %, `TUNE3.buyPawn`). Round 2 used the fixed marks 3:00 and 4:30.
 
 **Spells:**
 - Score all 36 centres.
   - Bound or stunned enemy: 0.4 × value, +0.3 × value if one of our pieces can attack it this turn.
   - Damage: P(K.O.) × value + 0.3 × value per wound.
   - Kamikaze slam: as damage. War Curse: 0.35 × value.
-- Cast if the best score is ≥ 1.5, or ≥ 0.5 when the next charge is due within 7 plies or 20 s (a banked charge would be wasted).
+  - A Bound enemy King: +`TUNE3.kingBind` (1.0) per King in the footprint (round 3). Kamikaze and the Noose skip the King in their per-piece scores.
+- Cast if the best score is ≥ 1.5, or ≥ 0.5 when the next grant tick (`phase.nextTick`) is within a third of its period (a banked charge would be wasted).
 
 **Events:**
 - Event and status modifiers feed into `odds()`.
@@ -435,7 +450,7 @@ Cut for phone readability: Wildfire, Dust storm (it duplicates Fog), Eclipse (a 
 - The view-toggle row (46 px) and the Classic/Historical segmented toggle become **one 28 px icon button** in the top bar.
 - The clock becomes a **phase chip**, e.g. "BRAWL · 3:12", coloured by phase:
   - Chess `#6C7BD9`, Brawl `var(--orange)`, Mayhem `#E5484D`.
-  - A 3 px progress bar under the top bar has phase ticks at 1:00 and 2:00, white event ticks for weather and brown ones for earthquakes.
+  - A 3 px progress bar under the top bar has phase ticks at Brawl, Recruit and Mayhem (0:30 / 0:40 / 0:50 on 3:00), white event ticks for weather and brown ones for earthquakes (every 15 s from 0:50), all read from the scaled schedule (`m3ui.ticks`, `schedOf`).
   - The next tick blinks during its last 6 s.
 
 | Element | 360×640 | 390×844 | 1280×720 desktop |
@@ -555,15 +570,16 @@ Cut for phone readability: Wildfire, Dust storm (it duplicates Fog), Eclipse (a 
 const COMBAT_M3 = {
   HP:2, KING:{ hp:2, like:true, blow:1, heavyBlow:2, armour:false, mayhemBlow:0 }, CORNERED:2, CAP:6,
   KO:{ chess:-2, brawl:-5 }, BF:-15, MISS:-10, VOLLEY_KO:3,
-  PHASE_MS:{ brawl:60000, recruit:90000, mayhem:120000 }, PHASE_PLY:{ brawl:14, recruit:21, mayhem:28 },
-  SLOT_MS:30000, SLOT_PLY:7, MINUTE_MS:60000, MINUTE_PLY:14, TELEGRAPH_PLIES:2, ZONE_PLIES:4, MAX_ZONES:2,
+  SCHED:{ ms:180000, open:30000, recruit:10000, mayhem:20000, slot:15000, tick:30000, plyMs:1500 }, MATCH_PLY:120,
+  // derived for 3:00: PHASE_MS {30000, 40000, 50000}, PHASE_PLY {20, 27, 33}, SLOT_MS 15000, SLOT_PLY 10, TICK_MS 30000, TICK_PLY 20
+  TELEGRAPH_PLIES:2, ZONE_PLIES:4, MAX_ZONES:2,
   ROB:{ need:-9, base:2, king:8 }, STRIKE_ROB:{ pen:3 }, LOOT:{ base:1, king:3 },
   RECRUIT:{ P:4, N:7, B:7, R:9, Q:12, rank:1, wounded:-3, robbed:-2, king:-2, max:2, bf:-12 },
-  GOLD:{ cap:24, chest:2, chestMinutes:4 }, PRICE:{ P:5, N:10, B:10, R:15 }, SLOTS:3,
-  RANK_MAX:5, RANK_ATK_MAX:3, PROMO_RANK:3, QUEEN_RANK:4, LEGEND_HP:3, HISTORIC_DEF:1, QUEEN_CAP:2,
-  ELIXIR:{ max:5, cost:5, start:{ first:0, second:1 }, everyTurns:2, onLossNonPawn:1, superAtk:3 },
+  GOLD:{ cap:24, chest:1, chestTicks:6 }, PRICE:{ P:5, N:10, B:10, R:15 }, SLOTS:3,
+  RANK_MAX:5, RANK_ATK_MAX:5, PROMO_RANK:3, QUEEN_RANK:4, LEGEND_HP:3, HISTORIC_DEF:1, QUEEN_CAP:2,
+  ELIXIR:{ max:5, cost:5, start:{ first:0, second:1 }, everyTurns:2, everyMayhem:1, onLossNonPawn:1, superAtk:3 },
   SKILL:{ spear:2, banner:1, charge:2 },
-  SPELL:{ bank:1, shape:'3x3', zhuge:{ wound:8, ko:17 }, bindDef:-2, curseDef:-3 },
+  SPELL:{ bank:1, shape:'3x3', zhuge:{ wound:8, ko:17 }, bindDef:-2, curseDef:-3, kingBind:true },
   WX:{ mired:-2, fog:-3, deck:['storm','gale','tsunami','fog'], first:'rain', fxMs:1400, bannerMs:1800 },
   VALUE:{ P:1, N:3, B:3, R:5, Q:9, K:4 }, RANK_VAL:0.5
 };
@@ -652,7 +668,8 @@ const COMBAT_M3 = {
     - At 390×844 the board is 382; at 1280×720 it is 570.
     - The spell, skill and reserve buttons are ≥ 44 px.
     - No horizontal scroll.
-17. **Simulation gate** (`tests/m3-balance.mc.test.js`): 40 seeded veteran-vs-veteran games in CI, 200 by hand.
+17. **Round 3** (`tests/m3-round3.test.js`, 7 tests): the default + one-time migration, the 3:00 clock and the derived table, the battle time charged to the V3 clock (V1 not), `E.m3.phase().nextTick` / `E.m3.due`, ranks (+1..+5 A lines, titles, ⭐ text, the floater, `linesOf`), the King Bind, and the economy constants. Updated: `m3-phases` (the 3:00 table, a 5:00 stretch, overdue slots, chest ticks, the Mayhem elixir), `m3-qa-fixes`, `m3-ui` (ticks for 3:00 / 5:00 / ply), `m3-actions`, `m3-bands`, `m3-events`, `m3-spells`, `v2-mayhem`, `v2-ui`.
+18. **Simulation gate** (`tests/m3-balance.mc.test.js`): 40 seeded veteran-vs-veteran games in CI, 200 by hand.
     - Not added yet: one veteran game takes about 2.4 s headless, so 40 games need about 100 s (over the 20 s CI budget). The gate is checked by hand with the headless runner (seeds `5000 + 13·g`, armies rotating Tokugawa / Maurya / China).
     - Measured after the balance pass (2026-12-04): 240 veteran games, before = the first 20-game run.
 
@@ -672,6 +689,28 @@ const COMBAT_M3 = {
 | projected real time | ≤ 1.2× V1 (≈ 29 battle screens + ≤ 40 s of event VFX) | 68 plies, 26.5 battles | 60 plies, 24.5 battles |
 
 **Round 2 (owner, 2026-12-04; the new AI search of the parallel AI pass, 24 veteran games, seeds `5000 + 13·g`):** plies 61.6 · K.O. per attack chess 0.70 / later 0.83 · captures 22.4 · regicide 46 % (the King now dies like anyone) · p1 42 % · Theft 2.6 and Strike + Theft 5.4 a match · recruit attempts 2.5 a match, ≈ 1 turncoat a match (25 in 24) · drops 2.6 per side · gold in ≈ 92 a match (chest 15, loot 42, Theft purses 35), ≈ 23 left at the end · extra Queen 42 % · 88 ms per decision (max 0.67 s). AI: `TUNE3.recruitT` 0.8 → 1.6 (at 0.8 it tried 5 recruits a match).
+
+**Round 3 (owner, 2026-12-04; 3:00 clock, 96 veteran games, seeds `5000 + 13·g`, the clock stamped at the real UI pace: +1.5 s a ply, +6 s a battle screen, time-up at 3:00; `scratchpad sim3.js / agg3.js`):**
+
+| metric | target | round 2 (5:00, 24 g) | round 3 (3:00, 96 g) |
+|---|---|---|---|
+| plies a match | fits 3:00 | 61.6 | 38.3 (chess 16.9 · brawl 18.2 · mayhem 19.6 up to the phase start) |
+| sim clock / real-time estimate | ≈ 3:00 | – | 157 s / 165 s (14.3 battles) |
+| regicide | 30–60 % | 46 % | 36 % (time-up 64 %) |
+| p1 score | 42–58 % | 42 % | 52 % |
+| K.O. per attack (attacks a match) | – | chess 0.70 · later 0.83 | chess 0.69 (2.0) · brawl 0.83 (2.0) · mayhem 0.79 (8.1) |
+| captures | – | 22.4 | 16.3 |
+| events a match | – | – | 5.6 landed (6.3 warnings, 1.0 skipped) |
+| spells a match | – | – | 9.0 |
+| supers a side | – | – | 1.8 |
+| gold per side: in / spent / left | gold matters | 46 / – / 23 | 26.7 (chest 5.0 · loot 9.6 · Theft 12.1) / 18.9 / 7.8 |
+| drops a side | 1–3 | 2.6 | 1.8 (sides with 0 / 1 / 2 / 3: 31 / 32 / 74 / 55) |
+| Theft · Strike + Theft · recruit tries (ok) | – | 2.6 · 5.4 · 2.5 | 1.5 · 3.9 · 0.76 (0.26) |
+| rank-ups · rank 3 seen · rank 5 seen | – | – | 9.7 · 33 % · 4 % |
+| extra Queen | ≤ 30 % | 42 % | 14 % |
+| AI time | – | 88 ms | 40 ms a decision |
+
+Notes: without battle charging (the round-2 clock model) a 3:00 match would hold ≈ 120 plies and regicide rose to ≈ 83 %; with real-time charging and no King Bind it fell to ≈ 25 %. King levers that did not move it reliably: `KING.like`, King HP 3, ±2 King defence, cornered 4, a deeper KO margin, AI check / brawl-attack bonuses, Kings inside weather. Vet vs rookie 40 %, rookie vs rookie 56 % regicide (before King Bind).
 
 **Other levels:** rookie (10 games): robs 31.7 % → 27 %, recruit attempts 4.2 → 1.6 a match. Warlord (12 games): K.O. chess 0.64, later 0.77, robs 22 %, regicide 17 %, extra Queen 25 %.
 

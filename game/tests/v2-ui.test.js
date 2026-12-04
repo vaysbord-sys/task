@@ -13,17 +13,19 @@ const V2 = require('../js/ui-v2.js');
 const rd = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const vars = s => (String(s).match(/\{\w+\}/g) || []).sort().join(',');
 
-test('V2 ui 1: settings — mechanics defaults to V1 (owner 2026-12-04), unknown values normalise to V1, the toggle exists', () => {
-  assert.equal(A.SETTINGS0.mech, 'v1');
+test('V2 ui 1: settings — mechanics defaults to V3 "Brawl" (owner round 3), unknown values normalise to V3, the toggle exists', () => {
+  assert.equal(A.SETTINGS0.mech, 'v3');
   assert.equal(A.SETTINGS0.mechV3, undefined, 'the migration mark must not come from defaults');
+  assert.equal(A.SETTINGS0.mechR3, undefined, 'the round-3 migration mark must not come from defaults');
   assert.deepEqual(A.MECHS, ['v1', 'v2', 'v3']);       // V3 "Brawl" (docs/V3-mechanics.md §11: normMech accepts 'v3')
   assert.equal(A.normMech('v3'), 'v3');
   assert.equal(A.normMech('v1'), 'v1');
   assert.equal(A.normMech('v2'), 'v2');
-  assert.equal(A.normMech('V3'), 'v1');
-  assert.equal(A.normMech(undefined), 'v1');
-  // one-time migration: an old save holding the old default 'v2' lands on V1; a later explicit V2 (mechV3 set) sticks
+  assert.equal(A.normMech('V3'), 'v3');
+  assert.equal(A.normMech(undefined), 'v3');
+  // one-time migrations: the old V1 move (mechV3), then everyone lands on V3 once (mechR3); a later explicit pick sticks
   assert.match(rd('js/ui-app.js'), /if \(!settings\.mechV3\) \{ settings\.mech = 'v1'; settings\.mechV3 = true; \}/);
+  assert.match(rd('js/ui-app.js'), /if \(!settings\.mechR3\) \{ settings\.mech = 'v3'; settings\.mechR3 = true; \}/);
   assert.equal(typeof A.setMech, 'function');
   assert.equal(typeof UA.ui.mechSeg, 'function');
   // the settings screen shows it

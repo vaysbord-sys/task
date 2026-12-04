@@ -28,22 +28,22 @@ test('m3 QA #5: Kamikaze on a packed back-rank corner slams at most CM.SPELL.sla
 
 test('m3 QA #6: a live timed match (stamped a.t) follows the clock only — no ply fallback racing ahead', function () {
   let s = mk(null);
-  for (let k = 0; k < 30 && !s.over; k++) s = E.apply(s, Object.assign({}, quietMove(s), { t: 1000 * (k + 1) })).state;
+  for (let k = 0; k < 28 && !s.over; k++) s = E.apply(s, Object.assign({}, quietMove(s), { t: 1000 * (k + 1) })).state;
   assert.strictEqual(s.m3.stamped, true);
-  assert.strictEqual(s.ply, 30);
-  assert.strictEqual(s.m3.phase, 'chess', '30 plies in 30 s: still the chess minute');
-  s = E.apply(s, Object.assign({}, quietMove(s), { t: 60000 })).state;
-  assert.strictEqual(s.m3.phase, 'brawl', 'brawl at 1:00 of play');
-  // headless / untimed / unstamped: the ply column still drives it (unchanged)
+  assert.strictEqual(s.ply, 28);
+  assert.strictEqual(s.m3.phase, 'chess', '28 plies in 28 s: still the chess opening (the ply column says ply 20)');
+  s = E.apply(s, Object.assign({}, quietMove(s), { t: 30000 })).state;
+  assert.strictEqual(s.m3.phase, 'brawl', 'round 3: brawl at 0:30 of play');
+  // headless / untimed / unstamped: the ply column still drives it (round 3: 0:30 = ply 20)
   let u = mk(null);
-  for (let k = 0; k < 14; k++) u = E.apply(u, quietMove(u)).state;
+  for (let k = 0; k < CM.PHASE_PLY.brawl; k++) u = E.apply(u, quietMove(u)).state;
   assert.strictEqual(u.m3.stamped, false); assert.strictEqual(u.m3.phase, 'brawl');
 });
 
 test('m3 QA #7: ROUND_CAP_V3 does not end a live, clock-stamped V3 match; it still guards headless ones', function () {
   let s = mk({ p1: [K1, { sq: 'c3', cls: 'R' }], p2: [K2, { sq: 'f6', cls: 'R' }] });
   let t = 0;
-  for (let k = 0; k < 2 * (BC.data.ROUND_CAP_V3 + 5) && !s.over; k++) { t += 500; s = E.apply(s, Object.assign({}, quietMove(s), { t: Math.min(t, 299000) })).state; }
+  for (let k = 0; k < 2 * (BC.data.ROUND_CAP_V3 + 5) && !s.over; k++) { t += 500; s = E.apply(s, Object.assign({}, quietMove(s), { t: Math.min(t, 179000) })).state; }
   assert.ok(!s.over, 'still playing at round ' + s.round);
   let u = mk({ p1: [K1, { sq: 'c3', cls: 'R' }], p2: [K2, { sq: 'f6', cls: 'R' }] });
   for (let k = 0; k < 2 * (BC.data.ROUND_CAP_V3 + 5) && !u.over; k++) u = E.apply(u, quietMove(u)).state;

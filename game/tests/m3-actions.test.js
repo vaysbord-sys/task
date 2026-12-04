@@ -156,13 +156,13 @@ test('m3 §14.7: while in check only check-blocking drops are legal', function (
   assert.deepStrictEqual(E.m3.dropSquares(s, 'N').sort(), ['a2', 'a3', 'a4']);
 });
 
-test('m3 §14.8: wins → rank, A +1/+2/+3 (no more), rank 5 +1 D', function () {
+test('m3 §14.8: wins → rank, A +1 per rank like V2 (round 3: +4 / +5 too), rank 5 +1 D', function () {
   function mods(wAtt, wDef) {
     const s = phase(mk({ p1: [K1, { sq: 'd4', cls: 'R', wins: wAtt, promoted3: true }], p2: [K2, { sq: 'd6', cls: 'R', wins: wDef, promoted3: true }] }), 'brawl');
     const c = E._.combatCtx3(s, idx('d4'), idx('d6'), {});
     return [c.atkMod, c.defMod];
   }
-  assert.deepStrictEqual([0, 1, 2, 3, 4, 5].map(function (w) { return mods(w, 0)[0]; }), [0, 1, 2, 3, 3, 3]);
+  assert.deepStrictEqual([0, 1, 2, 3, 4, 5].map(function (w) { return mods(w, 0)[0]; }), [0, 1, 2, 3, 4, 5]);
   assert.deepStrictEqual([0, 3, 4, 5].map(function (w) { return mods(0, w)[1]; }), [0, 0, 0, 1]);
   const s = mk({ p1: [K1, { sq: 'd4', cls: 'R', wins: 9 }], p2: [K2] });
   assert.strictEqual(at(s, 'd4').m3.rank, 5, 'rank is capped at 5');

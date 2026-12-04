@@ -34,13 +34,20 @@ test('m3 ui 2: the phase chip reads "BRAWL · 3:12" and the progress ticks follo
   assert.equal(U3.chipText('brawl', 192000), 'BRAWL · 3:12');
   assert.equal(U3.chipText('mayhem', null), 'MAYHEM');
   assert.equal(U3.fmt(59001), '1:00');
-  const t = U3.ticks(300000, false);
-  assert.deepEqual(t.filter(x => x.kind === 'phase').map(x => x.v), [60000, 120000]);
-  assert.deepEqual(t.filter(x => x.kind === 'weather').map(x => x.v), [120000, 180000, 240000]);
-  assert.deepEqual(t.filter(x => x.kind === 'quake').map(x => x.v), [150000, 210000, 270000]);
+  // round 3: a 3:00 match — phase ticks at 0:30 / 0:40 / 0:50 (the banners), an event every 15 s from 0:50, a quake every 30 s
+  const t = U3.ticks(180000, false);
+  assert.deepEqual(t.filter(x => x.kind === 'phase').map(x => x.v), [30000, 40000, 50000]);
+  assert.deepEqual(t.filter(x => x.kind === 'phase').map(x => x.phase), ['brawl', 'recruit', 'mayhem']);
+  assert.deepEqual(t.filter(x => x.kind === 'weather').map(x => x.v), [50000, 80000, 110000, 140000, 170000]);
+  assert.deepEqual(t.filter(x => x.kind === 'quake').map(x => x.v), [65000, 95000, 125000, 155000]);
   t.forEach(x => assert.ok(x.at > 0 && x.at < 1));
+  // a 5:00 clock: the opening stays 0:30, the rest stretched ×1.8
+  const t5 = U3.ticks(300000, false);
+  assert.deepEqual(t5.filter(x => x.kind === 'phase').map(x => x.v), [30000, 48000, 66000]);
+  assert.deepEqual(t5.filter(x => x.kind !== 'phase').slice(0, 3).map(x => x.v), [66000, 93000, 120000]);
   const p = U3.ticks(0, true);
-  assert.ok(p.some(x => x.kind === 'phase' && x.v === 14) && p.some(x => x.kind === 'quake'), 'untimed: ply ticks');
+  assert.ok(p.some(x => x.kind === 'phase' && x.v === 20) && p.some(x => x.kind === 'quake'), 'untimed: ply ticks (0:30 = ply 20)');
+  assert.equal(U3.starsText(2), '⭐⭐'); assert.equal(U3.starsText(4), '⭐4');
 });
 
 test('m3 ui 3: the action fan stays inside the board and above the target when there is room', () => {
@@ -91,7 +98,7 @@ test('m3 ui 6: every T(\'…\') key in ui-m3.js exists in EN and RU; RU has no L
   assert.ok(keys.size >= 30, 'the V3 UI asks for its strings by key (' + keys.size + ')');
   keys.forEach(k => {
     assert.ok(BC.i18n.has(k), 'i18n has ' + k);
-    const ru = BC.i18n.fill(BC.i18n.DICT.ru[k] || '', { n: 1, s: 1, name: 'Имя', army: 'Армия' });
+    const ru = BC.i18n.fill(BC.i18n.DICT.ru[k] || '', { n: 1, s: 1, name: 'Имя', army: 'Армия', stars: '⭐⭐', title: 'Бывалый' });
     assert.ok(ru, k + ' has RU');
     if (/^m3\.|^mech\.v3/.test(k)) assert.ok(!LATIN.test(ru), k + ' RU: ' + ru);
   });

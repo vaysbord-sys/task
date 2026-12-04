@@ -1441,7 +1441,7 @@
         const cap = s.cfg.skirmish.cap || (goal && goal.rounds) || B.roundCap || 12;
         if (s.round > cap) { if (goal) goalTimeEnd(s, env, goal); else capEnd(s, env); return; }
       } else if (dusk && s.round > dusk) { s.round = dusk; duskEnd(s, env, action); return; }   // Dusk ends round 16/24: the counter stays there
-      else if (clockTier(s) && s.round > (m3(s) && s.m3.stamped ? D.ROUND_CAP_V3 * 5 : D.ROUND_CAP_V3)) { endByTime(s, env, null); return; }   // headless safety (V3 §2.5); QA #7: a live, clock-stamped V3 match ends by its clock
+      else if (clockTier(s) && s.round > (m3(s) ? (s.m3.stamped ? D.ROUND_CAP_V3 * 5 : Math.max(D.ROUND_CAP_V3, Math.ceil(m3Sched(s).ply.end / 2))) : D.ROUND_CAP_V3)) { endByTime(s, env, null); return; }   // headless safety (V3 §2.5); QA #7: a live, clock-stamped V3 match ends by its clock; round 3: a longer clock's ply column
     }
     s.ply++; s.dieK = 0;
     if (m3(s)) { m3Boundary(s, env); if (s.over) return; }     // V3 §1: zones, landings, phases, minute grants, event slots
@@ -2555,7 +2555,27 @@
     env.ev.push({ t: 'm3gold', side, delta: v - g0, value: v, reason, lost: Math.max(0, g0 + n - v) });
     return v - g0;
   }
-  function m3Due(s, ms, ply) { if (s.m3.stamped) return s.m3.t >= ms; return (!!s.cfg.clock && s.m3.t >= ms) || s.ply >= ply; }
+  /** V3 round 3: the match schedule for a clock of T ms (CM.SCHED is the 3:00 table; longer clocks keep the 0:30 opening and
+   *  stretch the rest). ms / ply columns: brawl, recruit, mayhem, end; slotMs(k) = event slot k; tickMs(k) = grant k (1 Brawl,
+   *  2 Mayhem, then every `tick`); plyOf(ms) = the ply column of any mark (CM.SCHED.plyMs per ply) */
+  const M3SC = {};
+  function m3SchedT(T) {
+    const C = CM.SCHED;
+    T = Math.max(C.open * 2, Math.round(+T) || C.ms);
+    if (M3SC[T]) return M3SC[T];
+    const f = (T - C.open) / (C.ms - C.open), R = Math.round;
+    const ms = { total: T, brawl: C.open, recruit: R(C.open + C.recruit * f), mayhem: R(C.open + C.mayhem * f), slot: R(C.slot * f), tick: R(C.tick * f) };
+    const plyOf = function (x) { return Math.max(1, Math.round(x / C.plyMs)); };
+    const o = { T, f, ms, plyOf,
+      ply: { brawl: plyOf(ms.brawl), recruit: plyOf(ms.recruit), mayhem: plyOf(ms.mayhem), end: plyOf(T), slot: plyOf(ms.slot), tick: plyOf(ms.tick) },
+      slotMs: function (k) { return ms.mayhem + ms.slot * k; },
+      tickMs: function (k) { return k <= 1 ? ms.brawl : ms.mayhem + ms.tick * (k - 2); } };
+    M3SC[T] = o;
+    return o;
+  }
+  function m3Sched(s) { return m3SchedT(s.cfg.clock && s.cfg.clock.ms); }
+  /** a schedule mark (ms) is due: the clock column (live, stamped matches: only it), else the ply column */
+  function m3Due(s, ms) { if (s.m3.stamped) return s.m3.t >= ms; return (!!s.cfg.clock && s.m3.t >= ms) || s.ply >= m3Sched(s).plyOf(ms); }
 
   // ---- phases, minute marks, the event schedule (§1)
   function m3Boundary(s, env) {
@@ -2569,16 +2589,18 @@
     if (M.crack && s.ply >= M.crack.until) { M.crack = null; dirty = true; }
     if (dirty) m3Cells(s);
     if (M.pending && s.ply >= M.pending.landsAt) m3Land(s, env);
-    for (;;) {                                    // minute marks are never skipped (several can be due after a long think)
-      const k = M.minute + 1;
-      if (!m3Due(s, k * CM.MINUTE_MS, k * CM.MINUTE_PLY)) break;
+    const SC = m3Sched(s);
+    for (;;) {                                    // grant ticks are never skipped (several can be due after a long think)
+      const k = M.minute + 1;                     // M.minute counts the grant ticks (1 Brawl, 2 Mayhem, then every SC.ms.tick)
+      if (k === 2 && !M.recruitOn && m3Due(s, SC.ms.recruit)) { M.recruitOn = true; env.ev.push({ t: 'm3phase', phase: 'recruit' }); }
+      if (!m3Due(s, SC.tickMs(k))) break;
       M.minute = k;
       m3Minute(s, k, env);
     }
-    if (!M.recruitOn && m3Due(s, CM.PHASE_MS.recruit, CM.PHASE_PLY.recruit)) { M.recruitOn = true; env.ev.push({ t: 'm3phase', phase: 'recruit' }); }
+    if (!M.recruitOn && m3Due(s, SC.ms.recruit)) { M.recruitOn = true; env.ev.push({ t: 'm3phase', phase: 'recruit' }); }
     if (M.phase === 'mayhem' && !M.pending) {
       let k = M.slot - 1;
-      while (m3Due(s, CM.PHASE_MS.mayhem + CM.SLOT_MS * (k + 1), CM.PHASE_PLY.mayhem + CM.SLOT_PLY * (k + 1))) k++;
+      while (m3Due(s, SC.slotMs(k + 1))) k++;
       if (k >= M.slot) {
         for (let j = M.slot; j < k; j++) { M.fired.push({ slot: j, kind: null, ply: s.ply, skipped: 'late' }); env.ev.push({ t: 'm3wxSkip', slot: j, reason: 'late' }); }
         M.slot = k + 1;
@@ -2598,7 +2620,7 @@
     }
     ['p1', 'p2'].forEach(function (x) {
       const P = s.players[x].m3;
-      if (k <= CM.GOLD.chestMinutes) { const g = m3Gold(s, x, CM.GOLD.chest, 'chest', env); env.ev.push({ t: 'm3chest', side: x, n: g, value: P.gold }); }
+      if (k <= CM.GOLD.chestTicks) { const g = m3Gold(s, x, CM.GOLD.chest, 'chest', env); env.ev.push({ t: 'm3chest', side: x, n: g, value: P.gold }); }
       const lost = P.spell >= CM.SPELL.bank;
       if (!lost) P.spell++;
       env.ev.push({ t: 'm3charge', side: x, lost, value: P.spell });
@@ -3026,7 +3048,7 @@
   /** resolves a spell in place → hits [{id, sq, effect, from?, to?, dmg?, killed?, face?}] */
   function m3Cast(s, side, at, env) {
     const id = m3SpellId(s, side), tiles = m3Foot(s, at), N = s.size, hits = [];
-    const tg = m3SpellTargets(s, side, tiles, id);
+    const tg = m3SpellTargets(s, side, tiles, id), kings = m3SpellKings(s, side, tiles).map(function (t) { return s.board[t].id; });
     if (id === 'kamikaze') {
       const opp = other(side), dr = opp === 'p2' ? 1 : -1;
       const order = tg.map(function (i) { return s.board[i].id; });
@@ -3070,11 +3092,17 @@
     } else {
       tg.forEach(function (i) { m3SetSt(s, i, 'curse', true, env, id); hits.push({ id: s.board[i].id, sq: S(s, i), effect: 'curse' }); });
     }
+    kings.forEach(function (pid) { const j = findId(s, pid); if (j >= 0) { m3SetSt(s, j, 'bound', true, env, 'kingBind'); hits.push({ id: pid, sq: S(s, j), effect: 'bind', king: true }); } });
     return { id, tiles, hits };
+  }
+  /** round 3: an enemy King inside any spell's 3×3 is Bound until the end of his side's next turn (CM.SPELL.kingBind) */
+  function m3SpellKings(s, side, tiles) {
+    if (!CM.SPELL.kingBind) return [];
+    return tiles.filter(function (t) { const p = s.board[t]; return !!p && p.side !== side && p.cls === 'K' && !p.m3.st.bound; });
   }
   function m3SpellLegal(s, side, at) {
     const tiles = m3Foot(s, at);
-    if (!tiles || !m3SpellTargets(s, side, tiles, m3SpellId(s, side)).length) return false;
+    if (!tiles || (!m3SpellTargets(s, side, tiles, m3SpellId(s, side)).length && !m3SpellKings(s, side, tiles).length)) return false;
     const w = cloneState(s, true);
     m3Cast(w, side, at, { ev: [], sim: true });
     return !m3InCheck(w, side);
@@ -3332,7 +3360,7 @@
   function m3TurnStart(s, side, env) {
     const P = s.players[side];
     P.m3.turns++;
-    if (P.m3.turns % CM.ELIXIR.everyTurns === 0) elixirAdd(s, side, 1, 'turn', env);
+    if (P.m3.turns % (s.m3.phase === 'mayhem' ? CM.ELIXIR.everyMayhem : CM.ELIXIR.everyTurns) === 0) elixirAdd(s, side, 1, 'turn', env);   // round 3: faster in Mayhem
     let due = -1;
     const b = s.board;
     for (let i = 0; i < b.length; i++) { const p = b[i]; if (p && p.side === side) { p.m3.banner = false; if (p.m3.promoDue && due < 0) due = i; } }
@@ -3489,12 +3517,17 @@
   const M3API = {
     on: function (state) { return m3(state); },
     phase: function (state) {
-      const M = state.m3, k = M.minute + 1, sl = M.slot;
+      const M = state.m3, k = M.minute + 1, sl = M.slot, SC = m3Sched(state);
+      const nt = { k, ms: SC.tickMs(k), ply: SC.plyOf(SC.tickMs(k)), per: { ms: SC.tickMs(k) - (k > 1 ? SC.tickMs(k - 1) : 0), ply: SC.plyOf(SC.tickMs(k)) - (k > 1 ? SC.plyOf(SC.tickMs(k - 1)) : 0) } };
       return { phase: M.phase, recruitOn: M.recruitOn, t: M.t, ply: state.ply, minute: M.minute,
-        nextMinute: { k, ms: k * CM.MINUTE_MS, ply: k * CM.MINUTE_PLY },
-        nextSlot: { k: sl, ms: CM.PHASE_MS.mayhem + CM.SLOT_MS * sl, ply: CM.PHASE_PLY.mayhem + CM.SLOT_PLY * sl, kind: sl % 2 ? 'quake' : 'weather' },
+        nextMinute: nt, nextTick: nt,               // the next spell charge + war chest (nextMinute: the pre-round-3 name)
+        nextSlot: { k: sl, ms: SC.slotMs(sl), ply: SC.plyOf(SC.slotMs(sl)), kind: sl % 2 ? 'quake' : 'weather' },
         fired: M.fired.slice() };
     },
+    /** round 3: the schedule of this match ({T, ms, ply, slotMs(k), tickMs(k), plyOf(ms)}) and whether a mark is due now */
+    sched: function (state) { return m3Sched(state); },
+    schedFor: function (ms) { return m3SchedT(ms); },
+    due: function (state, ms) { return m3Due(state, ms); },
     player: function (state, side) { const P = state.players[side]; return Object.assign({ elixir: P.elixir || 0, army: P.army, spellId: m3SpellId(state, side) }, P.m3, { skills: Object.assign({}, P.m3.skills) }); },
     gold: function (state, side) { return state.players[side].m3.gold; },
     reserves: function (state, side) {
@@ -3540,8 +3573,9 @@
       side = side || state.turn;
       const i = I(state, at), tiles = m3Foot(state, i);
       if (!tiles) return { tiles: [], targets: [], legal: false };
-      const tg = m3SpellTargets(state, side, tiles, m3SpellId(state, side));
-      return { tiles: tiles.map(function (t) { return S(state, t); }), targets: tg.map(function (t) { return S(state, t); }), legal: m3SpellLegal(state, side, i), id: m3SpellId(state, side) };
+      const tg = m3SpellTargets(state, side, tiles, m3SpellId(state, side)), kg = m3SpellKings(state, side, tiles);
+      kg.forEach(function (t) { if (tg.indexOf(t) < 0) tg.push(t); });
+      return { tiles: tiles.map(function (t) { return S(state, t); }), targets: tg.map(function (t) { return S(state, t); }), kings: kg.map(function (t) { return S(state, t); }), legal: m3SpellLegal(state, side, i), id: m3SpellId(state, side) };
     },
     zones: function (state) { return state.m3.zones.map(function (z) { return { id: z.id, kind: z.kind, tiles: z.tiles.map(function (i) { return S(state, i); }), left: z.left, turns: Math.ceil(z.left / 2), dir: z.dir }; }); },
     pending: function (state) { const p = state.m3.pending; return p ? { kind: p.kind, tiles: p.tiles.map(function (i) { return S(state, i); }), dir: p.dir, landsAt: p.landsAt, plies: p.landsAt - state.ply, slot: p.slot } : null; },

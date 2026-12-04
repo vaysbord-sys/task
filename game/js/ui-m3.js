@@ -47,27 +47,28 @@
   var ST_ICON = { bound: '⛓', stun: '💫', mired: '🟫', curse: '💀', robbed: '👛', recover: '🔄' };
   var ST_KEY = { bound: 'm3.st.bound', stun: 'm3.st.stunned', mired: 'm3.st.mired', curse: 'm3.st.cursed', robbed: 'm3.robbed', recover: 'm3.st.recover' };
 
-  function CMc() { return (BC.data && BC.data.COMBAT_M3) || { PHASE_MS: { brawl: 60000, recruit: 90000, mayhem: 120000 }, SLOT_MS: 30000, MATCH_PLY: 70, PHASE_PLY: { brawl: 14, recruit: 21, mayhem: 28 }, SLOT_PLY: 7 }; }
+  /** round 3: the schedule of a match of totalMs (no clock: the 3:00 table) — E.m3.sched / schedFor scale CM.SCHED */
+  function schedOf(totalMs) {
+    var e = BC.engine && BC.engine.m3;
+    if (e && e.schedFor) return e.schedFor(totalMs || null);
+    var T = totalMs || 180000, f = (T - 30000) / 150000, ms = { total: T, brawl: 30000, recruit: 30000 + 10000 * f, mayhem: 30000 + 20000 * f, slot: 15000 * f, tick: 30000 * f };
+    var P = function (x) { return Math.max(1, Math.round(x / 1500)); };
+    return { T: T, ms: ms, plyOf: P, ply: { brawl: P(ms.brawl), recruit: P(ms.recruit), mayhem: P(ms.mayhem), end: P(T) },
+      slotMs: function (k) { return ms.mayhem + ms.slot * k; }, tickMs: function (k) { return k <= 1 ? ms.brawl : ms.mayhem + ms.tick * (k - 2); } };
+  }
   function fmt(ms) { ms = Math.max(0, Math.ceil((ms || 0) / 1000)); var m = Math.floor(ms / 60), s = ms % 60; return m + ':' + (s < 10 ? '0' : '') + s; }
   /** "BRAWL · 3:12" (no clock: the phase name alone) */
   function chipText(phase, leftMs) {
     var P = (V3().PHASES || {})[phase], name = P && P.chip ? Lp(P.chip) : String(phase || '').toUpperCase();
     return leftMs == null ? name : name + ' · ' + fmt(leftMs);
   }
-  /** the progress bar's ticks over a match of totalMs (no clock: plies): phase ticks at 1:00 / 2:00, then one event tick per
-      30 s slot from 2:00 — white for weather (even slots), brown for earthquakes (odd slots, §8) */
+  /** the progress bar's ticks over a match of totalMs (no clock: plies of the 3:00 table): phase ticks at Brawl, Recruit and
+      Mayhem (0:30 / 0:40 / 0:50 on a 3:00 clock), then one event tick per slot from Mayhem — white for weather (even slots),
+      brown for earthquakes (odd slots, §8). v = the mark in ms (or plies when byPly) */
   function ticks(totalMs, byPly) {
-    var C = CMc(), out = [];
-    if (byPly) {
-      var N = C.MATCH_PLY || 70;
-      out.push({ at: C.PHASE_PLY.brawl / N, kind: 'phase', v: C.PHASE_PLY.brawl }, { at: C.PHASE_PLY.mayhem / N, kind: 'phase', v: C.PHASE_PLY.mayhem });
-      for (var j = 1; C.PHASE_PLY.mayhem + C.SLOT_PLY * j < N; j++) out.push({ at: (C.PHASE_PLY.mayhem + C.SLOT_PLY * j) / N, kind: j % 2 ? 'quake' : 'weather', v: C.PHASE_PLY.mayhem + C.SLOT_PLY * j });
-      out.splice(2, 0, { at: C.PHASE_PLY.mayhem / N, kind: 'weather', v: C.PHASE_PLY.mayhem });
-      return out;
-    }
-    var T0 = totalMs || 300000;
-    out.push({ at: C.PHASE_MS.brawl / T0, kind: 'phase', v: C.PHASE_MS.brawl }, { at: C.PHASE_MS.mayhem / T0, kind: 'phase', v: C.PHASE_MS.mayhem });
-    for (var i = 0; C.PHASE_MS.mayhem + C.SLOT_MS * i < T0; i++) out.push({ at: (C.PHASE_MS.mayhem + C.SLOT_MS * i) / T0, kind: i % 2 ? 'quake' : 'weather', v: C.PHASE_MS.mayhem + C.SLOT_MS * i });
+    var SC = schedOf(byPly ? null : totalMs), out = [], N = byPly ? SC.ply.end : SC.T, at = function (ms) { return byPly ? SC.plyOf(ms) : ms; };
+    ['brawl', 'recruit', 'mayhem'].forEach(function (ph) { out.push({ at: at(SC.ms[ph]) / N, kind: 'phase', v: at(SC.ms[ph]), phase: ph }); });
+    for (var k = 0; at(SC.slotMs(k)) < N; k++) out.push({ at: at(SC.slotMs(k)) / N, kind: k % 2 ? 'quake' : 'weather', v: at(SC.slotMs(k)) });
     return out;
   }
   /** §11 size table → {bs, top, opp, you, gap, w, bp, portrait sizes}; desk: the right column 340 */
@@ -92,6 +93,19 @@
     if (miss > 0) out.push(['blood', miss]);
     if ((m.promoted || p.promoted) && p.cls !== 'K' && p.cls !== 'P') out.push(['cls', p.cls]);   // QA #17: the art keeps its old class — a badge names the new one
     return out;
+  }
+  /** a phase banner's rule line with this match's times: {n} Recruit (Brawl) / the grant period (Mayhem), {s} the event period */
+  function phaseSub(P) {
+    var s = S(), SC = schedOf(s && s.cfg && s.cfg.clock ? s.cfg.clock.ms : null), txt = Lp(P.sub) || '';
+    var n = txt.indexOf('{s}') >= 0 ? String(Math.round(SC.ms.tick / 1000)) : fmt(SC.ms.recruit);
+    return txt.replace(/\{n\}/g, n).replace(/\{s\}/g, String(Math.round(SC.ms.slot / 1000)));
+  }
+  /** V3 round 3 (owner: V2's rank emblems): ⭐ per rank, «⭐4» beyond 3 — the same marks as V2 (BC.v2ui.starsText) */
+  function starsText(n) { return n <= 0 ? '' : (n <= 3 ? new Array(n + 1).join('⭐') : '⭐' + n); }
+  /** the rank-up floater: «⭐⭐ Seasoned · attack +2» (the title of V2, the attack the rank adds) */
+  function rankUpText(r) {
+    var C = (BC.data && BC.data.COMBAT_M3) || {};
+    return T('m3.rank.up', { stars: starsText(r), title: T('rank.t' + Math.min(5, r)), n: Math.min(r, C.RANK_ATK_MAX || 5) });
   }
   function badgeKey(p, st, max) { return p && p.m3 ? badgeKinds(p, st, max).map(function (x) { return x[0] + x[1]; }).join(',') + (m3Legend(p) ? '|L' : '') + (p.m3.hist != null ? '|H' : '') : ''; }
   function m3Legend(p) { return !!(p && p.m3 && p.m3.rank >= 4 && p.cls !== 'K'); }
@@ -232,7 +246,7 @@
     chip.classList.toggle('urgent', l != null && l <= 30000);
     chip.setAttribute('aria-label', txt);
     var T0 = totalMs(s), frac, el = null;
-    if (T0 && l != null) { el = Math.max(0, T0 - l); frac = el / T0; } else frac = Math.min(1, s.ply / (CMc().MATCH_PLY || 70));
+    if (T0 && l != null) { el = Math.max(0, T0 - l); frac = el / T0; } else frac = Math.min(1, s.ply / schedOf(null).ply.end);
     X.top.prog.querySelector('.m3-fill').style.width = (Math.max(0, Math.min(1, frac)) * 100).toFixed(2) + '%';
     X.top.prog.querySelector('.m3-fill').style.background = PHASE_COLOR[ph] || PHASE_COLOR.chess;
     var next = null;
@@ -251,13 +265,14 @@
     var info = E().m3.spell(s, side || mySide());
     if (info.ready) return 1;
     var ph = E().m3.phase(s), el = elapsed(s);
-    if (el == null) { var C = CMc(); var per = (C.MINUTE_PLY || 14); return Math.max(0, Math.min(1, 1 - (ph.nextMinute.ply - s.ply) / per)); }
-    return Math.max(0, Math.min(1, 1 - (ph.nextMinute.ms - el) / ((CMc().MINUTE_MS) || 60000)));
+    var nt = ph.nextTick || ph.nextMinute, per = nt.per || { ms: 30000, ply: 20 };     // round 3: a charge every 30 s from Mayhem
+    if (el == null) return Math.max(0, Math.min(1, 1 - (nt.ply - s.ply) / Math.max(1, per.ply)));
+    return Math.max(0, Math.min(1, 1 - (nt.ms - el) / Math.max(1, per.ms)));
   }
   function spellSecs(s) {
     var ph = E().m3.phase(s), el = elapsed(s);
     if (el == null) return null;
-    return Math.max(0, Math.ceil((ph.nextMinute.ms - el) / 1000));
+    return Math.max(0, Math.ceil(((ph.nextTick || ph.nextMinute).ms - el) / 1000));
   }
 
   // ---------------------------------------------------------------- the King widgets (inside .banner, built by ui-hud bannerBody)
@@ -285,7 +300,7 @@
       var ind = h('div.m3-ind');
       var ring = h('button.m3-ering' + (sp.ready ? '.ready' : ''), { type: 'button', 'data-testid': 'm3-ering-' + side, 'aria-label': T('m3.spell.foe', { name: spName }), title: T('m3.spell.foe', { name: spName }) },
         h('span.m3-ic', SPELL_ICON[sp.id] || '✨'));
-      ring.addEventListener('click', function (e) { e.stopPropagation(); sound('tap'); toast(T('m3.spell.foe', { name: spName }) + (spellInfo ? ' · ' + Lp(spellInfo.rule) : '')); });
+      ring.addEventListener('click', function (e) { e.stopPropagation(); sound('tap'); toast(T('m3.spell.foe', { name: spName }) + (spellInfo ? ' · ' + Lp(spellInfo.rule) : '') + (kingBindOn() ? ' · ' + T('m3.spell.kingBind') : '')); });
       ind.appendChild(ring);
       var dots = h('div.b-pips.m3-dots' + (full ? '.full' : '') + (locked ? '.locked' : ''), { 'data-testid': 'pips-' + side, 'data-value': String(P.elixir), 'aria-label': T('elixir.a11y', { n: P.elixir }) });
       for (var i = 0; i < max; i++) dots.appendChild(h('i.pip' + (i < P.elixir ? '.on' : '')));
@@ -381,8 +396,9 @@
     if (!sp.ready) { var sec = spellSecs(s); toast(sec != null ? T('m3.spell.next', { s: sec }) : T('m3.spell.empty')); return; }
     if (s.m3.promo) return;
     enterMode({ kind: 'spell', at: null });
-    var hint = X.ctx.hint; if (hint) hint(T('m3.spell.aim'), 2400);
+    var hint = X.ctx.hint; if (hint) hint(T('m3.spell.aim') + (kingBindOn() ? ' · ' + T('m3.spell.kingBind') : ''), 2800);
   }
+  function kingBindOn() { var C = BC.data && BC.data.COMBAT_M3; return !!(C && C.SPELL && C.SPELL.kingBind); }
   function snapCenter(s, sq) {
     var cr = BC.util.sqToCR(sq), N = s.size;
     return BC.util.crToSq(Math.max(1, Math.min(N - 2, cr.c)), Math.max(1, Math.min(N - 2, cr.r)));
@@ -686,7 +702,7 @@
     var go = function () {
       if (!X) return;
       Array.prototype.forEach.call(X.ctx.root.querySelectorAll('.twist.m3-ph'), function (x) { x.remove(); });
-      var tw = h('div.twist.m3-ph', { 'data-testid': 'phase-banner', 'data-phase': ph }, h('div.tw-chip.stroke', Lp(P.name)), h('div.tw-rule', Lp(P.sub)));
+      var tw = h('div.twist.m3-ph', { 'data-testid': 'phase-banner', 'data-phase': ph }, h('div.tw-chip.stroke', Lp(P.name)), h('div.tw-rule', phaseSub(P)));
       tw.style.setProperty('--ph', P.color || PHASE_COLOR[ph]);
       X.ctx.root.appendChild(tw);
       var D = 1800 * (k() || 0.01);
@@ -839,7 +855,7 @@
           if (ev.side === bottom && !ev.lost) { var sb = X.ctx.youBanner.querySelector('.m3-spell'); if (sb) pulse(sb); }
           break;
         case 'm3rank':
-          if (ev.delta > 0) floatOn(ev.id, '⭐'.repeat(Math.min(5, ev.rank || 1)), 'heal');
+          if (ev.delta > 0) floatOn(ev.id, rankUpText(ev.rank || 1), 'v2f v2f-rank');   // round 3: «⭐⭐ Бывалый · атака +2»
           break;
         case 'm3hist': {
           var nm = V3().histName ? V3().histName(ev.army, ev.idx) : null;
@@ -910,7 +926,7 @@
     var row = h('span.v2bs.m3bs', { 'data-testid': 'm3-badges' });
     kinds.forEach(function (x) {
       var kd = x[0], n = x[1], el;
-      if (kd === 'stars') el = h('span.v2b.k-stars.m3b', { 'data-kind': 'stars', 'data-n': String(n), title: n >= 5 ? T('m3.rank.5') : '' }, n > 3 ? '⭐' + n : '⭐'.repeat(n));
+      if (kd === 'stars') el = h('span.v2b.k-stars.m3b', { 'data-kind': 'stars', 'data-n': String(n), title: T('rank.t' + Math.min(5, n)) }, h('b', starsText(n)));
       else if (kd === 'cls') el = h('span.v2b.k-cls.m3b', { 'data-kind': 'cls', 'data-n': n, title: T('cls.' + n) }, { Q: '♛', R: '♜', B: '♝', N: '♞' }[n] || n);
       else if (kd === 'blood') el = h('span.v2b.k-blood.m3b', { 'data-kind': 'blood', 'data-n': String(n) }, n > 2 ? '🩸' + n : '🩸'.repeat(n));
       else el = h('span.v2b.k-' + kd + '.m3b.st', { 'data-kind': kd, 'data-n': '1', title: T(ST_KEY[kd]) }, ST_ICON[kd]);
@@ -924,7 +940,7 @@
     on: on, mount: mount, unmount: unmount, sizes: sizes, banner: banner, topBar: topBar, refresh: refresh, deco: deco, tap: tap, extendSel: extendSel,
     withKing: withKing, badgesEl: badgesEl, badgeKey: badgeKey, badgeKinds: badgeKinds, statusAt: statusAt, openPicker: openPicker, wrapPlay: wrapPlay,
     // pure parts (tests)
-    chipText: chipText, ticks: ticks, fmt: fmt, fanPlace: fanPlace, kingBeat: kingBeat, kingText: kingText, eventRule: eventRule,
+    chipText: chipText, ticks: ticks, fmt: fmt, starsText: starsText, rankUpText: rankUpText, schedOf: schedOf, fanPlace: fanPlace, kingBeat: kingBeat, kingText: kingText, eventRule: eventRule,
     PHASE_COLOR: PHASE_COLOR, WX_CLASS: WX_CLASS, WX_ICON: WX_ICON, SPELL_ICON: SPELL_ICON, ST_ORDER: ST_ORDER,
     active: function () { return !!X; }, mode: function () { return X && X.mode ? X.mode.kind : null; }
   } };

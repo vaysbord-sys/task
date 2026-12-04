@@ -98,26 +98,38 @@
     // armour 'chess' | 'brawl' | true restores Royal Armour) · QUEEN_RANK: B/N/R → Queen offered at this rank (pawns: PROMO_RANK)
     HP:2, KING:{ hp:2, like:true, blow:1, heavyBlow:2, armour:false, mayhemBlow:0 }, CORNERED:2, CAP:6,
     KO:{ chess:-2, brawl:-5 }, BF:-15, MISS:-10, VOLLEY_KO:3,
-    PHASE_MS:{ brawl:60000, recruit:90000, mayhem:120000 }, PHASE_PLY:{ brawl:14, recruit:21, mayhem:28 },
-    SLOT_MS:30000, SLOT_PLY:7, MINUTE_MS:60000, MINUTE_PLY:14, TELEGRAPH_PLIES:2, ZONE_PLIES:4, MAX_ZONES:2,
+    // V3 round 3 (owner 2026-12-04: «V3 по умолчанию, 3 минуты, интенсивнее»): SCHED is the 3:00 table — chess opening
+    // 0:00–0:30, BRAWL at `open` (Theft, loot, elixir), Recruit `recruit` later, MAYHEM `mayhem` after Brawl; from Mayhem a
+    // natural event every `slot` ms (odd slots: the Earthquake → one every 2 slots) and a spell charge + war chest every `tick`.
+    // A longer clock keeps the opening and stretches the rest by (T − open) / (ms − open) (5:00: ×1.8). plyMs = the measured
+    // real pace in clock ms per ply (battle screens hold the clock) → the ply column of untimed / headless play (E.m3.sched).
+    SCHED:{ ms:180000, open:30000, recruit:10000, mayhem:20000, slot:15000, tick:30000, plyMs:1500 },
+    TELEGRAPH_PLIES:2, ZONE_PLIES:4, MAX_ZONES:2,
     // the battle window's options (owner round 2): ROB = Theft (no damage, 86.25 % even) · STRIKE_ROB = Strike + Theft (−3 on the
     // roll; a landed blow also takes the Theft purse) · LOOT = the automatic loot of every landed blow (wound or K.O.):
     // base + ⌊value/2⌋ + victim rank (King: king) · RECRUIT = need per class (+rank, wounded / robbed / royal promise make it
     // easier), bf = the "caught bribing" band (the recruiter takes 1), max per side per match
     ROB:{ need:-9, base:2, king:8 }, STRIKE_ROB:{ pen:3 }, LOOT:{ base:1, king:3 },
     RECRUIT:{ P:4, N:7, B:7, R:9, Q:12, rank:1, wounded:-3, robbed:-2, king:-2, max:2, bf:-12 },
-    GOLD:{ cap:24, chest:2, chestMinutes:4 }, PRICE:{ P:5, N:10, B:10, R:15 }, SLOTS:3,
-    RANK_MAX:5, RANK_ATK_MAX:3, PROMO_RANK:3, QUEEN_RANK:4, LEGEND_HP:3, HISTORIC_DEF:1, QUEEN_CAP:2,
-    ELIXIR:{ max:5, cost:5, start:{ first:0, second:1 }, everyTurns:2, onLossNonPawn:1, superAtk:3 },
+    GOLD:{ cap:24, chest:1, chestTicks:6 }, PRICE:{ P:5, N:10, B:10, R:15 }, SLOTS:3,
+    RANK_MAX:5, RANK_ATK_MAX:5, PROMO_RANK:3, QUEEN_RANK:4, LEGEND_HP:3, HISTORIC_DEF:1, QUEEN_CAP:2,
+    ELIXIR:{ max:5, cost:5, start:{ first:0, second:1 }, everyTurns:2, everyMayhem:1, onLossNonPawn:1, superAtk:3 },
     SKILL:{ spear:2, banner:1, charge:2 },
-    SPELL:{ bank:1, shape:'3x3', zhuge:{ wound:8, ko:17 }, bindDef:-2, curseDef:-3, slams:2 },   // slams: QA #5 — at most 2 Kamikaze slams per cast
+    SPELL:{ bank:1, shape:'3x3', zhuge:{ wound:8, ko:17 }, bindDef:-2, curseDef:-3, slams:2, kingBind:true },   // slams: QA #5 — at most 2 Kamikaze slams per cast · kingBind: round 3 — an enemy King inside any spell's 3×3 is Bound
     WX:{ mired:-2, fog:-3, deck:['storm','gale','tsunami','fog'], first:'rain', fxMs:1400, bannerMs:1800 },
     VALUE:{ P:1, N:3, B:3, R:5, Q:9, K:4 }, RANK_VAL:0.5,
     // spell per army (§7; docs/V3-quips.js V3_SPELLS ids) and the rank-5 historic names per army (V3_HISTORIC: 6 each)
     SPELL_BY_ARMY:{ tokugawa:'kamikaze', maurya:'nagapasha', china:'zhugeVolley', _default:'warCurse' },
     HISTORIC_N:{ tokugawa:6, maurya:6, china:6 },
-    MATCH_PLY:70                          // the ply column of 5:00 (headless runs end there; the UI clock owns real matches)
+    MATCH_PLY:120                         // the ply column of 3:00 (headless runs end there; the UI clock owns real matches)
   };
+  // the 3:00 table in the older flat names (docs and tests; the engine reads SCHED through E.m3.sched, which scales it)
+  (function () {
+    const C = COMBAT_M3, S = C.SCHED, P = function (ms) { return Math.round(ms / S.plyMs); };
+    C.PHASE_MS = { brawl: S.open, recruit: S.open + S.recruit, mayhem: S.open + S.mayhem };
+    C.PHASE_PLY = { brawl: P(C.PHASE_MS.brawl), recruit: P(C.PHASE_MS.recruit), mayhem: P(C.PHASE_MS.mayhem) };
+    C.SLOT_MS = S.slot; C.SLOT_PLY = P(S.slot); C.TICK_MS = S.tick; C.TICK_PLY = P(S.tick);
+  })();
   /** V2 class skills (§7): once per match per side per class. passive = applied by the engine on defence. */
   const SKILLS_V2 = {
     P: { id:'spear', passive:true, name:{ en:'Spear wall', ru:'Стена копий' }, desc:{ en:'Defence +2 when a friendly pawn stands next to it (once, automatic)', ru:'Защита +2, если рядом своя пешка (один раз, сама)' } },

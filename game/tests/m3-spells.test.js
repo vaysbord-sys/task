@@ -2,7 +2,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { E, mk, at, phase, idx, K1, K2 } = require('./m3-helpers.js');
+const { E, CM, mk, at, phase, idx, K1, K2 } = require('./m3-helpers.js');
 
 function armed(setup, armies, extra) {
   const s = phase(mk(setup, Object.assign({ armies: armies || { p1: 'tokugawa', p2: 'maurya' } }, extra || {})), 'brawl');
@@ -43,9 +43,16 @@ test('m3 §14.11: legality — 3×3 centres on files b–g, ranks 2–7; ≥ 1 c
   assert.ok(cs.indexOf('c7') < 0, 'no enemy inside');
   assert.throws(function () { E.apply(s, { type: 'spell', at: 'c2' }); }, /no legal spell/);
   assert.throws(function () { E.apply(s, { type: 'spell', at: 'h4' }); }, /no legal spell/);
-  // a footprint with only the enemy King is not a Kamikaze / Nāgapāśa target
+  // round 3: a footprint with only the enemy King is legal — every spell Binds an enemy King inside (he is not blown away)
   const k = armed({ p1: [K1, { sq: 'b2', cls: 'P' }], p2: [{ sq: 'f6', cls: 'K' }, { sq: 'a7', cls: 'P' }] });
-  assert.strictEqual(E.m3.spellPreview(k, 'f6').legal, false);
+  const pv = E.m3.spellPreview(k, 'f6');
+  assert.strictEqual(pv.legal, true); assert.deepStrictEqual(pv.kings, ['f6']); assert.deepStrictEqual(pv.targets, ['f6']);
+  const rk = E.apply(k, { type: 'spell', at: 'f6' });
+  assert.strictEqual(at(rk.state, 'f6').cls, 'K', 'Kamikaze does not push the King');
+  assert.strictEqual(at(rk.state, 'f6').m3.st.bound, true, 'the King is Bound');
+  assert.ok(rk.events.find(function (e) { return e.t === 'm3spell'; }).hits.some(function (h) { return h.king && h.effect === 'bind'; }));
+  CM.SPELL.kingBind = false;
+  try { assert.strictEqual(E.m3.spellPreview(k, 'f6').legal, false, 'without kingBind: not a Kamikaze / Nāgapāśa target'); } finally { CM.SPELL.kingBind = true; }
 });
 
 test('m3 §14.11: Kamikaze — blown toward the own back rank, edge-nearest first (chains), blocked pushes slam for 1, all stunned', function () {
@@ -91,7 +98,8 @@ test('m3 §14.11: Zhuge Volley — one d20 per enemy: 1–7 nothing, 8–16 1 da
   let s = armed(setup, { p1: 'china', p2: 'tokugawa' });
   const r = E.apply(s, { type: 'spell', at: 'e6', faces: [17, 8, 7, 20] });   // board order: d6 e6 f6 e7
   s = r.state;
-  const hits = r.events.find(function (e) { return e.t === 'm3spell'; }).hits;
+  const all = r.events.find(function (e) { return e.t === 'm3spell'; }).hits, hits = all.filter(function (h) { return !h.king; });
+  assert.ok(all.some(function (h) { return h.king && h.effect === 'bind'; }) && at(s, 'e7').m3.st.bound, 'round 3: the King inside is Bound too');
   assert.deepStrictEqual(hits.map(function (h) { return h.face; }), [17, 8, 7, 20]);
   assert.deepStrictEqual(hits.map(function (h) { return h.effect; }), ['ko', 'wound', 'none', 'wound']);
   assert.strictEqual(at(s, 'e7').hp, 1, 'King (2 HP): a single point of damage (face 20 is no K.O.)');
@@ -100,9 +108,11 @@ test('m3 §14.11: Zhuge Volley — one d20 per enemy: 1–7 nothing, 8–16 1 da
   assert.strictEqual(at(s, 'e6').hp, 1, 'face 8: 1 damage');
   assert.strictEqual(at(s, 'f6').hp, 2, 'face 7: nothing');
   assert.strictEqual(s.players.p1.m3.gold, 0); assert.strictEqual(s.players.p1.m3.bounty, 0);
-  // a King on 1 HP is not a target at all
+  // a King on 1 HP takes no Zhuge damage (round 3: he is still Bound, so the cast is legal)
   const k = armed({ p1: [K1, { sq: 'b2', cls: 'P' }], p2: [{ sq: 'e7', cls: 'K', hp: 1 }, { sq: 'a7', cls: 'P' }] }, { p1: 'china', p2: 'tokugawa' });
-  assert.strictEqual(E.m3.spellPreview(k, 'e6').legal, false);
+  assert.strictEqual(E.m3.spellPreview(k, 'e6').legal, true);
+  const rk = E.apply(k, { type: 'spell', at: 'e6', faces: [20] }).state;
+  assert.strictEqual(at(rk, 'e7').hp, 1); assert.strictEqual(at(rk, 'e7').m3.st.bound, true);
   const k2 = armed({ p1: [K1, { sq: 'b2', cls: 'P' }], p2: [{ sq: 'e7', cls: 'K', hp: 2 }, { sq: 'a7', cls: 'P' }] }, { p1: 'china', p2: 'tokugawa' });
   assert.strictEqual(at(E.apply(k2, { type: 'spell', at: 'e6', faces: [20] }).state, 'e7').hp, 1);
 });

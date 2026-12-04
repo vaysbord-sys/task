@@ -85,7 +85,7 @@
   /** phase banners and the phase chip (§1, §11) */
   var V3_PHASES = {
     chess: {
-      name: ['CHESS MINUTE', 'ШАХМАТНАЯ МИНУТА'],
+      name: ['CHESS OPENING', 'ШАХМАТНЫЙ ДЕБЮТ'],
       chip: ['CHESS', 'ШАХМАТЫ'],
       sub: ['Classic duels. Think two moves ahead.', 'Честные поединки. Думай на два хода вперёд.'],
       color: '#6C7BD9'
@@ -93,7 +93,7 @@
     brawl: {
       name: ['BRAWL!', 'СВАЛКА!'],
       chip: ['BRAWL', 'СВАЛКА'],
-      sub: ['Rob, reserves, spells, supers · Recruit at 1:30', 'Грабёж, резерв, чары, суперудары · вербовка с 1:30'],
+      sub: ['Theft, reserves, spells, supers · Recruit at {n}', 'Кража, резерв, чары, суперудары · вербовка с {n}'],
       color: 'var(--orange)'
     },
     recruit: {
@@ -103,7 +103,7 @@
     mayhem: {
       name: ['MAYHEM!', 'ХАОС!'],
       chip: ['MAYHEM', 'ХАОС'],
-      sub: ['Nature joins the war every 30 s', 'Каждые 30 секунд в войну вступает природа'],
+      sub: ['Nature strikes every {s} s · spells and gold every {n} s', 'Природа бьёт каждые {s} с · чары и золото каждые {n} с'],
       color: '#E5484D'
     }
   };
@@ -147,7 +147,7 @@
   var V3_QUIPS = {
     tokugawa: {
       phaseChess: [
-        ['deadpan', 'One minute of chess. Then we do it my way.', 'Минута шахмат. Потом — по-моему.'],
+        ['deadpan', 'Half a minute of chess. Then my way.', 'Полминуты шахмат. Потом — по-моему.'],
         ['heroic', 'Ranks straight, spears up. As Lord Ieyasu likes.', 'Ряды ровно, копья вверх. Как любит Иэясу.'],
         ['deadpan', 'A calm opening. I\'ll pretend to enjoy it.', 'Спокойный дебют. Сделаю вид, что мне нравится.']
       ],
@@ -499,7 +499,7 @@
     _default: {
       phaseChess: [
         ['deadpan', 'A calm start, milord. Enjoy it. Briefly.', 'Спокойное начало, милорд. Ненадолго.'],
-        ['heroic', 'The chess minute, milord. Think first.', 'Шахматная минута, милорд. Сначала думаем.']
+        ['heroic', 'The chess opening, milord. Think first.', 'Шахматный дебют, милорд. Сначала думаем.']
       ],
       phaseBrawl: [
         ['gloat', 'The brawl begins, milord. Purses out.', 'Началась свалка, милорд. Доставайте кошели.'],
