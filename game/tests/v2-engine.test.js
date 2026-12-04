@@ -16,68 +16,70 @@ function m2(p1, p2, extra) {
   return E.newMatch(Object.assign({ board: 'sekigahara8', tier: 'v4', mech: 'v2', seed: 41, clock: { ms: D.MATCH_MS }, setup: { p1, p2 } }, extra || {}));
 }
 const A = (from, to, o) => Object.assign({ type: 'attack', from, to }, o || {});
-const EVEN2 = { backfire: 21, miss: 99, graze: 144, hit: 81, heavy: 0, crit: 55 };
+// 2026-12-04 «mayhem» bands: backfire 21 · miss 45 · wound (graze) 39 · KILL (crit) 295 of 400
+const EVEN2 = { backfire: 21, miss: 45, graze: 39, hit: 0, heavy: 0, crit: 295 };
 const line = (o, side, kind) => (o[side].lines.find(l => l.kind === kind) || {}).value;
 
-test('V2 1: equal pieces — every class vs every class lands exactly 70.0 % (graze 144 · hit 81 · crit 55 · miss 99 · backfire 21 of 400)', () => {
+test('V2 1: equal pieces — every class vs every class kills exactly 73.75 % (kill 295 · wound 39 · miss 45 · backfire 21 of 400)', () => {
   const T = { P: 'e5', N: 'e6', B: 'f6', R: 'd6', Q: 'd6' };
   for (const a of ['P', 'N', 'B', 'R', 'Q']) for (const d of ['P', 'N', 'B', 'R', 'Q']) {
     const s = m2([{ sq: 'd4', cls: a }], [{ sq: T[a], cls: d }]);
     const o = E.odds(s, 'd4', T[a]);
     assert.equal(o.mech, 'v2');
     assert.deepEqual(cnt(o), EVEN2, a + '→' + d);
-    assert.equal(Math.round(o.hit * 400), 280, a + '→' + d + ' lands 70.0 %');
+    assert.equal(Math.round(o.hit * 400), 334, a + '→' + d + ' lands 83.5 %');
     assert.equal(o.atk.mod, 0); assert.equal(o.def.mod, 0);
-    assert.deepEqual(o.dmg, { graze: 1, hit: 2, crit: 3 });
-    assert.equal(Math.round(o.ko * 400), 55, 'a crit K.O.s a fresh 3 ❤ piece');
+    assert.deepEqual(o.dmg, { graze: 1, crit: 'ko' });
+    assert.equal(Math.round(o.ko * 400), 295, 'a kill takes every heart of a fresh 3 ❤ piece');
   }
 });
 
-test('V2 2: bands — ≤ −14 backfire · −13…−5 miss · −4…+3 graze · +4…+9 hit · ≥ +10 crit', () => {
+test('V2 2: bands — ≤ −14 backfire · −13…−9 miss · −8…−6 wound (graze) · ≥ −5 KILL (crit)', () => {
   const b = E._.bandOf2;
-  const want = { '-19': 'backfire', '-14': 'backfire', '-13': 'miss', '-5': 'miss', '-4': 'graze', '0': 'graze', '3': 'graze', '4': 'hit', '9': 'hit', '10': 'crit', '19': 'crit' };
+  const want = { '-19': 'backfire', '-14': 'backfire', '-13': 'miss', '-9': 'miss', '-8': 'graze', '-6': 'graze', '-5': 'crit', '0': 'crit', '19': 'crit' };
   Object.keys(want).forEach(m => assert.equal(b(+m), want[m], 'margin ' + m));
   // the resolver: forced faces land in the same bands with the V2 damage
   const s = m2([{ sq: 'd4', cls: 'P' }], [{ sq: 'e5', cls: 'R' }]);
   const r = (fa, fd) => E.apply(s, A('d4', 'e5', { faces: [fa, fd] })).events.find(e => e.t === 'combat');
   assert.equal(r(1, 15).band, 'backfire'); assert.equal(r(1, 15).dmgAtt, 1);
-  assert.equal(r(5, 10).band, 'miss');
-  assert.equal(r(6, 10).band, 'graze'); assert.equal(r(6, 10).dmgDef, 1);
-  assert.equal(r(14, 10).band, 'hit'); assert.equal(r(14, 10).dmgDef, 2);
-  assert.equal(r(20, 10).band, 'crit'); assert.equal(r(20, 10).killedDef, true);
+  assert.equal(r(5, 15).band, 'miss');
+  assert.equal(r(5, 12).band, 'graze'); assert.equal(r(5, 12).dmgDef, 1);
+  assert.equal(r(10, 15).band, 'crit'); assert.equal(r(10, 15).killedDef, true); assert.equal(r(10, 15).dmgDef, 3);
 });
 
-test('V2 3: HP 3 for every piece (pawns too); King HP 4 · DEF +2 · Royal Armour; a crit on the King deals 2', () => {
+test('V2 3: HP 3 for every piece, the King too (no extra DEF); Royal Armour: the first kill on the King leaves him on 1', () => {
   const s = E.newMatch({ tier: 'v4', mech: 'v2', seed: 3 });
-  s.board.filter(Boolean).forEach(p => assert.equal(p.maxHp, p.cls === 'K' ? 4 : 3, p.id));
+  s.board.filter(Boolean).forEach(p => assert.equal(p.maxHp, 3, p.id));
   const k = m2([{ sq: 'd4', cls: 'R' }], [{ sq: 'd6', cls: 'K' }]);
   const o = E.odds(k, 'd4', 'd6');
-  assert.equal(line(o, 'def', 'def'), 2);
-  assert.equal(o.dmg.crit, 2);
-  const c = E.apply(k, A('d4', 'd6', { faces: [20, 1] })).events.find(e => e.t === 'combat');
-  assert.equal(c.band, 'crit'); assert.equal(c.dmgDef, 2); assert.equal(at(E.apply(k, A('d4', 'd6', { faces: [20, 1] })).state, 'd6').hp, 2);
-  // Royal Armour: a lethal blow on a 1 ❤ armoured King leaves him on 1
-  const k1 = m2([{ sq: 'd4', cls: 'R' }], [{ sq: 'd6', cls: 'K', hp: 1 }]);
-  const r = E.apply(k1, A('d4', 'd6', { faces: [20, 1] }));
-  assert.equal(at(r.state, 'd6').hp, 1); assert.equal(at(r.state, 'd6').armour, false);
+  assert.equal(line(o, 'def', 'def'), undefined, 'no King DEF bonus in V2');
+  assert.equal(o.def.mod, 0);
+  assert.equal(Math.round(o.ko * 400), 0, 'the armoured King cannot be killed in one blow');
+  const r0 = E.apply(k, A('d4', 'd6', { faces: [20, 1] }));
+  const c = r0.events.find(e => e.t === 'combat');
+  assert.equal(c.band, 'crit'); assert.equal(c.dmgDef, 2); assert.equal(c.armourCrack, 'def');
+  assert.equal(at(r0.state, 'd6').hp, 1); assert.equal(at(r0.state, 'd6').armour, false);
+  // armour spent: the next kill ends him
+  const k2 = m2([{ sq: 'd4', cls: 'R' }], [{ sq: 'd6', cls: 'K', hp: 3, armour: false }]);
+  assert.equal(Math.round(E.odds(k2, 'd4', 'd6').ko * 400), 295);
 });
 
 test('V2 4: XP = victim value / own value on a kill, a third of it on a blow; ranks at 1, 2, 4, 6, 9 … (§10 tuning); rank 3 = fame', () => {
   // V2 (docs/V2-mechanics.md §10): the spec's n(n+1)/2 curve was tuned to floor((r+1)²/4) after AI self-play (veterans too rare)
   assert.deepEqual([0, 0.99, 1, 1.99, 2, 3.99, 4, 5.99, 6, 9, 12, 16, 20, 25].map(E.rankOf), [0, 0, 1, 1, 2, 2, 3, 3, 4, 5, 6, 7, 8, 9]);
-  // pawn kills Queen: 9 XP → rank 5, famed (named), Slayer only when the victim was famed
+  // pawn kills Queen: 9 XP → rank 5, famed (named) — and a Legend (rank ≥ 4) pawn is crowned a Queen on the spot
   let s = m2([{ sq: 'd4', cls: 'P' }], [{ sq: 'e5', cls: 'Q' }]);
   let r = E.apply(s, A('d4', 'e5', { faces: [20, 1] }));
   let p = at(r.state, 'e5');
-  assert.equal(p.xp, 9); assert.equal(p.rank, 5); assert.equal(p.fame, true);
+  assert.equal(p.xp, 9); assert.equal(p.rank, 5); assert.equal(p.fame, true); assert.equal(p.cls, 'Q');
   assert.ok(r.events.some(e => e.t === 'rank' && e.rank === 5) && r.events.some(e => e.t === 'fame'));
   assert.ok(E.pieceName(p).length > 0);
   // Queen kills pawn: 1/9; a graze from a Queen on a pawn: 1/27; a graze from a pawn on a Queen: 3
   s = m2([{ sq: 'd4', cls: 'Q' }], [{ sq: 'd6', cls: 'P' }]);
   assert.ok(Math.abs(at(E.apply(s, A('d4', 'd6', { faces: [20, 1] })).state, 'd6').xp - 1 / 9) < 1e-6);
-  assert.ok(Math.abs(at(E.apply(s, A('d4', 'd6', { faces: [8, 10] })).state, 'd4').xp - 1 / 27) < 1e-6);
+  assert.ok(Math.abs(at(E.apply(s, A('d4', 'd6', { faces: [3, 10] })).state, 'd4').xp - 1 / 27) < 1e-6);
   s = m2([{ sq: 'd4', cls: 'P' }], [{ sq: 'e5', cls: 'Q' }]);
-  p = at(E.apply(s, A('d4', 'e5', { faces: [8, 10] })).state, 'd4');
+  p = at(E.apply(s, A('d4', 'e5', { faces: [3, 10] })).state, 'd4');
   assert.equal(p.xp, 3); assert.equal(p.rank, 2); assert.equal(p.fame, false);
   // the rank is a +1 per rank attack line
   s = m2([{ sq: 'd4', cls: 'P', xp: 6 }], [{ sq: 'e5', cls: 'P' }]);
@@ -95,11 +97,12 @@ test('V2 5: armour pips — a miss / backfire against a piece gives a pip, a lan
   assert.ok(r.events.some(e => e.t === 'pips' && e.delta === 1));
   s = m2([{ sq: 'd4', cls: 'R' }], [{ sq: 'd6', cls: 'R', pips: 3 }]);
   assert.equal(at(E.apply(s, A('d4', 'd6', { faces: [2, 15] })).state, 'd6').pips, 3, 'pips stop at 3');
-  assert.equal(at(E.apply(s, A('d4', 'd6', { faces: [12, 5] })).state, 'd6').pips, 2, 'a landed blow shatters one');
+  assert.equal(at(E.apply(s, A('d4', 'd6', { faces: [5, 9] })).state, 'd6').pips, 2, 'a landed blow (wound) shatters one');
   let o = E.odds(s, 'd4', 'd6');
   assert.equal(o.def.mod, 3); assert.equal(line(o, 'def', 'pips'), 3);
-  // King: DEF +2 counts toward the cap
-  s = m2([{ sq: 'd4', cls: 'R' }], [{ sq: 'd6', cls: 'K', pips: 3 }]);
+  // the cap: pips 3 + Last stand 2 → +3
+  s = m2([{ sq: 'd4', cls: 'R' }], [{ sq: 'd6', cls: 'K', pips: 3, lsReady: true }]);
+  s.board[ix(s, 'd6')].lsReady = true;
   o = E.odds(s, 'd4', 'd6');
   assert.equal(o.def.mod, 3); assert.equal(line(o, 'def', 'cap'), -2);
 });
@@ -114,18 +117,18 @@ test('V2 6: Exposed — after a piece attacks it has −2 D until its own side\'
   assert.equal(at(s, 'd4').exposed, false, 'cleared when p1\'s turn starts');
 });
 
-test('V2 7: Wounds +1 per missing heart · Bounty +2 vs a famed piece · Slayer inherits XP/2', () => {
+test('V2 7: Wounds +1 per missing heart · +2 vs a famed piece · bounty XP = the victim\'s rank', () => {
   let s = m2([{ sq: 'd4', cls: 'P' }], [{ sq: 'e5', cls: 'N', hp: 1 }]);
   assert.equal(line(E.odds(s, 'd4', 'e5'), 'atk', 'wounds'), 2);
-  s = m2([{ sq: 'd4', cls: 'N' }], [{ sq: 'e6', cls: 'R', xp: 8 }]);
+  s = m2([{ sq: 'd4', cls: 'N' }], [{ sq: 'e6', cls: 'R', xp: 5 }]);
   const o = E.odds(s, 'd4', 'e6');
   assert.equal(at(s, 'e6').fame, true);
   assert.equal(line(o, 'atk', 'fame'), 2);
   const r = E.apply(s, A('d4', 'e6', { faces: [20, 1] }));
   const k = at(r.state, 'e6');
-  assert.ok(Math.abs(k.xp - (5 / 3 + 4)) < 1e-6, 'kill XP 5/3 + half of 8');
-  assert.ok(r.events.some(e => e.t === 'slayer'));
-  assert.equal(r.events.find(e => e.t === 'combat').v2.slayer.xp, 4);
+  assert.ok(Math.abs(k.xp - (5 / 3 + 3)) < 1e-6, 'kill XP 5/3 + bounty 3 (the rank-3 victim)');
+  assert.ok(r.events.some(e => e.t === 'slayer' && e.rank === 3));
+  assert.equal(r.events.find(e => e.t === 'combat').v2.slayer.xp, 3);
 });
 
 test('V2 8: Grit +2 on the next attack after a miss / backfire, reset after it attacks', () => {
@@ -134,13 +137,13 @@ test('V2 8: Grit +2 on the next attack after a miss / backfire, reset after it a
   assert.equal(at(s, 'd4').grit, 2);
   s = E.apply(s, { type: 'move', from: 'h8', to: 'g8' }).state;
   assert.equal(line(E.odds(s, 'd4', 'd6'), 'atk', 'grit'), 2);
-  s = E.apply(s, A('d4', 'd6', { faces: [12, 10] })).state;           // a graze: grit spent
+  s = E.apply(s, A('d4', 'd6', { faces: [2, 10] })).state;            // a wound (−8 +2 grit −1 pip = −7): grit spent
   assert.equal(at(s, 'd4').grit, 0);
 });
 
 test('V2 9: Last stand — a famed piece dropping to 1 ❤ gets +2 D for the next attack against it, once', () => {
-  let s = m2([{ sq: 'd4', cls: 'R' }], [{ sq: 'd6', cls: 'R', xp: 6 }, { sq: 'b7', cls: 'P' }]);
-  s = E.apply(s, A('d4', 'd6', { faces: [10, 4] })).state;           // a hit (+2 bounty): 3 → 1 ❤
+  let s = m2([{ sq: 'd4', cls: 'R' }], [{ sq: 'd6', cls: 'R', xp: 4, hp: 2 }, { sq: 'b7', cls: 'P' }]);
+  s = E.apply(s, A('d4', 'd6', { faces: [2, 12] })).state;           // a wound (−10 +2 fame +1 wounds = −7): 2 → 1 ❤
   const p = at(s, 'd6');
   assert.equal(p.hp, 1); assert.equal(p.lsReady, true); assert.equal(p.lsUsed, true);
   s = E.apply(s, { type: 'move', from: 'b7', to: 'b6' }).state;
@@ -216,8 +219,8 @@ test('V2 13: class skills — Ram ×2 · Volley no backfire, no move-in · Charg
   let s = m2([{ sq: 'd4', cls: 'R' }], [{ sq: 'd6', cls: 'R' }]);
   assert.equal(E.skillReady2(s, 'd4', 'd6'), 'ram');
   let o = E.odds(s, 'd4', 'd6', { skill2: 'ram' });
-  assert.deepEqual(o.dmg, { graze: 2, hit: 4, crit: 6 }); assert.equal(o.skill2, 'ram');
-  let r = E.apply(s, A('d4', 'd6', { skill2: 'ram', faces: [6, 10] }));
+  assert.deepEqual(o.dmg, { graze: 2, crit: 'ko' }); assert.equal(o.skill2, 'ram');
+  let r = E.apply(s, A('d4', 'd6', { skill2: 'ram', faces: [3, 10] }));
   assert.equal(r.events.find(e => e.t === 'combat').dmgDef, 2);
   assert.equal(r.state.players.p1.sk2.R, true);
   assert.ok(r.events.some(e => e.t === 'skill2' && e.id === 'ram'));
@@ -229,8 +232,10 @@ test('V2 13: class skills — Ram ×2 · Volley no backfire, no move-in · Charg
   assert.throws(() => E.apply(s, A('b3', 'b6', { skill2: 'ram' })), /class skill/);
   // {super:true} is the same choice in V2 (the super row plumbing)
   s = m2([{ sq: 'd4', cls: 'R' }], [{ sq: 'd6', cls: 'R' }]);
-  r = E.apply(s, A('d4', 'd6', { super: true, faces: [16, 4] }));
-  assert.equal(r.events.find(e => e.t === 'combat').dmgDef, 3, 'a hit ×2 on 3 ❤ = K.O.');
+  s.board[ix(s, 'd6')].hp = 2;
+  r = E.apply(s, A('d4', 'd6', { super: true, faces: [3, 9] }));
+  assert.equal(r.events.find(e => e.t === 'combat').dmgDef, 2, 'a wound ×2 on 2 ❤ = K.O.');
+  assert.equal(r.events.find(e => e.t === 'combat').killedDef, true);
   // Volley: from range, no backfire, stays home on a K.O.
   s = m2([{ sq: 'c3', cls: 'B' }], [{ sq: 'f6', cls: 'P' }]);
   o = E.odds(s, 'c3', 'f6', { skill2: 'volley' });
@@ -244,14 +249,14 @@ test('V2 13: class skills — Ram ×2 · Volley no backfire, no move-in · Charg
   assert.equal(E.skillsFor(s, 'd4', 'e6')[1].why, 'noJump');
   s = m2([{ sq: 'd4', cls: 'N' }, { sq: 'd5', cls: 'P' }], [{ sq: 'e6', cls: 'P' }]);
   assert.equal(E.skillReady2(s, 'd4', 'e6'), 'charge');
-  assert.deepEqual(E.odds(s, 'd4', 'e6', { skill2: 'charge' }).dmg, { graze: 2, hit: 3, crit: 4 });
+  assert.deepEqual(E.odds(s, 'd4', 'e6', { skill2: 'charge' }).dmg, { graze: 2, crit: 'ko' });
   // Banner: friends next to the King +1 D until our next turn
   s = m2([{ sq: 'd4', cls: 'K' }, { sq: 'c4', cls: 'P' }], [{ sq: 'e5', cls: 'R' }, { sq: 'c7', cls: 'R' }]);
   r = E.apply(s, A('d4', 'e5', { skill2: 'banner', faces: [2, 15] }));
   assert.equal(at(r.state, 'c4').banner, true);
   assert.equal(line(E.odds(r.state, 'c7', 'c4'), 'def', 'banner'), 1);
   // the super row in V2 = plain + the class skill (no elixir)
-  const rows = E.supersFor(m2([{ sq: 'd4', cls: 'R' }], [{ sq: 'd6', cls: 'R' }]), 'd4', 'd6');
+  const rows = E.supersFor(m2([{ sq: 'd4', cls: 'R' }], [{ sq: 'd6', cls: 'R', hp: 2 }]), 'd4', 'd6');
   assert.deepEqual(rows.map(x => x.slot), ['plain', 'skill']);
   assert.equal(rows[1].id, 'ram'); assert.equal(rows[1].available, true); assert.equal(rows[1].cost, 0);
   assert.equal(rows[1].name.ru, 'Таран'); assert.ok(rows[1].delta.ko > 0);
@@ -307,8 +312,8 @@ test('V2 17: the V2 state survives a JSON save / restore (piece fields, skills u
 
 test('V2 18: combat4(…, {v2:true}) and outcomes() reflect V2 exactly', () => {
   const t = E.combat4({ cls: 'Q', hp: 3 }, { cls: 'P', hp: 3 }, { v2: true });
-  assert.deepEqual(t.counts, { backfire: 21, miss: 99, graze: 144, hit: 81, heavy: 0, crit: 55 });
-  const k = E.combat4({ cls: 'R', hp: 3, rank: 1 }, { cls: 'K', hp: 4, pips: 3 }, { v2: true, skill2: 'ram' });
+  assert.deepEqual(t.counts, { backfire: 21, miss: 45, graze: 39, hit: 0, heavy: 0, crit: 295 });
+  const k = E.combat4({ cls: 'R', hp: 3, rank: 1 }, { cls: 'K', hp: 3, pips: 3 }, { v2: true, skill2: 'ram' });
   assert.equal(k.atkMod, 1); assert.equal(k.defMod, 3);
   const s = m2([{ sq: 'd4', cls: 'R' }], [{ sq: 'd6', cls: 'R' }]);
   const rows = E.outcomes(s, 'd4', 'd6');

@@ -1,7 +1,8 @@
 # Game mechanics V2 — spec (owner-approved 2026-12-03)
 
 Owner: «сделай версию 2 по лучшим примерам… у пешки 3 жизни… дары: кнопка распределить рандомно либо вручную drag and drop».
-V1 stays playable: settings toggle **Механика / Mechanics: V1 · V2**, default **V2** for new matches. V1 rules are frozen in
+V1 stays playable: settings toggle **Механика / Mechanics: V1 · V2**. **Default V1 again** (owner 2026-12-04): old saves holding
+the former default 'v2' are moved to V1 once (settings flag `mechV3`); a later explicit V2 pick sticks. V1 rules are frozen in
 `docs/MECHANICS-V1.md` (commit 1b1fac9) and must keep passing every existing test when the toggle is V1.
 
 Scope: every match that uses tier `v4` (Quick play, vs Friend, campaign skirmishes) reads `cfg.mech` ('v1' | 'v2').
@@ -9,19 +10,20 @@ Lessons/tutorial keep V1 (their scripts assume V1 numbers). The hub's checkers /
 
 ## 1. Equal pieces
 - ATK 0, DEF 0, POW 0 for P N B R Q. **HP 3 for every piece, pawns included.**
-- King: HP 4, DEF +2, Royal Armour as in V1 (first lethal blow leaves 1 ❤). A crit on the King deals 2 instead of K.O.
+- King: **HP 3, no extra DEF** (2026-12-04: the King is like everyone), Royal Armour as in V1 (the first lethal blow leaves 1 ❤).
 - **Cornered King:** if the King has no legal safe square (every king move is blocked or attacked), attackers get +2 vs him.
 
-## 2. The roll (exactly 70 % vs an equal piece)
+## 2. The roll — «mayhem» (owner 2026-12-04: too many wounds and misses → ~75 % of equal fights end in a KILL)
 Both throw a d20. margin = (attD20 + A) − (defD20 + D). Bands (same for every class):
-| margin | band | effect |
-|---|---|---|
-| ≤ −14 | backfire | attacker takes 1 |
-| −13 … −5 | miss | nothing |
-| −4 … +3 | graze | 1 dmg |
-| +4 … +9 | hit | 2 dmg |
-| ≥ +10 | crit | 3 dmg (K.O. on a fresh piece; King: 2) |
-At A = D: land 70.0 % (graze 36 · hit 20.25 · crit 13.75), miss 24.75, backfire 5.25.
+| margin | band (engine id) | effect | at A = D |
+|---|---|---|---|
+| ≤ −14 | backfire | attacker takes 1 | 5.25 % (21/400) |
+| −13 … −9 | miss | nothing | 11.25 % (45/400) |
+| −8 … −6 | wound (`graze`) | 1 dmg (Charge +1, Ram ×2) | 9.75 % (39/400) |
+| ≥ −5 | KILL (`crit`) | all remaining HP (King: Royal Armour leaves 1 ❤ once) | **73.75 % (295/400)** |
+The `hit` band is empty in V2. Modifiers push the kill rate past 75 %: a wounded defender (+1) 77.25 %, + rank 1 80.5 %.
+Exact enumeration test: tests/v2-mayhem.test.js. Measured in AI self-play (10 veteran games): 70.8 % of attacks kill, 17.6 % wound
+(Royal Armour cracks and armour pips included), 10 % miss, 1.6 % backfire; 90 plies per game (V1: 99).
 Keep the existing battle screen, dice, bands UI and timing (owner likes the current pace); only numbers/labels change.
 
 ## 3. Growth — no cap, chess-logical
@@ -30,17 +32,28 @@ Keep the existing battle screen, dice, bands UI and timing (owner likes the curr
 - **Rank** thresholds (total XP): 1, 2, 4, 6, 9, 12, 16, 20, 25 … (floor((r+1)²/4)). No cap. Each rank = +1 to A.
   (Tuned by the 200-match AI sim: the original n(n+1)/2 gave a rank-3 veteran in only 26–30 % of games. Pending owner sign-off.)
 - **Armour pips (defence):** every enemy attack that misses or backfires against a piece gives it 1 armour pip (shield gift = 1 pip).
-  Each pip = +1 to D. Any landed blow shatters ONE pip. **Total defence bonus from all sources ≤ +3** (King: his +2 counts).
+  Each pip = +1 to D. Any landed blow shatters ONE pip. **Total defence bonus from all sources ≤ +3**.
 - Promotion keeps XP, rank, pips, name.
 
 ## 4. Veterans stay vulnerable
 - **Exposed:** after a piece attacks, it has −2 D until its own side's next turn.
 - **Wounds:** attackers get +1 per HP the defender is missing.
-- **Fame / bounty:** at rank 3 a piece gets a name (from its hero card) + aura; attackers get +2 vs it. The piece that kills it
-  inherits its XP/2 ("Slayer" title shown in the log/quip).
+- **Fame:** at rank 3 a piece gets a name (from its hero card) + aura; attackers get +2 vs it.
+- **Bounty (2026-12-04):** killing a ranked piece gives the killer extra XP = the victim's rank (pawn rank 1 → +1, rank 5 → +5), on
+  top of the normal XP (replaces the old XP/2 "Slayer" inheritance).
+- **Recovery rule (2026-12-04):** a piece that was attacked and survived may not attack the piece that attacked it on its side's very
+  next turn (it may move, or attack anything else). Enforced in the engine's move generation (`pendingFilter`), so the AI and the UI
+  both respect it; the selected piece's blocked attacker gets no attack chip but a small «💫 recovering / оправляется» tag.
 - **Grit:** each miss/backfire gives that piece +2 on its next attack roll (shown as an ember on the piece); resets after it attacks.
 - **Last stand:** once per named veteran, when it drops to 1 ❤ it gets +2 D for the next attack against it (slow die + heartbeat
   if cheap; a badge + quip is enough).
+
+## 4b. Named ranks and Legend → Queen (2026-12-04)
+- Titles: 1 Battle-tested / Обстрелянный · 2 Seasoned / Бывалый · 3 Veteran / Ветеран · 4 Legend / Легенда · 5+ Immortal of History /
+  Бессмертный. Shown on the character card (⭐ + title) and as a floater when a piece ranks up.
+- **Rank 4 → Queen:** a non-Queen, non-King piece that reaches rank 4 (Legend) is promoted to a Queen on the spot (keeps XP, rank,
+  name; full 3 ❤), with the pawn-promotion pop / sound, a «Crowned a Queen!» ribbon and a general's quip.
+- Generals' quips (js/data-generals.js): rankUp, legendQueen, legendSlain (an enemy Legend cut down), recover.
 
 ## 5. Generals' gifts (pre-match screen, V2 only)
 - 2 swords + 2 shields: exactly one sword and one shield for **category 1 (pawns)** and one sword + one shield for
@@ -71,8 +84,8 @@ Once per match per side per class, free, offered in the existing super row:
 The existing V5 hero supers stay in V1 only.
 
 ## 8. Badges under pieces (V2)
-Rank chevrons (1–3 shown, "★n" beyond), armour pips (small shields), sword/shield gift icons, ember (grit), aura at rank ≥ 3,
-wound pips (HP). Keep them tiny and legible on 360 px phones.
+V1-style emoji (owner 2026-12-04): 🩸 per missing heart, ⭐ per rank ("⭐4" beyond 3; replaces the rank chevrons), 💫 while
+recovering; then armour pips (small shields), sword/shield gift icons, ember (grit), aura at rank ≥ 3. Tiny and legible at 360 px.
 
 ## 9. AI under V2
 Piece value = base (P1 N3 B3 R5 Q9) × (0.4 + 0.6·hp/maxHp) + 0.7·rank + 0.5·pips. Account for the backfire / exposed cost of

@@ -13,13 +13,16 @@ const V2 = require('../js/ui-v2.js');
 const rd = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const vars = s => (String(s).match(/\{\w+\}/g) || []).sort().join(',');
 
-test('V2 ui 1: settings — mechanics defaults to V2, unknown values normalise to V2, the toggle exists', () => {
-  assert.equal(A.SETTINGS0.mech, 'v2');
+test('V2 ui 1: settings — mechanics defaults to V1 (owner 2026-12-04), unknown values normalise to V1, the toggle exists', () => {
+  assert.equal(A.SETTINGS0.mech, 'v1');
+  assert.equal(A.SETTINGS0.mechV3, undefined, 'the migration mark must not come from defaults');
   assert.deepEqual(A.MECHS, ['v1', 'v2']);
   assert.equal(A.normMech('v1'), 'v1');
   assert.equal(A.normMech('v2'), 'v2');
-  assert.equal(A.normMech('V3'), 'v2');
-  assert.equal(A.normMech(undefined), 'v2');
+  assert.equal(A.normMech('V3'), 'v1');
+  assert.equal(A.normMech(undefined), 'v1');
+  // one-time migration: an old save holding the old default 'v2' lands on V1; a later explicit V2 (mechV3 set) sticks
+  assert.match(rd('js/ui-app.js'), /if \(!settings\.mechV3\) \{ settings\.mech = 'v1'; settings\.mechV3 = true; \}/);
   assert.equal(typeof A.setMech, 'function');
   assert.equal(typeof UA.ui.mechSeg, 'function');
   // the settings screen shows it
@@ -83,8 +86,9 @@ test('V2 ui 5: index.html loads js/ui-v2.js (late, after ui-fx.js for the d20 vi
 test('V2 ui 6: pure helpers — badges under a V2 piece, labelled breakdown lines, a kings\' quip', () => {
   assert.deepEqual(V2.badgeKinds({ id: 'x' }), [], 'V1 piece: no V2 badges');
   assert.deepEqual(V2.badgeKinds({ xp: 0, rank: 0 }), []);
-  assert.deepEqual(V2.badgeKinds({ xp: 5, rank: 2, sword: true, shield: true, pips: 5, grit: 1, lsReady: true, banner: true }),
-    [['rank', 2], ['sword', 1], ['shield', 1], ['pips', 3], ['grit', 1], ['stand', 1], ['banner', 1]]);
+  // 2026-12-04: ⭐ per rank (no chevrons), 🩸 per missing heart, 💫 while recovering
+  assert.deepEqual(V2.badgeKinds({ xp: 5, rank: 2, hp: 2, maxHp: 3, recov: 'p2-e7', sword: true, shield: true, pips: 5, grit: 1, lsReady: true, banner: true }),
+    [['blood', 1], ['stars', 2], ['recover', 1], ['sword', 1], ['shield', 1], ['pips', 3], ['grit', 1], ['stand', 1], ['banner', 1]]);
   const att = V2.linesOf([{ kind: 'rank', value: 2 }, { kind: 'gift', value: 1 }, { kind: 'def', value: 2 }, { kind: 'wounds', value: 0 }], 'att');
   assert.deepEqual(att.map(l => l.kind), ['rank', 'gift']);
   assert.ok(/\+2$/.test(att[0].txt));

@@ -733,6 +733,12 @@ html[data-motion="reduced"] .menu-layer.in .sheet{ opacity:1; }
 
 /* ---- LESSON DONE overlay + first-PLAY chooser */
 .ldone .ld-in, .chooser .ch-in{ display:flex; flex-direction:column; align-items:center; gap:12px; padding:8px 4px 4px; text-align:center; }
+/* 2026-12-04 (owner): the Play sheet — the body shares the battle .chooser class (a flex row), which squeezed .ch-in and left the
+   buttons at half width on phones; stack them full width of the sheet */
+.chooser-layer .chooser{ display:block; width:100%; }
+.chooser-layer .chooser .ch-in{ width:100%; flex-direction:column; align-items:stretch; box-sizing:border-box; }
+.chooser-layer .chooser .ch-in > .ch-bust, .chooser-layer .chooser .ch-in > .title{ align-self:center; }
+.chooser-layer .chooser .ch-in > .btn{ width:100%; margin:0; }
 .ld-burst{ position:relative; width:120px; height:64px; }
 .ld-burst i{ position:absolute; left:50%; top:50%; font-size:22px; color:var(--gold); filter:drop-shadow(0 2px 0 var(--ink));
   transform:rotate(calc(var(--k) * 45deg)) translateY(-34px) rotate(calc(var(--k) * -45deg)); animation:ldStar .9s var(--ease-stamp) backwards; animation-delay:calc(var(--k) * 40ms); margin:-11px 0 0 -11px; }

@@ -68,9 +68,10 @@
   const COMBAT_V2 = {
     CLS: {
       P: { hp:3, atk:0, def:0, pow:0 }, N: { hp:3, atk:0, def:0, pow:0 }, B: { hp:3, atk:0, def:0, pow:0 },
-      R: { hp:3, atk:0, def:0, pow:0 }, Q: { hp:3, atk:0, def:0, pow:0 }, K: { hp:4, atk:0, def:2, pow:0 }
+      R: { hp:3, atk:0, def:0, pow:0 }, Q: { hp:3, atk:0, def:0, pow:0 }, K: { hp:3, atk:0, def:0, pow:0 }   // King = everyone (Royal Armour stays)
     },
-    BANDS: { backfire:-14, miss:-5, graze:3, hit:9 },
+    // 2026-12-04 «mayhem»: ≤ −14 backfire 5.25 % · −13…−9 miss 11.25 % · −8…−6 wound 9.75 % · ≥ −5 KILL 73.75 % (equal fresh pieces)
+    BANDS: { backfire:-14, miss:-9, graze:-6, hit:-6 }, CRIT_KILLS: true,
     ORDER: ['backfire', 'miss', 'graze', 'hit', 'crit'],
     BASE_DMG: { graze:1, hit:2, crit:3 }, KING_CRIT:2, BACKFIRE_DMG:1,
     VALUE: { P:1, N:3, B:3, R:5, Q:9, K:4 },          // §3 XP values
@@ -78,7 +79,14 @@
     SPEAR:2, BANNER:1, CHARGE_DMG:1, RAM_MUL:2,
     // §3 total XP for rank r: 1, 2, 4, 6, 9, 12, 16 … (floor((r+1)²/4), no cap). V2 (docs/V2-mechanics.md §10) tuning: the spec's
     // n(n+1)/2 (1, 3, 6 …) gave a rank-3 veteran in only ~28 % of AI games; this gives ~70 % and cuts King-kill length 1.53× → 1.40× V1
-    rankXp: function (r) { return Math.floor((r + 1) * (r + 1) / 4); }
+    rankXp: function (r) { return Math.floor((r + 1) * (r + 1) / 4); },
+    QUEEN_RANK: 4,                                     // a Legend (rank 4) is crowned a Queen on the spot
+    // rank titles (1 Battle-tested · 2 Seasoned · 3 Veteran · 4 Legend · 5+ Immortal); i18n rank.t1 … rank.t5
+    RANK_TITLES: {
+      en: ['', 'Battle-tested', 'Seasoned', 'Veteran', 'Legend', 'Immortal of History'],
+      ru: ['', 'Обстрелянный', 'Бывалый', 'Ветеран', 'Легенда', 'Бессмертный']
+    },
+    rankTitle: function (r, lang) { const t = COMBAT_V2.RANK_TITLES[lang === 'ru' ? 'ru' : 'en']; return r > 0 ? t[Math.min(5, r)] : ''; }
   };
   /** V2 class skills (§7): once per match per side per class. passive = applied by the engine on defence. */
   const SKILLS_V2 = {
@@ -392,7 +400,10 @@
     wpWin:      'Round {round}: the {army} took the War Points they needed, and the field.',
     comeback:   'From four War Points behind, the {army} came back.',
     dusk:       'Dusk fell on round {round}; the {army} held the field on points, {name}.',
-    duel:       'Dusk fell on round {round} with the field even; the {army} won the King\'s Duel.'
+    duel:       'Dusk fell on round {round} with the field even; the {army} won the King\'s Duel.',
+    rankUp:     'Round {round}, {sq}: {name} rose in rank.',
+    legendQueen:'Round {round}, {sq}: {name}, a Legend, was crowned a Queen.',
+    legendSlain:'Round {round}, {sq}: {name} cut down the Legend {target}.'
   };
   // Results screen: pick up to 5 beats, priority regicide/wpWin/dusk (always last) > armour > legend > cut > fieldName > others; earliest first.
   const HINTS = [
@@ -1263,7 +1274,7 @@
         out.combat4 = { hp: piece.maxHp, atk: c2.atk, def: c2.def, pow: c2.pow };
         out.v2 = { xp: piece.xp || 0, rank: piece.rank || 0, sword: piece.sword || 0, shield: piece.shield || 0, pips: piece.pips || 0,
           grit: piece.grit || 0, exposed: !!piece.exposed, fame: !!piece.fame, banner: !!piece.banner, lastStand: !!piece.lsReady,
-          value: COMBAT_V2.VALUE[piece.cls] || 0,
+          value: COMBAT_V2.VALUE[piece.cls] || 0, title: COMBAT_V2.rankTitle(piece.rank || 0, L), recov: piece.recov != null ? piece.recov : null,
           skill: sk ? { id: sk.id, name: tx(sk.name), desc: tx(sk.desc), passive: !!sk.passive } : null };
       }
     }

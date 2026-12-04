@@ -174,6 +174,8 @@
       // V2 §3–§5, §8: the V2 badges (rank, gifts, armour, grit …), XP towards the next rank, the bounty / exposed state
       var vb = BC.v2ui.badgesEl(p, 'cc-v2b');
       if (vb) ach.appendChild(vb);
+      if (v2.rank) ach.appendChild(h('span.ach.cc-title', { 'data-testid': 'cc-title' }, h('b', BC.v2ui.starsText(v2.rank) + ' ' + T(BC.v2ui.rankTitleKey(v2.rank)))));
+      if (p.recov != null) ach.appendChild(h('span.ach.cc-recov', { 'data-testid': 'cc-recov' }, h('b', '💫 ' + T('v2.tag.recover'))));
       ach.appendChild(h('span.ach.cc-xp', { 'data-testid': 'cc-xp' }, h('b', T('v2.cc.xp', { xp: v2.xp, next: v2.next }))));
       if (v2.fame) ach.appendChild(h('span.ach.cc-fame', h('b', T('v2.badge.fame'))));
       if (v2.exposed) ach.appendChild(h('span.ach.cc-exp', h('b', T('v2.badge.exposed'))));
@@ -393,7 +395,7 @@
       var p = BC.input.pieceAt(s, m.ui.sel);
       if (p && p.side === s.turn) {
         var sel = BC.input.selection(s, m.ui.sel);
-        deco.sel = m.ui.sel; deco.dots = sel.dots; deco.targets = sel.targets; deco.selId = p.id;
+        deco.sel = m.ui.sel; deco.dots = sel.dots; deco.targets = sel.targets; deco.selId = p.id; deco.recov = sel.recov || null;
         var P = s.players[s.turn];
         deco.bolt = v3() && P.elixir != null && P.elixir >= elixirCost();
       } else m.ui.sel = null;

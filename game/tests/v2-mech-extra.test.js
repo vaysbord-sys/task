@@ -38,7 +38,7 @@ test('V2 extra 2: skillsFor = the super row (plain + class skill, EN/RU name and
   assert.ok(sk.odds.eDmg > rows[0].odds.eDmg, 'Ram doubles the expected damage');
   assert.deepEqual(sk.action, { skill2: 'ram', super: false, special: false });
   // the legacy super-row flag maps onto the class skill in V2
-  const r = E.apply(s, { type: 'attack', from: 'd4', to: 'd6', super: true, faces: [10, 10] });
+  const r = E.apply(s, { type: 'attack', from: 'd4', to: 'd6', super: true, faces: [3, 10] });
   assert.ok(r.events.some(e => e.t === 'skill2' && e.id === 'ram'));
   assert.equal(r.state.players.p1.sk2.R, true);
   const c = r.events.find(e => e.t === 'combat');

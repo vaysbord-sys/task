@@ -117,8 +117,10 @@ test('V2 QA 10: a class skill that changes nothing is not armable; Volley says i
   assert.equal(V2.skillGain(E.skillsFor(s, 'd4', 'd6')[1]), 'none');
   s = m2([{ sq: 'c3', cls: 'B' }], [{ sq: 'f6', cls: 'R' }]);
   assert.equal(V2.skillGain(E.skillsFor(s, 'c3', 'f6')[1]), 'nobf');
-  s = m2([{ sq: 'd4', cls: 'R' }], [{ sq: 'd6', cls: 'N' }]);
+  s = m2([{ sq: 'd4', cls: 'R' }], [{ sq: 'd6', cls: 'N', hp: 2 }]);
   assert.equal(V2.skillGain(E.skillsFor(s, 'd4', 'd6')[1]), 'gain');
+  s = m2([{ sq: 'd4', cls: 'R' }], [{ sq: 'd6', cls: 'N' }]);
+  assert.equal(V2.skillGain(E.skillsFor(s, 'd4', 'd6')[1]), 'none', 'a wound ×2 on a fresh 3 ❤ piece still only wounds');
   assert.match(rd('js/ui-fx.js'), /if \(gain === 'none'\) op = Object\.assign\(\{\}, op, \{ affordable: false, available: false, why: 'noGain' \}\)/);
 });
 

@@ -28,6 +28,9 @@
         out.targets.push({ sq: m.to, pct: o ? Math.round(o.hit * 100) : 70, ko: !!(def && !def.armour && def.hp <= dmg) });
       } else out.dots.push(m.to);
     });
+    // V2 recovery rule: the attacker this piece may not strike back at this turn gets a small «recovering» tag (no chip)
+    var me = pieceAt(s, sq);
+    if (me && me.recov != null) s.board.forEach(function (q, i) { if (q && q.id === me.recov) out.recov = BC.util.idxToSq(i, s.size); });
     return out;
   }
 

@@ -369,6 +369,13 @@
       });
       var cw = fresh.map(function (f) { return f[0].el.offsetWidth; });
       fresh.forEach(function (f, i) { positionChip(f[0], f[1], cw[i]); });
+      // V2 recovery rule: «recovering» on the attacker the selected piece may not strike back at this turn
+      if (V.recovTag && V.recovTag.parentNode) V.recovTag.parentNode.removeChild(V.recovTag);
+      V.recovTag = null;
+      if (d.recov && V.squares[d.recov]) {
+        var rt = h('div.pct-chip.recov-tag', { 'data-testid': 'recov-tag', 'data-sq': d.recov }, '💫 ' + ui().T('v2.tag.recover'));
+        over.appendChild(rt); V.recovTag = rt; positionChip({ el: rt }, d.recov, rt.offsetWidth);
+      }
       // last move tint (1,600 ms, then a 400 ms fade)
       var lk = d.last ? d.last.from + d.last.to + (d.lastAt || '') : '';
       if (lk !== V.lastKey) {

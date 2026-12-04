@@ -41,7 +41,11 @@
     pawnFellsOfficer:  { pr: 86, val: 1,  brk: true,  ret: 75 },
     comeback:          { pr: 82, val: 1,  brk: false, ret: 70 },
     collapse:          { pr: 80, val: -1, brk: false, ret: 70 },
+    legendSlain:       { pr: 87, val: 1,  brk: true,  ret: 75 },      // V2: our piece cut down an enemy Legend (rank ≥ 4)
+    legendQueen:       { pr: 84, val: 1,  brk: true,  ret: 70 },      // V2: our Legend crowned a Queen on the spot
     promotion:         { pr: 78, val: 1,  brk: false, ret: 60 },
+    rankUp:            { pr: 66, val: 1,  brk: false, ret: 45, max: 4 },   // V2: one of ours rose in rank
+    recover:           { pr: 32, val: 0,  brk: false, ret: 40, max: 3 },   // V2: one of ours survived a blow and must catch its breath
     kingHit:           { pr: 76, val: -1, brk: false, ret: 60 },
     winningBig:        { pr: 74, val: 1,  brk: false, ret: 65 },
     losingBadly:       { pr: 73, val: -1, brk: false, ret: 65 },
@@ -231,7 +235,19 @@
         }
       } else if (ev.t === 'promote') {
         var pw = fn.byId[ev.id];
-        if (pw && pw.side === side) add('promotion', { cls: ev.cls });
+        if (pw && pw.side === side && !events.some(function (x) { return x.t === 'legendQueen' && x.id === ev.id; })) add('promotion', { cls: ev.cls });
+      } else if (ev.t === 'legendQueen') {           // V2 (2026-12-04): rank 4 → Queen
+        var lw = fn.byId[ev.id];
+        if (lw && lw.side === side) add('legendQueen', { cls: ev.from });
+      } else if (ev.t === 'rank') {
+        var rw = fn.byId[ev.id];
+        if (rw && rw.side === side) add('rankUp', { rank: ev.rank });
+      } else if (ev.t === 'slayer' && ev.rank >= 4) {
+        var sw = fn.byId[ev.id];
+        if (sw && sw.side === side) add('legendSlain', { rank: ev.rank });
+      } else if (ev.t === 'recover') {
+        var cw = fn.byId[ev.id];
+        if (cw && cw.side === side) add('recover');
       } else if (ev.t === 'move' && !ev.capture) {
         var mw = fn.byId[ev.id];
         if (!mw) continue;
@@ -376,6 +392,52 @@
     ['deadpan', 'Lovely. A peasant in a crown. Very stylish.', 'Мило. Крестьянин в короне. Очень стильно.'],
     ['rage', 'Stop him! He\'s getting ideas above his station!', 'Остановите его! Он возомнил о себе!'],
     ['deadpan', 'We\'ll take that crown back. With interest.', 'Корону мы заберём. С процентами.']];
+
+  // V2 (2026-12-04): named ranks, Legend → Queen, Legends slain, the recovery rule
+  GENERIC.rankUp = [
+    ['heroic', 'Another stripe earned in blood. Wear it well, soldier.', 'Ещё одна нашивка, заработанная кровью. Носи с честью.'],
+    ['gloat', 'Promotion on the battlefield. The best kind of paperwork.', 'Повышение прямо в бою. Лучший вид бумажной работы.'],
+    ['deadpan', 'He ranks up. His ego ranks up faster.', 'Ранг растёт. Самомнение — ещё быстрее.'],
+    ['heroic', 'Look at him! A recruit this morning, a terror by noon.', 'Утром новобранец, к полудню — гроза врагов!'],
+    ['rage', 'Good. Now go and earn the next one. Quickly!', 'Хорошо. Теперь заработай следующий. Быстро!']];
+  RETORT.rankUp = [
+    ['deadpan', 'A shiny new rank. It will look lovely on the grave.', 'Новенький ранг. На надгробии будет смотреться чудно.'],
+    ['rage', 'Stop feeding him my soldiers!', 'Хватит кормить его моими солдатами!'],
+    ['gloat', 'The higher they climb, the louder they fall.', 'Чем выше залез, тем громче падать.'],
+    ['deadpan', 'Noted. That one goes to the top of my list.', 'Учтено. Этот теперь первый в моём списке.']];
+  GENERIC.legendQueen = [
+    ['heroic', 'A Legend wears the crown now! Kneel, or run!', 'Легенда надела корону! На колени — или бегите!'],
+    ['gloat', 'From the ranks to the throne in one battle. Our school!', 'Из строя на трон за одну битву. Наша школа!'],
+    ['heroic', 'Every soldier carries a queen\'s crown in his pack.', 'Каждый солдат носит в ранце корону ферзя.'],
+    ['deadpan', 'He asked for a raise. We gave him a kingdom.', 'Он просил прибавку. Мы дали ему полцарства.'],
+    ['gloat', 'Our new Queen was a nobody yesterday. Beware nobodies.', 'Вчера наш ферзь был никем. Бойтесь никого.']];
+  RETORT.legendQueen = [
+    ['panic', 'A new Queen? Where do they keep getting these?', 'Ещё ферзь? Где они их только берут?'],
+    ['rage', 'We made that Legend! With our own dead!', 'Эту легенду сделали мы! Нашими же павшими!'],
+    ['deadpan', 'A crown on a grunt. It still bleeds the same.', 'Корона на рядовом. Кровь у него та же.'],
+    ['despair', 'We should have killed him when he was a nobody.', 'Надо было убить его, пока он был никем.']];
+  GENERIC.legendSlain = [
+    ['gloat', 'Their Legend is a legend no more. Just a story.', 'Их легенда больше не легенда. Просто сказка.'],
+    ['heroic', 'The Immortal bled. Tell the poets they were wrong.', 'Бессмертный истёк кровью. Поэты ошиблись.'],
+    ['gloat', 'Bounty collected! The bigger the name, the sweeter.', 'Награда получена! Чем громче имя, тем слаще.'],
+    ['deadpan', 'Legends die like everyone else. Just with more paperwork.', 'Легенды гибнут как все. Только бумаг больше.'],
+    ['heroic', 'Felled a Legend! Today a hero was born in our ranks.', 'Сразили легенду! Сегодня в наших рядах родился герой.']];
+  RETORT.legendSlain = [
+    ['despair', 'Our Legend… gone. Fetch the bards. Sad songs only.', 'Наша легенда… пала. Зовите певцов. Только грустное.'],
+    ['rage', 'That was my best! You will pay for every rank!', 'Это был мой лучший! Заплатите за каждый ранг!'],
+    ['deadpan', 'Years of training. One bad afternoon.', 'Годы выучки. Один неудачный день.'],
+    ['rage', 'Find the one who did it. Bring me his name.', 'Найдите того, кто это сделал. Мне нужно его имя.']];
+  GENERIC.recover = [
+    ['deadpan', 'Still standing. Barely. Let him catch his breath.', 'Ещё стоит. Едва. Дайте отдышаться.'],
+    ['heroic', 'He took the blow and lived. Revenge can wait a turn.', 'Он выдержал удар. Месть подождёт один ход.'],
+    ['panic', 'He is seeing stars! Someone point him the right way!', 'У него звёзды в глазах! Разверните его правильно!'],
+    ['deadpan', 'Dazed, not dead. That counts as a good day here.', 'Оглушён, но жив. По местным меркам — удачный день.'],
+    ['rage', 'Shake it off! Then go and hit someone else!', 'Встряхнись! И ударь кого-нибудь другого!']];
+  RETORT.recover = [
+    ['gloat', 'Ringing ears? That was the opening act.', 'Звенит в ушах? Это была только увертюра.'],
+    ['deadpan', 'Let him rest. We will come back for him.', 'Пусть отдохнёт. Мы за ним вернёмся.'],
+    ['gloat', 'Wobbling already? We barely started.', 'Уже шатается? Мы только начали.'],
+    ['heroic', 'Next time he won\'t get up. Mark it.', 'В следующий раз не встанет. Запомните.']];
 
   GENERIC.kingHit = [
     ['panic', 'They hit the king! The actual king! Do something!', 'Они ударили короля! Настоящего короля! Сделайте что-нибудь!'],

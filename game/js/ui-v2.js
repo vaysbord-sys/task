@@ -31,8 +31,11 @@
   /** the badges a V2 piece shows (§8), in display order; [] for a V1 piece */
   function badgeKinds(p) {
     if (!p || p.xp === undefined) return [];
-    var out = [];
-    if (p.rank) out.push(['rank', p.rank]);
+    var out = [], miss = p.maxHp && p.hp > 0 ? p.maxHp - p.hp : 0;
+    // 2026-12-04 (owner): the V1-style emoji badges — 🩸 per missing heart, ⭐ per rank («⭐4» beyond 3); no rank chevrons
+    if (miss > 0) out.push(['blood', miss]);
+    if (p.rank) out.push(['stars', p.rank]);
+    if (p.recov != null) out.push(['recover', 1]);
     if (p.sword) out.push(['sword', 1]);
     if (p.shield) out.push(['shield', 1]);
     if (p.pips) out.push(['pips', Math.min(3, p.pips)]);
@@ -68,7 +71,9 @@
         if (nm) ev.name = nm;
         if (vn) ev.victim = vn;
       }
-      if (ev.t === 'rank') out.push({ kind: 'rank', id: ev.id, sq: ev.sq, text: T('v2.ev.rank', { n: ev.rank }), big: false });
+      if (ev.t === 'rank') out.push({ kind: 'rank', id: ev.id, sq: ev.sq, text: starsText(Math.min(ev.rank, 9)) + ' ' + T(rankTitleKey(ev.rank)), big: false });
+      else if (ev.t === 'legendQueen') out.push({ kind: 'queen', id: ev.id, sq: ev.sq, text: T('v2.ev.queen', { name: ev.name || '' }), big: true });
+      else if (ev.t === 'recover') out.push({ kind: 'recover', id: ev.id, sq: ev.sq, text: '💫 ' + T('v2.ev.recover'), big: false });
       else if (ev.t === 'fame') out.push({ kind: 'fame', id: ev.id, sq: ev.sq, text: T('v2.ev.fame', { name: ev.name || '' }), big: true });
       else if (ev.t === 'slayer') out.push({ kind: 'slayer', id: ev.id, sq: ev.sq, text: T('v2.ev.slayer', { name: ev.name || '', victim: ev.victim || '', xp: r1(ev.xp) }), big: true });
       else if (ev.t === 'pips' && ev.delta) out.push({ kind: ev.delta > 0 ? 'pip' : 'crack', id: ev.id, sq: ev.sq, text: T(ev.delta > 0 ? 'v2.ev.pip' : 'v2.ev.crack'), big: false });
@@ -116,8 +121,19 @@
     return '<path class="ch" d="' + d + '"/>';
   }
   /** one badge icon: rank (1–3 chevrons, ★n beyond), sword / shield gifts, armour pips, grit ember, last stand, banner */
+  /** ⭐ per rank, «⭐4» beyond 3; 🩸 per missing heart (2 at most on a 3 ❤ piece, «🩸3» beyond) */
+  function starsText(n) { return n <= 0 ? '' : (n <= 3 ? new Array(n + 1).join('⭐') : '⭐' + n); }
+  function bloodText(n) { return n <= 0 ? '' : (n <= 2 ? new Array(n + 1).join('🩸') : '🩸' + n); }
+  /** 'rank.tN' — the rank title key (1 Battle-tested … 5+ Immortal of History) */
+  function rankTitleKey(r) { return r > 0 ? 'rank.t' + Math.min(5, r) : null; }
   function badgeIcon(kind, n) {
     var el = h('span.v2b.k-' + kind, { 'data-kind': kind, 'data-n': String(n) });
+    if (kind === 'stars' || kind === 'blood' || kind === 'recover') {
+      el.classList.add('emo');
+      el.appendChild(h('b', kind === 'stars' ? starsText(n) : kind === 'blood' ? bloodText(n) : '💫'));
+      el.setAttribute('title', kind === 'stars' ? T(rankTitleKey(n)) : kind === 'blood' ? T('v2.badge.blood', { n: n }) : T('v2.tag.recover'));
+      return el;
+    }
     if (kind === 'rank') {
       if (n <= 3) el.appendChild(svgEl(chevrons(n)));
       else { el.classList.add('wide'); el.appendChild(h('b', '★' + n)); }
@@ -502,6 +518,6 @@
     return L;
   }
 
-  return { run: run, badgeKinds: badgeKinds, badgesEl: badgesEl, badgeIcon: badgeIcon, badgeKey: badgeKey, linesOf: linesOf, quipKey: quipKey,
+  return { starsText: starsText, bloodText: bloodText, rankTitleKey: rankTitleKey, run: run, badgeKinds: badgeKinds, badgesEl: badgesEl, badgeIcon: badgeIcon, badgeKey: badgeKey, linesOf: linesOf, quipKey: quipKey,
     lineIcon: lineIcon, notesOf: notesOf, cardOf: cardOf, skillGain: skillGain, GIFT_KEYS: GIFT_KEYS, LINE_ATT: LINE_ATT, LINE_DEF: LINE_DEF };
 });

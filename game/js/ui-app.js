@@ -425,14 +425,14 @@
 
   var VIEWS = ['cinematic', 'hybrid', 'classic'];
   var SETTINGS0 = { v: 1, volume: 0.7, muted: false, vibration: true, speed: 'normal', reducedMotion: false, view: 'cinematic', cries: false, battleAuto: 2,
-    boardMode: 'v1', advisor: true, mech: 'v2' };
+    boardMode: 'v1', advisor: true, mech: 'v1' };
   function normView(v) { return VIEWS.indexOf(v) >= 0 ? v : 'cinematic'; }
   /* V5:board — board mode V1 (one view for everyone) / V2 (the side to move turns into chess pieces, the rest stay heroes) */
   var BOARD_MODES = ['v1', 'v2'];
   function normBoardMode(v) { return BOARD_MODES.indexOf(v) >= 0 ? v : 'v1'; }
-  /* V2 (docs/V2-mechanics.md): the rules version of new v4 matches — V1 (frozen) / V2 (default) */
+  /* V2 (docs/V2-mechanics.md): the rules version of new v4 matches — V1 (default again, owner 2026-12-04) / V2 */
   var MECHS = ['v1', 'v2'];
-  function normMech(v) { return MECHS.indexOf(v) >= 0 ? v : 'v2'; }
+  function normMech(v) { return MECHS.indexOf(v) >= 0 ? v : 'v1'; }
   var LESSON_IDS = ['move', 'fight', 'special', 'win'];
   function progress0() {
     return { v: 1, matches: 0, wins: 0, draws: 0, lossStreak: 0, career: {}, cardsUnlocked: false, tutorialDone: false, lastSetup: null, hints: {},
@@ -1933,6 +1933,8 @@
       if (!settings.autoV52) { if (settings.battleAuto === 0) settings.battleAuto = 2; settings.autoV52 = true; }
       settings.boardMode = normBoardMode(settings.boardMode);                    // V5:board
       settings.mech = normMech(settings.mech);                                   // V2 (docs/V2-mechanics.md)
+      /* V2 fix: one-time move back to V1 (the old default was V2); a later explicit V2 pick sticks (mechV3 stays true) */
+      if (!settings.mechV3) { settings.mech = 'v1'; settings.mechV3 = true; }
       if (typeof settings.advisor !== 'boolean') settings.advisor = true;
       progress = migrateProgress(Object.assign(progress0(), load(KEYS.progress) || {}));
       api.progress = progress;

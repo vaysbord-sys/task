@@ -46,8 +46,8 @@ test('V2 AI 2: takes a free K.O. on a wounded Queen and does not throw its Queen
   assert.ok(!(a.type === 'attack' && a.from === 'd1' && a.to === 'd6'), JSON.stringify(a));
 });
 
-test('V2 AI 3: uses a ready class skill when it decides the blow (Ram for the K.O. on a 2 ❤ Rook)', () => {
-  const s = m2([{ sq: 'd1', cls: 'R' }], [{ sq: 'd6', cls: 'R', hp: 2 }, { sq: 'a7', cls: 'P' }]);
+test('V2 AI 3: uses a ready class skill when it decides the blow (Ram for the K.O. on a 2 ❤ armoured Rook)', () => {
+  const s = m2([{ sq: 'd1', cls: 'R' }], [{ sq: 'd6', cls: 'R', hp: 2, pips: 3 }, { sq: 'a7', cls: 'P' }]);
   const a = AI.choose(s, 'warlord', null, { deterministic: true });
   assert.equal(a.type, 'attack'); assert.equal(a.to, 'd6'); assert.equal(a.skill2, 'ram');
   const r = E.apply(s, a);

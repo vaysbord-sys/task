@@ -1497,6 +1497,18 @@ html[data-motion="reduced"] .unit.fame .u-img{ filter:drop-shadow(0 0 3px var(--
 .float.v2f{ font-size:14px; white-space:nowrap; padding:2px 7px; border-radius:9px; background:rgba(21,6,48,.82); color:var(--gold); }
 .float.v2f-pip{ color:#DCE9F7; }
 .float.v2f-crack{ color:#B9A8E8; }
+/* 2026-12-04 (owner): V1-style emoji badges in V2 — 🩸 missing hearts, ⭐ rank («⭐4» beyond 3), 💫 recovering */
+.v2b.emo{ width:auto; padding:0 1px; }
+.v2b.emo b{ font-size:calc(var(--v2s, 12px) * .92); line-height:1; letter-spacing:-.12em; font-weight:900; color:var(--gold);
+  text-shadow:0 0 1px var(--ink), 0 1px 1px var(--ink); white-space:nowrap; font-family:Rubik, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif; }
+.v2b.k-stars b{ letter-spacing:-.18em; padding-right:.18em; }
+.float.v2f-rank{ color:var(--gold); }
+.float.v2f-queen{ color:#FFE27A; font-size:16px; }
+.float.v2f-recover{ color:#CFE3FF; font-size:12px; }
+.pct-chip.recov-tag{ min-width:0; height:18px; padding:0 6px; font-size:10px; font-weight:800; color:#CFE3FF; background:rgba(26,8,64,.88);
+  border:1px dashed rgba(207,227,255,.7); white-space:nowrap; pointer-events:none; }
+.cc-title b{ color:var(--gold); }
+.cc-recov b{ color:#CFE3FF; }
 .v2-notice{ position:absolute; left:50%; top:auto; bottom:calc(100% + 6px); translate:-50% 0; z-index:64; pointer-events:none; width:max-content; max-width:min(calc(100vw - 32px), 520px);
   background:linear-gradient(180deg, #FFE27A, #FFC93C); color:var(--ink); text-shadow:none; padding:8px 14px; border-radius:14px; text-align:center;
   font:900 clamp(13px, 3.6vw, 16px)/1.25 var(--f-ui); box-shadow:0 4px 0 rgba(21,6,48,.45), 0 8px 18px rgba(0,0,0,.35); animation:v2NoteIn .32s cubic-bezier(.34,1.56,.64,1); }

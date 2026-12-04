@@ -1656,7 +1656,7 @@
   }
   /** V2 (docs/V2-mechanics.md §3–§4, QA #3): short ribbons on the plates for what this blow earned — a rank, a name (fame),
    *  Slayer, Last stand, a pip gained / shattered. Once per battle. */
-  var RIB_KEY = { rank: null, fame: 'v2.rib.fame', slayer: 'v2.rib.slayer', stand: 'v2.line.stand', pip: 'v2.ev.pip', crack: 'v2.ev.crack' };
+  var RIB_KEY = { rank: null, queen: 'v2.rib.queen', fame: 'v2.rib.fame', slayer: 'v2.rib.slayer', stand: 'v2.line.stand', pip: 'v2.ev.pip', crack: 'v2.ev.crack' };
   function v2Ribbons(C, ev, related, fast) {
     if (!BC.v2ui || !BC.v2ui.notesOf || C._v2rib) return;
     var notes = BC.v2ui.notesOf(related || []);
@@ -1690,12 +1690,13 @@
       if (!who) return;
       if (x.t === 'slayer') out[who] = T('v2.q.slayer');
       if (x.t === 'lastStand2') out[who] = T('v2.q.stand');
+      if (x.t === 'legendQueen') out[who] = T('v2.rib.queen');
     });
     return out;
   }
   /** V2 §3–§4, §7 (QA #3): after a battle the board says what changed — a rank / a pip float over the piece, a name (fame),
    *  Slayer, Last stand or the Banner in the bubble over the board (the two most important) */
-  var NOTE_RANK = { slayer: 0, fame: 1, stand: 2, banner: 3 };
+  var NOTE_RANK = { queen: -1, slayer: 0, fame: 1, stand: 2, banner: 3 };
   function v2Board(V, evs, ctx) {
     if (!V || !BC.v2ui || !BC.v2ui.notesOf) return;
     var notes = BC.v2ui.notesOf(evs || [], function (id) { return v2Name(ctx, id); });

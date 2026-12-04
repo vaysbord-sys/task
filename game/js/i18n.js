@@ -969,7 +969,7 @@
     ['v2.sw.K.w', 'If he falls, the battle is lost; cornered, he is easier to hit (+2)', 'Падёт король — бой проигран; в западне по нему легче попасть (+2)'],
     ['v2.ev.rank', 'Rank {n}!', 'Ранг {n}!'],
     ['v2.ev.fame', '{name} is a named veteran now: a bounty on its head!', '{name} — именитый ветеран: за его голову награда!'],
-    ['v2.ev.slayer', '{name} slays {victim}: Slayer! +{xp} XP', '{name} сразил героя {victim}! +{xp} опыта'],
+    ['v2.ev.slayer', '{name} slays {victim}: bounty +{xp} XP', '{name} сразил {victim}: награда +{xp} опыта'],
     ['v2.ev.pip', '+1 armour', '+1 броня'],
     ['v2.ev.crack', 'Armour cracked', 'Броня треснула'],
     ['v2.ev.stand', '{name}: last stand! +2 defence', '{name}: последний рубеж! +2 к защите'],
@@ -980,7 +980,18 @@
     ['v2.q.slayer', 'Their champion falls to me!', 'Их герой пал от моей руки!'],
     ['sk2.why.noGain', 'Gains nothing here: keep it for later', 'Здесь ничего не даст — прибереги'],
     ['sk2.nobf', 'no backfire', 'без отпора'],
-    ['res.careerUp', '{name} · career rank: {rank}!', '{name} · звание за карьеру: {rank}!']
+    ['res.careerUp', '{name} · career rank: {rank}!', '{name} · звание за карьеру: {rank}!'],
+    // V2 «mayhem» (2026-12-04): named ranks, Legend → Queen, the recovery rule, the 🩸 badge
+    ['rank.t1', 'Battle-tested', 'Обстрелянный'],
+    ['rank.t2', 'Seasoned', 'Бывалый'],
+    ['rank.t3', 'Veteran', 'Ветеран'],
+    ['rank.t4', 'Legend', 'Легенда'],
+    ['rank.t5', 'Immortal of History', 'Бессмертный'],
+    ['v2.ev.queen', '{name}, a Legend, is crowned a Queen!', '{name}, легенда, коронован ферзём!'],
+    ['v2.ev.recover', 'Recovering: no strike back next turn', 'Оправляется: не ответит обидчику'],
+    ['v2.tag.recover', 'recovering', 'оправляется'],
+    ['v2.badge.blood', 'Wounded: {n} ❤ lost', 'Ранен: потеряно {n} ❤'],
+    ['v2.rib.queen', 'Crowned a Queen!', 'Коронован ферзём!']
   ]);
   // ===== /V2:ui =====
   // ===== V5:engine (docs/V5-supers.md §1, §3.7: super type names and effect lines; hero names/lines live in data.js HERO_SUPER) =====

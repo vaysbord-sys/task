@@ -33,8 +33,8 @@
  *   opts) → ≤ 6 result rows with a representative face pair `rep` (every tier), for the AI's expectimax; new
  *   combat4(att, def, mo) → the same exact table for two piece objects (no board). Action {…attack, faces:[fA, fD]}
  *   forces both faces (tests / AI simulation only; no UI flow may set it). Legacy tiers are unchanged.
- * V2 (docs/V2-mechanics.md, cfg.mech 'v2' on tier v4; default 'v1', lessons always V1): equal pieces (HP 3, King HP 4 DEF +2),
- *   bands ≤−14 backfire · ≤−5 miss · ≤+3 graze 1 · ≤+9 hit 2 · crit 3 (King 2); growth p.xp / p.rank / p.pips / p.grit /
+ * V2 (docs/V2-mechanics.md, cfg.mech 'v2' on tier v4; default 'v1', lessons always V1): equal pieces (HP 3, King too),
+ *   bands ≤−14 backfire · ≤−9 miss · ≤−6 wound 1 · KILL ≥−5 (King: Royal Armour once); recovery rule (p.recov); growth p.xp / p.rank / p.pips / p.grit /
  *   p.exposed / p.fame / p.lsReady / p.lsUsed / p.banner / p.sword / p.shield; class skills {…attack, skill2:id} (or {super:true})
  *   once per side per class (P.sk2); no elixir. cfg.first 'p1'|'p2' (any tier), cfg.gifts {p1, p2}. New public helpers:
  *   mech, giftsValid, applyGifts, autoGifts, randomGifts, giftTargets, firstRoll, skillsFor (= supersFor in V2), rankOf,
@@ -376,6 +376,7 @@
       q.xp = p.xp; q.rank = p.rank; q.sword = p.sword; q.shield = p.shield; q.pips = p.pips; q.grit = p.grit; q.exposed = p.exposed;
       q.fame = p.fame; q.banner = p.banner; q.lsReady = p.lsReady; q.lsUsed = p.lsUsed;
     }
+    if (p.recov != null) q.recov = p.recov;        // V2 recovery rule: the id of the enemy that just attacked it
     return q;
   }
   function clonePlayer(P) {
@@ -554,6 +555,9 @@
   /** moves restricted by a pending second action (Niten / Signal Smoke) */
   function pendingFilter(s, i, list) {
     const pd = s.pending, p = s.board[i];
+    // V2 recovery rule (docs/V2-mechanics.md §4): a piece that was attacked and survived may not strike back at that attacker
+    // on its side's very next turn (it may move, or attack anything else)
+    if (p && p.recov != null) list = list.filter(function (m) { return m.type !== 'attack' || !s.board[m.to] || s.board[m.to].id !== p.recov; });
     if (!pd || !p || pd.side !== p.side) return list;
     if (pd.id !== p.id) return [];
     if (pd.kind === 'niten') return list.filter(function (m) { return m.type === 'attack'; });
@@ -898,17 +902,20 @@
     ctx.add = function () {};
     return ctx;
   }
-  /** V2 margin → band (§2): ≤ −14 backfire · ≤ −5 miss · ≤ +3 graze · ≤ +9 hit · crit */
+  /** V2 margin → band (§2, 2026-12-04 «mayhem»): ≤ −14 backfire · −13…−9 miss · −8…−6 graze (wound, 1) · ≥ −5 crit (KILL).
+   *  The 'hit' band is empty (BANDS.hit = BANDS.graze). */
   function bandOf2(margin) {
     const B = C2.BANDS;
     return margin <= B.backfire ? 'backfire' : (margin <= B.miss ? 'miss' : (margin <= B.graze ? 'graze' : (margin <= B.hit ? 'hit' : 'crit')));
   }
-  /** V2 band effect: graze 1 · hit 2 · crit 3 (King 2); Charge +1, Ram ×2 on the blow; backfire 1 to the attacker */
+  /** V2 band effect: graze (wound) 1 · crit = KILL (all remaining HP; the King's Royal Armour leaves him on 1 once);
+   *  Charge +1, Ram ×2 on a wound; backfire 1 to the attacker */
   function outcome2(ctx, raw) {
     const o = { raw, band: raw, dmgDef: 0, dmgAtt: 0, destroy: false };
     if (o.band === 'backfire' && ctx.ranged) o.band = 'miss';
     if (o.band === 'miss') return o;
     if (o.band === 'backfire') { o.dmgAtt = C2.BACKFIRE_DMG; return o; }
+    if (o.band === 'crit' && C2.CRIT_KILLS) { o.destroy = true; return o; }
     const base = o.band === 'crit' && ctx.def.cls === 'K' ? C2.KING_CRIT : C2.BASE_DMG[o.band];
     o.dmgDef = (base + (ctx.dmgAdd || 0)) * (ctx.dmgMul || 1);
     return o;
@@ -1046,7 +1053,7 @@
     const kinds = { ko: k.ko / den, wound: k.wound / den, none: k.none / den, backfire: k.backfire / den };
     const ex = rr || t;
     const dmg = {};
-    (ctx.v2 ? ['graze', 'hit', 'crit'] : ['graze', 'hit', 'heavy', 'crit']).forEach(function (b) { const o = outcomeX(oc, b); dmg[b] = o.destroy ? 'ko' : o.dmgDef; });
+    (ctx.v2 ? ['graze', 'crit'] : ['graze', 'hit', 'heavy', 'crit']).forEach(function (b) { const o = outcomeX(oc, b); dmg[b] = o.destroy ? 'ko' : o.dmgDef; });
     const cp = function (l) { const b = { label: l.label, value: l.value, kind: l.kind }; if (l.id) b.id = l.id; return b; };
     const out = {
       v: 4, opposed: true, p, kinds,
@@ -1377,6 +1384,7 @@
       if (p.status.stun) { p.status.stun = false; env.ev.push({ t: 'status', sq: S(s, i), id: p.id, status: 'stun', on: false }); }
       if (p.status.pacified) { p.status.pacified = false; env.ev.push({ t: 'status', sq: S(s, i), id: p.id, status: 'pacified', on: false }); }
       p.exhausted = false;
+      if (p.recov != null) delete p.recov;           // V2 recovery lasts the defender's side's next turn only
     }
     for (let k = s.effects.length - 1; k >= 0; k--) {
       const e = s.effects[k];
@@ -1976,7 +1984,8 @@
       if (cev.killedDef) {
         att.kos = (att.kos || 0) + 1;
         let gain = V[defCls0] / V[attCls0];
-        if (def.fame) { gain += (def.xp || 0) / 2; x.slayer = { id: att.id, of: def.id, xp: (def.xp || 0) / 2 }; }
+        // V2 bounty (2026-12-04): killing a ranked piece gives extra XP = the victim's rank
+        if (def.rank > 0) { gain += def.rank; x.slayer = { id: att.id, of: def.id, xp: def.rank, rank: def.rank, legend: def.rank >= C2.QUEEN_RANK }; }
         x.xp.att = gain;
       } else if (landed && cev.dmgDef > 0) x.xp.att = V[defCls0] / V[attCls0] / 3;
       att.grit = missed ? C2.GRIT : 0;
@@ -1989,8 +1998,9 @@
       if (x.xp.att) addXp(s, ai, x.xp.att, env, x);
       x.rank.att = att.rank;
       if (x.slayer) {
-        env.ev.push({ t: 'slayer', sq: S(s, ai), id: att.id, of: def.id, name: pieceName(att), victim: pieceName(def), xp: x.slayer.xp });
-        logLine(s, env, pieceName(att) + ' slays ' + pieceName(def) + ' (Slayer, +' + (Math.round(x.slayer.xp * 10) / 10) + ' XP).', 'combat');
+        env.ev.push({ t: 'slayer', sq: S(s, ai), id: att.id, of: def.id, name: pieceName(att), victim: pieceName(def), xp: x.slayer.xp, rank: x.slayer.rank });
+        logLine(s, env, pieceName(att) + ' slays ' + pieceName(def) + ' (bounty +' + x.slayer.xp + ' XP).', 'combat');
+        if (x.slayer.legend) beat(s, env, 'legendSlain', { name: pieceName(att), target: pieceName(def), sq: S(s, ai) });
       }
       if (ctx.sk2 === 'banner') {                        // §7 Banner: adjacent friends +1 D until our next turn
         const nb = NB(s, ai);
@@ -1999,6 +2009,8 @@
       }
     }
     if (di >= 0) {                                       // the defender lives: pips, last stand, a kill by backfire
+      // V2 recovery rule: it may not strike back at this attacker on its side's very next turn
+      if (ai >= 0) { def.recov = att.id; x.recover = { id: def.id, from: att.id }; env.ev.push({ t: 'recover', sq: S(s, di), id: def.id, from: att.id, name: pieceName(def) }); }
       const p0 = def.pips || 0;
       if (landed) def.pips = Math.max(0, p0 - 1);
       else if (missed) def.pips = Math.min(C2.PIP_MAX, p0 + 1);
@@ -2012,12 +2024,12 @@
       if (cev.killedAtt) {
         def.kos = (def.kos || 0) + 1;
         let gain = V[attCls0] / V[defCls0];
-        if (att.fame) { gain += (att.xp || 0) / 2; x.slayer = { id: def.id, of: att.id, xp: (att.xp || 0) / 2 }; }
+        if (att.rank > 0) { gain += att.rank; x.slayer = { id: def.id, of: att.id, xp: att.rank, rank: att.rank, legend: att.rank >= C2.QUEEN_RANK }; }
         x.xp.def = gain;
         addXp(s, di, gain, env, x);
         x.rank.def = def.rank;
         // V2 (docs/V2-mechanics.md §4): a named attacker felled by the defender's backfire makes the defender a Slayer too
-        if (x.slayer && x.slayer.id === def.id) env.ev.push({ t: 'slayer', sq: S(s, di), id: def.id, of: att.id, name: pieceName(def), victim: pieceName(att), xp: x.slayer.xp });
+        if (x.slayer && x.slayer.id === def.id) env.ev.push({ t: 'slayer', sq: S(s, di), id: def.id, of: att.id, name: pieceName(def), victim: pieceName(att), xp: x.slayer.xp, rank: x.slayer.rank });
       }
     }
   }
@@ -2029,7 +2041,8 @@
     const r0 = p.rank || 0, r = rankOf(p.xp);
     if (r <= r0) return;
     p.rank = r;
-    env.ev.push({ t: 'rank', sq: S(s, i), id: p.id, rank: r, delta: r - r0, xp: p.xp });
+    env.ev.push({ t: 'rank', sq: S(s, i), id: p.id, rank: r, delta: r - r0, xp: p.xp, title: C2.rankTitle(r) });
+    beat(s, env, 'rankUp', { name: pieceName(p), rank: r, sq: S(s, i) });
     if (!p.fame && r >= C2.FAME_RANK) {
       p.fame = true;
       if (!p.fieldName && !p.persona && !p.name) {
@@ -2039,6 +2052,14 @@
       if (x) x.fame.push(p.id);
       env.ev.push({ t: 'fame', sq: S(s, i), id: p.id, name: pieceName(p), rank: r });
       beat(s, env, 'legend', { name: pieceName(p), army: armyName(p.army), sq: S(s, i) });
+    }
+    // V2 (2026-12-04): a Legend (rank 4) that is not a Queen or King is crowned a Queen on the spot (keeps XP, rank, name)
+    if (r >= C2.QUEEN_RANK && p.cls !== 'Q' && p.cls !== 'K') {
+      const from = p.cls;
+      promote(s, i, 'Q', env);
+      env.ev.push({ t: 'legendQueen', sq: S(s, i), id: p.id, from, name: pieceName(p), rank: r });
+      if (x) x.queen = p.id;
+      beat(s, env, 'legendQueen', { name: pieceName(p), sq: S(s, i) });
     }
   }
 
