@@ -161,15 +161,18 @@ test('m3 §14.10: class skills recharge at every phase start (3 uses per side pe
   assert.strictEqual(s.ply, 20); assert.strictEqual(s.players.p1.m3.skills.R, true);
 });
 
-test('m3 §4: time-up score = material on the board (reserves count) + bounty; the Duel breaks a tie', function () {
+test('m3 §4 (owner, score round): time-up score = enemy pieces EATEN; material of the eaten breaks a tie, then the Duel', function () {
   const s = mk({ p1: [K1, { sq: 'd4', cls: 'R' }, { sq: 'b2', cls: 'P' }], p2: [K2, { sq: 'f6', cls: 'N' }, { sq: 'g6', cls: 'N' }] });
-  s.players.p2.m3.bounty = 1;
-  s.players.p1.m3.gold = 20;                                       // unspent gold scores 0
+  s.players.p2.m3.bounty = 5; s.players.p1.m3.gold = 20;          // bounty and gold never score
+  s.players.p1.captured = [{ cls: 'P', pts: 1 }, { cls: 'P', pts: 1 }];
+  s.players.p2.captured = [{ cls: 'Q', pts: 9 }];
   let r = E.apply(s, { type: 'timeUp' });
-  assert.deepStrictEqual(r.state.over.score.p1, { material: 6, bounty: 0, duel: 0, total: 6 });
-  assert.deepStrictEqual(r.state.over.score.p2, { material: 6, bounty: 1, duel: 0, total: 7 });
-  assert.strictEqual(r.state.over.winner, 'p2'); assert.strictEqual(r.state.over.duel, null);
-  s.players.p2.m3.bounty = 0;
+  assert.strictEqual(r.state.over.score.p1.total, 2); assert.strictEqual(r.state.over.score.p2.total, 1);
+  assert.strictEqual(r.state.over.winner, 'p1', 'two pawns eaten beat one queen eaten'); assert.strictEqual(r.state.over.duel, null);
+  s.players.p1.captured = [{ cls: 'P', pts: 1 }];
+  r = E.apply(s, { type: 'timeUp' });
+  assert.strictEqual(r.state.over.winner, 'p2', 'equal kills: the eaten material decides');
+  s.players.p2.captured = [{ cls: 'P', pts: 1 }];
   r = E.apply(s, { type: 'timeUp', duel: [20, 1] });
   assert.strictEqual(r.state.over.winner, 'p1'); assert.ok(r.state.over.duel && r.state.over.duel.winner === 'p1');
   assert.ok(r.events.some(function (e) { return e.t === 'duel' && e.m3; }));

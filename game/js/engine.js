@@ -1686,7 +1686,8 @@
     if (kd1 || kd2) {
       const w = kd1 && kd2 ? def : (kd1 ? 'p2' : 'p1');
       if (!sk) beat(s, env, 'regicide', { name: env.lastAttacker || armyName(s.players[w].army), target: env.lastTarget || 'the King', sq: env.lastSq || '' });
-      const extra = materialOn(s) ? scoreOf(s, null) : undefined;     // V3: the results card shows material only
+      let extra = materialOn(s) ? scoreOf(s, null) : undefined;     // V3: the results card shows material only
+      if (extra && s.m3) extra = { score: m3Score(s), captured: extra.captured };   // owner (score round): V3 / V4 score = pieces eaten
       finish(s, w, sk ? 'leader' : 'regicide', env, extra);
       return;
     }
@@ -3643,14 +3644,16 @@
     }
     s.m3.lifted = null;
   }
-  /** §4 time-up score: material on the board (P1 N3 B3 R5 Q9, reserves count) + bounty; the King's Duel breaks a tie */
+  /** owner (score round): the score is the number of enemy pieces this side has EATEN (killed) — nothing else. NPC kills,
+   *  recruits, promotions and pieces still standing never count. value = their material (P1 N3 B3 R5 Q9) = the time-up
+   *  tiebreak; then the King's Duel. `material` mirrors `kills` for older callers; bounty is reported but never scored. */
   function m3Score(s) {
     const out = {};
     ['p1', 'p2'].forEach(function (side) {
-      let mat = 0;
-      s.board.forEach(function (p) { if (p && p.side === side) mat += D.MATERIAL[p.cls] || 0; });
-      const bounty = s.players[side].m3.bounty;
-      out[side] = { material: mat, bounty, duel: 0, total: mat + bounty };
+      const cap = (s.players[side].captured || []).filter(function (c) { return c && c.cls !== 'K'; });
+      let val = 0;
+      cap.forEach(function (c) { val += c.pts != null ? c.pts : (D.MATERIAL[c.cls] || 0); });
+      out[side] = { kills: cap.length, value: val, material: cap.length, bounty: s.players[side].m3.bounty, duel: 0, total: cap.length };
     });
     return out;
   }
@@ -3659,7 +3662,7 @@
     s.board.forEach(function (p) { if (p && p.cls !== 'K' && onBoard[p.side]) onBoard[p.side].push({ cls: p.cls, pts: D.MATERIAL[p.cls] || 0, id: p.id }); });   // QA #8: the tally shows what scores
     ['p1', 'p2'].forEach(function (x) { onBoard[x].sort(function (a, b) { return b.pts - a.pts; }); });
     env.ev.push({ t: 'timeUp', m3: true, material: { p1: sc.p1.material, p2: sc.p2.material }, score: sc, captured: cap, board: onBoard });
-    let res = sc.p1.total === sc.p2.total ? null : (sc.p1.total > sc.p2.total ? 'p1' : 'p2'), duel = null;
+    let res = sc.p1.kills !== sc.p2.kills ? (sc.p1.kills > sc.p2.kills ? 'p1' : 'p2') : (sc.p1.value !== sc.p2.value ? (sc.p1.value > sc.p2.value ? 'p1' : 'p2') : null), duel = null;
     if (!res) {
       const b1 = duelBonus(s, 'p1'), b2 = duelBonus(s, 'p2'), od = duelOdds(s), q = faces ? faces.slice() : [], rolls = [];
       for (let n = 0; n < 50 && !res; n++) {

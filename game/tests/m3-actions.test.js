@@ -239,7 +239,7 @@ test('m3 §14.8 (round 5): kill bounty — score = the victim\'s rank; coins onl
   assert.strictEqual(r.state.players.p1.m3.gold, CM.KILL.P + 5 + 5 * CM.BOUNTY.mult); assert.strictEqual(r.state.players.p1.m3.bounty, 5);
   assert.ok(r.events.some(function (e) { return e.t === 'm3loot' && e.kill && e.by === 'p1-d4'; }));
   assert.ok(r.events.some(function (e) { return e.t === 'm3hunt' && e.gold === 10 && e.side === 'p1'; }));
-  assert.strictEqual((sc1.p1.total - sc1.p2.total) - (sc0.p1.total - sc0.p2.total), 6);
+  assert.strictEqual((sc1.p1.total - sc1.p2.total) - (sc0.p1.total - sc0.p2.total), 1);   // owner (score round): one eaten piece = +1; bounty no longer scores
   // a wound pays nothing
   const w = phase(mk({ p1: [K1, { sq: 'd4', cls: 'R' }], p2: [K2, { sq: 'd6', cls: 'B' }] }), 'brawl');
   const rw = E.apply(w, { type: 'attack', from: 'd4', to: 'd6', faces: [5, 13] });

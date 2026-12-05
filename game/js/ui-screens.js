@@ -535,16 +535,15 @@
     function col(side, label) {
       var tm = ui().team(side, s);
       var chips = h('div.bd-chips');
-      if (m3b) {
-        var bl = m3b.board[side] || [];
-        chips.appendChild(h('div.bd-lbl', T('m3.tally.board')));
-        if (!bl.length) chips.appendChild(h('span.bd-none', T('m3.tally.none')));
-        bl.forEach(function (c) { chips.appendChild(h('span.pt-chip.sm', { title: T('cls.' + c.cls) }, glyphEl(c.cls, tm), h('b.stroke-sm', String(c.pts)))); });
+      if (m3b) {                                  // owner (score round): only the enemy pieces this side ate
+        var eat = (R.captured[side] || []).filter(function (c) { return c && c.cls !== 'K'; }), foeTm = ui().team(side === 'p1' ? 'p2' : 'p1', s);
+        chips.appendChild(h('div.bd-lbl', T('m3.tally.eaten')));
+        if (!eat.length) chips.appendChild(h('span.bd-none', T('tally.none')));
+        eat.forEach(function (c) { chips.appendChild(h('span.pt-chip.sm', { title: c.name || T('cls.' + c.cls) }, glyphEl(c.cls, foeTm))); });
         return h('div.bd-col', { 'data-team': tm, 'data-side': side },
           h('div.bd-head.stroke-sm', label),
           chips,
-          h('div.bd-row', h('span', T('m3.tally.troops')), h('b.stroke-sm', { 'data-testid': 'res-sub-' + side }, String(m3b.score[side].material))),
-          h('div.bd-row', h('span', '💰 ' + T('m3.tally.bounty')), h('b.stroke-sm', { 'data-testid': 'res-bounty-' + side }, '+' + m3b.score[side].bounty)));
+          h('div.bd-row', h('span', T('m3.tally.kills')), h('b.stroke-sm', { 'data-testid': 'res-sub-' + side }, String(eat.length))));
       }
       var list = (R.captured[side] || []).filter(function (c) { return c && c.cls !== 'K'; });   // the King is never counted
       if (!list.length) chips.appendChild(h('span.bd-none', T('tally.none')));
@@ -668,7 +667,7 @@
         podium.appendChild(hero(kingPiece(loseSide), rRole, null, 'rh-right.rh-king.rh-loser', 'res-mvp'));
       }
     }
-    var reason = { regicide: 'res.king', time: 'res.time', surrender: 'res.surrender', duel: won ? 'res.duel' : 'res.duelLost',
+    var reason = { regicide: 'res.king', time: s.m3 ? 'm3.res.time' : 'res.time', surrender: 'res.surrender', duel: won ? 'res.duel' : 'res.duelLost',
       leader: 'res.reasonLeader', rout: 'res.reasonRout' }[over.reason] || (over.reason ? 'res.king' : 'res.king');
     var info = h('div.res-info',
       h('div.res-reason', { 'data-testid': 'res-reason' }, T(reason)),

@@ -326,7 +326,7 @@
     var ring = X.ctx.root && X.ctx.root.querySelector('.banner .m3-spell');
     if (ring) ring.style.setProperty('--pct', String(spellPct(s, ring.dataset.side)));
   }
-  /** panel round: the live score chip «14 : 11» (material + bounty; yours first) — the side behind pulses red in the last 30 s */
+  /** panel round: the live score chip «3 : 2» = enemy pieces eaten (yours first) — the side behind pulses red in the last 30 s */
   function scoreOf(s) { try { return E().m3.score(s); } catch (e) { return null; } }
   function paintScore(s, l) {
     var el = X && X.top && X.top.score; if (!el) return;

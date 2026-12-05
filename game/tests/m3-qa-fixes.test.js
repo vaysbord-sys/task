@@ -59,8 +59,7 @@ test('m3 QA #8: the time-up event lists the troops on the board that score; mate
   const tu = r.events.find(function (e) { return e.t === 'timeUp'; });
   assert.deepStrictEqual(tu.board.p1.map(function (c) { return c.cls + c.pts; }), ['R5', 'P1']);
   assert.deepStrictEqual(tu.board.p2.map(function (c) { return c.cls + c.pts; }), ['N3']);
-  assert.strictEqual(tu.score.p1.total, 6 + 3);
-  assert.strictEqual(tu.board.p1.reduce(function (a, c) { return a + c.pts; }, 0) + tu.score.p1.bounty, tu.score.p1.total);
+  assert.strictEqual(tu.score.p1.total, 0, 'owner (score round): nothing eaten = 0, whatever stands on the board or the bounty');
   assert.ok(r.state.over.board, 'the results screen gets the same lists');
 });
 
