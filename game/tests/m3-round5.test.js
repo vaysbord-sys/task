@@ -144,7 +144,7 @@ test('m3 r5 4: NPCs — drop every 15 s of Mayhem (ply column too), never next t
 
 test('m3 r5 4: an NPC strikes either side through the dice battle, never takes the King\'s last heart, steps toward the nearest piece; players kill it for coins', function () {
   CM.NPC.thug.aggro = true;   // panel round: no NPC is aggro by default; the dormant strike code stays covered here
-  try { npcStrikeBody(); } finally { delete CM.NPC.thug.aggro; }
+  try { npcStrikeBody(); } finally { CM.NPC.thug.aggro = true; }
 });
 function npcStrikeBody() {
   // a thug (rook, range 2) next to a p1 pawn
@@ -226,7 +226,7 @@ test('m3 r5: an NPC vs a non-human piece resolves on the board (no battle window
 
 test('m3 r5 (owner): natural events and commander spells are off by data flag; NPCs stay on behind NPC.on; no phase text', () => {
   const CM5 = BC.data.COMBAT_M3, data = rd('js/data.js');
-  assert.match(data, /SPELL:\{ off:true,/); assert.match(data, /WX:\{ off:true,/); assert.match(data, /NPC:\{ on:true,/); assert.match(data, /UI:\{ phaseText:false, badges1:true \}/);
+  assert.match(data, /SPELL:\{ off:true,/); assert.match(data, /WX:\{ off:true,/); assert.match(data, /NPC:\{ on:true,/); assert.match(data, /UI:\{ phaseText:false, badges1:true, fastBattle:false \}/);
   CM5.WX.off = true; CM5.SPELL.off = true; CM5.NPC.on = true;   // the shipped defaults (another test file may have flipped them)
   let s = E.newMatch({ tier: 'v4', mech: 'v3', seed: 77, mode: 'ai', ai: { p1: 'veteran', p2: 'veteran' }, clock: { ms: 240000 }, armies: { p1: 'tokugawa', p2: 'maurya' } });
   let wx = 0, charge = 0, npc = 0;
@@ -247,7 +247,7 @@ test('m3 r5 (owner): natural events and commander spells are off by data flag; N
 
 test('m3 r5 (owner) + panel round: at most 3 NPCs a whole match, 2 on the board; none strikes; any NPC in reach is hired for coins', () => {
   assert.strictEqual(CM.NPC.total, 3); assert.strictEqual(CM.NPC.max, 2);
-  assert.deepStrictEqual(CM.NPC.kinds.filter(k => CM.NPC[k].aggro), []);
+  assert.deepStrictEqual(CM.NPC.kinds.filter(k => CM.NPC[k].aggro), ['robber','thug']);
   CM.NPC.kinds.forEach(k => { const h = CM.NPC[k].hire; assert.ok(h >= 4 && h <= 8, k + ' hire ' + h);
     const say = CM.NPC.SAY[k]; ['appear', 'hire', 'die'].concat(CM.NPC[k].aggro ? ['attack'] : []).forEach(w => {
       assert.ok(say[w] && say[w][0] && say[w][1] && say[w][1].length <= 50 && say[w][0].length <= 50 && !/[A-Za-z]/.test(say[w][1]), k + ' ' + w); }); });

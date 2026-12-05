@@ -1318,7 +1318,7 @@
      (M3_AUTO after the TAP); a tap skips. Times below are from the throw, like the table in js/timing.js (left untouched). */
   var M3_T = { aiThrow: 150, A: 600, roAtt: 620, dStart: 120, D: 750, cmp: 780, R: 1450, fade: 150, reroll: 300, rerollCut: 0, rerollExtra: 0, tap: { minor: 1500, wound: 1500, ko: 1500 } };
   var M3_AUTO = 2800 - M3_T.aiThrow - M3_T.tap.minor;
-  function m3Battle() { return !!(BC.m3ui && BC.m3ui.active && BC.m3ui.active()); }
+  function m3Battle() { var U = (BC.data && BC.data.COMBAT_M3 && BC.data.COMBAT_M3.UI) || {}; return !!(U.fastBattle && BC.m3ui && BC.m3ui.active && BC.m3ui.active()); }   // owner keeps the V5 battle pace; fastBattle:true restores the 2.8 s window
   function timeline(group, speed) {
     var rm = speed === 'rm', k = rm ? 1 : (SPEED_K[speed] != null ? SPEED_K[speed] : 1), src = rm ? RM_T : (m3Battle() ? M3_T : BASE_T), o = { speed: speed || 'normal', k: k, rm: rm, m3: src === M3_T };
     Object.keys(src).forEach(function (x) { if (x !== 'tap') o[x] = Math.round(src[x] * k); });

@@ -16,16 +16,18 @@ const rd = function (f) { return fs.readFileSync(path.join(__dirname, '..', f), 
 test('m3 panel: data — passive NPCs (3 a match at 1:00 / 1:35 / 2:10, 2 on board, leave at 3:00), Recruit off by flag, switched-off features stay off', () => {
   assert.strictEqual(CM.NPC.total, 3); assert.strictEqual(CM.NPC.max, 2);
   assert.deepStrictEqual(CM.NPC.at, [60000, 95000, 130000]); assert.strictEqual(CM.NPC.leave, 180000);
-  assert.ok(CM.NPC.kinds.every(k => !CM.NPC[k].aggro), 'no NPC strikes');
-  assert.strictEqual(CM.RECRUIT.off, true);
+  assert.deepStrictEqual(CM.NPC.kinds.filter(k => CM.NPC[k].aggro), ['robber','thug'], 'owner: only robber and thug strike');
+  assert.match(require('fs').readFileSync(require('path').join(__dirname, '../js/data.js'), 'utf8'), /RECRUIT:\{ off:false,/, 'owner keeps Recruit on');
   assert.ok(CM.WX.off && CM.SPELL.off && CM.UI.phaseText === false, 'weather, spells and phase banners stay off');
 });
 
-test('m3 panel: Recruit off → no recruit action, no DECEPTION row against a piece (hire of an NPC stays)', () => {
+test('m3 panel: Recruit off (flag) → no recruit action, no DECEPTION row against a piece (hire of an NPC stays)', () => {
+  CM.RECRUIT.off = true; try {
   const s = phase(mk({ p1: [K1, { sq: 'd4', cls: 'N' }], p2: [K2, { sq: 'f5', cls: 'P' }] }), 'mayhem');
   assert.ok(!E.legalActions(s).some(a => a.type === 'recruit'));
   assert.deepStrictEqual(E.m3.deceitRows(s, 'd4', 'f5'), []);
   assert.throws(() => E.apply(s, { type: 'recruit', from: 'd4', to: 'f5', faces: [20, 1] }), /off/);
+  } finally { CM.RECRUIT.off = false; }
 });
 
 test('m3 panel: generals — only at the key moments, at most once every 12 s, one general', () => {

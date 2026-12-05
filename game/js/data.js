@@ -114,8 +114,8 @@
     // royal promise make it easier), bf = the "caught bribing" band (the recruiter takes 1), max per side per match
     KILL:{ P:2, N:4, B:4, R:6, Q:9, K:0, rank:1 }, BOUNTY:{ rank:3, atk:2, mult:2 },
     // panel round: off:true hides Recruit (strictly worse than Strike; Hire covers changing sides); the code stays, false restores it
-    RECRUIT:{ off:true, P:4, N:7, B:7, R:9, Q:12, rank:1, wounded:-3, king:-2, max:2, bf:-12 },
-    UI:{ phaseText:false, badges1:true },   // panel round: badges1 = one board mark per piece (💫 > 🎯 ring > ⭐N)   // round 5 (owner): no phase banners / chip names — the phase shows through play; the clock stays
+    RECRUIT:{ off:false, P:4, N:7, B:7, R:9, Q:12, rank:1, wounded:-3, king:-2, max:2, bf:-12 },
+    UI:{ phaseText:false, badges1:true, fastBattle:false },   // panel round: badges1 = one board mark per piece (💫 > 🎯 ring > ⭐N)   // round 5 (owner): no phase banners / chip names — the phase shows through play; the clock stays
     GOLD:{ cap:24 }, PRICE:{ P:6, N:10, B:10, R:15 }, SLOTS:3,
     // owner round 5: neutral NPCs in Mayhem — one drops every `every` ms of match time (ply column through the schedule) on an
     // empty square (middle ranks first, never next to a King), at most `max` on the board. They act once after every full
@@ -127,8 +127,8 @@
     // panel round: NPCs are all passive (no aggro), 3 a match at `at` ms of the 4:00 table (scaled with the clock), at most `max`
     // on the board; any NPC still standing leaves at `leave`
     NPC:{ on:true, every:36000, at:[60000, 95000, 130000], leave:180000, total:3, max:2, atk:-3, ko:99, kinds:['robber','thief','thug','monk','speller'],
-      robber:{ move:'N', range:1, hp:2, gold:6, hire:8, icon:'🗡️' }, thief:{ move:'Q', range:1, hp:1, gold:5, hire:5, icon:'🦝' },
-      thug:{ move:'R', range:2, hp:2, gold:3, hire:7, icon:'👊' }, monk:{ move:'B', range:8, hp:1, gold:2, hire:4, icon:'📿' },
+      robber:{ move:'N', range:1, hp:2, gold:6, hire:8, aggro:true, icon:'🗡️' }, thief:{ move:'Q', range:1, hp:1, gold:5, hire:5, icon:'🦝' },
+      thug:{ move:'R', range:2, hp:2, gold:3, hire:7, aggro:true, icon:'👊' }, monk:{ move:'B', range:8, hp:1, gold:2, hire:4, icon:'📿' },
       speller:{ move:'Q', range:2, hp:1, gold:3, hire:6, icon:'🔮' },
       SAY:{ robber:{ appear:['Your purse or your pawn!','Кошелёк или пешка!'], hire:['Gold talks. I listen.','Золото говорит — я слушаю.'],
           attack:['Nothing personal, mate!','Ничего личного, дружок!'], die:['Tell my horse… I owe him.','Передайте коню: я должен ему.'] },
