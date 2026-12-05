@@ -212,3 +212,10 @@ test('m3 r5 2/6: UI wiring — NPC strikes previewed before their battle, AI dro
     assert.ok(BC.i18n.DICT.en[k] && BC.i18n.DICT.ru[k], k);
   });
 });
+
+test('m3 r5: an NPC vs a non-human piece resolves on the board (no battle window); the combat event names the defender side', () => {
+  const fx = require('fs').readFileSync(require('path').join(__dirname, '..', 'js/ui-fx.js'), 'utf8');
+  assert.match(fx, /if \(ev\.npc && hum\.indexOf\(ev\.defSide\) < 0\) return npcBoardFight\(/);
+  assert.match(fx, /function npcBoardFight\(ev, ctx, related, moveIn, k\)/);
+  assert.match(require('fs').readFileSync(require('path').join(__dirname, '..', 'js/engine.js'), 'utf8'), /side: 'npc', defSide: def\.side,/);
+});

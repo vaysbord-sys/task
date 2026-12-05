@@ -3202,6 +3202,25 @@
       for (var j = ci + 1; j < endI; j++) if (events[j].t !== 'turn' && !events[j].npc && !(events[j].t === 'elixir' && events[j].reason === 'turn')) consumed[j] = ci;   // round 5: an NPC's own step plays on its own
     });
     var running = function () { return BC.match && BC.match.whenRunning ? BC.match.whenRunning() : null; };
+    function npcBoardFight(ev, ctx, related, moveIn, k) {
+      var sqEl = function (sq) { return B.squares ? B.squares[sq] : null; };
+      var marks = [];
+      B.lift(ev.attId, true);
+      [[ev.from, 'ai-from'], [ev.to, 'ai-target']].forEach(function (x) { var el = sqEl(x[0]); if (el) { el.classList.add(x[1]); marks.push([el, x[1]]); } });
+      if (V.boardWrap) V.boardWrap.dataset.npcFight = '1';
+      B.flash(ev.defId);
+      var txt = ev.killedDef ? T('fx.ko') : (ev.dmgDef ? '−' + ev.dmgDef + ' ❤' : (ev.dmgAtt ? T('fx.miss') + ' −' + ev.dmgAtt + ' ❤' : T('fx.miss')));
+      if (V.floatText) { try { V.floatText(ev.killedDef || ev.dmgDef ? ev.defId : ev.attId, txt, ev.killedDef ? 'v2f v2f-ko' : 'dmg'); } catch (e) { /* gone */ } }
+      A().sound(ev.killedDef ? 'ko' : 'hit');
+      return wait(800 * Math.max(k || 0, 0.6)).then(function () {
+        marks.forEach(function (x) { x[0].classList.remove(x[1]); });
+        if (V.boardWrap) delete V.boardWrap.dataset.npcFight;
+        B.lift(ev.attId, false);
+        B.setState(ctx.state);
+        if (V.refreshChrome) V.refreshChrome();
+        return moveIn && k ? B.hop(moveIn.id, moveIn.from, moveIn.to) : null;
+      });
+    }
     var winnerP = null;
     events.forEach(function (ev, i) {
       chain = chain.then(running).then(function () {
@@ -3218,6 +3237,10 @@
           var related = [];
           Object.keys(consumed).forEach(function (j) { if (consumed[j] === i) related.push(events[+j]); });
           var moveIn = related.filter(function (x) { return x.t === 'move' && x.capture; })[0];
+          // V3 round 5 (owner): an NPC against a piece no human plays resolves on the board — attacker lit, target flash,
+          // a damage / K.O. float, ~0.8 s — no battle window. An NPC against the human's piece keeps the preview + window.
+          var hum = (ctx.state && ctx.state.cfg && ctx.state.cfg.human) || ['p1'];
+          if (ev.npc && hum.indexOf(ev.defSide) < 0) return npcBoardFight(ev, ctx, related, moveIn, k);
           // V3 round 5: an NPC strike shows who strikes whom first (the AI-preview look), then the battle window
           var pre = ev.npc && V.npcPreview ? V.npcPreview(ev, ctx) : Promise.resolve();
           return pre.then(function () { return cinematic(ev, ctx, related); }).then(function (res) {

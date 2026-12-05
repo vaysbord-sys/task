@@ -3226,7 +3226,7 @@
     const cp = function (l) { return { label: l.label, value: l.value, kind: l.kind }; };
     const attName = pieceName(att), defName = pieceName(def), defHpBefore = def.hp, attHpBefore = att.hp;
     const cev = { t: 'combat', v: 4, npc: att.npc.kind, m3: { phase: s.m3.phase, ko: ctx.m3.ko, super: false, heavy: false, volley: false, mired: false },
-      side: 'npc', from, to, attId: att.id, defId: def.id, attCls: att.cls, defCls: def.cls,
+      side: 'npc', defSide: def.side, from, to, attId: att.id, defId: def.id, attCls: att.cls, defCls: def.cls,
       faces: [fA, fD], face: fA, totals: { att: TA, def: TD }, margin, mods: { att: ctx.atkMod, def: ctx.defMod },
       lines: { att: ctx.atkLines.map(cp), def: ctx.defLines.map(cp) }, band, rawBand: raw, kind: 'none',
       dmgDef: 0, dmgAtt: 0, killedDef: false, killedAtt: false, armourCrack: null, movedIn: false, ranged: false, table: false,
