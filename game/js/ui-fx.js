@@ -719,7 +719,7 @@
       // V5: the option row (radio) — arm before STOP; an unaffordable super wiggles and says what is missing
       var SLOTS = C.supRow ? ['plain', 'hero', 'skill', 'charge'].filter(function (x) { return C.supBtn[x]; }) : [];   // V2 §7: 'skill' = the class skill
       if (C.supRow && C.supBtn.super) SLOTS.splice(1, 0, 'super');      // V3 (QA #1): the elixir super's slot, after plain
-      if (C.dRow) ['recruit'].forEach(function (x) { if (C.supBtn[x]) SLOTS.push(x); });   // V3: the DECEPTION section (round 5: Recruit only)
+      if (C.dRow) ['recruit', 'hire'].forEach(function (x) { if (C.supBtn[x]) SLOTS.push(x); });   // V3: the DECEPTION section (round 5: Recruit only)
       function tipPoor(b) {
         A().sound('illegal');
         if (!reduced() && b.animate) b.animate([{ translate: '0 0' }, { translate: '-6px 0' }, { translate: '6px 0' }, { translate: '-3px 0' }, { translate: '0 0' }], { duration: 260 });
@@ -2540,9 +2540,9 @@
   }
   /** the super row (radio): plain · the hero's super · «Натиск» (only when affordable) — from engine supersFor */
   /* ---------------------------------------------------------------- V3 round 2: the DECEPTION section (owner 2026-12-04) */
-  var DECEIT = { recruit: '🤝' };                 // round 5 (owner): Theft and Strike + Theft are gone
-  var DECEIT_VFX = { recruit: 'fx_incense' };
-  var DECEIT_LINE = { recruit: 'm3.opt.recLine' };
+  var DECEIT = { recruit: '🤝', hire: '🪙' };   // round 5: hire an NPC for coins                 // round 5 (owner): Theft and Strike + Theft are gone
+  var DECEIT_VFX = { recruit: 'fx_incense', hire: 'fx_incense' };
+  var DECEIT_LINE = { recruit: 'm3.opt.recLine', hire: 'm3.opt.hireLine' };
   /** an i18n key in both languages ({en, ru}) for the banner / nameOf */
   function dual(key, vars) {
     var I = BC.i18n, out = {};
@@ -2573,9 +2573,9 @@
       var pc = Math.round((op.p || 0) * 100);
       var b = h('button.sup-b.s-' + op.slot, { type: 'button', role: 'radio', 'data-testid': 'sup-' + op.slot, 'data-p': String(pc), 'aria-checked': 'false' });
       b.appendChild(h('span.sb-ic', { 'aria-hidden': 'true' }, DECEIT[op.slot]));
-      var line2 = h('span.sb-s', h('b', pc + '%'));
-      if (op.gold) line2.appendChild(h('i.sb-g', h('i.m3-coin'), '+' + op.gold));
-      var nm = T('m3.opt.' + op.slot);
+      var line2 = op.slot === 'hire' ? h('span.sb-s', h('b', op.cost + ' 🪙')) : h('span.sb-s', h('b', pc + '%'));
+      if (op.gold && op.slot !== 'hire') line2.appendChild(h('i.sb-g', h('i.m3-coin'), '+' + op.gold));
+      var nm = op.slot === 'hire' ? T('m3.opt.hireN', { n: op.cost }) : T('m3.opt.' + op.slot);
       b.appendChild(h('span.sb-t', h('span.sb-n.stroke-sm' + (nm.length > 9 ? '.two' : ''), nm), line2));
       var lab = T('m3.opt.' + op.slot) + ' · ' + T('m3.opt.okP', { p: pc });
       b.setAttribute('aria-label', lab + (op.why ? ' · ' + whyText(op) : ''));

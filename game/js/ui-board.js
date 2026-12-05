@@ -319,15 +319,18 @@
         el.style.setProperty('--n', V.N);
         if (V.bsPx) V.layout(V.bsPx);
       }
-      var seen = {};
+      var seen = {}, occ = {};
       for (var i = 0; i < state.board.length; i++) {
         var p = state.board[i]; if (!p) continue;
         var sq = U().idxToSq(i, state.size);
+        occ[sq] = p.side === 'npc' ? 'npc' : ui().team(p.side, state) + (p.side === V.bottom ? ' own' : ' foe');
         var u = V.units[p.id] || (V.units[p.id] = makeUnit(p));
         u.el.classList.remove('gone'); u.hpw.classList.remove('gone'); u.st.classList.remove('gone');
         updUnit(u, p, sq, state);
         seen[p.id] = true;
       }
+      // round 5 (owner): the square under each piece takes a soft tone of its army colour (NPCs grey) — replaces the ellipse
+      Object.keys(V.squares).forEach(function (q) { var o = occ[q] || ''; if ((V.squares[q].dataset.occ || '') !== o) { if (o) V.squares[q].dataset.occ = o; else delete V.squares[q].dataset.occ; } });
       Object.keys(V.units).forEach(function (id) {
         if (seen[id]) return;
         var u = V.units[id]; delete V.units[id];

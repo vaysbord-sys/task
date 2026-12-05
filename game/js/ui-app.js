@@ -378,6 +378,7 @@
     var title = d && d.title ? TX(d.title) : (r ? TX(r.title) : T('cls.' + cls));
     if (p.promoted) title = T('match.captain');
     if (p.npc) title = T('m3.npc.title') + ' · ' + T('m3.npc.' + p.npc.kind);   // V3 round 5: a neutral NPC
+    else if (p.hired) title = T('m3.hired') + ' · ' + T('m3.npc.' + p.hired.kind);   // round 5: a hired NPC
     return {
       name: name, title: title, cls: cls, army: army, art: art, mirror: !!(r && r.mirror) || !!p.mirror,
       trait: d ? (d.trait ? TX(d.trait) : null) : (r && r.trait ? TX(r.trait) : null),

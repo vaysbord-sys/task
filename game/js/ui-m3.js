@@ -867,11 +867,25 @@
     w._m3 = true; w._orig = orig;
     BC.fx.play = w;
   }
+  /** round 5 (owner): an NPC's comic line in a small speech bubble beside its square (~2.4 s) */
+  function npcSay(ev, sq) {
+    if (!ev || !ev.say || !sq || !X || !X.ctx || !X.ctx.boardWrap) return;
+    var Bd = B(); if (!Bd || !Bd.xy) return;
+    var p = Bd.xy(sq), txt = lang() === 'ru' ? ev.say.ru : ev.say.en;
+    var b = h('div.npc-say.stroke-sm', { 'data-testid': 'npc-say' }, txt);
+    var W = Bd.sq * (S().size || 8), cx = Math.max(64, Math.min(W - 64, p.x + Bd.sq / 2));   // stays on the board
+    b.style.left = Math.round(cx) + 'px'; b.style.top = Math.round(p.y < Bd.sq ? p.y + Bd.sq * 1.9 : p.y) + 'px';
+    var host = Bd.fxLayer || X.ctx.boardWrap;
+    Array.prototype.forEach.call(host.querySelectorAll('.npc-say'), function (x) { x.remove(); });   // one bubble at a time
+    host.appendChild(b);
+    setTimeout(function () { if (b.parentNode) b.remove(); }, 2400);
+  }
   function playM3(orig, events, ctx) {
     var c2 = Object.assign({}, ctx, { events: events }), pre = Promise.resolve();
     events.forEach(function (ev) {
       if (ev.t === 'm3spell') pre = pre.then(function () { return spellFx(ev, c2); });
       if (ev.t === 'm3recruit') pre = pre.then(function () { return BC.fx && BC.fx.minorBattle ? BC.fx.minorBattle(ev, c2) : minorFx(ev); });
+      if (ev.t === 'm3hire' && BC.fx && BC.fx.closeAll) pre = pre.then(function () { BC.fx.closeAll(); });   // round 5: a hire needs no roll
     });
     return pre.then(function () { return orig(events, ctx); }).then(function (r) {
       try { post(events, ctx); } catch (e) { console.warn(e); }
@@ -907,10 +921,18 @@
           var nn = ev.name ? (lang() === 'ru' ? ev.name.ru : ev.name.en) : '';
           if (X.ctx.notice) X.ctx.notice(T('m3.npc.ann', { name: nn, title: T('m3.npc.' + ev.kind) }), 2200);
           logEvent((BC.data.COMBAT_M3.NPC[ev.kind] || {}).icon || '🌀', T('m3.npc.ann', { name: nn, title: T('m3.npc.' + ev.kind) }));
-          sound('land');
+          sound('land'); npcSay(ev, ev.sq);
           break;
         }
-        case 'm3npcGone': logEvent('💰', T('m3.npc.gone', { name: ev.name || '' })); break;
+        case 'm3npcGone': logEvent('💰', T('m3.npc.gone', { name: ev.name || '' })); npcSay(ev, ev.sq); break;
+        case 'm3hire': {                                         // round 5: an NPC hired for coins joins that side
+          var hn = ev.name ? (lang() === 'ru' ? ev.name.ru : ev.name.en) : '';
+          logEvent('🪙', T('m3.hire.log', { name: hn, n: ev.gold }));
+          if (ev.id) Bd.pop(ev.id);
+          npcSay(ev, ev.to); sound('gold');
+          break;
+        }
+        case 'm3npcAct': if (ev.act === 'attack') npcSay(ev, ev.from); break;
         case 'm3charge':
           if (ev.side === bottom && !ev.lost) { var sb = X.ctx.youBanner.querySelector('.m3-spell'); if (sb) pulse(sb); }
           break;

@@ -1723,3 +1723,17 @@ html[data-motion="reduced"] .promo-ann{ animation:none; }
 /* the loot chip stays in sight while the other pre-roll chips fade out for the dice sequence / TAP */
 .cine-v4[data-phase="sequence"] .plate4 .pl-chips:has(.m3-lootc), .cine-v4[data-phase="tap"] .plate4 .pl-chips:has(.m3-lootc){ opacity:1; }
 .cine-v4[data-phase="sequence"] .plate4 .pl-chips:has(.m3-lootc) .pchip:not(.m3-lootc), .cine-v4[data-phase="tap"] .plate4 .pl-chips:has(.m3-lootc) .pchip:not(.m3-lootc){ display:none; }
+
+/* round 5 (owner): board readability — the square under a piece is tinted with its army colour (NPCs grey); the ground
+   ellipse is gone. :where() keeps the tint below every state mark (.sq.ai-target, hints, the last move…) */
+.u-shadow{ display:none; }
+.sq:where([data-occ~="tk"]){ box-shadow:inset 0 0 0 100px color-mix(in srgb, var(--tk) 34%, transparent); }
+.sq:where([data-occ~="mr"]){ box-shadow:inset 0 0 0 100px color-mix(in srgb, var(--mr) 34%, transparent); }
+.sq:where([data-occ~="cn"]){ box-shadow:inset 0 0 0 100px color-mix(in srgb, var(--cn) 34%, transparent); }
+.sq:where([data-occ~="npc"]){ box-shadow:inset 0 0 0 100px rgba(128,128,140,.42); }
+.sq:where([data-occ~="foe"]){ background-image:linear-gradient(0deg, rgba(0,0,0,.10), rgba(0,0,0,.10)); }
+.npc-say{ position:absolute; z-index:30; transform:translate(-50%, calc(-100% - 6px)); max-width:124px; padding:4px 8px; border-radius:10px;
+  background:#FFFDF4; color:#2A1B4A; font:800 11px/1.2 var(--f-display); text-align:center; box-shadow:0 3px 8px rgba(0,0,0,.35);
+  pointer-events:none; animation:npcSay 2.4s ease-out forwards; -webkit-text-stroke:0; text-shadow:none; }
+.npc-say::after{ content:''; position:absolute; left:50%; bottom:-5px; margin-left:-5px; border:5px solid transparent; border-bottom:0; border-top-color:#FFFDF4; }
+@keyframes npcSay{ 0%{ opacity:0; transform:translate(-50%, calc(-100% + 4px)); } 10%, 85%{ opacity:1; transform:translate(-50%, calc(-100% - 6px)); } 100%{ opacity:0; } }

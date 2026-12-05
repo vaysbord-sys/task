@@ -121,10 +121,22 @@
     // round: strike a random piece they can capture (either side; never the King's last heart), else step toward the nearest
     // piece. move = the chess pattern (Q with range 1 = a King's step), gold = the purse of whoever kills one; an NPC strikes
     // at atk (wild, −3) and never K.Os outright (ko 99): a landed NPC blow takes 1 heart.
-    NPC:{ on:true, every:15000, max:3, atk:-3, ko:99, kinds:['robber','thief','thug','monk','speller'],
-      robber:{ move:'N', range:1, hp:2, gold:6, icon:'🗡️' }, thief:{ move:'Q', range:1, hp:1, gold:5, icon:'🦝' },
-      thug:{ move:'R', range:2, hp:2, gold:3, icon:'👊' }, monk:{ move:'B', range:8, hp:1, gold:2, icon:'📿' },
-      speller:{ move:'Q', range:2, hp:1, gold:3, icon:'🔮' },
+    // round 5 (owner): at most `total` NPCs a WHOLE match, one every `every` ms of Mayhem; only `aggro` kinds strike on their own;
+    // any NPC in a piece's capture reach can be hired for `hire` coins (guaranteed, the turn's action) and joins that side
+    NPC:{ on:true, every:36000, total:4, max:3, atk:-3, ko:99, kinds:['robber','thief','thug','monk','speller'],
+      robber:{ move:'N', range:1, hp:2, gold:6, hire:8, aggro:true, icon:'🗡️' }, thief:{ move:'Q', range:1, hp:1, gold:5, hire:5, icon:'🦝' },
+      thug:{ move:'R', range:2, hp:2, gold:3, hire:7, aggro:true, icon:'👊' }, monk:{ move:'B', range:8, hp:1, gold:2, hire:4, icon:'📿' },
+      speller:{ move:'Q', range:2, hp:1, gold:3, hire:6, icon:'🔮' },
+      SAY:{ robber:{ appear:['Your purse or your pawn!','Кошелёк или пешка!'], hire:['Gold talks. I listen.','Золото говорит — я слушаю.'],
+          attack:['Nothing personal, mate!','Ничего личного, дружок!'], die:['Tell my horse… I owe him.','Передайте коню: я должен ему.'] },
+        thief:{ appear:['Just passing… with your stuff.','Я мимо… с вашими вещами.'], hire:['Paid up front? Rare!','Аванс? Какая редкость!'],
+          die:['I only borrowed it!','Я же только одолжил!'] },
+        thug:{ appear:['Who wants a hug? Hard one.','Кому обнимашки? Крепкие.'], hire:['Point me at someone.','Покажи, кого бить.'],
+          attack:['Bonk!','Бац!'], die:['Ow. Mum was right.','Ой. Мама была права.'] },
+        monk:{ appear:['Peace be with… oh, a war.','Мир вам… о, тут война.'], hire:['Even monks eat rice.','Монахи тоже едят рис.'],
+          die:['I saw this in a dream.','Я видел это во сне.'] },
+        speller:{ appear:['I foresee… a big mess.','Предвижу… большой бардак.'], hire:['Your fate is now paid.','Ваша судьба оплачена.'],
+          die:['Did not see that coming.','Этого я не предвидела.'] } },
       NAMES:{ robber:[['One-Eyed Gao','Одноглазый Гао'],['Red Scarf','Красный Платок'],['Old Wolf','Старый Волк']],
         thief:[['Quick Fingers','Ловкие Пальцы'],['Magpie','Сорока'],['Shadow Lin','Тень Линь']],
         thug:[['Iron Fist','Железный Кулак'],['Big Bao','Громила Бао'],['Ox','Бык']],

@@ -127,7 +127,7 @@ test('m3 ui 7: the V3 UI is wired in — late script + stylesheet, hooks guarded
   assert.match(scr, /BC\.m3ui\.topBar\(top, wrap\)/);
   const css = rd('css/m3.css');
   assert.match(css, /\.b-wx\{[^}]*z-index:1;[^}]*pointer-events:none/);
-  assert.match(css, /\.wx-t\.wx-tele\{[^}]*outline:2px dashed/);
+  assert.match(css, /\.wx-t\.wx-tele\{ background:rgba\(255,226,122,\.2\);/);
   assert.match(css, /\.wx-band\{[^}]*z-index:61;[^}]*pointer-events:none/);
   ['wx-rain', 'wx-storm', 'wx-flood', 'wx-fog', 'wx-gale'].forEach(c => assert.ok(css.indexOf('.wx-t.' + c) >= 0, c));
 });

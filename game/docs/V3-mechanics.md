@@ -369,14 +369,25 @@ The search uses the board at telegraph time. A side that walks in or out during 
 
 Cut for phone readability: Wildfire, Dust storm (it duplicates Fog), Eclipse (a global effect with no on-board reading) and Spring sun.
 
-### 8.4 Neutral NPCs (round 5)
-- **Spawn:** from Mayhem, one every **15 s of match time** (`NPC.every`, ply fallback via `m3Due`), seeded by the world RNG. At most **3** on the board. Square: empty, dry, not telegraphed, **not adjacent to a King**, the middle 4 ranks preferred. No square → `m3npcSkip`.
-- **Types** (`NPC.kinds`, art `assets/cut/npc-<kind>.webp`, emoji fallback): robber 🗡️ (knight moves, HP 2, purse 6), thief 🦝 (King step, HP 1, 5), thug 👊 (rook ≤ 2, HP 2, 3), monk 📿 (bishop, HP 1, 2), speller 🔮 (queen ≤ 2, HP 1, 3). Each has a name (`NPC.NAMES`). Engine: side `'npc'`, `p.npc = {kind, range}`, skin `npc-<kind>`; grey-purple ground mark and glow (`.unit[data-side="npc"]`).
-- **Act:** after each full round (every even ply in Mayhem) each NPC attacks a random piece of **either side** it can capture by chess rules, through a dice battle (`combat` with `npc:kind`, a −3 "Wild" line, no outright K.O.), previewed on the board like an AI attack; with no target it steps toward the nearest piece (`m3npcAct {act:'move'}`).
+### 8.4 Neutral NPCs (round 5) — behind `COMBAT_M3.NPC.on`
+- **Switch:** `NPC.on` (true). One data change turns NPCs off.
+- **Spawn:** from Mayhem, one every **36 s of match time** (`NPC.every`, ply fallback via `m3Due`), at most **4 a whole match** (`NPC.total`) and 3 on the board, seeded by the world RNG. Square: empty, dry, **not adjacent to a King**, the middle 4 ranks preferred. No square → `m3npcSkip`.
+- **Types** (`NPC.kinds`, art `assets/cut/npc-<kind>.webp`, emoji fallback): robber 🗡️ (knight moves, HP 2, purse 6, hire 8, **aggressive**), thug 👊 (rook ≤ 2, HP 2, purse 3, hire 7, **aggressive**), thief 🦝 (King step, HP 1, 5, hire 5), monk 📿 (bishop, HP 1, 2, hire 4), speller 🔮 (queen ≤ 2, HP 1, 3, hire 6). Names in `NPC.NAMES`. Engine: side `'npc'`, `p.npc = {kind, range}`, skin `npc-<kind>`; its square is tinted grey.
+- **Act:** after each full round (every even ply in Mayhem). Only the **thug and the robber** strike: a random piece of either side they can capture by chess rules, through a dice battle (`combat` with `npc:kind`, `defSide`, a −3 "Wild" line, no outright K.O.). With no target they step toward the nearest piece. The thief, monk and speller only wander at random half the time, else stand.
+- **On screen:** an NPC strike on the human's piece gets the AI-style preview, then the battle window. An NPC strike on a piece no human plays **resolves on the board**: attacker lit, target flash, a damage / K.O. float, ≈ 0.8 s, no window (`npcBoardFight` in `ui-fx`).
 - **Kings:** an NPC never takes a King's last HP (`kingSpared`).
-- **Killing one:** any player or AI piece can attack an NPC; the kill pays its purse (§4). NPCs never count for score, rank, bounty or the end check (`m3NpcGone`).
+- **Hire:** any own piece whose capture pattern reaches an NPC may hire it for `NPC[kind].hire` coins (4–8): action `{type:'hire', from, to}`, guaranteed, the turn's action. The NPC joins that side with its art, name and short pattern (`p.hired = {kind, range}`) and counts as a normal piece from then on. In the battle window it is the DECEPTION option "Нанять за N 🪙" (`slot:'hire'`). The AI hires too (search over the exact engine children). Event `m3hire {side, from, to, id, kind, gold, name, say}`. API `E.m3.canHire / hirePrice`.
+- **Killing one:** the kill pays its purse (§4). NPCs never count for score, rank, bounty or the end check (`m3NpcGone`).
+- **Comic lines:** `NPC.SAY[kind]` has `appear`, `hire`, `die` (+ `attack` for the aggressive ones), EN + RU ≤ 50 characters. They show as a speech bubble beside the NPC (`.npc-say`).
 - **AI:** NPCs are hostile pawns of the side not to move in the search; the static eval adds an NPC-threat term (`TUNE3.npcRisk`).
-- **Events:** `m3npc {sq,id,kind,name,hp,cls}`, `m3npcAct`, `m3npcGone`, `m3npcSkip`. API `E.m3.npcs/npcMs/npcCount/killGold/bountyGold`.
+- **Events:** `m3npc {sq,id,kind,name,hp,cls,say}`, `m3npcAct`, `m3npcGone`, `m3npcSkip`.
+
+### 8.5 Switched off (round 5, owner): natural events, commander spells, phase text
+- `WX.off: true`: no weather, no telegraphs, no event ticks on the progress bar. The code stays in place, and `tests/m3-events` etc. switch it back on per test.
+- `SPELL.off: true`: no charges, no spell button or enemy ring in the King widgets, and no spell for the AI.
+- `UI.phaseText: false`: no phase banners or overlays; the chip shows the clock only. The phase becomes clear through play: NPCs appear, Recruit and drops unlock.
+- **Play** starts the match at once. The Tutorial is reached only from the hub's Tutorial button.
+- **Board readability:** the square under each piece takes a soft tone of its army colour (NPCs grey; `.sq[data-occ]`). This replaces the ground ellipse. The telegraph's yellow dashed outline is now a soft fill.
 
 ---
 

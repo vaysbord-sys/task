@@ -738,11 +738,11 @@
       try { var sp = BC.v3 && BC.v3.spellOf ? BC.v3.spellOf(st.players[st.turn].army) : null, nm = sp && sp.short ? (ui().lang() === 'ru' ? sp.short[1] : sp.short[0]) : null; BC.fx.stamp(S.boardWrap, '✨ ' + (nm || T('m3.act.spell')), 'turn', 700); } catch (e) { /* no stamp */ }
       return A().delay(650 * Math.max(k, 0.75));
     }
-    if (action.type !== 'move' && action.type !== 'attack' && action.type !== 'recruit') return Promise.resolve();
+    if (action.type !== 'move' && action.type !== 'attack' && action.type !== 'recruit' && action.type !== 'hire') return Promise.resolve();
     var p = BC.input.pieceAt(st, action.from);
     if (!p) return Promise.resolve();
     S.board.lift(p.id, true);
-    if (action.type === 'attack' || action.type === 'recruit') return strikePreview(st, p, action.from, action.to, k);
+    if (action.type === 'attack' || action.type === 'recruit' || action.type === 'hire') return strikePreview(st, p, action.from, action.to, k);
     return A().delay(aiPv('previewMove', 110) * k);
   }
   /** round 5: the preview of a neutral NPC's strike (ev = its combat event), played by BC.fx.play just before its battle window */

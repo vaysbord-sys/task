@@ -161,7 +161,7 @@ test('m3 r5 4: an NPC strikes either side through the dice battle, never takes t
   const e2 = { ev: [], faces: [20, 1] };
   E._.m3NpcSpawn(k, e2);
   const n2 = k.board.find(function (p) { return p && p.npc; });
-  k.board[k.board.indexOf(n2)] = null; n2.cls = 'Q'; n2.npc = { kind: 'thief', range: 1 }; k.board[idx('d5')] = n2;
+  k.board[k.board.indexOf(n2)] = null; n2.cls = 'Q'; n2.npc = { kind: 'thug', range: 1 }; k.board[idx('d5')] = n2;
   E._.m3NpcAct(k, e2);
   assert.strictEqual(at(k, 'd4').cls, 'K'); assert.strictEqual(at(k, 'd4').hp, 1);
   assert.ok(e2.ev.find(function (e) { return e.t === 'combat'; }).kingSpared);
@@ -239,4 +239,41 @@ test('m3 r5 (owner): natural events and commander spells are off by data flag; N
   const m3 = require('fs').readFileSync(require('path').join(__dirname, '..', 'js/ui-m3.js'), 'utf8');
   assert.match(m3, /if \(!BC\.data\.COMBAT_M3\.SPELL\.off\) row\.appendChild\(spB\)/);
   assert.match(m3, /UI\.phaseText === false\) \{ sound/);
+});
+
+test('m3 r5 (owner): at most 4 NPCs a whole match; only the thug and the robber strike; any NPC in reach is hired for coins', () => {
+  assert.strictEqual(CM.NPC.total, 4);
+  assert.deepStrictEqual(CM.NPC.kinds.filter(k => CM.NPC[k].aggro).sort(), ['robber', 'thug']);
+  CM.NPC.kinds.forEach(k => { const h = CM.NPC[k].hire; assert.ok(h >= 4 && h <= 8, k + ' hire ' + h);
+    const say = CM.NPC.SAY[k]; ['appear', 'hire', 'die'].concat(CM.NPC[k].aggro ? ['attack'] : []).forEach(w => {
+      assert.ok(say[w] && say[w][0] && say[w][1] && say[w][1].length <= 50 && say[w][0].length <= 50 && !/[A-Za-z]/.test(say[w][1]), k + ' ' + w); }); });
+  // the whole-match cap
+  const s = phase(mk({ p1: [K1], p2: [K2] }), 'mayhem');
+  const env = { ev: [] };
+  for (let i = 0; i < 8; i++) { E._.m3NpcSpawn(s, env); s.board.forEach((p, j) => { if (p && p.npc) s.board[j] = null; }); }
+  assert.strictEqual(env.ev.filter(e => e.t === 'm3npc').length, 4);
+  assert.ok(env.ev.some(e => e.t === 'm3npcSkip' && e.reason === 'total'));
+  assert.ok(env.ev.find(e => e.t === 'm3npc').say, 'an appearing NPC says a line');
+  // a peaceful monk never strikes a piece in reach
+  const m = phase(mk({ p1: [K1, { sq: 'd4', cls: 'P' }], p2: [K2] }), 'mayhem');
+  E._.m3NpcSpawn(m, { ev: [] });
+  const n = m.board.find(p => p && p.npc); m.board[m.board.indexOf(n)] = null; n.cls = 'B'; n.npc = { kind: 'monk', range: 8 }; m.board[idx('f6')] = n;
+  const e2 = { ev: [] }; for (let i = 0; i < 6; i++) E._.m3NpcAct(m, e2);
+  assert.ok(!e2.ev.some(e => e.t === 'combat'), 'the monk never attacks');
+  // hire: a rook reaches the thief, pays 5, the thief joins p1 with its art and short pattern
+  const h = phase(mk({ p1: [K1, { sq: 'd4', cls: 'R' }], p2: [K2] }), 'mayhem');
+  E._.m3NpcSpawn(h, { ev: [] });
+  const t = h.board.find(p => p && p.npc); h.board[h.board.indexOf(t)] = null; t.cls = 'Q'; t.npc = { kind: 'thief', range: 1 }; t.skin = 'npc-thief'; h.board[idx('d7')] = t;
+  h.players.p1.m3.gold = 4;
+  assert.strictEqual(E.m3.canHire(h, 'd4', 'd7').why, 'gold');
+  h.players.p1.m3.gold = 9;
+  assert.ok(E.legalActions(h).some(a => a.type === 'hire' && a.from === 'd4' && a.to === 'd7'));
+  assert.strictEqual(E.m3.deceitRows(h, 'd4', 'd7')[0].slot, 'hire');
+  const r = E.apply(h, { type: 'hire', from: 'd4', to: 'd7' });
+  const hp = at(r.state, 'd7');
+  assert.ok(hp.side === 'p1' && !hp.npc && hp.hired.kind === 'thief' && hp.skin === 'npc-thief');
+  assert.strictEqual(r.state.players.p1.m3.gold, 4); assert.strictEqual(r.state.turn, 'p2');
+  assert.ok(r.events.some(e => e.t === 'm3hire' && e.gold === 5 && e.say));
+  // Play starts the match at once (no Tutorial sheet)
+  assert.doesNotMatch(rd('js/ui-screens.js'), /if \(!done && !pr\.chooserSeen\) \{ chooser\(st\); return; \}/);
 });

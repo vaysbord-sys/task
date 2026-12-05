@@ -253,8 +253,8 @@
     var saved = M().hasSave() ? M().savedSummary() : null;
     var play = ui().btn('orange', saved ? T('btn.continue') : T('btn.play'), function () {
       if (saved) { A().go('match'); return; }
-      var pr = A().progress, done = M().lessonProgress ? M().lessonProgress().done : 0;
-      if (!done && !pr.chooserSeen) { chooser(st); return; }
+      // owner (round 5): Play starts the match at once — no Tutorial / Play sheet; the Tutorial lives on the hub's own button
+      A().progress.chooserSeen = true;
       startMatch(st);
     }, { 'data-testid': 'play', class: 'big play-btn' });
     if (saved) {

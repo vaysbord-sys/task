@@ -393,7 +393,8 @@
     }
     if (p.recov != null) q.recov = p.recov;        // V2 recovery rule: the id of the enemy that just attacked it
     if (p.m3) q.m3 = cloneM3p(p.m3);               // V3
-    if (p.npc) q.npc = p.npc;                      // V3 round 5: a neutral NPC (shared, never mutated)
+    if (p.npc) q.npc = p.npc;
+    if (p.hired) q.hired = p.hired;                      // V3 round 5: a neutral NPC (shared, never mutated)
     if (p.m3 && p.fame) q.fame = true;             // V3 round 5: a named veteran with a bounty on its head
     return q;
   }
@@ -495,7 +496,8 @@
     const opp = other(side);
     const adjOnly = !!activeEffect(s, 'adjacentOnly', function (e) { return e.owner === opp; });
     let limit = 99;
-    if (p.npc && p.npc.range) limit = p.npc.range;              // V3 round 5: an NPC's short reach (thug: a Rook up to 2, …)
+    if (p.npc && p.npc.range) limit = p.npc.range;
+    else if (p.hired && p.hired.range) limit = p.hired.range;   // a hired NPC keeps its simple pattern              // V3 round 5: an NPC's short reach (thug: a Rook up to 2, …)
     if (p.cls === 'B' || p.cls === 'R' || p.cls === 'Q') {
       const m = activeEffect(s, 'slideLimit', function (e) { return e.owner === opp && (!e.data.cls || e.data.cls.indexOf(p.cls) >= 0); });
       if (m) limit = m.data.v;
@@ -2187,6 +2189,7 @@
       if (action.type === 'rob') fail('Theft was removed (round 5): coins come only from kills');
       if (action.type === 'recruit') { m3Minor(s, action, env, action.type); if (s.m3.promo) ends = false; action = { type: '_m3' }; }
       else if (action.type === 'drop') { doDrop(s, action, env); action = { type: '_m3' }; }
+      else if (action.type === 'hire') { doHire3(s, action, env); action = { type: '_m3' }; }
       else if (action.type === 'spell') { doSpell(s, action, env); ends = false; action = { type: '_m3' }; }
       else if (action.type === 'promo3') { ends = !doPromo3(s, action, env); action = { type: '_m3' }; }
       else if (action.type === 'attack') { doAttack3(s, action, env); if (s.m3.promo) ends = false; action = { type: '_m3' }; }
@@ -3182,7 +3185,7 @@
     if (!p) return;
     s.board[i] = null;
     env.ev.push({ t: 'death', sq: S(s, i), id: p.id, side: 'npc', cls: p.cls, by: side, wp: 0, source: 'combat', name: pieceName(p), npc: p.npc.kind });
-    env.ev.push({ t: 'm3npcGone', sq: S(s, i), id: p.id, kind: p.npc.kind, by: side, name: pieceName(p) });
+    env.ev.push({ t: 'm3npcGone', sq: S(s, i), id: p.id, kind: p.npc.kind, by: side, name: pieceName(p), say: m3Say(p.npc.kind, 'die') });
     logLine(s, env, pieceName(p) + ' (' + p.npc.kind + ') falls at ' + S(s, i) + '.', 'death');
   }
   function m3NpcCount(s) { let n = 0; for (let i = 0; i < s.board.length; i++) if (s.board[i] && s.board[i].npc) n++; return n; }
@@ -3199,8 +3202,34 @@
     const pool = mid.length ? mid : all;
     return pool.length ? pool[Math.floor(m3rnd(s) * pool.length)] : -1;
   }
+  /** round 5 (owner): hiring an NPC — any own piece whose capture pattern reaches it, for NPC[kind].hire coins; guaranteed */
+  function m3HireWhy(s, a, d) {
+    const att = s.board[a], def = s.board[d], side = s.turn;
+    if (!att || att.side !== side) return 'actor';
+    if (!def || !def.npc) return 'target';
+    if (s.m3.promo) return 'promo';
+    if ((s.players[side].m3.gold || 0) < m3HirePrice(def)) return 'gold';
+    if (att.cls !== 'K' && !m3ActorOk(s, a)) return 'status';
+    if (!m3Attackable(s, a, d)) return 'range';
+    return null;
+  }
+  function m3HirePrice(p) { return p && p.npc ? ((CM.NPC[p.npc.kind] || {}).hire || 6) : 0; }
+  function doHire3(s, act, env) {
+    const side = s.turn, a = I(s, act.from), d = I(s, act.to);
+    const why = a < 0 || d < 0 ? 'square' : m3HireWhy(s, a, d);
+    if (why) fail('hire ' + act.from + '→' + act.to + ' is not legal (' + why + ')');
+    const p = s.board[d], kind = p.npc.kind, price = m3HirePrice(p), P = s.players[side];
+    P.m3.gold -= price;
+    p.side = side; p.army = P.army || p.army; p.hired = { kind, range: p.npc.range }; delete p.npc;
+    initM3Piece(p, {});
+    p.m3.dz = null;
+    env.ev.push({ t: 'm3hire', side, from: act.from, to: act.to, id: p.id, kind, gold: price, name: p.name, say: m3Say(kind, 'hire') });
+    logLine(s, env, side.toUpperCase() + ' hires ' + pieceName(p) + ' (' + kind + ') for ' + price + ' gold.', 'info');
+  }
+  function m3Say(kind, what) { const S5 = CM.NPC.SAY && CM.NPC.SAY[kind]; return S5 && S5[what] ? { en: S5[what][0], ru: S5[what][1] } : null; }
   function m3NpcSpawn(s, env) {
     const M = s.m3, NP = CM.NPC;
+    if (NP.total && M.npcN >= NP.total) { env.ev.push({ t: 'm3npcSkip', reason: 'total' }); return null; }   // round 5: at most `total` a whole match
     if (m3NpcCount(s) >= NP.max) { env.ev.push({ t: 'm3npcSkip', reason: 'max' }); return null; }
     const t = m3NpcSquare(s);
     if (t < 0) { env.ev.push({ t: 'm3npcSkip', reason: 'noSquare' }); return null; }
@@ -3210,7 +3239,7 @@
     const p = makePiece(s, 'npc', 'npc', K.move, S(s, t), { id: 'npc-' + M.npcN, skin: 'npc-' + kind, name: { en: nm[0], ru: nm[1] }, moved: true });
     p.maxHp = K.hp; p.hp = K.hp; p.npc = { kind, range: K.range || 8 };
     s.board[t] = p;
-    env.ev.push({ t: 'm3npc', sq: S(s, t), id: p.id, kind, name: { en: nm[0], ru: nm[1] }, hp: p.hp, cls: p.cls });
+    env.ev.push({ t: 'm3npc', sq: S(s, t), id: p.id, kind, name: { en: nm[0], ru: nm[1] }, hp: p.hp, cls: p.cls, say: m3Say(kind, 'appear') });
     logLine(s, env, 'A neutral ' + kind + ' (' + nm[0] + ') appears at ' + S(s, t) + '.', 'info');
     return p;
   }
@@ -3235,7 +3264,7 @@
       mod: ctx.mod, breakdown: od.breakdown, kill: od.ko, hit: od.hit, dmgRolled: destroy ? 'destroy' : dmg, blocked: false,
       strike: null, fate: false, ninetyWinters: false, perk: null, skill2: null, spear: !!ctx.spear, kingSpared: def.cls === 'K' && (o.destroy || o.dmgDef >= def.hp) };
     if (ctx.spear) { s.players[def.side].m3.skills.P = false; env.ev.push({ t: 'skill2', side: def.side, id: 'spear', cls: 'P', pieceId: def.id, passive: true, m3: true }); }
-    env.ev.push({ t: 'm3npcAct', kind: att.npc.kind, id: att.id, act: 'attack', from, to, defId: def.id, defSide: def.side, name: attName });
+    env.ev.push({ t: 'm3npcAct', kind: att.npc.kind, id: att.id, act: 'attack', from, to, defId: def.id, defSide: def.side, name: attName, say: m3Say(att.npc.kind, 'attack') });
     env.ev.push(cev);
     logLine(s, env, attName + ' (NPC, ' + from + ') attacks ' + defName + ' (' + to + '): ' + fA + ' vs ' + fD + ' → ' + margin + ' ' + band.toUpperCase() + '.', 'combat');
     const victim = { cls: def.cls, m3: { rank: def.m3.rank }, id: def.id, sq: to, fame: !!def.fame, npc: null, name: defName };
@@ -3266,10 +3295,18 @@
       const i = findId(s, id);
       if (i < 0) return;
       const p = s.board[i], ms = moveGen(s, i, true);
-      const tg = ms.filter(function (m) { const q = s.board[m.to]; return m.type === 'attack' && q && !q.npc && (q.side === 'p1' || q.side === 'p2'); });
+      const aggro = !!(CM.NPC[p.npc.kind] || {}).aggro;      // round 5 (owner): only the thug and the robber strike on their own
+      const tg = aggro ? ms.filter(function (m) { const q = s.board[m.to]; return m.type === 'attack' && q && !q.npc && (q.side === 'p1' || q.side === 'p2'); }) : [];
       if (tg.length) { m3NpcAttack(s, i, tg[Math.floor(m3rnd(s) * tg.length)].to, env); return; }
       const mv = ms.filter(function (m) { return m.type === 'move'; });
-      if (!mv.length) { env.ev.push({ t: 'm3npcAct', kind: p.npc.kind, id, act: 'wait', from: S(s, i) }); return; }
+      if (!aggro && mv.length && m3rnd(s) < 0.5) {             // the peaceful ones wander at random half the time, else stand
+        const w = mv[Math.floor(m3rnd(s) * mv.length)], wf = S(s, i), wt = S(s, w.to);
+        relocate(s, i, w.to);
+        env.ev.push({ t: 'm3npcAct', kind: p.npc.kind, id, act: 'move', from: wf, to: wt });
+        env.ev.push({ t: 'move', from: wf, to: wt, id, side: 'npc', npc: true });
+        return;
+      }
+      if (!aggro || !mv.length) { env.ev.push({ t: 'm3npcAct', kind: p.npc.kind, id, act: 'wait', from: S(s, i) }); return; }
       const near = function (t) { let best = 99; for (let j = 0; j < s.board.length; j++) { const q = s.board[j]; if (q && !q.npc && j !== i) { const d = cheb(s, t, j); if (d < best) best = d; } } return best; };
       const d0 = near(i);
       let bestD = 99, pool = [];
@@ -3565,7 +3602,12 @@
     const a = I(state, from), d = I(state, to);
     if (a < 0 || d < 0 || !state.board[a] || !state.board[d]) return null;
     const att = state.board[a], def = state.board[d], out = [];
-    if (def.npc || att.npc) return out;
+    if (att.npc) return out;
+    if (def.npc) {                                   // round 5: an NPC is hired for coins — guaranteed, the turn's action
+      const hw = att.side === state.turn ? m3HireWhy(state, a, d) : null, price = m3HirePrice(def);
+      out.push({ slot: 'hire', section: 'deceit', action: { type: 'hire', from, to }, available: !hw, affordable: !hw, why: hw, p: 1, backfire: 0, odds: null, cost: price, gold: price });
+      return out;
+    }
     const mine = att.side === state.turn;
     const cw = mine ? m3RecruitWhy(state, a, d) : (!state.m3.recruitOn ? 'locked' : null);
     const co = def.cls === 'K' ? null : m3MinorOdds(state, a, d, 'recruit');
@@ -3596,6 +3638,7 @@
       if (deceit && p.cls !== 'K') {                     // round 5: Recruit only on a square the piece could capture (chess geometry)
         for (let j = 0; j < tg.length; j++) if (!m3RecruitWhy(s, i, tg[j])) out.push({ type: 'recruit', from, to: S(s, tg[j]) });
       }
+      if (opts.hires !== false) for (let j = 0; j < tg.length; j++) if (!m3HireWhy(s, i, tg[j])) out.push({ type: 'hire', from, to: S(s, tg[j]) });   // round 5: hire an NPC in reach
     }
     if (opts.drops !== false && M.phase !== 'chess' && P.m3.slots > 0) {
       ['P', 'N', 'B', 'R'].forEach(function (c) { if (P.m3.gold >= CM.PRICE[c]) m3DropSquares(s, side, c).forEach(function (t) { out.push({ type: 'drop', cls: c, to: S(s, t) }); }); });
@@ -3629,6 +3672,8 @@
     },
     dropSquares: function (state, cls, side) { side = side || state.turn; return m3DropSquares(state, side, cls).map(function (i) { return S(state, i); }); },
     canDrop: function (state, cls, sq) { const why = m3DropWhy(state, state.turn, cls, I(state, sq)); return { ok: !why, why }; },
+    canHire: function (state, from, to) { const why = m3HireWhy(state, I(state, from), I(state, to)); return { ok: !why, why }; },
+    hirePrice: function (state, sq) { return m3HirePrice(state.board[I(state, sq)]); },
     canRecruit: function (state, from, to) { const why = m3RecruitWhy(state, I(state, from), I(state, to)); return { ok: !why, why }; },
     recruitOdds: function (state, from, to) { const a = I(state, from), d = I(state, to); return a < 0 || d < 0 || !state.board[a] || !state.board[d] ? null : m3MinorOdds(state, a, d, 'recruit'); },
     /** recruit targets of the piece on sq (legal now: only squares it could capture) */
