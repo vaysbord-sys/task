@@ -219,3 +219,24 @@ test('m3 r5: an NPC vs a non-human piece resolves on the board (no battle window
   assert.match(fx, /function npcBoardFight\(ev, ctx, related, moveIn, k\)/);
   assert.match(require('fs').readFileSync(require('path').join(__dirname, '..', 'js/engine.js'), 'utf8'), /side: 'npc', defSide: def\.side,/);
 });
+
+test('m3 r5 (owner): natural events and commander spells are off by data flag; NPCs stay on behind NPC.on; no phase text', () => {
+  const CM5 = BC.data.COMBAT_M3, data = rd('js/data.js');
+  assert.match(data, /SPELL:\{ off:true,/); assert.match(data, /WX:\{ off:true,/); assert.match(data, /NPC:\{ on:true,/); assert.match(data, /UI:\{ phaseText:false \}/);
+  CM5.WX.off = true; CM5.SPELL.off = true; CM5.NPC.on = true;   // the shipped defaults (another test file may have flipped them)
+  let s = E.newMatch({ tier: 'v4', mech: 'v3', seed: 77, mode: 'ai', ai: { p1: 'veteran', p2: 'veteran' }, clock: { ms: 240000 }, armies: { p1: 'tokugawa', p2: 'maurya' } });
+  let wx = 0, charge = 0, npc = 0;
+  for (let i = 0; i < 160 && !s.result; i++) {
+    const acts = E.legalActions(s, {});
+    assert.ok(!acts.some(a => a.type === 'spell'), 'no spell is ever legal');
+    const mv = acts.filter(a => a.type === 'move'); if (!mv.length) break;
+    const r = E.apply(s, Object.assign({ t: Math.min(239000, i * 1600) }, mv[(i * 7) % mv.length]));
+    r.events.forEach(e => { if (/^m3wx/.test(e.t)) wx++; if (e.t === 'm3charge') charge++; if (e.t === 'm3npc') npc++; });
+    s = r.state;
+  }
+  assert.strictEqual(wx, 0, 'no telegraph / weather'); assert.strictEqual(charge, 0, 'no spell charge');
+  assert.ok(npc > 0, 'NPCs still drop');
+  const m3 = require('fs').readFileSync(require('path').join(__dirname, '..', 'js/ui-m3.js'), 'utf8');
+  assert.match(m3, /if \(!BC\.data\.COMBAT_M3\.SPELL\.off\) row\.appendChild\(spB\)/);
+  assert.match(m3, /UI\.phaseText === false\) \{ sound/);
+});

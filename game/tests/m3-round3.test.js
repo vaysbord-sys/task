@@ -3,7 +3,18 @@
  * rank, the V2 titles, the rank-up floater), a King Bound by any spell, and the round-3 economy numbers
  * (docs/V3-mechanics.md §1, §4, §5, §7, §14.18). */
 'use strict';
-const test = require('node:test');
+const test0 = require('node:test');
+// round 5 switched natural events and spells off by data flag (COMBAT_M3.WX.off / SPELL.off); each test here turns them
+// back on so their dormant code stays covered, and restores the shipped defaults after
+const test = function (name, fn) {
+  return test0(name, function (t) {
+    const C = global.BC.data.COMBAT_M3, done = function () { C.WX.off = true; C.SPELL.off = true; };
+    C.WX.off = false; C.SPELL.off = false;
+    let r; try { r = fn(t); } catch (e) { done(); throw e; }
+    if (r && typeof r.then === 'function') return r.then(function (v) { done(); return v; }, function (e) { done(); throw e; });
+    done(); return r;
+  });
+};
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');

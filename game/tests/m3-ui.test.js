@@ -31,6 +31,8 @@ test('m3 ui 1: §11 size table — 360×640, 390×844, 1280×720', () => {
 });
 
 test('m3 ui 2: the phase chip reads "BRAWL · 3:12" and the progress ticks follow §1 / §8', () => {
+  const CMu = BC.data.COMBAT_M3; CMu.UI.phaseText = true; CMu.WX.off = false;   // the dormant phase-name chip / weather ticks (round 5 turns them off)
+  try {
   assert.equal(U3.chipText('brawl', 192000), 'BRAWL · 3:12');
   assert.equal(U3.chipText('mayhem', null), 'MAYHEM');
   assert.equal(U3.fmt(59001), '1:00');
@@ -48,6 +50,10 @@ test('m3 ui 2: the phase chip reads "BRAWL · 3:12" and the progress ticks follo
   const p = U3.ticks(0, true);
   assert.ok(p.some(x => x.kind === 'phase' && x.v === 20) && p.some(x => x.kind === 'weather'), 'untimed: ply ticks (0:30 = ply 20)');
   assert.equal(U3.starsText(2), '⭐⭐'); assert.equal(U3.starsText(4), '⭐4');
+  } finally { CMu.UI.phaseText = false; CMu.WX.off = true; }
+  // round 5 (owner): by default the chip is the clock only and no weather tick is drawn
+  assert.equal(U3.chipText('brawl', 192000), '3:12');
+  assert.equal(U3.ticks(240000, false).filter(x => x.kind !== 'phase').length, 0);
 });
 
 test('m3 ui 3: the action fan stays inside the board and above the target when there is room', () => {

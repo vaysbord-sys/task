@@ -60,6 +60,7 @@
   function fmt(ms) { ms = Math.max(0, Math.ceil((ms || 0) / 1000)); var m = Math.floor(ms / 60), s = ms % 60; return m + ':' + (s < 10 ? '0' : '') + s; }
   /** "BRAWL · 3:12" (no clock: the phase name alone) */
   function chipText(phase, leftMs) {
+    if (BC.data.COMBAT_M3.UI && BC.data.COMBAT_M3.UI.phaseText === false) return leftMs == null ? '' : fmt(leftMs);   // round 5: the clock only
     var P = (V3().PHASES || {})[phase], name = P && P.chip ? Lp(P.chip) : String(phase || '').toUpperCase();
     return leftMs == null ? name : name + ' · ' + fmt(leftMs);
   }
@@ -69,7 +70,7 @@
   function ticks(totalMs, byPly) {
     var SC = schedOf(byPly ? null : totalMs), out = [], N = byPly ? SC.ply.end : SC.T, at = function (ms) { return byPly ? SC.plyOf(ms) : ms; };
     ['brawl', 'recruit', 'mayhem'].forEach(function (ph) { out.push({ at: at(SC.ms[ph]) / N, kind: 'phase', v: at(SC.ms[ph]), phase: ph }); });
-    for (var k = 0; at(SC.slotMs(k)) < N; k++) out.push({ at: at(SC.slotMs(k)) / N, kind: 'weather', v: at(SC.slotMs(k)) });
+    if (!BC.data.COMBAT_M3.WX.off) for (var k = 0; at(SC.slotMs(k)) < N; k++) out.push({ at: at(SC.slotMs(k)) / N, kind: 'weather', v: at(SC.slotMs(k)) });
     return out;
   }
   /** §11 size table → {bs, top, opp, you, gap, w, bp, portrait sizes}; desk: the right column 340 */
@@ -302,7 +303,7 @@
       var ring = h('button.m3-ering' + (sp.used ? '.used' : (sp.ready ? '.ready' : '')), { type: 'button', 'data-testid': 'm3-ering-' + side, 'aria-label': T('m3.spell.foe', { name: spName }), title: T('m3.spell.foe', { name: spName }) },
         h('span.m3-ic', SPELL_ICON[sp.id] || '✨'));
       ring.addEventListener('click', function (e) { e.stopPropagation(); sound('tap'); toast(T('m3.spell.foe', { name: spName }) + (spellInfo ? ' · ' + Lp(spellInfo.rule) : '') + ' · ' + T('m3.spell.random')); });
-      ind.appendChild(ring);
+      if (!BC.data.COMBAT_M3.SPELL.off) ind.appendChild(ring);
       var dots = h('div.b-pips.m3-dots' + (full ? '.full' : '') + (locked ? '.locked' : ''), { 'data-testid': 'pips-' + side, 'data-value': String(P.elixir), 'aria-label': T('elixir.a11y', { n: P.elixir }) });
       for (var i = 0; i < max; i++) dots.appendChild(h('i.pip' + (i < P.elixir ? '.on' : '')));
       ind.appendChild(dots);
@@ -320,7 +321,8 @@
     if (X && X.mode && X.mode.kind === 'spell') spB.classList.add('armed');
     var sk = skillOf(s, side);
     var skB = btn('m3-skill' + (sk.state === 'ready' ? '.ready' : sk.state === 'passive' ? '.passive' : '.off'), T('m3.act.skill') + (sk.name ? ': ' + sk.name : ''), sk.icon, function () { tapSkill(); });
-    row.appendChild(spB); row.appendChild(skB);
+    if (!BC.data.COMBAT_M3.SPELL.off) row.appendChild(spB);   // round 5 (owner): spells switched off → no button
+    row.appendChild(skB);
     row.appendChild(shopEl(s, side, P));
     var box = h('div.m3-you', drops, row);
     el.appendChild(box);
@@ -727,6 +729,7 @@
   function phaseBanner(ph) {
     if (!X) return;
     var P = (V3().PHASES || {})[ph]; if (!P) return;
+    if (BC.data.COMBAT_M3.UI && BC.data.COMBAT_M3.UI.phaseText === false) { sound({ brawl: 'phaseBrawl', mayhem: 'phaseMayhem' }[ph] || 'tap'); return; }   // round 5 (owner): no phase overlay
     if (P.toast) { toast(Lp(P.name)); logEvent('🤝', Lp(P.name)); return; }
     sound({ chess: 'phaseChess', brawl: 'phaseBrawl', mayhem: 'phaseMayhem' }[ph] || 'stamp');
     logEvent(ph === 'mayhem' ? '🌩' : '⚔', Lp(P.name));

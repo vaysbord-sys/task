@@ -2605,7 +2605,7 @@
     if (dirty) m3Cells(s);
     if (M.pending && s.ply >= M.pending.landsAt) m3Land(s, env);
     const SC = m3Sched(s);
-    if (M.phase === 'mayhem' && s.ply % 2 === 0 && m3NpcCount(s)) m3NpcAct(s, env);    // round 5: NPCs act after each full round
+    if (CM.NPC.on && M.phase === 'mayhem' && s.ply % 2 === 0 && m3NpcCount(s)) m3NpcAct(s, env);    // round 5: NPCs act after each full round
     for (;;) {                                    // grant ticks are never skipped (several can be due after a long think)
       const k = M.minute + 1;                     // M.minute counts the grant ticks (1 Brawl, 2 Mayhem, then every SC.ms.tick)
       if (k === 2 && !M.recruitOn && m3Due(s, SC.ms.recruit)) { M.recruitOn = true; env.ev.push({ t: 'm3phase', phase: 'recruit' }); }
@@ -2614,7 +2614,7 @@
       m3Minute(s, k, env);
     }
     if (!M.recruitOn && m3Due(s, SC.ms.recruit)) { M.recruitOn = true; env.ev.push({ t: 'm3phase', phase: 'recruit' }); }
-    if (M.phase === 'mayhem' && !M.pending) {
+    if (M.phase === 'mayhem' && !M.pending && !CM.WX.off) {      // round 5 (owner): natural events are switched off by WX.off
       let k = M.slot - 1;
       while (m3Due(s, SC.slotMs(k + 1))) k++;
       if (k >= M.slot) {
@@ -2623,7 +2623,7 @@
         m3Fire(s, k, env);
       }
     }
-    if (M.phase === 'mayhem' && CM.NPC && CM.NPC.every) {       // round 5: a neutral NPC drops every NPC.every ms of Mayhem
+    if (M.phase === 'mayhem' && CM.NPC && CM.NPC.on && CM.NPC.every) {       // round 5: a neutral NPC drops every NPC.every ms of Mayhem
       let k = M.npcK;
       while (m3Due(s, SC.ms.mayhem + (k + 1) * CM.NPC.every)) k++;
       if (k > M.npcK) { M.npcK = k; m3NpcSpawn(s, env); }         // late marks collapse into one drop
@@ -2641,7 +2641,7 @@
     }
     ['p1', 'p2'].forEach(function (x) {
       const P = s.players[x].m3;
-      if (CM.SPELL.once && P.casts > 0) return;        // round 5: one spell per side per match — spent, never granted again
+      if (CM.SPELL.off || (CM.SPELL.once && P.casts > 0)) return;   // round 5 (owner): spells off by SPELL.off; else one per match        // round 5: one spell per side per match — spent, never granted again
       const lost = P.spell >= CM.SPELL.bank;
       if (!lost) P.spell++;
       env.ev.push({ t: 'm3charge', side: x, lost, value: P.spell });
