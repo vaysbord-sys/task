@@ -660,8 +660,228 @@
     api.set(0);
     return api;
   }
+  // ================================================================== WHEEL OF FORTUNE (V3 strike pick · V4 "Wheels")
+  /* The STOP ring became a wheel: coloured sectors (size ∝ weight), one per available strike type, «ЖМИ» in the hub and a
+     pointer at 12 o'clock. A tap stops it (a short, fixed slide — the player can learn to aim); the sector under the pointer
+     is the pick. V3: the sector arms that option (plain · super · class skill · Recruit), then the dice throw as before.
+     V4: the attack wheel and the defence wheel ARE the battle (engine COMBAT_M4.MATRIX); their stops ride in the action. */
+  var WHEEL = { lap: 1500, slide: 0.06, slideMs: 380, aiMs: 1100, idle: 3200 };
+  var WHEEL_W = { plain: 4, super: 2, hero: 2, skill: 2, charge: 2, recruit: 1.5, hire: 1.5 };
+  var WHEEL_C = { plain: '#FF7A1A', super: '#FFC93C', hero: '#FFC93C', charge: '#FFC93C', skill: '#22B8CF', recruit: '#2FBF71', hire: '#2FBF71',
+    crush: '#E8434F', slash: '#FF8A1F', feint: '#9B5CF6', special: '#FFC93C', block: '#3B82F6', dodge: '#14B8A6', parry: '#6366F1', open: '#8B93A7' };
+  var WHEEL_I = { plain: '⚔', super: '⚡', hero: '⚡', charge: '⚡', skill: '✦', recruit: '🤝', hire: '🪙', crush: '🔨', slash: '🗡', feint: '🌀', special: '⚡',
+    block: '🛡', dodge: '💨', parry: '⚔', open: '🎯' };
+  /** pure: the fraction under the pointer for a wheel turned by `turns` (clockwise; sectors laid clockwise from 12 o'clock) */
+  function wheelF(turns) { var f = (-turns) % 1; return f < 0 ? f + 1 : f; }
+  /** pure: the sector of a laid-out list [{id, f0, f1}] at fraction f */
+  function wheelAt(list, f) { for (var i = 0; i < list.length; i++) if (f < list[i].f1) return list[i]; return list[list.length - 1]; }
+  /** pure: lay out [{id, w, label}] → adds f0 / f1 / mid */
+  function wheelLay(sec) {
+    var tot = 0; sec.forEach(function (x) { tot += x.w; });
+    var acc = 0;
+    return sec.map(function (x) { var o = Object.assign({}, x); o.f0 = acc / tot; acc += x.w; o.f1 = acc / tot; o.mid = (o.f0 + o.f1) / 2; return o; });
+  }
+  function wheelEl(sec, opts) {
+    opts = opts || {};
+    var NS = 'http://www.w3.org/2000/svg', R = 92, list = wheelLay(sec);
+    function el(n, a) { var e = document.createElementNS(NS, n); Object.keys(a || {}).forEach(function (k) { e.setAttribute(k, a[k]); }); return e; }
+    var svg = el('svg', { viewBox: '0 0 200 200', 'class': 'wheel', 'aria-hidden': 'true' });
+    svg.appendChild(el('circle', { cx: 100, cy: 100, r: R + 6, 'class': 'wh-rim' }));
+    var rot = el('g', { 'class': 'wh-rot' });
+    function pt(f, r) { var a = f * 2 * Math.PI - Math.PI / 2; return [100 + r * Math.cos(a), 100 + r * Math.sin(a)]; }
+    list.forEach(function (x) {
+      var p0 = pt(x.f0, R), p1 = pt(x.f1, R), big = x.f1 - x.f0 > 0.5 ? 1 : 0, d;
+      if (list.length === 1) d = 'M 100 ' + (100 - R) + ' A ' + R + ' ' + R + ' 0 1 1 99.99 ' + (100 - R) + ' Z';
+      else d = 'M 100 100 L ' + p0[0].toFixed(2) + ' ' + p0[1].toFixed(2) + ' A ' + R + ' ' + R + ' 0 ' + big + ' 1 ' + p1[0].toFixed(2) + ' ' + p1[1].toFixed(2) + ' Z';
+      var path = el('path', { d: d, 'class': 'wh-sec', 'data-id': x.id, fill: WHEEL_C[x.id] || '#888' });
+      rot.appendChild(path); x.path = path;
+    });
+    list.forEach(function (x) {                              // labels along the radius, icon outside, word inside
+      var ang = x.mid * 360, g = el('g', { transform: 'rotate(' + ang.toFixed(1) + ' 100 100)' });
+      var ic = el('text', { x: 100, y: 100 - 80, 'class': 'wh-ic', 'text-anchor': 'middle', 'dominant-baseline': 'central' }); ic.textContent = WHEEL_I[x.id] || '';
+      g.appendChild(ic);
+      var lb = el('text', { x: 100, y: 100 - 70, 'class': 'wh-lb', 'text-anchor': 'end', 'dominant-baseline': 'central', transform: 'rotate(-90 100 30)' });
+      lb.textContent = x.label || '';
+      var arc = (x.f1 - x.f0) * 2 * Math.PI * 52, fs = Math.max(9, Math.min(14, arc * 0.5));   // the room across the sector at mid radius
+      lb.style.fontSize = fs + 'px';
+      if ((x.label || '').length * fs * 0.62 > 40) { lb.setAttribute('textLength', 40); lb.setAttribute('lengthAdjust', 'spacingAndGlyphs'); }
+      g.appendChild(lb);
+      rot.appendChild(g);
+    });
+    svg.appendChild(rot);
+    svg.appendChild(el('circle', { cx: 100, cy: 100, r: 27, 'class': 'wh-hub' }));
+    var hub = el('text', { x: 100, y: 100, 'class': 'wh-hubt', 'text-anchor': 'middle', 'dominant-baseline': 'central' }); hub.textContent = opts.hub != null ? opts.hub : T('wh.tap');
+    svg.appendChild(hub);
+    svg.appendChild(el('path', { d: 'M 89 0 L 111 0 L 100 20 Z', 'class': 'wh-ptr' }));
+    var api = { el: svg, list: list, turns: 0, raf: 0, spinning: false, hub: hub };
+    api.set = function (turns) { api.turns = turns; rot.setAttribute('transform', 'rotate(' + ((turns % 1) * 360).toFixed(2) + ' 100 100)'); };
+    api.f = function () { return wheelF(api.turns); };
+    api.at = function (f) { return wheelAt(list, f == null ? api.f() : f); };
+    var lastId = null;
+    function tick() { var id = api.at().id; if (id !== lastId) { if (lastId != null && opts.onTick) opts.onTick(id); lastId = id; } }
+    /** spin freely (one lap = lap ms); returns the api */
+    api.spin = function (lap) {
+      lap = lap || WHEEL.lap; api.spinning = true; svg.classList.add('spinning'); svg.classList.remove('stopped');
+      var t0 = performance.now(), base = api.turns;
+      cancelAnimationFrame(api.raf);
+      (function fr() { if (!api.spinning) return; api.set(base + (performance.now() - t0) / lap); tick(); api.raf = requestAnimationFrame(fr); })();
+      return api;
+    };
+    /** ease to a stop so that fraction `f` ends under the pointer (extra full turns, `ms` long); resolves the sector */
+    api.stopAt = function (f, ms, extra) {
+      api.spinning = false; cancelAnimationFrame(api.raf);
+      var from = api.turns, want = -f, delta = want - from;
+      delta = ((delta % 1) + 1) % 1 + (extra || 0);
+      var t0 = performance.now(); ms = Math.max(1, ms || WHEEL.slideMs);
+      return new Promise(function (res) {
+        (function fr() {
+          var p = Math.min(1, (performance.now() - t0) / ms), e = 1 - Math.pow(1 - p, 3);
+          api.set(from + delta * e); tick();
+          if (p < 1 && svg.isConnected !== false) api.raf = requestAnimationFrame(fr);
+          else { api.set(from + delta); api.land(); res(api.at()); }
+        })();
+      });
+    };
+    /** a human tap: a short fixed slide forward, then stop */
+    api.stopNow = function (ms) { return api.stopAt(wheelF(api.turns + WHEEL.slide), ms); };
+    api.land = function () {
+      svg.classList.remove('spinning'); svg.classList.add('stopped');
+      var x = api.at(); list.forEach(function (y) { y.path.classList.toggle('win', y === x); });
+    };
+    api.set(opts.start || 0);
+    return api;
+  }
+  /** V3: the strike sectors from the options the attacker can afford now (plain · super · class skill · Recruit) */
+  function v3Sectors(sups, dRows) {
+    var out = [];
+    (sups || []).forEach(function (op) {
+      if (!op.affordable && op.slot !== 'plain') return;
+      if (op.slot === 'charge') return;
+      if (BC.v2ui && BC.v2ui.skillGain && BC.v2ui.skillGain(op) === 'none') return;
+      var lb = op.slot === 'plain' ? T('wh.strike') : (op.slot === 'skill' ? nameOf(op.name) : T('wh.special'));
+      out.push({ id: op.slot, w: WHEEL_W[op.slot] || 2, label: lb, op: op });
+    });
+    (dRows || []).forEach(function (op) { if (op.affordable && op.available !== false) out.push({ id: op.slot, w: WHEEL_W[op.slot] || 1.5, label: T('m3.opt.' + op.slot), op: op }); });
+    if (!out.length) out.push({ id: 'plain', w: 1, label: T('wh.strike') });
+    return out;
+  }
+  /** V4: the engine's wheel (E.m3.wheels → {list:[{id, w}]}) as sectors */
+  function m4Sectors(wh) { return (wh && wh.list || []).map(function (x) { return { id: x.id, w: x.w, label: T('wh.' + x.id) }; }); }
+  /** pure: a stop fraction inside sector `id` (its middle ± a little, so an AI stop looks natural) */
+  function fInside(list, id, r) { var x = list.filter(function (y) { return y.id === id; })[0] || list[0]; var span = x.f1 - x.f0; return x.f0 + span * (0.2 + 0.6 * (r == null ? Math.random() : r)); }
+  /** the stop inside the sector under the pointer (never on a boundary, so the engine reads the same sector) */
+  function safeF(w) { var f = w.f(), x = w.at(f), m = Math.min(0.004, (x.f1 - x.f0) / 4); return Math.min(x.f1 - m, Math.max(x.f0 + m, f)); }
+  /** the defender's wheel spins; a human defender taps it (idle: it stops by itself), the AI's stops by itself → its stop */
+  function defSpin(C, humanDef) {
+    var w = C.wheelD, kk = Math.max(0.3, kOf() || 1);
+    return new Promise(function (res) {
+      var done = false, t = 0;
+      C.root.classList.add('def-turn');
+      w.spin(WHEEL.lap * 0.9); A().sound('wheelSpin');
+      if (!humanDef) { setTimeout(function () { w.stopAt(Math.random(), 700 * kk, 1).then(function () { A().sound('wheelStop'); res(safeF(w)); }); }, 380 * kk); return; }
+      C.hint.textContent = T('wh.defHint'); C.hint.classList.add('on');
+      C.holdD.classList.add('your-turn');
+      t = setTimeout(go, WHEEL.idle * 1.2);
+      function go(e) {
+        if (e && e.preventDefault) { e.preventDefault(); e.stopPropagation(); }
+        if (done) return;
+        done = true; clearTimeout(t);
+        C.holdD.removeEventListener('pointerdown', go); document.removeEventListener('keydown', key, true);
+        C.holdD.classList.add('down'); C.holdD.classList.remove('your-turn'); C.hint.classList.remove('on');
+        A().sound('wheelStop');
+        w.stopNow().then(function () { res(safeF(w)); });
+      }
+      function key(e) { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) go(); } }
+      C.holdD.addEventListener('pointerdown', go); document.addEventListener('keydown', key, true);
+      TEST.stopDef = function () { go(); };
+    });
+  }
+  /** the human's wheel: tap → the sector under the pointer is the strike (V3: arms that option; V4: then the defence wheel) */
+  function wheelPhase(C) {
+    C.phase = 'hold'; C.root.dataset.phase = 'hold';
+    return new Promise(function (resolve) {
+      var done = false, idleT = 0, hintT = 0, kk = Math.max(0.3, kOf() || 1);
+      C.wheel.spin(); A().sound('wheelSpin');
+      C.fAtt.classList.add('crouch');
+      hintT = setTimeout(function () { C.hint.classList.add('on'); }, 1200);
+      idleT = setTimeout(function () { press(null); }, Math.max(1500, WHEEL.idle * kk));      // untouched: it stops by itself
+      function cleanup() {
+        clearTimeout(idleT); clearTimeout(hintT);
+        C.hold.removeEventListener('pointerdown', press);
+        document.removeEventListener('keydown', key, true);
+        C.fAtt.classList.remove('crouch'); C.hint.classList.remove('on');
+        TEST.stopAt = null; TEST.stopDef = null;
+      }
+      function press(e) {
+        if (e && e.preventDefault) { e.preventDefault(); e.stopPropagation(); }
+        if (done) return;
+        done = true; cleanup();
+        C.hold.classList.add('down'); A().sound('wheelStop');
+        C.wheel.stopNow().then(function (x) {
+          if (C._closed || CUR !== C) return;
+          if (!C.wheelD) {                                    // V3: the sector arms its option, a beat to read it, then the dice
+            var slot = x.id;
+            if (slot !== 'plain' && !(C.opOf && C.opOf(slot))) slot = 'plain';
+            C.arm(slot, slot === 'plain');
+            C.root.dataset.pick = slot;
+            wait(240 * kk).then(function () {
+              resolve({ special: !!C.special, power: false, super: !!C.super, skill2: C.skill2 || null, deceit: C.deceit ? C.deceit.slot : null, action: C.deceit ? Object.assign({}, C.deceit.action) : null });
+            });
+            return;
+          }
+          var fa = safeF(C.wheel);                            // V4: the defender's turn
+          wait(160 * kk).then(function () { return defSpin(C, !!C.hotseat); }).then(function (fd) { resolve({ wheel: { a: fa, d: fd } }); });
+        });
+      }
+      function key(e) {
+        if (done) return;
+        if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) press(); return; }
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); }
+      }
+      function cancel() {
+        if (done) return;
+        done = true; cleanup(); C.wheel.spinning = false; closeCur();
+        resolve({ cancel: true });
+      }
+      C.hold.addEventListener('pointerdown', press);
+      document.addEventListener('keydown', key, true);
+      C.abort = cancel;
+      C.x.addEventListener('click', function (e) { e.stopPropagation(); A().sound('tap'); cancel(); });
+      TEST.stopAt = function (f) { if (f != null) C.wheel.set(-f - WHEEL.slide); press(); return true; };
+    });
+  }
+  /** V3: the AI's wheel spins and stops on the strike type it chose (cosmetic: the engine already resolved the choice) */
+  function aiWheelV3(C, slot) {
+    var kk = Math.max(0.3, kOf() || 1), w = C.wheel;
+    if (!w.list.some(function (x) { return x.id === slot; })) slot = slot === 'super' && w.list.some(function (x) { return x.id === 'hero'; }) ? 'hero' : 'plain';
+    w.spin(); A().sound('wheelSpin');
+    return wait(380 * kk).then(function () { return C.skipAll ? null : w.stopAt(fInside(w.list, slot), 620 * kk, 1); }).then(function () {
+      if (C.skipAll) { w.set(-fInside(w.list, slot, 0.5)); w.land(); return null; }
+      A().sound('wheelStop'); return wait(160 * kk);
+    });
+  }
+  /** V4: the AI attacks — its wheel stops by itself, then the defender's (a human defender taps it). Resolves {a, d}. */
+  function aiWheels(ctx) {
+    var k = kOf();
+    if (k === 0) return Promise.resolve(null);
+    closeCur();
+    var C = build4(ctx.state, ctx.from, ctx.to, ctx.view, { human: false });
+    if (!C) return Promise.resolve(null);
+    if (!C.wheel || !C.wheelD) { closeCur(); return Promise.resolve(null); }
+    CUR = C; C.openedAt = performance.now(); C.aiWheels = true;
+    var kk = Math.max(0.3, k || 1);
+    return intro(C, true).then(function () {
+      C.setPhase('hold'); C.wheel.spin(); A().sound('wheelSpin');
+      return wait(420 * kk);
+    }).then(function () { return C.wheel.stopAt(Math.random(), 650 * kk, 1); }).then(function () {
+      A().sound('wheelStop');
+      var fa = safeF(C.wheel);
+      return wait(180 * kk).then(function () { return defSpin(C, !!ctx.defHuman); }).then(function (fd) { return { a: fa, d: fd }; });
+    });
+  }
   /** the human's STOP phase (v4): chooser + dial; resolves {special, power} (or {cancel:true}) at the STOP moment */
   function stopPhase(C) {
+    if (C.wheel) return wheelPhase(C);
     C.phase = 'hold'; C.root.dataset.phase = 'hold';
     return new Promise(function (resolve) {
       var t0 = performance.now(), raf = 0, done = false, idleT = 0, hintT = 0, coachHand = null, ghostOn = null;
@@ -1268,6 +1488,7 @@
       C.root.addEventListener('pointerdown', function (e) { if (C.phase === 'intro' || C.phase === 'hold') { e.stopPropagation(); C.skipAll = true; if (C.skipIntro) C.skipIntro(); } });
       return intro(C, true).then(function () {
         C.setPhase('hold');
+        if (C.wheel && !C.wheelD && !C.skipAll) return aiWheelV3(C, ev.special ? 'charge' : (sk2AI ? 'skill' : (ev.super ? 'super' : 'plain')));
         var left = timeline('minor', speedName()).aiThrow - (performance.now() - C.openedAt);
         return C.skipAll || left <= 4 ? null : wait(Math.min(left, 250));
       }).then(function () {
@@ -1502,7 +1723,7 @@
     if (canSp || opts.special) { try { oS = E().odds(s, from, to, { special: true }); } catch (e) { oS = null; canSp = false; } }
     // V5: the battle options (plain · hero super · «Натиск»), exact odds without and with PERFECT
     var sups = null, supsP = null;
-    if ((opts.human || opts.super || opts.special) && E().supersFor) { try { sups = E().supersFor(s, from, to, {}); supsP = sups ? E().supersFor(s, from, to, { power: true }) : null; } catch (e) { sups = null; supsP = null; } }
+    if ((opts.human || opts.super || opts.special || mechM3) && E().supersFor) { try { sups = E().supersFor(s, from, to, {}); supsP = sups ? E().supersFor(s, from, to, { power: true }) : null; } catch (e) { sups = null; supsP = null; } }
     [sups, supsP].forEach(function (L) { (L || []).forEach(function (op) { if (op.slot === 'skill' && !op.vfx) op.vfx = SK2_VFX[op.id] || 'fx_charge'; }); });   // V2 §7
     var mechV2 = !!(E().mech && E().mech(s) === 'v2');
     // V3: the DECEPTION section (round 5: Recruit only — Theft and Strike + Theft are gone) beside the STRIKE section, on the dice
@@ -1589,9 +1810,31 @@
       rootEl.classList.add('has-chooser');
     }
     var ring = dialEl(0.12 + Math.random() * 0.76);          // V41: the STOP dial (gold arc at a random place each throw; cosmetic RNG)
-    var hold = h('button.hold-btn.stop-btn', { type: 'button', 'data-testid': 'hold', 'aria-label': T('fx.stop') }, ring.el, h('span.hold-txt.stroke-sm', T('fx.stop')));
-    hz.appendChild(hold);
-    var hint = h('div.hold-hint', T('fx.stopHint'));
+    // V3 / V4: the wheel of fortune replaces the dial (and, in V3, the option rows): V4 has two (attack · defence)
+    var m4on = mechM3 && !!(E().m3.m4 && E().m3.m4(s)), wheel = null, wheelD = null, holdD = null, hold;
+    if (mechM3) {
+      var tickS = function () { A().sound('wheelTick'); };
+      try {
+        if (m4on) { var WW = E().m3.wheels(s, from, to); wheel = wheelEl(m4Sectors(WW.att), { onTick: tickS }); wheelD = wheelEl(m4Sectors(WW.def), { onTick: tickS, start: 0.37 }); }
+        else wheel = wheelEl(v3Sectors(sups, dRows), { onTick: tickS });
+      } catch (e) { wheel = wheelD = null; }
+    }
+    if (wheel) {
+      hold = h('button.hold-btn.wheel-btn', { type: 'button', 'data-testid': 'hold', 'aria-label': T('wh.tap') }, wheel.el);
+      rootEl.classList.add('has-wheel');
+      if (wheelD) {
+        holdD = h('button.hold-btn.wheel-btn.wh-def', { type: 'button', 'data-testid': 'hold-def', 'aria-label': T('wh.def') }, wheelD.el);
+        hz.appendChild(h('div.m4-wheels' + (youIsAtt ? '' : '.rev'), h('div.wh-col.wh-a', { 'data-team': tmAtt }, h('div.wh-cap.stroke-sm', T('wh.att')), hold),
+          h('div.wh-col.wh-d', { 'data-team': tmDef }, h('div.wh-cap.stroke-sm', T('wh.def')), holdD)));
+        rootEl.classList.add('m4');
+      } else hz.appendChild(hold);
+    } else {
+      hold = h('button.hold-btn.stop-btn', { type: 'button', 'data-testid': 'hold', 'aria-label': T('fx.stop') }, ring.el, h('span.hold-txt.stroke-sm', T('fx.stop')));
+      hz.appendChild(hold);
+    }
+    var m4res = wheelD ? h('div.m4-res.stroke-sm', { 'data-testid': 'm4-res' }, '') : null;
+    if (m4res) hz.appendChild(m4res);
+    var hint = h('div.hold-hint', T(wheel ? 'wh.hint' : 'fx.stopHint'));
     hz.appendChild(hint);
     if (!opts.human) hz.classList.add('ai');
     var x = h('button.cine-x', { type: 'button', 'data-testid': 'cine-cancel', 'aria-label': T('btn.close') }, ui().icon('close'));
@@ -1609,7 +1852,7 @@
     Object.assign(C, { root: rootEl, stage: stage, world: world, fAtt: fAtt, fDef: fDef, pAtt: pAtt, pDef: pDef, bubble: bubble, word: word, sub: sub, rays: rays,
       sAtt: sAtt, sDef: sDef, vs: vs, margin: margin, chips: chips, ghost: ghost, tray: tray, hz: hz, hold: hold, ring: ring, hint: hint, chooser: chooser, bN: bN, bS: bS,
       sp: sp, x: x, cry: cry, tmAtt: tmAtt, tmDef: tmDef, chAtt: chAtt, chDef: chDef, skipHint: skipHint, tap: tap, resSeq: resSeq, fx: fx, hitChip: hitChip, dieSize: dieSize,
-      supRow: supRow, supTip: supTip, elxAtt: elxAtt, elxDef: elxDef });
+      supRow: supRow, supTip: supTip, elxAtt: elxAtt, elxDef: elxDef, wheel: wheel, wheelD: wheelD, holdD: holdD, m4res: m4res });
     C.setPhase = function (ph) { C.phase = ph; rootEl.dataset.phase = ph; resSeq.dataset.phase = ph; };
     if (sAtt.die) { sAtt.die.show(20); sAtt.die.el.dataset.phase = 'idle'; }
     if (sDef.die) { sDef.die.show(20); sDef.die.el.dataset.phase = 'idle'; sDef.die.el.classList.add('waiting'); }
@@ -1783,7 +2026,7 @@
     var kAnim = rm ? 1 : (k || 1);                     // choreography scale (ms × kAnim)
     var sk2 = (ev.v2 && ev.v2.skill2) || ev.skill2 || null;      // V2 §7: the class skill used in this attack
     var o = null; try { o = E().odds(C.s, C.from, C.to, { special: !!ev.special, power: !!ev.power, super: !!ev.super && !sk2, skill2: sk2 }); } catch (e) { o = null; }
-    var fA = ev.faces ? ev.faces[0] : ev.face, fD = ev.faces ? ev.faces[1] : 10;
+    var fA = ev.faces ? ev.faces[0] : (ev.face || 10), fD = ev.faces ? ev.faces[1] : 10;   // V4: no dice (ev.faces null)
     var mA = ev.mods ? ev.mods.att : 0, mD = ev.mods ? ev.mods.def : 0;
     var supA = supAimOf(ev.lines && ev.lines.att);
     // V5 reroll: the first exchange shows its own faces, «AGAIN!», then both dice re-tumble together onto the final faces
@@ -1874,13 +2117,14 @@
     C.root.classList.add('in', 'show-f', 'show-p', 'show-s');   // V51:debug — whatever happened to the intro, the screen is shown
     C.setPhase('die-att');
     // the attacker lunges at the throw: a pre-throw line in lane B (small phones, just over the heads) leaves now
-    C.hz.classList.add('thrown');
+    C.hz.classList.add(ev.m4 ? 'm4-done' : 'thrown');          // V4: the two stopped wheels stay up — they ARE the battle
+    if (ev.m4) C.root.classList.add('m4');
     if (C.chooser) C.chooser.classList.add('gone');
     if (C.supRow) C.supRow.classList.add('gone'); if (C.optsBox) C.optsBox.classList.add('gone');
     if (C.human || !C.banner) hideBanner(C);
     else TL.at(T2.D, function () { hideBanner(C); });            // the AI's super stays named (held small) while both dice roll
     // V41 fixer: STOP and the chooser are gone for sure once their fade-out is over (even if a CSS transition stalls)
-    setTimeout(function () { if (C.hold) C.hold.style.visibility = 'hidden'; if (C.chooser) C.chooser.style.visibility = 'hidden'; if (C.supRow) C.supRow.style.visibility = 'hidden'; if (C.optsBox) C.optsBox.style.visibility = 'hidden'; }, 300);
+    if (!ev.m4) setTimeout(function () { if (C.hold) C.hold.style.visibility = 'hidden'; if (C.chooser) C.chooser.style.visibility = 'hidden'; if (C.supRow) C.supRow.style.visibility = 'hidden'; if (C.optsBox) C.optsBox.style.visibility = 'hidden'; }, 300);
     C.root.classList.add('rolling');
     C.tray.classList.add('thrown');
     C.skipHint.classList.add('on');
@@ -1970,6 +2214,11 @@
     var lostL = attWins ? (ev.dmgDef || 0) : (ev.dmgAtt || 0);
     TL.at(T2.cmp, function (fast) {
       C.setPhase('compare');
+      if (ev.m4 && C.m4res) {                                    // V4: «Сокрушение против «Блок» → НОКАУТ»
+        C.m4res.textContent = T('wh.vs', { a: T('wh.' + ev.m4.atk), d: T('wh.' + ev.m4.dfn), r: T('wh.r.' + ev.m4.res) });
+        C.m4res.dataset.res = ev.m4.res; C.m4res.classList.add('on');
+        if (!fast) A().sound(ev.m4.res === 'ko' || ev.m4.res === 'wound' ? 'clash' : 'whiff');
+      }
       C.sDef.show(fD, mD, !fast && !rm);
       var m = ev.margin != null ? ev.margin : (fA + mA) - (fD + mD);
       // a super that moved the band (Sure Hit: a miss became a wound; no-backfire supers) says so: «−8 → ⚡ Ранение»
@@ -3344,7 +3593,7 @@
     return found;
   }
 
-  return { fx: { play: play, preRoll: preRoll, minorBattle: minorBattle, whyText: whyText, DECEIT: DECEIT, promoAnnounce: promoAnnounce, closeAll: closeAll, screenState: scrState, timeUp: timeUp, winner: winner, cinematic: cinematic, scaleRoll: scaleRoll, buildScale: buildScale, stamp: stamp,
+  return { fx: { play: play, preRoll: preRoll, aiWheels: aiWheels, wheelF: wheelF, wheelLay: wheelLay, wheelAt: wheelAt, minorBattle: minorBattle, whyText: whyText, DECEIT: DECEIT, promoAnnounce: promoAnnounce, closeAll: closeAll, screenState: scrState, timeUp: timeUp, winner: winner, cinematic: cinematic, scaleRoll: scaleRoll, buildScale: buildScale, stamp: stamp,
     burst: burst, shake: shake, flyer: flyer, DIAL: DIAL, stopIdle: stopIdle, dialPos: dialPos, inGold: inGold, hopPlan: hopPlan, zonesFor: zonesFor, zonesOf: zonesOf, ARC: ARC, PERIOD: PERIOD, fOf: fOf, fitWord: fitWord, _test: TEST,
     current: function () { return CUR; }, timeline: timeline, groupOf: groupOf, tradeOf: tradeOf, stripInfo: stripInfo, chipsOf: chipsOf, headOf: headOf,
     VFX_KIND: VFX_KIND, VFX_ART: VFX_ART, armySlot: armySlot, supAimOf: supAimOf, vfxSprite: vfxSprite, hitRect: hit } };       // V5:battle pure parts

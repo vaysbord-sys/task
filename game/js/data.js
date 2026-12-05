@@ -89,6 +89,22 @@
     },
     rankTitle: function (r, lang) { const t = COMBAT_V2.RANK_TITLES[lang === 'ru' ? 'ru' : 'en']; return r > 0 ? t[Math.min(5, r)] : ''; }
   };
+  /** V4 "Wheels" (docs/V3-mechanics.md §14): V3 rules, but a battle has no dice — the attacker stops a wheel of attack types,
+   *  the defender a wheel of defence types, the pair is read off MATRIX. Weights = sector sizes (∝ chance). Tuned for an even
+   *  fight: ≈ 71 % lands (K.O. or wound), ≈ 50 % K.O. (tests/m4-wheels.test.js). */
+  const COMBAT_M4 = {
+    ATK: { crush: 4, slash: 4, feint: 4 }, SPECIAL: 4,          // Special: only with a full elixir (after the chess minute)
+    DEF: { block: 3, dodge: 3, parry: 3, open: 5 },
+    RANK: 1, RANK_MAX: 5,                                       // each rank: +1 to the Crush and Feint sectors
+    WOUNDED_OPEN: 3,                                            // a wounded defender's Open sector grows
+    VET_BOUNTY: 1,                                              // ⭐ veteran (rank ≥ 3): +1 bounty coin
+    MATRIX: {
+      crush: { block: 'ko', dodge: 'miss', parry: 'wound', open: 'ko' },
+      slash: { block: 'blocked', dodge: 'wound', parry: 'counter', open: 'ko' },
+      feint: { block: 'wound', dodge: 'ko', parry: 'miss', open: 'ko' },
+      special: { block: 'ko', dodge: 'ko', parry: 'ko', open: 'ko' }
+    }
+  };
   /** V3 "Brawl" (docs/V3-mechanics.md §13): read when cfg.mech === 'v3' on the two-dice tier (identifiers use m3: "V3" also
    *  names a tier). Phases by elapsed play time (a.t) or ply, whichever comes first; bands per phase; rob / recruit / reserves;
    *  ranks = wins; class promotion at rank 3; elixir supers; commander spells; mayhem events. */
@@ -1950,7 +1966,7 @@
   return { data: {
     CLASSES, MOD_CLAMP, BANDS, STAR_CAP, FATE_CAP, FATE_BONUS, SPIRIT_CAP, HAND_SIZE, DECK_SIZE, SUPPORT_CLAMP, LEVEL_EDGE_CLAMP,
     TIERS, BOARDS, ARMIES, FIELD_NAMES, CHARACTERS, CARDS, COMMANDERS, TRAITS, RENOWN, CHRONICLE, HINTS, LESSONS, lessonCfg, tutorialFor, CODEX, ROSTER, rosterSlot, rosterFor, slotsFor, pieceInfo,
-    MATERIAL, DUEL_PRIZE, MATCH_MS, ROUND_CAP_V3, COMBAT4, COMBAT_V2, COMBAT_M3, SKILLS_V2, LINES_V2, ELIXIR, POWER_MOD, SPECIAL_MOD, PERKS, SP_FX4, SPECIALS, specialFor, SUPER_TYPES, SUPER_VFX, HERO_SUPER, superFor, ARMY_IDS, CRIES, CRY_CLASS, voiceFor,
+    MATERIAL, DUEL_PRIZE, MATCH_MS, ROUND_CAP_V3, COMBAT4, COMBAT_V2, COMBAT_M3, COMBAT_M4, SKILLS_V2, LINES_V2, ELIXIR, POWER_MOD, SPECIAL_MOD, PERKS, SP_FX4, SPECIALS, specialFor, SUPER_TYPES, SUPER_VFX, HERO_SUPER, superFor, ARMY_IDS, CRIES, CRY_CLASS, voiceFor,
     WP, BASE_VALUE, ELEPHANT_VALUE, SPIRIT_START_DEFAULT, COMMANDER_COST, SPELL_TYPES,
     card, pool, deckAverage, renownLevel, unlocked
   } };

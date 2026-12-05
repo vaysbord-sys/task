@@ -116,7 +116,9 @@
   // ---- V2 (docs/V2-mechanics.md): cfg.mech 'v2' on the two-dice tier (default 'v1': every old caller keeps V1)
   function v2(s) { return s.cfg.mech === 'v2' && opposed(s); }
   // ---- V3 "Brawl" (docs/V3-mechanics.md): cfg.mech 'v3' on the two-dice tier; identifiers use m3 ("v3" also names a tier)
-  function m3(s) { return s.cfg.mech === 'v3' && opposed(s); }
+  function m3(s) { return (s.cfg.mech === 'v3' || s.cfg.mech === 'v4') && opposed(s); }
+  // ---- V4 "Wheels" (docs/V3-mechanics.md §14): V3 rules, the battle is two wheels of fortune (no dice); identifiers use m4
+  function m4(s) { return s.cfg.mech === 'v4' && opposed(s); }
   function elixirAdd(s, side, n, reason, env) {
     if (!elixirOn(s) || !n) return;
     const P = s.players[side], v = U.clamp((P.elixir || 0) + n, 0, D.ELIXIR.max), dlt = v - (P.elixir || 0);
@@ -131,7 +133,7 @@
   function traitOfArmy(army) { const a = D.ARMIES[army]; return a ? a.trait : null; }
   function boardDef(s) { return D.BOARDS[s.cfg.board]; }
   function baseHp(cls, army, tier, mech) {
-    if (mech === 'v3' && tierOpposed(tier)) return cls === 'K' ? D.COMBAT_M3.KING.hp : D.COMBAT_M3.HP;   // V3 §2: 2 HP, the King too
+    if ((mech === 'v3' || mech === 'v4') && tierOpposed(tier)) return cls === 'K' ? D.COMBAT_M3.KING.hp : D.COMBAT_M3.HP;   // V3 §2: 2 HP, the King too
     if (mech === 'v2' && tierOpposed(tier)) return D.COMBAT_V2.CLS[cls].hp;     // V2 (docs/V2-mechanics.md §1): HP 3, King 4
     if (tierOpposed(tier)) return D.COMBAT4.CLS[cls].hp;          // V4 §1.2: same for every army
     if (cls === 'N' && typeof tier === 'number' && tier >= 3 && D.TIERS[tier].traits && traitOfArmy(army) === 'gajasena') return 3;
@@ -139,7 +141,7 @@
   }
   /** Royal Armour on the King: V1 always · V2 / V3 only when their data turns it back on (owner round 2: the King is like everyone) */
   function royalArmour(s) {
-    if (s.cfg.mech === 'v3' && opposed(s)) return !!D.COMBAT_M3.KING.armour;
+    if (m3(s)) return !!D.COMBAT_M3.KING.armour;
     if (s.cfg.mech === 'v2' && opposed(s)) return D.COMBAT_V2.KING_ARMOUR !== false;
     return true;
   }
@@ -249,7 +251,7 @@
     out.skirmish = cfg.skirmish || null;
     out.clock = cfg.clock || null;          // V3: { ms } for Quick / vs Friend; stored only (the engine never reads wall time)
     // V2 (docs/V2-mechanics.md): the rules version ('v1' default; lessons always V1) and who moves first (§6)
-    out.mech = (cfg.mech === 'v2' || cfg.mech === 'v3') && out.mode !== 'lesson' && out.mode !== 'tutorial' ? cfg.mech : 'v1';
+    out.mech = (cfg.mech === 'v2' || cfg.mech === 'v3' || cfg.mech === 'v4') && out.mode !== 'lesson' && out.mode !== 'tutorial' ? cfg.mech : 'v1';
     out.first = cfg.first === 'p2' ? 'p2' : 'p1';
     if (!D.BOARDS[out.board]) throw new Error('unknown board ' + out.board);
     if (D.BOARDS[out.board].size !== 8) throw new Error('boards are 8×8 only: ' + out.board);
@@ -993,6 +995,7 @@
   /** the exact V4 table for a context (memoised by classes, HP, armour, Last Stand, both modifiers, special, ranged):
    *  counts over the 400 face pairs, kinds, expected damage, the two 400-char grids and the ≤ 6 merged result rows */
   function table4(ctx) {
+    if (ctx.m4) return m4Table(ctx);
     const att = ctx.att, def = ctx.def, sp = !!ctx.special, rg = !!ctx.ranged, su = (!sp && ctx.sup) || null;
     const key = att.cls + att.hp + (att.armour ? 'a' : '') + (att.lastStand ? 'l' : '') + '|' + def.cls + def.hp + (def.armour ? 'a' : '') +
       (def.lastStand ? 'l' : '') + '|' + ctx.atkMod + '|' + ctx.defMod + (sp ? 's' : '') + (rg ? 'r' : '') + (su ? '|' + su.type : '') +
@@ -1080,7 +1083,7 @@
   /** public v4 odds (§2.2) from a context — the only source of every % the UI shows */
   function odds4(ctx, t) {
     t = t || table4(ctx);
-    const rr = t.rr, su = (!ctx.special && ctx.sup) || null, den = rr ? 160000 : 400;
+    const rr = t.rr, su = (!ctx.special && ctx.sup) || null, den = rr ? 160000 : (t.den || 400);
     const c = rr ? rr.counts : t.counts, k = rr ? rr.kc : t.kc;
     const oc = { att: ctx.att, def: ctx.def, special: !!ctx.special, ranged: !!ctx.ranged, sup: su, v2: !!ctx.v2, dmgAdd: ctx.dmgAdd || 0, dmgMul: ctx.dmgMul || 1, m3: ctx.m3 || null };
     const p = { backfire: c.backfire / den, miss: c.miss / den, graze: c.graze / den, hit: c.hit / den, heavy: c.heavy / den, crit: c.crit / den };
@@ -2891,8 +2894,78 @@
     ctx.ranged = volley;
     ctx.m3 = { ko: (att.npc && CM.NPC.ko != null ? CM.NPC.ko : (s.m3.phase === 'chess' ? CM.KO.chess : CM.KO.brawl)) + (volley ? CM.VOLLEY_KO : 0), heavy, volley, sup, kind, phase: s.m3.phase,
       kb: s.m3.phase === 'mayhem' && CM.KING.mayhemBlow ? CM.KING.mayhemBlow : CM.KING.blow };
+    if (m4(s) && kind === 'attack') { ctx.m4 = m4Wheels(s, att, def); ctx.spear = false; ctx.sk2 = null; }
     ctx.add = function () {};
     return ctx;
+  }
+  // ---- V4 "Wheels": sectors, the matrix, the exact table (rows over sector pairs, rep = the sectors' mid stops)
+  const CM4 = D.COMBAT_M4;
+  const M4_RES_BAND = { ko: 'crit', wound: 'graze', counter: 'backfire', miss: 'miss', blocked: 'miss' };
+  function m4Lay(w) {
+    let tot = 0;
+    const out = Object.keys(w).filter(function (k) { return w[k] > 0; }).map(function (k) { const o = { id: k, w: w[k], from: tot }; tot += w[k]; return o; });
+    out.forEach(function (o) { o.to = o.from + o.w; o.f0 = o.from / tot; o.f1 = o.to / tot; o.mid = (o.f0 + o.f1) / 2; });
+    return { list: out, total: tot };
+  }
+  /** the two wheels of a V4 attack: attack types (rank grows Crush / Feint; Special with a full elixir after the chess
+   *  minute) and defence types (a wounded defender stands more Open) */
+  function m4Wheels(s, att, def) {
+    const r = Math.min(CM4.RANK_MAX, (att.m3 && att.m3.rank) || 0) * CM4.RANK, P = s.players[att.side];
+    const aw = { crush: CM4.ATK.crush + r, slash: CM4.ATK.slash, feint: CM4.ATK.feint + r };
+    if (P && !att.npc && s.m3 && s.m3.phase !== 'chess' && (P.elixir || 0) >= CM.ELIXIR.cost) aw.special = CM4.SPECIAL;
+    const dw = Object.assign({}, CM4.DEF);
+    if (def.hp < def.maxHp) dw.open += CM4.WOUNDED_OPEN;
+    return { att: m4Lay(aw), def: m4Lay(dw) };
+  }
+  function m4At(wheel, f) {
+    f = ((+f || 0) % 1 + 1) % 1;
+    const L = wheel.list;
+    for (let i = 0; i < L.length; i++) if (f < L[i].f1) return L[i];
+    return L[L.length - 1];
+  }
+  function m4Table(ctx) {
+    const att = ctx.att, def = ctx.def, W = ctx.m4, key = 'm4|' + att.cls + att.hp + (att.armour ? 'a' : '') + '|' + def.cls + def.hp + (def.armour ? 'a' : '') +
+      '|' + W.att.list.map(function (x) { return x.id[0] + x.w; }).join('') + '|' + W.def.list.map(function (x) { return x.id[0] + x.w; }).join('');
+    let t = T4 && T4.get(key);
+    if (t) return t;
+    const den = W.att.total * W.def.total, counts = { backfire: 0, miss: 0, graze: 0, hit: 0, heavy: 0, crit: 0 }, kc = { ko: 0, wound: 0, none: 0, backfire: 0 };
+    const rows = [], byKey = {}, m3c = { ko: ctx.m3.ko, heavy: false, volley: false, sup: false, kb: ctx.m3.kb };
+    let eD = 0, eA = 0, bleed = 0, ad = 0;
+    W.att.list.forEach(function (A) {
+      W.def.list.forEach(function (Dd) {
+        const res = CM4.MATRIX[A.id][Dd.id], band = M4_RES_BAND[res], n = A.w * Dd.w;
+        const o = outcome3({ att, def, m3: m3c }, band), hd = simHp4(def, o.dmgDef, o.destroy), ha = simHp4(att, o.dmgAtt, false);
+        const kind = hd.hp <= 0 ? 'ko' : (o.band === 'backfire' ? 'backfire' : (hd.hp < def.hp || hd.crack ? 'wound' : 'none'));
+        counts[o.band] += n; kc[kind] += n; eD += n * (def.hp - hd.hp); eA += n * (att.hp - ha.hp);
+        if (ha.hp < att.hp) bleed += n;
+        if (ha.hp <= 0) ad += n;
+        const rk = hd.hp + '|' + (hd.armour ? 1 : 0) + '|' + ha.hp + '|' + (ha.armour ? 1 : 0);
+        let row = byKey[rk];
+        if (!row) { row = byKey[rk] = { n: 0, p: 0, den, kind, bands: {}, defHp: hd.hp, defArmour: hd.armour, attHp: ha.hp, attArmour: ha.armour, rep: [A.mid, Dd.mid] }; rows.push(row); }
+        row.n += n; row.bands[o.band] = (row.bands[o.band] || 0) + n;
+      });
+    });
+    rows.sort(function (x, y) { return y.n - x.n; });
+    rows.forEach(function (r) { r.p = r.n / den; Object.freeze(r.bands); Object.freeze(r.rep); Object.freeze(r); });
+    const kmax = Object.keys(kc).sort(function (x, y) { return kc[y] - kc[x]; })[0];
+    t = { key, off: 0, den, counts, kc, eDmg: eD / den, eDmgAtt: eA / den, bleed: bleed / den, attDeath: ad / den,
+      bandGrid: new Array(401).join(C4.CHAR.miss || 'm'), kindGrid: new Array(401).join(C4.KCHAR[kmax] || 'n'), rows: Object.freeze(rows), byDiff: null, reroll: false, rr: null, m4: true };
+    if (T4) { if (T4.size > 20000) T4.clear(); T4.set(key, t); }
+    return t;
+  }
+  /** a V4 battle's two stops: act.wheel {a, d} (the UI's taps, kept in the action for replays), else outcomes() reps via
+   *  env.faces, else seeded — always deterministic */
+  function m4Spin(s, ctx, act, env) {
+    const W = ctx.m4, fq = env.faces && env.faces.length >= 2 ? env.faces : null;
+    let a, d;
+    if (act.wheel && act.wheel.a != null && act.wheel.d != null) { a = +act.wheel.a; d = +act.wheel.d; }
+    else if (fq) { a = fq.shift(); d = fq.shift(); }
+    else { a = RNG.hash32((s.cfg.seed ^ 0x4D4D4D) >>> 0, s.ply, s.dieK) / 4294967296; d = RNG.hash32((s.cfg.seed ^ 0x4D4D4D) >>> 0, s.ply, s.dieK + 1) / 4294967296; }
+    a = ((a % 1) + 1) % 1; d = ((d % 1) + 1) % 1;
+    s.dieK += 2; s.lastRollPly = s.ply;
+    const A = m4At(W.att, a), Dd = m4At(W.def, d), res = CM4.MATRIX[A.id][Dd.id];
+    return { a, d, atk: A.id, dfn: Dd.id, res, band: M4_RES_BAND[res],
+      wheels: { att: W.att.list.map(function (x) { return { id: x.id, w: x.w }; }), def: W.def.list.map(function (x) { return { id: x.id, w: x.w }; }) } };
   }
   function bandOf3(m, margin) {
     return margin <= CM.BF ? 'backfire' : (margin <= CM.MISS ? 'miss' : (margin < m.ko ? 'graze' : 'crit'));
@@ -2960,6 +3033,7 @@
   function m3Attackable(s, a, d) { return pendingFilter(s, a, moveGen(s, a, false)).some(function (m) { return m.to === d && m.type === 'attack'; }); }
   function m3RecruitWhy(s, a, d) {
     const att = s.board[a], def = s.board[d], side = s.turn;
+    if (m4(s)) return 'v4';                              // V4 "Wheels": no dice, so no Recruit roll either
     if (!att || att.side !== side) return 'actor';
     if (!def || def.side === side) return 'target';
     if (s.m3.promo) return 'promo';
@@ -3173,11 +3247,12 @@
    *  veteran's bounty adds the «Bounty hunter!» ribbon (cev.hunt + an m3hunt event) */
   function m3KillPay(s, side, victim, env, cev, by) {
     if (side !== 'p1' && side !== 'p2') return 0;
-    const nominal = m3KillGold(victim), got = nominal > 0 ? m3Gold(s, side, nominal, victim.npc ? 'npc' : 'kill', env) : 0;
+    const vx = m4(s) && victim.fame && victim.cls !== 'K' && !victim.npc ? CM4.VET_BOUNTY : 0;   // V4: ⭐ veteran +1 bounty
+    const nominal = m3KillGold(victim) + vx, got = nominal > 0 ? m3Gold(s, side, nominal, victim.npc ? 'npc' : 'kill', env) : 0;
     const ev = { t: 'm3loot', side, gold: got, nominal, kill: true, npc: victim.npc ? victim.npc.kind : null, id: victim.id, sq: victim.sq, cls: victim.cls, by: by || null };
     env.ev.push(ev);
     if (cev) cev.loot = { side, gold: got, nominal, kill: true, npc: ev.npc };
-    const bg = m3BountyGold(victim);
+    const bg = m3BountyGold(victim) + (m3BountyGold(victim) ? vx : 0);
     if (bg) {
       const h = { t: 'm3hunt', side, id: by || null, victimId: victim.id, name: victim.name || '', rank: victim.m3.rank, gold: bg, sq: victim.sq };
       env.ev.push(h);
@@ -3351,6 +3426,7 @@
 
   // ---- actions
   function doAttack3(s, act, env) {
+    if (m4(s)) act = Object.assign({}, act, { super: false, skill2: null });   // V4: the Special is a sector of the attack wheel
     const side = s.turn, a = I(s, act.from), d = I(s, act.to);
     const att = a >= 0 ? s.board[a] : null, def = d >= 0 ? s.board[d] : null;
     if (!att || att.side !== side) fail('no piece of yours on ' + act.from);
@@ -3378,9 +3454,14 @@
     if (ctx.spear) { s.players[def.side].m3.skills.P = false; env.ev.push({ t: 'skill2', side: def.side, id: 'spear', cls: 'P', pieceId: def.id, passive: true, m3: true }); }
     P.attacks = (P.attacks || 0) + 1;
     const t = table4(ctx), od = odds4(ctx, t);
-    const fc = m3Faces(s, env), fA = fc[0], fD = fc[1];
-    const TA = fA + ctx.atkMod, TD = fD + ctx.defMod, margin = TA - TD;
-    const raw = bandOf3(ctx.m3, margin), o = outcome3({ att, def, m3: ctx.m3 }, raw), band = o.band;
+    const w4 = ctx.m4 ? m4Spin(s, ctx, act, env) : null;
+    if (w4 && w4.atk === 'special') {
+      P.elixir -= CM.ELIXIR.cost; P.m3.supers++;
+      env.ev.push({ t: 'elixir', side, delta: -CM.ELIXIR.cost, value: P.elixir, reason: 'super', id: D.superFor(att).id });
+    }
+    const fc = w4 ? [0, 0] : m3Faces(s, env), fA = fc[0], fD = fc[1];
+    const TA = fA + ctx.atkMod, TD = fD + ctx.defMod, margin = w4 ? 0 : TA - TD;
+    const raw = w4 ? w4.band : bandOf3(ctx.m3, margin), o = outcome3({ att, def, m3: w4 ? { ko: ctx.m3.ko, heavy: false, volley: false, sup: false, kb: ctx.m3.kb } : ctx.m3 }, raw), band = o.band;
     const victim = { cls: def.cls, m3: { rank: def.m3.rank }, id: def.id, sq: act.to, fame: !!def.fame, npc: def.npc || null, name: pieceName(def) },
       attV = { cls: att.cls, m3: { rank: att.m3.rank }, id: att.id, sq: act.from, fame: !!att.fame, npc: null, name: pieceName(att) };
     const defHpBefore = def.hp, attHpBefore = att.hp, defArm0 = !!def.armour, mired = m3Mired(s, a);
@@ -3395,9 +3476,13 @@
       defHpBefore, defMax: def.maxHp, attHpBefore, attMax: att.maxHp, p: od.p, kinds: od.kinds, ko: od.ko,
       mod: ctx.mod, breakdown: od.breakdown, kill: od.ko, hit: od.hit, dmgRolled: o.destroy ? 'destroy' : o.dmgDef, blocked: false,
       strike: null, fate: false, ninetyWinters: false, perk: null, skill2: ctx.sk2 || null, spear: !!ctx.spear };
+    if (w4) {
+      cev.m4 = w4; cev.faces = null; cev.face = null; cev.mods = { att: 0, def: 0 }; cev.lines = { att: [], def: [] };
+      if (w4.atk === 'special') { cev.super = D.superFor(att).id; cev.superType = 'm3'; }
+    }
     env.ev.push(cev);
     env.lastAttacker = attName; env.lastTarget = defName; env.lastSq = act.to;
-    logLine(s, env, attName + ' (' + act.from + ') attacks ' + defName + ' (' + act.to + '): ' + fA + ' vs ' + fD + ' → ' + margin + ' ' + band.toUpperCase() + '.', 'combat');
+    logLine(s, env, attName + ' (' + act.from + ') attacks ' + defName + ' (' + act.to + '): ' + (w4 ? w4.atk + ' vs ' + w4.dfn + ' → ' + w4.res.toUpperCase() : fA + ' vs ' + fD + ' → ' + margin + ' ' + band.toUpperCase()) + '.', 'combat');
     cev.dmgDef = wound(s, d, o.dmgDef, o.destroy, 'combat', env, attName);
     cev.dmgAtt = wound(s, a, o.dmgAtt, false, 'combat', env, defName);
     const defDead = def.hp <= 0, attDead = att.hp <= 0;
@@ -3667,6 +3752,11 @@
   /** public V3 helpers (E.m3) */
   const M3API = {
     on: function (state) { return m3(state); },
+    // V4 "Wheels": is it on; the two wheels of from → to ({att:{list,total}, def:{list,total}}); the sector at a stop
+    m4: function (state) { return m4(state); },
+    wheels: function (state, from, to) { const a = I(state, from), d = I(state, to); return a >= 0 && d >= 0 && state.board[a] && state.board[d] ? m4Wheels(state, state.board[a], state.board[d]) : null; },
+    sectorAt: function (wheel, f) { return m4At(wheel, f); },
+    matrix: function () { return CM4.MATRIX; },
     phase: function (state) {
       const M = state.m3, k = M.minute + 1, sl = M.slot, SC = m3Sched(state);
       const nt = { k, ms: SC.tickMs(k), ply: SC.plyOf(SC.tickMs(k)), per: { ms: SC.tickMs(k) - (k > 1 ? SC.tickMs(k - 1) : 0), ply: SC.plyOf(SC.tickMs(k)) - (k > 1 ? SC.plyOf(SC.tickMs(k - 1)) : 0) } };
@@ -3862,7 +3952,7 @@
     superOf: function (state, sq) { const i = I(state, sq), p = i >= 0 ? state.board[i] : null; return p ? D.superFor(p) : null; },
     supersFor,
     // V2 (docs/V2-mechanics.md): rules version, gifts (§5), the Kings' roll (§6), class skills (§7), growth helpers (§3)
-    mech: function (state) { return m3(state) ? 'v3' : (v2(state) ? 'v2' : 'v1'); },
+    mech: function (state) { return m4(state) ? 'v4' : m3(state) ? 'v3' : (v2(state) ? 'v2' : 'v1'); },
     m3: M3API,                           // V3 "Brawl" helpers (docs/V3-mechanics.md); see the M3API block
     giftsValid, applyGifts, autoGifts, randomGifts, giftTargets, firstRoll, skillsFor, rankOf,
     rankXp: rankXp2,

@@ -441,7 +441,7 @@
   var BOARD_MODES = ['v1', 'v2'];
   function normBoardMode(v) { return BOARD_MODES.indexOf(v) >= 0 ? v : 'v1'; }
   /* V2 (docs/V2-mechanics.md): the rules version of new v4 matches — V3 "Brawl" is the default (owner 2026-12-04 round 3) */
-  var MECHS = ['v1', 'v2', 'v3'];          // V3 "Brawl" (docs/V3-mechanics.md §11): the third segment
+  var MECHS = ['v1', 'v2', 'v3', 'v4'];   // V4 "Wheels": the fourth segment (V3 rules, battles on two wheels)          // V3 "Brawl" (docs/V3-mechanics.md §11): the third segment
   function normMech(v) { return MECHS.indexOf(v) >= 0 ? v : 'v3'; }
   var LESSON_IDS = ['move', 'fight', 'special', 'win'];
   function progress0() {
@@ -722,7 +722,7 @@
   function matchMs(mech) {
     if (params.clock != null && isFinite(+params.clock) && +params.clock > 0) return Math.round(+params.clock * 1000);
     var C3 = BC.data && BC.data.COMBAT_M3;
-    if (mech === 'v3' && C3 && C3.SCHED) return C3.SCHED.ms;
+    if ((mech === 'v3' || mech === 'v4') && C3 && C3.SCHED) return C3.SCHED.ms;
     return (BC.data && BC.data.MATCH_MS) || 300000;
   }
   function deckFor(army) { var A = BC.data.ARMIES[army]; return ((A && (A.deck || A.starter)) || []).slice(); }
@@ -754,7 +754,7 @@
     var tier = tierFor(), mech = tier === 'v4' ? M.mech() : 'v1';
     var first = E().coinFlip(seed);
     // V2 (docs/V2-mechanics.md §6): the Kings' roll decides who moves first, so the player always holds p1 (the bottom)
-    var humanSide = hot || first === 0 || mech === 'v2' || mech === 'v3' ? 'p1' : 'p2', aiSide = humanSide === 'p1' ? 'p2' : 'p1';
+    var humanSide = hot || first === 0 || mech === 'v2' || mech === 'v3' || mech === 'v4' ? 'p1' : 'p2', aiSide = humanSide === 'p1' ? 'p2' : 'p1';
     var armies = {}; armies[humanSide] = army; armies[aiSide] = rival;
     var ai = { p1: null, p2: null }; if (!hot) ai[aiSide] = opts.opponent && opts.opponent !== 'hotseat' ? opts.opponent : 'veteran';
     var cfg = { board: 'sekigahara8', tier: tier, mode: hot ? 'hotseat' : 'ai', armies: armies, ai: ai,
@@ -771,7 +771,7 @@
    *  gifted automatically), roll} — a side whose army lacks a category (custom mission setups) gets no gifts */
   M.preludeFor = function (cfg, state, o) {
     o = o || {};
-    if (state && E().mech && E().mech(state) === 'v3') return o.roll !== false ? { cfg: Object.assign({}, cfg), sides: [], ai: [], roll: true, ui: null } : null;   // V3: no gifts, the Kings' roll only
+    if (state && E().mech && (E().mech(state) === 'v3' || E().mech(state) === 'v4')) return o.roll !== false ? { cfg: Object.assign({}, cfg), sides: [], ai: [], roll: true, ui: null } : null;   // V3: no gifts, the Kings' roll only
     if (!state || !E().mech || E().mech(state) !== 'v2') return null;
     var full = function (side) { return ['sword1', 'shield1', 'sword2', 'shield2'].every(function (k) { return E().giftTargets(state, side, k).length > 0; }); };
     var sides = [], ai = [];
@@ -883,6 +883,20 @@
       M.attack(action.from, action.to, action);
       return true;
     }
+    /* V4 "Wheels": the AI's attack on a human defender stops on two wheels first — the AI's own, then the defender's (the
+       human taps it); the stops ride in the action (a.wheel), so the engine and any replay read the same battle */
+    if (opts.ai && !opts.wheeled && action.type === 'attack' && !action.wheel && BC.fx && BC.fx.aiWheels && E().mech && E().mech(M.state) === 'v4' && !M.lesson) {
+      var sW = M.state, tokW = M._aiToken;
+      M.busy = true; clock.pause('cine');
+      BC.fx.aiWheels({ state: sW, from: action.from, to: action.to, view: M.view, defHuman: M.isHuman(sW.turn === 'p1' ? 'p2' : 'p1') }).catch(function (e) { console.error(e); return null; }).then(function (w) {
+        if (M.state !== sW || tokW !== M._aiToken) return;
+        M.busy = false;
+        var aW = Object.assign({}, action);
+        if (w && w.a != null) aW.wheel = { a: w.a, d: w.d };
+        if (!M.act(aW, Object.assign({}, opts, { wheeled: true }))) { clock.resume('cine'); if (BC.fx.closeAll) BC.fx.closeAll(); M.refresh(); }
+      });
+      return true;
+    }
     if (!opts.ai) action = decorate(action);
     /* V3 "Brawl" (docs/V3-mechanics.md §1): every action applied in the live match carries the elapsed playing time a.t
        (the engine keeps s.m3.t = max(s.m3.t, a.t)); AI search and hypothetical applies never carry one */
@@ -960,6 +974,7 @@
       if (ch.super && !ch.special) a.super = true;             // V5:battle — the hero's super armed in the battle window
       if (ch.skill2 && !ch.special) a.skill2 = ch.skill2;      // V2 (docs/V2-mechanics.md §7): the class skill armed in the super row
       if (ch.power) a.power = true;
+      if (ch.wheel) a.wheel = { a: ch.wheel.a, d: ch.wheel.d };   // V4 "Wheels": both stops ride in the action (replays)
       var ok = M.act(a, { rolled: true });
       if (!ok && (a.special || a.power || a.super || a.skill2)) ok = M.act(a0, { rolled: true });   // never lose the turn to a refused option
       if (!ok) { clock.resume('cine'); if (BC.fx && BC.fx.closeAll) BC.fx.closeAll(); M.refresh(); }   // V51:debug — no stale STOP screen
