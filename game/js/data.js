@@ -108,19 +108,33 @@
     // slot 13 s (was 15 s with every other slot an Earthquake): quake and rain are gone, so every slot is weather → ≈ 18 s.
     SCHED:{ ms:240000, base:180000, open:30000, recruit:10000, mayhem:20000, slot:13000, tick:30000, plyMs:1500 },
     TELEGRAPH_PLIES:2, ZONE_PLIES:4, MAX_ZONES:2,
-    // the battle window's options (owner round 2): ROB = Theft (no damage, 86.25 % even) · STRIKE_ROB = Strike + Theft (−3 on the
-    // roll; a landed blow also takes the Theft purse) · LOOT = the automatic loot of every landed blow (wound or K.O.):
-    // base + ⌊value/2⌋ + victim rank (King: king) · RECRUIT = need per class (+rank, wounded / robbed / royal promise make it
-    // easier), bf = the "caught bribing" band (the recruiter takes 1), max per side per match
-    ROB:{ need:-9, base:2, king:8 }, STRIKE_ROB:{ pen:3 }, LOOT:{ base:1, king:3 },
-    RECRUIT:{ P:4, N:7, B:7, R:9, Q:12, rank:1, wounded:-3, robbed:-2, king:-2, max:2, bf:-12 },
-    GOLD:{ cap:24, chest:1, chestTicks:6 }, PRICE:{ P:5, N:10, B:10, R:15 }, SLOTS:3,
+    // owner round 5: Theft, Strike + Theft, the automatic loot and the war chest are gone — coins come ONLY from kills.
+    // KILL = the purse of a kill by the victim's class (+ rank per victim rank); a named veteran (BOUNTY.rank, V2's bounty hunt)
+    // is hit at +BOUNTY.atk and pays its rank × BOUNTY.mult more to whoever kills it. RECRUIT = need per class (+rank, wounded /
+    // royal promise make it easier), bf = the "caught bribing" band (the recruiter takes 1), max per side per match
+    KILL:{ P:2, N:4, B:4, R:6, Q:9, K:0, rank:1 }, BOUNTY:{ rank:3, atk:2, mult:2 },
+    RECRUIT:{ P:4, N:7, B:7, R:9, Q:12, rank:1, wounded:-3, king:-2, max:2, bf:-12 },
+    GOLD:{ cap:24 }, PRICE:{ P:4, N:7, B:7, R:11 }, SLOTS:3,
+    // owner round 5: neutral NPCs in Mayhem — one drops every `every` ms of match time (ply column through the schedule) on an
+    // empty square (middle ranks first, never next to a King), at most `max` on the board. They act once after every full
+    // round: strike a random piece they can capture (either side; never the King's last heart), else step toward the nearest
+    // piece. move = the chess pattern (Q with range 1 = a King's step), gold = the purse of whoever kills one.
+    NPC:{ every:15000, max:3, kinds:['robber','thief','thug','monk','speller'],
+      robber:{ move:'N', range:1, hp:2, gold:6, icon:'🗡️' }, thief:{ move:'Q', range:1, hp:1, gold:5, icon:'🦝' },
+      thug:{ move:'R', range:2, hp:2, gold:3, icon:'👊' }, monk:{ move:'B', range:8, hp:1, gold:2, icon:'📿' },
+      speller:{ move:'Q', range:2, hp:1, gold:3, icon:'🔮' },
+      NAMES:{ robber:[['One-Eyed Gao','Одноглазый Гао'],['Red Scarf','Красный Платок'],['Old Wolf','Старый Волк']],
+        thief:[['Quick Fingers','Ловкие Пальцы'],['Magpie','Сорока'],['Shadow Lin','Тень Линь']],
+        thug:[['Iron Fist','Железный Кулак'],['Big Bao','Громила Бао'],['Ox','Бык']],
+        monk:[['Wandering Monk','Странствующий монах'],['Brother Ash','Брат Пепел'],['Silent Ko','Молчун Ко']],
+        speller:[['Hedge Witch','Ведьма с болот'],['Fortune Teller','Гадалка'],['Mad Seer','Безумный провидец']] } },
     RANK_MAX:5, RANK_ATK_MAX:5, PROMO_RANK:3, QUEEN_RANK:4, LEGEND_HP:3, HISTORIC_DEF:1, QUEEN_CAP:2,
     ELIXIR:{ max:5, cost:5, start:{ first:0, second:1 }, everyTurns:2, everyMayhem:1, onLossNonPawn:1, superAtk:3 },
     SKILL:{ spear:2, banner:1, charge:2 },
+    // round 5 (owner): once:true = one spell per side per MATCH (the first grant only).
     // round 4 (owner): spells only wound (1 damage, never below 1 HP), never touch the King, never wound the Queen; one tap
     // casts on a seeded random 3×3 over the enemy (no aiming) · slams: QA #5 — at most 2 Kamikaze slams per cast
-    SPELL:{ bank:1, shape:'3x3', zhuge:{ wound:8 }, bindDef:-2, curseDef:-3, slams:2, kingBind:false },
+    SPELL:{ bank:1, once:true, shape:'3x3', zhuge:{ wound:8 }, bindDef:-2, curseDef:-3, slams:2, kingBind:false },
     // round 4 (owner): no Earthquake, no Downpour; events never kill and never stop a piece from moving (mired = −2 only)
     WX:{ mired:-2, fog:-3, deck:['storm','gale','tsunami','fog'], first:null, fxMs:1400, bannerMs:1800 },
     // round 4 (owner): a piece wounded by a blow or a spell cannot act on its side's next turn (💫); the King is exempt
