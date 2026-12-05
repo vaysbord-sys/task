@@ -471,26 +471,21 @@ html[data-motion="reduced"] .m3-spellhint{ animation:none; }
 /* ===== wheel round (owner): anime split screen · alive fighters · wheel of fortune · V4 "Wheels" ===== */
 .cine[data-you="tk"]{ --you-c:#7C3AED; --you-lo:#2A0F66; } .cine[data-you="mr"]{ --you-c:#FF9F1C; --you-lo:#6B2E00; } .cine[data-you="cn"]{ --you-c:#1FA463; --you-lo:#073D25; }
 .cine[data-foe="tk"]{ --foe-c:#7C3AED; --foe-lo:#2A0F66; } .cine[data-foe="mr"]{ --foe-c:#FF9F1C; --foe-lo:#6B2E00; } .cine[data-foe="cn"]{ --foe-c:#1FA463; --foe-lo:#073D25; }
+/* owner (after wheel round): no split / speed lines — black stage, a soft glow of each army behind its fighter, a minimal VS */
 .cine-v4.m3l .cine-scrim{ background:
-  linear-gradient(104deg, transparent 49.2%, rgba(255,255,255,.9) 49.6%, rgba(255,255,255,.9) 50.4%, transparent 50.8%),
-  linear-gradient(104deg, var(--you-lo, #2A0F66) 0%, color-mix(in srgb, var(--you-c, #7C3AED) 55%, #0F0424) 49.6%, color-mix(in srgb, var(--foe-c, #FF9F1C) 55%, #0F0424) 50.4%, var(--foe-lo, #6B2E00) 100%); }
+  radial-gradient(ellipse 38% 46% at 24% 46%, color-mix(in srgb, var(--you-c, #7C3AED) 42%, transparent), transparent 70%),
+  radial-gradient(ellipse 38% 46% at 76% 46%, color-mix(in srgb, var(--foe-c, #FF9F1C) 42%, transparent), transparent 70%),
+  radial-gradient(ellipse 80% 60% at 50% 50%, #0b0b12, #000 75%); }
 .cine-v4.m3l .cine-scrim::before, .cine-v4.m3l .cine-scrim::after{ display:none; }
-.cine-speed{ position:absolute; inset:0; overflow:hidden; pointer-events:none; z-index:0; }
-.cine-speed i{ position:absolute; top:0; bottom:0; width:100%; opacity:.75;
-  background:repeating-linear-gradient(90deg, transparent 0 30px, rgba(255,255,255,.5) 30px 130px, transparent 130px 210px);
-  -webkit-mask-image:repeating-linear-gradient(180deg, #000 0 3px, transparent 3px 17px, #000 17px 19px, transparent 19px 37px);
-          mask-image:repeating-linear-gradient(180deg, #000 0 3px, transparent 3px 17px, #000 17px 19px, transparent 19px 37px); }
-.cine-speed .sp-l{ left:-50%; clip-path:inset(0 0 0 50%); animation:spFlyR .45s linear infinite; }
-.cine-speed .sp-r{ left:50%; clip-path:inset(0 50% 0 0); animation:spFlyL .45s linear infinite; }
-.cine-speed .sp-cut{ display:none; }
-@keyframes spFlyR{ from{ transform:translateX(-210px); } to{ transform:translateX(0); } }
-@keyframes spFlyL{ from{ transform:translateX(210px); } to{ transform:translateX(0); } }
-.cine-swords{ position:absolute; left:50%; top:40%; z-index:3; translate:-50% -50%; font-size:44px; line-height:1; pointer-events:none; opacity:0;
-  filter:drop-shadow(0 0 10px rgba(255,201,60,.9)) drop-shadow(0 3px 0 rgba(0,0,0,.6)); transition:opacity .2s; }
-.cine.show-f .cine-swords{ opacity:1; animation:swPulse 1.1s ease-in-out infinite; }
-.cine.rolling .cine-swords, .cine[data-phase="sequence"] .cine-swords{ opacity:.35; }
-@keyframes swPulse{ 0%,100%{ transform:scale(1) rotate(0); } 50%{ transform:scale(1.14) rotate(-4deg); } }
-@media (min-width:1000px) and (min-height:600px){ .cine-swords{ font-size:72px; } }
+.cine-speed{ display:none; }
+.cine-swords{ position:absolute; left:50%; top:40%; z-index:3; translate:-50% -50%; pointer-events:none; opacity:0;
+  font:italic 900 34px/1 system-ui, sans-serif; letter-spacing:.04em; color:#fff;
+  background:linear-gradient(180deg, #fff 30%, #c9c9d6); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;
+  filter:drop-shadow(0 0 12px rgba(255,255,255,.35)); transition:opacity .25s; }
+.cine.show-f .cine-swords{ opacity:.95; animation:vsBreath 2.6s ease-in-out infinite; }
+.cine.rolling .cine-swords, .cine[data-phase="sequence"] .cine-swords{ opacity:.25; }
+@keyframes vsBreath{ 0%,100%{ transform:scale(1); filter:drop-shadow(0 0 8px rgba(255,255,255,.25)); } 50%{ transform:scale(1.06); filter:drop-shadow(0 0 16px rgba(255,255,255,.45)); } }
+@media (min-width:1000px) and (min-height:600px){ .cine-swords{ font-size:54px; } }
 /* fighters are alive: a gentle breathing bob (scale up / down) in every phase, big as before */
 .cine-v4.m3l .f-bob{ animation:m3alive 1.3s ease-in-out infinite; }
 .cine-v4.m3l .f-foe .f-bob{ animation-delay:-.65s; }
@@ -536,7 +531,7 @@ html[data-motion="reduced"] .cine-v4.m3l .f-bob, html[data-motion="reduced"] .ci
 @media (max-height:700px) and (max-width:999px){
   .cine-v4.has-wheel{ --below:170px; } .cine-v4 .wheel-btn{ width:146px; height:146px; }
   .cine-v4.m4{ --below:214px; } .cine-v4.m4 .wheel-btn{ width:136px; height:136px; }
-  .cine-swords{ font-size:34px; }
+  .cine-swords{ font-size:28px; }
 }
 @media (min-width:1000px) and (min-height:600px){ .cine-v4 .wheel-btn{ width:200px; height:200px; } .cine-v4.m4 .wheel-btn{ width:190px; height:190px; } }
 /* ===== /wheel round ===== */

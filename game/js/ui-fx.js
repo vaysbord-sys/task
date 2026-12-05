@@ -1843,9 +1843,9 @@
     var tap = h('button.tap-btn.stroke', { type: 'button', 'data-testid': 'tap-continue', 'data-armed': '0' }, tapLbl, desk ? h('small', T('fx.enter')) : null);
     var resSeq = h('div.res-seq', { 'data-testid': 'res-seq', 'data-phase': 'intro', hidden: true });
     var fx = h('div.cine-fx');
-    // V3 / V4 (owner, wheel round): anime split screen — each half in its side's colour, speed lines flying in, ⚔ between them
+    // V3 / V4 (owner, wheel round): black stage with each army's glow behind its fighter, a minimal VS between them (speed lines hidden by CSS)
     var speed = mechM3 ? h('div.cine-speed', { 'aria-hidden': 'true' }, h('i.sp-l'), h('i.sp-r'), h('i.sp-cut')) : null;
-    var swords = mechM3 ? h('div.cine-swords', { 'aria-hidden': 'true' }, '⚔') : null;
+    var swords = mechM3 ? h('div.cine-swords', { 'aria-hidden': 'true' }, 'VS') : null;
     var stage = h('div.cine-stage', speed, rays, world, swords, pDef, pAtt, bubble, word, sub, tray, hz, fx, skipHint, tap, resSeq);
     rootEl.appendChild(scrim); rootEl.appendChild(stage);
     if (opts.human) rootEl.appendChild(x);
