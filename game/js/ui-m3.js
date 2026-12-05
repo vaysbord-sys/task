@@ -1220,6 +1220,8 @@
     // pure parts (tests)
     chipText: chipText, ticks: ticks, fmt: fmt, starsText: starsText, rankUpText: rankUpText, schedOf: schedOf, fanPlace: fanPlace, kingBeat: kingBeat, kingText: kingText, eventRule: eventRule,
     PHASE_COLOR: PHASE_COLOR, WX_CLASS: WX_CLASS, WX_ICON: WX_ICON, SPELL_ICON: SPELL_ICON, ST_ORDER: ST_ORDER,
-    active: function () { return !!X; }, mode: function () { return X && X.mode ? X.mode.kind : null; }
+    active: function () { return !!X; }, mode: function () { return X && X.mode ? X.mode.kind : null; },
+    /** the score chip's number for a side (the battle window's «+1» flies there), or the chip itself */
+    scoreEl: function (side) { var el = X && X.top && X.top.score; if (!el) return null; var me = mySide(); return el.querySelector(side === me ? '.sc-you' : '.sc-foe') || el; }
   } };
 });

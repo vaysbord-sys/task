@@ -76,9 +76,11 @@
   function roleText(cls) {
     var role = T('cls.' + cls), v = (D().MATERIAL || {})[cls];
     if (!pointsOn()) return role;                       // missions score goals, not material
+    if (m3On()) return role;                            // V3 / V4: the score counts pieces taken, not points per piece
     if (cls === 'K') return T('role.duel');
     return v != null ? T(v === 1 ? 'role.value1' : 'role.value', { role: role, n: v }) : role;
   }
+  function m3On() { try { var m = M(); return !!(m && m.state && E().m3 && E().m3.on(m.state)); } catch (e) { return false; } }
   /** material points / King's duel matter in quick, friend and lesson matches; missions have their own goals */
   function pointsOn() { var m = M(); var k = m && m.kind ? m.kind() : 'quick'; return k !== 'mission' && k !== 'campaign'; }
   /** the stats a card shows come from the same numbers odds() reads (pieceInfo.stats → CLASSES) */

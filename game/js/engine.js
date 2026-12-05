@@ -1299,7 +1299,9 @@
     const byNpc = source === 'npc';                 // V3 round 5: a neutral NPC's kill scores for nobody
     if (!byNpc) { C.captured.push(rec); C.wp += wp; }
     env.ev.push({ t: 'death', sq: S(s, i), id: p.id, side: p.side, cls: p.cls, by: byNpc ? 'npc' : captor, wp: byNpc ? 0 : wp, pts: mat && !byNpc ? wp : undefined, source, name: pieceName(p) });
-    logLine(s, env, pieceName(p) + ' falls at ' + S(s, i) + (wp ? ' (+' + wp + (mat ? ' pts' : ' WP') + ')' : '') + '.', 'death');
+    // V3/V4: the score is the number of enemy pieces taken — the log says «+1 taken», not the piece's material points
+    const tail = m3(s) ? (!byNpc && p.cls !== 'K' ? ' (+1 taken)' : '') : (wp ? ' (+' + wp + (mat ? ' pts' : ' WP') + ')' : '');
+    logLine(s, env, pieceName(p) + ' falls at ' + S(s, i) + tail + '.', 'death');
     spiritAdd(s, p.side, 1, 'vengeance', env);
     if (!m3(s)) elixirAdd(s, p.side, D.ELIXIR.onLoss, 'loss', env);
     else if (p.cls !== 'P') elixirAdd(s, p.side, D.COMBAT_M3.ELIXIR.onLossNonPawn, 'loss', env);   // V3 §6: non-pawn losses only
@@ -1546,7 +1548,7 @@
   }
   /** 0:00 (or the headless round cap): score material, then the King's Duel; faces = optional scripted duel faces */
   function endByTime(s, env, faces) {
-    if (m3(s)) { m3EndByTime(s, env, faces); return; }          // V3 §4: material on the board + bounty; the Duel breaks a tie
+    if (m3(s)) { m3EndByTime(s, env, faces); return; }          // V3 §4: enemy pieces taken, then their value; the Duel breaks a tie
     const mat = { p1: material(s, 'p1').pts, p2: material(s, 'p2').pts };
     const cap = scoreOf(s, null).captured;
     env.ev.push({ t: 'timeUp', material: mat, captured: cap });

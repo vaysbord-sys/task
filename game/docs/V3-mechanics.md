@@ -14,7 +14,7 @@ Owner: «слишком много всего, не понять, что про�
 2. **NPCs are passive** (no `aggro`): kill for the purse or hire. `NPC.total` 3, `NPC.at` 1:00 / 1:35 / 2:10 (scaled with the clock), `NPC.max` 2 on board, every NPC still standing **leaves at 3:00** (`NPC.leave`, event `m3npcLeave`).
 3. **One message channel** (`m3ui.msg`): one slot, battle result 5 > bounty / hunt 4 > NPC appear / hire 3 > afford 2 > quip 1; banner 1.6 s, bubble 2.2 s; a quip waiting > 1 s is dropped. Generals speak only at match start, bounty / hunt, rank 3 and match end, one at a time, ≤ 1 per 12 s (`genLine`). The NPC bubble stays inside the board (flips left on f–h, max-width 45 %).
 4. **Wrong information removed:** fog / robbing / storm quips deleted (`data-v3.js`, `docs/V3-quips.js`, the «Туман рассеивается» start line); with `WX.off` the progress bar shows only the next NPC mark.
-5. **Score chip** «14 : 11» (material + bounty, yours first) next to the clock; in the last 30 s the side behind pulses red.
+5. **Score chip** «3 : 2» (enemy pieces taken, yours first; V4 debug round) next to the clock; in the last 30 s the side behind pulses red.
 6. **Less overlay text:** no afford card (the shop portrait pulses gold 3× in 1.2 s + coin ding); «ТВОЙ ХОД» is a 0.8 s chip on your general's panel; no enemy elixir pips.
 7. **One board mark per piece** (`UI.badges1`): 💫 > 🎯 (gold glow ring, no badge, no "+2" — the bonus is in the battle window) > ⭐N. An NPC: dashed grey square border + its 14 px emoji only.
 8. **Sides:** army tint 35 %; the AI preview is a 3 px red arrow actor → target (no filled squares), the attacker's name on the board edge.
@@ -221,10 +221,12 @@ Every option is chosen **inside the battle window**. Tapping an enemy the select
 
 **Pacing check (round 5, 4:00, veteran AI, 24 games at 5/8/8/12):** gold in per side ≈ 29.4 (kills 21.7, NPC purses 7.8), 22.5 spent, 7.0 left, 2.25 drops per side (rooks 51 %, bishops 39 %). The prices were then raised to 6/10/10/15 so the same income buys ≈ 1.5–2 drops per side (not re-simmed: token budget).
 
-**Score at time-up:**
-- **Material on the board:** P1 N3 B3 R5 Q9. Reserves count; unspent gold scores 0.
-- **Plus bounty:** the sum of the ranks of enemies your pieces killed. Killing a rank-5 pawn is therefore worth 1 + 5 = 6.
-- Then the existing seeded King's Duel breaks a tie.
+**Score (V3 and V4; owner: «считайте число побеждённых фигур»):** the number of **enemy pieces your side killed**. The King
+(his death ends the match), kills by a neutral NPC and recruits do not count; one piece = 1 whatever its class. The chip, the
+battle window («+1 съедено» flies to the chip), the time-up tally (one chip per piece taken, no points on it), the results
+card and the log («(+1 taken)») all show this number; the battle plates no longer print «Конь · 3 очк.».
+- **Time-up:** more pieces taken wins. Level → the **value** of the pieces taken (P1 N3 B3 R5 Q9) decides, shown as a
+  «Ценность съеденного 21 : 19» row on the tally and the results card. Level again → the existing seeded King's Duel.
 
 ---
 
@@ -790,6 +792,22 @@ Notes: without battle charging (the round-2 clock model) a 3:00 match would hold
 ## 14. V4 "Wheels" (cfg.mech 'v4', identifiers m4)
 
 V3 rules for everything (phases, coins, drops, spells, elixir, events, NPCs) except how a battle is resolved: **no dice**.
+
+**Debug round (owner: «торопите бой, не показываете бойца, колесо работает неправильно, считаете неправильно»):**
+- *Wheels:* a random start angle every battle; no tap is taken before a wheel has spun 0.7 s (an earlier tap is kept and
+  stops it then — also a defender's tap while the AI's attack wheel still turns); every stop is a real brake from the spin
+  speed over 1.1 s (≈ ¼ turn ± 15 %, so it cannot be aimed by timing); the AI stops the same way after a random 0.65–1.3 s
+  wait (no more 6–10× lurch); a stop never sits within 0.03 turn of a seam; «ЖМИ» shows only on the wheel a human must tap
+  now and the hub shows the won sector's icon after the stop; sector labels flip so none reads upside down; RU strike names
+  are short (Удар · Рубка · Финт · Супер / Блок · Уклон · Отбив · Открыт).
+- *Window:* no hidden dice timeline — the matrix line 0.35 s after the defence stop (above the wheels), the result word
+  (НОКАУТ! / РАНЕНИЕ! / МИМО! / БЛОК! / КОНТРУДАР!, from the wheels and the HP: a lethal wound is a K.O.) and the strike at
+  1.0 s, TAP at 2.4 / 2.6 / 3.3 s, auto-close 2 s later (Fast trims the wheel and result times to 80 % at most). A V4 battle
+  is never a dice "trade / equal throws". A K.O.'d fighter falls and stays on stage (greyed) until the window closes (V3 too).
+  A stray tap no longer skips the fight: the stage fast-forwards only after the result has been up 0.7 s, and the result
+  is on screen ≥ 1.5 s before any close. Measured (dist, 390 × 844): 8.5–10.5 s per window with a tap, ≈ 12 s untouched.
+  V3 dice windows share the K.O. pose, the stray-tap rule and the read minimum; the AI's aim beat before its throw is 0.95 s
+  (it was capped at 0.25 s).
 Two wheels of fortune (sector size ∝ weight, `COMBAT_M4` in js/data.js):
 
 - the attacker taps «ЖМИ» to stop the **attack wheel**: Crush 4 · Slash 4 · Feint 4 (+1 Crush and +1 Feint per rank, ≤ 5),

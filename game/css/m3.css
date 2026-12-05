@@ -534,6 +534,34 @@ html[data-motion="reduced"] .cine-v4.m3l .f-bob, html[data-motion="reduced"] .ci
   .cine-swords{ font-size:28px; }
 }
 @media (min-width:1000px) and (min-height:600px){ .cine-v4 .wheel-btn{ width:200px; height:200px; } .cine-v4.m4 .wheel-btn{ width:190px; height:190px; } }
+/* ===== V4 debug round (owner: «не показываете одного из бойцов… колесо работает неправильно») ===== */
+/* a K.O.'d fighter falls and stays on stage (greyed, tilted, no breathing, no halo) until the window closes */
+.cine-v4 .fighter.down4 .f-bob{ animation:none !important; }
+.cine-v4 .fighter.down4 .f-shadow{ animation:none !important; opacity:.25; background:radial-gradient(closest-side, rgba(0,0,0,.6), transparent); }
+/* the hub: «ЖМИ» pulses only on the wheel a human must tap now; after the stop it shows the picked sector's icon */
+.wh-hubt{ font-size:15px; }
+.wheel.stopped .wh-hubt{ font-size:24px; stroke:none; }
+.wheel.stopped .wh-hub{ fill:#2A1250; }
+.wheel-btn.armed .wh-hub{ fill:#FFC93C; }
+/* the V4 line sits above the two wheels (out of the flow: a two-line result never pushes the wheels), readable through TAP */
+.cine-v4.m4 .m4-res{ position:absolute; left:50%; bottom:calc(100% + 4px); translate:-50% 0; width:max-content; max-width:min(560px, 94vw); margin:0; font-size:17px; min-height:0; }
+@media (min-width:1000px) and (min-height:600px){ .cine-v4.m4 .m4-res{ font-size:21px; } }
+/* never a sliver of a fighter: a floor on the phone height, and short landscape phones stand the fighters beside the wheels */
+@media (max-width:999px){
+  .cine-v4.m3l .f-you, .cine-v4.m3l .f-foe{ height:max(110px, min(30vh, calc(var(--feet) - 150px))); }
+}
+@media (max-height:700px) and (max-width:999px){
+  .cine-v4.m3l .f-you, .cine-v4.m3l .f-foe{ height:max(100px, min(27vh, calc(var(--feet) - 126px))); }
+}
+@media (max-width:999px) and (max-height:520px) and (orientation:landscape){
+  .cine-v4.m3l .f-you, .cine-v4.m3l .f-foe{ --feet:calc(100% - 14px); top:var(--feet); height:calc(100% - 150px); width:30vw; max-width:300px; }
+  .cine-v4.m3l .f-you{ left:16%; } .cine-v4.m3l .f-foe{ left:84%; }
+  .cine-v4.m4 .wheel-btn{ width:min(124px, 30vh); height:min(124px, 30vh); }
+  .cine-v4.m4 .wh-cap{ font-size:11px; padding:3px 8px; }
+  .cine-v4.m4 .m4-res{ font-size:14px; max-width:44vw; }
+  .cine-v4 .hold-zone{ bottom:6px; }
+}
+/* ===== /V4 debug round ===== */
 /* ===== /wheel round ===== */
 /* wheel round (owner): the board marks row — 💫 · 🩸 (wounded only) · gold chevrons · ⭐ veteran · 🛡 defence bonus; no hearts;
    one row at the foot of the piece's own square (it shrinks when it carries 4+ marks, never spills onto a neighbour) */
@@ -544,3 +572,5 @@ html[data-motion="reduced"] .cine-v4.m3l .f-bob, html[data-motion="reduced"] .ci
 .v2f-chev svg{ width:30px; height:30px; overflow:visible; }
 .v2f-chev .ch{ fill:#FFC93C; stroke:#1A0838; stroke-width:2.2px; paint-order:stroke; stroke-linejoin:round; }
 .v2f-chev b{ font:900 18px/1 var(--f-display); color:#FFC93C; }
+/* V4 debug round: level on pieces taken → the value of the pieces taken (time-up tally) */
+.tally .tc-value{ margin-top:12px; text-align:center; font:900 16px/1.2 var(--f-display); color:var(--gold, #FFC93C); }

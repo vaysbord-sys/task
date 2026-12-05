@@ -427,6 +427,9 @@
     var v = (D().MATERIAL || {})[p.cls], role = T('cls.' + p.cls);
     var k = BC.match && BC.match.kind ? BC.match.kind() : 'quick';
     if (k === 'mission' || k === 'campaign') return role;
+    // V3 / V4: the score is the number of enemy pieces taken — no per-piece points on the plate (owner: «не случайные числа»)
+    var m3s = false; try { m3s = !!(BC.match && BC.match.state && E().m3 && E().m3.on(BC.match.state)); } catch (e) { m3s = false; }
+    if (m3s) return role;
     return p.cls === 'K' ? T('role.duel') : (v != null ? T(v === 1 ? 'role.value1' : 'role.value', { role: role, n: v }) : role);
   }
   function plate(s, p, ch, team, isAtt, o) {
@@ -665,7 +668,11 @@
      pointer at 12 o'clock. A tap stops it (a short, fixed slide — the player can learn to aim); the sector under the pointer
      is the pick. V3: the sector arms that option (plain · super · class skill · Recruit), then the dice throw as before.
      V4: the attack wheel and the defence wheel ARE the battle (engine COMBAT_M4.MATRIX); their stops ride in the action. */
-  var WHEEL = { lap: 1500, slide: 0.06, slideMs: 380, aiMs: 1100, idle: 3200 };
+  /* V4 debug round (owner: «колесо работает неправильно»): every wheel starts at a random angle (cosmetic — the stop rides in the
+     action), takes no tap before it has spun minSpin ms (an early tap is kept and stops it then), and a stop is a real
+     wheel-of-fortune brake: it starts at the spin speed and coasts brakeMs (≈ ¼ turn, ±15 %) — the AI's stops brake the same way
+     after a random wait, so no wheel ever jerks faster before it stops. A stop never lands within `edge` of a sector seam. */
+  var WHEEL = { lap: 1500, slide: 0.06, slideMs: 380, aiMs: 1100, idle: 2600, minSpin: 700, brakeMs: 1100, edge: 0.03, defLap: 1250, aiWait: [650, 1300] };
   var WHEEL_W = { plain: 4, super: 2, hero: 2, skill: 2, charge: 2, recruit: 1.5, hire: 1.5 };
   var WHEEL_C = { plain: '#FF7A1A', super: '#FFC93C', hero: '#FFC93C', charge: '#FFC93C', skill: '#22B8CF', recruit: '#2FBF71', hire: '#2FBF71',
     crush: '#E8434F', slash: '#FF8A1F', feint: '#9B5CF6', special: '#FFC93C', block: '#3B82F6', dodge: '#14B8A6', parry: '#6366F1', open: '#8B93A7' };
@@ -673,6 +680,11 @@
     block: '🛡', dodge: '💨', parry: '⚔', open: '🎯' };
   /** pure: the fraction under the pointer for a wheel turned by `turns` (clockwise; sectors laid clockwise from 12 o'clock) */
   function wheelF(turns) { var f = (-turns) % 1; return f < 0 ? f + 1 : f; }
+  /** pure: does a radial label at screen angle `t` turns (clockwise from 12 o'clock) read inward? Outward text reads along
+      (sin θ, −cos θ); it is kept when that points right or (near the top) up — score sin θ + ½ cos θ > 0 — else flipped */
+  /** pure: how far a stop coasts (turns) so the cubic ease-out starts at the spin speed 1/lap (r ∈ [0,1) → ±15 %) */
+  function brakeDelta(ms, lap, r) { return (ms / (3 * lap)) * (0.85 + 0.3 * (r == null ? 0.5 : r)); }
+  function wheelFlip(t) { var a = t * 2 * Math.PI; return Math.sin(a) + 0.5 * Math.cos(a) < 0; }
   /** pure: the sector of a laid-out list [{id, f0, f1}] at fraction f */
   function wheelAt(list, f) { for (var i = 0; i < list.length; i++) if (f < list[i].f1) return list[i]; return list[list.length - 1]; }
   /** pure: lay out [{id, w, label}] → adds f0 / f1 / mid */
@@ -707,22 +719,29 @@
       if ((x.label || '').length * fs * 0.62 > 40) { lb.setAttribute('textLength', 40); lb.setAttribute('lengthAdjust', 'spacingAndGlyphs'); }
       g.appendChild(lb);
       rot.appendChild(g);
+      x.lb = lb; x.flip = false;
     });
     svg.appendChild(rot);
     svg.appendChild(el('circle', { cx: 100, cy: 100, r: 27, 'class': 'wh-hub' }));
-    var hub = el('text', { x: 100, y: 100, 'class': 'wh-hubt', 'text-anchor': 'middle', 'dominant-baseline': 'central' }); hub.textContent = opts.hub != null ? opts.hub : T('wh.tap');
+    // the hub says «ЖМИ» only on a wheel a human must tap now (opts.hub / api.setHub); after the stop it shows the won sector's icon
+    var hub = el('text', { x: 100, y: 100, 'class': 'wh-hubt', 'text-anchor': 'middle', 'dominant-baseline': 'central' }); hub.textContent = opts.hub != null ? opts.hub : '';
     svg.appendChild(hub);
     svg.appendChild(el('path', { d: 'M 89 0 L 111 0 L 100 20 Z', 'class': 'wh-ptr' }));
-    var api = { el: svg, list: list, turns: 0, raf: 0, spinning: false, hub: hub };
-    api.set = function (turns) { api.turns = turns; rot.setAttribute('transform', 'rotate(' + ((turns % 1) * 360).toFixed(2) + ' 100 100)'); };
+    var api = { el: svg, list: list, turns: 0, raf: 0, spinning: false, hub: hub, lap: WHEEL.lap, spunAt: 0 };
+    api.setHub = function (t) { hub.textContent = t || ''; svg.classList.toggle('hub-tap', !!t && t === T('wh.tap')); };
+    api.set = function (turns) {
+      api.turns = turns; rot.setAttribute('transform', 'rotate(' + ((turns % 1) * 360).toFixed(2) + ' 100 100)');
+      // every label reads left-to-right (or upward at the top): flipped to read inward when outward would be upside down
+      list.forEach(function (x) { if (!x.lb) return; var fl = wheelFlip(x.mid + turns); if (fl !== x.flip) { x.flip = fl; x.lb.setAttribute('transform', fl ? 'rotate(90 100 30)' : 'rotate(-90 100 30)'); x.lb.setAttribute('text-anchor', fl ? 'start' : 'end'); } });
+    };
     api.f = function () { return wheelF(api.turns); };
     api.at = function (f) { return wheelAt(list, f == null ? api.f() : f); };
     var lastId = null;
     function tick() { var id = api.at().id; if (id !== lastId) { if (lastId != null && opts.onTick) opts.onTick(id); lastId = id; } }
     /** spin freely (one lap = lap ms); returns the api */
     api.spin = function (lap) {
-      lap = lap || WHEEL.lap; api.spinning = true; svg.classList.add('spinning'); svg.classList.remove('stopped');
-      var t0 = performance.now(), base = api.turns;
+      lap = lap || WHEEL.lap; api.lap = lap; api.spinning = true; svg.classList.add('spinning'); svg.classList.remove('stopped');
+      var t0 = performance.now(), base = api.turns; api.spunAt = t0;
       cancelAnimationFrame(api.raf);
       (function fr() { if (!api.spinning) return; api.set(base + (performance.now() - t0) / lap); tick(); api.raf = requestAnimationFrame(fr); })();
       return api;
@@ -730,6 +749,7 @@
     /** ease to a stop so that fraction `f` ends under the pointer (extra full turns, `ms` long); resolves the sector */
     api.stopAt = function (f, ms, extra) {
       api.spinning = false; cancelAnimationFrame(api.raf);
+      f = api.safe(f);
       var from = api.turns, want = -f, delta = want - from;
       delta = ((delta % 1) + 1) % 1 + (extra || 0);
       var t0 = performance.now(); ms = Math.max(1, ms || WHEEL.slideMs);
@@ -742,13 +762,24 @@
         })();
       });
     };
-    /** a human tap: a short fixed slide forward, then stop */
-    api.stopNow = function (ms) { return api.stopAt(wheelF(api.turns + WHEEL.slide), ms); };
+    /** a fraction moved off the sector seams (the pointer tip is ~0.011 turn wide): what the wheel shows = what the engine reads */
+    api.safe = function (f) { f = ((f % 1) + 1) % 1; var x = wheelAt(list, f), m = Math.min(WHEEL.edge, (x.f1 - x.f0) * 0.2); return Math.min(x.f1 - m, Math.max(x.f0 + m, f)); };
+    /** a stop (human tap or AI): brake from the spin speed over `ms` — the cubic ease starts at 3·Δ/ms = 1/lap, so Δ = ms / (3·lap)
+        (±15 %, so a stop cannot be aimed by tap timing); api.force (tests) picks the fraction */
+    api.stopNow = function (ms) {
+      ms = ms || WHEEL.brakeMs;
+      var lap = api.lap || WHEEL.lap, dl = brakeDelta(ms, lap, Math.random());
+      var f = api.force != null ? api.force : wheelF(api.turns + dl);
+      api.force = null;
+      return api.stopAt(f, ms, 0);
+    };
     api.land = function () {
       svg.classList.remove('spinning'); svg.classList.add('stopped');
       var x = api.at(); list.forEach(function (y) { y.path.classList.toggle('win', y === x); });
+      api.setHub(WHEEL_I[x.id] || '');                           // the hub shows what the wheel picked, never «ЖМИ» any more
+      svg.dataset.pick = x.id;
     };
-    api.set(opts.start || 0);
+    api.set(opts.start != null ? opts.start : Math.random());     // cosmetic: a new angle every battle (the stop is in the action)
     return api;
   }
   /** V3: the strike sectors from the options the attacker can afford now (plain · super · class skill · Recruit) */
@@ -770,43 +801,59 @@
   /** pure: a stop fraction inside sector `id` (its middle ± a little, so an AI stop looks natural) */
   function fInside(list, id, r) { var x = list.filter(function (y) { return y.id === id; })[0] || list[0]; var span = x.f1 - x.f0; return x.f0 + span * (0.2 + 0.6 * (r == null ? Math.random() : r)); }
   /** the stop inside the sector under the pointer (never on a boundary, so the engine reads the same sector) */
-  function safeF(w) { var f = w.f(), x = w.at(f), m = Math.min(0.004, (x.f1 - x.f0) / 4); return Math.min(x.f1 - m, Math.max(x.f0 + m, f)); }
-  /** the defender's wheel spins; a human defender taps it (idle: it stops by itself), the AI's stops by itself → its stop */
+  function safeF(w) { return w.safe(w.f()); }
+  /** the defender's wheel spins; a human defender taps it (idle: it stops by itself), the AI's stops by itself → its stop.
+      Owner (V4 debug round): it visibly spins ≥ minSpin before any stop — the AI's for a random 0.65–1.3 s, then the same
+      brake as a tap (≈ 1.1 s), so ~2 s of spin; a human tap made early (even while the attack wheel still turned) is kept. */
   function defSpin(C, humanDef) {
-    var w = C.wheelD, kk = Math.max(0.3, kOf() || 1);
+    var w = C.wheelD, kk = wheelK();
     return new Promise(function (res) {
-      var done = false, t = 0;
+      var done = false, t = 0, t1 = 0;
       C.root.classList.add('def-turn');
-      w.spin(WHEEL.lap * 0.9); A().sound('wheelSpin');
-      if (!humanDef) { setTimeout(function () { w.stopAt(Math.random(), 700 * kk, 1).then(function () { A().sound('wheelStop'); res(safeF(w)); }); }, 380 * kk); return; }
+      w.spin(WHEEL.defLap); A().sound('wheelSpin');
+      function landed() { A().sound('wheelStop'); res(safeF(w)); }
+      if (!humanDef) {
+        var wt = (WHEEL.aiWait[0] + Math.random() * (WHEEL.aiWait[1] - WHEEL.aiWait[0])) * kk;
+        setTimeout(function () { A().sound('tap'); w.stopNow(WHEEL.brakeMs * kk).then(landed); }, Math.max(WHEEL.minSpin * kk, wt));
+        return;
+      }
       C.hint.textContent = T('wh.defHint'); C.hint.classList.add('on');
-      C.holdD.classList.add('your-turn');
-      t = setTimeout(go, WHEEL.idle * 1.2);
+      C.holdD.classList.add('your-turn'); w.setHub(T('wh.tap'));
+      t = setTimeout(go, Math.max(1500, WHEEL.idle * kk));
       function go(e) {
         if (e && e.preventDefault) { e.preventDefault(); e.stopPropagation(); }
         if (done) return;
-        done = true; clearTimeout(t);
+        var early = performance.now() - w.spunAt;
+        if (early < WHEEL.minSpin * kk) {                       // too soon: kept, it stops once it has really spun
+          if (!t1) { C.holdD.classList.add('armed'); t1 = setTimeout(go, WHEEL.minSpin * kk - early); }
+          return;
+        }
+        done = true; clearTimeout(t); clearTimeout(t1);
         C.holdD.removeEventListener('pointerdown', go); document.removeEventListener('keydown', key, true);
-        C.holdD.classList.add('down'); C.holdD.classList.remove('your-turn'); C.hint.classList.remove('on');
-        A().sound('wheelStop');
-        w.stopNow().then(function () { res(safeF(w)); });
+        C.holdD.classList.add('down'); C.holdD.classList.remove('your-turn', 'armed'); C.hint.classList.remove('on');
+        w.setHub('');
+        A().sound('tap');                                       // the brake click; the stop sound plays when it lands
+        w.stopNow(WHEEL.brakeMs * kk).then(landed);
       }
       function key(e) { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) go(); } }
       C.holdD.addEventListener('pointerdown', go); document.addEventListener('keydown', key, true);
-      TEST.stopDef = function () { go(); };
+      TEST.stopDef = function (f) { if (f != null) w.force = f; go(); };
+      if (C.defEarly) go();                                     // tapped while the AI's wheel still turned
     });
   }
+  /** wheel timing scale: the owner's pace holds at every speed (Fast trims it a little, never below 80 %) */
+  function wheelK() { var k = kOf(); return Math.max(0.8, Math.min(1, k || 1)); }
   /** the human's wheel: tap → the sector under the pointer is the strike (V3: arms that option; V4: then the defence wheel) */
   function wheelPhase(C) {
     C.phase = 'hold'; C.root.dataset.phase = 'hold';
     return new Promise(function (resolve) {
-      var done = false, idleT = 0, hintT = 0, kk = Math.max(0.3, kOf() || 1);
+      var done = false, idleT = 0, hintT = 0, minT = 0, kk = wheelK();
       C.wheel.spin(); A().sound('wheelSpin');
       C.fAtt.classList.add('crouch');
       hintT = setTimeout(function () { C.hint.classList.add('on'); }, 1200);
       idleT = setTimeout(function () { press(null); }, Math.max(1500, WHEEL.idle * kk));      // untouched: it stops by itself
       function cleanup() {
-        clearTimeout(idleT); clearTimeout(hintT);
+        clearTimeout(idleT); clearTimeout(hintT); clearTimeout(minT);
         C.hold.removeEventListener('pointerdown', press);
         document.removeEventListener('keydown', key, true);
         C.fAtt.classList.remove('crouch'); C.hint.classList.remove('on');
@@ -815,10 +862,17 @@
       function press(e) {
         if (e && e.preventDefault) { e.preventDefault(); e.stopPropagation(); }
         if (done) return;
+        var early = performance.now() - C.wheel.spunAt;
+        if (early < WHEEL.minSpin * kk) {                       // the wheel has not really spun yet: the tap is kept, it brakes then
+          if (!minT) { C.hold.classList.add('armed'); minT = setTimeout(press, WHEEL.minSpin * kk - early); }
+          return;
+        }
         done = true; cleanup();
-        C.hold.classList.add('down'); A().sound('wheelStop');
-        C.wheel.stopNow().then(function (x) {
+        C.hold.classList.add('down'); C.hold.classList.remove('armed'); A().sound('tap');
+        C.wheel.setHub('');
+        C.wheel.stopNow(WHEEL.brakeMs * kk).then(function (x) {
           if (C._closed || CUR !== C) return;
+          A().sound('wheelStop');
           if (!C.wheelD) {                                    // V3: the sector arms its option, a beat to read it, then the dice
             var slot = x.id;
             if (slot !== 'plain' && !(C.opOf && C.opOf(slot))) slot = 'plain';
@@ -829,8 +883,8 @@
             });
             return;
           }
-          var fa = safeF(C.wheel);                            // V4: the defender's turn
-          wait(160 * kk).then(function () { return defSpin(C, !!C.hotseat); }).then(function (fd) { resolve({ wheel: { a: fa, d: fd } }); });
+          var fa = safeF(C.wheel);                            // V4: the defender's turn (a beat to read the attack first)
+          wait(450 * kk).then(function () { return defSpin(C, !!C.hotseat); }).then(function (fd) { C.wheelsDoneAt = performance.now(); resolve({ wheel: { a: fa, d: fd } }); });
         });
       }
       function key(e) {
@@ -847,7 +901,8 @@
       document.addEventListener('keydown', key, true);
       C.abort = cancel;
       C.x.addEventListener('click', function (e) { e.stopPropagation(); A().sound('tap'); cancel(); });
-      TEST.stopAt = function (f) { if (f != null) C.wheel.set(-f - WHEEL.slide); press(); return true; };
+      TEST.stopAt = function (f) { if (f != null) C.wheel.force = f; C.wheel.spunAt = -1e9; press(); return true; };
+      C.wheel.setHub(T('wh.tap'));
     });
   }
   /** V3: the AI's wheel spins and stops on the strike type it chose (cosmetic: the engine already resolved the choice) */
@@ -869,14 +924,19 @@
     if (!C) return Promise.resolve(null);
     if (!C.wheel || !C.wheelD) { closeCur(); return Promise.resolve(null); }
     CUR = C; C.openedAt = performance.now(); C.aiWheels = true;
-    var kk = Math.max(0.3, k || 1);
+    var kk = wheelK();
+    if (ctx.defHuman && C.holdD) {                              // a tap on my guard wheel before it spins is kept (no dead tap)
+      var early = function (e) { if (e && e.preventDefault) e.preventDefault(); if (C.defEarly || C.root.classList.contains('def-turn')) return; C.defEarly = true; C.holdD.classList.add('armed'); };
+      C.holdD.addEventListener('pointerdown', early);
+      C._dropEarly = function () { C.holdD.removeEventListener('pointerdown', early); };
+    }
     return intro(C, true).then(function () {
       C.setPhase('hold'); C.wheel.spin(); A().sound('wheelSpin');
-      return wait(420 * kk);
-    }).then(function () { return C.wheel.stopAt(Math.random(), 650 * kk, 1); }).then(function () {
+      return wait((WHEEL.aiWait[0] + Math.random() * (WHEEL.aiWait[1] - WHEEL.aiWait[0])) * kk + 300 * kk);
+    }).then(function () { A().sound('tap'); return C.wheel.stopNow(WHEEL.brakeMs * kk); }).then(function () {
       A().sound('wheelStop');
       var fa = safeF(C.wheel);
-      return wait(180 * kk).then(function () { return defSpin(C, !!ctx.defHuman); }).then(function (fd) { return { a: fa, d: fd }; });
+      return wait(450 * kk).then(function () { if (C._dropEarly) C._dropEarly(); return defSpin(C, !!ctx.defHuman); }).then(function (fd) { C.wheelsDoneAt = performance.now(); return { a: fa, d: fd }; });
     });
   }
   /** the human's STOP phase (v4): chooser + dial; resolves {special, power} (or {cancel:true}) at the STOP moment */
@@ -1485,12 +1545,15 @@
         // the banner is the AI's pre-throw line (its super's quip) — no attacker / defender bubbles under it this time
       }
       // AI / scripted attack: the intro, then the AI throws by itself (no HOLD ring). A tap before the throw skips to the TAP.
-      C.root.addEventListener('pointerdown', function (e) { if (C.phase === 'intro' || C.phase === 'hold') { e.stopPropagation(); C.skipAll = true; if (C.skipIntro) C.skipIntro(); } });
+      // V3/V4 (owner: «торопите бой»): no skip before the fight — the window keeps its pace whatever is tapped
+      if (!C.mechM3) C.root.addEventListener('pointerdown', function (e) { if (C.phase === 'intro' || C.phase === 'hold') { e.stopPropagation(); C.skipAll = true; if (C.skipIntro) C.skipIntro(); } });
       return intro(C, true).then(function () {
         C.setPhase('hold');
         if (C.wheel && !C.wheelD && !C.skipAll) return aiWheelV3(C, ev.special ? 'charge' : (sk2AI ? 'skill' : (ev.super ? 'super' : 'plain')));
-        var left = timeline('minor', speedName()).aiThrow - (performance.now() - C.openedAt);
-        return C.skipAll || left <= 4 ? null : wait(Math.min(left, 250));
+        // V3/V4: the AI's aim beat is readable (≈ 0.9 s from the open: who fights whom) before the dice fly
+        var aim = C.mechM3 ? M3_AI_AIM * Math.max(0.8, Math.min(1, kOf() || 1)) : timeline('minor', speedName()).aiThrow;
+        var left = aim - (performance.now() - C.openedAt);
+        return C.skipAll || left <= 4 ? null : wait(C.mechM3 ? left : Math.min(left, 250));
       }).then(function () {
         var p = rollAndResult4(C, ev, ctx, related);
         if (C.skipAll && C.skipToTap) C.skipToTap();
@@ -1549,6 +1612,44 @@
     o.tap = o.tapAll[o.group];
     return o;
   }
+  /* V4 "Wheels" debug round (owner: «торопите бой… колесо… считаете неправильно»): no dice, so no hidden dice timeline — ms
+     after the defence wheel stops: the matrix line at cmp (both won sectors are already lit), the result word + the strike at R,
+     TAP at tap[group]; the screen then closes by itself 2 s later. Fast trims it to 80 % at most (wheelK), the pace holds. */
+  var M4_T = { aiThrow: 0, A: 0, roAtt: 0, dStart: 0, D: 0, cmp: 350, R: 1000, fade: 240, reroll: 0, rerollCut: 0, rerollExtra: 0, tap: { minor: 2400, wound: 2600, ko: 3300 } };
+  function timeline4(group, rm, speedK) {
+    var k = rm ? 1 : Math.max(0.8, Math.min(1, speedK || 1)), o = { speed: 'm4', k: k, rm: !!rm, m3: false, m4: true };
+    Object.keys(M4_T).forEach(function (x) { if (x !== 'tap') o[x] = Math.round(M4_T[x] * k); });
+    o.tapAll = { minor: Math.round(M4_T.tap.minor * k), wound: Math.round(M4_T.tap.wound * k), ko: Math.round(M4_T.tap.ko * k) };
+    o.group = group || 'minor'; o.tap = o.tapAll[o.group];
+    return o;
+  }
+  /** pure: the V4 result key (the wheel matrix, then what the HP did): a lethal wound is a K.O., a counter that kills is a counter */
+  function m4Key(ev) {
+    if (!ev || !ev.m4) return null;
+    if (ev.killedDef) return 'ko';
+    if (ev.killedAtt) return 'counter';
+    return ev.m4.res;
+  }
+  /** pure: the V4 line under the wheels — «Финт против «Блок» → ранение → нокаут» when the wound was lethal */
+  function m4LineKey(ev) {
+    var r = ev.m4.res;
+    if (ev.killedDef && r !== 'ko') return 'wh.r.woundKo';
+    if (ev.killedAtt) return 'wh.r.counterKo';
+    return 'wh.r.' + r;
+  }
+  function m4Line(ev) { return T('wh.vs', { a: T('wh.' + ev.m4.atk), d: T('wh.' + ev.m4.dfn), r: T(m4LineKey(ev)) }); }
+  // V3/V4 (owner's pace): the stage skips only after the result has been up M3_SKIP_READ ms; a tap on TAP closes only after
+  // M3_MIN_READ ms of result; an auto close waits at least M3_TAP_READ ms after TAP shows
+  var M3_SKIP_READ = 700, M3_MIN_READ = 1500, M3_TAP_READ = 2000, M3_AI_AIM = 950;
+  /** V3/V4: a K.O.'d fighter falls (tilted away, greyed) and STAYS on stage until the window closes — both fighters are always shown */
+  function knockDown(f, now, k, left) {
+    if (!f || f.classList.contains('down4')) return;
+    f.classList.add('down4'); f.classList.remove('victor', 'crouch');
+    var end = { opacity: 0.85, transform: 'translateY(6%) rotate(' + (left ? -14 : 14) + 'deg) scale(.94)', filter: 'grayscale(.9) brightness(.75)' };
+    if (now || !f._body.animate) { f._body.style.opacity = end.opacity; f._body.style.transform = end.transform; f._body.style.filter = end.filter; return; }
+    var a = f._body.animate([{ opacity: 1, transform: 'translateY(0) rotate(0) scale(1)', filter: 'grayscale(0) brightness(1.6)' }, end], { duration: 520 * (k || 1), easing: 'cubic-bezier(.5,0,.75,0)', fill: 'forwards' });
+    a.onfinish = function () { f._body.style.opacity = end.opacity; f._body.style.transform = end.transform; f._body.style.filter = end.filter; };
+  }
   /** result group of a v4 combat event: K.O. (anyone died) · wound (non-lethal hit / heavy / King crit) · minor — pure */
   function groupOf(ev) {
     if (!ev) return 'minor';
@@ -1560,6 +1661,7 @@
   function tradeOf(ev) {
     if (!ev) return null;
     if (ev.dmgAtt && ev.dmgDef) return 'both';
+    if (ev.m4) return null;                               // V4 "Wheels": no dice, no margin (always 0) — never an "even dice" trade
     var tot = ev.totals || null, m = ev.margin != null ? ev.margin : (tot ? tot.att - tot.def : null);
     if (m === 0) return 'even';
     if (ev.band === 'backfire' || ev.kind === 'backfire') return 'back';
@@ -1815,12 +1917,12 @@
     if (mechM3) {
       var tickS = function () { A().sound('wheelTick'); };
       try {
-        if (m4on) { var WW = E().m3.wheels(s, from, to); wheel = wheelEl(m4Sectors(WW.att), { onTick: tickS }); wheelD = wheelEl(m4Sectors(WW.def), { onTick: tickS, start: 0.37 }); }
+        if (m4on) { var WW = E().m3.wheels(s, from, to); wheel = wheelEl(m4Sectors(WW.att), { onTick: tickS }); wheelD = wheelEl(m4Sectors(WW.def), { onTick: tickS }); }
         else if ((((D().COMBAT_M3 || {}).UI) || {}).wheel !== false) wheel = wheelEl(v3Sectors(sups, dRows), { onTick: tickS });   // owner: dice fight back unless COMBAT_M3.UI.wheel
       } catch (e) { wheel = wheelD = null; }
     }
     if (wheel) {
-      hold = h('button.hold-btn.wheel-btn', { type: 'button', 'data-testid': 'hold', 'aria-label': T('wh.tap') }, wheel.el);
+      hold = h('button.hold-btn.wheel-btn', { type: 'button', 'data-testid': 'hold', 'aria-label': opts.human ? T('wh.tap') : T('wh.att') }, wheel.el);
       rootEl.classList.add('has-wheel');
       if (wheelD) {
         holdD = h('button.hold-btn.wheel-btn.wh-def', { type: 'button', 'data-testid': 'hold-def', 'aria-label': T('wh.def') }, wheelD.el);
@@ -1832,8 +1934,9 @@
       hold = h('button.hold-btn.stop-btn', { type: 'button', 'data-testid': 'hold', 'aria-label': T('fx.stop') }, ring.el, h('span.hold-txt.stroke-sm', T('fx.stop')));
       hz.appendChild(hold);
     }
+    // V4: the matrix line sits ABOVE the two wheels (under them it was covered by the TAP button)
     var m4res = wheelD ? h('div.m4-res.stroke-sm', { 'data-testid': 'm4-res' }, '') : null;
-    if (m4res) hz.appendChild(m4res);
+    if (m4res) hz.insertBefore(m4res, hz.firstChild);
     var hint = h('div.hold-hint', T(wheel ? 'wh.hint' : 'fx.stopHint'));
     hz.appendChild(hint);
     if (!opts.human) hz.classList.add('ai');
@@ -2021,7 +2124,8 @@
   /** a v4 battle: the throw (t = 0) → both dice → read beat → result sequence → TAP. Resolves after the tap + fade-out. */
   function rollAndResult4(C, ev, ctx, related) {
     var k = kOf(), rm = reduced(), V = ctx.view, sp = speedName();
-    var group = groupOf(ev), TT = timeline(group, sp);
+    var w4 = !!ev.m4, m3w = !!C.mechM3;                         // V4 wheels (no dice) · V3/V4 (both fighters stay, no stray skip)
+    var group = groupOf(ev), TT = w4 ? timeline4(group, rm, k) : timeline(group, sp);
     var att = C.att, def = C.def, armyAtt = ui().audioArmy(att), armyDef = ui().audioArmy(def);
     var deathDef = related.filter(function (x) { return x.t === 'death' && x.id === def.id; })[0];
     var deathAtt = related.filter(function (x) { return x.t === 'death' && x.id === att.id; })[0];
@@ -2074,7 +2178,7 @@
     var zonesA = zonesAOf(o);
     var outD = -outA;
     // ---------------- skip / keys
-    var TL = Timeline(1), skipped = false, tapShown = false, postQuip = false;
+    var TL = Timeline(1), skipped = false, tapShown = false, postQuip = false, resAt = 0;
     function skipNow() {
       if (skipped || tapShown) return;
       skipped = true;
@@ -2087,6 +2191,9 @@
     function onDown(e) {
       if (e.target.closest && e.target.closest('.tap-btn, .chooser, .sup-row, .cine-x')) return;
       e.stopPropagation(); e.preventDefault();
+      /* V3/V4 debug round (owner: «торопите бой»): a stray tap (the wheel's own tap, a double tap) never jumps over the fight —
+         the stage only fast-forwards once the result has been on screen M3_SKIP_READ ms; the TAP read keeps its own minimum */
+      if (m3w && !tapShown && (!resAt || performance.now() - resAt < M3_SKIP_READ)) return;
       /* V52:speed — a tap anywhere fast-forwards: during the roll / sequence to the result (TAP), on the result it closes.
          The carry-over guard only holds off a RAPID repeat (a press within tapArm ms of the previous one, e.g. the second tap
          of a skip burst); a fresh press right after TAP appears — even while the button still pops in — closes at once. */
@@ -2097,6 +2204,7 @@
     }
     function onKey(e) {
       if (tapShown) return;
+      if (m3w && (!resAt || performance.now() - resAt < M3_SKIP_READ)) { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); } return; }
       if (e.key === ' ' || e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) skipNow(); }
     }
     C.root.addEventListener('pointerdown', onDown);
@@ -2118,7 +2226,7 @@
 
     // ================= t = 0: the throw
     C.root.classList.add('in', 'show-f', 'show-p', 'show-s');   // V51:debug — whatever happened to the intro, the screen is shown
-    C.setPhase('die-att');
+    C.setPhase(w4 ? 'clash' : 'die-att');
     // the attacker lunges at the throw: a pre-throw line in lane B (small phones, just over the heads) leaves now
     C.hz.classList.add(ev.m4 ? 'm4-done' : 'thrown');          // V4: the two stopped wheels stay up — they ARE the battle
     if (ev.m4) C.root.classList.add('m4');
@@ -2143,27 +2251,27 @@
     // V5: the elixir it costs drains right-to-left (120 ms a drop) and the super's VFX plays from the attacker's side
     if (opUsed && C.elxAtt && opUsed.cost) C.elxAtt.drain(opUsed.cost, rm ? 0 : 120 * kAnim, true);
     if (opUsed && !skipped) vfxThrow(C, opUsed.slot === 'charge' ? { vfx: 'fx_charge' } : opUsed, kAnim);
-    A().sound('dieThrow', { role: 'att' });
+    if (!w4) A().sound('dieThrow', { role: 'att' });
     if (!rm && C.fAtt._body.animate) C.fAtt._body.animate([{ transform: 'translate(0,0) rotate(0)' }, { transform: 'translate(' + (C.youIsAtt ? -14 : 14) + 'px,0) rotate(' + (C.youIsAtt ? -5 : 5) + 'deg)', offset: 0.55 }, { transform: 'translate(0,0) rotate(0)' }], { duration: 360 * kAnim });
     C.fAtt.classList.remove('crouch');
-    var rollA = C.sAtt.die ? C.sAtt.die.roll2({ face: fA1, seed: seed, role: 'att', k: k || 1, rm: rm, size: size, x0: x0A, x1: 0, y0: y0A, zones: zonesA, extra: rr ? XS : 0,
+    var rollA = C.sAtt.die && !w4 ? C.sAtt.die.roll2({ face: fA1, seed: seed, role: 'att', k: k || 1, rm: rm, size: size, x0: x0A, x1: 0, y0: y0A, zones: zonesA, extra: rr ? XS : 0,
       onStep: function (i) { if (!skipped && i % 2 === 0) A().sound('dieTick', { i: i, army: armyAtt }); },   // V41: fewer, quieter ticks
       onBounce: function (n) { if (!skipped) A().sound('dieClack', { k: n }); },
       onPhase: function (p) { if (skipped) return; if (p === 'teeter') A().sound('dieTeeter'); if (p === 'tip') A().sound('dieTip'); } }) : null;
     void rollA;
-    // ================= A: attacker die final
-    TL.at(T2.A, function (fast) {
+    // ================= A: attacker die final (V4: no dice — none of the dice beats run)
+    if (!w4) TL.at(T2.A, function (fast) {
       if (C.sAtt.die && fast) C.sAtt.die.snap();
       if (C.phase === 'die-att') C.setPhase('att-landed');      // V52:speed — the defender's die may already be in the air
       if (!fast) { A().sound('dieSettle'); A().sound('land'); A().haptic(25); }
     });
-    TL.at(T2.roAtt, function (fast) {
+    if (!w4) TL.at(T2.roAtt, function (fast) {
       C.sAtt.show(fA1, mA, !fast && !rm, supA);
       lightDefStrip(fA1);                     // the defender strip lights up: what each of THEIR faces would give against this total
     });
     // ================= the defender's die
     var rollD = null;
-    TL.at(T2.dStart, function (fast) {
+    if (!w4) TL.at(T2.dStart, function (fast) {
       // V52:speed — the defender's die leaves while the attacker's still tumbles (the throws overlap); only a skip snaps it
       if (fast && C.sAtt.die && C.sAtt.die.el.dataset.phase !== 'settled') C.sAtt.die.snap();
       C.setPhase('die-def');
@@ -2181,7 +2289,7 @@
       }
       if (!fast) A().sound('dieThrow', { role: 'def' });
     });
-    TL.at(T2.D, function (fast) {
+    if (!w4) TL.at(T2.D, function (fast) {
       if (C.sDef.die && fast && rollD) C.sDef.die.snap();
       C.root.classList.remove('freeze');
       C.sDef.cells.forEach(function (c, j) { c.classList.remove('up'); c.classList.toggle('landed', j === fD1 - 1); c.classList.toggle('dim', j !== fD1 - 1); });
@@ -2217,9 +2325,9 @@
     var lostL = attWins ? (ev.dmgDef || 0) : (ev.dmgAtt || 0);
     TL.at(T2.cmp, function (fast) {
       C.setPhase('compare');
-      if (ev.m4 && C.m4res) {                                    // V4: «Сокрушение против «Блок» → НОКАУТ»
-        C.m4res.textContent = T('wh.vs', { a: T('wh.' + ev.m4.atk), d: T('wh.' + ev.m4.dfn), r: T('wh.r.' + ev.m4.res) });
-        C.m4res.dataset.res = ev.m4.res; C.m4res.classList.add('on');
+      if (ev.m4 && C.m4res) {                                    // V4: «Удар против «Блок» → НОКАУТ» (a lethal wound says so)
+        C.m4res.textContent = m4Line(ev);
+        C.m4res.dataset.res = m4Key(ev); C.m4res.classList.add('on');
         if (!fast) { var landed = ev.m4.res === 'ko' || ev.m4.res === 'wound'; A().sound(landed ? 'punch' : 'whiff', { army: armyAtt }); if (landed || ev.m4.res === 'blocked') A().sound('clash', { army: armyAtt }); }
       }
       C.sDef.show(fD, mD, !fast && !rm);
@@ -2273,7 +2381,8 @@
     TL.at(R, function (fast) {
       C.setPhase('sequence');
       C.resSeq.dataset.kind = ev.kind; C.resSeq.dataset.band = ev.band; C.resSeq.dataset.group = group;
-      C.word.textContent = T('fx.word.' + ev.band);
+      resAt = performance.now();
+      C.word.textContent = w4 ? T('wh.word.' + m4Key(ev)) : T('fx.word.' + ev.band);   // V4: the wheel result, never a dice band
       C.word.dataset.kind = ev.band;
       C.word.className = 'cine-word stroke on b-' + ev.band;
       fitWord(C.word);
@@ -2364,14 +2473,18 @@
       var vicPl = victor === 'att' ? C.pAtt : C.pDef, vicP = victor === 'att' ? qAtt : qDef, vicSide = victor === 'att' ? att.side : def.side;
       var d = deathDef || deathAtt, pts = d && d.pts != null ? d.pts : (d && d.wp) || 0;
       TL.at(koAt, function (fast) {
-        C.sub.textContent = T(koWord(victor === 'att' ? def : att, C.s)); C.sub.classList.add('on');
+        var koT = T(koWord(victor === 'att' ? def : att, C.s));
+        if (koT !== C.word.textContent) { C.sub.textContent = koT; C.sub.classList.add('on'); }   // V4: the word already says K.O. — no echo line
         placeWord(C);
-        losFig.classList.add('gone4');
-        if (fast || rm) { losFig._body.style.opacity = '0'; }
+        if (m3w) knockDown(losFig, fast || rm, kAnim, losFig === C.fAtt ? C.youIsAtt : !C.youIsAtt);   // V3/V4: it falls, it stays on stage
         else {
-          losFig._body.animate([{ opacity: 1, transform: 'scale(1) rotate(0)', filter: 'brightness(1)' }, { opacity: 0, transform: 'scale(.7) rotate(14deg)', filter: 'brightness(2)' }], { duration: RB.koFade * kAnim, easing: 'ease-in', fill: 'forwards' });   // V51:debug — no blur: a 3 px blur over the whole fighter re-rasterised every frame
-          sparkAt(C, losFig, 16, 'dust');
+          losFig.classList.add('gone4');
+          if (fast || rm) { losFig._body.style.opacity = '0'; }
+          else {
+            losFig._body.animate([{ opacity: 1, transform: 'scale(1) rotate(0)', filter: 'brightness(1)' }, { opacity: 0, transform: 'scale(.7) rotate(14deg)', filter: 'brightness(2)' }], { duration: RB.koFade * kAnim, easing: 'ease-in', fill: 'forwards' });   // V51:debug — no blur: a 3 px blur over the whole fighter re-rasterised every frame
+          }
         }
+        if (!fast && !rm) sparkAt(C, losFig, 16, 'dust');
         A().sound('ko', { army: deathDef ? armyDef : armyAtt, victim: deathDef ? armyDef : armyAtt }); A().haptic([30, 30, 60]);
       });
       TL.at(koAt, function () { postSay(loseWho, 'lose'); }, true);
@@ -2385,7 +2498,13 @@
         else vicPl._bdgs._earn('star', vicP ? (vicP.kos || 0) : 1, fast || rm);
         if (!fast) A().sound('star', { army: victor === 'att' ? armyAtt : armyDef });
       });
-      if (pts && V && V.scoreTarget) TL.at(koAt + RB.koPts * kAnim, function () {
+      // V3/V4: the score is the number of enemy pieces taken — «+1» flies to the score chip (the King's death ends the match)
+      var m3Chip = m3w && BC.m3ui && BC.m3ui.scoreEl ? BC.m3ui.scoreEl(vicSide) : null, dCls = d && (d.cls || (deathDef ? def.cls : att.cls));
+      if (m3w) { if (m3Chip && dCls !== 'K' && !(d && d.npc)) TL.at(koAt + RB.koPts * kAnim, function () {
+        flyer(T('m3.kill.plus'), feetOf(losFig), centerOf(m3Chip), RB.koPtsFly * kAnim, 'pts');
+        A().sound('crown');
+      }, true); }
+      else if (pts && V && V.scoreTarget) TL.at(koAt + RB.koPts * kAnim, function () {
         flyer(T('score.plus', { n: pts }), feetOf(losFig), centerOf(V.scoreTarget(vicSide)), RB.koPtsFly * kAnim, 'pts');
         A().sound('crown');
       }, true);
@@ -2411,8 +2530,11 @@
         if (q) { pl.setHp(q.hp, q.maxHp); pl._bdgs._set(q); if (q.cls === 'K' && q.armour === false) pl._bar.classList.add('cracked'); }
         else { pl.setHp(0); }
       });
-      if (deathDef) { C.fDef.classList.add('gone4'); C.fDef._body.style.opacity = '0'; }
-      if (deathAtt) { C.fAtt.classList.add('gone4'); C.fAtt._body.style.opacity = '0'; }
+      if (m3w) { if (deathDef) knockDown(C.fDef, true, 1, !C.youIsAtt); if (deathAtt) knockDown(C.fAtt, true, 1, C.youIsAtt); }   // V3/V4: down, still on stage
+      else {
+        if (deathDef) { C.fDef.classList.add('gone4'); C.fDef._body.style.opacity = '0'; }
+        if (deathAtt) { C.fAtt.classList.add('gone4'); C.fAtt._body.style.opacity = '0'; }
+      }
       if (C.sAtt.die && C.sAtt.die.front !== fA) C.sAtt.die.snap();
       if (C.sAtt.die && C.sAtt.die.front !== fA) C.sAtt.die.show(fA);
       if (C.sDef.die && C.sDef.die.front !== fD) { C.sDef.die.el.classList.remove('waiting'); if (rollD) C.sDef.die.snap(); if (C.sDef.die.front !== fD) C.sDef.die.show(fD); }
@@ -2459,6 +2581,7 @@
         // 1.4 s at Normal); TAP stays as «close now». Hot-seat keeps the tap (the screen is shared).
         var autoMs = auto && TSx.tapAuto ? (TSx.tapAuto[auto] != null ? TSx.tapAuto[auto] : auto * 1000) : auto * 1000;
         if (TT.m3) autoMs = Math.max(300, Math.round(M3_AUTO * (TT.k || 1)));
+        if (m3w && !TT.m3 && auto) autoMs = Math.max(autoMs || 0, M3_TAP_READ);   // V3/V4: an auto close never comes in under 2 s (Fast too)
         /* V52:speed (round 2) — readability: the first exchange (pre / preDef lines, still up) gets quips.readMin ms on screen
            before the screen closes BY ITSELF (a short Fast battle closed them after 1.0–1.3 s). A tap still closes at once. */
         if (auto && autoMs > 0 && !TT.m3) {
@@ -2486,6 +2609,7 @@
              tap was dropped ("TAP doesn't respond"). A carry-over tap in the first tapArm ms is still ignored. */
           if (!armed && performance.now() - shownAt >= ARM) armed = true;
           if (closed || (!armed && !force)) return false;
+          if (m3w && !force && resAt && performance.now() - resAt < M3_MIN_READ) return false;   // the result reads ≥ 1.5 s
           closed = true;
           C.tapClose = null;
           TL.kill();                                         // V52:speed — beats still pending (K.O. flyers, last quips) stop here
@@ -2688,6 +2812,7 @@
     var th = C.trade && C.trade.parentNode ? C.trade.offsetHeight : 0;
     var below = (th ? th + 6 : 0) + (sh ? sh + 4 : 0);
     var floor = (g.laneQ && !g.qAbove ? g.laneQ[0] : (g.tray ? g.tray[1] : g.H)) - 4;     // V52:speed — over the quip lane
+    if (C.wheelD && g.hz) floor = Math.min(floor, g.hz[1] - 4 - (C.m4res && C.m4res.offsetHeight ? C.m4res.offsetHeight + 4 : 26));   // V4: over the wheels and their line
     var room = floor - faceBot - 2 - below;
     if (room > 0 && wh > room && C.word.offsetHeight) {   // not enough room under the faces: a smaller word, not one across them
       var fs = parseFloat(getComputedStyle(C.word).fontSize) || 40;
@@ -2695,6 +2820,7 @@
       wh = C.word.offsetHeight || wh;
     }
     var y = faceBot + wh / 2 + 2;
+    if (g.qAbove && g.laneQ) y = Math.max(y, g.laneQ[1] + wh / 2 + 6);   // V3/V4: never under the quip bubbles (1280×720)
     if (y + wh / 2 + below > floor) y = Math.max(wh / 2 + 4, floor - below - wh / 2);
     C.word.style.top = Math.round(y) + 'px';
     if (C.rays) C.rays.style.top = Math.round(y) + 'px';
@@ -2876,7 +3002,7 @@
       if (!C) return Promise.resolve(null);
       CUR = C; C.openedAt = performance.now();
       var slot = 'recruit';
-      C.root.addEventListener('pointerdown', function (e) { if (C.phase === 'intro' || C.phase === 'hold') { e.stopPropagation(); C.skipAll = true; if (C.skipIntro) C.skipIntro(); } });
+      if (!C.mechM3) C.root.addEventListener('pointerdown', function (e) { if (C.phase === 'intro' || C.phase === 'hold') { e.stopPropagation(); C.skipAll = true; if (C.skipIntro) C.skipIntro(); } });
       first = intro(C, true).then(function () {
         if (!C.root.parentNode) return null;
         var pc0 = C.pAtt.querySelector('.pl-chips');
@@ -3274,29 +3400,26 @@
       tstamp.classList.add('out');
       rootEl.dataset.phase = 'tally';
       // ---------- tally
-      // V3 "Brawl" (QA #8, §4): the score is the troops still on the board + bounty — the tally counts exactly that
-      var m3t = !!(tu.m3 && tu.board && tu.score);
+      // V3 / V4 (owner: «считайте число побеждённых фигур»): the score is the enemy pieces each side took — one chip per piece
+      // taken (in the victim's colour, no points on it), +1 each; level kills → the value of the pieces taken decides (a row)
+      var m3t = !!(tu.m3 && tu.score);
       var sheet = h('div.tally', { 'data-testid': 'tally' }, h('div.tally-title.stroke', T(m3t ? 'm3.tally.title' : 'tally.title')));
       var cols = h('div.tally-cols');
       var rows = [];
       [bottom, top].forEach(function (side) {
-        var army = prev.players[side].army, list = m3t ? (tu.board[side] || []) : ((tu.captured && tu.captured[side]) || []);
+        var army = prev.players[side].army, list = (tu.captured && tu.captured[side]) || [];
+        if (m3t) list = list.filter(function (c) { return c && c.cls !== 'K'; });
         var tm = ui().team(side, prev);
         var col = h('div.tally-col', { 'data-team': tm, 'data-side': side },
           h('div.tc-name.stroke-sm', ui().armyLabel(army)));
         var chips = h('div.tc-chips');
-        if (m3t) chips.appendChild(h('div.tc-lbl', T('m3.tally.board')));
-        if (!list.length) chips.appendChild(h('span.tc-none', T(m3t ? 'm3.tally.none' : 'tally.none')));
+        if (m3t) chips.appendChild(h('div.tc-lbl', T('m3.tally.eaten')));
+        if (!list.length) chips.appendChild(h('span.tc-none', T('tally.none')));
         list.forEach(function (c) {
-          var chip = h('span.tc-chip', glyphEl(c.cls, m3t ? tm : ui().team(side === 'p1' ? 'p2' : 'p1', prev), 22), h('b', String(c.pts)));
-          chips.appendChild(chip); rows.push({ el: chip, side: side, pts: c.pts });
+          var chip = h('span.tc-chip', glyphEl(c.cls, ui().team(side === 'p1' ? 'p2' : 'p1', prev), 22), m3t ? null : h('b', String(c.pts)));
+          chips.appendChild(chip); rows.push({ el: chip, side: side, pts: m3t ? 1 : c.pts });
         });
-        if (m3t) {
-          var bty = tu.score[side].bounty || 0;
-          var bchip = h('span.tc-chip.tc-bounty', { 'data-testid': 'tally-bounty-' + side }, h('span', '💰 ' + T('m3.tally.bounty')), h('b', '+' + bty));
-          chips.appendChild(bchip); rows.push({ el: bchip, side: side, pts: bty });
-        }
-        var sub = h('div.tc-sub', h('span', T('tally.subtotal')), h('b.stroke-sm', { 'data-testid': 'tally-' + side }, '0'));
+        var sub = h('div.tc-sub', h('span', T(m3t ? 'm3.tally.kills' : 'tally.subtotal')), h('b.stroke-sm', { 'data-testid': 'tally-' + side }, '0'));
         col.appendChild(chips); col.appendChild(sub);
         col._sub = sub.querySelector('b'); col._n = 0;
         cols.appendChild(col);
@@ -3316,7 +3439,11 @@
         });
       });
       return chain.then(function () {
-        Object.keys(colOf).forEach(function (sd) { colOf[sd]._sub.textContent = String(m3t ? tu.score[sd].total : tu.material[sd]); });
+        Object.keys(colOf).forEach(function (sd) { colOf[sd]._sub.textContent = String(m3t ? tu.score[sd].kills : tu.material[sd]); });
+        if (m3t && tu.score[bottom].kills === tu.score[top].kills) {      // level on pieces: the value of what was taken decides
+          sheet.appendChild(h('div.tc-value.stroke-sm', { 'data-testid': 'tally-value' }, T('m3.tally.value') + ': ' + (tu.score[bottom].value || 0) + ' : ' + (tu.score[top].value || 0)));
+          return at(1300);
+        }
         return at(700);
       }).then(function () { sheet.classList.add('out'); return at(250); }).then(function () { sheet.remove(); });
     }).then(function () {
@@ -3602,7 +3729,8 @@
     return found;
   }
 
-  return { fx: { play: play, preRoll: preRoll, aiWheels: aiWheels, wheelF: wheelF, wheelLay: wheelLay, wheelAt: wheelAt, minorBattle: minorBattle, whyText: whyText, DECEIT: DECEIT, promoAnnounce: promoAnnounce, closeAll: closeAll, screenState: scrState, timeUp: timeUp, winner: winner, cinematic: cinematic, scaleRoll: scaleRoll, buildScale: buildScale, stamp: stamp,
+  return { fx: { play: play, preRoll: preRoll, aiWheels: aiWheels, wheelF: wheelF, wheelLay: wheelLay, wheelAt: wheelAt, wheelFlip: wheelFlip, brakeDelta: brakeDelta, WHEEL: WHEEL,
+    m4Key: m4Key, m4LineKey: m4LineKey, timeline4: timeline4, M4_T: M4_T, M3_READ: { skip: M3_SKIP_READ, min: M3_MIN_READ, tap: M3_TAP_READ, aim: M3_AI_AIM }, minorBattle: minorBattle, whyText: whyText, DECEIT: DECEIT, promoAnnounce: promoAnnounce, closeAll: closeAll, screenState: scrState, timeUp: timeUp, winner: winner, cinematic: cinematic, scaleRoll: scaleRoll, buildScale: buildScale, stamp: stamp,
     burst: burst, shake: shake, flyer: flyer, DIAL: DIAL, stopIdle: stopIdle, dialPos: dialPos, inGold: inGold, hopPlan: hopPlan, zonesFor: zonesFor, zonesOf: zonesOf, ARC: ARC, PERIOD: PERIOD, fOf: fOf, fitWord: fitWord, _test: TEST,
     current: function () { return CUR; }, timeline: timeline, groupOf: groupOf, tradeOf: tradeOf, stripInfo: stripInfo, chipsOf: chipsOf, headOf: headOf,
     VFX_KIND: VFX_KIND, VFX_ART: VFX_ART, armySlot: armySlot, supAimOf: supAimOf, vfxSprite: vfxSprite, hitRect: hit } };       // V5:battle pure parts

@@ -557,6 +557,10 @@
     var foeLabel = ui().armyLabel(s.players[foeSide].army);
     card.appendChild(h('div.bd-title.stroke-sm', T(m3b ? 'm3.tally.title' : 'tally.title')));
     card.appendChild(h('div.bd-cols', col(meSide, myLabel), col(foeSide, foeLabel)));
+    // V3/V4: level on pieces taken → the value of the pieces taken is the tiebreak — shown, so a 5 : 5 «win» is explained
+    var sc3 = m3b && m3b.score;
+    if (sc3 && sc3[meSide] && sc3[foeSide] && sc3[meSide].kills === sc3[foeSide].kills && over.reason === 'time')
+      card.appendChild(h('div.bd-row.bd-value', { 'data-testid': 'res-value' }, h('b.stroke-sm', String(sc3[meSide].value || 0)), h('span', T('m3.tally.value')), h('b.stroke-sm', String(sc3[foeSide].value || 0))));
     if (duel) {
       var last = duel.rolls && duel.rolls.length ? duel.rolls[duel.rolls.length - 1] : null;
       var b = duel.bonus || { p1: 0, p2: 0 };
@@ -667,7 +671,9 @@
         podium.appendChild(hero(kingPiece(loseSide), rRole, null, 'rh-right.rh-king.rh-loser', 'res-mvp'));
       }
     }
-    var reason = { regicide: 'res.king', time: s.m3 ? 'm3.res.time' : 'res.time', surrender: 'res.surrender', duel: won ? 'res.duel' : 'res.duelLost',
+    var oSc = over.score && over.score.p1 && over.score.p2 && over.score.p1.kills != null ? over.score : null;   // V3/V4: level kills → value decided
+    var m3Time = s.m3 ? (oSc && oSc.p1.kills === oSc.p2.kills && !over.duel ? 'm3.res.timeValue' : 'm3.res.time') : 'res.time';
+    var reason = { regicide: 'res.king', time: m3Time, surrender: 'res.surrender', duel: won ? 'res.duel' : 'res.duelLost',
       leader: 'res.reasonLeader', rout: 'res.reasonRout' }[over.reason] || (over.reason ? 'res.king' : 'res.king');
     var info = h('div.res-info',
       h('div.res-reason', { 'data-testid': 'res-reason' }, T(reason)),
