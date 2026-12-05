@@ -163,6 +163,7 @@
 
   // ------------------------------------------------------------------ primitives: [seconds, render(sr)]
   const NOTE = { D4: 293.66, C4: 261.63 };
+  let WT = 0;                                  // wheelTick's pitch walk
   const PRIMS = {
     // ---------------- shared
     tap: [0.04, function (sr) { const x = buf(sr, 0.04); partial(x, sr, 880, 1, 0.012); partial(x, sr, 1760, 0.15, 0.006); return fadeOut(fadeIn(x, sr, 1.5), sr, 6); }],
@@ -201,6 +202,29 @@
       const x = noiseBurst(sr, 0.24, 10, 25, [['bp', 700, 1.2, 1600], ['lp', 3000, 0.7]]);
       for (let i = 0; i < x.length; i++) { const t = i / x.length; x[i] *= Math.pow(Math.sin(Math.PI * t), 1.5); }
       return x;
+    }],
+    // ---------------- battle wheel (V3 / V4): a swirling whoosh, a wooden pawl tick, a punchy impact, a crowd roar on K.O.
+    wheelWhoosh: [0.34, function (sr) {                            // the wheel spins up: noise swept 400 → 2,400 Hz, swell
+      const x = noiseBurst(sr, 0.34, 10, 61, [['bp', 400, 1.4, 2400], ['lp', 4000, 0.7]]);
+      for (let i = 0; i < x.length; i++) { const t = i / x.length; x[i] *= Math.pow(Math.sin(Math.PI * Math.pow(t, 0.7)), 1.6); }
+      return fadeOut(x, sr, 10);
+    }],
+    wheelTick: [0.03, function (sr) {                              // the pawl clicks over a sector peg: 1.9 kHz wood + a tick
+      const x = buf(sr, 0.03);
+      partial(x, sr, 1900, 1, 0.0045); partial(x, sr, 3100, 0.35, 0.003);
+      mix(x, noiseBurst(sr, 0.015, 0.002, 62, [['hp', 2500, 0.7]]), 0.5, 0, sr);
+      return fadeOut(fadeIn(x, sr, 0.5), sr, 6);
+    }],
+    impactPunch: [0.2, function (sr) {                             // a short body punch: sine 170 → 48 Hz + a cracked transient
+      const x = drum(sr, 0.2, 170, 48, 0.025, 0.06, { lp: 900, tau: 0.012, g: 0.9 }, 63);
+      mix(x, noiseBurst(sr, 0.03, 0.004, 64, [['bp', 1800, 0.9]]), 0.6, 0, sr);
+      return fadeOut(fadeIn(x, sr, 0.4), sr, 20);
+    }],
+    crowdRoar: [0.75, function (sr) {                              // the crowd on a K.O.: five vowel-ish noise bands swelling
+      const x = buf(sr, 0.75);
+      [[420, 3], [700, 3.5], [1100, 4], [1600, 4.5], [2400, 5]].forEach(function (b, k) { mix(x, noiseBurst(sr, 0.75, 10, 70 + k, [['bp', b[0], b[1]], ['bp', b[0] * 1.05, b[1]]]), 1 / (1 + k * 0.35), 0, sr); });
+      for (let i = 0; i < x.length; i++) { const t = i / sr; x[i] *= Math.min(1, t / 0.12) * Math.exp(-Math.max(0, t - 0.2) / 0.28); }
+      return fadeOut(fadeIn(x, sr, 2), sr, 40);
     }],
     stamp: [0.11, function (sr) {                                  // a heavy wood stamp (results)
       const x = drum(sr, 0.11, 140, 62, 0.018, 0.03, { lp: 1200, tau: 0.01, g: 0.8 }, 28);
@@ -557,7 +581,7 @@
     bansuri: 0.45, bansuriLong: 0.42, conch: 0.6, ghanta: 0.45,
     stepSoft: 0.8, stepLight: 0.6, stomp: 0.95, tread: 0.95, hoof: 0.8, snort: 0.5, eleStomp: 0.95, bowTwang: 0.8, arrowWhizz: 0.6,
     arrowThunk: 0.75, silk: 0.35, dieTick: 0.7, dieClack: 0.85, dieTeeter: 0.5, charge: 0.5, impactBody: 0.95, shieldClang: 0.9,
-    woundDrip: 0.7, confettiPop: 0.8, clockTick: 0.6,
+    woundDrip: 0.7, confettiPop: 0.8, clockTick: 0.6, wheelWhoosh: 0.5, wheelTick: 0.5, impactPunch: 0.95, crowdRoar: 0.55,
     wxRain: 0.45, wxThunder: 0.9, wxQuake: 0.9, wxWind: 0.45, wxWave: 0.55, wxFog: 0.4, taikoTrio: 0.9, warnTick: 0.45   // V3 "Brawl"
   };
   const CACHE = {};
@@ -898,6 +922,7 @@
         [0, 1, 2, 3].forEach(function (k) { out.push(['taikoDon', k * 0.09, 1 - 0.18 * k, 0.64]); });
         [7, 5, 0].forEach(function (n, k) { out.push(['koto', 0.36 + k * 0.14, 0.7, st(n)]); });
       }
+      out.push(['impactPunch', 0.03, 0.35, 1], ['crowdRoar', 0.12, 0.45, A(o) === 'maurya' ? 1.06 : 1]);   // the crowd roars
       return out;
     }, h: 'ko' },
     armour: { v: function (o) { return A(o) === 'maurya' ? [['ghanta', 0, 1, 1], ['gong', 0, 0.35, 1.12]] : [['gong', 0, 1, 1]]; }, h: 'armour' },
@@ -925,6 +950,12 @@
     star: { v: function (o) { const p = pluck(o); return [[p, 0, 0.8, st(7)], [p, 0.13, 0.9, st(12)]]; } },
     heartBreak: { v: function (o, r) { return [['heartBreak', 0, 1, 0.95 + 0.1 * r()]]; } },
     whoosh: { v: function () { return [['whoosh', 0, 1, 1]]; } },
+    // battle wheel: spin-up swirl, a click per sector (pitch walks a little), the stop clunk, a whiff on a miss
+    wheelSpin: { v: function () { return [['wheelWhoosh', 0, 1, 1], ['whooshUp', 0.04, 0.35, 1.2]]; } },
+    wheelTick: { v: function () { WT = (WT + 1) % 5; return [['wheelTick', 0, 0.55, 0.92 + 0.05 * WT]]; } },
+    wheelStop: { v: function (o) { return [['wheelTick', 0, 1, 0.7], ['impactPunch', 0.015, 0.45, 1.5], [A(o) === 'maurya' ? 'tablaTin' : 'hyoshigi', 0.03, 0.4, 1]]; } },
+    punch: { v: function (o) { return [['impactPunch', 0, 1, A(o) === 'maurya' ? 1.08 : 1]]; } },
+    whiff: { v: function () { return [['whoosh', 0, 0.8, 1.6], ['wheelTick', 0.05, 0.25, 0.6]]; } },
     // ---- v1 cue names kept for older callers
     dice: { v: function (o, r) {
       const n = 6 + Math.floor(r() * 4), out = [], p = A(o) === 'maurya' ? 'tablaTin' : 'wood';

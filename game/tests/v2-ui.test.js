@@ -17,7 +17,7 @@ test('V2 ui 1: settings — mechanics defaults to V3 "Brawl" (owner round 3), un
   assert.equal(A.SETTINGS0.mech, 'v3');
   assert.equal(A.SETTINGS0.mechV3, undefined, 'the migration mark must not come from defaults');
   assert.equal(A.SETTINGS0.mechR3, undefined, 'the round-3 migration mark must not come from defaults');
-  assert.deepEqual(A.MECHS, ['v1', 'v2', 'v3']);       // V3 "Brawl" (docs/V3-mechanics.md §11: normMech accepts 'v3')
+  assert.deepEqual(A.MECHS, ['v1', 'v2', 'v3', 'v4']);   // V4 "Wheels" (docs/V3-mechanics.md §14)       // V3 "Brawl" (docs/V3-mechanics.md §11: normMech accepts 'v3')
   assert.equal(A.normMech('v3'), 'v3');
   assert.equal(A.normMech('v1'), 'v1');
   assert.equal(A.normMech('v2'), 'v2');

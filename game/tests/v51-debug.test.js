@@ -217,7 +217,7 @@ test('v51 13: an attack chain whose screen went away (back / Continue) resolves 
   assert.equal(closed, 0, 'the newer battle screen is not closed');
   assert.equal(M2.state.ply, s.ply, 'nothing was applied');
   const src = read('js/ui-fx.js');
-  assert.equal((src.match(/C\.abort = cancel;/g) || []).length, 2, 'v3 HOLD and v4 STOP can be cancelled by a teardown');
+  assert.equal((src.match(/C\.abort = cancel;/g) || []).length, 3, 'v3 HOLD, v4 STOP and the wheel can be cancelled by a teardown');
   assert.match(src, /if \(CUR && CUR\.abort\) \{ var ab = CUR\.abort; CUR\.abort = null; ab\(\); \}/);
 });
 

@@ -95,10 +95,14 @@
     if (p && p.npc) return [['npc', p.npc.kind]];                  // panel round: an NPC shows its kind emoji and nothing else
     if (!p || !p.m3) return [];
     if (BUDGET1()) {                                                   // round 7 (owner): one delicate row at the piece's feet —
-      var o1 = [];                                                     // 💫, rank chevrons (V2 style), then the hearts (badgesEl);
-      if (st && st.daze) o1.push(['daze', 1]);                          // 🎯 stays a glow ring on the figure
+      var o1 = [];                                                     // wheel round (owner): NO hearts — 💫 skips a turn, 🩸 only
+      if (st && st.daze) o1.push(['daze', 1]);                          // when wounded, gold chevrons = rank, ⭐ = the veteran (rank ≥ 3,
+      var miss1 = p.maxHp && p.hp > 0 ? p.maxHp - p.hp : 0;             // the bounty piece), 🛡 = a defence bonus; 🎯 stays a glow ring
+      if (miss1 > 0) o1.push(['blood', miss1]);
       if (p.m3.rank) o1.push(['chev', p.m3.rank]);
       else if ((p.m3.promoted || p.promoted) && p.cls !== 'K' && p.cls !== 'P') o1.push(['cls', p.cls]);
+      if (p.cls !== 'K' && (p.fame || p.m3.rank >= 3)) o1.push(['vet', 1]);
+      if (p.m3.banner || p.m3.rank >= 5 || p.armour || (st && st.spear)) o1.push(['shield', 1]);
       return o1;
     }
     var out = [], m = p.m3, s3 = m.st || {};
@@ -117,6 +121,7 @@
     return txt.replace(/\{n\}/g, n).replace(/\{s\}/g, String(Math.round(SC.ms.slot / 1000)));
   }
   /** V3 round 3 (owner: V2's rank emblems): ⭐ per rank, «⭐4» beyond 3 — the same marks as V2 (BC.v2ui.starsText) */
+  function chevText(n) { var sp = h('span.v2f-chev', { 'data-n': String(n) }); sp.innerHTML = chevSvg(n) + (n > 3 ? '<b>' + n + '</b>' : ''); return sp; }
   function starsText(n) { return n <= 0 ? '' : (n <= 3 ? new Array(n + 1).join('⭐') : '⭐' + n); }
   /** the rank-up floater: «⭐⭐ Seasoned · attack +2» (the title of V2, the attack the rank adds) */
   function rankUpText(r) {
@@ -1118,7 +1123,7 @@
           if (ev.side === bottom && !ev.lost) { var sb = X.ctx.youBanner.querySelector('.m3-spell'); if (sb) pulse(sb); spellHint(); }
           break;
         case 'm3rank':
-          if (ev.delta > 0) floatOn(ev.id, starsText(ev.rank || 1), 'v2f v2f-rank');   // panel round: the stars only (round 3: «⭐⭐ Бывалый · атака +2»)
+          if (ev.delta > 0) floatOn(ev.id, chevText(ev.rank || 1), 'v2f v2f-rank');   // wheel round: chevrons, not ⭐   // panel round: the stars only (round 3: «⭐⭐ Бывалый · атака +2»)
           break;
         case 'm3hist': {
           var nm = V3().histName ? V3().histName(ev.army, ev.idx) : null;
@@ -1185,7 +1190,8 @@
   function statusAt(s, sq) { try { return E().m3.statusOf(s, sq); } catch (e) { return null; } }
   /* round 4 (owner): every badge stays inside its own square — at most 2 compact badges (⭐N, 🩸N) and a "+N" overflow */
   function badgesEl(p, st, max) {
-    var kinds = badgeKinds(p, st, max), hearts = BUDGET1() && p && (p.m3 || p.npc) && p.hp > 0;
+    var kinds = badgeKinds(p, st, max), hearts = false;                // wheel round (owner): no hearts on the board at all
+    if (BUDGET1()) max = 0;                                            // the tiny marks all share the one row (no "+N" fold)
     if (!kinds.length && !hearts) return null;
     if (max && kinds.length > 2) kinds = kinds.slice(0, 1).concat([['more', kinds.length - 1]]);
     var row = h('span.v2bs.m3bs', { 'data-testid': 'm3-badges' });
@@ -1194,6 +1200,8 @@
       if (kd === 'chev') { el = h('span.v2b.k-chev.m3b', { 'data-kind': 'chev', 'data-n': String(n), title: T('rank.t' + Math.min(5, n)) }); el.innerHTML = chevSvg(n) + (n > 3 ? '<b>' + n + '</b>' : ''); }
       else if (kd === 'stars') el = h('span.v2b.k-stars.m3b', { 'data-kind': 'stars', 'data-n': String(n), title: T('rank.t' + Math.min(5, n)) }, h('b', max ? (n > 1 ? '⭐' + n : '⭐') : starsText(n)));
       else if (kd === 'npc') el = h('span.v2b.k-npc.m3b', { 'data-kind': 'npc', 'data-n': '1', title: T('m3.npc.' + n) }, (BC.data.COMBAT_M3.NPC[n] || {}).icon || '🌀');
+      else if (kd === 'vet') el = h('span.v2b.k-vet.m3b', { 'data-kind': 'vet', 'data-n': '1', title: T('m3.st.bounty') }, '⭐');
+      else if (kd === 'shield') el = h('span.v2b.k-shield.m3b', { 'data-kind': 'shield', 'data-n': '1', title: T('wh.block') }, '🛡');
       else if (kd === 'more') el = h('span.v2b.k-more.m3b', { 'data-kind': 'more', 'data-n': String(n) }, '+' + n);
       else if (kd === 'cls') el = h('span.v2b.k-cls.m3b', { 'data-kind': 'cls', 'data-n': n, title: T('cls.' + n) }, { Q: '♛', R: '♜', B: '♝', N: '♞' }[n] || n);
       else if (kd === 'blood') el = h('span.v2b.k-blood.m3b', { 'data-kind': 'blood', 'data-n': String(n) }, max ? (n > 1 ? '🩸' + n : '🩸') : (n > 2 ? '🩸' + n : '🩸'.repeat(n)));

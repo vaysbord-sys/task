@@ -44,9 +44,11 @@ test('m3 r7 3: an NPC drops on the empty square equidistant from both armies, ne
   assert.ok(ch(t, idx('a1')) > 1 && ch(t, idx('h8')) > 1, 'not next to a King');
 });
 
-test('m3 r7 4: the board row — 💫 + rank chevrons + one tiny heart per heart left; no HP bar, no ⭐ on the board', () => {
+test('m3 r7 4 (wheel round): the board row — 💫 + 🩸 when wounded + rank chevrons + ⭐ veteran + 🛡; no hearts, no HP bar', () => {
   const U3 = require('../js/ui-m3.js').m3ui, p = { cls: 'N', hp: 1, maxHp: 2, m3: { rank: 2, st: {} } };
-  assert.deepStrictEqual(U3.badgeKinds(p, { daze: true }, 2), [['daze', 1], ['chev', 2]]);
+  assert.deepStrictEqual(U3.badgeKinds(p, { daze: true }, 2), [['daze', 1], ['blood', 1], ['chev', 2]]);
+  assert.deepStrictEqual(U3.badgeKinds({ cls: 'N', hp: 2, maxHp: 2, fame: true, m3: { rank: 3, banner: true, st: {} } }, null, 2), [['chev', 3], ['vet', 1], ['shield', 1]]);
+  assert.deepStrictEqual(U3.badgeKinds({ cls: 'N', hp: 2, maxHp: 2, m3: { rank: 0, st: {} } }, null, 2), [], 'a healthy recruit wears nothing');
   assert.match(U3.chevSvg(3), /class="ch"/);
   const css = rd('css/m3.css');
   assert.match(css, /\.match\.m3 \.u-hp\{ display:none; \}/);

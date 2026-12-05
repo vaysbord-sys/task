@@ -786,3 +786,26 @@ Notes: without battle charging (the round-2 clock model) a 3:00 match would hold
   the pulsing button. The AI casts once.
 - NPCs off (`NPC.on:false`); when on, an NPC drops on the empty square minimising |nearest p1 − nearest p2| (Chebyshev),
   ties → nearest the centre, then seeded; never next to a King.
+
+## 14. V4 "Wheels" (cfg.mech 'v4', identifiers m4)
+
+V3 rules for everything (phases, coins, drops, spells, elixir, events, NPCs) except how a battle is resolved: **no dice**.
+Two wheels of fortune (sector size ∝ weight, `COMBAT_M4` in js/data.js):
+
+- the attacker taps «ЖМИ» to stop the **attack wheel**: Crush 4 · Slash 4 · Feint 4 (+1 Crush and +1 Feint per rank, ≤ 5),
+  plus **Special** 4 when the elixir is full after the chess minute (landing on it spends the elixir; it always K.Os);
+- then the **defence wheel** spins and the defender taps (the AI stops its own): Block 3 · Dodge 3 · Parry 3 · Open 5
+  (+3 Open when the defender is wounded).
+
+| attack \ defence | Block | Dodge | Parry | Open |
+|---|---|---|---|---|
+| Crush | K.O. | miss | wound | K.O. |
+| Slash | blocked | wound | counter (attacker wounded) | K.O. |
+| Feint | wound | K.O. | miss | K.O. |
+| Special | K.O. | K.O. | K.O. | K.O. |
+
+An even fight lands 71 % (K.O. 50 %). A K.O. / wound / counter is V3's crit / graze / backfire (the King follows V3's King rules).
+The two stops (fractions of a turn) are stored in the action (`wheel: {a, d}`) and in the combat event (`ev.m4`), so replays are
+exact; without them the engine draws seeded stops. `outcomes()` rows carry the sectors' mid stops as `rep`, so the AI's
+expectimax reads the exact wheel odds. A ⭐ veteran pays +1 bounty. Recruit (a dice roll) is off in V4. Class skills and the
+dice supers do not apply (the Special sector is the super).

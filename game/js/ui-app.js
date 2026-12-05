@@ -722,7 +722,8 @@
   function matchMs(mech) {
     if (params.clock != null && isFinite(+params.clock) && +params.clock > 0) return Math.round(+params.clock * 1000);
     var C3 = BC.data && BC.data.COMBAT_M3;
-    if ((mech === 'v3' || mech === 'v4') && C3 && C3.SCHED) return C3.SCHED.ms;
+    if (mech === 'v4') mech = 'v3';                 // V4 "Wheels" plays on the V3 clock
+    if (mech === 'v3' && C3 && C3.SCHED) return C3.SCHED.ms;
     return (BC.data && BC.data.MATCH_MS) || 300000;
   }
   function deckFor(army) { var A = BC.data.ARMIES[army]; return ((A && (A.deck || A.starter)) || []).slice(); }

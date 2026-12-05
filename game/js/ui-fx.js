@@ -1843,7 +1843,10 @@
     var tap = h('button.tap-btn.stroke', { type: 'button', 'data-testid': 'tap-continue', 'data-armed': '0' }, tapLbl, desk ? h('small', T('fx.enter')) : null);
     var resSeq = h('div.res-seq', { 'data-testid': 'res-seq', 'data-phase': 'intro', hidden: true });
     var fx = h('div.cine-fx');
-    var stage = h('div.cine-stage', rays, world, pDef, pAtt, bubble, word, sub, tray, hz, fx, skipHint, tap, resSeq);
+    // V3 / V4 (owner, wheel round): anime split screen — each half in its side's colour, speed lines flying in, ⚔ between them
+    var speed = mechM3 ? h('div.cine-speed', { 'aria-hidden': 'true' }, h('i.sp-l'), h('i.sp-r'), h('i.sp-cut')) : null;
+    var swords = mechM3 ? h('div.cine-swords', { 'aria-hidden': 'true' }, '⚔') : null;
+    var stage = h('div.cine-stage', speed, rays, world, swords, pDef, pAtt, bubble, word, sub, tray, hz, fx, skipHint, tap, resSeq);
     rootEl.appendChild(scrim); rootEl.appendChild(stage);
     if (opts.human) rootEl.appendChild(x);
     C._host = view && view.root || document.body;              // V52:speed — attached by geoSoon (its own task), see above
@@ -2217,7 +2220,7 @@
       if (ev.m4 && C.m4res) {                                    // V4: «Сокрушение против «Блок» → НОКАУТ»
         C.m4res.textContent = T('wh.vs', { a: T('wh.' + ev.m4.atk), d: T('wh.' + ev.m4.dfn), r: T('wh.r.' + ev.m4.res) });
         C.m4res.dataset.res = ev.m4.res; C.m4res.classList.add('on');
-        if (!fast) A().sound(ev.m4.res === 'ko' || ev.m4.res === 'wound' ? 'clash' : 'whiff');
+        if (!fast) { var landed = ev.m4.res === 'ko' || ev.m4.res === 'wound'; A().sound(landed ? 'punch' : 'whiff', { army: armyAtt }); if (landed || ev.m4.res === 'blocked') A().sound('clash', { army: armyAtt }); }
       }
       C.sDef.show(fD, mD, !fast && !rm);
       var m = ev.margin != null ? ev.margin : (fA + mA) - (fD + mD);
@@ -2646,7 +2649,11 @@
       /* V3 round 7 (owner: «не закрывайте бойцов — низ бойцов скрыт»): the fighters stand ON the dice tray (css m3.css), full
          height, nothing in front of them; the one quip lane moves onto the tray's top (over the idle dice — the lines are cleared
          when the throw starts) */
-      g.laneQ = [g.tray[1] + 4, g.tray[1] + 4 + g.qNeed];
+      /* owner (wheel round): the bubbles covered the dice — the lane is now ABOVE the heads (under the plates, over the art's
+         head-room), the tail pointing down at the speaker; never on the tray */
+      var plB = Math.max(g.pl[0][3], g.pl[1][3]), hFig = Math.min(g.fig.att[3] - g.fig.att[1], g.fig.def[3] - g.fig.def[1]);
+      var qB = Math.min(Math.max(plB + 4 + g.qNeed, figTop + Math.round(hFig * 0.16)), g.tray[1] - 8);
+      g.laneQ = [qB - g.qNeed, qB]; g.qAbove = true;
     } else if (g.tray) {
       var feet = Math.max(g.fig.att[3], g.fig.def[3]), room = g.tray[1] - 8 - feet, lift = Math.max(0, g.qNeed + 4 - room);
       var hF = Math.min(g.fig.att[3] - g.fig.att[1], g.fig.def[3] - g.fig.def[1]);
@@ -2661,6 +2668,8 @@
       }
       g.laneQ = [g.tray[1] - 6 - g.qNeed, g.tray[1] - 6];
     }
+    var swd = C.root.querySelector('.cine-swords');                       // ⚔ between the fighters, at chest height
+    if (swd) swd.style.top = Math.round(figTop + (Math.max(g.fig.att[3], g.fig.def[3]) - figTop) * 0.5) + 'px';
     if (C.fitNames && !C._fitDone) { C._fitDone = true; try { C.fitNames(); } catch (e) { /* layout-less test DOM */ } }   // V52:speed
     if (!tapOn) C.tap.classList.remove('on');
     ['show-f', 'show-p', 'show-s', 'show-h'].forEach(function (c) { if (!had[c]) root.classList.remove(c); });
@@ -2678,7 +2687,7 @@
     var wh = C.word.offsetHeight || 48, sh = C.sub && C.sub.textContent ? C.sub.offsetHeight : 0;
     var th = C.trade && C.trade.parentNode ? C.trade.offsetHeight : 0;
     var below = (th ? th + 6 : 0) + (sh ? sh + 4 : 0);
-    var floor = (g.laneQ ? g.laneQ[0] : (g.tray ? g.tray[1] : g.H)) - 4;     // V52:speed — over the quip lane
+    var floor = (g.laneQ && !g.qAbove ? g.laneQ[0] : (g.tray ? g.tray[1] : g.H)) - 4;     // V52:speed — over the quip lane
     var room = floor - faceBot - 2 - below;
     if (room > 0 && wh > room && C.word.offsetHeight) {   // not enough room under the faces: a smaller word, not one across them
       var fs = parseFloat(getComputedStyle(C.word).fontSize) || 40;
@@ -2743,11 +2752,11 @@
       if (el._gone || !el.parentNode) return;
       var w = Math.min(el.offsetWidth, maxW), hh = el.offsetHeight;
       var x = left ? Math.max(8, Math.min(half - 6 - w, cx - w / 2)) : Math.max(half + 6, Math.min(g.W - 8 - w, cx - w / 2));
-      var y = L[0];
+      var y = g.qAbove ? L[1] - hh : L[0];
       el._box = [x, y, x + w, y + hh];
       el.style.left = Math.round(x) + 'px'; el.style.top = Math.round(y) + 'px';
       el.style.setProperty('--tail', Math.round(Math.max(14, Math.min(w - 14, cx - x))) + 'px');
-      el.classList.add('tail-up');
+      el.classList.add(g.qAbove ? 'tail-down' : 'tail-up');
       el.style.visibility = '';
       if (!reduced() && el.animate) el.animate([{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'scale(1.06)', offset: 0.7 }, { opacity: 1, transform: 'scale(1)' }], { duration: 200, easing: 'cubic-bezier(.34,1.56,.64,1)' });
     });
@@ -3004,7 +3013,7 @@
     if (!g.laneA && (!L || L[1] - L[0] < bh) && g.fig && g.tray) {
       // small phones: no room between the plates and the heads — the banner would cover both elixir strips and the odds chip;
       // it goes on the fighters' bodies instead (under the faces, over the tray), where the result word lands later
-      var faceBot = Math.max(faceBox(g.fig.att)[3], faceBox(g.fig.def)[3]), floor = (g.laneQ ? g.laneQ[0] : g.tray[1]) - 4;
+      var faceBot = Math.max(faceBox(g.fig.att)[3], faceBox(g.fig.def)[3]), floor = (g.laneQ && !g.qAbove ? g.laneQ[0] : g.tray[1]) - 4;
       bTop = Math.min(floor, Math.max(faceBot + bh + 2, (faceBot + floor) / 2 + bh / 2));
     }
     b.style.top = Math.round(bTop) + 'px';

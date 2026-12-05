@@ -92,9 +92,10 @@ test('m3 ui 5: unit badges — statuses in §11 priority order, at most 2 on sma
   const p = { cls: 'R', hp: 1, maxHp: 2, m3: { rank: 2, robbed: true, st: { bound: true, stun: true, curse: true } } };
   // panel round (badges1): one mark per piece — 💫 > 🎯 (a glow ring: no badge) > ⭐N; an NPC: its kind emoji only
   // round 7 (owner): 💫 and the rank chevrons share one row at the feet (+ the hearts, added by badgesEl); 🎯 = a glow ring
-  assert.deepEqual(U3.badgeKinds(p, { mired: true }, 2), [['chev', 2]]);
-  assert.deepEqual(U3.badgeKinds(p, { daze: true }, 2), [['daze', 1], ['chev', 2]]);
-  assert.deepEqual(U3.badgeKinds(Object.assign({ fame: true }, p), null, 2), [['chev', 2]]);
+  // wheel round (owner): + 🩸 when wounded, ⭐ on the veteran (bounty piece), 🛡 on a defence bonus; no hearts
+  assert.deepEqual(U3.badgeKinds(p, { mired: true }, 2), [['blood', 1], ['chev', 2]]);
+  assert.deepEqual(U3.badgeKinds(p, { daze: true }, 2), [['daze', 1], ['blood', 1], ['chev', 2]]);
+  assert.deepEqual(U3.badgeKinds(Object.assign({ fame: true }, p), null, 2), [['blood', 1], ['chev', 2], ['vet', 1]]);
   assert.notEqual(U3.badgeKey(p, null, 2), U3.badgeKey(Object.assign({}, p, { hp: 2 }), null, 2), 'a lost heart re-draws the row');
   assert.match(U3.chevSvg(2), /<path class="ch"/);
   assert.deepEqual(U3.badgeKinds({ cls: 'R', npc: { kind: 'thug' } }, null, 2), [['npc', 'thug']]);

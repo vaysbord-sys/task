@@ -467,3 +467,85 @@ html[data-motion="reduced"] .m3-spellhint{ animation:none; }
     height:min(27vh, calc(var(--feet) - 126px)); }
 }
 .match.m3 .sq.ai-path::after{ background:rgba(255,40,50,.42); box-shadow:inset 0 0 0 1px rgba(255,90,90,.55); }   /* round 7: the path reads on dark squares too */
+
+/* ===== wheel round (owner): anime split screen · alive fighters · wheel of fortune · V4 "Wheels" ===== */
+.cine[data-you="tk"]{ --you-c:#7C3AED; --you-lo:#2A0F66; } .cine[data-you="mr"]{ --you-c:#FF9F1C; --you-lo:#6B2E00; } .cine[data-you="cn"]{ --you-c:#1FA463; --you-lo:#073D25; }
+.cine[data-foe="tk"]{ --foe-c:#7C3AED; --foe-lo:#2A0F66; } .cine[data-foe="mr"]{ --foe-c:#FF9F1C; --foe-lo:#6B2E00; } .cine[data-foe="cn"]{ --foe-c:#1FA463; --foe-lo:#073D25; }
+.cine-v4.m3l .cine-scrim{ background:
+  linear-gradient(104deg, transparent 49.2%, rgba(255,255,255,.9) 49.6%, rgba(255,255,255,.9) 50.4%, transparent 50.8%),
+  linear-gradient(104deg, var(--you-lo, #2A0F66) 0%, color-mix(in srgb, var(--you-c, #7C3AED) 55%, #0F0424) 49.6%, color-mix(in srgb, var(--foe-c, #FF9F1C) 55%, #0F0424) 50.4%, var(--foe-lo, #6B2E00) 100%); }
+.cine-v4.m3l .cine-scrim::before, .cine-v4.m3l .cine-scrim::after{ display:none; }
+.cine-speed{ position:absolute; inset:0; overflow:hidden; pointer-events:none; z-index:0; }
+.cine-speed i{ position:absolute; top:0; bottom:0; width:100%; opacity:.75;
+  background:repeating-linear-gradient(90deg, transparent 0 30px, rgba(255,255,255,.5) 30px 130px, transparent 130px 210px);
+  -webkit-mask-image:repeating-linear-gradient(180deg, #000 0 3px, transparent 3px 17px, #000 17px 19px, transparent 19px 37px);
+          mask-image:repeating-linear-gradient(180deg, #000 0 3px, transparent 3px 17px, #000 17px 19px, transparent 19px 37px); }
+.cine-speed .sp-l{ left:-50%; clip-path:inset(0 0 0 50%); animation:spFlyR .45s linear infinite; }
+.cine-speed .sp-r{ left:50%; clip-path:inset(0 50% 0 0); animation:spFlyL .45s linear infinite; }
+.cine-speed .sp-cut{ display:none; }
+@keyframes spFlyR{ from{ transform:translateX(-210px); } to{ transform:translateX(0); } }
+@keyframes spFlyL{ from{ transform:translateX(210px); } to{ transform:translateX(0); } }
+.cine-swords{ position:absolute; left:50%; top:40%; z-index:3; translate:-50% -50%; font-size:44px; line-height:1; pointer-events:none; opacity:0;
+  filter:drop-shadow(0 0 10px rgba(255,201,60,.9)) drop-shadow(0 3px 0 rgba(0,0,0,.6)); transition:opacity .2s; }
+.cine.show-f .cine-swords{ opacity:1; animation:swPulse 1.1s ease-in-out infinite; }
+.cine.rolling .cine-swords, .cine[data-phase="sequence"] .cine-swords{ opacity:.35; }
+@keyframes swPulse{ 0%,100%{ transform:scale(1) rotate(0); } 50%{ transform:scale(1.14) rotate(-4deg); } }
+@media (min-width:1000px) and (min-height:600px){ .cine-swords{ font-size:72px; } }
+/* fighters are alive: a gentle breathing bob (scale up / down) in every phase, big as before */
+.cine-v4.m3l .f-bob{ animation:m3alive 1.3s ease-in-out infinite; }
+.cine-v4.m3l .f-foe .f-bob{ animation-delay:-.65s; }
+.cine-v4.m3l[data-phase] .f-bob, .cine-v4.m3l.freeze .f-bob{ animation-play-state:running; }
+@keyframes m3alive{ 0%,100%{ transform:translateY(0) scale(1, 1); } 50%{ transform:translateY(-5px) scale(1.03, 1.045); } }
+html[data-motion="reduced"] .cine-v4.m3l .f-bob, html[data-motion="reduced"] .cine-speed i, html[data-motion="reduced"] .cine-swords{ animation:none !important; }
+/* the wheel replaces the STOP dial and the option rows */
+.cine-v4.has-wheel{ --below:206px; }
+.cine-v4.has-wheel .m3-opts, .cine-v4.has-wheel .hold-zone > .sup-row{ display:none !important; }
+.cine-v4.has-wheel .hold-zone.ai{ display:flex; pointer-events:none; }
+.cine-v4.has-wheel .hold-zone.ai .wh-def{ pointer-events:auto; }
+.cine-v4 .wheel-btn{ width:176px; height:176px; }
+.cine-v4 .wheel-btn::before{ display:none; }
+.wheel{ display:block; width:100%; height:100%; overflow:visible; filter:drop-shadow(0 6px 14px rgba(0,0,0,.55)); }
+.wh-rim{ fill:#1A0840; stroke:#FFC93C; stroke-width:4; }
+.wh-sec{ stroke:#1A0840; stroke-width:1.6; transition:filter .15s; }
+.wheel.stopped .wh-sec:not(.win){ filter:saturate(.45) brightness(.7); }
+.wh-sec.win{ stroke:#fff; stroke-width:3; }
+.wh-ic{ font-size:13px; }
+.wh-lb{ fill:#fff; font-family:var(--f-display); font-weight:900; paint-order:stroke; stroke:rgba(20,6,50,.75); stroke-width:2.6px; letter-spacing:.02em; }
+.wh-hub{ fill:#FF7A1A; stroke:#fff; stroke-width:3; transform-box:fill-box; transform-origin:center; }
+.wheel.spinning .wh-hub{ animation:whHub .5s ease-in-out infinite alternate; }
+@keyframes whHub{ to{ transform:scale(1.1); fill:#FF9A3C; } }
+.wh-hubt{ fill:#fff; font-family:var(--f-display); font-weight:900; font-size:15px; letter-spacing:.04em; paint-order:stroke; stroke:#9A4A00; stroke-width:2px; pointer-events:none; }
+.wh-ptr{ fill:#fff; stroke:#1A0840; stroke-width:2.5; stroke-linejoin:round; filter:drop-shadow(0 2px 0 rgba(0,0,0,.4)); }
+.cine-v4.has-wheel .hold-zone:has(.wheel-btn) .hold-hint{ position:absolute; left:50%; right:auto; bottom:calc(100% + 4px); top:auto; translate:-50% 0; width:max-content; max-width:min(320px, 92vw); text-align:center; }
+.cine-v4.has-wheel .hold-zone.thrown .wheel-btn{ transform:scale(.0); }
+/* V4 "Wheels": no dice — the tray is gone, two wheels side by side (the attacker's on its side), the result line under them */
+.cine-v4.m4{ --tray-h:24px; --below:252px; }
+.cine-v4.m4 .tray{ visibility:hidden; }
+.m4-wheels{ display:flex; gap:12px; align-items:flex-end; justify-content:center; }
+.m4-wheels.rev{ flex-direction:row-reverse; }
+.wh-col{ display:flex; flex-direction:column; align-items:center; gap:4px; }
+.wh-cap{ font:900 13px/1 var(--f-display); letter-spacing:.08em; color:#fff; padding:4px 10px; border-radius:10px; background:rgba(15,4,36,.6); box-shadow:inset 0 0 0 2px var(--cap, #FFC93C); }
+.wh-col[data-team="tk"]{ --cap:var(--tk-hi, #C4B5FD); } .wh-col[data-team="mr"]{ --cap:var(--mr-hi, #FFD08A); } .wh-col[data-team="cn"]{ --cap:var(--cn-hi, #6EE7B7); }
+.cine-v4.m4 .wheel-btn{ width:158px; height:158px; }
+.cine-v4.m4:not(.def-turn) .hold-zone:not(.m4-done) .wh-d .wheel{ opacity:.5; filter:grayscale(.5); }
+.wh-def.your-turn{ animation:m3ping 1s ease-in-out infinite; border-radius:50%; }
+.m4-res{ font:900 16px/1.15 var(--f-display); color:#fff; text-align:center; max-width:92vw; min-height:20px; opacity:0; transition:opacity .15s; }
+.m4-res.on{ opacity:1; }
+.m4-res[data-res="ko"]{ color:#FFC93C; } .m4-res[data-res="counter"]{ color:#FF6B6B; } .m4-res[data-res="miss"], .m4-res[data-res="blocked"]{ color:#B9C3E0; }
+.cine-v4.m4 .hold-zone.m4-done .hold-btn{ transform:none; opacity:1; }
+@media (max-height:700px) and (max-width:999px){
+  .cine-v4.has-wheel{ --below:170px; } .cine-v4 .wheel-btn{ width:146px; height:146px; }
+  .cine-v4.m4{ --below:214px; } .cine-v4.m4 .wheel-btn{ width:136px; height:136px; }
+  .cine-swords{ font-size:34px; }
+}
+@media (min-width:1000px) and (min-height:600px){ .cine-v4 .wheel-btn{ width:200px; height:200px; } .cine-v4.m4 .wheel-btn{ width:190px; height:190px; } }
+/* ===== /wheel round ===== */
+/* wheel round (owner): the board marks row — 💫 · 🩸 (wounded only) · gold chevrons · ⭐ veteran · 🛡 defence bonus; no hearts;
+   one row at the foot of the piece's own square (it shrinks when it carries 4+ marks, never spills onto a neighbour) */
+.match.m3 .m3hs{ display:none !important; }
+.match.m3 .m3b.k-vet, .match.m3 .m3b.k-shield, .match.m3 .m3b.k-blood{ background:none; letter-spacing:0; filter:drop-shadow(0 0 1px rgba(0,0,0,.9)); }
+.match.m3 .u-v2 .m3bs:has(> .m3b:nth-child(4)){ --v2s:clamp(7px, calc(var(--sq) * .155), 10px); gap:0; }
+.v2f-chev{ display:inline-flex; align-items:center; gap:2px; }
+.v2f-chev svg{ width:30px; height:30px; overflow:visible; }
+.v2f-chev .ch{ fill:#FFC93C; stroke:#1A0838; stroke-width:2.2px; paint-order:stroke; stroke-linejoin:round; }
+.v2f-chev b{ font:900 18px/1 var(--f-display); color:#FFC93C; }
