@@ -3220,9 +3220,9 @@
       var marks = [];
       B.lift(ev.attId, true);
       var m3a = BC.m3ui && BC.m3ui.arrow && BC.m3ui.active && BC.m3ui.active();
-      var offArrow = m3a ? BC.m3ui.arrow(ev.from, ev.to) : null;          // V3 panel round: a red arrow, no filled squares
+      var offArrow = null;                                               // V3 round 7: no arrow — the red squares as before
       if (m3a && BC.m3ui.claim) BC.m3ui.claim('result', 800);              // the result holds the one message slot
-      if (!m3a) [[ev.from, 'ai-from'], [ev.to, 'ai-target']].forEach(function (x) { var el = sqEl(x[0]); if (el) { el.classList.add(x[1]); marks.push([el, x[1]]); } });
+      [[ev.from, 'ai-from'], [ev.to, 'ai-target']].forEach(function (x) { var el = sqEl(x[0]); if (el) { el.classList.add(x[1]); marks.push([el, x[1]]); } });
       if (V.boardWrap) V.boardWrap.dataset.npcFight = '1';
       B.flash(ev.defId);
       var txt = ev.killedDef ? T('fx.ko') : (ev.dmgDef ? '−' + ev.dmgDef + ' ❤' : (ev.dmgAtt ? T('fx.miss') + ' −' + ev.dmgAtt + ' ❤' : T('fx.miss')));

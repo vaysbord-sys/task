@@ -48,7 +48,7 @@ test('m3 panel: UI wiring — one message slot, the 2.8 s battle window, red arr
   assert.match(fx, /var M3_T = \{ aiThrow: 150, A: 600, roAtt: 620, dStart: 120, D: 750, cmp: 780, R: 1450,/);
   assert.match(fx, /var M3_AUTO = 2800 - M3_T\.aiThrow - M3_T\.tap\.minor;/);
   assert.match(fx, /hum\.indexOf\(ev\.side\) < 0 && hum\.indexOf\(dSide\) < 0\) return npcBoardFight/);
-  assert.match(hud, /BC\.m3ui\.arrow\(from, to\)/); assert.match(hud, /'data-testid': 'turn-chip'/);
+  assert.doesNotMatch(hud, /BC\.m3ui\.arrow\(/, 'round 7: no arrow — red path squares'); assert.match(hud, /'data-testid': 'turn-chip'/);
   assert.match(m3, /W \* 0\.45/); assert.match(m3, /flip = p\.x \+ Bd\.sq \/ 2 > W \* 0\.6/);
   assert.match(css, /color-mix\(in srgb, var\(--tk\) 35%, transparent\)/);
   ['m3.score.a11y', 'm3.npc.leave'].forEach(k => { assert.ok(BC.i18n.DICT.en[k] && BC.i18n.DICT.ru[k], k); assert.ok(!/[A-Za-z]/.test(BC.i18n.DICT.ru[k].replace(/\{[a-z]+\}/g, '')), k); });

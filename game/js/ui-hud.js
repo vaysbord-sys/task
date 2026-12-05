@@ -159,7 +159,10 @@
     if (m3c) {
       // V3 "Brawl" (QA #11, docs/V3-mechanics.md §2, §5): 2 ❤ (King 3), attack = rank (+1/+2/+3), defence +1 only at rank 5 — no class table
       var hp3 = p.hp != null ? p.hp : m3c.hp, hm3 = p.maxHp || m3c.hp;
-      root.appendChild(h('div.cc-hp4', ui().hpBar(hp3, hm3, { testid: 'cc-hpbar', armour: cls === 'K' ? p.armour !== false : null }), h('b.hpn', hp3 + '/' + hm3)));
+      var hz = h('div.cc-hp4.cc-hearts', { 'data-testid': 'cc-hearts' });                 // round 7: hearts, as on the board
+      if (BC.m3ui && BC.m3ui.heartsEl) hz.appendChild(BC.m3ui.heartsEl(Math.max(0, hp3)));
+      hz.appendChild(h('b.hpn', hp3 + '/' + hm3));
+      root.appendChild(hz);
       root.appendChild(h('div.lp-stats.cc-stats.cc-stats4.cc-m3', { 'data-testid': 'cc-m3-stats' },
         stat('sword', sgn(m3c.atk), T('char.atk'), 'attack'),
         stat('shield', sgn(m3c.def), T('char.def'), 'defence'),
@@ -195,7 +198,8 @@
       // V3 round 3 (owner: V2-style ranks): ⭐ per rank («⭐4» beyond 3), the V2 title, and the attack it adds (+1 per rank)
       if (m3c.rank) {
         var atkN = Math.min(m3c.rank, ((BC.data && BC.data.COMBAT_M3) || {}).RANK_ATK_MAX || 5);
-        ach.appendChild(h('span.ach.cc-title', { 'data-testid': 'cc-title' }, h('b', (BC.v2ui ? BC.v2ui.starsText(m3c.rank) : '⭐' + m3c.rank) + ' ' + T('rank.t' + Math.min(5, m3c.rank)))));
+        var chv = h('span.cc-chev'); if (BC.m3ui && BC.m3ui.chevSvg) chv.innerHTML = BC.m3ui.chevSvg(m3c.rank);   // round 7: V2 chevrons, not ⭐
+        ach.appendChild(h('span.ach.cc-title', { 'data-testid': 'cc-title' }, chv, h('b', (m3c.rank > 3 ? m3c.rank + ' ' : '') + T('rank.t' + Math.min(5, m3c.rank)))));
         ach.appendChild(h('span.ach.cc-atk', { 'data-testid': 'cc-rank-atk' }, h('b', '⚔ ' + T('m3.rank.atk', { n: atkN }))));
       }
       ach.appendChild(h('span.ach.cc-wins', { 'data-testid': 'cc-wins' }, h('b', T('m3.cc.wins', { n: m3c.wins }))));
@@ -274,6 +278,10 @@
     } });
     s.body.classList.add('cc-sheet');
     s.body.appendChild(charCardContent(info));
+    if (inMatch && M().state.m3) {                               // round 7 (owner): a big Close at the bottom, in thumb reach
+      s.body.classList.add('cc-m3card');
+      s.body.appendChild(h('div.cc-closebar', ui().btn('purple', T('btn.close'), function () { s.close(); }, { class: 'cc-close wide', 'data-testid': 'cc-close' })));
+    }
     return s;
   }
   function infoForPiece(p, state) {
@@ -725,21 +733,21 @@
   function aiHold(k) { return Math.max(1200, aiPv('previewAttack', 1100)) * Math.max(k, 0.75); }
   function strikePreview(st, p, from, to, k) {
     S.board.decorate({ targets: [], hint: [], last: M().meta.lastMove, lastAt: M().meta.lastMoveAt });
-    if (BC.m3ui && BC.m3ui.on(st)) {                          // panel round: a 3 px red arrow actor → target, the name on the board edge
-      var offA = BC.m3ui.arrow(from, to), offN = function () {};
-      try { var chN = ui().charOf(p, st); if (chN && chN.name) offN = BC.m3ui.edgeName(from, chN.name); } catch (e) { /* no card data */ }
-      if (S.boardWrap) S.boardWrap.dataset.aiPreview = 'strike';
-      return A().delay(aiHold(k)).then(function () { offA(); offN(); if (S && S.boardWrap) delete S.boardWrap.dataset.aiPreview; });
-    }
     var marks = [];
     var mark = function (i, cls) { var q = S.board.squares[i]; if (q) { q.classList.add(cls); marks.push([q, cls]); } };
     mark(from, 'ai-from');
     var U = BC.util, n = st.size || 8;
     attackPath(st, U.sqToIdx(from, n), U.sqToIdx(to, n), p).forEach(function (i) { mark(U.idxToSq(i, n), 'ai-path'); });
     mark(to, 'ai-target');
-    try { var ch = ui().charOf(p, st); if (ch && ch.name) floatText(p.id, ch.name, 'ai-name'); } catch (e) { /* no card data */ }
+    // V3 round 7 (owner): no arrow any more — the old path squares (translucent red) + the target (saturated red), and the
+    // attacker's name (V3: on the board edge above its file, so it never covers a square; V1/V2: floating over the piece)
+    var offN = function () {};
+    try {
+      var ch = ui().charOf(p, st);
+      if (ch && ch.name) { if (BC.m3ui && BC.m3ui.on(st) && BC.m3ui.edgeName) offN = BC.m3ui.edgeName(from, ch.name); else floatText(p.id, ch.name, 'ai-name'); }
+    } catch (e) { /* no card data */ }
     if (S.boardWrap) S.boardWrap.dataset.aiPreview = 'strike';
-    return A().delay(aiHold(k)).then(function () { marks.forEach(function (x) { x[0].classList.remove(x[1]); }); if (S && S.boardWrap) delete S.boardWrap.dataset.aiPreview; });
+    return A().delay(aiHold(k)).then(function () { offN(); marks.forEach(function (x) { x[0].classList.remove(x[1]); }); if (S && S.boardWrap) delete S.boardWrap.dataset.aiPreview; });
   }
   function aiPreview(action) {
     if (!S) return Promise.resolve();

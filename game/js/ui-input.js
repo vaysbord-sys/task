@@ -40,9 +40,17 @@
     var B = scr.board, el = B.el;
     var down = null, lpTimer = 0, lpFired = false;
 
+    var lastTap = null;
     function tapAt(sq, unitId) {
       var m = M(), s = m.state;
       if (!s || s.over) return;
+      // V3 round 7 (owner): a double tap on an ENEMY piece or an NPC opens its info card (own pieces: tap, then tap again)
+      var now = Date.now(), dbl = lastTap && lastTap.sq === sq && now - lastTap.t < 450;
+      lastTap = dbl ? null : { sq: sq, t: now };
+      if (dbl && s.m3) {
+        var pc = sq ? pieceAt(s, sq) : null;
+        if (pc && (pc.npc || pc.side !== s.turn || (s.cfg && s.cfg.human && s.cfg.human.indexOf(pc.side) < 0))) { B.hideTag(); scr.openCard(pc.id); return; }
+      }
       if (s.m3 && BC.m3ui && BC.m3ui.tap(sq)) return;          // V3 "Brawl": spell aim, drop squares, the action fan, the promotion pick
       var piece = sq ? pieceAt(s, sq) : null;
       if (!m.myTurn()) {

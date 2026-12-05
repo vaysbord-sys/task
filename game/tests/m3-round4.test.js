@@ -84,7 +84,7 @@ test('m3 r4 6: badges — at most 2 inside the square (status, then "+N"); 💫 
   assert.equal(kinds[0][0], 'daze');
   assert.equal(U3.ST_ORDER[0], 'daze');
   const css = rd('css/m3.css');
-  assert.match(css, /\.match\.m3 \.u-v2\{ top:2%; bottom:auto;[^}]*overflow:hidden; \}/);
+  assert.match(css, /\.match\.m3 \.u-v2\{ top:auto; bottom:1px;[^}]*overflow:hidden; \}/, "round 7: the row sits at the feet");
   assert.match(m3src(), /if \(max && kinds\.length > 2\) kinds = kinds\.slice\(0, 1\)\.concat\(\[\['more', kinds\.length - 1\]\]\);/);
   assert.match(rd('js/ui-hud.js'), /'data-testid': 'cc-daze'/);
   const ru = BC.i18n.DICT.ru;

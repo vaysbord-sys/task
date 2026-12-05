@@ -3204,18 +3204,23 @@
     }
   }
   function m3NpcCount(s) { let n = 0; for (let i = 0; i < s.board.length; i++) if (s.board[i] && s.board[i].npc) n++; return n; }
-  /** the drop square: empty, dry, no event cell, not next to a King; the middle ranks first (seeded) */
+  /** the drop square: empty, dry, no event cell, not next to a King. V3 round 7 (owner): EQUIDISTANT from both armies — the
+   *  empty square minimising |distance to the nearest p1 piece − distance to the nearest p2 piece| (Chebyshev), ties to the
+   *  one nearest the board centre, then a seeded pick */
   function m3NpcSquare(s) {
-    const N = s.size, k1 = kingIdx(s, 'p1'), k2 = kingIdx(s, 'p2'), mid = [], all = [];
+    const N = s.size, k1 = kingIdx(s, 'p1'), k2 = kingIdx(s, 'p2'), A1 = [], A2 = [];
+    for (let t = 0; t < s.board.length; t++) { const q = s.board[t]; if (q && !q.npc) (q.side === 'p1' ? A1 : q.side === 'p2' ? A2 : []).push(t); }
+    const near = function (arr, t) { let d = Infinity; for (let i = 0; i < arr.length; i++) { const x = cheb(s, arr[i], t); if (x < d) d = x; } return d; };
+    let best = [], bk = null;
     for (let t = 0; t < s.board.length; t++) {
       if (s.board[t] || terrain(s).water[t] || (s.m3.cell[t] & 15)) continue;
       if ((k1 >= 0 && cheb(s, k1, t) <= 1) || (k2 >= 0 && cheb(s, k2, t) <= 1)) continue;
-      const r = Math.floor(t / N);
-      all.push(t);
-      if (r >= N / 2 - 2 && r < N / 2 + 2) mid.push(t);
+      const r = Math.floor(t / N), c = t % N, d1 = near(A1, t), d2 = near(A2, t);
+      const gap = d1 === Infinity || d2 === Infinity ? N : Math.abs(d1 - d2), cen = (2 * r - (N - 1)) * (2 * r - (N - 1)) + (2 * c - (N - 1)) * (2 * c - (N - 1));
+      const cmp = bk == null ? -1 : (gap - bk[0]) || (cen - bk[1]);
+      if (cmp < 0) { best = [t]; bk = [gap, cen]; } else if (cmp === 0) best.push(t);
     }
-    const pool = mid.length ? mid : all;
-    return pool.length ? pool[Math.floor(m3rnd(s) * pool.length)] : -1;
+    return best.length ? best[Math.floor(m3rnd(s) * best.length)] : -1;
   }
   /** round 5 (owner): hiring an NPC — any own piece whose capture pattern reaches it, for NPC[kind].hire coins; guaranteed */
   function m3HireWhy(s, a, d) {

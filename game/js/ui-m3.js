@@ -94,12 +94,12 @@
   function badgeKinds(p, st, max) {
     if (p && p.npc) return [['npc', p.npc.kind]];                  // panel round: an NPC shows its kind emoji and nothing else
     if (!p || !p.m3) return [];
-    if (BUDGET1()) {                                                   // panel round: 1 mark per piece — 💫 > 🎯 (a glow ring, no badge) > ⭐N
-      if (st && st.daze) return [['daze', 1]];
-      if (p.fame) return [];
-      if (p.m3.rank) return [['stars', p.m3.rank]];
-      if ((p.m3.promoted || p.promoted) && p.cls !== 'K' && p.cls !== 'P') return [['cls', p.cls]];
-      return [];
+    if (BUDGET1()) {                                                   // round 7 (owner): one delicate row at the piece's feet —
+      var o1 = [];                                                     // 💫, rank chevrons (V2 style), then the hearts (badgesEl);
+      if (st && st.daze) o1.push(['daze', 1]);                          // 🎯 stays a glow ring on the figure
+      if (p.m3.rank) o1.push(['chev', p.m3.rank]);
+      else if ((p.m3.promoted || p.promoted) && p.cls !== 'K' && p.cls !== 'P') o1.push(['cls', p.cls]);
+      return o1;
     }
     var out = [], m = p.m3, s3 = m.st || {};
     var flags = { bounty: !!p.fame, daze: !!(st && st.daze), bound: !!s3.bound, stun: !!s3.stun, mired: !!(st && st.mired), curse: !!s3.curse, recover: !!(st && st.recover) || p.recov != null };
@@ -123,7 +123,20 @@
     var C = (BC.data && BC.data.COMBAT_M3) || {};
     return T('m3.rank.up', { stars: starsText(r), title: T('rank.t' + Math.min(5, r)), n: Math.min(r, C.RANK_ATK_MAX || 5) });
   }
-  function badgeKey(p, st, max) { return p && p.m3 ? badgeKinds(p, st, max).map(function (x) { return x[0] + x[1]; }).join(',') + (m3Legend(p) ? '|L' : '') + (p.m3.hist != null ? '|H' : '') : ''; }
+  function badgeKey(p, st, max) { return p && p.m3 ? badgeKinds(p, st, max).map(function (x) { return x[0] + x[1]; }).join(',') + (m3Legend(p) ? '|L' : '') + (p.m3.hist != null ? '|H' : '') + (BUDGET1() ? '|hp' + p.hp + '/' + p.maxHp : '') : ''; }
+  /** round 7 (owner): V2's rank chevrons (^ stacked like a military rank), 1–3; beyond 3 the three chevrons + the number */
+  function chevSvg(n) {
+    var k = Math.min(3, Math.max(1, n)), ys = k === 1 ? [8] : k === 2 ? [4.5, 11.5] : [1.5, 8, 14.5], d = '';
+    ys.forEach(function (y) { d += 'M2.5 ' + (y + 6.5) + 'L12 ' + y + 'l9.5 6.5v3.6L12 ' + (y + 3.6) + 'l-9.5 6.5z'; });
+    return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="ch" d="' + d + '"/></svg>';
+  }
+  var HEART_D = 'M12 21.2s-7.6-4.6-9.6-9.3C1.1 8.7 3.1 4.8 6.7 4.8c2 0 3.4 1.1 4.3 2.6h2c.9-1.5 2.3-2.6 4.3-2.6 3.6 0 5.6 3.9 4.3 7.1-2 4.7-9.6 9.3-9.6 9.3z';
+  /** round 7 (owner): tiny hearts, one per heart LEFT (a lost life removes one) — replaces the wide HP bar in V3 */
+  function heartsEl(hp) {
+    var w = h('span.m3hs', { 'data-testid': 'm3-hearts', 'data-hp': String(hp) });
+    for (var i = 0; i < hp; i++) { var sp = h('i.m3h'); sp.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="' + HEART_D + '"/></svg>'; w.appendChild(sp); }
+    return w;
+  }
   function m3Legend(p) { return !!(p && p.m3 && p.m3.rank >= 4 && p.cls !== 'K'); }
   /** the fan's chip centres (board px) above the target square, clamped inside the board */
   function fanPlace(x, y, sq, n, bs, chip) {
@@ -1147,13 +1160,14 @@
   function statusAt(s, sq) { try { return E().m3.statusOf(s, sq); } catch (e) { return null; } }
   /* round 4 (owner): every badge stays inside its own square — at most 2 compact badges (⭐N, 🩸N) and a "+N" overflow */
   function badgesEl(p, st, max) {
-    var kinds = badgeKinds(p, st, max);
-    if (!kinds.length) return null;
+    var kinds = badgeKinds(p, st, max), hearts = BUDGET1() && p && (p.m3 || p.npc) && p.hp > 0;
+    if (!kinds.length && !hearts) return null;
     if (max && kinds.length > 2) kinds = kinds.slice(0, 1).concat([['more', kinds.length - 1]]);
     var row = h('span.v2bs.m3bs', { 'data-testid': 'm3-badges' });
     kinds.forEach(function (x) {
       var kd = x[0], n = x[1], el;
-      if (kd === 'stars') el = h('span.v2b.k-stars.m3b', { 'data-kind': 'stars', 'data-n': String(n), title: T('rank.t' + Math.min(5, n)) }, h('b', max ? (n > 1 ? '⭐' + n : '⭐') : starsText(n)));
+      if (kd === 'chev') { el = h('span.v2b.k-chev.m3b', { 'data-kind': 'chev', 'data-n': String(n), title: T('rank.t' + Math.min(5, n)) }); el.innerHTML = chevSvg(n) + (n > 3 ? '<b>' + n + '</b>' : ''); }
+      else if (kd === 'stars') el = h('span.v2b.k-stars.m3b', { 'data-kind': 'stars', 'data-n': String(n), title: T('rank.t' + Math.min(5, n)) }, h('b', max ? (n > 1 ? '⭐' + n : '⭐') : starsText(n)));
       else if (kd === 'npc') el = h('span.v2b.k-npc.m3b', { 'data-kind': 'npc', 'data-n': '1', title: T('m3.npc.' + n) }, (BC.data.COMBAT_M3.NPC[n] || {}).icon || '🌀');
       else if (kd === 'more') el = h('span.v2b.k-more.m3b', { 'data-kind': 'more', 'data-n': String(n) }, '+' + n);
       else if (kd === 'cls') el = h('span.v2b.k-cls.m3b', { 'data-kind': 'cls', 'data-n': n, title: T('cls.' + n) }, { Q: '♛', R: '♜', B: '♝', N: '♞' }[n] || n);
@@ -1161,13 +1175,14 @@
       else el = h('span.v2b.k-' + kd + '.m3b.st', { 'data-kind': kd, 'data-n': '1', title: T(ST_KEY[kd]) }, ST_ICON[kd]);
       row.appendChild(el);
     });
+    if (hearts) row.appendChild(heartsEl(p.hp));
     row.setAttribute('aria-label', kinds.map(function (x) { return x[0] + (x[1] > 1 ? ' ' + x[1] : ''); }).join(', '));
     return row;
   }
 
   return { m3ui: {
     on: on, mount: mount, unmount: unmount, sizes: sizes, banner: banner, topBar: topBar, refresh: refresh, deco: deco, tap: tap, extendSel: extendSel,
-    msg: msg, claim: claim, genLine: genLine, genOk: genOk, GEN_GAP: GEN_GAP, arrow: arrow, edgeName: edgeName, MSG: MSG, MSG_MS: MSG_MS,
+    msg: msg, claim: claim, genLine: genLine, genOk: genOk, GEN_GAP: GEN_GAP, arrow: arrow, edgeName: edgeName, chevSvg: chevSvg, heartsEl: heartsEl, MSG: MSG, MSG_MS: MSG_MS,
     withKing: withKing, badgesEl: badgesEl, badgeKey: badgeKey, badgeKinds: badgeKinds, statusAt: statusAt, openPicker: openPicker, wrapPlay: wrapPlay,
     // pure parts (tests)
     chipText: chipText, ticks: ticks, fmt: fmt, starsText: starsText, rankUpText: rankUpText, schedOf: schedOf, fanPlace: fanPlace, kingBeat: kingBeat, kingText: kingText, eventRule: eventRule,
