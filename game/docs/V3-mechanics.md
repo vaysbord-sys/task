@@ -7,6 +7,22 @@
 - **Throughout:** ranks with names, class promotion and the elixir. About 75 % of attacks kill, so matches stay short.
 - **Requirements:** playable on a 360 px phone, historically flavoured, no real-world brands.
 
+## Panel round (2026-12-05) — overrides the older text below
+
+Owner: «слишком много всего, не понять, что происходит». Goal: readability, pace, decisive endings. Weather, spells and phase banners stay **off**.
+1. **Battles:** the V3 window lasts **2.8 s × speedK** (AI throw 0.15 s, dice down by 0.9 s, result 1.6 s, auto-close 2.8 s; tap skips; `M3_T` / `M3_AUTO` in `ui-fx.js`, `timing.js` untouched). An untouched plain human strike throws at once; with an option row the dial waits 0.9 s. The window opens **only when the human attacks or defends**; AI-vs-NPC fights resolve on the board in 0.8 s (red arrow + result floater).
+2. **NPCs are passive** (no `aggro`): kill for the purse or hire. `NPC.total` 3, `NPC.at` 1:00 / 1:35 / 2:10 (scaled with the clock), `NPC.max` 2 on board, every NPC still standing **leaves at 3:00** (`NPC.leave`, event `m3npcLeave`).
+3. **One message channel** (`m3ui.msg`): one slot, battle result 5 > bounty / hunt 4 > NPC appear / hire 3 > afford 2 > quip 1; banner 1.6 s, bubble 2.2 s; a quip waiting > 1 s is dropped. Generals speak only at match start, bounty / hunt, rank 3 and match end, one at a time, ≤ 1 per 12 s (`genLine`). The NPC bubble stays inside the board (flips left on f–h, max-width 45 %).
+4. **Wrong information removed:** fog / robbing / storm quips deleted (`data-v3.js`, `docs/V3-quips.js`, the «Туман рассеивается» start line); with `WX.off` the progress bar shows only the next NPC mark.
+5. **Score chip** «14 : 11» (material + bounty, yours first) next to the clock; in the last 30 s the side behind pulses red.
+6. **Less overlay text:** no afford card (the shop portrait pulses gold 3× in 1.2 s + coin ding); «ТВОЙ ХОД» is a 0.8 s chip on your general's panel; no enemy elixir pips.
+7. **One board mark per piece** (`UI.badges1`): 💫 > 🎯 (gold glow ring, no badge, no "+2" — the bonus is in the battle window) > ⭐N. An NPC: dashed grey square border + its 14 px emoji only.
+8. **Sides:** army tint 35 %; the AI preview is a 3 px red arrow actor → target (no filled squares), the attacker's name on the board edge.
+9. **Cut:** the recovery rule (§9) is deleted — daze is the only "can't act" rule. **Recruit is off** by `RECRUIT.off: true` (code kept; `false` restores it): no recruit action, no DECEPTION row against a piece, no need chip (hiring an NPC stays).
+10. **Re-sim** (24 veteran games, 4:00, sim clock 1.5 s per ply + 2.8 s per window + 0.8 s per board fight): **78.8 plies** (was 41), regicide **50 %** / time-up 50 % (was 4 % / 96 %), **29.4 windows per match (max 39) — the ≤ 12 target is missed** (every p1–p2 fight has the human in it; cutting it needs a rule change), 0.7 on-board NPC fights, NPC attacks 0, NPC hires 2.2 per match, coins in 57.8 per side (kills 56.7, purses 1.1; 32.9 spent, 7.1 lost to the cap), 2.67 drops per side. Regicide is well above 20 %, so no end-phase rule is added. Playwright (dist, 360 × 740 RU, one veteran match): ≤ 1 transient message on screen at any sample, 0 NPC bubbles outside the board, AI windows 2.80–2.85 s, human windows 3.7 s (0.9 s option wait).
+
+Not done (judged out): Crown Siege / Final Clash / kz-kTrop end-phase changes, 1 s spotlight, class glyph on every piece, economy retune, NPC target telegraph, 2 NPC kinds, Recruit reach buff, MVP end screen, removing quips.
+
 **Scope and selection:**
 - V3 is the third value of the Mechanics toggle: `cfg.mech === 'v3'`.
 - **Default (round 3):** `SETTINGS0.mech = 'v3'` and `normMech` falls back to `'v3'`. Every saved settings object is moved to V3 **once** (flag `settings.mechR3`, applied after the older `mechV3` move to V1); an explicit V1 / V2 pick made after that is saved with the flag and sticks.

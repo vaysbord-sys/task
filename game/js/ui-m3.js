@@ -46,6 +46,7 @@
   // round 4: 💫 = dazed (wounded: sits out its side's next turn; never the King); the Kamikaze stun is 🌀
   var ST_ORDER = ['daze', 'bounty', 'bound', 'stun', 'mired', 'curse', 'recover'];   // round 5: 🎯 = a named veteran (bounty), no Robbed
   var ST_ICON = { bounty: '🎯', daze: '💫', bound: '⛓', stun: '🌀', mired: '🟫', curse: '💀', recover: '🔄' };
+  function BUDGET1() { var U = BC.data && BC.data.COMBAT_M3 && BC.data.COMBAT_M3.UI; return !U || U.badges1 !== false; }   // panel round: one board mark per piece
   var ST_KEY = { bounty: 'm3.st.bounty', daze: 'm3.st.daze', bound: 'm3.st.bound', stun: 'm3.st.stunned', mired: 'm3.st.mired', curse: 'm3.st.cursed', recover: 'm3.st.recover' };
 
   /** round 3: the schedule of a match of totalMs (no clock: the 3:00 table) — E.m3.sched / schedFor scale CM.SCHED */
@@ -69,6 +70,11 @@
       v = the mark in ms (or plies when byPly) */
   function ticks(totalMs, byPly) {
     var SC = schedOf(byPly ? null : totalMs), out = [], N = byPly ? SC.ply.end : SC.T, at = function (ms) { return byPly ? SC.plyOf(ms) : ms; };
+    if (BC.data.COMBAT_M3.WX.off) {          // panel round: no event / grant ticks while WX.off — only the NPC marks (tick() shows the next)
+      var NP = BC.data.COMBAT_M3.NPC;
+      if (NP && NP.on && SC.npcAt) for (var q = 0; SC.npcAt(q) < Infinity && at(SC.npcAt(q)) < N; q++) out.push({ at: at(SC.npcAt(q)) / N, kind: 'npc', v: at(SC.npcAt(q)) });
+      return out;
+    }
     ['brawl', 'recruit', 'mayhem'].forEach(function (ph) { out.push({ at: at(SC.ms[ph]) / N, kind: 'phase', v: at(SC.ms[ph]), phase: ph }); });
     if (!BC.data.COMBAT_M3.WX.off) for (var k = 0; at(SC.slotMs(k)) < N; k++) out.push({ at: at(SC.slotMs(k)) / N, kind: 'weather', v: at(SC.slotMs(k)) });
     return out;
@@ -86,7 +92,15 @@
   }
   /** a piece's V3 status kinds, in the §11 priority order (at most `max`), then its rank stars and missing hearts */
   function badgeKinds(p, st, max) {
+    if (p && p.npc) return [['npc', p.npc.kind]];                  // panel round: an NPC shows its kind emoji and nothing else
     if (!p || !p.m3) return [];
+    if (BUDGET1()) {                                                   // panel round: 1 mark per piece — 💫 > 🎯 (a glow ring, no badge) > ⭐N
+      if (st && st.daze) return [['daze', 1]];
+      if (p.fame) return [];
+      if (p.m3.rank) return [['stars', p.m3.rank]];
+      if ((p.m3.promoted || p.promoted) && p.cls !== 'K' && p.cls !== 'P') return [['cls', p.cls]];
+      return [];
+    }
     var out = [], m = p.m3, s3 = m.st || {};
     var flags = { bounty: !!p.fame, daze: !!(st && st.daze), bound: !!s3.bound, stun: !!s3.stun, mired: !!(st && st.mired), curse: !!s3.curse, recover: !!(st && st.recover) || p.recov != null };
     ST_ORDER.forEach(function (kd) { if (flags[kd] && out.length < (max || 2)) out.push([kd, 1]); });
@@ -157,6 +171,33 @@
     var shift = (out || []).length ? 1800 : 0;
     return [king].concat((out || []).map(function (x) { return Object.assign({}, x, { delayMs: (x.delayMs || 0) + shift }); }));
   }
+  /** panel round: the generals speak only at match start, bounty / hunt, rank 3 and match end — one general at a time, at most
+   *  once every GEN_GAP ms. → {item (a genBubble item), pri} | null. Pure but for the clock (now) and the lines data. */
+  var GEN_GAP = 12000, genAt = -1e9;
+  function genOk(now) { now = now == null ? Date.now() : now; if (now - genAt < GEN_GAP) return false; genAt = now; return true; }
+  function genLine(prev, events, state, bottom, now) {
+    if (!on(state)) return null;
+    var ev = events || [], L = BC.lines, pick = function (arr, salt) { return arr && arr.length ? arr[((state.cfg.seed || 0) + state.ply + salt) % arr.length] : null; };
+    var say = function (side, key, mood) {
+      var army = state.players[side].army, en = '', ru = '';
+      try { en = L.say(army, key, (state.cfg.seed || 0) + ':' + state.ply + ':' + key, 'en'); ru = L.say(army, key, (state.cfg.seed || 0) + ':' + state.ply + ':' + key, 'ru'); } catch (e) { en = ''; }
+      return en ? { side: side, army: army, mood: mood, role: 'line', text: { en: en, ru: ru || en }, ttlMs: MSG_MS.bubble, scenario: 'm3.' + key } : null;
+    };
+    var it = null, pri = 'quip';
+    var hunt = ev.filter(function (e) { return e.t === 'm3hunt'; })[0];
+    var star = ev.filter(function (e) { return e.t === 'm3bounty' || (e.t === 'm3rank' && e.rank === 3 && e.delta > 0); })[0];
+    if (state.over) {
+      var won = state.over.winner === bottom;
+      it = say(bottom, won ? 'victory' : 'defeat', won ? 'gloat' : 'despair');
+    } else if (hunt && (hunt.side === 'p1' || hunt.side === 'p2')) { it = say(hunt.side, 'bigCapture', 'gloat'); pri = 'bounty'; }
+    else if (star && (star.side === 'p1' || star.side === 'p2')) {
+      var army = state.players[star.side].army, Q = (V3().QUIPS || {})[army] || (V3().QUIPS || {})._default || {}, row = pick(Q.rankUp, 7);
+      if (row) it = { side: star.side, army: army, mood: row[0], role: 'line', text: { en: row[1], ru: row[2] }, ttlMs: MSG_MS.bubble, scenario: 'm3.rank3' };
+      pri = 'bounty';
+    }
+    if (!it || !it.text.en || !genOk(now)) return null;
+    return { item: it, pri: pri };
+  }
   /** a spell's / event's rule line with its placeholders filled */
   function eventRule(kind, dir) {
     var ev = (V3().EVENTS || {})[kind]; if (!ev) return '';
@@ -224,11 +265,13 @@
     var prog = h('div.m3-prog', { 'data-testid': 'phase-progress', 'aria-hidden': 'true' }, h('i.m3-fill'));
     var byPly = !totalMs(s);
     ticks(totalMs(s), byPly).forEach(function (t) { var el = h('i.m3-tick.k-' + t.kind); el.style.left = (t.at * 100).toFixed(2) + '%'; el.dataset.v = String(t.v); prog.appendChild(el); });
+    var score = h('div.m3-score.stroke-sm', { 'data-testid': 'score-chip', 'aria-live': 'off' }, h('b.sc-you'), h('i', ':'), h('b.sc-foe'));
     top.appendChild(chip);
+    top.appendChild(score);
     top.appendChild(view);
     top.appendChild(menuWrap);
     top.appendChild(prog);
-    if (X) X.top = { chip: chip, prog: prog, view: view };
+    if (X) X.top = { chip: chip, prog: prog, view: view, score: score };
     tick();
   }
   function paintView(btn) {
@@ -259,9 +302,25 @@
       t.classList.remove('soon');
     });
     if (next && el != null && +next.dataset.v - el <= 6000) next.classList.add('soon');
+    Array.prototype.forEach.call(X.top.prog.querySelectorAll('.m3-tick.k-npc'), function (t) { t.classList.toggle('next', t === next); });   // panel round: only the next NPC mark
+    paintScore(s, l);
     // your Spell ring fills toward the next charge (minute marks)
     var ring = X.ctx.root && X.ctx.root.querySelector('.banner .m3-spell');
     if (ring) ring.style.setProperty('--pct', String(spellPct(s, ring.dataset.side)));
+  }
+  /** panel round: the live score chip «14 : 11» (material + bounty; yours first) — the side behind pulses red in the last 30 s */
+  function scoreOf(s) { try { return E().m3.score(s); } catch (e) { return null; } }
+  function paintScore(s, l) {
+    var el = X && X.top && X.top.score; if (!el) return;
+    var sc = scoreOf(s); if (!sc) return;
+    var me = mySide(), fo = other(me), a = sc[me].total, b = sc[fo].total;
+    var you = el.querySelector('.sc-you'), foe = el.querySelector('.sc-foe');
+    if (you.textContent !== String(a)) you.textContent = String(a);
+    if (foe.textContent !== String(b)) foe.textContent = String(b);
+    you.dataset.team = ui().team(me, s); foe.dataset.team = ui().team(fo, s);
+    var late = l != null && l <= 30000 && !s.over;
+    you.classList.toggle('behind', late && a < b); foe.classList.toggle('behind', late && b < a);
+    el.setAttribute('aria-label', T('m3.score.a11y', { a: a, b: b }));
   }
   function spellPct(s, side) {
     var info = E().m3.spell(s, side || mySide());
@@ -304,6 +363,7 @@
         h('span.m3-ic', SPELL_ICON[sp.id] || '✨'));
       ring.addEventListener('click', function (e) { e.stopPropagation(); sound('tap'); toast(T('m3.spell.foe', { name: spName }) + (spellInfo ? ' · ' + Lp(spellInfo.rule) : '') + ' · ' + T('m3.spell.random')); });
       if (!BC.data.COMBAT_M3.SPELL.off) ind.appendChild(ring);
+      if (BC.data.COMBAT_M3.SPELL.off) return;            // panel round: no enemy elixir pips (and no spell ring) — nothing to read there
       var dots = h('div.b-pips.m3-dots' + (full ? '.full' : '') + (locked ? '.locked' : ''), { 'data-testid': 'pips-' + side, 'data-value': String(P.elixir), 'aria-label': T('elixir.a11y', { n: P.elixir }) });
       for (var i = 0; i < max; i++) dots.appendChild(h('i.pip' + (i < P.elixir ? '.on' : '')));
       ind.appendChild(dots);
@@ -344,6 +404,7 @@
       h('i.m3-coin'), h('b', String(P.gold))));
     head.appendChild(h('span.m3-shop-n.stroke-sm', { 'data-testid': 'res-slots', title: T('m3.res.slots', { n: res.slots }) }, '⚑' + res.slots));
     shop.appendChild(head);
+    affordCheck(s, side, res, army);
     var row = h('div.m3-shop-r');
     res.options.forEach(function (o) {
       var lit = o.affordable && myTurn(), u = resUnit(army, o.cls);
@@ -355,32 +416,32 @@
         b.appendChild(im);
       } else { var g = h('span.m3-ri-g', { 'aria-hidden': 'true' }); if (BC.glyphs) BC.glyphs.put(g, BC.glyphs.svg(o.cls, ui().team(side, s))); else g.textContent = o.cls; b.appendChild(g); }
       if (!o.affordable) b.appendChild(h('i.m3-ri-l', { 'aria-hidden': 'true' }, '🔒'));
+      var pa = pingOf(side, o.cls);
+      if (pa >= 0 && !reduced()) { b.classList.add('ping'); b.style.animationDelay = (-pa) + 'ms'; }
       b.appendChild(h('b.m3-ri-p.stroke-sm', String(o.price)));
       b.addEventListener('click', function (e) { e.stopPropagation(); tapReserveCls(o.cls, side); });
       row.appendChild(b);
     });
     shop.appendChild(row);
-    affordCheck(s, side, res, army);
     return shop;
   }
   /** owner round 5: each time a reserve unit BECOMES affordable, a short card with its portrait: «Можно нанять: <name> — <price> 🪙» */
+  /** owner round 5 → panel round: each time a reserve unit BECOMES affordable its shop portrait pulses gold 3× over 1.2 s with a
+   *  coin ding (no card over the board). X.ping survives a widget rebuild inside those 1.2 s (negative animation delay). */
   function affordCheck(s, side, res, army) {
     if (!X) return;
     var seen = X.afford || (X.afford = {}), key = side, was = seen[key] || {}, now = {}, fresh = [];
     res.options.forEach(function (o) { if (o.affordable) { now[o.cls] = true; if (!was[o.cls]) fresh.push(o); } });
     seen[key] = now;
     if (!fresh.length || !X.affordInit) { X.affordInit = true; if (!fresh.length) return; }
-    var o = fresh.sort(function (a, b) { return b.price - a.price; })[0], u = resUnit(army, o.cls);
-    var wrap = X.ctx && (X.ctx.boardWrap || (X.ctx.root && X.ctx.root.querySelector('.board-wrap')));
-    if (!wrap) { toast(T('m3.afford', { name: u.name, n: o.price })); return; }
-    var old = wrap.querySelector('.m3-afford'); if (old) old.remove();
-    var card = h('div.m3-afford', { 'data-testid': 'afford-card', role: 'status' },
-      u.art ? h('img.m3-af-img', { alt: '', src: u.art }) : h('span.m3-af-g', T('cls.' + o.cls)),
-      h('span.m3-af-t.stroke-sm', T('m3.afford', { name: u.name, n: o.price })));
-    var im = card.querySelector('img'); if (im) im.onerror = function () { im.remove(); };
-    wrap.appendChild(card);
+    var o = fresh.sort(function (a, b) { return b.price - a.price; })[0];
+    X.ping = { side: side, cls: o.cls, t0: Date.now() };
     sound('gold');
-    setTimeout(function () { card.classList.add('out'); setTimeout(function () { if (card.parentNode) card.remove(); }, 400); }, 2600);
+    void army;
+  }
+  function pingOf(side, cls) {
+    var pg = X && X.ping; if (!pg || pg.side !== side || pg.cls !== cls) return -1;
+    var age = Date.now() - pg.t0; return age < 1200 ? age : -1;
   }
   function tapReserveCls(cls, side) {
     var s = S(); if (!on(s)) return;
@@ -867,18 +928,101 @@
     w._m3 = true; w._orig = orig;
     BC.fx.play = w;
   }
-  /** round 5 (owner): an NPC's comic line in a small speech bubble beside its square (~2.4 s) */
-  function npcSay(ev, sq) {
-    if (!ev || !ev.say || !sq || !X || !X.ctx || !X.ctx.boardWrap) return;
-    var Bd = B(); if (!Bd || !Bd.xy) return;
-    var p = Bd.xy(sq), txt = lang() === 'ru' ? ev.say.ru : ev.say.en;
-    var b = h('div.npc-say.stroke-sm', { 'data-testid': 'npc-say' }, txt);
-    var W = Bd.sq * (S().size || 8), cx = Math.max(64, Math.min(W - 64, p.x + Bd.sq / 2));   // stays on the board
-    b.style.left = Math.round(cx) + 'px'; b.style.top = Math.round(p.y < Bd.sq ? p.y + Bd.sq * 1.9 : p.y) + 'px';
+  // ---------------------------------------------------------------- panel round: ONE message channel on the board
+  /* Owner: «слишком много всего, не понять, что происходит». One slot, by priority: battle result 5 > bounty / hunt 4 >
+     NPC appear / hire 3 > afford 2 > quip 1. A banner holds it 1.6 s, a bubble 2.2 s. A higher message replaces the current
+     one; a lower one waits (a quip at most 1 s, anything else 2.5 s) or is dropped. o = {pri, type:'banner'|'bubble', ms,
+     show() → element | null (holds the slot) | false (nothing shown), kill(el)} */
+  var MSG = { result: 5, bounty: 4, npc: 3, afford: 2, quip: 1 }, MSG_MS = { banner: 1600, bubble: 2200 };
+  function msg(o) {
+    if (!X) return false;
+    o.p = typeof o.pri === 'number' ? o.pri : (MSG[o.pri] || 1);
+    o.at = Date.now(); o.ms = o.ms != null ? o.ms : MSG_MS[o.type || 'banner'];
+    var cur = X.slot;
+    if (cur && Date.now() < cur.until) {
+      if (cur.p >= o.p) { (X.mq = X.mq || []).push(o); X.mq.sort(function (a, b) { return b.p - a.p; }); return false; }
+      msgDrop();
+    }
+    return msgShow(o);
+  }
+  function msgShow(o) {
+    var el = null;
+    try { el = o.show ? o.show() : null; } catch (e) { console.warn(e); el = false; }
+    if (el === false) return false;
+    X.slot = { p: o.p, until: Date.now() + o.ms, el: el, kill: o.kill };
+    clearTimeout(X.slotT);
+    X.slotT = setTimeout(function () { if (!X) return; msgDrop(); msgNext(); }, o.ms);
+    return true;
+  }
+  function msgDrop() {
+    var c = X.slot; X.slot = null; clearTimeout(X.slotT);
+    if (c && c.el && c.kill) { try { c.kill(c.el); } catch (e) { /* gone */ } }
+  }
+  function msgNext() {
+    if (!X || !X.mq || !X.mq.length) return;
+    var now = Date.now();
+    X.mq = X.mq.filter(function (q) { return now - q.at <= (q.p <= 1 ? 1000 : 2500); });   // a stale quip (> 1 s) is dropped
+    while (X.mq.length) { var q = X.mq.shift(); if (msgShow(q)) return; }
+  }
+  /** a result on the board (an AI-vs-NPC fight) holds the slot for ms: nothing talks over it */
+  function claim(pri, ms) { return msg({ pri: pri, ms: ms, show: function () { return null; } }); }
+  function killEl(el) { if (el && el.parentNode) el.parentNode.removeChild(el); }   // a replaced message leaves at once (one text on screen)
+  /** a banner over the board through the slot (the V2 notice element) */
+  function bannerMsg(pri, text) {
+    if (!text || !X || !X.ctx.notice) return;
+    msg({ pri: pri, type: 'banner', show: function () {
+      X.ctx.notice(text, MSG_MS.banner);
+      return X.ctx.boardWrap ? X.ctx.boardWrap.querySelector('.v2-notice:last-of-type') : null;
+    }, kill: killEl });
+  }
+  /** round 5 → panel round: an NPC's line in a speech bubble beside its square, always inside the board rect: it flips left on
+   *  the right files (f–h), max-width 45 % of the board, and goes under the square when there is no room above */
+  function npcBubble(text, sq) {
+    var Bd = B(); if (!Bd || !Bd.xy || !text || !sq || !Bd.squares[sq]) return null;
+    var p = Bd.xy(sq), W = Bd.sq * ((S() && S().size) || 8), flip = p.x + Bd.sq / 2 > W * 0.6;
     var host = Bd.fxLayer || X.ctx.boardWrap;
-    Array.prototype.forEach.call(host.querySelectorAll('.npc-say'), function (x) { x.remove(); });   // one bubble at a time
+    Array.prototype.forEach.call(host.querySelectorAll('.npc-say'), function (x) { x.remove(); });
+    var b = h('div.npc-say.stroke-sm' + (flip ? '.flip' : ''), { 'data-testid': 'npc-say' }, text);
+    b.style.maxWidth = Math.round(W * 0.45) + 'px';
     host.appendChild(b);
-    setTimeout(function () { if (b.parentNode) b.remove(); }, 2400);
+    var bw = b.offsetWidth || 100, bh = b.offsetHeight || 30;
+    var left = flip ? p.x + Bd.sq * 0.3 - bw : p.x + Bd.sq * 0.7, top = p.y - bh + Bd.sq * 0.1;
+    if (top < 2) { top = p.y + Bd.sq * 0.9; b.classList.add('below'); }
+    left = Math.max(2, Math.min(W - bw - 2, left)); top = Math.max(2, Math.min(W - bh - 2, top));
+    b.style.left = Math.round(left) + 'px'; b.style.top = Math.round(top) + 'px';
+    return b;
+  }
+  function npcSay(ev, sq, pri, lead) {
+    if (!ev || !sq || !X) return;
+    var line = ev.say ? (lang() === 'ru' ? ev.say.ru : ev.say.en) : '';
+    var txt = lead ? (line ? lead + ': ' + line : lead) : line;
+    if (!txt) return;
+    msg({ pri: pri || 'quip', type: 'bubble', show: function () { return npcBubble(txt, sq) || false; }, kill: killEl });
+  }
+  /** panel round: the AI's (and an on-board NPC fight's) preview — a 3 px red arrow from the actor to the target. → remove() */
+  var ARW = 0;
+  function arrow(from, to) {
+    var Bd = B(); if (!Bd || !Bd.xy || !Bd.fxLayer || !Bd.squares[from] || !Bd.squares[to] || typeof document === 'undefined') return function () {};
+    var a = Bd.xy(from), b = Bd.xy(to), c = Bd.sq / 2, W = Bd.sq * ((S() && S().size) || 8);
+    var x1 = a.x + c, y1 = a.y + c, x2 = b.x + c, y2 = b.y + c, dx = x2 - x1, dy = y2 - y1, L = Math.sqrt(dx * dx + dy * dy) || 1, sh = Bd.sq * 0.28;
+    x1 += dx / L * sh; y1 += dy / L * sh; x2 -= dx / L * sh; y2 -= dy / L * sh;
+    var id = 'm3ah' + (++ARW), NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'm3-arrow'); svg.setAttribute('data-testid', 'ai-arrow');
+    svg.setAttribute('width', String(W)); svg.setAttribute('height', String(W)); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + W);
+    svg.innerHTML = '<defs><marker id="' + id + '" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#ff2a2a"/></marker></defs>' +
+      '<line x1="' + x1.toFixed(1) + '" y1="' + y1.toFixed(1) + '" x2="' + x2.toFixed(1) + '" y2="' + y2.toFixed(1) + '" stroke="#ff2a2a" stroke-width="3" stroke-linecap="round" marker-end="url(#' + id + ')"/>';
+    Bd.fxLayer.appendChild(svg);
+    return function () { if (svg.parentNode) svg.parentNode.removeChild(svg); };
+  }
+  /** the attacker's name on the board edge nearest to it (top for the AI), above / below its file. → remove() */
+  function edgeName(sq, text) {
+    var Bd = B(); if (!Bd || !Bd.xy || !Bd.fxLayer || !text || !Bd.squares[sq]) return function () {};
+    var a = Bd.xy(sq), W = Bd.sq * ((S() && S().size) || 8), el = h('div.m3-edge-name.stroke-sm', { 'data-testid': 'ai-name' }, text);
+    Bd.fxLayer.appendChild(el);
+    var w = el.offsetWidth || 80, hh = el.offsetHeight || 20;
+    el.style.left = Math.round(Math.max(2, Math.min(W - w - 2, a.x + Bd.sq / 2 - w / 2))) + 'px';
+    el.style.top = Math.round(a.y < W / 2 ? 2 : W - hh - 2) + 'px';
+    return function () { if (el.parentNode) el.parentNode.removeChild(el); };
   }
   function playM3(orig, events, ctx) {
     var c2 = Object.assign({}, ctx, { events: events }), pre = Promise.resolve();
@@ -909,45 +1053,44 @@
           break;
         case 'm3bounty': {                                       // round 5: V2's bounty hunt — a named veteran
           var bq = s.board.filter(function (q) { return q && q.id === ev.id; })[0], bn = bq ? ui().charOf(bq, s).name : (ev.name || '');
-          floatOn(ev.id, '🎯', 'v2f v2f-fame');
-          if (X.ctx.notice) X.ctx.notice(T('m3.bounty.ann', { name: bn, n: ev.gold || 0 }), 2600); else toast(T('m3.bounty.ann', { name: bn, n: ev.gold || 0 }));
+          bannerMsg('bounty', T('m3.bounty.ann', { name: bn, n: ev.gold || 0 }));     // panel round: the slot; the 🎯 is the glow ring
           logEvent('🎯', T('m3.bounty.ann', { name: bn, n: ev.gold || 0 }));
           sound('crown');
           break;
         }
-        case 'm3hunt': logEvent('🎯', T('m3.hunt.log', { name: ev.name || '', n: ev.gold })); break;
+        case 'm3hunt': logEvent('🎯', T('m3.hunt.log', { name: ev.name || '', n: ev.gold })); bannerMsg('bounty', T('m3.hunt.log', { name: ev.name || '', n: ev.gold })); break;
         case 'm3npc': {                                          // round 5: a neutral NPC drops in
           if (ev.id) { Bd.pop(ev.id); var nr = Bd.xy(ev.sq); if (BC.fx && BC.fx.burst) BC.fx.burst(Bd.fxLayer, nr.x + Bd.sq / 2, nr.y + Bd.sq / 2, 10, 'dust'); }
           var nn = ev.name ? (lang() === 'ru' ? ev.name.ru : ev.name.en) : '';
-          if (X.ctx.notice) X.ctx.notice(T('m3.npc.ann', { name: nn, title: T('m3.npc.' + ev.kind) }), 2200);
           logEvent((BC.data.COMBAT_M3.NPC[ev.kind] || {}).icon || '🌀', T('m3.npc.ann', { name: nn, title: T('m3.npc.' + ev.kind) }));
-          sound('land'); npcSay(ev, ev.sq);
+          sound('land'); npcSay(ev, ev.sq, 'npc', nn);              // panel round: one bubble (name + line) instead of banner + bubble
           break;
         }
-        case 'm3npcGone': logEvent('💰', T('m3.npc.gone', { name: ev.name || '' })); npcSay(ev, ev.sq); break;
+        case 'm3npcGone': logEvent('💰', T('m3.npc.gone', { name: ev.name || '' })); npcSay(ev, ev.sq, 'quip'); break;
+        case 'm3npcLeave': logEvent('👋', T('m3.npc.leave', { name: ev.name ? (lang() === 'ru' ? ev.name.ru : ev.name.en) : '' })); break;
         case 'm3hire': {                                         // round 5: an NPC hired for coins joins that side
           var hn = ev.name ? (lang() === 'ru' ? ev.name.ru : ev.name.en) : '';
           logEvent('🪙', T('m3.hire.log', { name: hn, n: ev.gold }));
           if (ev.id) Bd.pop(ev.id);
-          npcSay(ev, ev.to); sound('gold');
+          npcSay(ev, ev.to, 'npc'); sound('gold');
           break;
         }
-        case 'm3npcAct': if (ev.act === 'attack') npcSay(ev, ev.from); break;
+        case 'm3npcAct': if (ev.act === 'attack') npcSay(ev, ev.from, 'quip'); break;
         case 'm3charge':
           if (ev.side === bottom && !ev.lost) { var sb = X.ctx.youBanner.querySelector('.m3-spell'); if (sb) pulse(sb); }
           break;
         case 'm3rank':
-          if (ev.delta > 0) floatOn(ev.id, rankUpText(ev.rank || 1), 'v2f v2f-rank');   // round 3: «⭐⭐ Бывалый · атака +2»
+          if (ev.delta > 0) floatOn(ev.id, starsText(ev.rank || 1), 'v2f v2f-rank');   // panel round: the stars only (round 3: «⭐⭐ Бывалый · атака +2»)
           break;
         case 'm3hist': {
           var nm = V3().histName ? V3().histName(ev.army, ev.idx) : null;
-          if (nm) { toast(T('m3.hist', { name: Lp(nm) })); logEvent('📜', T('m3.hist', { name: Lp(nm) })); }
+          if (nm) { bannerMsg('npc', T('m3.hist', { name: Lp(nm) })); logEvent('📜', T('m3.hist', { name: Lp(nm) })); }
           sound('crown');
           break;
         }
         case 'm3legend': {
           var pc = s.board.filter(function (q) { return q && q.id === ev.id; })[0], nm2 = pc ? ui().charOf(pc, s).name : (ev.name || '');
-          floatOn(ev.id, '+❤', 'heal'); toast(T('m3.legend', { name: nm2 }));
+          floatOn(ev.id, '+❤', 'heal'); bannerMsg('npc', T('m3.legend', { name: nm2 }));
           break;
         }
         case 'm3promo': Bd.pop(ev.id); break;                   // announced (sound, banner, new figure) by BC.fx.promoAnnounce
@@ -961,7 +1104,7 @@
         case 'm3status':
           if (ev.on && ev.source !== 'kamikaze' && ev.source !== 'nagapasha' && ev.source !== 'warCurse') floatOn(ev.id, ST_ICON[ev.st === 'stun' ? 'stun' : ev.st] || '•', 'dmg');
           break;
-        case 'm3lift': if (X.ctx.notice) X.ctx.notice(T('m3.lift'), 1800); break;
+        case 'm3lift': bannerMsg('npc', T('m3.lift')); break;
         case 'm3phase': phaseBanner(ev.phase); break;
         case 'm3wxWarn': {
           sound('wxWarn');
@@ -1011,6 +1154,7 @@
     kinds.forEach(function (x) {
       var kd = x[0], n = x[1], el;
       if (kd === 'stars') el = h('span.v2b.k-stars.m3b', { 'data-kind': 'stars', 'data-n': String(n), title: T('rank.t' + Math.min(5, n)) }, h('b', max ? (n > 1 ? '⭐' + n : '⭐') : starsText(n)));
+      else if (kd === 'npc') el = h('span.v2b.k-npc.m3b', { 'data-kind': 'npc', 'data-n': '1', title: T('m3.npc.' + n) }, (BC.data.COMBAT_M3.NPC[n] || {}).icon || '🌀');
       else if (kd === 'more') el = h('span.v2b.k-more.m3b', { 'data-kind': 'more', 'data-n': String(n) }, '+' + n);
       else if (kd === 'cls') el = h('span.v2b.k-cls.m3b', { 'data-kind': 'cls', 'data-n': n, title: T('cls.' + n) }, { Q: '♛', R: '♜', B: '♝', N: '♞' }[n] || n);
       else if (kd === 'blood') el = h('span.v2b.k-blood.m3b', { 'data-kind': 'blood', 'data-n': String(n) }, max ? (n > 1 ? '🩸' + n : '🩸') : (n > 2 ? '🩸' + n : '🩸'.repeat(n)));
@@ -1023,6 +1167,7 @@
 
   return { m3ui: {
     on: on, mount: mount, unmount: unmount, sizes: sizes, banner: banner, topBar: topBar, refresh: refresh, deco: deco, tap: tap, extendSel: extendSel,
+    msg: msg, claim: claim, genLine: genLine, genOk: genOk, GEN_GAP: GEN_GAP, arrow: arrow, edgeName: edgeName, MSG: MSG, MSG_MS: MSG_MS,
     withKing: withKing, badgesEl: badgesEl, badgeKey: badgeKey, badgeKinds: badgeKinds, statusAt: statusAt, openPicker: openPicker, wrapPlay: wrapPlay,
     // pure parts (tests)
     chipText: chipText, ticks: ticks, fmt: fmt, starsText: starsText, rankUpText: rankUpText, schedOf: schedOf, fanPlace: fanPlace, kingBeat: kingBeat, kingText: kingText, eventRule: eventRule,

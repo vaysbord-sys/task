@@ -2,7 +2,17 @@
  * the auto-loot on every wounding blow, the King "like everyone" (V3 2 HP, V2 3 HP, no Royal Armour), the reserve prices,
  * the promoted piece's new figure, the green / red outlines and the i18n rows (docs/V3-mechanics.md §3, §4, §13). */
 'use strict';
-const test = require('node:test');
+const test = (function (test0) {   // panel round: Recruit is off by flag (RECRUIT.off); these tests switch it back on per test
+  const CMr = require('./m3-helpers.js').CM;
+  return function (name, fn) {
+    return test0(name, function (t) {
+      CMr.RECRUIT.off = false;
+      let r; try { r = fn(t); } catch (e) { CMr.RECRUIT.off = true; throw e; }
+      if (r && typeof r.then === 'function') return r.then(function (v) { CMr.RECRUIT.off = true; return v; }, function (e) { CMr.RECRUIT.off = true; throw e; });
+      CMr.RECRUIT.off = true; return r;
+    });
+  };
+})(require('node:test'));
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');

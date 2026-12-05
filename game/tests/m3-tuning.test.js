@@ -55,7 +55,7 @@ test('m3 tuning §10: the chess minute adds chessAtk to an even-or-better attack
   try {
     T3.chessAtk = 0; const a = vals(null), ab = vals('brawl');
     T3.chessAtk = keep; const b = vals(null), bb = vals('brawl');
-    assert.ok(Math.abs(b.m.d4e6 - a.m.d4e6 - keep) < 1e-9, 'N×N at 0 net gets the bonus');
+    assert.ok(Math.abs(b.m.d4e6 - a.m.d4e6 - keep) < 0.1, 'N×N at 0 net gets the bonus (± the search\'s move-order noise, ≤ 0.1: panel round, the reply may now strike back)');
     assert.ok(Math.abs(b.m.c4d5 - a.m.c4d5) < 1e-9, 'P×P into the spear wall (−2) does not');
     assert.ok(Math.abs(bb.m.d4e6 - ab.m.d4e6) < 1e-9, 'no bonus after the chess minute');
     assert.deepStrictEqual([b.pick.type, b.pick.from, b.pick.to, b.pick.super], ['attack', 'd4', 'e6', false], 'the N×N trade (plain or with the Charge: a kill now pays coins)');

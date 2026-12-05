@@ -124,7 +124,7 @@ test('m3 r5 4: NPCs — drop every 15 s of Mayhem (ply column too), never next t
   const drops = evs.filter(function (e) { return e.t === 'm3npc'; });
   const SC = E.m3.sched(s);
   assert.ok(drops.length >= 2, 'drops: ' + drops.length);
-  assert.strictEqual(drops[0].ply, SC.plyOf(SC.ms.mayhem + CM.NPC.every), 'the first drop 15 s into Mayhem (ply column)');
+  assert.strictEqual(drops[0].ply, SC.plyOf(SC.npcAt(0)), 'panel round: the first drop at 1:00 (ply column)');
   drops.forEach(function (d) { assert.ok(CM.NPC.kinds.indexOf(d.kind) >= 0 && d.name && d.name.ru && !/[A-Za-z]/.test(d.name.ru)); });
   const npc = s.board.find(function (p) { return p && p.npc; });
   if (npc) {
@@ -143,6 +143,10 @@ test('m3 r5 4: NPCs — drop every 15 s of Mayhem (ply column too), never next t
 });
 
 test('m3 r5 4: an NPC strikes either side through the dice battle, never takes the King\'s last heart, steps toward the nearest piece; players kill it for coins', function () {
+  CM.NPC.thug.aggro = true;   // panel round: no NPC is aggro by default; the dormant strike code stays covered here
+  try { npcStrikeBody(); } finally { delete CM.NPC.thug.aggro; }
+});
+function npcStrikeBody() {
   // a thug (rook, range 2) next to a p1 pawn
   const s = phase(mk({ p1: [K1, { sq: 'd4', cls: 'P' }], p2: [K2, { sq: 'g7', cls: 'P' }] }), 'mayhem');
   const env = { ev: [], faces: [20, 1] };
@@ -186,7 +190,7 @@ test('m3 r5 4: an NPC strikes either side through the dice battle, never takes t
   assert.strictEqual(r.state.players.p1.m3.gold, CM.NPC.robber.gold);
   assert.strictEqual(r.state.players.p1.captured.length, 0);
   assert.ok(r.events.some(function (e) { return e.t === 'm3npcGone' && e.by === 'p1'; }));
-});
+}
 
 test('m3 r5 4: the AI handles NPCs — it takes a free NPC purse and never crashes with NPCs on the board', function () {
   const s = phase(mk({ p1: [K1, { sq: 'd4', cls: 'R' }, { sq: 'a2', cls: 'P' }], p2: [K2, { sq: 'h7', cls: 'P' }, { sq: 'g7', cls: 'P' }] }), 'mayhem');
@@ -205,7 +209,7 @@ test('m3 r5 2/6: UI wiring — NPC strikes previewed before their battle, AI dro
   assert.ok(/npcPreview/.test(hud) && /npcPreview/.test(fx), 'the battle of an NPC strike waits for its preview');
   assert.ok(/ev\.npc/.test(fx));
   assert.ok(/action\.type === 'drop'/.test(hud) && /action\.type === 'spell'/.test(hud) && /action\.type === 'recruit'/.test(hud), 'AI drops, spells and recruits are shown first');
-  assert.ok(/'data-testid': 'shop-portrait'/.test(m3) && /m3-afford/.test(m3) && /\.m3-ri\.can/.test(css));
+  assert.ok(/'data-testid': 'shop-portrait'/.test(m3) && /b\.classList\.add\('ping'\)/.test(m3) && /\.m3-ri\.can/.test(css) && /\.m3-ri\.ping\{/.test(css), 'panel round: the afford card is now a gold pulse on the portrait');
   assert.ok(/npc-/.test(bd) && /onerror/.test(bd), 'NPC art falls back when a file is missing');
   assert.ok(/m3bounty/.test(m3) && /m3hunt|ev\.hunt/.test(fx));
   ['m3.bounty.ann', 'm3.hunt.rib', 'm3.hunt.q', 'm3.afford', 'm3.npc.title', 'm3.npc.ann', 'm3.spell.used'].forEach(function (k) {
@@ -222,7 +226,7 @@ test('m3 r5: an NPC vs a non-human piece resolves on the board (no battle window
 
 test('m3 r5 (owner): natural events and commander spells are off by data flag; NPCs stay on behind NPC.on; no phase text', () => {
   const CM5 = BC.data.COMBAT_M3, data = rd('js/data.js');
-  assert.match(data, /SPELL:\{ off:true,/); assert.match(data, /WX:\{ off:true,/); assert.match(data, /NPC:\{ on:true,/); assert.match(data, /UI:\{ phaseText:false \}/);
+  assert.match(data, /SPELL:\{ off:true,/); assert.match(data, /WX:\{ off:true,/); assert.match(data, /NPC:\{ on:true,/); assert.match(data, /UI:\{ phaseText:false, badges1:true \}/);
   CM5.WX.off = true; CM5.SPELL.off = true; CM5.NPC.on = true;   // the shipped defaults (another test file may have flipped them)
   let s = E.newMatch({ tier: 'v4', mech: 'v3', seed: 77, mode: 'ai', ai: { p1: 'veteran', p2: 'veteran' }, clock: { ms: 240000 }, armies: { p1: 'tokugawa', p2: 'maurya' } });
   let wx = 0, charge = 0, npc = 0;
@@ -241,9 +245,9 @@ test('m3 r5 (owner): natural events and commander spells are off by data flag; N
   assert.match(m3, /UI\.phaseText === false\) \{ sound/);
 });
 
-test('m3 r5 (owner): at most 4 NPCs a whole match; only the thug and the robber strike; any NPC in reach is hired for coins', () => {
-  assert.strictEqual(CM.NPC.total, 4);
-  assert.deepStrictEqual(CM.NPC.kinds.filter(k => CM.NPC[k].aggro).sort(), ['robber', 'thug']);
+test('m3 r5 (owner) + panel round: at most 3 NPCs a whole match, 2 on the board; none strikes; any NPC in reach is hired for coins', () => {
+  assert.strictEqual(CM.NPC.total, 3); assert.strictEqual(CM.NPC.max, 2);
+  assert.deepStrictEqual(CM.NPC.kinds.filter(k => CM.NPC[k].aggro), []);
   CM.NPC.kinds.forEach(k => { const h = CM.NPC[k].hire; assert.ok(h >= 4 && h <= 8, k + ' hire ' + h);
     const say = CM.NPC.SAY[k]; ['appear', 'hire', 'die'].concat(CM.NPC[k].aggro ? ['attack'] : []).forEach(w => {
       assert.ok(say[w] && say[w][0] && say[w][1] && say[w][1].length <= 50 && say[w][0].length <= 50 && !/[A-Za-z]/.test(say[w][1]), k + ' ' + w); }); });
@@ -251,7 +255,7 @@ test('m3 r5 (owner): at most 4 NPCs a whole match; only the thug and the robber 
   const s = phase(mk({ p1: [K1], p2: [K2] }), 'mayhem');
   const env = { ev: [] };
   for (let i = 0; i < 8; i++) { E._.m3NpcSpawn(s, env); s.board.forEach((p, j) => { if (p && p.npc) s.board[j] = null; }); }
-  assert.strictEqual(env.ev.filter(e => e.t === 'm3npc').length, 4);
+  assert.strictEqual(env.ev.filter(e => e.t === 'm3npc').length, 3);
   assert.ok(env.ev.some(e => e.t === 'm3npcSkip' && e.reason === 'total'));
   assert.ok(env.ev.find(e => e.t === 'm3npc').say, 'an appearing NPC says a line');
   // a peaceful monk never strikes a piece in reach
@@ -276,4 +280,21 @@ test('m3 r5 (owner): at most 4 NPCs a whole match; only the thug and the robber 
   assert.ok(r.events.some(e => e.t === 'm3hire' && e.gold === 5 && e.say));
   // Play starts the match at once (no Tutorial sheet)
   assert.doesNotMatch(rd('js/ui-screens.js'), /if \(!done && !pr\.chooserSeen\) \{ chooser\(st\); return; \}/);
+});
+
+test('m3 panel round: NPCs drop at 1:00 / 1:35 / 2:10 (clock column) and any still standing leaves at 3:00', () => {
+  const SC = E.m3.sched(mk({ p1: [K1], p2: [K2] }));
+  assert.deepStrictEqual([0, 1, 2].map(k => SC.npcAt(k)), [60000, 95000, 130000]);
+  assert.strictEqual(SC.npcAt(3), Infinity); assert.strictEqual(SC.npcLeave, 180000);
+  const s = phase(mk({ p1: [K1], p2: [K2] }), 'mayhem');
+  s.m3.stamped = true;
+  const env = { ev: [] };
+  s.m3.t = 61000; E._.m3Boundary(s, env);
+  assert.strictEqual(E.m3.npcCount(s), 1);
+  s.m3.t = 100000; E._.m3Boundary(s, env);
+  s.m3.t = 135000; E._.m3Boundary(s, env);
+  assert.ok(E.m3.npcCount(s) <= 2);
+  s.m3.t = 181000; E._.m3Boundary(s, env);
+  assert.strictEqual(E.m3.npcCount(s), 0);
+  assert.ok(env.ev.some(e => e.t === 'm3npcLeave'));
 });

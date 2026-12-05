@@ -1,7 +1,17 @@
 /* V3 "Brawl" — Rob, Recruit, reserves and drops, ranks / bounty / the rank-3 class promotion, the Queen cap
  * (docs/V3-mechanics.md §3, §4, §5, §14.5–14.8) */
 'use strict';
-const test = require('node:test');
+const test = (function (test0) {   // panel round: Recruit is off by flag (RECRUIT.off); these tests switch it back on per test
+  const CMr = require('./m3-helpers.js').CM;
+  return function (name, fn) {
+    return test0(name, function (t) {
+      CMr.RECRUIT.off = false;
+      let r; try { r = fn(t); } catch (e) { CMr.RECRUIT.off = true; throw e; }
+      if (r && typeof r.then === 'function') return r.then(function (v) { CMr.RECRUIT.off = true; return v; }, function (e) { CMr.RECRUIT.off = true; throw e; });
+      CMr.RECRUIT.off = true; return r;
+    });
+  };
+})(require('node:test'));
 const assert = require('node:assert');
 const { E, CM, mk, at, phase, zone, idx, quietMove, undaze, K1, K2 } = require('./m3-helpers.js');
 const WIN = [20, 1], LOSE = [1, 20];

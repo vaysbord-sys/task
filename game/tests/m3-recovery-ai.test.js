@@ -21,40 +21,15 @@ function key(a) { return [a.type, a.from || '', a.to || '', a.at || '', a.cls ==
 function legalSet(s) { const o = {}; E.legalActions(s, { supers: true, skills2: true }).forEach(function (a) { o[key(a)] = true; }); return o; }
 function blockedVs(s, from, actorSq) { return E.legalActions(s, { supers: true, skills2: true }).filter(function (a) { return a.from === from && a.to === actorSq && a.type !== 'move'; }); }
 
-test('m3 §14.14: attacked — the survivor may not strike back at that actor on its next ply, but may act against others', function () {
+test('m3 panel round: the recovery rule is gone — a wounded survivor (once undazed) may strike back at its attacker', function () {
   let s = phase(mk({ p1: [K1, { sq: 'd4', cls: 'R' }, { sq: 'a6', cls: 'N' }], p2: [K2, { sq: 'd6', cls: 'R' }] }), 'brawl');
   s = E.apply(s, { type: 'attack', from: 'd4', to: 'd6', faces: facesFor(-7) }).state;   // a graze
   assert.strictEqual(at(s, 'd6').hp, 1);
-  assert.strictEqual(E.m3.statusOf(s, 'd6').recover, 'p1-d4');
-  // round 4: the wounded rook is dazed — it sits out this turn entirely; the recovery rule is checked without the daze
-  assert.ok(E.m3.statusOf(s, 'd6').dazeNow);
-  assert.ok(!E.legalActions(s).some(function (a) { return a.from === 'd6'; }), 'a dazed piece has no action');
+  assert.ok(E.m3.statusOf(s, 'd6').dazeNow, 'daze is the only "cannot act" rule');
+  assert.ok(!E.m3.statusOf(s, 'd6').recover);
   undaze(s);
-  assert.deepStrictEqual(blockedVs(s, 'd6', 'd4'), []);
-  assert.ok(E.legalActions(s).some(function (a) { return a.from === 'd6' && a.to === 'a6' && a.type === 'attack'; }));
-  assert.ok(E.legalActions(s).some(function (a) { return a.from === 'd6' && a.type === 'move'; }));
-  assert.throws(function () { E.apply(s, { type: 'attack', from: 'd6', to: 'd4', faces: [20, 1] }); });
-  LEVELS.forEach(function (lv) {
-    const a = AI.choose(s, lv, null, { deterministic: true });
-    assert.ok(legalSet(s)[key(a)], lv + ' picks a legal action');
-    assert.ok(!(a.from === 'd6' && a.to === 'd4'), lv + ' never strikes back at the actor');
-  });
-  // the flag lasts one ply of its side only
-  s = E.apply(s, { type: 'move', from: 'h8', to: 'g8' }).state;
-  s = E.apply(s, { type: 'move', from: 'a6', to: 'b8' }).state;
   assert.ok(E.legalActions(s).some(function (a) { return a.from === 'd6' && a.to === 'd4' && a.type === 'attack'; }));
-});
-
-test('m3 §14.14 (round 5): failed-recruit targets are flagged too; a successful recruit is not', function () {
-  let r = phase(mk({ p1: [K1, { sq: 'd4', cls: 'N' }, { sq: 'g4', cls: 'B' }], p2: [K2, { sq: 'f5', cls: 'P' }] }), 'recruit');
-  r = E.apply(r, { type: 'recruit', from: 'd4', to: 'f5', faces: [5, 10] }).state;
-  assert.strictEqual(at(r, 'f5').side, 'p2');
-  assert.strictEqual(E.m3.statusOf(r, 'f5').recover, 'p1-d4');
-  assert.deepStrictEqual(blockedVs(r, 'f5', 'd4'), []);
-  assert.ok(E.legalActions(r).some(function (a) { return a.from === 'f5' && a.to === 'g4' && a.type === 'attack'; }));
-  let ok = phase(mk({ p1: [K1, { sq: 'd4', cls: 'N' }], p2: [K2, { sq: 'f5', cls: 'P' }] }), 'recruit');
-  ok = E.apply(ok, { type: 'recruit', from: 'd4', to: 'f5', faces: [20, 1] }).state;
-  assert.strictEqual(at(ok, 'f5').m3.rec, null);
+  assert.ok(blockedVs(s, 'd6', 'd4').length > 0);
 });
 
 test('m3 §10: the AI answers a pending rank-3 promotion by rule (pawn → Rook, or Knight when that gives check; B/N/R → Queen)', function () {

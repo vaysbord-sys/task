@@ -1117,7 +1117,9 @@
     ['m3.w.sub.caught', 'the go-between takes a blow', 'посредник получил удар'],
     ['m3.loot', '+{n} for the kill', '+{n} за победу'],
     // V3 round 5 (owner): V2's bounty hunt, neutral NPCs in Mayhem, kill-only coins, purchase alerts
-    ['m3.bounty.ann', 'Bounty on {name}! +2 to hit · {n} coins to its killer', 'Награда за голову: {name}! +2 к удару · {n} монет убийце'],
+    ['m3.bounty.ann', 'Bounty on {name}: {n} coins to its killer', 'Награда за голову: {name} · {n} монет убийце'],
+    ['m3.score.a11y', 'Score: you {a}, enemy {b}', 'Счёт: вы {a}, враг {b}'],
+    ['m3.npc.leave', '{name} leaves the field', '{name} покидает поле'],
     ['m3.hunt.rib', 'Bounty hunter!', 'Охотник за головами!'],
     ['m3.hunt.q', 'Bounty hunter! The reward is mine.', 'Охотник за головами! Награда моя.'],
     ['m3.hunt.log', 'Bounty claimed: {name} · +{n}', 'Награда получена: {name} · +{n}'],

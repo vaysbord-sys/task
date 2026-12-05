@@ -590,7 +590,6 @@
     // on its side's very next turn (it may move, or attack anything else)
     if (p && p.recov != null) list = list.filter(function (m) { return m.type !== 'attack' || !s.board[m.to] || s.board[m.to].id !== p.recov; });
     // V3 recovery rule (docs/V3-mechanics.md §9): the same, keyed by ply
-    if (p && p.m3 && p.m3.rec && p.m3.rec.ply === s.ply) { const rid = p.m3.rec.id; list = list.filter(function (m) { return m.type !== 'attack' || !s.board[m.to] || s.board[m.to].id !== rid; }); }
     if (!pd || !p || pd.side !== p.side) return list;
     if (pd.id !== p.id) return [];
     if (pd.kind === 'niten') return list.filter(function (m) { return m.type === 'attack'; });
@@ -2587,7 +2586,10 @@
     const o = { T, f, ms, plyOf,
       ply: { brawl: plyOf(ms.brawl), recruit: plyOf(ms.recruit), mayhem: plyOf(ms.mayhem), end: plyOf(T), slot: plyOf(ms.slot), tick: plyOf(ms.tick) },
       slotMs: function (k) { return ms.mayhem + ms.slot * k; },
-      tickMs: function (k) { return k <= 1 ? ms.brawl : ms.mayhem + ms.tick * (k - 2); } };
+      tickMs: function (k) { return k <= 1 ? ms.brawl : ms.mayhem + ms.tick * (k - 2); },
+      // panel round: NPC marks NPC.at / NPC.leave are written for the 4:00 table and scale with the clock
+      npcAt: function (k) { const A = CM.NPC.at; return A ? (k < A.length ? R(A[k] * T / C.ms) : Infinity) : ms.mayhem + (k + 1) * CM.NPC.every; },
+      npcLeave: CM.NPC.leave ? R(CM.NPC.leave * T / C.ms) : Infinity };
     M3SC[T] = o;
     return o;
   }
@@ -2626,10 +2628,13 @@
         m3Fire(s, k, env);
       }
     }
-    if (M.phase === 'mayhem' && CM.NPC && CM.NPC.on && CM.NPC.every) {       // round 5: a neutral NPC drops every NPC.every ms of Mayhem
-      let k = M.npcK;
-      while (m3Due(s, SC.ms.mayhem + (k + 1) * CM.NPC.every)) k++;
-      if (k > M.npcK) { M.npcK = k; m3NpcSpawn(s, env); }         // late marks collapse into one drop
+    if (M.phase === 'mayhem' && CM.NPC && CM.NPC.on && !M.npcLeft) {      // panel round: NPCs drop at NPC.at, all leave at NPC.leave
+      if (m3Due(s, SC.npcLeave)) m3NpcLeave(s, env);
+      else {
+        let k = M.npcK;
+        while (SC.npcAt(k) < Infinity && m3Due(s, SC.npcAt(k))) k++;
+        if (k > M.npcK) { M.npcK = k; m3NpcSpawn(s, env); }       // late marks collapse into one drop
+      }
     }
   }
   function m3Minute(s, k, env) {
@@ -2953,13 +2958,13 @@
   }
   /** round 5 (owner): every action that targets a piece follows the actor's real chess capture pattern — a legal attack now */
   function m3Attackable(s, a, d) { return pendingFilter(s, a, moveGen(s, a, false)).some(function (m) { return m.to === d && m.type === 'attack'; }); }
-  function m3RecBlocks(s, p, q) { return !!(p.m3 && p.m3.rec && p.m3.rec.ply === s.ply && p.m3.rec.id === q.id); }
   function m3RecruitWhy(s, a, d) {
     const att = s.board[a], def = s.board[d], side = s.turn;
     if (!att || att.side !== side) return 'actor';
     if (!def || def.side === side) return 'target';
     if (s.m3.promo) return 'promo';
     if (att.cls === 'K') return 'king';
+    if (CM.RECRUIT.off) return 'off';                   // panel round: Recruit switched off by flag (code kept)
     if (!s.m3.recruitOn) return 'locked';
     if (def.cls === 'K') return 'targetKing';
     if (def.npc) return 'npc';
@@ -2967,7 +2972,6 @@
     if (def.m3.noRecruit[side]) return 'tried';
     if (def.cls === 'Q' && m3Queens(s, side) >= CM.QUEEN_CAP) return 'queenCap';
     if (!m3ActorOk(s, a)) return 'status';
-    if (m3RecBlocks(s, att, def)) return 'recover';
     if (!m3Attackable(s, a, d)) return 'range';
     return null;
   }
@@ -3188,6 +3192,17 @@
     env.ev.push({ t: 'm3npcGone', sq: S(s, i), id: p.id, kind: p.npc.kind, by: side, name: pieceName(p), say: m3Say(p.npc.kind, 'die') });
     logLine(s, env, pieceName(p) + ' (' + p.npc.kind + ') falls at ' + S(s, i) + '.', 'death');
   }
+  /** panel round: at NPC.leave every NPC still on the board walks off (no purse, no score) */
+  function m3NpcLeave(s, env) {
+    s.m3.npcLeft = true;
+    for (let i = 0; i < s.board.length; i++) {
+      const p = s.board[i];
+      if (!p || !p.npc) continue;
+      s.board[i] = null;
+      env.ev.push({ t: 'm3npcLeave', sq: S(s, i), id: p.id, kind: p.npc.kind, name: pieceName(p) });
+      logLine(s, env, pieceName(p) + ' (' + p.npc.kind + ') leaves the field.', 'info');
+    }
+  }
   function m3NpcCount(s) { let n = 0; for (let i = 0; i < s.board.length; i++) if (s.board[i] && s.board[i].npc) n++; return n; }
   /** the drop square: empty, dry, no event cell, not next to a King; the middle ranks first (seeded) */
   function m3NpcSquare(s) {
@@ -3289,7 +3304,7 @@
   /** after a full round: each NPC (board order) strikes a random piece it can capture, else steps toward the nearest piece */
   function m3NpcAct(s, env) {
     const ids = [];
-    for (let i = 0; i < s.board.length; i++) if (s.board[i] && s.board[i].npc) ids.push(s.board[i].id);
+    for (let i = 0; i < s.board.length; i++) if (s.board[i] && s.board[i].npc) ids.push(s.board[i].id);   // panel round: none is aggro
     ids.forEach(function (id) {
       if (s.over) return;
       const i = findId(s, id);
@@ -3317,10 +3332,6 @@
       env.ev.push({ t: 'm3npcAct', kind: p.npc.kind, id, act: 'move', from, to });
       env.ev.push({ t: 'move', from, to, id, side: 'npc', npc: true });
     });
-  }
-  function m3Recover(s, i, actor) {
-    const p = s.board[i];
-    if (p && actor) p.m3.rec = { id: actor.id, ply: s.ply + 1 };
   }
   function m3Faces(s, env) {
     const fq = env.faces && env.faces.length ? env.faces : null;
@@ -3404,7 +3415,6 @@
     }
     if (defDead && !attDead) { att.kos = (att.kos || 0) + 1; m3Killed(s, at, victim, env); }
     if (attDead && !defDead) { def.kos = (def.kos || 0) + 1; const di = findId(s, def.id); if (di >= 0) m3Killed(s, di, attV, env); }
-    if (!defDead) m3Recover(s, findId(s, def.id), att);
     if (ctx.sk2 === 'banner' && at >= 0) {
       const nb = NB(s, at), sq = [];
       for (let j = 0; j < nb.length; j++) { const q = s.board[nb[j]]; if (q && q.side === side) { q.m3.banner = true; sq.push(S(s, nb[j])); } }
@@ -3443,7 +3453,6 @@
       logLine(s, env, pieceName(att) + ' fails to recruit ' + pieceName(def) + '.', 'combat');
     }
     if (bf) { const r = hurt(s, a, 1, 'backfire', env); ev.dmgAtt = r.dealt; ev.killedAtt = r.killed; }
-    if (!(kind === 'recruit' && ok)) m3Recover(s, findId(s, def.id), att);
   }
   function doDrop(s, act, env) {
     const side = s.turn, P = s.players[side], t = I(s, act.to), cls = act.cls;
@@ -3608,6 +3617,7 @@
       out.push({ slot: 'hire', section: 'deceit', action: { type: 'hire', from, to }, available: !hw, affordable: !hw, why: hw, p: 1, backfire: 0, odds: null, cost: price, gold: price });
       return out;
     }
+    if (CM.RECRUIT.off) return out;                  // panel round: Recruit off → no DECEPTION section against a piece
     const mine = att.side === state.turn;
     const cw = mine ? m3RecruitWhy(state, a, d) : (!state.m3.recruitOn ? 'locked' : null);
     const co = def.cls === 'K' ? null : m3MinorOdds(state, a, d, 'recruit');
@@ -3624,7 +3634,7 @@
     for (let i = 0; i < s.board.length; i++) {
       const p = s.board[i];
       if (!p || p.side !== side) continue;
-      const from = S(s, i), ms = pendingFilter(s, i, moveGen(s, i, false)), deceit = opts.robs !== false && opts.recruits !== false && M.recruitOn, tg = [];
+      const from = S(s, i), ms = pendingFilter(s, i, moveGen(s, i, false)), deceit = opts.robs !== false && opts.recruits !== false && M.recruitOn && !CM.RECRUIT.off, tg = [];
       for (let k = 0; k < ms.length; k++) {
         const m = ms[k], to = S(s, m.to);
         moveCount++;
@@ -3660,7 +3670,7 @@
     /** round 3: the schedule of this match ({T, ms, ply, slotMs(k), tickMs(k), plyOf(ms)}) and whether a mark is due now */
     sched: function (state) { return m3Sched(state); },
     /** round 5: the match time (ms) of the k-th NPC drop (k ≥ 1) and the count so far */
-    npcMs: function (state, k) { return m3Sched(state).ms.mayhem + k * CM.NPC.every; },
+    npcMs: function (state, k) { return m3Sched(state).npcAt(k - 1); },
     npcCount: function (state) { return m3NpcCount(state); },
     schedFor: function (ms) { return m3SchedT(ms); },
     due: function (state, ms) { return m3Due(state, ms); },

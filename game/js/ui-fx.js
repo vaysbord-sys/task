@@ -683,7 +683,11 @@
       function armIdle(eng) {
         if (eng) engaged = true;
         clearTimeout(idleT);
-        if (!coachHand) idleT = setTimeout(function () { stop(C.ring.f, true); }, stopIdle(!!C.supRow, engaged, first, autoFlow, TS()));
+        var idleMs = stopIdle(!!C.supRow, engaged, first, autoFlow, TS());
+        // V3 panel round: the window lasts 2.8 s — an untouched plain strike throws at once (like the AI, 0.15 s); with an option
+        // row (super / skill / hire) the dial waits 0.9 s for a choice; touching the controls gives the normal time
+        if (C.mechM3 && autoFlow && !engaged && !first) idleMs = Math.round((C.supRow ? 900 : M3_T.aiThrow) * Math.max(0.5, kOf() || 1));
+        if (!coachHand) idleT = setTimeout(function () { stop(C.ring.f, true); }, idleMs);
       }
       armIdle();
       C.hz.addEventListener('pointerdown', function () { if (!done && !engaged) armIdle(true); });   // touching the controls = engaged
@@ -1309,8 +1313,14 @@
   var RM_T = TM() ? TM().NORMAL.rm : { aiThrow: 200, A: 400, roAtt: 420, dStart: 200, D: 600, cmp: 630, R: 780, fade: 150, reroll: 300, rerollCut: 0, rerollExtra: 0, tap: { minor: 1300, wound: 1450, ko: 1650 } };
   var SPEED_K = { normal: 1, fast: 0.5, turbo: 0.1 };
   /** the §3.2 table for a result group ('minor' | 'wound' | 'ko') at a speed ('normal' | 'fast' | 'turbo' | 'rm') — pure */
+  /* V3 panel round (owner: «долго, не понять, что происходит»): the V3 battle window lasts 2.8 s × speedK from its opening —
+     the AI throws at 0.15 s, both dice have landed by 0.9 s, the result shows at 1.6 s, the screen closes by itself at 2.8 s
+     (M3_AUTO after the TAP); a tap skips. Times below are from the throw, like the table in js/timing.js (left untouched). */
+  var M3_T = { aiThrow: 150, A: 600, roAtt: 620, dStart: 120, D: 750, cmp: 780, R: 1450, fade: 150, reroll: 300, rerollCut: 0, rerollExtra: 0, tap: { minor: 1500, wound: 1500, ko: 1500 } };
+  var M3_AUTO = 2800 - M3_T.aiThrow - M3_T.tap.minor;
+  function m3Battle() { return !!(BC.m3ui && BC.m3ui.active && BC.m3ui.active()); }
   function timeline(group, speed) {
-    var rm = speed === 'rm', k = rm ? 1 : (SPEED_K[speed] != null ? SPEED_K[speed] : 1), src = rm ? RM_T : BASE_T, o = { speed: speed || 'normal', k: k, rm: rm };
+    var rm = speed === 'rm', k = rm ? 1 : (SPEED_K[speed] != null ? SPEED_K[speed] : 1), src = rm ? RM_T : (m3Battle() ? M3_T : BASE_T), o = { speed: speed || 'normal', k: k, rm: rm, m3: src === M3_T };
     Object.keys(src).forEach(function (x) { if (x !== 'tap') o[x] = Math.round(src[x] * k); });
     o.tapAll = { minor: Math.round(src.tap.minor * k), wound: Math.round(src.tap.wound * k), ko: Math.round(src.tap.ko * k) };
     o.group = group || 'minor';
@@ -2191,12 +2201,14 @@
         var armT = setTimeout(function () { armed = true; b.dataset.armed = '1'; }, ARM);
         var pulseT = setTimeout(function () { b.classList.add('pulse'); }, 600);
         var auto = (A().settings && A().settings.battleAuto) || 0;
+        if (TT.m3) auto = 2;                                  // V3 panel round: the window always closes by itself (2.8 s × k)
         // V52:speed — Auto (the default since V52) closes the result by itself after tapAuto[setting] ms (quick 0.45 s · slow
         // 1.4 s at Normal); TAP stays as «close now». Hot-seat keeps the tap (the screen is shared).
         var autoMs = auto && TSx.tapAuto ? (TSx.tapAuto[auto] != null ? TSx.tapAuto[auto] : auto * 1000) : auto * 1000;
+        if (TT.m3) autoMs = Math.max(300, Math.round(M3_AUTO * (TT.k || 1)));
         /* V52:speed (round 2) — readability: the first exchange (pre / preDef lines, still up) gets quips.readMin ms on screen
            before the screen closes BY ITSELF (a short Fast battle closed them after 1.0–1.3 s). A tap still closes at once. */
-        if (auto && autoMs > 0) {
+        if (auto && autoMs > 0 && !TT.m3) {
           var rdMin = ((TSx.quips || {}).readMin) || 0, preLast = 0;
           (C.quips || []).forEach(function (q) { if (q._phase === 'pre' && !q._gone && q._at > preLast) preLast = q._at; });
           if (rdMin && preLast) autoMs = Math.max(autoMs, Math.round(rdMin - (shownAt - preLast)));
@@ -2886,6 +2898,7 @@
     if (!B || !sq || !B.squares[sq]) return Promise.resolve();
     var rm = reduced(), k = kOf();
     if (k === 0) return Promise.resolve();
+    if (BC.m3ui && BC.m3ui.active && BC.m3ui.active() && BC.m3ui.claim) BC.m3ui.claim('result', 1000);   // V3 panel round: the result owns the message slot
     var layer = B.fxLayer || B.overlay, S = B.sq, p = B.xy(sq), cx = p.x + S / 2, cy = p.y + S / 2;
     var id = o.id || null;
     var team = o.team || 'tk';
@@ -3206,13 +3219,17 @@
       var sqEl = function (sq) { return B.squares ? B.squares[sq] : null; };
       var marks = [];
       B.lift(ev.attId, true);
-      [[ev.from, 'ai-from'], [ev.to, 'ai-target']].forEach(function (x) { var el = sqEl(x[0]); if (el) { el.classList.add(x[1]); marks.push([el, x[1]]); } });
+      var m3a = BC.m3ui && BC.m3ui.arrow && BC.m3ui.active && BC.m3ui.active();
+      var offArrow = m3a ? BC.m3ui.arrow(ev.from, ev.to) : null;          // V3 panel round: a red arrow, no filled squares
+      if (m3a && BC.m3ui.claim) BC.m3ui.claim('result', 800);              // the result holds the one message slot
+      if (!m3a) [[ev.from, 'ai-from'], [ev.to, 'ai-target']].forEach(function (x) { var el = sqEl(x[0]); if (el) { el.classList.add(x[1]); marks.push([el, x[1]]); } });
       if (V.boardWrap) V.boardWrap.dataset.npcFight = '1';
       B.flash(ev.defId);
       var txt = ev.killedDef ? T('fx.ko') : (ev.dmgDef ? '−' + ev.dmgDef + ' ❤' : (ev.dmgAtt ? T('fx.miss') + ' −' + ev.dmgAtt + ' ❤' : T('fx.miss')));
       if (V.floatText) { try { V.floatText(ev.killedDef || ev.dmgDef ? ev.defId : ev.attId, txt, ev.killedDef ? 'v2f v2f-ko' : 'dmg'); } catch (e) { /* gone */ } }
       A().sound(ev.killedDef ? 'ko' : 'hit');
       return wait(800 * Math.max(k || 0, 0.6)).then(function () {
+        if (offArrow) offArrow();
         marks.forEach(function (x) { x[0].classList.remove(x[1]); });
         if (V.boardWrap) delete V.boardWrap.dataset.npcFight;
         B.lift(ev.attId, false);
@@ -3241,6 +3258,12 @@
           // a damage / K.O. float, ~0.8 s — no battle window. An NPC against the human's piece keeps the preview + window.
           var hum = (ctx.state && ctx.state.cfg && ctx.state.cfg.human) || ['p1'];
           if (ev.npc && hum.indexOf(ev.defSide) < 0) return npcBoardFight(ev, ctx, related, moveIn, k);
+          // V3 panel round: the window opens only when a human attacks or defends — an AI strike on an NPC resolves on the board
+          if (ev.v === 4 && ctx.prev && ctx.prev.m3 && BC.m3ui && BC.m3ui.active && BC.m3ui.active()) {
+            var dq = null; (ctx.prev.board || []).forEach(function (q) { if (q && q.id === ev.defId) dq = q; });
+            var dSide = ev.defSide || (dq ? dq.side : null);
+            if (hum.indexOf(ev.side) < 0 && hum.indexOf(dSide) < 0) return npcBoardFight(ev, ctx, related, moveIn, k);
+          }
           // V3 round 5: an NPC strike shows who strikes whom first (the AI-preview look), then the battle window
           var pre = ev.npc && V.npcPreview ? V.npcPreview(ev, ctx) : Promise.resolve();
           return pre.then(function () { return cinematic(ev, ctx, related); }).then(function (res) {

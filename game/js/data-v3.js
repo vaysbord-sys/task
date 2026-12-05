@@ -153,8 +153,7 @@
       ],
       phaseBrawl: [
         ['heroic', 'Enough chess! Tonbokiri is bored!', 'Хватит шахмат! Тонбокири скучает!'],
-        ['gloat', 'Now the real Sekigahara begins.', 'Вот теперь начинается настоящая Сэкигахара.'],
-        ['rage', 'Grab their purses, grab their men, grab lunch!', 'Хватайте кошели, людей и обед!']
+        ['gloat', 'Now the real Sekigahara begins.', 'Вот теперь начинается настоящая Сэкигахара.']
       ],
       phaseMayhem: [
         ['panic', 'The sky joins in! Nobody ordered the sky!', 'Небо вступило в бой! Небу никто не приказывал!'],
@@ -186,21 +185,6 @@
         ['gloat', 'Crowned at rank three. My daughter waited longer.', 'Корона на третьем ранге. Дочь ждала дольше.'],
         ['deadpan', 'A queen. Try not to lose her by lunch.', 'Ферзь. Постарайтесь не потерять к обеду.']
       ],
-      lootOk: [
-        ['gloat', 'Their purse is ours. War pays after all.', 'Их кошель — наш. Война всё-таки окупается.'],
-        ['deadpan', 'Gold taken. I\'ll tell Ieyasu it was a gift.', 'Золото взято. Скажу Иэясу, что подарок.'],
-        ['heroic', 'Spoils for the Eastern Army!', 'Трофеи — Восточной армии!']
-      ],
-      lootFail: [
-        ['despair', 'Empty-handed. Not even a rice ball.', 'С пустыми руками. Даже рисового шарика нет.'],
-        ['rage', 'He kept his coins? Shameful. For us.', 'Он сберёг монеты? Позор. Нам.'],
-        ['deadpan', 'Samurai make poor pickpockets. Noted.', 'Самурай — плохой карманник. Учтено.']
-      ],
-      robbed: [
-        ['rage', 'Robbed! Count the spoons! And the spears!', 'Нас ограбили! Пересчитайте ложки! И копья!'],
-        ['deadpan', 'Our gold changed sides. Kobayakawa-style.', 'Наше золото перешло к ним. Как Кобаякава.'],
-        ['despair', 'Ieyasu saved that gold for forty years.', 'Иэясу копил это золото сорок лет.']
-      ],
       recruitOk: [
         ['gloat', 'He switched sides! Kobayakawa did too. It worked.', 'Перешёл к нам! Кобаякава тоже. Сработало.'],
         ['heroic', 'Welcome to the East! Keep the old armour.', 'Добро пожаловать на Восток! Доспех оставь.'],
@@ -213,7 +197,6 @@
       ],
       turncoat: [
         ['rage', 'Traitor! I\'ll remember your face. And your horse.', 'Предатель! Запомню твоё лицо. И коня.'],
-        ['despair', 'One of ours defected. The fog wasn\'t even thick.', 'Наш перебежал. А туман даже не густой.'],
         ['deadpan', 'He left. Took his spear. It was our spear.', 'Ушёл. Забрал копьё. Это было наше копьё.']
       ],
       reserveDrop: [
@@ -225,11 +208,6 @@
         ['deadpan', 'Rain. It rained before Sekigahara too. We won.', 'Дождь. Перед Сэкигахарой тоже лил. Мы победили.'],
         ['despair', 'Wet armour, wet powder, wet everything.', 'Мокрый доспех, мокрый порох, мокро всё.'],
         ['gloat', 'Let them slip. Our straw sandals grip.', 'Пусть скользят. Наши сандалии не скользят.']
-      ],
-      evStorm: [
-        ['panic', 'Raijin is drumming! Lower the spears!', 'Райдзин бьёт в барабан! Копья ниже!'],
-        ['deadpan', 'Lightning. Tonbokiri is a long spear. I\'m worried.', 'Молния. Тонбокири — длинное копьё. Тревожно.'],
-        ['heroic', 'Thunder for the East! The sky beats our drum!', 'Гром за Восток! Небо бьёт в наш барабан!']
       ],
       evQuake: [
         ['panic', 'The earth shakes! Fushimi castle fell like this!', 'Земля трясётся! Так рухнул замок Фусими!'],
@@ -245,11 +223,6 @@
         ['panic', 'Tsunami! To high ground! Or a tall horse!', 'Цунами! На возвышенность! Или на высокого коня!'],
         ['deadpan', 'The sea visits. Uninvited, as always.', 'Море пришло в гости. Без приглашения, как всегда.'],
         ['despair', 'Washed away. The chronicle will be soggy.', 'Смыло. Летопись будет мокрой.']
-      ],
-      evFog: [
-        ['gloat', 'Sekigahara fog! We know this weather.', 'Туман Сэкигахары! Мы знаем эту погоду.'],
-        ['heroic', 'In the fog Naomasa struck first. Strike first!', 'В тумане Наомаса ударил первым. Бейте первыми!'],
-        ['deadpan', 'Can\'t see a thing. Neither can they. Fair.', 'Ничего не видно. Им тоже. Честно.']
       ],
       spellCast: [
         ['heroic', 'Kamikaze! The divine wind blows for us!', 'Камикадзе! Божественный ветер — за нас!'],
@@ -269,7 +242,6 @@
         ['deadpan', 'Book ten, chapter one: begin politely.', 'Книга десятая, глава первая: начинайте вежливо.']
       ],
       phaseBrawl: [
-        ['gloat', 'Now we rob them. Legally. I wrote the law.', 'Теперь грабим. Законно. Закон писал я.'],
         ['heroic', 'Brawl! Every enemy has a price. Find it!', 'Свалка! У каждого врага есть цена. Найдите!'],
         ['deadpan', 'Gold, defectors, chaos. My favourite chapter.', 'Золото, перебежчики, хаос. Любимая глава.']
       ],
@@ -303,21 +275,6 @@
         ['gloat', 'A new queen. Cheaper than a royal wedding.', 'Новый ферзь. Дешевле царской свадьбы.'],
         ['deadpan', 'Queen. Paperwork filed. Try to keep her.', 'Ферзь. Бумаги оформлены. Берегите её.']
       ],
-      lootOk: [
-        ['gloat', 'Revenue! Book two, on the treasury, approves.', 'Доход! Книга вторая, о казне, одобряет.'],
-        ['deadpan', 'Gold collected. Call it a war tax.', 'Золото собрано. Назовём это военным налогом.'],
-        ['heroic', 'The treasury grows! So will the army!', 'Казна растёт! И армия вырастет!']
-      ],
-      lootFail: [
-        ['despair', 'No gold. A poor enemy is a bad investment.', 'Ни монеты. Бедный враг — плохое вложение.'],
-        ['deadpan', 'He hid it well. Hire him as treasurer.', 'Хорошо спрятал. Нанять бы его казначеем.'],
-        ['rage', 'Not even a copper pana? Unacceptable!', 'Даже медной паны нет? Недопустимо!']
-      ],
-      robbed: [
-        ['rage', 'Theft! From ME! I wrote the laws on theft!', 'Кража! У МЕНЯ! Я писал законы о кражах!'],
-        ['despair', 'The treasury lighter. My heart heavier.', 'Казна легче. На сердце тяжелее.'],
-        ['deadpan', 'Robbed. I\'ll add it to their tax bill.', 'Ограблены. Впишу это в их налоговый счёт.']
-      ],
       recruitOk: [
         ['gloat', 'He joined us. Like Rakshasa did. Eventually.', 'Перешёл к нам. Как Ракшаса. В итоге.'],
         ['deadpan', 'Every man has a price. His was reasonable.', 'У каждого есть цена. У него — разумная.'],
@@ -343,11 +300,6 @@
         ['despair', 'Rain. The elephants love it. Nobody else.', 'Дождь. Слоны в восторге. Остальные — нет.'],
         ['gloat', 'Varuna sends rain. Let them stand in it.', 'Варуна шлёт дождь. Пусть они в нём постоят.']
       ],
-      evStorm: [
-        ['panic', 'Indra\'s thunderbolt! Duck! Elephants first!', 'Ваджра Индры! Пригнитесь! Слоны первыми!'],
-        ['deadpan', 'Thunder. The gods are filing a complaint.', 'Гром. Боги подают жалобу.'],
-        ['heroic', 'Let Indra strike. We stand!', 'Пусть Индра бьёт. Мы стоим!']
-      ],
       evQuake: [
         ['panic', 'The earth shakes! Did someone cut the budget?', 'Земля трясётся! Кто-то урезал смету?'],
         ['deadpan', 'Earthquake. Even the ground wants a bribe.', 'Землетрясение. Даже земле нужна взятка.'],
@@ -362,11 +314,6 @@
         ['panic', 'The Ganges is rising! Onto the elephants!', 'Ганг выходит из берегов! На слонов!'],
         ['deadpan', 'A flood. Kalinga is coastal. I did warn you.', 'Наводнение. Калинга у моря. Я предупреждал.'],
         ['despair', 'Washed away. Like my afternoon plans.', 'Смыло. Как и мои планы на день.']
-      ],
-      evFog: [
-        ['gloat', 'Fog! My spies\' favourite weather!', 'Туман! Любимая погода моих шпионов!'],
-        ['deadpan', 'Can\'t see. Good. Neither can their spies.', 'Не видно. Хорошо. Их шпионам тоже.'],
-        ['heroic', 'Move unseen. Strike unannounced.', 'Двигайтесь незримо. Бейте внезапно.']
       ],
       spellCast: [
         ['heroic', 'Nāgapāśa! The serpent noose binds you!', 'Нагапаша! Змеиная петля вяжет вас!'],
@@ -420,21 +367,6 @@
         ['gloat', 'A new queen. The tripod tilts our way.', 'Новый ферзь. Треножник клонится к нам.'],
         ['deadpan', 'Queen. Do not lose her at Changban.', 'Ферзь. Только не потеряйте у Чанбаня.']
       ],
-      lootOk: [
-        ['gloat', 'Borrowed. Like the hundred thousand arrows.', 'Одолжили. Как сто тысяч стрел.'],
-        ['deadpan', 'Gold for the wooden oxen to carry.', 'Золото — деревянным быкам на спину.'],
-        ['heroic', 'Spoils for Shu! The Han treasury thanks you!', 'Трофеи для Шу! Казна Хань благодарит!']
-      ],
-      lootFail: [
-        ['despair', 'Empty sleeves. Only scholars have those.', 'Пустые рукава. Такие бывают лишь у учёных.'],
-        ['deadpan', 'No gold. Cao Cao must have taxed him first.', 'Пусто. Видно, Цао Цао обобрал его раньше.'],
-        ['rage', 'Nothing? My fan is trembling with anger.', 'Ничего? Мой веер дрожит от гнева.']
-      ],
-      robbed: [
-        ['rage', 'They robbed us! Even the straw boats!', 'Нас обокрали! Даже соломенные лодки!'],
-        ['deadpan', 'Our gold left. I\'ll borrow it back later.', 'Наше золото ушло. Позже одолжу обратно.'],
-        ['despair', 'The treasury of Shu was small already.', 'Казна Шу и так была невелика.']
-      ],
       recruitOk: [
         ['gloat', 'He joins Shu! So did Jiang Wei. He was great.', 'Он с нами! Цзян Вэй тоже перешёл. И был хорош.'],
         ['heroic', 'Welcome! The peach garden has room!', 'Добро пожаловать! В персиковом саду есть место!'],
@@ -460,11 +392,6 @@
         ['deadpan', 'Rain. The stars mentioned it. Quietly.', 'Дождь. Звёзды упоминали. Вполголоса.'],
         ['gloat', 'Let them stand in puddles. Strategy is dry.', 'Пусть стоят в лужах. Стратегия — сухая.']
       ],
-      evStorm: [
-        ['panic', 'Lightning! Lower the halberds!', 'Молния! Алебарды ниже!'],
-        ['deadpan', 'Thunder. Heaven is clearing its throat.', 'Гром. Небо прочищает горло.'],
-        ['heroic', 'The heavens drum for Shu!', 'Небеса бьют в барабаны за Шу!']
-      ],
       evQuake: [
         ['panic', 'The earth moves! The tripod is wobbling!', 'Земля движется! Треножник шатается!'],
         ['deadpan', 'An earthquake. A bad omen. For them, I hope.', 'Землетрясение. Дурной знак. Надеюсь, для них.'],
@@ -479,11 +406,6 @@
         ['gloat', 'A flood! Guan Yu drowned seven armies so.', 'Потоп! Так Гуань Юй утопил семь армий.'],
         ['panic', 'Water everywhere! Boats! Where are the boats?', 'Всюду вода! Лодки! Где лодки?'],
         ['deadpan', 'The river visits. It was always rude.', 'Река пришла в гости. Всегда была невежлива.']
-      ],
-      evFog: [
-        ['gloat', 'Fog! Prepare the straw boats!', 'Туман! Готовьте соломенные лодки!'],
-        ['deadpan', 'Fog. Cao Cao gave me arrows in such weather.', 'Туман. В такую погоду Цао Цао дарил мне стрелы.'],
-        ['heroic', 'Unseen, we advance. A dragon in the clouds.', 'Незримо наступаем. Дракон в облаках.']
       ],
       spellCast: [
         ['heroic', 'Ten bolts a pull! Loose!', 'Десять болтов за раз! Залп!'],
@@ -502,8 +424,8 @@
         ['heroic', 'The chess opening, milord. Think first.', 'Шахматный дебют, милорд. Сначала думаем.']
       ],
       phaseBrawl: [
-        ['gloat', 'The brawl begins, milord. Purses out.', 'Началась свалка, милорд. Доставайте кошели.'],
-        ['panic', 'Milord, the rules just left the room!', 'Милорд, правила только что вышли из зала!']
+        ['panic', 'Milord, the rules just left the room!', 'Милорд, правила только что вышли из зала!'],
+        ['heroic', 'Fists up, milord. Time to brawl.', 'Кулаки вверх, милорд. Пора драться.']
       ],
       phaseMayhem: [
         ['panic', 'Milord, the weather has joined the war!', 'Милорд, погода вступила в войну!'],
@@ -529,18 +451,6 @@
         ['heroic', 'A new queen, milord! Long may she reign.', 'Новый ферзь, милорд! Долгих лет.'],
         ['deadpan', 'A queen, milord. Please don\'t lose her.', 'Ферзь, милорд. Пожалуйста, не теряйте.']
       ],
-      lootOk: [
-        ['gloat', 'Gold, milord! The treasury smiles.', 'Золото, милорд! Казна улыбается.'],
-        ['deadpan', 'Looted, milord. Very legal. Probably.', 'Ограблен, милорд. Очень законно. Наверное.']
-      ],
-      lootFail: [
-        ['despair', 'Empty pockets, milord. His, not ours.', 'Пустые карманы, милорд. Его, не наши.'],
-        ['deadpan', 'No gold, milord. He spent it on armour.', 'Золота нет, милорд. Всё ушло на доспех.']
-      ],
-      robbed: [
-        ['rage', 'Milord, they robbed us! Rudely!', 'Милорд, нас ограбили! Грубо!'],
-        ['despair', 'The treasury is lighter, milord.', 'Казна полегчала, милорд.']
-      ],
       recruitOk: [
         ['gloat', 'He\'s ours now, milord. Loyal. For now.', 'Теперь он наш, милорд. Верен. Пока что.'],
         ['heroic', 'A new recruit, milord! From their side!', 'Новобранец, милорд! С их стороны!']
@@ -561,10 +471,6 @@
         ['deadpan', 'Rain, milord. Mud for everyone.', 'Дождь, милорд. Грязь для всех.'],
         ['despair', 'Milord, the troops are wet and sad.', 'Милорд, войска мокрые и грустные.']
       ],
-      evStorm: [
-        ['panic', 'Lightning, milord! Lower the banners!', 'Молния, милорд! Опустите знамёна!'],
-        ['deadpan', 'Thunder, milord. Loud, as advertised.', 'Гром, милорд. Громкий, как обещали.']
-      ],
       evQuake: [
         ['panic', 'Milord, the ground is moving!', 'Милорд, земля движется!'],
         ['deadpan', 'An earthquake, milord. Nobody died. Yet.', 'Землетрясение, милорд. Никто не погиб. Пока.']
@@ -576,10 +482,6 @@
       evTsunami: [
         ['panic', 'A great wave, milord! Higher ground!', 'Огромная волна, милорд! Повыше!'],
         ['deadpan', 'The sea has arrived, milord. Uninvited.', 'Море прибыло, милорд. Без приглашения.']
-      ],
-      evFog: [
-        ['deadpan', 'Fog, milord. I can\'t see the enemy.', 'Туман, милорд. Врага не видно.'],
-        ['gloat', 'Fog, milord. Perfect for surprises.', 'Туман, милорд. Идеально для сюрпризов.']
       ],
       spellCast: [
         ['heroic', 'The commander\'s spell, milord! Behold!', 'Чары полководца, милорд! Узрите!'],
@@ -595,47 +497,39 @@
   /** Kings' bubble quips (§12): Ieyasu (tokugawa), Ashoka (maurya), Liu Bei (china), _default for every other King */
   var V3_KING_QUIPS = {
     tokugawa: {
-      brawl: ['Enough etiquette. Take their purses.', 'Хватит церемоний. Берите их кошельки.'],
+      brawl: ['Enough etiquette. Swords out.', 'Хватит церемоний. Мечи наголо.'],
       mayhem: ['When heaven joins the battle, sit tight.', 'Когда небо вступает в бой — не суетись.'],
       rain: ['Rain is patient. So am I.', 'Дождь терпелив. Я тоже.'],
-      storm: ['Heaven drums louder than our taiko.', 'Небо бьёт громче наших барабанов.'],
       quake: ['Even the earth bows to the Shogun.', 'Даже земля кланяется сёгуну.'],
       gale: ['A polite wind would ask first.', 'Вежливый ветер спросил бы разрешения.'],
       tsunami: ['Fine. We fight like carp.', 'Что ж. Будем биться, как карпы.'],
-      fog: ['Fog at Sekigahara again? I know how this ends.', 'Опять туман у Сэкигахары? Я знаю, чем кончится.'],
       spell: ['Kamikaze! Blow them home!', 'Камикадзе! Сдуть их домой!']
     },
     maurya: {
-      brawl: ['Spare them. Rob them, but spare them.', 'Пощадите их. Ограбьте, но пощадите.'],
+      brawl: ['Spare the brave. Then win.', 'Храбрых пощадите. А потом победим.'],
       mayhem: ['Even the gods want a front seat.', 'Даже боги хотят место в первом ряду.'],
       rain: ['The monsoon is late. The elephants are not.', 'Муссон опоздал. Слоны — нет.'],
-      storm: ['I gave up war. The sky didn\'t.', 'Я отрёкся от войны. Небо — нет.'],
       quake: ['Steady, friends. Pillars stand.', 'Спокойно, друзья. Колонны стоят.'],
       gale: ['Somebody hold the parasol!', 'Кто-нибудь, держите зонт!'],
       tsunami: ['The Ganges sends its regards.', 'Ганг передаёт привет.'],
-      fog: ['In fog, every elephant is a surprise.', 'В тумане каждый слон — сюрприз.'],
       spell: ['Bind them, Nāgas!', 'Вяжите их, наги!']
     },
     china: {
-      brawl: ['Recruit, don\'t kill. Good men are rare.', 'Вербуйте, а не рубите. Хорошие люди редки.'],
+      brawl: ['Fight well. Good men are rare.', 'Бейтесь достойно. Хорошие люди редки.'],
       mayhem: ['Heaven, earth and men against us. Splendid.', 'Небо, земля и люди против нас. Чудесно.'],
       rain: ['Rain for the farmers, mud for the enemy.', 'Дождь — крестьянам, грязь — врагу.'],
-      storm: ['Thunder! I nearly dropped my chopsticks.', 'Гром! Я чуть не выронил палочки.'],
       quake: ['The mountains of Shu are restless.', 'Горы Шу сегодня неспокойны.'],
       gale: ['Did my strategist borrow the wind again?', 'Мой стратег опять одолжил ветер?'],
       tsunami: ['Rivers decide more battles than generals.', 'Реки решают битвы чаще генералов.'],
-      fog: ['Fog! Bring the straw boats, we\'re collecting arrows.', 'Туман! Несите соломенные лодки — соберём стрелы.'],
       spell: ['Ten bolts a pull! Loose!', 'Десять болтов за раз! Залп!']
     },
     _default: {
       brawl: ['Enough chess. Now we fight!', 'Хватит шахмат. Теперь — драка!'],
       mayhem: ['Even the sky has joined the battle!', 'Даже небо вступило в бой!'],
       rain: ['Mud to the knees. Nobody moves.', 'Грязь по колено. Никто не двигается.'],
-      storm: ['The sky is angry today.', 'Небо сегодня сердито.'],
       quake: ['The earth bucks like a wild horse!', 'Земля брыкается, как дикий конь!'],
       gale: ['Hold on to your crowns!', 'Держитесь за короны!'],
       tsunami: ['The sea came uninvited.', 'Море пришло без приглашения.'],
-      fog: ['I can\'t see my own banner.', 'Не вижу собственного знамени.'],
       spell: ['Your courage fails you!', 'Да оставит вас отвага!']
     }
   };

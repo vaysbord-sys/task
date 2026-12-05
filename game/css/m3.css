@@ -381,3 +381,49 @@ html[data-motion="reduced"] .m3-castban{ animation:none; }
 .m3-ring.used{ opacity:.35; }
 .v2r.k-hunt{ background:linear-gradient(180deg, #FF8A5B, #C2410C); color:#fff; }
 html[data-motion="reduced"] .match.m3 .m3-ri.can, html[data-motion="reduced"] .m3-afford{ animation:none; }
+
+/* ===== V3 panel round (docs/V3-mechanics.md "Panel round"): readability ===== */
+/* army tint 35 % (V3 only); an NPC = a dashed grey square border + its 14 px kind emoji, nothing else */
+:where(.match.m3) .sq:where([data-occ~="tk"]){ box-shadow:inset 0 0 0 100px color-mix(in srgb, var(--tk) 35%, transparent); }
+:where(.match.m3) .sq:where([data-occ~="mr"]){ box-shadow:inset 0 0 0 100px color-mix(in srgb, var(--mr) 35%, transparent); }
+:where(.match.m3) .sq:where([data-occ~="cn"]){ box-shadow:inset 0 0 0 100px color-mix(in srgb, var(--cn) 35%, transparent); }
+:where(.match.m3) .sq:where([data-occ~="npc"]){ box-shadow:none; outline:2px dashed rgba(150,150,162,.95); outline-offset:-3px; }
+.match.m3 .unit[data-side="npc"] .u-img{ filter:saturate(.8); }
+.match.m3 .u-st:has(.k-npc) .u-hpw, .match.m3 .u-hpw[data-team="npc"]{ display:none; }
+.match.m3 .m3b.k-npc{ font-size:14px; line-height:1; background:none; box-shadow:none; padding:0; }
+/* 🎯 a named veteran: a gold glow ring (no badge, no "+2" — the bounty bonus is read in the battle window) */
+.match.m3 .unit.fame .u-img{ filter:drop-shadow(0 0 0 #FFC93C) drop-shadow(0 0 2px #FFC93C) drop-shadow(0 0 6px rgba(255,201,60,.9)); }
+/* the AI preview: a 3 px red arrow actor → target (no filled squares); the attacker's name on the board edge */
+.m3-arrow{ position:absolute; left:0; top:0; z-index:28; pointer-events:none; overflow:visible; filter:drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
+.m3-edge-name{ position:absolute; z-index:29; padding:2px 8px; border-radius:9px; background:rgba(160,10,20,.88); color:#fff;
+  font:800 12px/1.25 var(--f-display); white-space:nowrap; pointer-events:none; }
+/* NPC speech bubble: placed by ui-m3 npcBubble inside the board rect; flips left on the right files */
+.match.m3 .npc-say{ transform:none; max-width:45%; animation:npcSay3 2.2s ease-out forwards; text-align:left; }
+.match.m3 .npc-say::after{ left:12px; margin-left:0; }
+.match.m3 .npc-say.flip::after{ left:auto; right:12px; }
+.match.m3 .npc-say.below::after{ display:none; }
+@keyframes npcSay3{ 0%{ opacity:0; } 8%, 85%{ opacity:1; } 100%{ opacity:0; } }
+/* the live score chip «14 : 11» next to the clock; the side behind pulses red in the last 30 s */
+.match.m3 .m3-chip{ margin-right:0; }
+.m3-score{ margin-right:auto; display:inline-flex; align-items:center; gap:5px; height:var(--m3chip, 32px); padding:0 10px; border-radius:calc(var(--m3chip, 32px) / 2);
+  background:rgba(20,10,40,.72); color:#fff; font:900 16px/1 var(--f-display); }
+.m3-score i{ font-style:normal; opacity:.7; }
+.m3-score b[data-team]{ color:var(--text); }
+.m3-score b[data-team="tk"]{ color:color-mix(in srgb, var(--tk) 55%, #fff); }
+.m3-score b[data-team="mr"]{ color:color-mix(in srgb, var(--mr) 55%, #fff); }
+.m3-score b[data-team="cn"]{ color:color-mix(in srgb, var(--cn) 55%, #fff); }
+.m3-score b.behind{ animation:m3behind .7s ease-in-out infinite alternate; }
+@keyframes m3behind{ from{ color:#fff; text-shadow:none; } to{ color:#ff4d4d; text-shadow:0 0 6px rgba(255,40,40,.9); } }
+.match.m3.desk .m3-score{ margin-right:8px; }
+/* progress bar: only the next NPC mark */
+.m3-tick.k-npc{ background:#B9B9C6; }
+.m3-tick.k-npc:not(.next){ display:none; }
+/* «ТВОЙ ХОД»: a 0.8 s chip on my general's panel */
+.match.m3 .banner{ position:relative; }
+.m3-turn{ position:absolute; left:50%; top:-12px; transform:translateX(-50%); z-index:6; padding:3px 12px; border-radius:11px; background:var(--gold, #FFC93C);
+  color:#2A1B4A; font:900 13px/1.2 var(--f-display); white-space:nowrap; pointer-events:none; animation:m3turn .8s ease-out forwards; -webkit-text-stroke:0; text-shadow:none; }
+@keyframes m3turn{ 0%{ opacity:0; transform:translate(-50%, 4px); } 15%, 75%{ opacity:1; transform:translate(-50%, 0); } 100%{ opacity:0; } }
+/* affordable now: the shop portrait pulses gold 3× over 1.2 s (replaces the afford card) */
+.m3-ri.ping{ animation:m3ping .4s ease-in-out 3; }
+@keyframes m3ping{ 0%, 100%{ box-shadow:0 0 0 0 rgba(255,201,60,0); transform:scale(1); } 50%{ box-shadow:0 0 0 3px #FFC93C, 0 0 14px 4px rgba(255,201,60,.9); transform:scale(1.08); } }
+html[data-motion="reduced"] .m3-ri.ping, html[data-motion="reduced"] .m3-score b.behind{ animation:none; }

@@ -53,7 +53,8 @@ test('m3 ui 2: the phase chip reads "BRAWL · 3:12" and the progress ticks follo
   } finally { CMu.UI.phaseText = false; CMu.WX.off = true; }
   // round 5 (owner): by default the chip is the clock only and no weather tick is drawn
   assert.equal(U3.chipText('brawl', 192000), '3:12');
-  assert.equal(U3.ticks(240000, false).filter(x => x.kind !== 'phase').length, 0);
+  // panel round: WX.off → no event / grant / phase ticks at all, only the three NPC marks (1:00 / 1:35 / 2:10)
+  assert.deepEqual(U3.ticks(240000, false).map(x => x.kind + ':' + x.v), ['npc:60000', 'npc:95000', 'npc:130000']);
 });
 
 test('m3 ui 3: the action fan stays inside the board and above the target when there is room', () => {
@@ -88,6 +89,15 @@ test('m3 ui 4: Kings speak one beat — phase → the top King; event → the wo
 
 test('m3 ui 5: unit badges — statuses in §11 priority order, at most 2 on small squares, then stars and blood', () => {
   const p = { cls: 'R', hp: 1, maxHp: 2, m3: { rank: 2, robbed: true, st: { bound: true, stun: true, curse: true } } };
+  // panel round (badges1): one mark per piece — 💫 > 🎯 (a glow ring: no badge) > ⭐N; an NPC: its kind emoji only
+  assert.deepEqual(U3.badgeKinds(p, { mired: true }, 2), [['stars', 2]]);
+  assert.deepEqual(U3.badgeKinds(p, { daze: true }, 2), [['daze', 1]]);
+  assert.deepEqual(U3.badgeKinds(Object.assign({ fame: true }, p), null, 2), []);
+  assert.deepEqual(U3.badgeKinds({ cls: 'R', npc: { kind: 'thug' } }, null, 2), [['npc', 'thug']]);
+  BC.data.COMBAT_M3.UI.badges1 = false;
+  try { badgesOld(p); } finally { BC.data.COMBAT_M3.UI.badges1 = true; }
+});
+function badgesOld(p) {
   const k2 = U3.badgeKinds(p, { mired: true }, 2).map(x => x[0]);
   assert.deepEqual(k2, ['bound', 'stun', 'stars', 'blood']);
   const k3 = U3.badgeKinds(p, { mired: true }, 3).map(x => x[0]);
@@ -95,7 +105,7 @@ test('m3 ui 5: unit badges — statuses in §11 priority order, at most 2 on sma
   assert.deepEqual(U3.badgeKinds({ cls: 'P', hp: 2, maxHp: 2, xp: 0 }, null, 2), [], 'no V3 badges on a V1 / V2 piece');
   assert.equal(U3.badgeKey({ cls: 'P', hp: 2, maxHp: 2 }, null, 2), '');
   assert.notEqual(U3.badgeKey(p, { mired: true }, 2), U3.badgeKey(p, { mired: false }, 3));
-});
+}
 
 test('m3 ui 6: every T(\'…\') key in ui-m3.js exists in EN and RU; RU has no Latin words; the event rules fill {dir}', () => {
   const src = rd('js/ui-m3.js');
@@ -119,7 +129,7 @@ test('m3 ui 7: the V3 UI is wired in — late script + stylesheet, hooks guarded
   assert.match(html, /<link rel="stylesheet" href="css\/m3\.css">/);
   const hud = rd('js/ui-hud.js'), board = rd('js/ui-board.js'), input = rd('js/ui-input.js'), scr = rd('js/ui-screens.js');
   assert.match(hud, /BC\.m3ui && BC\.m3ui\.on\(m\.state\)\) BC\.m3ui\.mount\(/);
-  assert.match(hud, /BC\.m3ui\.withKing\(prev, events, out/);
+  assert.match(hud, /BC\.m3ui\.genLine\(prev, events, s, m\.bottomSide\(\)\)/);   // panel round: the V3 generals go through genLine + the one message slot
   assert.match(board, /h\('div\.b-wx', \{ 'aria-hidden': 'true' \}\)/);
   assert.match(board, /el\.insertBefore\(wxLayer, unitLayer\)/);
   assert.match(board, /v1c = p\.xp === undefined && !p\.m3/);

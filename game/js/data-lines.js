@@ -507,7 +507,7 @@
       lines: {
         matchStart:  [['Battle fifty-eight. Try not to embarrass me.', 'Битва пятьдесят восьмая. Не опозорьте меня.'],
                       ['Lord Ieyasu is waiting. He\'s good at that.', 'Господин Иэясу ждёт. Он это умеет.'],
-                      ['The fog is lifting. So are the excuses.', 'Туман рассеивается. Отговорки — тоже.']],
+                      ['Draw. Strike. Explain later.', 'Вынул. Ударил. Объяснения потом.']],
         firstBlood:  [['First strike. I\'m counting.', 'Первый удар. Я считаю.'],
                       ['Good. Now do that fifty-six more times.', 'Хорошо. Теперь ещё пятьдесят шесть раз.'],
                       ['Naomasa would have been faster. Still, fine.', 'Наомаса был бы быстрее. Но неплохо.']],

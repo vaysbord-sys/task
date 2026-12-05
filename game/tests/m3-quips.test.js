@@ -25,7 +25,7 @@ test('m3 §14.15: RU strings of docs/V3-quips.js contain no Latin letters after 
   const all = [];
   ['V3_SPELLS', 'V3_HISTORIC', 'V3_PHASES', 'V3_EVENTS', 'V3_QUIPS', 'V3_KING_QUIPS'].forEach(function (k) { pairs(Q[k], k, all); });
   Q.V3_I18N.forEach(function (r) { all.push({ en: r[1], ru: r[2], where: 'V3_I18N.' + r[0] }); });
-  assert.ok(all.length >= 380, 'about 391 strings (' + all.length + ')');
+  assert.ok(all.length >= 320, 'about 325 strings (' + all.length + '): panel round removed the fog / robbing / storm quips');
   all.forEach(function (p) {
     const army = (p.where.split('.')[1] || '').replace(/\[.*$/, '');
     const ru = fill(p.ru, army, 1);

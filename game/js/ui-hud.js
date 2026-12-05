@@ -698,6 +698,17 @@
       A().sound('turn', { army: s.players[side].army });
       return;
     }
+    if (BC.m3ui && BC.m3ui.on(s)) {                           // panel round: «ТВОЙ ХОД» is a 0.8 s chip on my general's panel
+      if (!m.guide && S.youBanner) {
+        Array.prototype.forEach.call(S.youBanner.querySelectorAll('.m3-turn'), function (x) { x.remove(); });
+        var tc = h('div.m3-turn.stroke-sm', { 'data-testid': 'turn-chip', role: 'status' }, T('match.yourTurn'));
+        S.youBanner.appendChild(tc);
+        S.timers.push(setTimeout(function () { if (tc.parentNode) tc.parentNode.removeChild(tc); }, 800 * Math.max(0.6, A().speedK() || 1)));
+      }
+      if (!m.meta.yourTurnShown) { m.meta.yourTurnShown = true; A().sound('turn', { army: s.players[side].army }); }
+      m.meta.showYourTurn = false;
+      return;
+    }
     if (!m.meta.yourTurnShown || m.meta.showYourTurn) {
       m.meta.yourTurnShown = true; m.meta.showYourTurn = false;
       if (!m.guide) BC.fx.stamp(S.boardWrap, T('match.yourTurn'), 'turn', 900);
@@ -714,6 +725,12 @@
   function aiHold(k) { return Math.max(1200, aiPv('previewAttack', 1100)) * Math.max(k, 0.75); }
   function strikePreview(st, p, from, to, k) {
     S.board.decorate({ targets: [], hint: [], last: M().meta.lastMove, lastAt: M().meta.lastMoveAt });
+    if (BC.m3ui && BC.m3ui.on(st)) {                          // panel round: a 3 px red arrow actor → target, the name on the board edge
+      var offA = BC.m3ui.arrow(from, to), offN = function () {};
+      try { var chN = ui().charOf(p, st); if (chN && chN.name) offN = BC.m3ui.edgeName(from, chN.name); } catch (e) { /* no card data */ }
+      if (S.boardWrap) S.boardWrap.dataset.aiPreview = 'strike';
+      return A().delay(aiHold(k)).then(function () { offA(); offN(); if (S && S.boardWrap) delete S.boardWrap.dataset.aiPreview; });
+    }
     var marks = [];
     var mark = function (i, cls) { var q = S.board.squares[i]; if (q) { q.classList.add(cls); marks.push([q, cls]); } };
     mark(from, 'ai-from');
@@ -944,11 +961,18 @@
     side = side || advHome();
     if (!advGate(s.ply, S.adv.last, force)) return false;
     if (document.querySelector('.cine')) return false;          // never over the battle screen
+    var m3on = BC.m3ui && BC.m3ui.on(s);
+    if (m3on && (event !== 'matchStart' || !BC.m3ui.genOk())) return false;   // panel round: in V3 the advisor only opens the match
     var army = s.players[side] && s.players[side].army; if (!army) return false;
     var text = '';
     try { text = advLines().say(army, event, (s.cfg.seed || 0) + ':' + s.ply + ':' + event + ':' + side, ui().lang()); } catch (e) { text = ''; }
     if (!text) return false;
     advHide(true);
+    if (genOn() && m3on) {                                      // panel round: through the one message slot (a quip, 2.2 s)
+      var item = { role: 'line', side: side, army: army, mood: ADV_MOOD[event] || 'deadpan', text: { en: text, ru: text }, ttlMs: BC.m3ui.MSG_MS.bubble };
+      S.adv.last = s.ply;
+      return BC.m3ui.msg({ pri: 'quip', type: 'bubble', show: function () { genClear(true); var b = genBubble(item); if (b) b.dataset.event = event; return b || false; }, kill: function (b) { genDrop(b); } });
+    }
     if (genOn()) {                                              // V5:generals: the same bubble over the speaker's medallion
       genClear(true);
       var gb = genBubble({ role: 'line', side: side, army: army, mood: ADV_MOOD[event] || 'deadpan', text: { en: text, ru: text }, ttlMs: ADV_MS + 400 });
@@ -1209,7 +1233,14 @@
       out = BC.generals.react({ prev: prev, next: s, events: events || [], side: m.hotseat() ? undefined : m.bottomSide(), mover: prev.turn,
         armies: { p1: s.players.p1.army, p2: s.players.p2.army }, memory: genMem(), timeLeftMs: genClockLeft() }) || [];
     } catch (e) { console.warn(e); out = []; }
-    if (BC.m3ui && BC.m3ui.on(s)) { try { out = BC.m3ui.withKing(prev, events, out, m.bottomSide(), s); } catch (e) { console.warn(e); } }   // V3 §12: the King's bubble line first
+    if (BC.m3ui && BC.m3ui.on(s)) {               // panel round: V3 generals speak only at the key moments, one at a time, via the slot
+      advCheck(true, true);
+      var g = null; try { g = BC.m3ui.genLine(prev, events, s, m.bottomSide()); } catch (e) { console.warn(e); g = null; }
+      if (!g) return [];
+      S.adv.last = s.ply;
+      BC.m3ui.msg({ pri: g.pri, type: 'bubble', show: function () { if (document.querySelector('.cine:not(.out)')) return false; genClear(true); return genBubble(g.item) || false; }, kill: function (b) { genDrop(b); } });
+      return [g.item];
+    }
     advCheck(true, out.length > 0);              // the old advisor speaks only on a ply without an exchange
     if (out.length) { S.adv.last = s.ply; genShow(out); }
     return out;
