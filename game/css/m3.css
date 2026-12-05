@@ -511,7 +511,8 @@ html[data-motion="reduced"] .cine-v4.m3l .f-bob, html[data-motion="reduced"] .ci
 @keyframes whHub{ to{ transform:scale(1.1); fill:#FF9A3C; } }
 .wh-hubt{ fill:#fff; font-family:var(--f-display); font-weight:900; font-size:15px; letter-spacing:.04em; paint-order:stroke; stroke:#9A4A00; stroke-width:2px; pointer-events:none; }
 .wh-ptr{ fill:#fff; stroke:#1A0840; stroke-width:2.5; stroke-linejoin:round; filter:drop-shadow(0 2px 0 rgba(0,0,0,.4)); }
-.cine-v4.has-wheel .hold-zone:has(.wheel-btn) .hold-hint{ position:absolute; left:50%; right:auto; bottom:calc(100% + 4px); top:auto; translate:-50% 0; width:max-content; max-width:min(320px, 92vw); text-align:center; }
+.cine-v4.has-wheel .hold-zone:has(.wheel-btn) .hold-hint{ position:absolute; left:50%; right:auto; bottom:calc(100% + 4px); top:auto; translate:-50% 0; width:max-content; max-width:min(320px, 92vw); text-align:center;
+  white-space:normal; text-wrap:balance; box-sizing:border-box; line-height:1.25; }   /* V4 debug round 2: board.css's nowrap made the text run out of its pill */
 .cine-v4.has-wheel .hold-zone.thrown .wheel-btn{ transform:scale(.0); }
 /* V4 "Wheels": no dice — the tray is gone, two wheels side by side (the attacker's on its side), the result line under them */
 .cine-v4.m4{ --tray-h:24px; --below:252px; }

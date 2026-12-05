@@ -1641,6 +1641,17 @@
   // V3/V4 (owner's pace): the stage skips only after the result has been up M3_SKIP_READ ms; a tap on TAP closes only after
   // M3_MIN_READ ms of result; an auto close waits at least M3_TAP_READ ms after TAP shows
   var M3_SKIP_READ = 700, M3_MIN_READ = 1500, M3_TAP_READ = 2000, M3_AI_AIM = 950;
+  /* V4 debug round 2 (owner: «you rush it», 8–12 s a battle): V3's dice battles took V5's TAP times, so an AI miss or graze
+     closed after 6.9 s (TAP 1.26 s after the word) and the recruit roll after 4.2 s. V3 keeps V5's dice beats but its own TAP
+     times (ms from the throw; the word lands at R = 2440): ≥ 2.5 s of result before TAP, then the M3_TAP_READ auto close. */
+  var M3_TAP = { minor: 5000, wound: 5000, ko: 5450 };
+  /** pure: a V3 dice timeline (timeline()) with V3's own TAP times, scaled like the rest of it */
+  function m3Pace(TT) {
+    var o = Object.assign({}, TT), k = TT.k || 1;
+    o.tapAll = { minor: Math.max(TT.tapAll.minor, Math.round(M3_TAP.minor * k)), wound: Math.max(TT.tapAll.wound, Math.round(M3_TAP.wound * k)), ko: Math.max(TT.tapAll.ko, Math.round(M3_TAP.ko * k)) };
+    o.tap = o.tapAll[o.group]; o.m3pace = true;
+    return o;
+  }
   /** V3/V4: a K.O.'d fighter falls (tilted away, greyed) and STAYS on stage until the window closes — both fighters are always shown */
   function knockDown(f, now, k, left) {
     if (!f || f.classList.contains('down4')) return;
@@ -2126,6 +2137,7 @@
     var k = kOf(), rm = reduced(), V = ctx.view, sp = speedName();
     var w4 = !!ev.m4, m3w = !!C.mechM3;                         // V4 wheels (no dice) · V3/V4 (both fighters stay, no stray skip)
     var group = groupOf(ev), TT = w4 ? timeline4(group, rm, k) : timeline(group, sp);
+    if (m3w && !w4 && !TT.m3 && !TT.rm) TT = m3Pace(TT);         // V3 dice: its own TAP times (8–12 s a battle)
     var att = C.att, def = C.def, armyAtt = ui().audioArmy(att), armyDef = ui().audioArmy(def);
     var deathDef = related.filter(function (x) { return x.t === 'death' && x.id === def.id; })[0];
     var deathAtt = related.filter(function (x) { return x.t === 'death' && x.id === att.id; })[0];
@@ -2498,12 +2510,10 @@
         else vicPl._bdgs._earn('star', vicP ? (vicP.kos || 0) : 1, fast || rm);
         if (!fast) A().sound('star', { army: victor === 'att' ? armyAtt : armyDef });
       });
-      // V3/V4: the score is the number of enemy pieces taken — «+1» flies to the score chip (the King's death ends the match)
-      var m3Chip = m3w && BC.m3ui && BC.m3ui.scoreEl ? BC.m3ui.scoreEl(vicSide) : null, dCls = d && (d.cls || (deathDef ? def.cls : att.cls));
-      if (m3w) { if (m3Chip && dCls !== 'K' && !(d && d.npc)) TL.at(koAt + RB.koPts * kAnim, function () {
-        flyer(T('m3.kill.plus'), feetOf(losFig), centerOf(m3Chip), RB.koPtsFly * kAnim, 'pts');
-        A().sound('crown');
-      }, true); }
+      /* V3/V4: the score is the number of enemy pieces taken. Its «+1 taken» flyer is NOT flown here: the score chip is under
+         this full-screen stage and the path crossed the result word (V4 debug round 2). ui-m3.js post() flies it after the
+         close, from the square the piece fell on to the chip, both in sight. */
+      if (m3w) { /* see ui-m3.js killFly */ }
       else if (pts && V && V.scoreTarget) TL.at(koAt + RB.koPts * kAnim, function () {
         flyer(T('score.plus', { n: pts }), feetOf(losFig), centerOf(V.scoreTarget(vicSide)), RB.koPtsFly * kAnim, 'pts');
         A().sound('crown');
@@ -2776,7 +2786,31 @@
       /* owner (wheel round): the bubbles covered the dice — the lane is now ABOVE the heads (under the plates, over the art's
          head-room), the tail pointing down at the speaker; never on the tray */
       var plB = Math.max(g.pl[0][3], g.pl[1][3]), hFig = Math.min(g.fig.att[3] - g.fig.att[1], g.fig.def[3] - g.fig.def[1]);
-      var qB = Math.min(Math.max(plB + 4 + g.qNeed, figTop + Math.round(hFig * 0.16)), g.tray[1] - 8);
+      /* V4 debug round 2 (owner: «both fighters visible from open to close»): on short phones the lane under the plates fell
+         across both faces (360×640: half of each head hidden for 2–3 s). On phones a bubble hangs from the top of the lane
+         (a two-line line, the usual one, ends one line higher), and when even that digs past the art's head-room (Q_HEADROOM of
+         the box) and the free band between the feet and the wheels allows it (V4: no dice tray under the fighters), both
+         fighters step down by just that much (their size and the VS between them are kept). */
+      var Q_HEADROOM = 0.06, Q_FREE = 56;
+      g.qTop = !g.desk; g.qTopY = plB + 4;
+      var qNeed2 = Math.round(g.qFont * 1.2 * 2 + 13), qBot = plB + 4 + (g.qTop ? qNeed2 : g.qNeed);
+      var dig = Math.ceil(qBot - (figTop + hFig * Q_HEADROOM));
+      var trayShown = getComputedStyle(C.tray).visibility !== 'hidden';
+      if (dig > 0 && !trayShown && g.hz) {
+        var feet0 = Math.max(g.fig.att[3], g.fig.def[3]);
+        var room0 = Math.floor(g.hz[1] - Q_FREE - feet0);          // the hint / the V4 line sit in this band over the wheels
+        var down = Math.min(dig, Math.max(0, room0));
+        if (down > 0) {
+          [C.fAtt, C.fDef].forEach(function (f) {
+            var top0 = parseFloat(getComputedStyle(f).top) || 0;
+            f.style.top = Math.round(top0 + down) + 'px';
+          });
+          g.fig = { att: rel(C.fAtt, st), def: rel(C.fDef, st) };
+          figTop = Math.min(g.fig.att[1], g.fig.def[1]);
+          g.stepped = down;
+        }
+      }
+      var qB = Math.min(Math.max(plB + 4 + g.qNeed, figTop + Math.round(hFig * Q_HEADROOM)), g.tray[1] - 8);
       g.laneQ = [qB - g.qNeed, qB]; g.qAbove = true;
     } else if (g.tray) {
       var feet = Math.max(g.fig.att[3], g.fig.def[3]), room = g.tray[1] - 8 - feet, lift = Math.max(0, g.qNeed + 4 - room);
@@ -2879,6 +2913,11 @@
       var w = Math.min(el.offsetWidth, maxW), hh = el.offsetHeight;
       var x = left ? Math.max(8, Math.min(half - 6 - w, cx - w / 2)) : Math.max(half + 6, Math.min(g.W - 8 - w, cx - w / 2));
       var y = g.qAbove ? L[1] - hh : L[0];
+      if (g.qAbove && g.qTop) {                                // phones: the top or the foot of the lane, whichever hides less of the faces
+        var yT = Math.min(L[1] - hh, Math.max(L[0], g.qTopY)), fa = faceBox(g.fig.att), fd = faceBox(g.fig.def);
+        var cost = function (yy) { var b = [x, yy, x + w, yy + hh]; return inter(b, fa) + inter(b, fd); };
+        if (cost(yT) <= cost(y)) y = yT;
+      }
       el._box = [x, y, x + w, y + hh];
       el.style.left = Math.round(x) + 'px'; el.style.top = Math.round(y) + 'px';
       el.style.setProperty('--tail', Math.round(Math.max(14, Math.min(w - 14, cx - x))) + 'px');
@@ -3009,7 +3048,7 @@
         Array.prototype.forEach.call(pc0.querySelectorAll('.pchip'), function (x) { if (x.parentNode) x.parentNode.removeChild(x); });   // not a blow: no K.O. % here
         pc0.appendChild(h('span.pchip.sup-armed', { 'data-testid': 'deceit-armed' }, DECEIT[slot] + ' ' + T('m3.opt.' + slot) + (ev.p != null ? ' · ' + Math.round(ev.p * 100) + '%' : '')));
         showBanner(C, deceitDecor({ slot: slot }), C.tmAtt);
-        return C.skipAll ? null : wait(420 * k);
+        return C.skipAll ? null : wait((C.mechM3 ? M3_AI_AIM : 420) * k);   // V3/V4: the AI's aim beat, as before a blow
       });
     }
     return first.then(function () { return minorRoll4(C, ev, ctx); });
@@ -3036,16 +3075,22 @@
     A().sound('dieThrow', { role: 'att' });
     if (C.sAtt.die) C.sAtt.die.roll2({ face: fA, seed: seed, role: 'att', k: k, rm: rm, size: size, x0: 0, x1: 0, y0: size * 1.3, onBounce: function (n) { A().sound('dieClack', { k: n }); } });
     var TT = timeline('minor', speedName());
-    var tA = Math.min(TT.A, 900 * kA), tD = Math.min(TT.D, 1500 * kA), tR = tD + 260 * kA;
+    /* V4 debug round 2: V3 / V4 recruit rolls keep the battle's own beats (both dice as in a blow, the word at R, TAP at
+       M3_TAP.minor, the auto close M3_TAP_READ later; a tap closes only once the result has read M3_MIN_READ) — the old
+       squeezed roll (word at 1.76 s, gone at 4.2 s) stays for the 2.8 s fastBattle window and for reduced motion */
+    var m3p = !!C.mechM3 && !TT.m3 && !TT.rm && !rm;
+    if (m3p) TT = m3Pace(TT);
+    var tA = m3p ? TT.A : Math.min(TT.A, 900 * kA), tD = m3p ? TT.D : Math.min(TT.D, 1500 * kA), tR = m3p ? TT.R : tD + 260 * kA;
+    var tTap = m3p ? TT.tap : tR + 420 * kA, tClose = m3p ? TT.tap + M3_TAP_READ : tR + 1900 * kA, resAt = 0;
     later2(function () { if (C.sAtt.die) C.sAtt.die.snap(); C.sAtt.show(fA, mA, !rm); A().sound('dieSettle'); }, tA);
     later2(function () {
       C.setPhase('die-def');
       if (C.sDef.die) { C.sDef.die.el.classList.remove('waiting'); C.sDef.die.roll2({ face: fD, seed: (seed ^ 0x9E37) >>> 0, role: 'def', k: k, rm: rm, size: size, x0: 0, x1: 0, y0: size * 1.2, onBounce: function (n) { A().sound('dieClack', { k: n, role: 'def' }); } }); }
       A().sound('dieThrow', { role: 'def' });
-    }, Math.min(TT.dStart, 400 * kA));
+    }, m3p ? TT.dStart : Math.min(TT.dStart, 400 * kA));
     later2(function () { if (C.sDef.die) C.sDef.die.snap(); C.sDef.show(fD, mD, !rm); A().sound('dieSettle', { role: 'def' }); }, tD);
     later2(function () {
-      C.setPhase('sequence');
+      C.setPhase('sequence'); resAt = performance.now();
       var m = ev.margin, ok = !!ev.ok, bf = ev.band === 'backfire';
       C.margin.textContent = T('m3.margin', { n: (m > 0 ? '+' : m < 0 ? '−' : '±') + Math.abs(m) }) + ' · ' + T('m3.need', { n: (ev.need > 0 ? '+' : ev.need < 0 ? '−' : '±') + Math.abs(ev.need) });
       C.margin.className = 'margin-chip stroke-sm on b-' + (ok ? 'crit' : bf ? 'backfire' : 'miss');
@@ -3064,24 +3109,31 @@
       }
       if (bf) { var q = null; (ctx.state.board || []).forEach(function (x) { if (x && x.id === ev.attId) q = x; }); C.pAtt.setHp(q ? q.hp : 0); floater(C, C.fAtt, '−1', 'backfire', true); }
     }, tR);
-    later2(function () { C.setPhase('tap'); C.tap.classList.add('on'); }, tR + 420 * kA);
+    later2(function () { C.setPhase('tap'); C.tap.classList.add('on'); }, tTap);
     function close() {
       if (done) return; done = true;
       timers.forEach(clearTimeout);
       C.root.removeEventListener('pointerdown', onDown, true);
       document.removeEventListener('keydown', onKey, true);
       quipClear(C); hideBanner(C);
-      if (C.root.parentNode) C.root.parentNode.removeChild(C.root);
-      if (CUR === C0) CUR = null;
+      var gone = function () {
+        if (C.root.parentNode) C.root.parentNode.removeChild(C.root);
+        if (CUR === C0) CUR = null;
+        scrState();
+        afterFrame().then(function () { fin(null); });
+      };
+      if (!m3p) { gone(); return; }
+      C.setPhase('out'); C.root.classList.add('out');           // V3/V4: the same fade-out as a blow's window
       scrState();
-      afterFrame().then(function () { fin(null); });
+      setTimeout(gone, TT.fade || 240);
     }
     var opened = performance.now();
-    function onDown(e) { if (e.target.closest && e.target.closest('.cine-x')) return; e.stopPropagation(); if (performance.now() - opened > 250) close(); }
-    function onKey(e) { if (e.key === ' ' || e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } }
+    function readOk() { return !m3p || (resAt && performance.now() - resAt >= M3_MIN_READ); }   // V3/V4: the result reads ≥ 1.5 s
+    function onDown(e) { if (e.target.closest && e.target.closest('.cine-x')) return; e.stopPropagation(); if (performance.now() - opened > 250 && readOk()) close(); }
+    function onKey(e) { if (e.key === ' ' || e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (e.key === 'Escape' || readOk()) close(); } }
     C.root.addEventListener('pointerdown', onDown, true);
     document.addEventListener('keydown', onKey, true);
-    later2(close, tR + 1900 * kA);                          // closes by itself (a tap closes it sooner)
+    later2(close, tClose);                                  // closes by itself (a tap closes it sooner)
     return p;
   }
   function superRow(C, ops, el) {
@@ -3730,7 +3782,7 @@
   }
 
   return { fx: { play: play, preRoll: preRoll, aiWheels: aiWheels, wheelF: wheelF, wheelLay: wheelLay, wheelAt: wheelAt, wheelFlip: wheelFlip, brakeDelta: brakeDelta, WHEEL: WHEEL,
-    m4Key: m4Key, m4LineKey: m4LineKey, timeline4: timeline4, M4_T: M4_T, M3_READ: { skip: M3_SKIP_READ, min: M3_MIN_READ, tap: M3_TAP_READ, aim: M3_AI_AIM }, minorBattle: minorBattle, whyText: whyText, DECEIT: DECEIT, promoAnnounce: promoAnnounce, closeAll: closeAll, screenState: scrState, timeUp: timeUp, winner: winner, cinematic: cinematic, scaleRoll: scaleRoll, buildScale: buildScale, stamp: stamp,
+    m4Key: m4Key, m4LineKey: m4LineKey, timeline4: timeline4, M4_T: M4_T, M3_READ: { skip: M3_SKIP_READ, min: M3_MIN_READ, tap: M3_TAP_READ, aim: M3_AI_AIM }, M3_TAP: M3_TAP, m3Pace: m3Pace, minorBattle: minorBattle, whyText: whyText, DECEIT: DECEIT, promoAnnounce: promoAnnounce, closeAll: closeAll, screenState: scrState, timeUp: timeUp, winner: winner, cinematic: cinematic, scaleRoll: scaleRoll, buildScale: buildScale, stamp: stamp,
     burst: burst, shake: shake, flyer: flyer, DIAL: DIAL, stopIdle: stopIdle, dialPos: dialPos, inGold: inGold, hopPlan: hopPlan, zonesFor: zonesFor, zonesOf: zonesOf, ARC: ARC, PERIOD: PERIOD, fOf: fOf, fitWord: fitWord, _test: TEST,
     current: function () { return CUR; }, timeline: timeline, groupOf: groupOf, tradeOf: tradeOf, stripInfo: stripInfo, chipsOf: chipsOf, headOf: headOf,
     VFX_KIND: VFX_KIND, VFX_ART: VFX_ART, armySlot: armySlot, supAimOf: supAimOf, vfxSprite: vfxSprite, hitRect: hit } };       // V5:battle pure parts

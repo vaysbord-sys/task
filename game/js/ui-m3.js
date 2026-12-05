@@ -1082,7 +1082,7 @@
   /** after the ply's choreography: drops pop in, gold flies, ranks / statuses float, phases and events announce themselves */
   function post(events, ctx) {
     var Bd = B(); if (!Bd || !X) return;
-    var s = ctx.state, bottom = M().bottomSide(), sk = k();
+    var s = ctx.state, bottom = M().bottomSide(), sk = k(), nKill = 0;
     events.forEach(function (ev) {
       switch (ev.t) {
         case 'm3drop': {
@@ -1156,11 +1156,28 @@
           break;
         }
         case 'm3wx': wxLand(ev, ctx); break;
+        case 'death':                                            // V3/V4: a kill scores one — «+1 taken» flies to the chip
+          if ((ev.by === 'p1' || ev.by === 'p2') && ev.by !== ev.side && ev.cls !== 'K' && !ev.npc) killFly(ev, nKill++);
+          break;
         default: break;
       }
     });
     drawWx(s);
   }
+  /** V4 debug round 2: «+1 taken» flies from the square where the piece fell to its captor's score chip — after the battle
+      window has closed (inside it the chip was hidden under the stage and the flyer crossed the result word) */
+  function killFly(ev, i) {
+    var Bd = B(), chip = scoreElOf(ev.by); if (!Bd || !Bd.sqClientRect || !chip || !BC.fx || !BC.fx.flyer || k() === 0) return;
+    var ms = Math.max(600, Math.round(1000 * Math.min(1, k() || 1)));
+    setTimeout(function () {
+      var r = Bd.sqClientRect(ev.sq), c = chip.getBoundingClientRect();
+      if (!r.width || !c.width) return;
+      BC.fx.flyer(T('m3.kill.plus'), { x: r.left + r.width / 2, y: r.top + r.height / 2 }, { x: c.left + c.width / 2, y: c.top + c.height / 2 }, ms, 'pts')
+        .then(function () { pulse(chip); });
+      sound('crown');
+    }, 120 + 260 * (i || 0));
+  }
+  function scoreElOf(side) { var el = X && X.top && X.top.score; if (!el) return null; var me = mySide(); return el.querySelector(side === me ? '.sc-you' : '.sc-foe') || el; }
   function goldEl(side) { var bn = X.ctx.oppBanner.dataset.side === side ? X.ctx.oppBanner : X.ctx.youBanner; return bn.querySelector('.m3-gold') || bn.querySelector('.m3-shop-c'); }
   function pulse(el) { if (!reduced() && el && el.animate) el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.35)' }, { transform: 'scale(1)' }], { duration: 420, easing: 'cubic-bezier(.34,1.56,.64,1)' }); }
   function wxLand(ev, ctx) {
@@ -1222,6 +1239,6 @@
     PHASE_COLOR: PHASE_COLOR, WX_CLASS: WX_CLASS, WX_ICON: WX_ICON, SPELL_ICON: SPELL_ICON, ST_ORDER: ST_ORDER,
     active: function () { return !!X; }, mode: function () { return X && X.mode ? X.mode.kind : null; },
     /** the score chip's number for a side (the battle window's «+1» flies there), or the chip itself */
-    scoreEl: function (side) { var el = X && X.top && X.top.score; if (!el) return null; var me = mySide(); return el.querySelector(side === me ? '.sc-you' : '.sc-foe') || el; }
+    scoreEl: scoreElOf
   } };
 });

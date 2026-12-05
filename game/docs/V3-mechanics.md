@@ -808,6 +808,18 @@ V3 rules for everything (phases, coins, drops, spells, elixir, events, NPCs) exc
   is on screen ≥ 1.5 s before any close. Measured (dist, 390 × 844): 8.5–10.5 s per window with a tap, ≈ 12 s untouched.
   V3 dice windows share the K.O. pose, the stray-tap rule and the read minimum; the AI's aim beat before its throw is 0.95 s
   (it was capped at 0.25 s).
+
+**Debug round 2 (verifier's second pass):**
+- *Hint:* the attack-wheel hint wraps inside its 320 px pill (it ran out of it as dark text on the black stage).
+- *Quips on short phones:* the bubbles hang from the top or the foot of the lane under the plates, whichever hides less of
+  the two faces; where the lane still digs past 6 % of the fighters and there is free room above the V4 wheels, both fighters
+  step down by just that much (size, VS and breathing unchanged). 360 × 640: face cover 58 % → 10 %; 390 × 844: 44 % → 7 %.
+- *V3 pace:* V3 dice battles keep V5's dice beats but their own TAP times (5.0 / 5.0 / 5.45 s from the throw, the word at
+  2.44 s): an AI miss or graze window is ≈ 8.2 s instead of 6.9 s. The AI recruit roll uses the same beats (0.95 s aim, both
+  dice, the word, TAP, 2 s auto close, a fade-out) instead of a squeezed 4.2 s roll; a tap closes it only after 1.5 s of result.
+- *Score flyer:* «+1 taken» flies after the window closes, from the square the piece fell on to the score chip (inside the
+  window the chip was hidden under the stage and the flyer crossed the K.O. word).
+
 Two wheels of fortune (sector size ∝ weight, `COMBAT_M4` in js/data.js):
 
 - the attacker taps «ЖМИ» to stop the **attack wheel**: Crush 4 · Slash 4 · Feint 4 (+1 Crush and +1 Feint per rank, ≤ 5),
