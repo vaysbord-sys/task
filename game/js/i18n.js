@@ -477,6 +477,8 @@
     ['duel.prize', '+{n} to the winner', '+{n} победителю'],
     ['duel.lost', 'DUEL LOST', 'ДУЭЛЬ ПРОИГРАНА'],
     ['duel.wins', '{name} wins +{n}', '{name}: +{n} очк.'],
+    ['duel.decides', 'The winner takes the match', 'Победитель забирает матч'],
+    ['duel.winsM3', '{name} wins the match', '{name} побеждает'],
     // board caption + left panel / character card (V3 §4.5, §4.6, U §7.3)
     ['sq.hearts', '{hp} of {max} hearts', 'сердца: {hp} из {max}'],
     ['char.accuracy', 'Accuracy', 'Меткость'],

@@ -565,7 +565,7 @@
       var last = duel.rolls && duel.rolls.length ? duel.rolls[duel.rolls.length - 1] : null;
       var b = duel.bonus || { p1: 0, p2: 0 };
       var rollTxt = last ? (last[meSide] + '+' + b[meSide] + ' ' + T('res.vsShort') + ' ' + last[foeSide] + '+' + b[foeSide]) : '';
-      var cell = function (side) { return duel.winner === side ? h('b.bd-prize.stroke-sm', ui().icon('crown'), '+' + (duel.prize || 5)) : h('b.bd-zero', '0'); };
+      var cell = function (side) { return duel.winner === side ? h('b.bd-prize.stroke-sm', ui().icon('crown'), duel.prize === 0 ? '' : '+' + (duel.prize || 5)) : h('b.bd-zero', '0'); };
       card.appendChild(h('div.bd-duel', { 'data-testid': 'res-duel' },
         cell(meSide), h('div.bd-duel-mid', h('span.bd-duel-t.stroke-sm', T('res.duelRow')), h('small', rollTxt)), cell(foeSide)));
     } else if (over.reason === 'regicide') {

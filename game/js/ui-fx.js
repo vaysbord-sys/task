@@ -3520,7 +3520,8 @@
     rootEl.dataset.you = tmB; rootEl.dataset.foe = tmT;
     var p1pct = Math.round((du.odds ? du.odds.p1 : 0.5) * 100), pct = { p1: p1pct, p2: 100 - p1pct };
     var title = h('div.duel-title.stroke', T('duel.title'));
-    var prize = h('div.duel-prize.stroke-sm', T('duel.prize', { n: du.prize || (D().DUEL_PRIZE || 5) }));
+    var m3d = du.prize === 0;   // V3/V4: the Duel only breaks a tie — no points (score = pieces eaten)
+    var prize = h('div.duel-prize.stroke-sm', m3d ? T('duel.decides') : T('duel.prize', { n: du.prize || (D().DUEL_PRIZE || 5) }));
     var fB = fighter(ui().charOf(kb, prev), kb, 'f-you', tmB), fT = fighter(ui().charOf(kt, prev), kt, 'f-foe', tmT);
     function kPlate(kp, side, tm, cls) {
       var ch = ui().charOf(kp, prev), b = du.bonus ? du.bonus[side] : 0;
@@ -3605,12 +3606,12 @@
         A().sound(won || M.hotseat() ? 'victory' : 'defeat', { army: prev.players[wSide].army });
         // name the winning King and keep the "+5" on HIS side (it never crosses the loser's die: QA M5)
         var wk = wSide === bottom ? kb : kt, wDd = lane.querySelector(wSide === bottom ? '.dd-you' : '.dd-foe'), lDd = lane.querySelector(wSide === bottom ? '.dd-foe' : '.dd-you');
-        prize.textContent = T('duel.wins', { name: ui().charOf(wk, prev).name, n: du.prize || (D().DUEL_PRIZE || 5) });
+        prize.textContent = m3d ? T('duel.winsM3', { name: ui().charOf(wk, prev).name }) : T('duel.wins', { name: ui().charOf(wk, prev).name, n: du.prize || (D().DUEL_PRIZE || 5) });
         prize.classList.add('won');
         if (wDd) wDd.classList.add('won');
         if (lDd) lDd.classList.add('lost');
         var dc = centerOf(wDd);
-        if (dc) flyer('+' + (du.prize || 5), dc, { x: dc.x, y: dc.y - 110 }, 900 * (k || 1), 'pts');
+        if (dc && !m3d) flyer('+' + (du.prize || 5), dc, { x: dc.x, y: dc.y - 110 }, 900 * (k || 1), 'pts');
         if (V && V.scoreTarget && V.scoreTarget(wSide) && V.scoreTarget(wSide).animate && !rm) V.scoreTarget(wSide).animate([{ transform: 'scale(1)' }, { transform: 'scale(1.3)' }, { transform: 'scale(1)' }], { duration: 500, delay: 700 });
       }
       if (!v4) return wait((rm ? 1500 : 2000) * (k || 1));
