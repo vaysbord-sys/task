@@ -34,16 +34,12 @@ test('m3 §14.1: exact 400-pair bands — chess 15/40/98/247, brawl 15/40/50/295
   assert.strictEqual(n400(E.odds(s, 'd4', 'e6').kinds.ko), 345);
 });
 
-test('m3 §14.1 (round 2): Theft 345, Recruit need 4/7/7/9/12 → 136/91/91/66/36 (backfire ≤ −12: 36), super K.O. 372, the ±6 cap 190 / 364', function () {
+test('m3 §14.1 (round 5): Recruit need 4/7/7/9/12 → 136/91/91/66/36 (backfire ≤ −12: 36), super K.O. 372, the ±6 cap 190 / 364', function () {
   const s = phase(duel(), 'recruit');
-  const rob = E.m3.robOdds(s, 'd4', 'e5') ;
-  assert.strictEqual(rob, null);                                           // empty square
-  const s2 = phase(mk({ p1: [K1, { sq: 'd4', cls: 'N' }], p2: [K2, { sq: 'e5', cls: 'P' }] }), 'recruit');
-  const r = E.m3.robOdds(s2, 'd4', 'e5');
-  assert.strictEqual(r.counts.ok, 345); assert.strictEqual(r.counts.backfire, 15); assert.strictEqual(r.gold, 3);
+  assert.strictEqual(E.m3.recruitOdds(s, 'd4', 'e5'), null);              // empty square
   [['P', 136, 4], ['N', 91, 7], ['B', 91, 7], ['R', 66, 9], ['Q', 36, 12]].forEach(function (row) {
-    const t = phase(mk({ p1: [K1, { sq: 'd4', cls: 'N' }], p2: [K2, { sq: 'e5', cls: row[0] }] }), 'recruit');
-    const o = E.m3.recruitOdds(t, 'd4', 'e5');
+    const t = phase(mk({ p1: [K1, { sq: 'd4', cls: 'N' }], p2: [K2, { sq: 'f5', cls: row[0] }] }), 'recruit');
+    const o = E.m3.recruitOdds(t, 'd4', 'f5');
     assert.strictEqual(o.need, row[2], row[0]); assert.strictEqual(o.counts.ok, row[1], row[0]); assert.strictEqual(o.counts.backfire, 36, row[0]);
   });
   // the super: +3, no backfire, any landed blow K.Os → 372 in an even fight
@@ -57,6 +53,7 @@ test('m3 §14.1 (round 2): Theft 345, Recruit need 4/7/7/9/12 → 136/91/91/66/3
   assert.ok(oc.atk.lines.some(function (l) { return l.kind === 'cap' && l.value === -2; }));
   // −6: the attacker mired (−2) and in fog... fog −3 on the actor's tile, the defender a rank-5 hero (+1 D) → 190
   const m = phase(mk({ p1: [K1, { sq: 'd4', cls: 'N' }], p2: [K2, { sq: 'e6', cls: 'N', wins: 5 }] }), 'brawl');
+  at(m, 'e6').fame = false;                                                // (no bounty here: the cap line alone)
   zone(m, 'storm', ['d4']); zone(m, 'fog', ['e6']);
   const om = E.odds(m, 'd4', 'e6');
   assert.strictEqual(om.mod, -6); assert.strictEqual(n400(om.kinds.ko), 190);
@@ -67,6 +64,9 @@ test('m3 §2: the modifier table (rank A, rank-5 D, cornered King, Spear wall, B
   // b4 cannot reach e6; use rank lines through odds on reachable pairs only
   assert.strictEqual(E.odds(r, 'd4', 'e6').atk.mod, 1);
   const s = mk({ p1: [K1, { sq: 'd4', cls: 'N', wins: 4 }], p2: [K2, { sq: 'e6', cls: 'N', wins: 5 }] });
+  assert.strictEqual(E.odds(s, 'd4', 'e6').atk.mod, 6, 'round 5: a named veteran (rank ≥ 3) is hit at +2 (Bounty)');
+  assert.ok(E.odds(s, 'd4', 'e6').atk.lines.some(function (l) { return l.kind === 'fame' && l.value === CM.BOUNTY.atk; }));
+  at(s, 'e6').fame = false;
   const o = E.odds(s, 'd4', 'e6');
   assert.strictEqual(o.atk.mod, 4, 'round 3: rank 4 gives +4 A (+1 per rank, like V2)');
   assert.deepStrictEqual(o.atk.lines.filter(function (l) { return l.kind === 'rank'; }).map(function (l) { return l.value; }), [4], 'the battle window shows «Rank +4»');

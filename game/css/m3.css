@@ -359,3 +359,25 @@ html.in-match.m3-desk .toasts{ top:14px; }
 .m3-castban.out{ opacity:0; transform:scale(.9); transition:opacity .25s, transform .25s; }
 @keyframes m3cbIn{ from{ opacity:0; transform:scale(.6); } to{ opacity:1; transform:scale(1); } }
 html[data-motion="reduced"] .m3-castban{ animation:none; }
+
+/* ---- round 5: neutral NPCs, cinematic shop, purchase alerts, one spell per match, bounty hunt ---- */
+.unit[data-side="npc"]{ --team:#8E7CC3; }
+.unit[data-side="npc"] .u-shadow{ background:radial-gradient(closest-side, rgba(150,120,210,.85), rgba(120,120,130,.35) 70%, transparent); }
+.unit[data-side="npc"] .u-img{ filter:saturate(.75) drop-shadow(0 0 4px rgba(170,140,230,.8)); }
+.u-hpw[data-team="npc"]{ --team:#A99BD6; }
+.match.m3 .m3-ri .m3-ri-img{ display:block; width:86%; height:66%; margin:1px auto 0; object-fit:cover; object-position:50% 18%; border-radius:6px; }
+.match.m3 .m3-ri.lock .m3-ri-img{ filter:grayscale(1) brightness(.6); opacity:.6; }
+.match.m3 .m3-ri.can{ box-shadow:0 2px 0 var(--m3-coin-lo), 0 0 10px 2px rgba(255,201,60,.75); animation:m3canGlow 1.4s ease-in-out infinite; }
+@keyframes m3canGlow{ 50%{ box-shadow:0 2px 0 var(--m3-coin-lo), 0 0 16px 5px rgba(255,201,60,.95); } }
+.m3-afford{ position:absolute; left:50%; top:10%; transform:translateX(-50%); z-index:40; display:flex; align-items:center; gap:8px; max-width:92%;
+  padding:6px 12px 6px 6px; border-radius:14px; background:linear-gradient(180deg, #2A1B4A, #160E2C); border:2px solid var(--gold);
+  box-shadow:0 6px 18px rgba(0,0,0,.5), 0 0 14px rgba(255,201,60,.5); color:#FFF6D6; font:900 13px/1.15 var(--f-display); pointer-events:none;
+  animation:m3affIn .35s ease-out, m3affOut .4s ease-in 2.2s forwards; }
+.m3-afford img{ width:40px; height:40px; border-radius:10px; object-fit:cover; object-position:50% 18%; border:1px solid var(--gold); }
+@keyframes m3affIn{ from{ transform:translate(-50%, -14px); opacity:0; } }
+@keyframes m3affOut{ to{ opacity:0; transform:translate(-50%, -8px); } }
+.m3-btn.m3-spell.used{ filter:grayscale(.85) brightness(.75); animation:none; box-shadow:none; }
+.m3-btn.m3-spell.used .m3-ic{ font-size:16px; }
+.m3-ring.used{ opacity:.35; }
+.v2r.k-hunt{ background:linear-gradient(180deg, #FF8A5B, #C2410C); color:#fff; }
+html[data-motion="reduced"] .match.m3 .m3-ri.can, html[data-motion="reduced"] .m3-afford{ animation:none; }

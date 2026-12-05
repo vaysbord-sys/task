@@ -34,20 +34,16 @@ test('m3 §14.14: attacked — the survivor may not strike back at that actor on
   assert.ok(E.legalActions(s).some(function (a) { return a.from === 'd6' && a.to === 'd4' && a.type === 'attack'; }));
 });
 
-test('m3 §14.14: robbed and failed-recruit targets are flagged too; a successful recruit is not', function () {
-  let s = phase(mk({ p1: [K1, { sq: 'd4', cls: 'N' }, { sq: 'g7', cls: 'R' }], p2: [K2, { sq: 'e5', cls: 'B' }] }), 'brawl');
-  s = E.apply(s, { type: 'rob', from: 'd4', to: 'e5', faces: [20, 1] }).state;
-  assert.deepStrictEqual(blockedVs(s, 'e5', 'd4'), []);
-  assert.ok(E.legalActions(s).some(function (a) { return a.from === 'e5' && a.to === 'g7' && a.type === 'attack'; }));
-  let r = phase(mk({ p1: [K1, { sq: 'd4', cls: 'N' }, { sq: 'f4', cls: 'B' }], p2: [K2, { sq: 'e5', cls: 'P' }] }), 'recruit');
-  r = E.apply(r, { type: 'recruit', from: 'd4', to: 'e5', faces: [5, 10] }).state;
-  assert.strictEqual(at(r, 'e5').side, 'p2');
-  assert.strictEqual(E.m3.statusOf(r, 'e5').recover, 'p1-d4');
-  assert.deepStrictEqual(blockedVs(r, 'e5', 'd4'), []);
-  assert.ok(E.legalActions(r).some(function (a) { return a.from === 'e5' && a.to === 'f4' && a.type === 'attack'; }));
-  let ok = phase(mk({ p1: [K1, { sq: 'd4', cls: 'N' }], p2: [K2, { sq: 'e5', cls: 'P' }] }), 'recruit');
-  ok = E.apply(ok, { type: 'recruit', from: 'd4', to: 'e5', faces: [20, 1] }).state;
-  assert.strictEqual(at(ok, 'e5').m3.rec, null);
+test('m3 §14.14 (round 5): failed-recruit targets are flagged too; a successful recruit is not', function () {
+  let r = phase(mk({ p1: [K1, { sq: 'd4', cls: 'N' }, { sq: 'g4', cls: 'B' }], p2: [K2, { sq: 'f5', cls: 'P' }] }), 'recruit');
+  r = E.apply(r, { type: 'recruit', from: 'd4', to: 'f5', faces: [5, 10] }).state;
+  assert.strictEqual(at(r, 'f5').side, 'p2');
+  assert.strictEqual(E.m3.statusOf(r, 'f5').recover, 'p1-d4');
+  assert.deepStrictEqual(blockedVs(r, 'f5', 'd4'), []);
+  assert.ok(E.legalActions(r).some(function (a) { return a.from === 'f5' && a.to === 'g4' && a.type === 'attack'; }));
+  let ok = phase(mk({ p1: [K1, { sq: 'd4', cls: 'N' }], p2: [K2, { sq: 'f5', cls: 'P' }] }), 'recruit');
+  ok = E.apply(ok, { type: 'recruit', from: 'd4', to: 'f5', faces: [20, 1] }).state;
+  assert.strictEqual(at(ok, 'f5').m3.rec, null);
 });
 
 test('m3 §10: the AI answers a pending rank-3 promotion by rule (pawn → Rook, or Knight when that gives check; B/N/R → Queen)', function () {
@@ -77,8 +73,8 @@ test('m3 §10 (round 4): the AI casts its one-tap spell before its move when the
   assert.notStrictEqual(AI.choose(s, 'veteran', null, { deterministic: true }).type, 'spell');
 });
 
-test('m3 §10: headless AI-vs-AI at every level — only legal actions, and the V3 tools (rob, drop, spell) all get used', function () {
-  const tally = { rob: 0, drop: 0, spell: 0, recruit: 0, attack: 0, super: 0 };
+test('m3 §10: headless AI-vs-AI at every level — only legal actions, and the V3 tools (drop, spell) get used, NPCs appear and act', function () {
+  const tally = { npc: 0, npcAct: 0, rob: 0, drop: 0, spell: 0, recruit: 0, attack: 0, super: 0 };
   LEVELS.forEach(function (lv, g) {
     const seed = 777 + g * 31;
     let s = E.newMatch({ tier: 'v4', mech: 'v3', seed, mode: 'ai', ai: { p1: lv, p2: lv }, clock: { ms: 300000 }, armies: { p1: ['tokugawa', 'maurya', 'china'][g], p2: ['china', 'tokugawa', 'maurya'][g] } });
@@ -89,15 +85,18 @@ test('m3 §10: headless AI-vs-AI at every level — only legal actions, and the 
       assert.ok(legalSet(s)[key(a)], lv + ' ply ' + s.ply + ': ' + JSON.stringify(a) + ' is legal');
       tally[a.type] = (tally[a.type] || 0) + 1;
       if (a.super) tally.super++;
-      s = E.apply(s, a).state;
+      const r = E.apply(s, a);
+      r.events.forEach(function (e) { if (e.t === 'm3npc') tally.npc++; if (e.t === 'm3npcAct') tally.npcAct++; });
+      s = r.state;
     }
     assert.ok(s.over, lv + ' finished');
     assert.ok(['regicide', 'time'].indexOf(s.over.reason) >= 0 || s.over.reason, lv + ' ended: ' + s.over.reason);
   });
-  assert.ok(tally.rob > 0, 'robs: ' + tally.rob);
+  assert.strictEqual(tally.rob, 0, 'round 5: no Theft');
+  assert.ok(tally.npc > 0 && tally.npcAct > 0, 'NPCs: ' + tally.npc + ' / ' + tally.npcAct);
   assert.ok(tally.drop > 0, 'drops: ' + tally.drop);
   assert.ok(tally.spell > 0, 'spells: ' + tally.spell);
-  assert.ok(tally.attack > tally.rob, 'attacks still dominate');
+  assert.ok(tally.attack > tally.drop, 'attacks still dominate');
 });
 
 test('m3: V1 / V2 AI paths are untouched by V3 (no m3 state, plan2 / plan unchanged)', function () {

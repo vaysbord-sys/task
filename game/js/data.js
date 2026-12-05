@@ -114,12 +114,13 @@
     // royal promise make it easier), bf = the "caught bribing" band (the recruiter takes 1), max per side per match
     KILL:{ P:2, N:4, B:4, R:6, Q:9, K:0, rank:1 }, BOUNTY:{ rank:3, atk:2, mult:2 },
     RECRUIT:{ P:4, N:7, B:7, R:9, Q:12, rank:1, wounded:-3, king:-2, max:2, bf:-12 },
-    GOLD:{ cap:24 }, PRICE:{ P:4, N:7, B:7, R:11 }, SLOTS:3,
+    GOLD:{ cap:24 }, PRICE:{ P:6, N:10, B:10, R:15 }, SLOTS:3,
     // owner round 5: neutral NPCs in Mayhem — one drops every `every` ms of match time (ply column through the schedule) on an
     // empty square (middle ranks first, never next to a King), at most `max` on the board. They act once after every full
     // round: strike a random piece they can capture (either side; never the King's last heart), else step toward the nearest
-    // piece. move = the chess pattern (Q with range 1 = a King's step), gold = the purse of whoever kills one.
-    NPC:{ every:15000, max:3, kinds:['robber','thief','thug','monk','speller'],
+    // piece. move = the chess pattern (Q with range 1 = a King's step), gold = the purse of whoever kills one; an NPC strikes
+    // at atk (wild, −3) and never K.Os outright (ko 99): a landed NPC blow takes 1 heart.
+    NPC:{ every:15000, max:3, atk:-3, ko:99, kinds:['robber','thief','thug','monk','speller'],
       robber:{ move:'N', range:1, hp:2, gold:6, icon:'🗡️' }, thief:{ move:'Q', range:1, hp:1, gold:5, icon:'🦝' },
       thug:{ move:'R', range:2, hp:2, gold:3, icon:'👊' }, monk:{ move:'B', range:8, hp:1, gold:2, icon:'📿' },
       speller:{ move:'Q', range:2, hp:1, gold:3, icon:'🔮' },
@@ -166,7 +167,8 @@
     rank: { en:'Rank', ru:'Ранг' }, gift: { en:'Sword', ru:'Меч' }, grit: { en:'Grit', ru:'Злость' }, wounds: { en:'Wounds', ru:'Раны' },
     fame: { en:'Bounty', ru:'Награда' }, cornered: { en:'Cornered', ru:'Король в западне' }, def: { en:'DEF', ru:'Защита' },
     pips: { en:'Armour', ru:'Броня' }, stand: { en:'Last stand', ru:'Последний рубеж' }, banner: { en:'Banner', ru:'Знамя' },
-    spear: { en:'Spear wall', ru:'Стена копий' }, cap: { en:'Cap', ru:'Предел' }, exposed: { en:'Exposed', ru:'Открыт' }
+    spear: { en:'Spear wall', ru:'Стена копий' }, cap: { en:'Cap', ru:'Предел' }, exposed: { en:'Exposed', ru:'Открыт' },
+    npc: { en:'Wild', ru:'Дикий удар' }
   };
 
   // ===================== V3 rules data (docs/V3.md §2) =====================

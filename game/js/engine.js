@@ -2489,7 +2489,7 @@
 
   // ================================================================ V3 "Brawl" (docs/V3-mechanics.md); identifiers use m3
   /* cfg.mech 'v3' on the two-dice tier. State: s.m3 (phase clock, events, zones, promo), P.m3 (gold, reserves, spell, skills),
-     p.m3 (wins, rank, statuses, recovery, robbed). Every random choice is seeded: dice through RNG.d20(seed, ply, dieK) and the
+     p.m3 (wins, rank, statuses, recovery). Every random choice is seeded: dice through RNG.d20(seed, ply, dieK) and the
      world (event deck, tiles, bolts, historic order) through m3rnd (seed, s.m3.rk). Board squares in s.m3 are indices; the
      public helpers (E.m3.*) and events speak in square names. */
   const CM = D.COMBAT_M3;
@@ -2507,19 +2507,20 @@
   function m3Dazed(s, p) { return !!CM.DAZE && !!p && !!p.m3 && p.cls !== 'K' && p.m3.dz === s.ply && s.m3.lifted !== p.side; }
   function initM3Piece(p, x) {
     const w = x.wins || 0;
-    p.m3 = { wins: w, rank: Math.min(CM.RANK_MAX, w), robbed: false, promoted: !!x.promoted3, rec: null,
+    p.m3 = { wins: w, rank: Math.min(CM.RANK_MAX, w), promoted: !!x.promoted3, rec: null,
       st: { stun: false, bound: false, curse: false }, noRecruit: { p1: false, p2: false }, hist: null, reserve: !!x.reserve,
       promoDue: false, banner: false, dz: null };
     if (p.cls !== 'K' && p.m3.rank >= 4) { p.maxHp = CM.LEGEND_HP; if (x.hp == null) p.hp = p.maxHp; }
+    if (p.cls !== 'K' && p.m3.rank >= CM.BOUNTY.rank) p.fame = true;     // round 5: a set-up veteran already wears the bounty
   }
   function cloneM3p(m) {
-    return { wins: m.wins, rank: m.rank, robbed: m.robbed, promoted: m.promoted, rec: m.rec,
+    return { wins: m.wins, rank: m.rank, promoted: m.promoted, rec: m.rec,
       st: { stun: m.st.stun, bound: m.st.bound, curse: m.st.curse }, noRecruit: { p1: m.noRecruit.p1, p2: m.noRecruit.p2 }, hist: m.hist,
       reserve: m.reserve, promoDue: m.promoDue, banner: m.banner, dz: m.dz == null ? null : m.dz };
   }
   function newM3Player() {
     return { gold: 0, slots: CM.SLOTS, recruits: 0, spell: 0, castPly: -1, skills: { P: true, N: true, B: true, R: true, K: true },
-      turns: 0, bounty: 0, drops: 0, robs: 0, casts: 0, supers: 0 };
+      turns: 0, bounty: 0, drops: 0, casts: 0, supers: 0 };
   }
   function newM3State(s) {
     return { t: 0, phase: 'chess', recruitOn: false, minute: 0, slot: 0, deck: [], deckN: 0, lastKind: null, wx: 0, zones: [], pending: null,
@@ -2604,6 +2605,7 @@
     if (dirty) m3Cells(s);
     if (M.pending && s.ply >= M.pending.landsAt) m3Land(s, env);
     const SC = m3Sched(s);
+    if (M.phase === 'mayhem' && s.ply % 2 === 0 && m3NpcCount(s)) m3NpcAct(s, env);    // round 5: NPCs act after each full round
     for (;;) {                                    // grant ticks are never skipped (several can be due after a long think)
       const k = M.minute + 1;                     // M.minute counts the grant ticks (1 Brawl, 2 Mayhem, then every SC.ms.tick)
       if (k === 2 && !M.recruitOn && m3Due(s, SC.ms.recruit)) { M.recruitOn = true; env.ev.push({ t: 'm3phase', phase: 'recruit' }); }
@@ -2620,6 +2622,11 @@
         M.slot = k + 1;
         m3Fire(s, k, env);
       }
+    }
+    if (M.phase === 'mayhem' && CM.NPC && CM.NPC.every) {       // round 5: a neutral NPC drops every NPC.every ms of Mayhem
+      let k = M.npcK;
+      while (m3Due(s, SC.ms.mayhem + (k + 1) * CM.NPC.every)) k++;
+      if (k > M.npcK) { M.npcK = k; m3NpcSpawn(s, env); }         // late marks collapse into one drop
     }
   }
   function m3Minute(s, k, env) {
@@ -2852,6 +2859,7 @@
     if (ctx.sk2 === 'charge') A('Charge', CM.SKILL.charge, 'charge');
     if (sup) A('Super', CM.ELIXIR.superAtk, 'super');
     if (def.fame && def.cls !== 'K') A('Bounty', CM.BOUNTY.atk, 'fame');       // round 5: V2's bounty hunt — +2 on a named veteran
+    if (att.npc && CM.NPC.atk) A('Wild', CM.NPC.atk, 'npc');                  // round 5: a neutral NPC strikes wild
     if (m3Mired(s, a)) A('Mired', CM.WX.mired, 'mired');
     if (m3Fog(s, a) || m3Fog(s, d)) A('Fog', CM.WX.fog, 'fog');
     if (def.m3 && def.m3.rank >= 5) Dn('Hero', CM.HISTORIC_DEF, 'rank');
@@ -2873,7 +2881,7 @@
     ctx.breakdown = atkL.concat(defL.map(function (l) { return { label: l.label, value: -l.value, kind: l.kind }; }));
     ctx.mod = mod; ctx.rawMod = raw;
     ctx.ranged = volley;
-    ctx.m3 = { ko: (s.m3.phase === 'chess' ? CM.KO.chess : CM.KO.brawl) + (volley ? CM.VOLLEY_KO : 0), heavy, volley, sup, kind, phase: s.m3.phase,
+    ctx.m3 = { ko: (att.npc && CM.NPC.ko != null ? CM.NPC.ko : (s.m3.phase === 'chess' ? CM.KO.chess : CM.KO.brawl)) + (volley ? CM.VOLLEY_KO : 0), heavy, volley, sup, kind, phase: s.m3.phase,
       kb: s.m3.phase === 'mayhem' && CM.KING.mayhemBlow ? CM.KING.mayhemBlow : CM.KING.blow };
     ctx.add = function () {};
     return ctx;
@@ -3005,7 +3013,7 @@
     const out = [];
     tiles.forEach(function (t) {
       const p = s.board[t];
-      if (!p || p.side === side) return;
+      if (!p || p.side === side || p.npc) return;   // round 5: spells never touch the neutral NPCs
       if (p.cls === 'K') return;                     // round 4: a spell never touches the King
       if (id === 'kamikaze' || id === 'nagapasha') out.push(t);
       else if (id === 'zhugeVolley') { if (p.cls !== 'Q' && p.hp >= 2) out.push(t); }   // wound only, never the Queen
@@ -3166,6 +3174,112 @@
       if (cev) cev.hunt = { side, id: by || null, victimId: victim.id, name: h.name, gold: bg };
     }
     return got;
+  }
+  // ---- neutral NPCs (round 5, owner): Mayhem drops one every NPC.every ms; they act after each full round
+  /** an NPC leaves the board (killed by `side`): no capture record, no score */
+  function m3NpcGone(s, i, side, env) {
+    const p = s.board[i];
+    if (!p) return;
+    s.board[i] = null;
+    env.ev.push({ t: 'death', sq: S(s, i), id: p.id, side: 'npc', cls: p.cls, by: side, wp: 0, source: 'combat', name: pieceName(p), npc: p.npc.kind });
+    env.ev.push({ t: 'm3npcGone', sq: S(s, i), id: p.id, kind: p.npc.kind, by: side, name: pieceName(p) });
+    logLine(s, env, pieceName(p) + ' (' + p.npc.kind + ') falls at ' + S(s, i) + '.', 'death');
+  }
+  function m3NpcCount(s) { let n = 0; for (let i = 0; i < s.board.length; i++) if (s.board[i] && s.board[i].npc) n++; return n; }
+  /** the drop square: empty, dry, no event cell, not next to a King; the middle ranks first (seeded) */
+  function m3NpcSquare(s) {
+    const N = s.size, k1 = kingIdx(s, 'p1'), k2 = kingIdx(s, 'p2'), mid = [], all = [];
+    for (let t = 0; t < s.board.length; t++) {
+      if (s.board[t] || terrain(s).water[t] || (s.m3.cell[t] & 15)) continue;
+      if ((k1 >= 0 && cheb(s, k1, t) <= 1) || (k2 >= 0 && cheb(s, k2, t) <= 1)) continue;
+      const r = Math.floor(t / N);
+      all.push(t);
+      if (r >= N / 2 - 2 && r < N / 2 + 2) mid.push(t);
+    }
+    const pool = mid.length ? mid : all;
+    return pool.length ? pool[Math.floor(m3rnd(s) * pool.length)] : -1;
+  }
+  function m3NpcSpawn(s, env) {
+    const M = s.m3, NP = CM.NPC;
+    if (m3NpcCount(s) >= NP.max) { env.ev.push({ t: 'm3npcSkip', reason: 'max' }); return null; }
+    const t = m3NpcSquare(s);
+    if (t < 0) { env.ev.push({ t: 'm3npcSkip', reason: 'noSquare' }); return null; }
+    const kind = NP.kinds[Math.floor(m3rnd(s) * NP.kinds.length)], K = NP[kind], names = (NP.NAMES && NP.NAMES[kind]) || [[kind, kind]];
+    const nm = names[Math.floor(m3rnd(s) * names.length)];
+    M.npcN++;
+    const p = makePiece(s, 'npc', 'npc', K.move, S(s, t), { id: 'npc-' + M.npcN, skin: 'npc-' + kind, name: { en: nm[0], ru: nm[1] }, moved: true });
+    p.maxHp = K.hp; p.hp = K.hp; p.npc = { kind, range: K.range || 8 };
+    s.board[t] = p;
+    env.ev.push({ t: 'm3npc', sq: S(s, t), id: p.id, kind, name: { en: nm[0], ru: nm[1] }, hp: p.hp, cls: p.cls });
+    logLine(s, env, 'A neutral ' + kind + ' (' + nm[0] + ') appears at ' + S(s, t) + '.', 'info');
+    return p;
+  }
+  /** an NPC's strike on the piece at d: the normal dice battle (the defender rolls as usual); it never takes a King's last
+   *  heart; a kill moves it in; a backfire that kills it pays the defender's side its purse */
+  function m3NpcAttack(s, a, d, env) {
+    const att = s.board[a], def = s.board[d], from = S(s, a), to = S(s, d);
+    const ctx = combatCtx3(s, a, d, {}), t = table4(ctx), od = odds4(ctx, t);
+    const fc = m3Faces(s, env), fA = fc[0], fD = fc[1], TA = fA + ctx.atkMod, TD = fD + ctx.defMod, margin = TA - TD;
+    const raw = bandOf3(ctx.m3, margin), o = outcome3({ att, def, m3: ctx.m3 }, raw), band = o.band;
+    let dmg = o.dmgDef, destroy = o.destroy;
+    if (def.cls === 'K' && (destroy || dmg >= def.hp)) { destroy = false; dmg = Math.max(0, def.hp - 1); }   // never the final blow
+    const cp = function (l) { return { label: l.label, value: l.value, kind: l.kind }; };
+    const attName = pieceName(att), defName = pieceName(def), defHpBefore = def.hp, attHpBefore = att.hp;
+    const cev = { t: 'combat', v: 4, npc: att.npc.kind, m3: { phase: s.m3.phase, ko: ctx.m3.ko, super: false, heavy: false, volley: false, mired: false },
+      side: 'npc', from, to, attId: att.id, defId: def.id, attCls: att.cls, defCls: def.cls,
+      faces: [fA, fD], face: fA, totals: { att: TA, def: TD }, margin, mods: { att: ctx.atkMod, def: ctx.defMod },
+      lines: { att: ctx.atkLines.map(cp), def: ctx.defLines.map(cp) }, band, rawBand: raw, kind: 'none',
+      dmgDef: 0, dmgAtt: 0, killedDef: false, killedAtt: false, armourCrack: null, movedIn: false, ranged: false, table: false,
+      special: null, power: false, super: null, superType: null, rerolled: null, volley: null,
+      defHpBefore, defMax: def.maxHp, attHpBefore, attMax: att.maxHp, p: od.p, kinds: od.kinds, ko: od.ko,
+      mod: ctx.mod, breakdown: od.breakdown, kill: od.ko, hit: od.hit, dmgRolled: destroy ? 'destroy' : dmg, blocked: false,
+      strike: null, fate: false, ninetyWinters: false, perk: null, skill2: null, spear: !!ctx.spear, kingSpared: def.cls === 'K' && (o.destroy || o.dmgDef >= def.hp) };
+    if (ctx.spear) { s.players[def.side].m3.skills.P = false; env.ev.push({ t: 'skill2', side: def.side, id: 'spear', cls: 'P', pieceId: def.id, passive: true, m3: true }); }
+    env.ev.push({ t: 'm3npcAct', kind: att.npc.kind, id: att.id, act: 'attack', from, to, defId: def.id, defSide: def.side, name: attName });
+    env.ev.push(cev);
+    logLine(s, env, attName + ' (NPC, ' + from + ') attacks ' + defName + ' (' + to + '): ' + fA + ' vs ' + fD + ' → ' + margin + ' ' + band.toUpperCase() + '.', 'combat');
+    const victim = { cls: def.cls, m3: { rank: def.m3.rank }, id: def.id, sq: to, fame: !!def.fame, npc: null, name: defName };
+    const attV = { cls: att.cls, m3: { rank: 0 }, id: att.id, sq: from, fame: false, npc: att.npc, name: attName };
+    cev.dmgDef = wound(s, d, dmg, destroy, 'npc', env, attName);
+    cev.dmgAtt = wound(s, a, o.dmgAtt, false, 'combat', env, defName);
+    const defDead = def.hp <= 0, attDead = att.hp <= 0;
+    cev.killedDef = defDead; cev.killedAtt = attDead;
+    cev.kind = defDead ? 'ko' : (band === 'backfire' ? 'backfire' : (cev.dmgDef > 0 ? 'wound' : 'none'));
+    if (cev.dmgDef >= 1) def.wounds = (def.wounds || 0) + 1; else if (!defDead) def.blocks = (def.blocks || 0) + 1;
+    cev.blocked = cev.dmgDef === 0 && !defDead;
+    if (attDead) m3KillPay(s, def.side, attV, env, cev, def.id);
+    if (defDead) kill(s, d, 'npc', env);
+    if (attDead) m3NpcGone(s, a, def.side, env);
+    if (defDead && !attDead) {
+      relocate(s, a, d); cev.movedIn = true;
+      env.ev.push({ t: 'move', from, to, id: att.id, side: 'npc', capture: true });
+    }
+    if (attDead && !defDead) { def.kos = (def.kos || 0) + 1; const di = findId(s, def.id); if (di >= 0) m3Killed(s, di, attV, env); }
+    return cev;
+  }
+  /** after a full round: each NPC (board order) strikes a random piece it can capture, else steps toward the nearest piece */
+  function m3NpcAct(s, env) {
+    const ids = [];
+    for (let i = 0; i < s.board.length; i++) if (s.board[i] && s.board[i].npc) ids.push(s.board[i].id);
+    ids.forEach(function (id) {
+      if (s.over) return;
+      const i = findId(s, id);
+      if (i < 0) return;
+      const p = s.board[i], ms = moveGen(s, i, true);
+      const tg = ms.filter(function (m) { const q = s.board[m.to]; return m.type === 'attack' && q && !q.npc && (q.side === 'p1' || q.side === 'p2'); });
+      if (tg.length) { m3NpcAttack(s, i, tg[Math.floor(m3rnd(s) * tg.length)].to, env); return; }
+      const mv = ms.filter(function (m) { return m.type === 'move'; });
+      if (!mv.length) { env.ev.push({ t: 'm3npcAct', kind: p.npc.kind, id, act: 'wait', from: S(s, i) }); return; }
+      const near = function (t) { let best = 99; for (let j = 0; j < s.board.length; j++) { const q = s.board[j]; if (q && !q.npc && j !== i) { const d = cheb(s, t, j); if (d < best) best = d; } } return best; };
+      const d0 = near(i);
+      let bestD = 99, pool = [];
+      mv.forEach(function (m) { const d = near(m.to); if (d < bestD) { bestD = d; pool = [m]; } else if (d === bestD) pool.push(m); });
+      if (bestD >= d0) pool = mv;                      // nowhere closer: a random step
+      const m = pool[Math.floor(m3rnd(s) * pool.length)], from = S(s, i), to = S(s, m.to);
+      relocate(s, i, m.to);
+      env.ev.push({ t: 'm3npcAct', kind: p.npc.kind, id, act: 'move', from, to });
+      env.ev.push({ t: 'move', from, to, id, side: 'npc', npc: true });
+    });
   }
   function m3Recover(s, i, actor) {
     const p = s.board[i];
@@ -3403,7 +3517,7 @@
   }
   function m3EndByTime(s, env, faces) {
     const sc = m3Score(s), cap = scoreOf(s, null).captured, onBoard = { p1: [], p2: [] };
-    s.board.forEach(function (p) { if (p && p.cls !== 'K') onBoard[p.side].push({ cls: p.cls, pts: D.MATERIAL[p.cls] || 0, id: p.id }); });   // QA #8: the tally shows what scores
+    s.board.forEach(function (p) { if (p && p.cls !== 'K' && onBoard[p.side]) onBoard[p.side].push({ cls: p.cls, pts: D.MATERIAL[p.cls] || 0, id: p.id }); });   // QA #8: the tally shows what scores
     ['p1', 'p2'].forEach(function (x) { onBoard[x].sort(function (a, b) { return b.pts - a.pts; }); });
     env.ev.push({ t: 'timeUp', m3: true, material: { p1: sc.p1.material, p2: sc.p2.material }, score: sc, captured: cap, board: onBoard });
     let res = sc.p1.total === sc.p2.total ? null : (sc.p1.total > sc.p2.total ? 'p1' : 'p2'), duel = null;
@@ -3502,6 +3616,9 @@
     },
     /** round 3: the schedule of this match ({T, ms, ply, slotMs(k), tickMs(k), plyOf(ms)}) and whether a mark is due now */
     sched: function (state) { return m3Sched(state); },
+    /** round 5: the match time (ms) of the k-th NPC drop (k ≥ 1) and the count so far */
+    npcMs: function (state, k) { return m3Sched(state).ms.mayhem + k * CM.NPC.every; },
+    npcCount: function (state) { return m3NpcCount(state); },
     schedFor: function (ms) { return m3SchedT(ms); },
     due: function (state, ms) { return m3Due(state, ms); },
     player: function (state, side) { const P = state.players[side]; return Object.assign({ elixir: P.elixir || 0, army: P.army, spellId: m3SpellId(state, side) }, P.m3, { skills: Object.assign({}, P.m3.skills) }); },
@@ -3532,7 +3649,7 @@
     spell: function (state, side) {
       side = side || state.turn;
       const P = state.players[side].m3;
-      return { id: m3SpellId(state, side), army: state.players[side].army, charges: P.spell, ready: P.spell > 0 && P.castPly !== state.ply && state.turn === side && !state.m3.promo, castThisTurn: P.castPly === state.ply, casts: P.casts };
+      return { id: m3SpellId(state, side), army: state.players[side].army, charges: P.spell, used: !!CM.SPELL.once && P.casts > 0, ready: P.spell > 0 && P.castPly !== state.ply && state.turn === side && !state.m3.promo, castThisTurn: P.castPly === state.ply, casts: P.casts };
     },
     spellCenters: function (state) { return m3SpellCenters(state, state.turn).map(function (i) { return S(state, i); }); },
     /** the footprint of a cast at `at` and the enemies it would change (no dice): {tiles, targets, legal} */
@@ -3547,11 +3664,11 @@
     zones: function (state) { return state.m3.zones.map(function (z) { return { id: z.id, kind: z.kind, tiles: z.tiles.map(function (i) { return S(state, i); }), left: z.left, turns: Math.ceil(z.left / 2), dir: z.dir }; }); },
     pending: function (state) { const p = state.m3.pending; return p ? { kind: p.kind, tiles: p.tiles.map(function (i) { return S(state, i); }), dir: p.dir, landsAt: p.landsAt, plies: p.landsAt - state.ply, slot: p.slot } : null; },
     crack: function (state) { const c = state.m3.crack; return c ? c.tiles.map(function (i) { return S(state, i); }) : []; },
-    /** badges / rules of the square: {mired, fog, water, telegraph, stun, bound, curse, robbed, recover, reserve, rank, hist} */
+    /** badges / rules of the square: {mired, fog, water, telegraph, stun, bound, curse, bounty, npc, recover, reserve, rank, hist} */
     statusOf: function (state, sq) {
       const i = I(state, sq), p = i >= 0 ? state.board[i] : null, c = i >= 0 ? state.m3.cell[i] : 0;
       const o = { mired: !!(c & 1), fog: !!(c & 2), water: !!(c & 4), telegraph: !!(c & 8), crack: !!(c & 16) };
-      if (p && p.m3) Object.assign(o, { daze: !!CM.DAZE && p.cls !== 'K' && p.m3.dz != null && p.m3.dz >= state.ply, dazeNow: m3Dazed(state, p), stun: p.m3.st.stun, bound: p.m3.st.bound, curse: p.m3.st.curse, robbed: p.m3.robbed,
+      if (p && p.m3) Object.assign(o, { daze: !!CM.DAZE && p.cls !== 'K' && p.m3.dz != null && p.m3.dz >= state.ply, dazeNow: m3Dazed(state, p), stun: p.m3.st.stun, bound: p.m3.st.bound, curse: p.m3.st.curse, bounty: !!p.fame, npc: p.npc ? p.npc.kind : null,
         recover: p.m3.rec && p.m3.rec.ply === state.ply ? p.m3.rec.id : null, reserve: p.m3.reserve, rank: p.m3.rank, wins: p.m3.wins, hist: p.m3.hist, promoted: p.m3.promoted });
       return o;
     },
@@ -3665,7 +3782,7 @@
     v2, combatCtx2, bandOf2, outcome2, cornered, strikes, jumpedOver, skill2Ready, rankOf,
     // V3 (docs/V3-mechanics.md)
     m3, combatCtx3, bandOf3, outcome3, m3InCheck, m3Val, m3MinorOdds, m3SpellTargets, m3Foot, m3SpellId, m3DropSquares, m3PromoCls, m3Queens, m3Mired, m3Fog, m3InWater, m3SkillReady,
-    m3Cells, m3Pick, m3Cands, m3Count, m3Boundary, m3Land, m3LiftCheck
+    m3Cells, m3Pick, m3Cands, m3Count, m3Boundary, m3Land, m3LiftCheck, m3NpcSpawn, m3NpcAct, m3NpcAttack, m3NpcSquare
   };
 
   return { engine: {

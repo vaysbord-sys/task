@@ -42,11 +42,11 @@
   var WX_CLASS = { rain: 'wx-rain', storm: 'wx-storm', tsunami: 'wx-flood', fog: 'wx-fog', gale: 'wx-gale', quake: 'wx-quake' };
   var WX_SOUND = { rain: 'wxRain', storm: 'wxThunder', quake: 'wxQuake', gale: 'wxWind', tsunami: 'wxWave', fog: 'wxFog' };
   var SPELL_ICON = { kamikaze: '🌪', nagapasha: '⛓', zhugeVolley: '🏹', warCurse: '💀' };
-  var ACT_ICON = { attack: '⚔', rob: '💰', recruit: '🤝' };
+  var ACT_ICON = { attack: '⚔', recruit: '🤝' };
   // round 4: 💫 = dazed (wounded: sits out its side's next turn; never the King); the Kamikaze stun is 🌀
-  var ST_ORDER = ['daze', 'bound', 'stun', 'mired', 'curse', 'robbed', 'recover'];
-  var ST_ICON = { daze: '💫', bound: '⛓', stun: '🌀', mired: '🟫', curse: '💀', robbed: '👛', recover: '🔄' };
-  var ST_KEY = { daze: 'm3.st.daze', bound: 'm3.st.bound', stun: 'm3.st.stunned', mired: 'm3.st.mired', curse: 'm3.st.cursed', robbed: 'm3.robbed', recover: 'm3.st.recover' };
+  var ST_ORDER = ['daze', 'bounty', 'bound', 'stun', 'mired', 'curse', 'recover'];   // round 5: 🎯 = a named veteran (bounty), no Robbed
+  var ST_ICON = { bounty: '🎯', daze: '💫', bound: '⛓', stun: '🌀', mired: '🟫', curse: '💀', recover: '🔄' };
+  var ST_KEY = { bounty: 'm3.st.bounty', daze: 'm3.st.daze', bound: 'm3.st.bound', stun: 'm3.st.stunned', mired: 'm3.st.mired', curse: 'm3.st.cursed', recover: 'm3.st.recover' };
 
   /** round 3: the schedule of a match of totalMs (no clock: the 3:00 table) — E.m3.sched / schedFor scale CM.SCHED */
   function schedOf(totalMs) {
@@ -87,7 +87,7 @@
   function badgeKinds(p, st, max) {
     if (!p || !p.m3) return [];
     var out = [], m = p.m3, s3 = m.st || {};
-    var flags = { daze: !!(st && st.daze), bound: !!s3.bound, stun: !!s3.stun, mired: !!(st && st.mired), curse: !!s3.curse, robbed: !!m.robbed, recover: !!(st && st.recover) || p.recov != null };
+    var flags = { bounty: !!p.fame, daze: !!(st && st.daze), bound: !!s3.bound, stun: !!s3.stun, mired: !!(st && st.mired), curse: !!s3.curse, recover: !!(st && st.recover) || p.recov != null };
     ST_ORDER.forEach(function (kd) { if (flags[kd] && out.length < (max || 2)) out.push([kd, 1]); });
     if (m.rank) out.push(['stars', m.rank]);
     var miss = p.maxHp && p.hp > 0 ? p.maxHp - p.hp : 0;
@@ -299,7 +299,7 @@
     if (!live) {
       // the enemy's indicators: the spell ring (read-only), 5 elixir dots
       var ind = h('div.m3-ind');
-      var ring = h('button.m3-ering' + (sp.ready ? '.ready' : ''), { type: 'button', 'data-testid': 'm3-ering-' + side, 'aria-label': T('m3.spell.foe', { name: spName }), title: T('m3.spell.foe', { name: spName }) },
+      var ring = h('button.m3-ering' + (sp.used ? '.used' : (sp.ready ? '.ready' : '')), { type: 'button', 'data-testid': 'm3-ering-' + side, 'aria-label': T('m3.spell.foe', { name: spName }), title: T('m3.spell.foe', { name: spName }) },
         h('span.m3-ic', SPELL_ICON[sp.id] || '✨'));
       ring.addEventListener('click', function (e) { e.stopPropagation(); sound('tap'); toast(T('m3.spell.foe', { name: spName }) + (spellInfo ? ' · ' + Lp(spellInfo.rule) : '') + ' · ' + T('m3.spell.random')); });
       ind.appendChild(ring);
@@ -314,8 +314,8 @@
     for (var j = 0; j < max; j++) drops.appendChild(h('i.m3-drop' + (j < P.elixir ? '.on' : '')));
     drops.addEventListener('click', function (e) { e.stopPropagation(); sound('tap'); toast(locked ? T('m3.elixir.locked') : (full ? T('m3.elixir.ready') : T('elixir.need', { n: P.elixir }))); });
     var row = h('div.m3-row');
-    var spB = btn('m3-spell.sp-' + (sp.id || 'warCurse') + (sp.ready && !sp.castThisTurn ? '.ready' : ''), T('m3.act.spell') + ': ' + spName + ' · ' + T('m3.spell.random'), SPELL_ICON[sp.id] || '✨', function () { tapSpell(); });
-    spB.dataset.side = side;
+    var spB = btn('m3-spell.sp-' + (sp.id || 'warCurse') + (sp.used ? '.used' : (sp.ready && !sp.castThisTurn ? '.ready' : '')), T('m3.act.spell') + ': ' + spName + ' · ' + (sp.used ? T('m3.spell.used') : T('m3.spell.random')), sp.used ? '✔' : (SPELL_ICON[sp.id] || '✨'), function () { tapSpell(); });
+    spB.dataset.side = side; spB.dataset.used = sp.used ? '1' : '0';   // round 5: one spell per match — the button shows it is spent
     spB.style.setProperty('--pct', String(spellPct(s, side)));
     if (X && X.mode && X.mode.kind === 'spell') spB.classList.add('armed');
     var sk = skillOf(s, side);
@@ -325,10 +325,17 @@
     var box = h('div.m3-you', drops, row);
     el.appendChild(box);
   }
-  /** owner round 2: the reserve pieces at the foot of the King widget — small grey locked icons with the price on each, lit when the
-   *  purse covers it (tap = pick the square to drop it on), and the coin counter. Replaces the Reserve button + its tray. */
+  /** round 5: the army's cinematic portrait of the reserve unit you would call (the roster's first of that class) → {art, name} */
+  function resUnit(army, cls) {
+    var ros = BC.data && BC.data.ROSTER && BC.data.ROSTER[army], re = ros ? (ros[cls + '1'] || ros[cls]) : null;
+    var art = re && re.art ? 'assets/cut/' + String(re.art).replace(/\.webp$/, '') + '.webp' : null;
+    var nm = re && re.name ? (typeof re.name === 'string' ? re.name : (lang() === 'ru' ? re.name.ru : re.name.en) || re.name.en) : T('cls.' + cls);
+    return { art: art, name: nm || T('cls.' + cls) };
+  }
+  /** owner round 5: the reserve strip at the foot of the King widget shows the cinematic portraits of the actual units you can
+   *  buy (the army's art), the price on each; unaffordable = grey + 🔒, affordable = full colour + glow (tap = pick a square) */
   function shopEl(s, side, P) {
-    var res = E().m3.reserves(s, side), tm = ui().team(side, s), armed = X && X.mode && X.mode.kind === 'drop' ? X.mode.cls : null;
+    var res = E().m3.reserves(s, side), armed = X && X.mode && X.mode.kind === 'drop' ? X.mode.cls : null, army = s.players[side].army;
     var shop = h('div.m3-shop' + (res.locked ? '.locked' : '') + (!res.slots ? '.spent' : ''), { 'data-testid': 'reserve-strip', role: 'group', 'aria-label': T('m3.res.strip') + ' · ' + T('m3.res.slots', { n: res.slots }) });
     var head = h('div.m3-shop-h');
     head.appendChild(h('span.m3-shop-c.stroke-sm', { 'data-testid': 'coins', 'data-value': String(P.gold), 'aria-label': T('m3.coins', { n: P.gold }), title: T('m3.coins', { n: P.gold }) },
@@ -337,18 +344,41 @@
     shop.appendChild(head);
     var row = h('div.m3-shop-r');
     res.options.forEach(function (o) {
-      var lit = o.affordable && myTurn();
-      var b = h('button.m3-ri' + (lit ? '.lit' : '.lock') + (armed === o.cls ? '.armed' : ''), { type: 'button', 'data-testid': 'res-' + o.cls, 'data-cls': o.cls, 'data-price': String(o.price),
-        'aria-label': T('cls.' + o.cls) + ' · ' + (o.affordable ? T('m3.gold', { n: o.price }) : T('m3.res.lock', { n: o.price })), title: T('cls.' + o.cls) + ' · ' + T('m3.res.lock', { n: o.price }) });
-      var g = h('span.m3-ri-g', { 'aria-hidden': 'true' }); if (BC.glyphs) BC.glyphs.put(g, BC.glyphs.svg(o.cls, tm)); else g.textContent = o.cls;
-      b.appendChild(g);
+      var lit = o.affordable && myTurn(), u = resUnit(army, o.cls);
+      var b = h('button.m3-ri' + (o.affordable ? '.can' : '') + (lit ? '.lit' : '.lock') + (armed === o.cls ? '.armed' : ''), { type: 'button', 'data-testid': 'res-' + o.cls, 'data-cls': o.cls, 'data-price': String(o.price),
+        'aria-label': u.name + ' (' + T('cls.' + o.cls) + ') · ' + (o.affordable ? T('m3.gold', { n: o.price }) : T('m3.res.lock', { n: o.price })), title: u.name + ' · ' + T('m3.res.lock', { n: o.price }) });
+      if (u.art) {
+        var im = h('img.m3-ri-img', { 'data-testid': 'shop-portrait', alt: '', draggable: 'false', decoding: 'async', src: u.art });
+        im.onerror = function () { im.remove(); var g0 = h('span.m3-ri-g', { 'aria-hidden': 'true' }); if (BC.glyphs) BC.glyphs.put(g0, BC.glyphs.svg(o.cls, ui().team(side, s))); b.insertBefore(g0, b.firstChild); };
+        b.appendChild(im);
+      } else { var g = h('span.m3-ri-g', { 'aria-hidden': 'true' }); if (BC.glyphs) BC.glyphs.put(g, BC.glyphs.svg(o.cls, ui().team(side, s))); else g.textContent = o.cls; b.appendChild(g); }
       if (!o.affordable) b.appendChild(h('i.m3-ri-l', { 'aria-hidden': 'true' }, '🔒'));
       b.appendChild(h('b.m3-ri-p.stroke-sm', String(o.price)));
       b.addEventListener('click', function (e) { e.stopPropagation(); tapReserveCls(o.cls, side); });
       row.appendChild(b);
     });
     shop.appendChild(row);
+    affordCheck(s, side, res, army);
     return shop;
+  }
+  /** owner round 5: each time a reserve unit BECOMES affordable, a short card with its portrait: «Можно нанять: <name> — <price> 🪙» */
+  function affordCheck(s, side, res, army) {
+    if (!X) return;
+    var seen = X.afford || (X.afford = {}), key = side, was = seen[key] || {}, now = {}, fresh = [];
+    res.options.forEach(function (o) { if (o.affordable) { now[o.cls] = true; if (!was[o.cls]) fresh.push(o); } });
+    seen[key] = now;
+    if (!fresh.length || !X.affordInit) { X.affordInit = true; if (!fresh.length) return; }
+    var o = fresh.sort(function (a, b) { return b.price - a.price; })[0], u = resUnit(army, o.cls);
+    var wrap = X.ctx && (X.ctx.boardWrap || (X.ctx.root && X.ctx.root.querySelector('.board-wrap')));
+    if (!wrap) { toast(T('m3.afford', { name: u.name, n: o.price })); return; }
+    var old = wrap.querySelector('.m3-afford'); if (old) old.remove();
+    var card = h('div.m3-afford', { 'data-testid': 'afford-card', role: 'status' },
+      u.art ? h('img.m3-af-img', { alt: '', src: u.art }) : h('span.m3-af-g', T('cls.' + o.cls)),
+      h('span.m3-af-t.stroke-sm', T('m3.afford', { name: u.name, n: o.price })));
+    var im = card.querySelector('img'); if (im) im.onerror = function () { im.remove(); };
+    wrap.appendChild(card);
+    sound('gold');
+    setTimeout(function () { card.classList.add('out'); setTimeout(function () { if (card.parentNode) card.remove(); }, 400); }, 2600);
   }
   function tapReserveCls(cls, side) {
     var s = S(); if (!on(s)) return;
@@ -393,7 +423,7 @@
     if (X && X.mode && X.mode.kind === 'spell') { exitMode(); return; }
     if (!myTurn()) return;
     var sp = E().m3.spell(s, s.turn);
-    if (sp.castThisTurn) { toast(T('m3.spell.used')); return; }
+    if (sp.castThisTurn || sp.used) { toast(T('m3.spell.used')); return; }
     if (!sp.ready) { var sec = spellSecs(s); toast(sec != null ? T('m3.spell.next', { s: sec }) : T('m3.spell.empty')); return; }
     if (s.m3.promo) return;
     /* round 4 (owner): no aiming, no "Cast" — one tap casts; the engine drops it on a seeded random 3×3 over the enemy army */
@@ -530,7 +560,7 @@
     var pos = fanPlace(r.x, r.y, Bd.sq, opts.length, Bd.N * Bd.sq, chip), els = [];
     opts.forEach(function (o, i) {
       var pct = o.type === 'attack' ? (o.odds && o.odds.headline ? o.odds.headline.value : Math.round((o.p || 0) * 100)) : Math.round((o.p || 0) * 100);
-      var lab = o.type === 'rob' && o.gold ? '+' + o.gold : '';
+      var lab = '';
       var c = h('button.m3-fan.t-' + o.type, { type: 'button', 'data-testid': 'fan-' + o.type, 'aria-label': T('m3.act.' + o.type) + ' ' + pct + '%', title: T('m3.act.' + o.type) },
         h('span.m3-fi', ACT_ICON[o.type] || '?'), h('b.m3-fp.stroke-sm', pct + '%'), lab ? h('i.m3-fg.stroke-sm', lab) : null);
       c.style.left = pos[i].x + 'px'; c.style.top = pos[i].y + 'px'; c.style.width = c.style.height = chip + 'px';
@@ -576,9 +606,9 @@
     if (!p || !me || p.side === me.side) return false;
     var opts = [];
     try { opts = E().m3.optionsAt(s, m.ui.sel, sq) || []; } catch (e) { opts = []; }
-    /* owner round 2: no fan — Strike, the hero's special, Theft, Strike + Theft and Recruit are all chosen in the battle window
-       (STRIKE and DECEPTION sections). A target the piece can capture goes the usual way (ui-input → M.attack); a Theft / Recruit-
-       only target (a neighbour it cannot capture) opens the same window here. */
+    /* owner round 2: no fan — Strike, the hero's special and Recruit are all chosen in the battle window (STRIKE and DECEPTION
+       sections). Round 5: every option needs a square the piece could capture, so a target always goes the usual way (ui-input →
+       M.attack); this hook only stays for safety. */
     if (!opts.length || opts.some(function (o) { return o.type === 'attack'; })) return false;
     if (!m.attack) return false;
     var from = m.ui.sel; m.ui.sel = null;
@@ -586,14 +616,15 @@
     m.attack(from, sq, {});
     return true;
   }
-  /** selection hook: Rob / Recruit-only targets get a target ring + their % */
+  /** selection hook: Recruit-only targets get a target ring + their % (round 5: Recruit follows chess capture geometry, so these are
+   *  already attack targets — kept for safety) */
   function extendSel(s, sq, out) {
     if (!on(s)) return out;
     var mt = null;
     try { mt = E().m3.minorTargets(s, sq); } catch (e) { mt = null; }
     if (!mt) return out;
     var have = {}; out.targets.forEach(function (t) { have[t.sq] = 1; });
-    (mt.rob || []).concat(mt.recruit || []).forEach(function (to) {
+    (mt.recruit || []).forEach(function (to) {
       if (have[to]) return; have[to] = 1;
       var o = null; try { o = (E().m3.optionsAt(s, sq, to) || []).filter(function (x) { return x.type !== 'attack'; })[0]; } catch (e) { o = null; }
       out.targets.push({ sq: to, pct: o ? Math.round((o.p || 0) * 100) : 50, ko: false });
@@ -793,10 +824,10 @@
   function minorFx(ev) {
     var kk = k(); if (!X || !kk) return Promise.resolve();
     sound('dice');
-    var rob = ev.t === 'm3rob', faces = ev.faces || [], tot = ev.totals || [];
-    var res = ev.band === 'backfire' ? T('m3.backfire') : (rob ? (ev.ok ? T('m3.rob.ok', { n: ev.gold || 0 }) : T('m3.rob.fail')) : (ev.ok ? T('m3.rec.ok') : T('m3.rec.fail')));
-    var card = h('div.m3-roll' + (ev.ok ? '.ok' : (ev.band === 'backfire' ? '.bf' : '.no')), { 'data-testid': 'minor-roll', 'data-kind': rob ? 'rob' : 'recruit' },
-      h('div.m3-rl-t.stroke-sm', (rob ? ACT_ICON.rob + ' ' + T('m3.act.rob') : ACT_ICON.recruit + ' ' + T('m3.act.recruit'))),
+    var faces = ev.faces || [], tot = ev.totals || [];
+    var res = ev.band === 'backfire' ? T('m3.backfire') : (ev.ok ? T('m3.rec.ok') : T('m3.rec.fail'));
+    var card = h('div.m3-roll' + (ev.ok ? '.ok' : (ev.band === 'backfire' ? '.bf' : '.no')), { 'data-testid': 'minor-roll', 'data-kind': 'recruit' },
+      h('div.m3-rl-t.stroke-sm', ACT_ICON.recruit + ' ' + T('m3.act.recruit')),
       h('div.m3-rl-d', h('span.m3-die.a', h('b', '?')), h('i.vs', T('res.vsShort')), h('span.m3-die.d', h('b', '?'))),
       h('div.m3-rl-n', ev.need != null ? T('m3.need', { n: signed(ev.need) }) : ''),
       h('div.m3-rl-r.stroke'));
@@ -815,8 +846,8 @@
       var nl = card.querySelector('.m3-rl-n'); if (ev.margin != null) nl.textContent = T('m3.margin', { n: signed(ev.margin) }) + (ev.need != null ? ' · ' + T('m3.need', { n: signed(ev.need) }) : '');
       card.querySelector('.m3-rl-r').textContent = res;
       card.classList.add('shown');
-      sound(ev.ok ? (rob ? 'gold' : 'crown') : (ev.band === 'backfire' ? 'hurt' : 'miss'));
-      if (ev.ok && !rob) logEvent(ACT_ICON.recruit, res);
+      sound(ev.ok ? 'crown' : (ev.band === 'backfire' ? 'hurt' : 'miss'));
+      if (ev.ok) logEvent(ACT_ICON.recruit, res);
     }, 520 * kk);
     setTimeout(close, 1400 * kk);
     return p;
@@ -837,7 +868,7 @@
     var c2 = Object.assign({}, ctx, { events: events }), pre = Promise.resolve();
     events.forEach(function (ev) {
       if (ev.t === 'm3spell') pre = pre.then(function () { return spellFx(ev, c2); });
-      if (ev.t === 'm3rob' || ev.t === 'm3recruit') pre = pre.then(function () { return BC.fx && BC.fx.minorBattle ? BC.fx.minorBattle(ev, c2) : minorFx(ev); });
+      if (ev.t === 'm3recruit') pre = pre.then(function () { return BC.fx && BC.fx.minorBattle ? BC.fx.minorBattle(ev, c2) : minorFx(ev); });
     });
     return pre.then(function () { return orig(events, ctx); }).then(function (r) {
       try { post(events, ctx); } catch (e) { console.warn(e); }
@@ -857,12 +888,26 @@
           break;
         }
         case 'm3gold':
-          if (ev.delta > 0 && ev.reason !== 'chest' && ev.reason !== 'rob') { var gp = goldEl(ev.side); if (gp) pulse(gp); }
+          if (ev.delta > 0) { var gp = goldEl(ev.side); if (gp) pulse(gp); }
           break;
-        case 'm3chest': {
-          if (ev.n > 0) { var g = goldEl(ev.side); if (g) pulse(g); if (ev.side === bottom) { sound('gold'); toast(T('m3.chest', { n: ev.n })); } }
+        case 'm3bounty': {                                       // round 5: V2's bounty hunt — a named veteran
+          var bq = s.board.filter(function (q) { return q && q.id === ev.id; })[0], bn = bq ? ui().charOf(bq, s).name : (ev.name || '');
+          floatOn(ev.id, '🎯', 'v2f v2f-fame');
+          if (X.ctx.notice) X.ctx.notice(T('m3.bounty.ann', { name: bn, n: ev.gold || 0 }), 2600); else toast(T('m3.bounty.ann', { name: bn, n: ev.gold || 0 }));
+          logEvent('🎯', T('m3.bounty.ann', { name: bn, n: ev.gold || 0 }));
+          sound('crown');
           break;
         }
+        case 'm3hunt': logEvent('🎯', T('m3.hunt.log', { name: ev.name || '', n: ev.gold })); break;
+        case 'm3npc': {                                          // round 5: a neutral NPC drops in
+          if (ev.id) { Bd.pop(ev.id); var nr = Bd.xy(ev.sq); if (BC.fx && BC.fx.burst) BC.fx.burst(Bd.fxLayer, nr.x + Bd.sq / 2, nr.y + Bd.sq / 2, 10, 'dust'); }
+          var nn = ev.name ? (lang() === 'ru' ? ev.name.ru : ev.name.en) : '';
+          if (X.ctx.notice) X.ctx.notice(T('m3.npc.ann', { name: nn, title: T('m3.npc.' + ev.kind) }), 2200);
+          logEvent((BC.data.COMBAT_M3.NPC[ev.kind] || {}).icon || '🌀', T('m3.npc.ann', { name: nn, title: T('m3.npc.' + ev.kind) }));
+          sound('land');
+          break;
+        }
+        case 'm3npcGone': logEvent('💰', T('m3.npc.gone', { name: ev.name || '' })); break;
         case 'm3charge':
           if (ev.side === bottom && !ev.lost) { var sb = X.ctx.youBanner.querySelector('.m3-spell'); if (sb) pulse(sb); }
           break;
@@ -885,7 +930,7 @@
           if (ev.gold > 0 && ev.by) floatOn(ev.by, '+' + ev.gold + ' 💰', 'heal m3-lootf');
           var gl = goldEl(ev.side); if (gl) pulse(gl);
           var sh = X.ctx.youBanner && X.ctx.youBanner.querySelector('.m3-shop-c'); if (sh && ev.side === bottom) pulse(sh);
-          logEvent('💰', T(ev.theft ? 'm3.loot.theft' : 'm3.loot', { n: ev.gold }));
+          logEvent('💰', T('m3.loot', { n: ev.gold }));
           break;
         }
         case 'm3status':

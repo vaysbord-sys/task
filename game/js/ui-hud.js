@@ -9,6 +9,7 @@
 })(typeof self !== 'undefined' ? self : this, function (BC) {
   'use strict';
   function A() { return BC.app; }
+  function E() { return BC.engine; }
   function M() { return BC.match; }
   function ui() { return BC.ui; }
   function T(k, v) { return BC.ui.T(k, v); }
@@ -118,7 +119,7 @@
       var C = D().COMBAT_M3, src = p.m3 ? p : (p.id ? s.board.filter(function (q) { return q && q.id === p.id; })[0] : null), m = (src && src.m3) || {};
       var rank = m.rank || 0;
       var daze = !!(C.DAZE && src && src.cls !== 'K' && m.dz != null && m.dz >= s.ply);   // round 4: wounded → sits out its next turn
-      return { hp: p.cls === 'K' ? C.KING.hp : C.HP, atk: Math.min(rank, C.RANK_ATK_MAX), def: rank >= C.RANK_MAX ? C.HISTORIC_DEF : 0, rank: rank, wins: m.wins || 0, robbed: !!m.robbed, daze: daze };
+      return { hp: p.cls === 'K' ? C.KING.hp : C.HP, atk: Math.min(rank, C.RANK_ATK_MAX), def: rank >= C.RANK_MAX ? C.HISTORIC_DEF : 0, rank: rank, wins: m.wins || 0, daze: daze };
     } catch (e) { return null; }
   }
   /** info = {ch, piece:{cls,hp,maxHp,stars,armour,army,side,kos,blocks,wounds,rid}, team, matchKos?, career?, extra?}
@@ -198,7 +199,9 @@
         ach.appendChild(h('span.ach.cc-atk', { 'data-testid': 'cc-rank-atk' }, h('b', '⚔ ' + T('m3.rank.atk', { n: atkN }))));
       }
       ach.appendChild(h('span.ach.cc-wins', { 'data-testid': 'cc-wins' }, h('b', T('m3.cc.wins', { n: m3c.wins }))));
-      if (m3c.robbed) ach.appendChild(h('span.ach', h('b', '👛 ' + T('m3.robbed'))));
+      var CM5 = (BC.data && BC.data.COMBAT_M3) || {};
+      if (p.fame) ach.appendChild(h('span.ach.cc-bounty', { 'data-testid': 'cc-bounty' }, h('b', '🎯 ' + T('m3.cc.bounty', { n: (m3c.rank || 0) * ((CM5.BOUNTY || {}).mult || 2) }))));   // round 5: V2's bounty hunt
+      if (p.npc) ach.appendChild(h('span.ach.cc-npc', { 'data-testid': 'cc-npc' }, h('b', '💰 ' + T('m3.cc.npc', { n: ((CM5.NPC || {})[p.npc.kind] || {}).gold || 0 }))));
       if (m3c.daze) ach.appendChild(h('span.ach.cc-daze', { 'data-testid': 'cc-daze' }, h('b', '💫 ' + T('m3.st.daze'))));
     } else if (v2) {
       // V2 §3–§5, §8: the V2 badges (rank, gifts, armour, grit …), XP towards the next rank, the bounty / exposed state
@@ -331,7 +334,7 @@
     S.boardWrap.appendChild(S.viewBar);
     advMount();
     S.view = {
-      root: root, board: S.board, refresh: refresh, refreshChrome: refreshChrome, lock: lock, thinking: thinking, aiPreview: aiPreview, clearSelection: clearSelection,
+      root: root, board: S.board, refresh: refresh, refreshChrome: refreshChrome, lock: lock, thinking: thinking, aiPreview: aiPreview, npcPreview: npcPreview, clearSelection: clearSelection,
       cardFx: function () { return Promise.resolve(); }, floatText: floatText, crownTarget: scoreTarget, scoreTarget: scoreTarget, elixirTarget: elixirTarget,
       turnStart: turnStart, nudge: function () {}, guideUpdate: guideUpdate, stage: stage,
       notice: notice
@@ -703,28 +706,55 @@
   }
   /** V52:speed — the AI's lift preview from THE timing table (was 220 ms for a move, 520 ms for an attack) */
   function aiPv(key, dflt) { var t = BC.timing && BC.timing.NORMAL && BC.timing.NORMAL.ai; return t && t[key] != null ? t[key] : dflt; }
+  /* V3 round 5 (owner: «AI атакует слишком быстро, не видно, кто нападает»): every AI strike (attack, super, class skill, recruit)
+     and every NPC strike holds the preview — the attacker lifted with its name, the path in translucent red, the target square in
+     saturated red — for at least 1.2 s at Normal (Fast: ×0.75, never shorter), THEN the battle window opens. The old hold scaled
+     with the speed down to 0.6 (≈ 0.66 s on Fast) and Recruit (an engine action of its own) skipped the preview entirely. AI drops
+     and spells get a short highlight too. */
+  function aiHold(k) { return Math.max(1200, aiPv('previewAttack', 1100)) * Math.max(k, 0.75); }
+  function strikePreview(st, p, from, to, k) {
+    S.board.decorate({ targets: [], hint: [], last: M().meta.lastMove, lastAt: M().meta.lastMoveAt });
+    var marks = [];
+    var mark = function (i, cls) { var q = S.board.squares[i]; if (q) { q.classList.add(cls); marks.push([q, cls]); } };
+    mark(from, 'ai-from');
+    var U = BC.util, n = st.size || 8;
+    attackPath(st, U.sqToIdx(from, n), U.sqToIdx(to, n), p).forEach(function (i) { mark(U.idxToSq(i, n), 'ai-path'); });
+    mark(to, 'ai-target');
+    try { var ch = ui().charOf(p, st); if (ch && ch.name) floatText(p.id, ch.name, 'ai-name'); } catch (e) { /* no card data */ }
+    if (S.boardWrap) S.boardWrap.dataset.aiPreview = 'strike';
+    return A().delay(aiHold(k)).then(function () { marks.forEach(function (x) { x[0].classList.remove(x[1]); }); if (S && S.boardWrap) delete S.boardWrap.dataset.aiPreview; });
+  }
   function aiPreview(action) {
     if (!S) return Promise.resolve();
     var k = A().speedK();
     if (!k) return Promise.resolve();
-    if (action.type !== 'move' && action.type !== 'attack') return Promise.resolve();
-    var p = BC.input.pieceAt(M().state, action.from);
+    var st = M().state;
+    if (action.type === 'drop' && action.to) {                // round 5: an AI reserve call — its square glows red a moment
+      var q = S.board.squares[action.to];
+      if (q) q.classList.add('ai-target');
+      return A().delay(650 * Math.max(k, 0.75)).then(function () { if (q) q.classList.remove('ai-target'); });
+    }
+    if (action.type === 'spell') {                            // round 5: an AI spell — its name stamps over the board first
+      try { var sp = BC.v3 && BC.v3.spellOf ? BC.v3.spellOf(st.players[st.turn].army) : null, nm = sp && sp.short ? (ui().lang() === 'ru' ? sp.short[1] : sp.short[0]) : null; BC.fx.stamp(S.boardWrap, '✨ ' + (nm || T('m3.act.spell')), 'turn', 700); } catch (e) { /* no stamp */ }
+      return A().delay(650 * Math.max(k, 0.75));
+    }
+    if (action.type !== 'move' && action.type !== 'attack' && action.type !== 'recruit') return Promise.resolve();
+    var p = BC.input.pieceAt(st, action.from);
     if (!p) return Promise.resolve();
     S.board.lift(p.id, true);
-    if (action.type === 'attack') {
-      /* V53 (owner): «покажи, кто выбран, какой герой, и перед окном боя — куда он нападает: клетки пути полупрозрачным
-         красным, клетку жертвы — насыщенным красным; и только потом открывай окно битвы». */
-      S.board.decorate({ targets: [], hint: [], last: M().meta.lastMove, lastAt: M().meta.lastMoveAt });
-      var st = M().state, marks = [];
-      var mark = function (i, cls) { var q = S.board.squares[i]; if (q) { q.classList.add(cls); marks.push([q, cls]); } };
-      mark(action.from, 'ai-from');
-      var U = BC.util, n = st.size || 8;
-      attackPath(st, U.sqToIdx(action.from, n), U.sqToIdx(action.to, n), p).forEach(function (i) { mark(U.idxToSq(i, n), 'ai-path'); });
-      mark(action.to, 'ai-target');
-      try { var ch = ui().charOf(p, st); if (ch && ch.name) floatText(p.id, ch.name, 'ai-name'); } catch (e) { /* no card data */ }
-      return A().delay(aiPv('previewAttack', 190) * Math.max(k, 0.6)).then(function () { marks.forEach(function (x) { x[0].classList.remove(x[1]); }); });
-    }
+    if (action.type === 'attack' || action.type === 'recruit') return strikePreview(st, p, action.from, action.to, k);
     return A().delay(aiPv('previewMove', 110) * k);
+  }
+  /** round 5: the preview of a neutral NPC's strike (ev = its combat event), played by BC.fx.play just before its battle window */
+  function npcPreview(ev, ctx) {
+    if (!S) return Promise.resolve();
+    var k = A().speedK();
+    if (!k) return Promise.resolve();
+    var st = (ctx && ctx.prev) || M().state, p = null;
+    (st.board || []).forEach(function (q) { if (q && q.id === ev.attId) p = q; });
+    if (!p) return Promise.resolve();
+    S.board.lift(p.id, true);
+    return strikePreview(st, p, ev.from, ev.to, k);
   }
   /** the squares an attacker crosses from `from` to `to` (both excluded): a slider's line; a knight's L (two along the
       longer leg, then the turn); nothing for an adjacent strike. Board index = row * size + col. */

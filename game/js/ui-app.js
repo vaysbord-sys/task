@@ -377,6 +377,7 @@
     var name = (sc && sc.names && sc.names[p.id]) ? TX(sc.names[p.id]) : (r ? TX(r.name) : (p.name ? TX(p.name) : T('cls.' + cls)));
     var title = d && d.title ? TX(d.title) : (r ? TX(r.title) : T('cls.' + cls));
     if (p.promoted) title = T('match.captain');
+    if (p.npc) title = T('m3.npc.title') + ' · ' + T('m3.npc.' + p.npc.kind);   // V3 round 5: a neutral NPC
     return {
       name: name, title: title, cls: cls, army: army, art: art, mirror: !!(r && r.mirror) || !!p.mirror,
       trait: d ? (d.trait ? TX(d.trait) : null) : (r && r.trait ? TX(r.trait) : null),
@@ -398,6 +399,7 @@
     state = state || M.state;
     if (!state) return 'tk';
     if (M.script && M.script.teamBySide && sameMatch(state)) return side === 'p1' ? 'mr' : 'tk';
+    if (!state.players[side]) return 'npc';                  // V3 round 5: a neutral NPC
     return teamOf(state.players[side].army);
   }
   function armyLabel(army) {
@@ -945,7 +947,7 @@
       if (M.view) M.view.lock(false);
       ch = ch || {};
       if (ch.cancel) { clock.resume('cine'); M.refresh(); return false; }
-      if (ch.deceit && ch.action) {                            // V3 round 2: Theft · Strike + Theft · Recruit (the DECEPTION section)
+      if (ch.deceit && ch.action) {                            // V3: Recruit (the DECEPTION section)
         var okD = M.act(Object.assign({}, ch.action), { rolled: true });
         if (!okD && canHit) okD = M.act(a0, { rolled: true });
         if (!okD) { clock.resume('cine'); if (BC.fx && BC.fx.closeAll) BC.fx.closeAll(); M.refresh(); }
@@ -983,9 +985,8 @@
     if (w && typeof w.requestAnimationFrame === 'function' && !(w.document && w.document.hidden)) w.requestAnimationFrame(function () { setTimeout(f, 0); });
     else setTimeout(f, 0);
   }
-  function isBattle(events) { return (events || []).some(function (ev) { return ev.t === 'combat' || ev.t === 'duel' || ev.t === 'timeUp' || ev.t === 'm3rob' || ev.t === 'm3recruit'; }); }
-  /** V3 round 2: is any DECEPTION option (Theft / Strike + Theft / Recruit) open from → to? (the battle window opens for it even when
-   *  a plain blow is not legal there, e.g. a Theft on a neighbour the piece cannot capture) */
+  function isBattle(events) { return (events || []).some(function (ev) { return ev.t === 'combat' || ev.t === 'duel' || ev.t === 'timeUp' || ev.t === 'm3recruit'; }); }
+  /** V3: is the DECEPTION option (Recruit) open from → to? (round 5: only on a square the piece could capture) */
   function deceitAt(state, from, to) {
     try {
       var E = BC.engine;

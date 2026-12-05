@@ -109,9 +109,9 @@ test('m3 r3 6 (round 4): the King Bind is gone — no spell touches the King; a 
   assert.equal(BC.ai._m3.TUNE3.kingBind, undefined);
 });
 
-test('m3 r3 7: the round-3 economy — chest 1 every tick (6 a 3:00 match), Theft / loot / prices unchanged, cap 24; Queen at rank 4', () => {
-  assert.deepEqual(CM.GOLD, { cap: 24, chest: 1, chestTicks: 6 });
-  assert.deepEqual(CM.PRICE, { P: 5, N: 10, B: 10, R: 15 });
+test('m3 r3 7 (round 5): the economy — no chest, cap 24, kill purses, prices 6/10/10/15; Queen at rank 4', () => {
+  assert.deepEqual(CM.GOLD, { cap: 24 });
+  assert.deepEqual(CM.PRICE, { P: 6, N: 10, B: 10, R: 15 });
   assert.equal(CM.QUEEN_RANK, 4); assert.equal(CM.QUEEN_CAP, 2);
   const T3 = BC.ai._m3.TUNE3;
   assert.equal(T3.buyMinor, 0.35); assert.equal(T3.buyPawn, 0.75);

@@ -2,8 +2,8 @@
 
 **Owner's vision:** V3 starts as chess and quickly turns into a brawl. Round 3 (owner, 2026-12-04): V3 is the **default** mechanics. Round 4 (owner, 2026-12-04): a match is a **4-minute** sprint (§1).
 - **0:00–0:30:** the chess opening.
-- **0:30:** brawl. Strike + Theft, auto-loot and the elixir unlock; reserves can be called. Recruit opens at 0:44.
-- **0:58 onwards:** mayhem. Nature strikes every ≈ 18 s (storm, hurricane, tsunami, fog — no earthquake, no downpour); a spell charge and a gold chest every 42 s; the elixir fills faster.
+- **0:30:** brawl. Kill purses and the elixir unlock; reserves can be called. Recruit opens at 0:44.
+- **0:58 onwards:** mayhem. Nature strikes every ≈ 18 s (storm, hurricane, tsunami, fog — no earthquake, no downpour); neutral NPCs every 15 s (§8.4); one commander spell per match; the elixir fills faster.
 - **Throughout:** ranks with names, class promotion and the elixir. About 75 % of attacks kill, so matches stay short.
 - **Requirements:** playable on a 360 px phone, historically flavoured, no real-world brands.
 
@@ -57,17 +57,17 @@ Flavour data (spells, phase and event strings, historic names, all quips, new i1
 **When thresholds are checked.** At every ply boundary (in `endTurn`, after the action resolves and before the next side moves).
 - At most **one** scheduled world event fires per boundary, and at most one is pending: an event is telegraphed 2 plies ahead (`TELEGRAPH_PLIES`), so each side always gets a move before it lands.
 - If two event slots are due at once (a long think), only the later one fires and the earlier one is marked skipped.
-- Phase changes, charges and the war chest are never skipped. They all apply at the same boundary.
+- Phase changes, charges and NPC spawns are never skipped (late NPC marks collapse into one spawn). They all apply at the same boundary.
 
 | Elapsed (3:00) | Ply | 5:00 clock | What happens |
 |---|---|---|---|
 | 0:00 | 0 | 0:00 | **CHESS OPENING** banner. Moves, attacks and class skills. Elixir fills but is locked. |
-| 0:30 | 20 | 0:30 | **BRAWL!** banner. Unlocks Theft, Strike + Theft, auto-loot, reserve drops and elixir supers. Spell charge 1. Chest +1. Class skills recharge. |
+| 0:30 | 20 | 0:30 | **BRAWL!** banner. Unlocks reserve drops and elixir supers. Spell charge 1. Class skills recharge. |
 | 0:40 | 27 | 0:48 | "Recruit open" toast. Recruit unlocks. |
-| 0:50 | 33 | 1:06 | **MAYHEM!** banner. Spell charge, chest +1. Class skills recharge. Elixir +1 every own turn from now. **Event slot 0: Downpour.** |
+| 0:50 | 33 | 1:06 | **MAYHEM!** banner. Spell charge. Class skills recharge. Elixir +1 every own turn from now. **Event slot 0: Downpour.** |
 | 1:05 | 43 | 1:33 | Event slot 1: **Earthquake** |
-| 1:20 | 53 | 2:00 | Spell charge, chest +1. Slot 2: random weather |
-| 1:35 · 1:50 · 2:05 · 2:20 · 2:35 · 2:50 | … | every 27 s | Slots 3–8, alternating **Earthquake** / weather; spell charge + chest at 1:50, 2:20, 2:50 |
+| 1:20 | 53 | 2:00 | Spell charge. Slot 2: random weather |
+| 1:35 · 1:50 · 2:05 · 2:20 · 2:35 · 2:50 | … | every 27 s | Slots 3–8, alternating **Earthquake** / weather; spell charge at 1:50, 2:20, 2:50 |
 | 3:00 | 120 | 5:00 | Time up: the existing timeUp flow with V3 scoring (§4) |
 
 **Event schedule rules:**
@@ -145,39 +145,23 @@ Exact counts come from P(diff = k) = (20 − |k|)/400. Once ranks, wounds and st
 
 ---
 
-## 3. Battle options: the STRIKE and DECEPTION sections (owner round 2)
+## 3. Battle options: STRIKE and Recruit (round 5)
 
-Every option is chosen **inside the battle window** (the screen with the spinning STOP dial). Tapping any enemy the selected piece can reach opens it; there is no action fan on the board any more. The window shows two labelled rows, each button with its exact odds:
+Every option is chosen **inside the battle window**. Tapping an enemy the selected piece can capture opens it. **Round 5 removed Theft and Strike + Theft** (engine `rob` actions fail with "removed"; no Robbed mark, no DECEPTION Theft rows, no AI theft).
 
 | Section | Option | Roll | Odds in an even Brawl fight (exact /400) | Trade-off |
 |---|---|---|---|---|
-| ⚔ STRIKE | **Strike** | the V3 bands (§2) | K.O. 73.75 % (295), landed 86.25 % (345) | none — the blow loots (§4) |
-| ⚔ STRIKE | **Special** (the hero's elixir super, when 5 elixir are banked) | +3, no backfire, any landed blow is a K.O. | K.O. 93 % (372) | spends 5 elixir |
-| 🎭 DECEPTION | **Theft** (§3.1) | margin ≥ −9 | 86.25 % (345); caught ≤ −15: 3.75 % | no damage; once per victim |
-| 🎭 DECEPTION | **Strike + Theft** (§3.3) | a Strike at −3 | K.O. 61.75 % (247), landed 77.25 % (309) | −3 to the roll; a landed blow pays the full Theft purse |
+| ⚔ STRIKE | **Strike** | the V3 bands (§2) | K.O. 73.75 % (295), landed 86.25 % (345) | a kill pays the kill purse (§4) |
 | 🎭 DECEPTION | **Recruit** (§3.2) | margin ≥ need | P 34 % · N/B 22.75 % · R 16.5 % · Q 9 % | caught ≤ −12 (9 %): the recruiter takes 1; 2 per side |
 
-- **Reach:** Theft and Recruit work on an enemy on one of the **8 squares around** the actor **or on any enemy it could strike** (a knight's jump square, a rook's open file). Strike + Theft needs a legal attack. The actor of a Theft / Recruit does **not** move.
-- Options that are not open are greyed with the reason (out of reach, locked until 1:00 / 1:30, already robbed, the cap). A target the piece can only rob opens the window with Theft armed.
-- The minor rolls (Theft, Recruit) play in the same window: both dice, the totals against the `need` chip, then the result word ("Stolen +5", "Recruited!", "Caught!"). The AI's choice is named on its plate and in the banner before its throw.
+- **Strict chess geometry (round 5):** every attack-like action (Strike, super, class skill, Recruit) targets only a square the piece could **capture on in real chess** (pawn diagonals forward, knight jumps, sliders along open lines, the King one step). The old "8 squares around" widening is gone: a pawn never attacks sideways or straight ahead. `tests/m3-round5.test.js` enumerates every V3 target action for every piece type of both sides against an independent capture checker.
+- The Recruit roll plays in the same window: both dice, the totals against the `need` chip, then "Recruited!" / "Caught!". The AI's choice is named on its plate and previewed on the board first (§10).
 
-**Shared rules (Theft, Recruit):**
-- A **whole turn's action** by a non-King piece; the actor does not move, so it works even where the piece could not capture.
+**Recruit rules:**
+- A **whole turn's action** by a non-King piece; the actor does not move.
 - **Roll:** the same d20 margin and modifier stack as an attack (including the ±6 cap). Elixir supers and class skills cannot be used.
-- **Presentation:** the existing battle screen in its `minor` tap group (the existing `battle.tap.minor` key), with no K.O. beats.
-- **Not allowed** while the actor is bound, stunned, or standing in Tsunami water.
+- **Not allowed** while the actor is bound, stunned, dazed or standing in Tsunami water; never on an NPC.
 - The target gets the recovery flag against the actor (§9).
-
-### 3.1 Theft (engine `rob`, from Brawl, 1:00)
-- **Success:** margin ≥ −9, which is **86.25 %** (345/400) in an even fight (round 2: was −8 / 83.5 %).
-- **Backfire:** margin ≤ −15 (3.75 %); the robber takes 1. Anything else is a failure with no effect, and the purse stays full.
-- **Gold:** `2 + value + victim rank`. Pawn 3, N/B 5, R 7, Q 11. The King's treasury pays a flat **8**.
-- **One purse per victim per match:** after a success the victim shows a "Robbed" badge and can no longer be robbed.
-- **Rob does not count as a win** for rank.
-- **Why it exists:**
-  - A K.O. on a knight is worth 0.7375 × 3 ≈ 2.2 material (and loots 2 gold).
-  - A Theft on it is worth 0.8625 × 5 gold × 0.4 ≈ 1.7 material, and it cannot be answered by a recapture on that square.
-  - So Theft is for squares you cannot take, or for not leaving your piece hanging.
 
 ### 3.2 Recruit (from 1:30)
 - **Targets:** any enemy except the King.
@@ -189,35 +173,22 @@ Every option is chosen **inside the battle window** (the screen with the spinnin
   - Base `need` (round 2, easier): P 4 · N/B 7 · R 9 · Q 12 (was 10 / 12 / 13 / 15).
   - +1 per victim rank.
   - −3 if the victim is wounded (below max HP).
-  - −2 if the victim has been robbed.
   - −2 if your King stands next to the recruiter ("royal promise").
 - **Base odds in an even fight:** P 34 % (136/400) · N/B 22.75 % (91) · R 16.5 % (66) · Q 9 % (36). A wounded pawn: 47.5 %.
-- **Combo line:** a rank-3 recruiter (+3) against a wounded, robbed pawn needs a margin ≥ −1, which is **70 %** (280).
+- **Combo line:** a rank-3 recruiter (+3) against a wounded pawn needs a margin ≥ −3.
 - **On success:**
   - The piece changes side and keeps its HP, rank and name. Its pawn direction flips.
   - A recruited pawn already standing on its new side's last rank promotes at once (§5).
   - The recruiter gets +1 win.
 - **On failure:** nothing happens. **Caught** on a margin ≤ −12 (`RECRUIT.bf`, 9 % in an even fight — the price of the easier table): the recruiter takes 1.
 
-### 3.3 Strike + Theft (round 2, from Brawl)
-- An attack action with `rob:true`: the normal blow with a **−3 "Theft"** line on the attacker (`STRIKE_ROB.pen`, inside the ±6 cap). Not with the super or a class skill.
-- If it lands (wound or K.O.) it pays the **full Theft purse** (`2 + value + rank`, King 8) instead of the plain loot, and marks the victim **Robbed** (no second Theft on it). A miss pays nothing; a backfire hurts the attacker as usual.
-- Event: the `combat` event carries `m3.rob` and `loot:{side, gold, nominal, theft:true}`; an `m3loot` event follows.
-
----
-
-## 4. Economy and reserves
+## 4. Economy and reserves (round 5: kill-only coins)
 
 **Gold:**
 - Each side starts with 0. The cap is **24**; anything above is lost.
-- **Income:**
-  - **War chest (round 3):** +1 at every grant tick (0:30, 0:50, then every 30 s), at most 6 a match (`GOLD.chestTicks`): 6 gold, even for a passive player. Was +2 at each minute mark.
-  - **Auto-loot (round 2):** every blow that wounds or kills robs at once: the attacker gets `1 + ⌊value/2⌋ + victim rank` (P 1 · N/B 2 · R 3 · Q 5, King 3; `LOOT`). A backfire that hurts the attacker lets the defender loot it. Smaller than a Theft.
-  - **Theft:** §3.1; **Strike + Theft:** §3.3 (the Theft purse instead of the loot).
-  - **Kill bounty:** score only now (the loot already counts the victim's rank).
-- Spell and event kills pay nobody.
-- **Reserve prices (round 2):** Pawn 5 · Knight 10 · Bishop 10 · Rook 15 (was 4 / 8 / 8 / 12). Queens and Kings cannot be bought.
-- **On screen:** the foot of your King widget holds the coin counter, the reserves left (⚑) and the four reserve pieces as small grey locked icons with the price on each; an icon lights (gold) when the purse covers it, and a tap on it starts the drop.
+- **Income: kills only.** No war chest, no auto-loot, no Theft. A kill pays its killer `KILL[cls] + victim rank` (P 2 · N/B 4 · R 6 · Q 9 · K 0, `COMBAT_M3.KILL`), **+ the bounty** `rank × 2` on a named veteran (§5), or the NPC's purse (§8.4: robber 6, thief 5, thug 3, speller 3, monk 2). A backfire kill pays the defender. Spell, event and NPC kills pay nobody. Event `m3loot {side, gold, kill:true}`; the combat event carries `loot`.
+- **Reserve prices (round 5):** Pawn 6 · Knight 10 · Bishop 10 · Rook 15. Queens and Kings cannot be bought.
+- **On screen (round 5 cinematic shop):** the foot of your King widget shows the four reserve units as **portraits of your army** (`img.m3-ri-img`, `data-testid="shop-portrait"`, glyph fallback) with the price on each. Unaffordable = grey + 🔒; affordable = colour + gold glow (`.m3-ri.can`). Each time a unit **becomes** affordable a card with its portrait pops over the board: "Можно нанять: <name> — <price> 🪙" (`m3.afford`, `.m3-afford`, `data-testid="afford-card"`).
 
 **Reserves:**
 - **Slots:** every army has **3 reserve slots per match** (round 2: was 2). They do not refill. The type is chosen when the gold is spent.
@@ -232,12 +203,7 @@ Every option is chosen **inside the battle window** (the screen with the spinnin
   - **Art:** the roster entry of the first captured own piece of that class, or else the army's first roster piece of that class. It is labelled "Reserve".
   - A dropped pawn moves like any pawn of its side and may double-step from its own second rank.
 
-**Pacing check (round 3, 3:00):** the 96-game veteran sim (§14) gives per side ≈ 26.7 gold in (chest 5.0, loot 9.6, Theft purses 12.1), 18.9 spent, **7.8 left** (round 2: ≈ 23 left in total per side on a 5:00 clock), 1.8 drops per side and nothing lost to the cap.
-
-**Pacing check (round 2, 5:00 clock):**
-- A passive player has 4 gold at 2:00 and a pawn at 2:30–3:00.
-- Two wounding blows, a Theft and the war chest by 2:00 give 4 + 2 × 2 + 5 = 13, which buys a knight.
-- The 24-game veteran sim (§14.17) gives ≈ 92 gold in per match (both sides: chest 15, loot 42, Theft purses 35) and 2.6 drops per side.
+**Pacing check (round 5, 4:00, veteran AI, 24 games at 5/8/8/12):** gold in per side ≈ 29.4 (kills 21.7, NPC purses 7.8), 22.5 spent, 7.0 left, 2.25 drops per side (rooks 51 %, bishops 39 %). The prices were then raised to 6/10/10/15 so the same income buys ≈ 1.5–2 drops per side (not re-simmed: token budget).
 
 **Score at time-up:**
 - **Material on the board:** P1 N3 B3 R5 Q9. Reserves count; unspent gold scores 0.
@@ -248,12 +214,13 @@ Every option is chosen **inside the battle window** (the screen with the spinnin
 
 ## 5. Ranks, bounty and class promotion
 
-**Rank:** rank = the piece's **wins this match** (kills plus successful recruits), capped at 5. Rob, spell and event damage do not count.
+**Rank:** rank = the piece's **wins this match** (kills plus successful recruits), capped at 5. Spell and event damage do not count.
 - **Emblems like V2 (round 3):** one ⭐ per rank on the piece badge, `⭐4` / `⭐5` beyond 3 (`m3ui.starsText`); the badge title is the rank name. Outlines and the 🩸 wound mark stay readable at 360 px.
 - **Rank-up floater:** "⭐⭐ Seasoned · attack +2" / "⭐⭐ Бывалый · атака +2" (`m3.rank.up`, `m3ui.rankUpText`).
 - **Character card:** the stars + title and "⚔ attack +N" (`m3.rank.atk`, `data-testid="cc-rank-atk"`).
-- **Battle window:** the V3 modifier lines ride V2's plate row under the fighter; "Rank +N" (⭐) comes first, followed by theft, mired, bound, spear and the rest, with emoji marks.
+- **Battle window:** the V3 modifier lines ride V2's plate row under the fighter; "Rank +N" (⭐) comes first, followed by bounty 🎯, NPC 🌀, mired, bound, spear and the rest, with emoji marks.
 - Titles reuse i18n `rank.t1..t4`, plus `m3.rank.5` "Immortal of History" / «Бессмертный».
+- **V2 bounty hunt (round 5):** at **rank 3** a non-King piece becomes a named veteran (`p.fame`; a field name if it had none): 🎯 badge, aura, the event `m3bounty {sq, id, side, name, rank, gold}` and the notice "Награда за голову: <name>!" (`m3.bounty.ann`). Every attacker gets **+2 "Bounty"** against it (`BOUNTY.atk`). Its killer earns the kill purse plus `rank × 2` coins, a "Охотник за головами!" ribbon (`.v2r.k-hunt`, `data-testid="hunt-rib"`) and a quip (`m3.hunt.q`); event `m3hunt`. The character card shows "🎯 bounty N" (`cc-bounty`).
 
 | Rank | Title | Effect |
 |---|---|---|
@@ -309,6 +276,7 @@ Every option is chosen **inside the battle window** (the screen with the spinnin
 **Charges (round 3):**
 - One charge at every grant tick: 0:30 (Brawl), 0:50 (Mayhem), then every 30 s (plies 20, 33, 53, 73, …; on a 5:00 clock every 54 s). Untimed matches keep granting one every tick in the ply column.
 - **Bank at most 1:** a charge that arrives while one is held is lost. The spell button glows gold when ready.
+- **Once per match per side (round 5, `SPELL.once`):** after the first cast no more charges arrive; the button turns grey with ✔ (`.m3-spell.used`, `data-used`) and a tap says "Чары использованы: одни на матч". The AI casts once: when the average expected gain ≥ 1.2, or after 60 % of the match when ≥ 0.3 (`TUNE3.spellLate`).
 
 **Casting:**
 - Free, at most once per own turn, **before** your move. You still move after it.
@@ -401,17 +369,26 @@ The search uses the board at telegraph time. A side that walks in or out during 
 
 Cut for phone readability: Wildfire, Dust storm (it duplicates Fog), Eclipse (a global effect with no on-board reading) and Spring sun.
 
+### 8.4 Neutral NPCs (round 5)
+- **Spawn:** from Mayhem, one every **15 s of match time** (`NPC.every`, ply fallback via `m3Due`), seeded by the world RNG. At most **3** on the board. Square: empty, dry, not telegraphed, **not adjacent to a King**, the middle 4 ranks preferred. No square → `m3npcSkip`.
+- **Types** (`NPC.kinds`, art `assets/cut/npc-<kind>.webp`, emoji fallback): robber 🗡️ (knight moves, HP 2, purse 6), thief 🦝 (King step, HP 1, 5), thug 👊 (rook ≤ 2, HP 2, 3), monk 📿 (bishop, HP 1, 2), speller 🔮 (queen ≤ 2, HP 1, 3). Each has a name (`NPC.NAMES`). Engine: side `'npc'`, `p.npc = {kind, range}`, skin `npc-<kind>`; grey-purple ground mark and glow (`.unit[data-side="npc"]`).
+- **Act:** after each full round (every even ply in Mayhem) each NPC attacks a random piece of **either side** it can capture by chess rules, through a dice battle (`combat` with `npc:kind`, a −3 "Wild" line, no outright K.O.), previewed on the board like an AI attack; with no target it steps toward the nearest piece (`m3npcAct {act:'move'}`).
+- **Kings:** an NPC never takes a King's last HP (`kingSpared`).
+- **Killing one:** any player or AI piece can attack an NPC; the kill pays its purse (§4). NPCs never count for score, rank, bounty or the end check (`m3NpcGone`).
+- **AI:** NPCs are hostile pawns of the side not to move in the search; the static eval adds an NPC-threat term (`TUNE3.npcRisk`).
+- **Events:** `m3npc {sq,id,kind,name,hp,cls}`, `m3npcAct`, `m3npcGone`, `m3npcSkip`. API `E.m3.npcs/npcMs/npcCount/killGold/bountyGold`.
+
 ---
 
 ## 9b. Wounds daze (round 4)
 
-- A non-King piece that loses HP to a blow (wound band, backfire, the caught-recruit band) or to a spell and survives gets `p.m3.dz` = the ply of its side's next turn (`s.ply + 1` when wounded on the other side's turn, `s.ply + 2` on its own). On that ply `moveGen` gives it nothing and `m3ActorOk` refuses Theft / Recruit, so it sits the turn out. The flag clears at the end of that turn.
+- A non-King piece that loses HP to a blow (wound band, backfire, the caught-recruit band) or to a spell and survives gets `p.m3.dz` = the ply of its side's next turn (`s.ply + 1` when wounded on the other side's turn, `s.ply + 2` on its own). On that ply `moveGen` gives it nothing and `m3ActorOk` refuses Recruit, so it sits the turn out. The flag clears at the end of that turn.
 - The King is exempt. Event damage (the storm bolt) never dazes. The no-dead-end lift (§8.1 rule 5) also lifts the daze.
 - UI: 💫 badge first on the piece (`ST_ORDER[0] = 'daze'`; the Kamikaze stun is now 🌀) and "💫 Wounded: sits out its next turn" on the char card (`cc-daze`). The AI's compact board holds a dazed piece still (`mxId` noMove).
 
 ## 9. Recovery rule
 
-**The flag:** any piece that is attacked, robbed, or targeted by a recruit attempt and is still on the board (or still on its side) gets `p.m3.rec = {id: actorId, ply: s.ply + 1}`.
+**The flag:** any piece that is attacked or targeted by a recruit attempt and is still on the board (or still on its side) gets `p.m3.rec = {id: actorId, ply: s.ply + 1}`.
 - On its side's next turn (`s.ply === rec.ply`), it may not attack, rob or recruit **that actor**.
 - It may move or act against anything else.
 
@@ -451,12 +428,14 @@ Cut for phone readability: Wildfire, Dust storm (it duplicates Fog), Eclipse (a 
 - A Bishop, Knight or Rook (offered at rank 4) becomes a Queen when the cap allows.
 
 **Other rules:**
-- **Rookie level:** picks a legal rob or recruit at random 15 % of the time when one exists (`TUNE3.rookieMinor`); only 40 % of its legal recruits enter that random pool (`rookieRecruit`). At 30 % / all recruits the rookie robbed in 32 % of combat actions and tried 4.2 recruits a match.
+- **Rookie level:** picks a legal recruit at random 15 % of the time when one exists (`TUNE3.rookieMinor`); only 40 % of its legal recruits enter that random pool (`rookieRecruit`). At 30 % / all recruits the rookie robbed in 32 % of combat actions and tried 4.2 recruits a match.
 - **Chess minute** (balance tuning): an attack at net modifier ≥ 0 that is not a Volley gets +2.0 at the root (`TUNE3.chessAtk`), so the AI takes even-or-better fights instead of only shuffling; the root ranking also gets a seeded ±0.2 jitter (`chessJit`, not the rookie) so the minute is not one fixed line for every seed. Before this the veteran made 0 attacks in the chess minute.
 - **Rob tempo:** `TUNE3.robT` 0.6 (was 0.4) is the price of a rob's standing turn.
 - **Budget:** AI search never advances `s.m3.t`. Branching is bounded by the drop and recruit pre-filters above. The existing think floor in `timing.js` is unchanged.
 
 ---
+
+**Visible attack preview (round 5, `ui-hud aiPreview`):** before every AI attack, super, skill or recruit the attacker is lit with its name float, a red translucent path runs to a saturated red target square (`ai-from` / `ai-path` / `ai-target`, `boardWrap[data-ai-preview="strike"]`), held max(1.2 s, the speed's preview) × the speed factor (≥ 0.75) before the battle window opens. NPC attacks get the same preview (`npcPreview`, from `BC.fx.play`). AI drops light the landing square and AI spells stamp the spell name for 0.65 s.
 
 ## 11. HUD and layout (`.match.m3`, `js/ui-hud.js`, `js/ui-board.js`, `js/ui-fx.js`)
 
@@ -588,9 +567,11 @@ const COMBAT_M3 = {
   SCHED:{ ms:240000, base:180000, open:30000, recruit:10000, mayhem:20000, slot:13000, tick:30000, plyMs:1500 }, MATCH_PLY:160,
   // derived for 4:00 (f = 1.4): PHASE_MS {30000, 44000, 58000}, PHASE_PLY {20, 29, 39}, SLOT_MS 18200, SLOT_PLY 12, TICK_MS 42000, TICK_PLY 28
   TELEGRAPH_PLIES:2, ZONE_PLIES:4, MAX_ZONES:2,
-  ROB:{ need:-9, base:2, king:8 }, STRIKE_ROB:{ pen:3 }, LOOT:{ base:1, king:3 },
-  RECRUIT:{ P:4, N:7, B:7, R:9, Q:12, rank:1, wounded:-3, robbed:-2, king:-2, max:2, bf:-12 },
-  GOLD:{ cap:24, chest:1, chestTicks:6 }, PRICE:{ P:5, N:10, B:10, R:15 }, SLOTS:3,
+  KILL:{ P:2, N:4, B:4, R:6, Q:9, K:0, rank:1 }, BOUNTY:{ rank:3, atk:2, mult:2 },
+  RECRUIT:{ P:4, N:7, B:7, R:9, Q:12, rank:1, wounded:-3, king:-2, max:2, bf:-12 },
+  GOLD:{ cap:24 }, PRICE:{ P:6, N:10, B:10, R:15 }, SLOTS:3,
+  NPC:{ every:15000, max:3, atk:-3, ko:99, kinds:[robber, thief, thug, monk, speller], <kind>:{move, range, hp, gold, icon}, NAMES },
+  SPELL:{ bank:1, once:true, … },
   RANK_MAX:5, RANK_ATK_MAX:5, PROMO_RANK:3, QUEEN_RANK:4, LEGEND_HP:3, HISTORIC_DEF:1, QUEEN_CAP:2,
   ELIXIR:{ max:5, cost:5, start:{ first:0, second:1 }, everyTurns:2, everyMayhem:1, onLossNonPawn:1, superAtk:3 },
   SKILL:{ spear:2, banner:1, charge:2 },
@@ -604,21 +585,21 @@ const COMBAT_M3 = {
 **State:**
 - `s.m3 = { t, phase, recruitOn, minute, slot, deck, lastKind, zones:[{id, kind, tiles, left, dir}], pending, promo }`
 - `s.players[side].m3 = { gold, slots, recruits, spell, castPly, skills:{P,N,B,R,K} }`
-- `p.m3 = { wins, rank, robbed, promoted, rec, st:{mired, stun, bound, curse}, noRecruit:{p1, p2}, hist }`
+- `p.fame` (named veteran, round 5), `p.npc = {kind, range}` (NPC), `p.m3 = { wins, rank, promoted, rec, st:{mired, stun, bound, curse}, noRecruit:{p1, p2}, hist }`
 
 **New actions** (all carry an optional `t`):
-- `{type:'rob', from, to}` (Theft), `{type:'attack', from, to, rob:true}` (Strike + Theft)
+- `{type:'rob'}` and `rob:true` fail since round 5 ("Theft was removed")
 - `{type:'recruit', from, to}`
 - `{type:'drop', cls, to}`
 - `{type:'spell', at}`: does not pass the turn.
 - `{type:'promo3', id, cls}`
 
 **New events** (for the UI and generals):
-- `{t:'m3phase', phase}`, `{t:'m3chest', side, n}`, `{t:'m3charge', side}`
+- `{t:'m3phase', phase}`, `{t:'m3charge', side}`, `{t:'m3bounty', sq, id, side, name, rank, gold}`, `{t:'m3hunt', side, gold, name}`, `{t:'m3npc'}`, `{t:'m3npcAct'}`, `{t:'m3npcGone'}`, `{t:'m3npcSkip'}`
 - `{t:'m3rob', ok, gold}`, `{t:'m3recruit', ok}`, `{t:'m3drop'}`, `{t:'m3spell', army, hits}`
 - `{t:'m3wxWarn', kind, tiles}`, `{t:'m3wx', kind, tiles, hits}`
 - `{t:'m3rank', id, rank}`, `{t:'m3promo', id, cls}` (announced on screen with the new figure; a promoted piece takes its new class's portrait)
-- `{t:'m3loot', side, gold, nominal, theft, id, sq, cls, by}` (round 2: the loot of a wounding blow / Strike + Theft)
+- `{t:'m3loot', side, gold, kill:true, id, sq, cls, by}` (round 5: the kill purse only)
 - API for the battle window: `E.m3.superRows(s, from, to)` (STRIKE rows, `section:'strike'`, reach-gated), `E.m3.deceitRows(s, from, to)` (DECEPTION rows `rob · strikeRob · recruit` with `p`, `gold`, `available`, `why`, `action`), `canStrikeRob`, `lootGold`, `robGold`.
 
 ---
@@ -640,7 +621,7 @@ const COMBAT_M3 = {
    - Two overdue slots: only the later one fires.
 3. **Determinism:** the same seed and the same action list (with `t`) give an identical final state. Repeat for hotseat replay.
 4. **King (round 2):** 2 HP, no armour; a wound takes 1, a K.O. kills him (`tests/m3-bands.test.js`, `tests/m3-round2.test.js`). Earthquake / Zhuge leave him at ≥ 1.
-5. **Theft:** a neighbour or a strikable enemy, the thief does not move, gold = 2 + value + rank (King 8), once per victim, gold capped at 24, illegal before Brawl. Auto-loot and Strike + Theft: `tests/m3-round2.test.js`.
+5. **Theft:** removed in round 5 (a `rob` action fails); kill-only coins, bounty, NPCs, strict geometry and the one-per-match spell: `tests/m3-round5.test.js`.
 6. **Recruit:**
    - Illegal before 1:30 and against the King.
    - The cap of 2 per side.
@@ -674,7 +655,7 @@ const COMBAT_M3 = {
     - Each kind's rules: mired movement and the −2, the storm bolt per side, the quake mirror, the gale skip rules, water blocking sliders but not knight jumps, fog −3 and no volley.
     - The no-dead-end lift.
 13. **Fairness:** over 500 seeded random midgame boards, each event's chosen footprint has both sides present and imb ≤ best + 1. Over the whole run, the mean signed (a − b) is within ±0.5.
-14. **Recovery rule:** after being attacked, robbed or targeted by a recruit, a piece cannot act against that actor on the next ply but can act against others. The AI never generates such an action.
+14. **Recovery rule:** after being attacked or targeted by a recruit, a piece cannot act against that actor on the next ply but can act against others. The AI never generates such an action.
 15. **i18n:**
     - Every `m3.*` / `mech.v3.*` key exists in EN and RU.
     - `docs/V3-quips.js` / `js/data-v3.js` RU strings contain no Latin letters after placeholder filling.
@@ -730,6 +711,8 @@ const COMBAT_M3 = {
 Notes: without battle charging (the round-2 clock model) a 3:00 match would hold ≈ 120 plies and regicide rose to ≈ 83 %; with real-time charging and no King Bind it fell to ≈ 25 %. King levers that did not move it reliably: `KING.like`, King HP 3, ±2 King defence, cornered 4, a deeper KO margin, AI check / brawl-attack bonuses, Kings inside weather. Vet vs rookie 40 %, rookie vs rookie 56 % regicide (before King Bind).
 
 **Round 4 (owner, 2026-12-04; 4:00 clock, 30 veteran games, seeds `5000 + 13·(200+g)`, real pace +1.5 s a ply, +6 s a battle; `scratchpad/v3r4 sim3.js / agg3.js`):** plies 49.0 · regicide 37 % (time-up 63 %) · p1 53 % · K.O. per attack chess 0.65 (1.8 att) · brawl 0.76 (2.7) · mayhem 0.76 (12.8) · captures 13.2 · events 5.4 landed (5.7 warnings, 2.6 slots skipped for want of tiles / zones; storm 56 · fog 49 · tsunami 46 · gale 12 over 30 games) · spells 9.6 a match, 7.5 spell wounds a match · dazed piece-turns 12.5 a match · gold per side in 34.8 (loot 15.4 · chest 5.1 · Theft 14.3) / spent 27.5 / left 7.3, 0 lost to the cap · drops 2.45 a side · extra Queen 20 % · rank 3 60 % · rank 5 10 % · AI 81 ms a decision. Before the king-hunt tune the same model gave ≈ 15–20 % regicide on 60 games (King attacks 0.18 a match): spells no longer bind the King. `TUNE3.kz` 3 + `kTrop` 0.1 gave 28 % on those 60 games.
+
+**Round 5 (owner, 2026-12-05; 24 veteran games at prices 5/8/8/12, `scratchpad/v3r5`):** plies 41.0 · regicide 4 % (time-up 96 %) · p1 42 % · captures 18.5 · gold per side in 29.4 (kills 21.7 · NPC purses 7.8) / spent 22.5 / left 7.0 · drops 2.25 a side (then re-priced to 6/10/10/15) · Theft 0 · spells 2.00 a match (one per side) · NPCs 6.9 spawned, 14.8 NPC attacks, 4.5 kills by NPCs, 4.2 NPCs killed a match · rank 3 54 % · 43 ms a decision.
 
 **Other levels:** rookie (10 games): robs 31.7 % → 27 %, recruit attempts 4.2 → 1.6 a match. Warlord (12 games): K.O. chess 0.64, later 0.77, robs 22 %, regicide 17 %, extra Queen 25 %.
 

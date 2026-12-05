@@ -719,7 +719,7 @@
       // V5: the option row (radio) — arm before STOP; an unaffordable super wiggles and says what is missing
       var SLOTS = C.supRow ? ['plain', 'hero', 'skill', 'charge'].filter(function (x) { return C.supBtn[x]; }) : [];   // V2 §7: 'skill' = the class skill
       if (C.supRow && C.supBtn.super) SLOTS.splice(1, 0, 'super');      // V3 (QA #1): the elixir super's slot, after plain
-      if (C.dRow) ['rob', 'strikeRob', 'recruit'].forEach(function (x) { if (C.supBtn[x]) SLOTS.push(x); });   // V3 round 2: the DECEPTION section
+      if (C.dRow) ['recruit'].forEach(function (x) { if (C.supBtn[x]) SLOTS.push(x); });   // V3: the DECEPTION section (round 5: Recruit only)
       function tipPoor(b) {
         A().sound('illegal');
         if (!reduced() && b.animate) b.animate([{ translate: '0 0' }, { translate: '-6px 0' }, { translate: '6px 0' }, { translate: '-3px 0' }, { translate: '0 0' }], { duration: 260 });
@@ -1259,13 +1259,6 @@
         }, 150 * kk);
         // the banner is the AI's pre-throw line (its super's quip) — no attacker / defender bubbles under it this time
       }
-      if (ev.m3 && ev.m3.rob) {                                // V3 round 2: the AI's Strike + Theft is named on its plate before the throw
-        setTimeout(function () {
-          if (!C.root.parentNode || C.skipAll) return;
-          C.pAtt.querySelector('.pl-chips').appendChild(h('span.pchip.sup-armed', { 'data-testid': 'deceit-armed' }, DECEIT.strikeRob + ' ' + T('m3.opt.strikeRob')));
-          showBanner(C, deceitDecor({ slot: 'strikeRob' }), C.tmAtt);
-        }, 150 * (kOf() || 1));
-      }
       // AI / scripted attack: the intro, then the AI throws by itself (no HOLD ring). A tap before the throw skips to the TAP.
       C.root.addEventListener('pointerdown', function (e) { if (C.phase === 'intro' || C.phase === 'hold') { e.stopPropagation(); C.skipAll = true; if (C.skipIntro) C.skipIntro(); } });
       return intro(C, true).then(function () {
@@ -1501,16 +1494,17 @@
     if ((opts.human || opts.super || opts.special) && E().supersFor) { try { sups = E().supersFor(s, from, to, {}); supsP = sups ? E().supersFor(s, from, to, { power: true }) : null; } catch (e) { sups = null; supsP = null; } }
     [sups, supsP].forEach(function (L) { (L || []).forEach(function (op) { if (op.slot === 'skill' && !op.vfx) op.vfx = SK2_VFX[op.id] || 'fx_charge'; }); });   // V2 §7
     var mechV2 = !!(E().mech && E().mech(s) === 'v2');
-    // V3 round 2 (owner): the DECEPTION section — Theft · Strike + Theft · Recruit — beside the STRIKE section, all on the dice
+    // V3: the DECEPTION section (round 5: Recruit only — Theft and Strike + Theft are gone) beside the STRIKE section, on the dice
     var dRows = null;
     if (mechM3 && opts.human && E().m3 && E().m3.deceitRows) { try { dRows = E().m3.deceitRows(s, from, to); } catch (e) { dRows = null; } }
+    if (dRows && !dRows.length) dRows = null;
     if (dRows) dRows.forEach(deceitDecor);
     // V3 (QA #1, #2): the engine names the elixir super's slot 'super' — it rides on the attack exactly like the V5 hero super
     var rowOn = !!(opts.human && sups && (dRows || sups.some(function (op) { return op.slot === 'hero' || op.slot === 'super' || op.slot === 'skill' || (op.slot === 'charge' && op.affordable); })));
     C = { v4: true, s: s, from: from, to: to, att: att, def: def, youIsAtt: youIsAtt, o0: o0, oS: oS, special: !!opts.special, super: !!opts.super && !opts.special, power: false, view: view,
       hotseat: !!(M.hotseat && M.hotseat()), sups: sups, supsP: supsP, mechV2: mechV2, dRows: dRows, mechM3: mechM3,
       armed: opts.special ? 'charge' : (opts.super ? (mechV2 && sups && sups.some(function (op) { return op.slot === 'skill'; }) ? 'skill' : (mechM3 ? 'super' : 'hero')) : 'plain') };
-    if (dRows && sups && sups[0] && sups[0].slot === 'plain' && !sups[0].available) {      // a Theft / Recruit-only target: arm the first open deception
+    if (dRows && sups && sups[0] && sups[0].slot === 'plain' && !sups[0].available) {      // a Recruit-only target (never in round 5: Recruit needs a capture square)
       var d0 = dRows.filter(function (r) { return r.available; })[0];
       if (d0) C.armed = d0.slot;
     }
@@ -1532,7 +1526,7 @@
     var elxAtt = null, elxDef = null;
     if (elxOn) {
       elxAtt = elixirStrip(Math.min(5, s.players[att.side].elixir || 0), tmAtt); pAtt._bdgs.appendChild(elxAtt);
-      elxDef = elixirStrip(Math.min(5, s.players[def.side].elixir || 0), tmDef); pDef._bdgs.appendChild(elxDef);
+      elxDef = elixirStrip(Math.min(5, (s.players[def.side] || {}).elixir || 0), tmDef);   // round 5: an NPC has no elixir pDef._bdgs.appendChild(elxDef);
     }
     var cry = cryOf(s, att);
     var bubble = h('div.cry-bubble.stroke-sm', { 'data-team': tmAtt, 'data-testid': 'cry' }, '');     // V5: replaced by the quips (kept for old hooks)
@@ -1636,14 +1630,14 @@
       C.armed = slot; C.special = slot === 'charge'; C.super = slot === 'hero' || slot === 'super';
       var op = opOf(slot), o = oddsFor(slot, false);
       C.skill2 = slot === 'skill' && op ? op.id : null;                // V2 §7: the class skill rides on the attack as skill2
-      C.deceit = DECEIT[slot] && op ? op : null;                       // V3 round 2: the whole action to apply (Theft / Strike + Theft / Recruit)
+      C.deceit = DECEIT[slot] && op ? op : null;                       // V3: the whole action to apply (Recruit)
       if (C.optsBox) C.optsBox.dataset.armed = slot;
       if (supRow) {
         supRow.dataset.armed = slot;
         Object.keys(C.supBtn).forEach(function (k) { var b = C.supBtn[k]; b.classList.toggle('on', k === slot); b.setAttribute('aria-checked', String(k === slot)); });
       }
       if (chooser) { bN.classList.toggle('on', !C.special); bS.classList.toggle('on', C.special); bN.setAttribute('aria-pressed', String(!C.special)); bS.setAttribute('aria-pressed', String(C.special)); }
-      if (C.deceit && C.deceit.slot !== 'strikeRob') {                // Theft / Recruit: success · caught, no K.O. chips
+      if (C.deceit) {                                                  // Recruit: success · caught, no K.O. chips
         chips.innerHTML = '';
         chips.appendChild(h('span.oc.k-ko', { 'data-kind': 'ok', 'data-p': String(Math.round(op.p * 100)) }, T('m3.opt.okP', { p: Math.round(op.p * 100) })));
         if (op.backfire > 0) chips.appendChild(h('span.oc.k-backfire', { 'data-kind': 'backfire' }, T('m3.opt.bfP', { p: Math.max(1, Math.round(op.backfire * 100)) })));
@@ -1761,7 +1755,7 @@
   function recruitAt(s) {
     try { var ms = E().m3.sched(s).ms.recruit, t = Math.round(ms / 1000); return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2); } catch (e) { return '0:40'; }
   }
-  var M3_LINE_IC = { rank: '⭐', cornered: '👑', charge: '🐎', super: '⚡', theft: '💰', mired: '🟫', fog: '🌫', cap: '⛔', spear: '🔱', banner: '🚩', bound: '⛓', curse: '💀' };
+  var M3_LINE_IC = { rank: '⭐', cornered: '👑', charge: '🐎', super: '⚡', fame: '🎯', npc: '🌀', mired: '🟫', fog: '🌫', cap: '⛔', spear: '🔱', banner: '🚩', bound: '⛓', curse: '💀' };
   var SK2_VFX = { charge: 'fx_charge', volley: 'fx_volley', ram: 'fx_stomp', banner: 'fx_drum' };
   /** the super's own share of the attacker's mod (the ⚡ part of the readout: «13 +2 ⚡+1 = 16») */
   function supAimOf(lines) { var n = 0; (lines || []).forEach(function (l) { if (l.kind === 'special') n += l.value; }); return n; }
@@ -2082,18 +2076,24 @@
       if (ev.dmgAtt && qAtt) { C.pAtt._bdgs._earn('drop', qAtt.wounds || 0, fast || rm); if (!fast) A().sound('wound'); }
       if (ev.kind === 'backfire' && qDef && (qDef.blocks || 0) > (def.blocks || 0)) C.pDef._bdgs._earn('shield', qDef.blocks, true);
     });
-    // V3 round 2: every blow that wounds also robs — the coins fly from the hurt fighter to the one who hurt it (Strike + Theft: the
-    // full Theft purse, with a 🎭 chip)
+    // V3 round 5: coins only from kills — the purse flies from the fallen fighter to its killer; a named veteran's bounty adds
+    // the «Bounty hunter!» ribbon on the killer's plate (and its post-battle line, below)
     if (ev.loot && ev.loot.gold > 0) TL.at(drainAt + 120 * kAnim, function (fast) {
       var toAtt = ev.loot.side === att.side, from = toAtt ? C.fDef : C.fAtt, to = toAtt ? C.fAtt : C.fDef;
-      if (!fast) flyer((ev.loot.theft ? '🎭 ' : '') + '💰 +' + ev.loot.gold, feetOf(from), feetOf(to), 520 * kAnim, 'pts loot');
+      if (!fast) flyer('💰 +' + ev.loot.gold, feetOf(from), feetOf(to), 520 * kAnim, 'pts loot');
       var pl = toAtt ? C.pAtt : C.pDef, chips = pl && pl.querySelector('.pl-chips');
       if (chips) chips.appendChild(h('span.pchip.m3-lootc', { 'data-testid': 'loot-chip' }, '💰 +' + ev.loot.gold));
-      if (!fast) A().sound('gold');
+      if (ev.hunt && pl) {
+        var row = pl.querySelector('.v2-rib') || pl.appendChild(h('div.v2-rib', { 'data-testid': 'v2-rib' }));
+        pl.classList.add('ribbed');
+        row.appendChild(h('span.v2r.k-hunt.stroke-sm', { 'data-kind': 'hunt', 'data-testid': 'hunt-rib' }, '🎯 ' + T('m3.hunt.rib')));
+      }
+      if (!fast) A().sound(ev.hunt ? 'crown' : 'gold');
     });
     // V5 quips after the result: K.O. → the fallen hero's «lose» as it falls, then the victor's «win»; else winner, then loser
     var winWho = victor ? victor : (attWins ? 'att' : 'def'), loseWho = winWho === 'att' ? 'def' : 'att';
     var v2say = C.mechV2 ? v2Quips(C, ev, related) : {};        // V2 §4: «Slayer» for the winner, «Last stand» for the one at 1 ❤
+    if (ev.hunt) v2say[ev.hunt.side === att.side ? 'att' : 'def'] = T('m3.hunt.q');   // V3 round 5: the bounty hunter's line
     function postSay(who, kind) { var q = quip(C, who, kind, { post: true, text: v2say[who] || null }); if (q) postQuip = true; return q; }
     // K.O.: dissolve, dust, K.O. line, ⭐ flyer into the victor's ⭐ pill, "+N pts", victor hop + cry
     if (victor) {
@@ -2540,9 +2540,9 @@
   }
   /** the super row (radio): plain · the hero's super · «Натиск» (only when affordable) — from engine supersFor */
   /* ---------------------------------------------------------------- V3 round 2: the DECEPTION section (owner 2026-12-04) */
-  var DECEIT = { rob: '💰', strikeRob: '🗡', recruit: '🤝' };
-  var DECEIT_VFX = { rob: 'fx_smoke', strikeRob: 'fx_hunt', recruit: 'fx_incense' };
-  var DECEIT_LINE = { rob: 'm3.opt.robLine', strikeRob: 'm3.opt.srLine', recruit: 'm3.opt.recLine' };
+  var DECEIT = { recruit: '🤝' };                 // round 5 (owner): Theft and Strike + Theft are gone
+  var DECEIT_VFX = { recruit: 'fx_incense' };
+  var DECEIT_LINE = { recruit: 'm3.opt.recLine' };
   /** an i18n key in both languages ({en, ru}) for the banner / nameOf */
   function dual(key, vars) {
     var I = BC.i18n, out = {};
@@ -2565,7 +2565,7 @@
     }
     return T('sk2.why.' + w);
   }
-  /** the DECEPTION row: Theft (success % · +gold) · Strike + Theft (hit % · +gold) · Recruit (success %) — radio buttons in the
+  /** the DECEPTION row: Recruit (success %) — a radio button in the
    *  same group as the STRIKE row (C.supBtn) */
   function deceitRow(C, ops) {
     var row = h('div.sup-row.m3-deceit', { 'data-testid': 'deceit-row', role: 'radiogroup', 'aria-label': T('m3.sec.deceit') });
@@ -2577,7 +2577,7 @@
       if (op.gold) line2.appendChild(h('i.sb-g', h('i.m3-coin'), '+' + op.gold));
       var nm = T('m3.opt.' + op.slot);
       b.appendChild(h('span.sb-t', h('span.sb-n.stroke-sm' + (nm.length > 9 ? '.two' : ''), nm), line2));
-      var lab = T('m3.opt.' + op.slot) + ' · ' + T(op.slot === 'strikeRob' ? 'm3.opt.landP' : 'm3.opt.okP', { p: pc }) + (op.gold ? ' · ' + T('m3.gold', { n: op.gold }) : '');
+      var lab = T('m3.opt.' + op.slot) + ' · ' + T('m3.opt.okP', { p: pc });
       b.setAttribute('aria-label', lab + (op.why ? ' · ' + whyText(op) : ''));
       b.setAttribute('title', nameOf(op.line));
       if (!op.affordable) { b.classList.add('poor'); b.setAttribute('aria-disabled', 'true'); }
@@ -2599,7 +2599,7 @@
       C = build4(ctx.prev, ev.from, ev.to, ctx.view, {});
       if (!C) return Promise.resolve(null);
       CUR = C; C.openedAt = performance.now();
-      var slot = ev.t === 'm3rob' ? 'rob' : 'recruit';
+      var slot = 'recruit';
       C.root.addEventListener('pointerdown', function (e) { if (C.phase === 'intro' || C.phase === 'hold') { e.stopPropagation(); C.skipAll = true; if (C.skipIntro) C.skipIntro(); } });
       first = intro(C, true).then(function () {
         if (!C.root.parentNode) return null;
@@ -2613,7 +2613,7 @@
     return first.then(function () { return minorRoll4(C, ev, ctx); });
   }
   function minorRoll4(C, ev, ctx) {
-    var k = kOf() || 1, rm = reduced(), rob = ev.t === 'm3rob', kA = rm ? 1 : k;
+    var k = kOf() || 1, rm = reduced(), kA = rm ? 1 : k;
     var fA = ev.faces[0], fD = ev.faces[1], mA = ev.mods ? ev.mods.att : 0, mD = ev.mods ? ev.mods.def : 0;
     var C0 = C, done = false, fin = null, timers = [];
     var p = new Promise(function (r) { fin = r; });
@@ -2647,17 +2647,16 @@
       var m = ev.margin, ok = !!ev.ok, bf = ev.band === 'backfire';
       C.margin.textContent = T('m3.margin', { n: (m > 0 ? '+' : m < 0 ? '−' : '±') + Math.abs(m) }) + ' · ' + T('m3.need', { n: (ev.need > 0 ? '+' : ev.need < 0 ? '−' : '±') + Math.abs(ev.need) });
       C.margin.className = 'margin-chip stroke-sm on b-' + (ok ? 'crit' : bf ? 'backfire' : 'miss');
-      var word = bf ? T('m3.w.caught') : (rob ? (ok ? T('m3.w.robOk', { n: ev.gold || 0 }) : T('m3.w.robFail')) : (ok ? T('m3.w.recOk') : T('m3.w.recFail')));
+      var word = bf ? T('m3.w.caught') : (ok ? T('m3.w.recOk') : T('m3.w.recFail'));
       C.word.textContent = word; C.word.dataset.kind = ok ? 'ok' : (bf ? 'backfire' : 'miss');
       C.word.className = 'cine-word stroke on b-' + (ok ? 'crit' : bf ? 'backfire' : 'miss');
       fitWord(C.word); placeWord(C);
       var bottom = BC.match && BC.match.bottomSide ? BC.match.bottomSide() : 'p1';
-      var subK = bf ? 'm3.w.sub.caught' : (!rob && ok ? (ev.side === bottom ? 'm3.w.sub.recOk' : 'm3.w.sub.foeRec') : null);
+      var subK = bf ? 'm3.w.sub.caught' : (ok ? (ev.side === bottom ? 'm3.w.sub.recOk' : 'm3.w.sub.foeRec') : null);
       if (subK) { C.sub.textContent = T(subK); C.sub.classList.add('on'); placeWord(C); }
       (ok ? C.fAtt : C.fDef).classList.add('victor');
-      A().sound(ok ? (rob ? 'gold' : 'crown') : (bf ? 'hurt' : 'miss')); A().haptic(ok ? [20, 20, 40] : 15);
-      if (ok && rob) flyer('💰 +' + (ev.gold || 0), feetOf(C.fDef), feetOf(C.fAtt), 520 * kA, 'pts');
-      if (ok && !rob && !rm && C.fDef._body.animate) {         // the turncoat turns round and takes the recruiter's colours
+      A().sound(ok ? 'crown' : (bf ? 'hurt' : 'miss')); A().haptic(ok ? [20, 20, 40] : 15);
+      if (ok && !rm && C.fDef._body.animate) {         // the turncoat turns round and takes the recruiter's colours
         C.fDef._body.animate([{ transform: 'scaleX(1)' }, { transform: 'scaleX(-1)' }], { duration: 360 * kA, fill: 'forwards' });
         C.pDef.dataset.team = C.tmAtt;
       }
@@ -3200,7 +3199,7 @@
     var consumed = {};
     combatIdx.forEach(function (ci, n) {
       var endI = n + 1 < combatIdx.length ? combatIdx[n + 1] : events.length;
-      for (var j = ci + 1; j < endI; j++) if (events[j].t !== 'turn' && !(events[j].t === 'elixir' && events[j].reason === 'turn')) consumed[j] = ci;
+      for (var j = ci + 1; j < endI; j++) if (events[j].t !== 'turn' && !events[j].npc && !(events[j].t === 'elixir' && events[j].reason === 'turn')) consumed[j] = ci;   // round 5: an NPC's own step plays on its own
     });
     var running = function () { return BC.match && BC.match.whenRunning ? BC.match.whenRunning() : null; };
     var winnerP = null;
@@ -3219,7 +3218,9 @@
           var related = [];
           Object.keys(consumed).forEach(function (j) { if (consumed[j] === i) related.push(events[+j]); });
           var moveIn = related.filter(function (x) { return x.t === 'move' && x.capture; })[0];
-          return cinematic(ev, ctx, related).then(function (res) {
+          // V3 round 5: an NPC strike shows who strikes whom first (the AI-preview look), then the battle window
+          var pre = ev.npc && V.npcPreview ? V.npcPreview(ev, ctx) : Promise.resolve();
+          return pre.then(function () { return cinematic(ev, ctx, related); }).then(function (res) {
             B.setState(ctx.state);
             B.lift(ev.attId, false);
             if (V.refreshChrome) V.refreshChrome();

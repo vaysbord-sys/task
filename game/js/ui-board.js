@@ -177,7 +177,15 @@
       u.el.classList.toggle('foe', p.side !== V.bottom);
       var face = (p.side !== V.bottom) !== !!ch.mirror;
       u.el.classList.toggle('face-l', face);
-      if (u.src !== ch.art) { u.src = ch.art; u.img.src = ch.art; }
+      if (u.src !== ch.art) {
+        u.src = ch.art;
+        // V3 round 5: a neutral NPC (skin 'npc-<kind>') falls back to its emoji when assets/cut/npc-*.webp is missing
+        if (p.npc) {
+          var nk = (BC.data.COMBAT_M3.NPC[p.npc.kind] || {}).icon || '🌀';
+          u.img.onerror = function () { this.onerror = null; this.src = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><text x="32" y="46" font-size="40" text-anchor="middle">' + nk + '</text></svg>'); };
+        }
+        u.img.src = ch.art;
+      }
       var tm = u.el.dataset.team, gk = p.cls + '/' + tm;
       if (u.glyKey !== gk && BC.glyphs) {                      // Classic glyph + Hybrid disc follow promotion and team
         u.glyKey = gk;

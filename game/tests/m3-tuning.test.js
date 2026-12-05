@@ -9,8 +9,8 @@ const AI = BC.ai, T3 = AI._m3.TUNE3;
 test('m3 tuning: the tuned numbers (King 2 HP no armour, QUEEN_RANK 4, robT, chess-minute bonus, rookie minors)', function () {
   assert.strictEqual(CM.KING.armour, false); assert.strictEqual(CM.KING.blow, 1); assert.strictEqual(CM.KING.hp, 2); assert.strictEqual(CM.KING.like, true);
   assert.strictEqual(CM.PROMO_RANK, 3); assert.strictEqual(CM.QUEEN_RANK, 4); assert.strictEqual(CM.QUEEN_CAP, 2);
-  assert.deepStrictEqual({ robT: T3.robT, recruitT: T3.recruitT, chessAtk: T3.chessAtk, chessJit: T3.chessJit, rookieMinor: T3.rookieMinor, rookieRecruit: T3.rookieRecruit },
-    { robT: 0.6, recruitT: 1.6, chessAtk: 2.0, chessJit: 0.2, rookieMinor: 0.15, rookieRecruit: 0.4 });
+  assert.deepStrictEqual({ robT: T3.robT === undefined ? 'gone' : T3.robT, recruitT: T3.recruitT, chessAtk: T3.chessAtk, chessJit: T3.chessJit, rookieMinor: T3.rookieMinor, rookieRecruit: T3.rookieRecruit },
+    { robT: 'gone', recruitT: 1.6, chessAtk: 2.0, chessJit: 0.2, rookieMinor: 0.15, rookieRecruit: 0.4 });
 });
 
 test('m3 tuning §2 (owner round 2): no Royal Armour at all — the King is a 2-HP piece from the first ply, no m3unarmour at the Brawl', function () {
@@ -58,7 +58,7 @@ test('m3 tuning §10: the chess minute adds chessAtk to an even-or-better attack
     assert.ok(Math.abs(b.m.d4e6 - a.m.d4e6 - keep) < 1e-9, 'N×N at 0 net gets the bonus');
     assert.ok(Math.abs(b.m.c4d5 - a.m.c4d5) < 1e-9, 'P×P into the spear wall (−2) does not');
     assert.ok(Math.abs(bb.m.d4e6 - ab.m.d4e6) < 1e-9, 'no bonus after the chess minute');
-    assert.deepStrictEqual(b.pick, { type: 'attack', from: 'd4', to: 'e6', super: false });
+    assert.deepStrictEqual([b.pick.type, b.pick.from, b.pick.to, b.pick.super], ['attack', 'd4', 'e6', false], 'the N×N trade (plain or with the Charge: a kill now pays coins)');
   } finally { T3.chessAtk = keep; }
 });
 

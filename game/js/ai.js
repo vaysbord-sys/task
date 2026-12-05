@@ -1280,11 +1280,13 @@
       for (let i = 0; i < NN; i++) {
         const q = s.board[i];
         if (!q) continue;
-        const c = CODE[q.cls];
+        // round 5: a neutral NPC sits on the compact board as a pawn of the side NOT to move at the root — something to take
+        // when it pays, and to keep away from (it only blocks and strikes; its purse and threat are priced by extra3)
+        const c = q.npc ? CODE.P : CODE[q.cls];
         if (!c || !(q.hp >= 1) || q.hp > 7 || q.maxHp > 7) return null;
         const id = mxId(M, s, i);
         if (id < 0) return null;
-        a[i] = (q.side === 'p1' ? 1 : -1) * c;
+        a[i] = (q.npc ? (M.s.turn === 'p1' ? -1 : 1) : (q.side === 'p1' ? 1 : -1)) * c;
         a[NN + i] = q.hp; a[2 * NN + i] = q.maxHp; a[3 * NN + i] = Math.min(3, mxRank(q));
         a[4 * NN + i] = (q.armour ? 1 : 0) | (q.moved ? 2 : 0);
         a[5 * NN + i] = id;
@@ -1972,17 +1974,17 @@
       const N = st.size, kI = { p1: X().kingIdx(st, 'p1'), p2: X().kingIdx(st, 'p2') };
       for (let i = 0; i < st.board.length; i++) {
         const p = st.board[i];
-        if (!p || p.cls === 'K') continue;
+        if (!p || p.cls === 'K' || p.npc) continue;
         const ek = kI[p.side === 'p1' ? 'p2' : 'p1'];
         if (ek < 0) continue;
         const d = Math.max(Math.abs(ek % N - i % N), Math.abs(Math.floor(ek / N) - Math.floor(i / N)));
         v += (p.side === me ? 1 : -1) * TUNE3.kTrop * Math.max(0, 4 - d);
       }
     }
-    return v;
+    return v + (st.m3 && st.m3.phase === 'mayhem' ? npcThreat3(st, me) : 0);   // round 5: the NPCs' next strikes
   }
   // ------------------------------------------------------------------ V2 / V3 on the same search (mx positions)
-  /* plan2 / plan3 keep their own root actions (skills, supers, Theft, rob, recruit, drops) and their exact engine children;
+  /* plan2 / plan3 keep their own root actions (skills, supers, recruit, drops) and their exact engine children;
      each child is put on the compact board (K4.fromStateX) and searched by the V7 search above. roots = [{a, k, ch:[{p, state}],
      adj}]; extra(state, me) adds what the board does not hold (V3 gold, elixir, spell, bounty). Each root keeps its own
      transposition table / killers / history, so its value does not depend on the order (the root adjustments are additive).
@@ -2313,7 +2315,7 @@
   // combat actions, 0.5–2 recruit attempts a match) · chessAtk = the chess-minute bonus for an even-or-better attack (no
   // volley) and chessJit = a seeded ± jitter on the chess-minute root ranking (opening variety: the minute is not one fixed line)
   // · rookieMinor = the rookie's random rob / recruit chance, rookieRecruit = the share of recruits it keeps in that pool
-  const TUNE3 = { el: 0.1, spell: 0.6, skill: 0.45, zone: 0.6, fog: 0.3, rank: 0.5, bounty: 0.5, tempo: 0.5, qtax: 0.2, robT: 0.6, recruitT: 1.6, chessAtk: 2.0, chessJit: 0.2, rookieMinor: 0.15, rookieRecruit: 0.4, buyMinor: 0.35, buyPawn: 0.75, kHunt: 1.5, kingAtk: 0, kTrop: 0.1, kz: 3 };   // round 4: kz × the V3 King-zone weight, kTrop = pull toward the enemy King
+  const TUNE3 = { el: 0.1, spell: 0.6, skill: 0.45, zone: 0.6, fog: 0.3, rank: 0.5, bounty: 0.5, tempo: 0.5, qtax: 0.2, recruitT: 1.6, chessAtk: 2.0, chessJit: 0.2, rookieMinor: 0.15, rookieRecruit: 0.4, buyMinor: 0.35, buyPawn: 0.75, kHunt: 1.5, kingAtk: 0, kTrop: 0.1, kz: 3, npcRisk: 0.35, spellLate: 0.6 };   // round 4: kz × the V3 King-zone weight, kTrop = pull toward the enemy King
   const LO3 = { cards: false, strikes: false, fate: false, skills: false, skills2: true, supers: true, spells: false, robs: true, drops: true };
   const LO3R = { cards: false, strikes: false, fate: false, skills: false, skills2: false, supers: false, spells: false, robs: false, drops: false };
   function goldVal3(g) { return 0.4 * Math.min(g, 12) + 0.15 * Math.max(0, g - 12); }
@@ -2321,6 +2323,7 @@
   function val3(p, hp) {
     if (hp == null) hp = p.hp;
     if (hp <= 0) return 0;
+    if (p.npc) return 0.12 * (((D.COMBAT_M3.NPC || {})[p.npc.kind] || {}).gold || 2) * hp / p.maxHp;   // round 5: an NPC is worth its purse
     return BV3[p.cls] * (0.4 + 0.6 * hp / p.maxHp) + TUNE3.rank * ((p.m3 && p.m3.rank) || 0);
   }
   /** round 3: a share of the match is behind us (E.m3.sched scales the 3:00 table to this clock; clock or ply column) */
@@ -2348,7 +2351,7 @@
     let v = 0;
     for (let i = 0; i < b.length; i++) {
       const p = b[i];
-      if (!p) continue;
+      if (!p || p.npc) continue;
       const sg = p.side === me ? 1 : -1, c = i % N, r = (i - c) / N, fwd = p.side === 'p1' ? r : N - 1 - r;
       let x;
       if (p.cls === 'K') {
@@ -2371,6 +2374,23 @@
       const P = s.players[side], sg = side === me ? 1 : -1;
       v += sg * (goldTerm3(P) + TUNE3.el * (P.elixir || 0) + (P.m3.spell > 0 ? TUNE3.spell : 0) + TUNE3.bounty * P.m3.bounty);
     });
+    return v + npcThreat3(s, me);
+  }
+  /** round 5: the neutral NPCs strike after every full round — a piece of ours an NPC could capture is at risk (theirs too) */
+  function npcThreat3(s, me) {
+    let v = 0;
+    const X_ = X();
+    for (let i = 0; i < s.board.length; i++) {
+      const n = s.board[i];
+      if (!n || !n.npc) continue;
+      const hit = { p1: 0, p2: 0 }, cnt = { p1: 0, p2: 0 };
+      X_.moveGen(s, i, true).forEach(function (m) {
+        const q = s.board[m.to];
+        if (m.type !== 'attack' || !q || q.npc || q.cls === 'K') return;
+        hit[q.side] += val3(q); cnt[q.side]++;
+      });
+      ['p1', 'p2'].forEach(function (x) { if (cnt[x]) v += (x === me ? -1 : 1) * TUNE3.npcRisk * hit[x] / (cnt.p1 + cnt.p2); });
+    }
     return v;
   }
   function leaf3(s, me, S) {
@@ -2393,9 +2413,8 @@
       const o = {};
       if (a.skill2) o.skill2 = a.skill2;
       if (a.super) o.super = true;
-      if (a.rob) o.rob = true;                       // V3 round 2: Strike + Theft (−3, a landed blow takes the Theft purse)
       rows = E().outcomes(s, a.from, a.to, o);
-    } else if (a.type === 'rob' || a.type === 'recruit') rows = E().m3.minorRows(s, a);
+    } else if (a.type === 'recruit') rows = E().m3.minorRows(s, a);
     if (!rows) return [{ p: 1, state: E().apply(s, a, SIM).state }];
     const out = [];
     for (let k = 0; k < rows.length; k++) {
@@ -2418,15 +2437,14 @@
       const f = X_.I(s, a.from), t = X_.I(s, a.to);
       if (a.type === 'attack') {
         const d = s.board[t];
-        q = 2 + gain3(s, f, t, a.skill2 ? { skill2: a.skill2 } : (a.super ? { super: true } : (a.rob ? { rob: true } : {})));
+        q = 2 + gain3(s, f, t, a.skill2 ? { skill2: a.skill2 } : (a.super ? { super: true } : {}));
         if (d && d.m3 && (d.m3.st.bound || d.m3.st.stun || X_.m3Mired(s, t))) q += 1;      // §10: +1 priority on a statused enemy
       } else if (a.type === 'move') {
         const p = s.board[f], v = BV3[p.cls];
         const safe = !X_.strikes(s, t, opp, f), cell = s.m3.cell[t];
         q = (hit[f] ? 0.5 * v : 0) + (safe ? 0 : -0.35 * v) + 0.05 * (ctr(t) - ctr(f)) + (p.cls === 'P' ? 0.08 : 0) + (a.promo ? 3 : 0) -
           (p.cls !== 'K' && (cell & 3) ? TUNE3.zone * v : 0) - (p.cls !== 'K' && (cell & 8) ? 0.3 * v : 0);
-      } else if (a.type === 'rob') q = 1 + 0.3 * (E().m3.robOdds(s, a.from, a.to).gold || 0);
-      else if (a.type === 'recruit') q = 1.2;
+      } else if (a.type === 'recruit') q = 1.2;
       else if (a.type === 'drop') q = 1.5 + BV3[a.cls] * 0.3;
       else q = -1;
       return { a, q, k };
@@ -2498,8 +2516,8 @@
       sum += sc;
     });
     const avg = sum / centres.length;
-    const ph = E_.m3.phase(s), nt = ph.nextTick, soon = nt.ply - s.ply <= Math.ceil(nt.per.ply / 2) || (!!s.cfg.clock && nt.ms - s.m3.t <= nt.per.ms / 3);
-    if (avg >= 0.8 || (soon && avg >= 0.2)) return { action: { type: 'spell' }, score: avg };
+    // round 5: one spell per match — cast on a rich board (≥ 1.2), or past TUNE3.spellLate of the match on anything worthwhile
+    if (avg >= 1.2 || (late3(s, TUNE3.spellLate) && avg >= 0.3)) return { action: { type: 'spell' }, score: avg };
     return null;
   }
   /** §10 pre-filters: recruits above the p floor; drops by the buy rules on ≤ 6 squares per class */
@@ -2537,7 +2555,6 @@
   function rootAdj3(s, a, child) {
     let v = 0;
     if (a.skill2) v -= TUNE3.skill;
-    if (a.type === 'rob') v -= TUNE3.robT;
     if (a.type === 'recruit') v -= TUNE3.recruitT;
     if (a.type === 'drop' && child) { const me = s.turn; v += goldTerm3(s.players[me]) - goldTerm3(child.players[me]) - TUNE3.tempo; }
     if (a.type === 'attack' && TUNE3.qtax) { const p = s.board[X().I(s, a.from)]; if (p && p.cls === 'Q') v -= TUNE3.qtax; }
@@ -2560,7 +2577,7 @@
     let acts = prefilter3(s, rootActs(s, opts, LO3));
     if (level === 'rookie') {
       const rnd = seeded(s, 0x7003);
-      const minors = acts.filter(function (a) { return a.type === 'rob' || (a.type === 'recruit' && (TUNE3.rookieRecruit >= 1 || rnd() < TUNE3.rookieRecruit)); });
+      const minors = acts.filter(function (a) { return a.type === 'recruit' && (TUNE3.rookieRecruit >= 1 || rnd() < TUNE3.rookieRecruit); });
       if (minors.length && rnd() < TUNE3.rookieMinor) return { action: clean3(minors[Math.floor(rnd() * minors.length)]), value: 0, depth: 0, m3: true, nodes: 0, random: true };
     }
     if (!acts.length) return { action: { type: 'pass' }, value: 0, depth: 0, m3: true, nodes: 0 };
@@ -2637,7 +2654,7 @@
     if (!a) return a;
     const o = Object.assign({}, a);
     delete o.face; delete o.face2; delete o.faces; delete o.t;
-    if (o.type === 'attack') { o.super = !!o.super; if (!o.skill2) delete o.skill2; if (!o.rob) delete o.rob; }
+    if (o.type === 'attack') { o.super = !!o.super; if (!o.skill2) delete o.skill2; delete o.rob; }
     return o;
   }
 

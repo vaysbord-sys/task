@@ -66,7 +66,7 @@ test('m3 §14.2: a.t drives the clock — brawl at 30000 (0:30) even at ply 3; u
   const ts = [1000, 2000, 30000];
   let r = burn(s, 3, function (x) { return ts[x.ply]; }); s = r.s;
   assert.strictEqual(s.ply, 3); assert.strictEqual(s.m3.t, 30000); assert.strictEqual(s.m3.phase, 'brawl');
-  assert.strictEqual(s.players.p1.m3.gold, CM.GOLD.chest); assert.strictEqual(s.players.p1.m3.spell, 1);
+  assert.strictEqual(s.players.p1.m3.gold, 0, 'round 5: no war chest'); assert.strictEqual(s.players.p1.m3.spell, 1);
   // t never goes back
   r = burn(s, 1, function () { return 5000; }); assert.strictEqual(r.s.m3.t, 30000);
   const u = burn(mk(MID, { clock: null }), 3, function (x) { return ts[x.ply]; }).s;
@@ -96,26 +96,23 @@ test('m3 §14.2: two overdue slots — only the later one fires, the earlier one
   assert.strictEqual(s.m3.slot, 3);
   if (!f[2].skipped) assert.ok(s.m3.pending && s.m3.pending.slot === 2);
   // phase changes / charges / the war chest are never skipped: 3 grant ticks happened (0:30, 0:58, 1:40)
-  assert.strictEqual(s.m3.minute, 3); assert.strictEqual(s.players.p1.m3.gold, 3 * CM.GOLD.chest); assert.strictEqual(s.players.p2.m3.gold, 3 * CM.GOLD.chest);
+  assert.strictEqual(s.m3.minute, 3); assert.strictEqual(s.players.p1.m3.gold, 0); assert.strictEqual(s.players.p2.m3.gold, 0);
 });
 
-test('m3 §4, §7 (round 4): a war chest and a spell charge at 0:30, 0:58 and every 42 s after (6 chests); charges bank at most 1', function () {
+test('m3 §4, §7 (round 5): no war chest; the spell charge comes at 0:30 and banks at most 1; after a cast it never returns', function () {
   let s = mk(MID, { clock: null });
   let r = burn(s, 20); s = r.s;
-  assert.strictEqual(s.players.p1.m3.spell, 1); assert.strictEqual(s.players.p2.m3.gold, CM.GOLD.chest);
+  assert.strictEqual(s.players.p1.m3.spell, 1); assert.strictEqual(s.players.p2.m3.gold, 0);
+  assert.ok(!r.evs.some(function (e) { return e.t === 'm3chest'; }));
   r = burn(s, 19); s = r.s;
-  assert.strictEqual(s.ply, 39);
   assert.strictEqual(s.players.p1.m3.spell, 1, 'a charge that arrives while one is held is lost');
   assert.ok(r.evs.some(function (e) { return e.t === 'm3charge' && e.lost; }));
-  assert.strictEqual(s.players.p1.m3.gold, 2 * CM.GOLD.chest);
-  r = burn(s, 28); s = r.s;
-  assert.strictEqual(s.ply, 67); assert.strictEqual(s.players.p1.m3.gold, 3 * CM.GOLD.chest, '1:40 = ply 67');
-  // the clock column: every tick up to 3:46 pays (6 chests), the 7th (4:28, an untimed overtime) only charges the spell
-  let t = burn(mk(MID), 1, function () { return 230000; }).s;
-  assert.strictEqual(t.m3.minute, 6); assert.strictEqual(t.players.p1.m3.gold, CM.GOLD.chestTicks * CM.GOLD.chest);
-  r = burn(t, 1, function () { return 270000; });
-  assert.strictEqual(r.s.m3.minute, 7); assert.strictEqual(r.s.players.p2.m3.gold, CM.GOLD.chestTicks * CM.GOLD.chest);
-  assert.ok(r.evs.some(function (e) { return e.t === 'm3charge'; }));
+  // cast once → never granted again (one spell per match)
+  s.players.p1.m3.casts = 1; s.players.p1.m3.spell = 0; s.players.p2.m3.casts = 1; s.players.p2.m3.spell = 0;
+  r = burn(s, 40); s = r.s;
+  assert.strictEqual(s.players.p1.m3.spell, 0); assert.strictEqual(s.players.p2.m3.spell, 0);
+  assert.ok(!r.evs.some(function (e) { return e.t === 'm3charge'; }));
+  assert.strictEqual(E.m3.spell(s, 'p1').used, true);
 });
 
 test('m3 §14.9: elixir — first mover 0, second 1; +1 every second own turn; +1 per non-pawn loss', function () {
