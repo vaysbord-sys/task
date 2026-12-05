@@ -1816,7 +1816,7 @@
       var tickS = function () { A().sound('wheelTick'); };
       try {
         if (m4on) { var WW = E().m3.wheels(s, from, to); wheel = wheelEl(m4Sectors(WW.att), { onTick: tickS }); wheelD = wheelEl(m4Sectors(WW.def), { onTick: tickS, start: 0.37 }); }
-        else wheel = wheelEl(v3Sectors(sups, dRows), { onTick: tickS });
+        else if ((((D().COMBAT_M3 || {}).UI) || {}).wheel !== false) wheel = wheelEl(v3Sectors(sups, dRows), { onTick: tickS });   // owner: dice fight back unless COMBAT_M3.UI.wheel
       } catch (e) { wheel = wheelD = null; }
     }
     if (wheel) {

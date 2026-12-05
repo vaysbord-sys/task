@@ -131,7 +131,8 @@
     KILL:{ P:2, N:4, B:4, R:6, Q:9, K:0, rank:1 }, BOUNTY:{ rank:3, atk:2, mult:2 },
     // panel round: off:true hides Recruit (strictly worse than Strike; Hire covers changing sides); the code stays, false restores it
     RECRUIT:{ off:false, P:4, N:7, B:7, R:9, Q:12, rank:1, wounded:-3, king:-2, max:2, bf:-12 },
-    UI:{ phaseText:false, badges1:true, fastBattle:false },   // panel round: badges1 = one board mark per piece (💫 > 🎯 ring > ⭐N)   // round 5 (owner): no phase banners / chip names — the phase shows through play; the clock stays
+    UI:{ phaseText:false, badges1:true, fastBattle:false, wheel:false },   // owner: «bring back dice fight» — wheel:false = V3 keeps the classic dice battle (STOP dial); V4 still uses its wheels
+      // panel round: badges1 = one board mark per piece (💫 > 🎯 ring > ⭐N)   // round 5 (owner): no phase banners / chip names — the phase shows through play; the clock stays
     GOLD:{ cap:24 }, PRICE:{ P:6, N:10, B:10, R:15 }, SLOTS:3,
     // owner round 5: neutral NPCs in Mayhem — one drops every `every` ms of match time (ply column through the schedule) on an
     // empty square (middle ranks first, never next to a King), at most `max` on the board. They act once after every full

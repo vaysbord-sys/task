@@ -228,7 +228,7 @@ test('m3 r5: an NPC vs a non-human piece resolves on the board (no battle window
 
 test('m3 r5 (owner) + round 7: natural events stay off; the commander spell is back ON (one per side a match); NPCs off; no phase text', () => {
   const CM5 = BC.data.COMBAT_M3, data = rd('js/data.js');
-  assert.match(data, /SPELL:\{ off:false,/); assert.match(data, /WX:\{ off:true,/); assert.match(data, /NPC:\{ on:false,/); assert.match(data, /UI:\{ phaseText:false, badges1:true, fastBattle:false \}/);
+  assert.match(data, /SPELL:\{ off:false,/); assert.match(data, /WX:\{ off:true,/); assert.match(data, /NPC:\{ on:false,/); assert.match(data, /UI:\{ phaseText:false, badges1:true, fastBattle:false, wheel:false \}/);
   CM5.WX.off = true; CM5.SPELL.off = false; CM5.NPC.on = false;   // the shipped defaults (another test file may have flipped them)
   let s = E.newMatch({ tier: 'v4', mech: 'v3', seed: 77, mode: 'ai', ai: { p1: 'veteran', p2: 'veteran' }, clock: { ms: 240000 }, armies: { p1: 'tokugawa', p2: 'maurya' } });
   let wx = 0, charge = 0, npc = 0, legal = 0;
