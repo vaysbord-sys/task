@@ -112,7 +112,8 @@
     // KING (owner 2026-12-04 round 2: «у короля слишком много жизни — как у остальных»): like:true = 2 HP, no Royal Armour, a
     // wound takes 1 and a K.O. kills him like anyone (like:false restores the old per-blow cap: blow / heavyBlow / mayhemBlow;
     // armour 'chess' | 'brawl' | true restores Royal Armour) · QUEEN_RANK: B/N/R → Queen offered at this rank (pawns: PROMO_RANK)
-    HP:2, KING:{ hp:2, like:true, blow:1, heavyBlow:2, armour:false, mayhemBlow:0 }, CORNERED:2, CAP:6,
+    // owner 2026-12-05: «make kings unkillable from 1 hit, like before» — like:false, every landed blow (supers too) takes 1 ❤
+    HP:2, KING:{ hp:2, like:false, blow:1, heavyBlow:1, armour:false, mayhemBlow:0 }, CORNERED:2, CAP:6,
     KO:{ chess:-2, brawl:-5 }, BF:-15, MISS:-10, VOLLEY_KO:3,
     // V3 round 3 (owner 2026-12-04: «V3 по умолчанию, 3 минуты, интенсивнее»): SCHED is the 3:00 table — chess opening
     // 0:00–0:30, BRAWL at `open` (Theft, loot, elixir), Recruit `recruit` later, MAYHEM `mayhem` after Brawl; from Mayhem a

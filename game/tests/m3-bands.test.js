@@ -97,21 +97,21 @@ test('m3 §2: the modifier table (rank A, rank-5 D, cornered King, Spear wall, B
   assert.strictEqual(E.odds(b, 'd4', 'e6').def.mod, 1);
 });
 
-test('m3 §14.4 (owner round 2): the King — 2 HP like everyone, no Royal Armour; a wound takes 1, a K.O. kills him', function () {
+test('m3 §14.4 (owner 2026-12-05): the King — 2 HP, no Royal Armour; every landed blow takes 1 — never killed by one hit', function () {
   const s = phase(mk({ p1: [K1, { sq: 'e4', cls: 'R' }, { sq: 'd4', cls: 'N' }], p2: [{ sq: 'e7', cls: 'K' }, { sq: 'a7', cls: 'P' }] }), 'brawl');
   const K = at(s, 'e7');
   assert.strictEqual(K.hp, 2); assert.strictEqual(K.maxHp, 2); assert.strictEqual(K.armour, false);
-  assert.strictEqual(CM.KING.hp, 2); assert.strictEqual(CM.KING.like, true);
+  assert.strictEqual(CM.KING.hp, 2); assert.strictEqual(CM.KING.like, false);
   // a wound band: 1
   const ctx = E.odds(s, 'e4', 'e7');
   let r = E.apply(s, { type: 'attack', from: 'e4', to: 'e7', faces: facesFor(-7, ctx.mod) });
   assert.strictEqual(r.events.find(function (e) { return e.t === 'combat'; }).band, 'graze');
   assert.strictEqual(at(r.state, 'e7').hp, 1);
-  // a K.O. band kills him at once — the match ends (regicide)
+  // a K.O. band takes only 1 from a fresh King — he survives; a second landed blow ends the match (regicide)
   r = E.apply(s, { type: 'attack', from: 'e4', to: 'e7', faces: [20, 1] });
   const cv = r.events.find(function (e) { return e.t === 'combat'; });
-  assert.strictEqual(cv.band, 'crit'); assert.strictEqual(cv.killedDef, true);
-  assert.ok(r.state.over && r.state.over.reason === 'regicide' && r.state.over.winner === 'p1');
+  assert.strictEqual(cv.band, 'crit'); assert.ok(!cv.killedDef); assert.ok(!r.state.over);
+  assert.strictEqual(at(r.state, 'e7').hp, 1);
 });
 
 test('m3 §14.4 (owner round 2): two landed wounds kill a fresh King, like any piece', function () {

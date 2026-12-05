@@ -335,9 +335,12 @@ html.in-match.m3-desk .toasts{ top:14px; }
    clipped to the square, never hanging over a neighbour or into the square below */
 /* round 7 (owner): ONE delicate row at the BOTTOM of the piece, inside its square — 💫, the rank chevrons, the tiny hearts;
    no pill background, no HP "sausage" bar (the hearts replace it) */
-.match.m3 .u-v2{ top:auto; bottom:1px; left:1px; right:1px; height:auto; --v2s:clamp(9px, calc(var(--sq) * .2), 13px); justify-content:center; overflow:hidden; }
+.match.m3 .u-v2{ top:auto; bottom:1px; left:1px; right:1px; height:auto; --v2s:clamp(7px, calc(var(--sq) * .15), 10px); justify-content:center; overflow:hidden; }
 .match.m3 .u-v2 .v2bs{ max-width:100%; overflow:hidden; padding:0; background:none; height:auto; align-items:center; gap:1px; }
 .match.m3 .u-hp{ display:none; }
+/* owner: the status emoji sit inside the square, on the piece's lower edge — small */
+.match.m3 .u-v2 .m3b{ font-size:calc(var(--v2s, 9px) * .85); line-height:1; height:var(--v2s, 9px); width:auto; min-width:0; }
+.match.m3 .u-v2 .m3b b{ font-size:inherit; line-height:1; }
 .match.m3 .m3b.st{ background:none; filter:drop-shadow(0 0 1px rgba(0,0,0,.9)); }
 .m3b.k-chev{ display:inline-flex; align-items:center; min-width:0; height:calc(var(--v2s, 10px) * 1.25); filter:drop-shadow(0 0 1px rgba(0,0,0,.8)); }
 .m3b.k-chev svg{ width:calc(var(--v2s, 10px) * 1.25); height:calc(var(--v2s, 10px) * 1.25); overflow:visible; }
