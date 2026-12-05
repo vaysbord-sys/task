@@ -505,6 +505,31 @@
     /* round 4 (owner): no aiming, no "Cast" — one tap casts; the engine drops it on a seeded random 3×3 over the enemy army */
     if (!M().act({ type: 'spell' })) { toast(T('m3.spell.none')); M().refresh(); }
   }
+  /** round 7 (owner): the first time your commander spell is ready — a one-time hint bubble pointing at the (pulsing) button */
+  function spellHint() {
+    if (!X || X.spellHinted || typeof document === 'undefined') return;
+    var s = S(); if (!on(s) || M().hotseat()) return;
+    var b = X.ctx.youBanner && X.ctx.youBanner.querySelector('.m3-spell'); if (!b) return;
+    X.spellHinted = true;
+    var tries = 0;
+    (function wait() {                                       // never over a battle window: wait for the board, your turn
+      if (!X) return;
+      if ((document.querySelector('.cine') || !myTurn()) && tries++ < 60) { setTimeout(wait, 400); return; }
+      var b2 = X && X.ctx.youBanner && X.ctx.youBanner.querySelector('.m3-spell'); if (!b2) return;
+      var r = b2.getBoundingClientRect(); if (!r.width) return;
+      var el = h('div.m3-spellhint.stroke-sm', { 'data-testid': 'spell-hint', role: 'status' }, T('m3.spell.hint'));
+      document.body.appendChild(el);
+      var W = window.innerWidth, w = Math.min(260, W - 24);
+      el.style.width = w + 'px';
+      var left = Math.max(12, Math.min(W - w - 12, r.left + r.width / 2 - w / 2));
+      el.style.left = left + 'px'; el.style.top = Math.max(8, r.top - el.offsetHeight - 12) + 'px';
+      el.style.setProperty('--ax', Math.round(r.left + r.width / 2 - left) + 'px');
+      try { A().announce(T('m3.spell.hint')); } catch (e) { /* no live region */ }
+      var kill = function () { if (el.parentNode) el.parentNode.removeChild(el); document.removeEventListener('pointerdown', kill, true); };
+      document.addEventListener('pointerdown', kill, true);
+      setTimeout(kill, 4500);
+    })();
+  }
   function snapCenter(s, sq) {
     var cr = BC.util.sqToCR(sq), N = s.size;
     return BC.util.crToSq(Math.max(1, Math.min(N - 2, cr.c)), Math.max(1, Math.min(N - 2, cr.r)));
@@ -1090,7 +1115,7 @@
         }
         case 'm3npcAct': if (ev.act === 'attack') npcSay(ev, ev.from, 'quip'); break;
         case 'm3charge':
-          if (ev.side === bottom && !ev.lost) { var sb = X.ctx.youBanner.querySelector('.m3-spell'); if (sb) pulse(sb); }
+          if (ev.side === bottom && !ev.lost) { var sb = X.ctx.youBanner.querySelector('.m3-spell'); if (sb) pulse(sb); spellHint(); }
           break;
         case 'm3rank':
           if (ev.delta > 0) floatOn(ev.id, starsText(ev.rank || 1), 'v2f v2f-rank');   // panel round: the stars only (round 3: «⭐⭐ Бывалый · атака +2»)

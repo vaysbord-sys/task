@@ -684,9 +684,10 @@
         if (eng) engaged = true;
         clearTimeout(idleT);
         var idleMs = stopIdle(!!C.supRow, engaged, first, autoFlow, TS());
+        // V3 round 7 (owner: "battles too fast"): only with COMBAT_M3.UI.fastBattle — else the normal V5 idle / STOP pace.
         // V3 panel round: the window lasts 2.8 s — an untouched plain strike throws at once (like the AI, 0.15 s); with an option
         // row (super / skill / hire) the dial waits 0.9 s for a choice; touching the controls gives the normal time
-        if (C.mechM3 && autoFlow && !engaged && !first) idleMs = Math.round((C.supRow ? 900 : M3_T.aiThrow) * Math.max(0.5, kOf() || 1));
+        if (C.mechM3 && m3Battle() && autoFlow && !engaged && !first) idleMs = Math.round((C.supRow ? 900 : M3_T.aiThrow) * Math.max(0.5, kOf() || 1));
         if (!coachHand) idleT = setTimeout(function () { stop(C.ring.f, true); }, idleMs);
       }
       armIdle();
@@ -2392,7 +2393,12 @@
        height); every line — the first exchange, the winner's, the loser's — appears there, so the eye never hunts for it. */
     g.qFont = g.desk ? 16 : (H <= 700 ? 11.5 : 12.5);
     g.qNeed = Math.round(g.qFont * 1.2 * 3 + (g.desk ? 20 : 13));
-    if (g.tray) {
+    if (g.tray && C.mechM3) {
+      /* V3 round 7 (owner: «не закрывайте бойцов — низ бойцов скрыт»): the fighters stand ON the dice tray (css m3.css), full
+         height, nothing in front of them; the one quip lane moves onto the tray's top (over the idle dice — the lines are cleared
+         when the throw starts) */
+      g.laneQ = [g.tray[1] + 4, g.tray[1] + 4 + g.qNeed];
+    } else if (g.tray) {
       var feet = Math.max(g.fig.att[3], g.fig.def[3]), room = g.tray[1] - 8 - feet, lift = Math.max(0, g.qNeed + 4 - room);
       var hF = Math.min(g.fig.att[3] - g.fig.att[1], g.fig.def[3] - g.fig.def[1]);
       lift = Math.min(Math.ceil(lift), Math.round(hF * 0.22));

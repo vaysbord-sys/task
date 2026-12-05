@@ -772,3 +772,17 @@ Notes: without battle charging (the round-2 clock model) a 3:00 match would hold
 2. Run the 200-game simulation and tune only the §14 knobs.
 3. Run Playwright at 360×640, 390×844 and 1280×720 in EN and RU, timed and untimed, vs AI and hotseat.
 4. Run the full regression: `node --test tests/` (V1 and V2 unchanged) and the build.
+
+## Round 7 (owner)
+- AI strike preview: no arrow — the attacker's square framed, the path squares translucent red, the target saturated red, the
+  attacker's name on the board edge; ≥ 1.2 s before the battle window.
+- Board marks: one row at the piece's feet inside its square — 💫, V2 rank chevrons (1–3, then 3 + the number), one tiny heart
+  per heart left (the HP bar is hidden in V3); 🎯 stays a glow ring.
+- A double tap on an enemy piece or an NPC opens its info card; the V3 card ends with a big Close button.
+- Battle window: on phones the fighters stand on the dice tray (never covered); the quip lane sits on the tray; every battle
+  keeps the V5 pace unless `COMBAT_M3.UI.fastBattle`.
+- Commander spell back ON (`SPELL.off:false`, `woundOnly:true`): once a match per side, charged at Brawl; one tap casts on a
+  seeded random 3×3 over the enemy army; 1 wound each (never the last heart), never King / Queen; a one-time hint points at
+  the pulsing button. The AI casts once.
+- NPCs off (`NPC.on:false`); when on, an NPC drops on the empty square minimising |nearest p1 − nearest p2| (Chebyshev),
+  ties → nearest the centre, then seeded; never next to a King.

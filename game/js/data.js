@@ -126,7 +126,7 @@
     // any NPC in a piece's capture reach can be hired for `hire` coins (guaranteed, the turn's action) and joins that side
     // panel round: NPCs are all passive (no aggro), 3 a match at `at` ms of the 4:00 table (scaled with the clock), at most `max`
     // on the board; any NPC still standing leaves at `leave`
-    NPC:{ on:true, every:36000, at:[60000, 95000, 130000], leave:180000, total:3, max:2, atk:-3, ko:99, kinds:['robber','thief','thug','monk','speller'],
+    NPC:{ on:false, every:36000, at:[60000, 95000, 130000], leave:180000, total:3, max:2, atk:-3, ko:99, kinds:['robber','thief','thug','monk','speller'],
       robber:{ move:'N', range:1, hp:2, gold:6, hire:8, aggro:true, icon:'🗡️' }, thief:{ move:'Q', range:1, hp:1, gold:5, hire:5, icon:'🦝' },
       thug:{ move:'R', range:2, hp:2, gold:3, hire:7, aggro:true, icon:'👊' }, monk:{ move:'B', range:8, hp:1, gold:2, hire:4, icon:'📿' },
       speller:{ move:'Q', range:2, hp:1, gold:3, hire:6, icon:'🔮' },
@@ -151,7 +151,7 @@
     // round 5 (owner): once:true = one spell per side per MATCH (the first grant only).
     // round 4 (owner): spells only wound (1 damage, never below 1 HP), never touch the King, never wound the Queen; one tap
     // casts on a seeded random 3×3 over the enemy (no aiming) · slams: QA #5 — at most 2 Kamikaze slams per cast
-    SPELL:{ off:true, bank:1, once:true, shape:'3x3', zhuge:{ wound:8 }, bindDef:-2, curseDef:-3, slams:2, kingBind:false },
+    SPELL:{ off:false, woundOnly:true, bank:1, once:true, shape:'3x3', zhuge:{ wound:8 }, bindDef:-2, curseDef:-3, slams:2, kingBind:false },
     // round 4 (owner): no Earthquake, no Downpour; events never kill and never stop a piece from moving (mired = −2 only)
     WX:{ off:true, mired:-2, fog:-3, deck:['storm','gale','tsunami','fog'], first:null, fxMs:1400, bannerMs:1800 },
     // round 4 (owner): a piece wounded by a blow or a spell cannot act on its side's next turn (💫); the King is exempt

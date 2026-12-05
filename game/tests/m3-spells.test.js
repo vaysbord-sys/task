@@ -2,6 +2,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+require('./m3-helpers.js').CM.SPELL.woundOnly = false;   // round 7: spells are wound-only by default; the per-army effects stay covered here
 const { E, CM, mk, at, phase, idx, K1, K2 } = require('./m3-helpers.js');
 
 function armed(setup, armies, extra) {

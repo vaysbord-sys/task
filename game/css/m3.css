@@ -335,13 +335,13 @@ html.in-match.m3-desk .toasts{ top:14px; }
    clipped to the square, never hanging over a neighbour or into the square below */
 /* round 7 (owner): ONE delicate row at the BOTTOM of the piece, inside its square — 💫, the rank chevrons, the tiny hearts;
    no pill background, no HP "sausage" bar (the hearts replace it) */
-.match.m3 .u-v2{ top:auto; bottom:1px; left:1px; right:1px; height:auto; --v2s:clamp(8px, calc(var(--sq) * .17), 12px); justify-content:center; overflow:hidden; }
+.match.m3 .u-v2{ top:auto; bottom:1px; left:1px; right:1px; height:auto; --v2s:clamp(9px, calc(var(--sq) * .2), 13px); justify-content:center; overflow:hidden; }
 .match.m3 .u-v2 .v2bs{ max-width:100%; overflow:hidden; padding:0; background:none; height:auto; align-items:center; gap:1px; }
 .match.m3 .u-hp{ display:none; }
 .match.m3 .m3b.st{ background:none; filter:drop-shadow(0 0 1px rgba(0,0,0,.9)); }
-.m3b.k-chev{ display:inline-flex; align-items:center; min-width:0; height:var(--v2s, 10px); }
-.m3b.k-chev svg{ width:var(--v2s, 10px); height:var(--v2s, 10px); overflow:visible; }
-.m3b.k-chev .ch{ fill:#FFC93C; stroke:#2A1250; stroke-width:1.6px; paint-order:stroke; stroke-linejoin:round; }
+.m3b.k-chev{ display:inline-flex; align-items:center; min-width:0; height:calc(var(--v2s, 10px) * 1.25); filter:drop-shadow(0 0 1px rgba(0,0,0,.8)); }
+.m3b.k-chev svg{ width:calc(var(--v2s, 10px) * 1.25); height:calc(var(--v2s, 10px) * 1.25); overflow:visible; }
+.m3b.k-chev .ch{ fill:#FFC93C; stroke:#1A0838; stroke-width:2.2px; paint-order:stroke; stroke-linejoin:round; }
 .m3b.k-chev b{ font:900 calc(var(--v2s, 10px) * .8)/1 var(--f-ui); color:#FFC93C; text-shadow:0 0 2px #000; letter-spacing:0; }
 .m3hs{ display:inline-flex; align-items:center; gap:0; }
 .m3h{ display:inline-flex; width:calc(var(--v2s, 10px) * .78); height:calc(var(--v2s, 10px) * .78); }
@@ -448,3 +448,22 @@ html[data-motion="reduced"] .m3-ri.ping, html[data-motion="reduced"] .m3-score b
 .cc-hearts .m3hs{ --v2s:26px; gap:3px; }
 .cc-chev{ display:inline-flex; width:18px; height:18px; margin-right:4px; vertical-align:middle; }
 .cc-chev svg{ width:100%; height:100%; } .cc-chev .ch{ fill:#FFC93C; stroke:#2A1250; stroke-width:1.6px; paint-order:stroke; }
+/* round 7 (owner): the one-time «spell ready» hint, an arrow down to the pulsing spell button */
+.m3-spellhint{ position:fixed; z-index:40; padding:8px 12px; border-radius:12px; background:var(--grad-orange, #F59E0B); color:#fff;
+  font:800 14px/1.25 var(--f-ui); text-align:center; box-shadow:0 4px 0 var(--orange-lo, #9A4A00), 0 8px 18px rgba(0,0,0,.35); pointer-events:none;
+  animation:m3HintIn .25s ease-out; }
+.m3-spellhint::after{ content:""; position:absolute; top:100%; left:var(--ax, 50%); margin-left:-8px; border:8px solid transparent; border-top-color:var(--orange-lo, #9A4A00); }
+@keyframes m3HintIn{ from{ opacity:0; transform:translateY(6px); } to{ opacity:1; transform:none; } }
+html[data-motion="reduced"] .m3-spellhint{ animation:none; }
+
+/* round 7 (owner): the battle window never covers the fighters — on phones they stand on the dice tray's top edge (feet just
+   above it), as big as the room between the name plates and the tray allows; option rows sit under the tray, quips on the tray */
+@media (max-width:999px){
+  .cine-v4.m3l .f-you, .cine-v4.m3l .f-foe{ --feet:calc(min(54.5%, 100% - var(--tray-h) - var(--below)) - 4px);
+    top:var(--feet); height:min(30vh, calc(var(--feet) - 150px)); }
+}
+@media (max-height:700px) and (max-width:999px){
+  .cine-v4.m3l .f-you, .cine-v4.m3l .f-foe{ --feet:calc(min(48.5%, 100% - var(--tray-h) - var(--below)) - 4px);
+    height:min(27vh, calc(var(--feet) - 126px)); }
+}
+.match.m3 .sq.ai-path::after{ background:rgba(255,40,50,.42); box-shadow:inset 0 0 0 1px rgba(255,90,90,.55); }   /* round 7: the path reads on dark squares too */

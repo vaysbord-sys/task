@@ -908,6 +908,10 @@
     // ---------------------------------------------------------------- evaluation
     const EV = { edges: new Int16Array(4096), ne: 0 };
     const thr = new Float32Array(100), defS = new Int16Array(200), kz = new Int8Array(100);
+    // V3 round 7 (owner: «чаще мат / цареубийство»): attack units of a piece that strikes into the enemy King zone (P N B R Q K)
+    const AWU = [0, 0.5, 1, 1, 1.5, 2.5, 0];
+    /** V3 King danger from n distinct attackers worth u units on a King with hp hearts: coordinated attacks only (n ≥ 2) */
+    function kDanger(n, u, hp) { return n < 2 ? 0 : Math.min(TUNE3.kdCap, TUNE3.kdW * u * u) * (hp <= 1 ? 1.4 : 1); }
     /** piece value with hearts (early: wounds cost; late in the clock only captured material scores) */
     function pval(cls, hp, mx, st, late) {
       const V = VAL[cls];
@@ -918,7 +922,7 @@
      *  pressure per side (kz must hold the King-zone flags: 1 next to p1's King, 2 next to p2's) */
     function control(p) {
       const g = p.g, N = g.N, NN = g.NN, a = p.a, E2 = EV.edges;
-      let ne = 0, m1 = 0, m2 = 0, z1 = 0, z2 = 0;
+      let ne = 0, m1 = 0, m2 = 0, z1 = 0, z2 = 0, n1 = 0, n2 = 0, u1 = 0, u2 = 0;
       for (let i = 0; i < NN; i++) {
         const pc = a[i];
         if (!pc) continue;
@@ -951,9 +955,9 @@
             }
           }
         }
-        if (side > 0) { m1 += mob; z2 += zc; } else { m2 += mob; z1 += zc; }
+        if (side > 0) { m1 += mob; z2 += zc; if (zc) { n2++; u2 += AWU[cls]; } } else { m2 += mob; z1 += zc; if (zc) { n1++; u1 += AWU[cls]; } }
       }
-      EV.ne = ne; EV.m1 = m1; EV.m2 = m2; EV.z1 = z1; EV.z2 = z2;
+      EV.ne = ne; EV.m1 = m1; EV.m2 = m2; EV.z1 = z1; EV.z2 = z2; EV.n1 = n1; EV.n2 = n2; EV.u1 = u1; EV.u2 = u2;
     }
 
     /* V7 chess knowledge (owner 2026-12-04: «AI ходит рандомно, а не по шахматной стратегии — хочу, чтобы играл как сильный
@@ -1028,11 +1032,12 @@
       // pass 1: phase, pawn files, Kings, bishops
       const f1 = PF.f1, f2 = PF.f2, hi2 = PF.hi2, lo1 = PF.lo1;
       for (let c = 0; c < N; c++) { f1[c] = 0; f2[c] = 0; hi2[c] = -1; lo1[c] = N; }
-      let ph = 0, k1 = -1, k2 = -1, bp1 = 0, bp2 = 0;
+      let ph = 0, k1 = -1, k2 = -1, bp1 = 0, bp2 = 0, mt1 = 0, mt2 = 0;
       for (let i = 0; i < NN; i++) {
         const pc = a[i];
         if (!pc) continue;
         const cls = pc > 0 ? pc : -pc;
+        if (pc > 0) mt1 += MAT[cls]; else mt2 += MAT[cls];
         if (cls === 1) { const c = i % N, r = (i - c) / N; if (pc > 0) { f1[c]++; if (r < lo1[c]) lo1[c] = r; } else { f2[c]++; if (r > hi2[c]) hi2[c] = r; } }
         else if (cls === 2) ph += 1;
         else if (cls === 3) { ph += 1; if (pc > 0) bp1++; else bp2++; }
@@ -1062,8 +1067,18 @@
           } else if (cls === 4) {
             const own = side > 0 ? f1 : f2, opp = side > 0 ? f2 : f1;
             if (own[c] === 0) x += opp[c] === 0 ? W.rookOpen : W.rookSemi;
+            if (M && M.m3 && rr === 6) x += TUNE3.r7;
           } else if (rr === 0 && (cls === 2 || cls === 3) && !(a[4 * NN + i] & 2)) { if (side > 0) und1++; else und2++; }
           else if (cls === 5 && (a[4 * NN + i] & 2)) { if (side > 0) qm1 = 1; else qm2 = 1; }
+          if (M && M.m3 && (cls === 2 || cls === 3) && rr >= 3 && rr <= 5) {     // V3 round 7: an outpost (pawn-guarded, no enemy pawn can chase it)
+            const rb = r - side;
+            let guard = false, safe = true;
+            for (let f = c > 0 ? c - 1 : 0, f9 = c < N - 1 ? c + 1 : c; f <= f9; f++) {
+              if (f !== c && a[rb * N + f] === side) guard = true;
+              if (f !== c && (side > 0 ? hi2[f] > r : lo1[f] < r)) safe = false;
+            }
+            if (guard && safe) x += cls === 2 ? TUNE3.outpost : 0.5 * TUNE3.outpost;
+          }
         } else if (cls === 1) {
           const steps = side > 0 ? r - 1 : N - 2 - r, toGo = N - 1 - rr;
           x += 0.05 * Math.max(0, steps - 1) + (toGo === 1 ? 0.45 : (toGo === 2 ? 0.15 : 0));
@@ -1136,6 +1151,21 @@
         if (gn > thr[t]) thr[t] = gn;
       }
       v -= (chess ? W.kzone * (0.5 + mg) : 0.12) * (M && M.m3 ? TUNE3.kz : 1) * (me > 0 ? kz1 - kz2 : kz2 - kz1);   // round 4: TUNE3.kz = the V3 king hunt
+      if (M && M.m3) {
+        // V3 round 7: coordinated King attacks (several pieces on the King zone, a 1-heart King worse), the AI's own hunt weighed
+        // up (kAgg: the root side's attack counts more than the enemy's), the side behind on score hunts harder late in the clock
+        const lt = M.lt || 0, sd = M.sd || 0;
+        const a1 = kDanger(EV.n2, EV.u2, k2 >= 0 ? a[NN + k2] : 2) * (M.me === 1 ? TUNE3.kAgg : 1) * (1 + lt * (sd < 0 ? TUNE3.kLate : 0));
+        const a2 = kDanger(EV.n1, EV.u1, k1 >= 0 ? a[NN + k1] : 2) * (M.me === -1 ? TUNE3.kAgg : 1) * (1 + lt * (sd > 0 ? TUNE3.kLate : 0));
+        v += ms * (a1 - a2);
+        // mating technique: with a clear material edge in the endgame drive the bare King to the edge and close in
+        const md = mt1 - mt2;
+        if (eg > 0.3 && k1 >= 0 && k2 >= 0 && (md >= 3 || md <= -3)) {
+          const wk = md > 0 ? k2 : k1, sk = md > 0 ? k1 : k2, wc = wk % N, wr = (wk - wc) / N, sc2 = sk % N, sr = (sk - sc2) / N;
+          const edge = Math.max(Math.abs(2 * wc - N + 1), Math.abs(2 * wr - N + 1)) / 2, dist = Math.max(Math.abs(wc - sc2), Math.abs(wr - sr));
+          v += (md > 0 ? ms : -ms) * eg * TUNE3.mop * (edge + 0.5 * (N - 1 - dist));
+        }
+      }
       // threats per side: the side to move can save one piece (half of the second threat counts); the other side
       // faces the mover's best capture next (quiescence plays it; leafTac adds half of it at the horizon)
       let mx1 = [0, 0], mx2 = [0, 0], sm = [0, 0];
@@ -1509,6 +1539,7 @@
     const k = this.killers[ply];
     if (k && (k[0] === m || k[1] === m)) s += 5e4;
     if (ty === K4.T_CASTLE) s += 2.5e4;
+    if (this.ek >= 0 && checks(p, f, t, this.ek)) s += 3e4;       // V3 round 7: a quiet move that strikes the King next turn
     if (thrSq && thrSq[f] > 0) s += 2e4 + thrSq[f] * 100 - (thrSq[t] > 0 ? 1e4 : 0);
     s += Math.min(15000, this.hist[(p.t > 0 ? 0 : 16384) + f * 128 + t]);
     s += p.g.ctr[t] - p.g.ctr[f];
@@ -1530,8 +1561,23 @@
     }
     return out;
   }
+  /** V3 round 7: does the piece on f, moved to t, strike the King on ek from there (a "check": the King may die next turn)? */
+  function checks(p, f, t, ek) {
+    const a = p.a, g = p.g, N = g.N, pc = a[f], side = pc > 0 ? 1 : -1, cls = pc * side;
+    const tc = t % N, tr = (t - tc) / N, kc = ek % N, kr = (ek - kc) / N, dc = kc - tc, dr = kr - tr;
+    if (cls === 1) return dr === side && (dc === 1 || dc === -1);
+    if (cls === 2) return (dc * dc + dr * dr) === 5;
+    if (cls === 6) return dc <= 1 && dc >= -1 && dr <= 1 && dr >= -1;
+    const diag = dc !== 0 && (dc === dr || dc === -dr), orth = (dc === 0) !== (dr === 0);
+    if (!(cls === 5 ? diag || orth : (cls === 3 ? diag : orth))) return false;
+    const sc = Math.sign(dc), sr = Math.sign(dr), n = Math.max(Math.abs(dc), Math.abs(dr));
+    for (let k = 1; k < n; k++) { const x = (tr + sr * k) * N + tc + sc * k; if (a[x] && x !== f) return false; }
+    return true;
+  }
+  function kingOf(p, side) { const a = p.a, NN = p.g.NN, kc = 6 * side; for (let i = 0; i < NN; i++) if (a[i] === kc) return i; return -1; }
   Search4.prototype.ordered = function (p, ply, ttm, capsOnly) {
     const buf = this.buf(ply), n = K4.genAny(p, buf, capsOnly);
+    this.ek = !capsOnly && p.mx && p.mx.m3 && TUNE3.chk ? kingOf(p, -p.t) : -1;
     const thrSq = capsOnly || ply > 3 ? null : threatSq(p);
     const list = new Array(n);
     for (let k = 0; k < n; k++) list[k] = { m: buf[k], s: this.score(p, buf[k], ttm, ply, thrSq), k };
@@ -1548,7 +1594,9 @@
   Search4.prototype.child = function (p, m, depth, alpha, beta, ply, pw) {
     if (K4.mType(m) !== K4.T_ATK) {
       this.tick();
-      return -this.node(K4.makeAny(p, m, null), depth - 1, -beta, -alpha, ply + 1);
+      // V3 round 7: mate-threat extension — a check that would drop into quiescence gets one more ply (the King's answer is seen)
+      const ext = depth === 1 && ply <= 6 && p.mx && p.mx.m3 && TUNE3.chk && K4.mType(m) === K4.T_MOVE && (function (ek) { return ek >= 0 && checks(p, K4.mFrom(m), K4.mTo(m), ek); })(kingOf(p, -p.t)) ? 1 : 0;
+      return -this.node(K4.makeAny(p, m, null), depth - 1 + ext, -beta, -alpha, ply + 1);
     }
     const ch = this.chance(p, m, depth, pw);
     if (!ch) return 0;
@@ -1995,6 +2043,13 @@
     const cap = Math.min(L.cap, opts.budgetMs != null ? opts.budgetMs : Infinity);
     const S4 = new Search4(level, { nodes: opts.nodes || L.mxNodes || L.nodes, clock: wall ? clock : null, cap, late: 0 });
     const M = K4.mxCtx(s);
+    if (M.m3) {          // round 7: the root side (its King hunt counts ×kAgg), the clock's last minute and the score gap (p1 − p2)
+      M.me = me === 'p1' ? 1 : -1;
+      const SC = E().m3.sched(s), lc = s.cfg.clock ? 1 - (SC.T - s.m3.t) / 60000 : 0, w = Math.max(4, Math.round(SC.ply.end / 4));
+      M.lt = Math.max(0, Math.min(1, Math.max(lc, (s.ply - (SC.ply.end - w)) / w)));
+      const sc = E().m3.score(s);
+      M.sd = sc.p1.total - sc.p2.total;
+    }
     for (let k = 0; k < roots.length; k++) {
       const r = roots[k];
       r.cx = S4.ctx();
@@ -2315,7 +2370,10 @@
   // combat actions, 0.5–2 recruit attempts a match) · chessAtk = the chess-minute bonus for an even-or-better attack (no
   // volley) and chessJit = a seeded ± jitter on the chess-minute root ranking (opening variety: the minute is not one fixed line)
   // · rookieMinor = the rookie's random rob / recruit chance, rookieRecruit = the share of recruits it keeps in that pool
-  const TUNE3 = { el: 0.1, spell: 0.6, skill: 0.45, zone: 0.6, fog: 0.3, rank: 0.5, bounty: 0.5, tempo: 0.5, qtax: 0.2, recruitT: 1.6, chessAtk: 2.0, chessJit: 0.2, rookieMinor: 0.15, rookieRecruit: 0.4, buyMinor: 0.35, buyPawn: 0.75, kHunt: 1.5, kingAtk: 0, kTrop: 0.1, kz: 3, npcRisk: 0.35, spellLate: 0.6 };   // round 4: kz × the V3 King-zone weight, kTrop = pull toward the enemy King
+  const TUNE3 = { el: 0.1, spell: 0.6, skill: 0.45, zone: 0.6, fog: 0.3, rank: 0.5, bounty: 0.5, tempo: 0.5, qtax: 0.2, recruitT: 1.6, chessAtk: 2.0, chessJit: 0.2, rookieMinor: 0.15, rookieRecruit: 0.4, buyMinor: 0.35, buyPawn: 0.75, kHunt: 1.5, kingAtk: 0, kTrop: 0.1, kz: 3, npcRisk: 0.35, spellLate: 0.6,
+    // round 7 (owner: chess-like plans, more regicide): King danger (kdW·units², cap, the root side's hunt ×kAgg, ×(1 + kLate) late
+    // when behind on score), mop-up, rook on the 7th, outposts, check ordering / extension, the opening principles (open·), rookie
+    kdW: 0.12, kdCap: 4, kAgg: 1.6, kLate: 1, mop: 0.08, r7: 0.15, outpost: 0.2, chk: 1, open: 1, rookieOpen: 1.5, rookieBook: 8 };   // round 4: kz × the V3 King-zone weight, kTrop = pull toward the enemy King
   const LO3 = { cards: false, strikes: false, fate: false, skills: false, skills2: true, supers: true, spells: false, robs: true, drops: true };
   const LO3R = { cards: false, strikes: false, fate: false, skills: false, skills2: false, supers: false, spells: false, robs: false, drops: false };
   function goldVal3(g) { return 0.4 * Math.min(g, 12) + 0.15 * Math.max(0, g - 12); }
@@ -2552,8 +2610,48 @@
     return out;
   }
   /** what the root ranking adds to an action's searched value: skill price, the drop's gold refund minus tempo, Queen tax */
-  function rootAdj3(s, a, child) {
+  /* round 7 (owner: «развитие как в шахматах»): the opening principles on the standard board in the chess minute — develop the
+     minors (knights first), castle early, the centre pawns, no early Queen, no King walk, no rook lift before castling, no rim
+     pawns / rim knights, no piece moved twice, then connect the rooks. A piece that is attacked may run (no penalty). */
+  function openAdj3(s, a) {
+    const B = D.BOARDS[s.cfg.board] || {};
+    if (s.size !== 8 || B.back !== 'RNBQKBNR' || s.m3.phase !== 'chess' || s.ply >= 24 || (a.type !== 'move' && a.type !== 'attack')) return 0;
+    const X_ = X(), f = X_.I(s, a.from), t = X_.I(s, a.to), p = s.board[f];
+    if (!p || p.npc) return 0;
+    const me = p.side, opp = other(me), N = 8, fc = f % N, tc = t % N, rr = function (i) { const r = (i - i % N) / N; return me === 'p1' ? r : N - 1 - r; };
+    if (a.type === 'attack') return p.cls === 'K' ? -0.4 : 0;
+    let undev = 0, kHome = false, castled = false, nHome = 0;
+    for (let i = 0; i < s.board.length; i++) {
+      const q = s.board[i];
+      if (!q || q.side !== me) continue;
+      if ((q.cls === 'N' || q.cls === 'B') && rr(i) === 0 && !q.moved) { undev++; if (q.cls === 'N') nHome++; }
+      if (q.cls === 'K') { kHome = !q.moved; castled = q.moved && rr(i) === 0 && (i % N >= 6 || i % N <= 2); }
+    }
+    const run = X_.strikes(s, f, opp, -1);
     let v = 0;
+    switch (p.cls) {
+      case 'K': if (Math.abs(tc - fc) === 2) v += 0.6; else if (!run) v -= 1.0; break;
+      case 'Q':
+        if (!run && undev >= 2) v -= 0.5;
+        else if (castled && !undev && rr(f) === 0 && rr(t) <= 2) v += 0.15;     // the rooks connect
+        break;
+      case 'R': if (!run && kHome) v -= 0.5; break;
+      case 'P':
+        if (fc === 0 || fc === 7) v -= 0.4;
+        else if (fc === 5 && (kHome || castled)) v -= 0.3;
+        else if ((fc === 3 || fc === 4) && rr(f) === 1 && s.ply < 10) v += 0.15;
+        break;
+      default:          // N / B
+        if (rr(f) === 0 && !p.moved) v += 0.25 - (p.cls === 'B' && nHome === 2 ? 0.1 : 0);
+        else if (!run && undev >= 1) v -= 0.3;
+        if (!run && rr(t) === 0) v -= 0.3;
+        if (p.cls === 'N' && (tc === 0 || tc === 7)) v -= 0.3;
+    }
+    return v;
+  }
+  function rootAdj3(s, a, child, level) {
+    let v = 0;
+    if (TUNE3.open) v += TUNE3.open * (level === 'rookie' ? TUNE3.rookieOpen : 1) * openAdj3(s, a);
     if (a.skill2) v -= TUNE3.skill;
     if (a.type === 'recruit') v -= TUNE3.recruitT;
     if (a.type === 'drop' && child) { const me = s.turn; v += goldTerm3(s.players[me]) - goldTerm3(child.players[me]) - TUNE3.tempo; }
@@ -2585,12 +2683,12 @@
     // V7 (owner: «шахматная стратегия, как у сильного AI»): the opening book in the chess minute, then the V7 search on the compact
     // board below each root action's exact engine children; the old shallow expectimax stays as the fallback for a position the
     // compact board cannot hold
-    if (level !== 'rookie' && s.m3.phase === 'chess' && opts.book !== false) {
+    if ((level !== 'rookie' || s.ply < TUNE3.rookieBook) && s.m3.phase === 'chess' && opts.book !== false) {   // round 7: the rookie opens by the book too (its first moves)
       const bk = bookMove(s, acts);
       if (bk) return { action: clean3(bk), value: 0, depth: 0, m3: true, nodes: 0, book: true, ranked: [{ a: bk, v: 0 }] };
     }
     const byV = function (x, y) { return (y.v - x.v) || (x.k - y.k); };
-    const R = searchMx(s, level, opts, clock, acts.map(function (a, k) { const ch = kids3(s, a); return { a, k, ch, adj: rootAdj3(s, a, ch[0].state) }; }), extra3);
+    const R = searchMx(s, level, opts, clock, acts.map(function (a, k) { const ch = kids3(s, a); return { a, k, ch, adj: rootAdj3(s, a, ch[0].state, level) }; }), extra3);
     let ranked, depth = 1, partial = false;
     if (R) { ranked = R.ranked; depth = R.depth; partial = R.timedOut; S.nodes = R.nodes; }
     else {
@@ -2598,7 +2696,7 @@
         const ch = kids3(s, a);
         let v = 0;
         for (let j = 0; j < ch.length; j++) v += ch[j].p * leaf3(ch[j].state, me, S);
-        return { a, v: v + rootAdj3(s, a, ch[0].state), k, ch };
+        return { a, v: v + rootAdj3(s, a, ch[0].state, level), k, ch };
       });
       ranked.sort(byV);
       if (L.depth >= 2) {
@@ -2608,7 +2706,7 @@
           const r = ranked[k];
           let v = 0;
           for (let j = 0; j < r.ch.length; j++) v += r.ch[j].p * node3(r.ch[j].state, me, L.depth - 1, S);
-          r.d2 = v + rootAdj3(s, r.a, r.ch[0].state);
+          r.d2 = v + rootAdj3(s, r.a, r.ch[0].state, level);
           done++;
         }
         if (done) {
@@ -2627,7 +2725,7 @@
           const r = top[k];
           let v = 0;
           for (let j = 0; j < r.ch.length; j++) v += r.ch[j].p * node3(r.ch[j].state, me, 2, S2);
-          r.d3 = v + rootAdj3(s, r.a, r.ch[0].state);
+          r.d3 = v + rootAdj3(s, r.a, r.ch[0].state, level);
           if (S2.nodes > S2.max || (S2.clock && S2.clock() - S2.t0 > S2.cap)) ok = false;
         }
         if (ok) { top.forEach(function (r) { r.v3 = 0.5 * r.v + 0.5 * r.d3; }); top.sort(function (x, y) { return (y.v3 - x.v3) || (x.k - y.k); }); ranked.splice.apply(ranked, [0, top.length].concat(top)); depth = 3; }
@@ -2641,9 +2739,9 @@
     }
     let pick = ranked[0];
     if (level === 'rookie') {
-      const rnd = seeded(s, 0x7002), vmax = ranked[0].v, T = 0.7;
+      const op = s.m3.phase === 'chess', rnd = seeded(s, 0x7002), vmax = ranked[0].v, T = op ? 0.35 : 0.7;   // round 7: a calmer rookie opening
       let tot = 0;          // V7: a human pick among the near-best (never a move a pawn and a half worse: no thrown pieces)
-      const w = ranked.map(function (r) { const x = r.v < vmax - 1.25 * TUNE.easyGap ? 0 : Math.exp(Math.max(-30, (r.v - vmax) / T)); tot += x; return x; });
+      const w = ranked.map(function (r) { const x = r.v < vmax - (op ? 0.5 : 1.25) * TUNE.easyGap ? 0 : Math.exp(Math.max(-30, (r.v - vmax) / T)); tot += x; return x; });
       let u = rnd() * tot;
       for (let k = 0; k < ranked.length; k++) { u -= w[k]; if (u <= 0) { pick = ranked[k]; break; } }
     }
@@ -2874,5 +2972,5 @@
   return { ai: { choose, plan, planAsync, evaluate, WEIGHTS, outcomes, special: function (state, action, level) { return special(state, action, level || 'veteran'); },
     superPick: function (state, action, level) { return superPick(state, action, level || 'veteran'); }, superValue,
     PERFECT_RATE, SPV, ev1: function (s, a, side) { return ev1(s, a, side || s.turn, null, false); },
-    quickAttack, kingDanger, LEVELS, L4, L2, _v2: { plan2, static2, leaf2, gain2, val2, TUNE2 }, L3, _m3: { plan3, static3, leaf3, gain3, val3, goldVal3, spellPick3, promoPick3, prefilter3, TUNE3 }, _v4: { K4, plan4, plan4G, akey, Search4, set: function (k, v) { if (k === 'press') PRESS = v; else TUNE[k] = v; }, TUNE }, levelName: function (level, army) { const L = LEVELS[level]; return L ? (L.names[army] || level) : level; } } };
+    quickAttack, kingDanger, LEVELS, L4, L2, _v2: { plan2, static2, leaf2, gain2, val2, TUNE2 }, L3, _m3: { plan3, static3, leaf3, gain3, val3, goldVal3, spellPick3, promoPick3, prefilter3, openAdj3, TUNE3 }, _v4: { K4, plan4, plan4G, akey, Search4, set: function (k, v) { if (k === 'press') PRESS = v; else TUNE[k] = v; }, TUNE }, levelName: function (level, army) { const L = LEVELS[level]; return L ? (L.names[army] || level) : level; } } };
 });

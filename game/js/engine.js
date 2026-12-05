@@ -3022,6 +3022,7 @@
       const p = s.board[t];
       if (!p || p.side === side || p.npc) return;   // round 5: spells never touch the neutral NPCs
       if (p.cls === 'K') return;                     // round 4: a spell never touches the King
+      if (CM.SPELL.woundOnly) { if (p.cls !== 'Q' && p.hp >= 2) out.push(t); return; }   // round 7 (owner): wound only, never K / Q
       if (id === 'kamikaze' || id === 'nagapasha') out.push(t);
       else if (id === 'zhugeVolley') { if (p.cls !== 'Q' && p.hp >= 2) out.push(t); }   // wound only, never the Queen
       else if (!p.m3.st.curse) out.push(t);
@@ -3044,7 +3045,9 @@
   function m3Cast(s, side, at, env) {
     const id = m3SpellId(s, side), tiles = m3Foot(s, at), N = s.size, hits = [];
     const tg = m3SpellTargets(s, side, tiles, id);
-    if (id === 'kamikaze') {
+    if (CM.SPELL.woundOnly) {                         // round 7 (owner): every army's spell wounds (1 ❤, never the last), no K / Q
+      tg.forEach(function (i) { const p = s.board[i], dmg = m3SpellWound(s, i, env); hits.push({ id: p.id, sq: S(s, i), effect: dmg ? 'wound' : 'none', dmg, killed: false }); });
+    } else if (id === 'kamikaze') {
       const opp = other(side), dr = opp === 'p2' ? 1 : -1;
       const order = tg.map(function (i) { return s.board[i].id; });
       /* QA #5: a packed back-rank corner blocked every push, so all six enemies took a slam and the next cast killed them all.

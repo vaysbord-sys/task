@@ -6,7 +6,7 @@ const test0 = require('node:test');
 // back on so their dormant code stays covered, and restores the shipped defaults after
 const test = function (name, fn) {
   return test0(name, function (t) {
-    const C = CM, done = function () { C.WX.off = true; C.SPELL.off = true; };
+    const C = CM, done = function () { C.WX.off = true; C.SPELL.off = false; };
     C.WX.off = false; C.SPELL.off = false;
     let r; try { r = fn(t); } catch (e) { done(); throw e; }
     if (r && typeof r.then === 'function') return r.then(function (v) { done(); return v; }, function (e) { done(); throw e; });
@@ -14,6 +14,7 @@ const test = function (name, fn) {
   });
 };
 const assert = require('node:assert');
+require('./m3-helpers.js').CM.SPELL.woundOnly = false;   // round 7: spells are wound-only by default; the per-army effects stay covered here
 const { BC, E, CM, mk, at, phase, zone, idx, quietMove } = require('./m3-helpers.js');
 
 const KA = { sq: 'a1', cls: 'K' }, KH = { sq: 'h8', cls: 'K' };

@@ -54,7 +54,8 @@ test('m3 ui 2: the phase chip reads "BRAWL · 3:12" and the progress ticks follo
   // round 5 (owner): by default the chip is the clock only and no weather tick is drawn
   assert.equal(U3.chipText('brawl', 192000), '3:12');
   // panel round: WX.off → no event / grant / phase ticks at all, only the three NPC marks (1:00 / 1:35 / 2:10)
-  assert.deepEqual(U3.ticks(240000, false).map(x => x.kind + ':' + x.v), ['npc:60000', 'npc:95000', 'npc:130000']);
+  CMu.NPC.on = true; try { assert.deepEqual(U3.ticks(240000, false).map(x => x.kind + ':' + x.v), ['npc:60000', 'npc:95000', 'npc:130000']); } finally { CMu.NPC.on = false; }
+  assert.deepEqual(U3.ticks(240000, false), [], 'round 7: NPCs off — no marks');
 });
 
 test('m3 ui 3: the action fan stays inside the board and above the target when there is room', () => {

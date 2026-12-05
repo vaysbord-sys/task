@@ -1033,6 +1033,7 @@
     ['m3.rank.atk', 'Attack +{n} from rank', 'Атака +{n} за ранг'],
     ['m3.spell.random', 'Strikes a random 3×3 of the enemy army · wounds only, never the King', 'Бьёт по случайному квадрату 3×3 вражеской армии · только ранит, короля не трогает'],
     ['m3.spell.ready', 'Spell ready', 'Чары готовы'],
+    ['m3.spell.hint', 'Spell ready — tap the icon to cast it', 'Заклинание готово — нажми на значок, чтобы применить'],
     ['m3.spell.next', 'Next spell in {s} s', 'Чары через {s} с'],
     ['m3.skill.none', 'No skill for this troop now', 'У этого бойца сейчас нет умения'],
     ['m3.act.attack', 'Attack', 'Атака'],

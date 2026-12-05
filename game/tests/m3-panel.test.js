@@ -18,7 +18,7 @@ test('m3 panel: data — passive NPCs (3 a match at 1:00 / 1:35 / 2:10, 2 on boa
   assert.deepStrictEqual(CM.NPC.at, [60000, 95000, 130000]); assert.strictEqual(CM.NPC.leave, 180000);
   assert.deepStrictEqual(CM.NPC.kinds.filter(k => CM.NPC[k].aggro), ['robber','thug'], 'owner: only robber and thug strike');
   assert.match(require('fs').readFileSync(require('path').join(__dirname, '../js/data.js'), 'utf8'), /RECRUIT:\{ off:false,/, 'owner keeps Recruit on');
-  assert.ok(CM.WX.off && CM.SPELL.off && CM.UI.phaseText === false, 'weather, spells and phase banners stay off');
+  assert.ok(CM.WX.off && !CM.SPELL.off && !CM.NPC.on && CM.UI.phaseText === false, 'round 7: weather and phase banners off, the spell back on, NPCs off');
 });
 
 test('m3 panel: Recruit off (flag) → no recruit action, no DECEPTION row against a piece (hire of an NPC stays)', () => {

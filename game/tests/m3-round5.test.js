@@ -111,6 +111,7 @@ test('m3 r5 7: one spell per side per match — after the cast the charge never 
 });
 
 test('m3 r5 4: NPCs — drop every 15 s of Mayhem (ply column too), never next to a King, middle ranks, max 3, neutral, no score', function () {
+  CM.NPC.on = true; try {   // round 7: NPCs are off by default (owner) — the dormant code stays covered
   let s = mk(null, { seed: 5, clock: null });
   const evs = [];
   for (let k = 0; k < 120 && !s.over; k++) {
@@ -140,6 +141,7 @@ test('m3 r5 4: NPCs — drop every 15 s of Mayhem (ply column too), never next t
     assert.ok(r >= 2 && r <= 5, 'middle ranks');
     assert.ok(U.cheb(i, idx('a1'), 8) > 1 && U.cheb(i, idx('h8'), 8) > 1);
   }
+  } finally { CM.NPC.on = false; }
 });
 
 test('m3 r5 4: an NPC strikes either side through the dice battle, never takes the King\'s last heart, steps toward the nearest piece; players kill it for coins', function () {
@@ -224,22 +226,22 @@ test('m3 r5: an NPC vs a non-human piece resolves on the board (no battle window
   assert.match(require('fs').readFileSync(require('path').join(__dirname, '..', 'js/engine.js'), 'utf8'), /side: 'npc', defSide: def\.side,/);
 });
 
-test('m3 r5 (owner): natural events and commander spells are off by data flag; NPCs stay on behind NPC.on; no phase text', () => {
+test('m3 r5 (owner) + round 7: natural events stay off; the commander spell is back ON (one per side a match); NPCs off; no phase text', () => {
   const CM5 = BC.data.COMBAT_M3, data = rd('js/data.js');
-  assert.match(data, /SPELL:\{ off:true,/); assert.match(data, /WX:\{ off:true,/); assert.match(data, /NPC:\{ on:true,/); assert.match(data, /UI:\{ phaseText:false, badges1:true, fastBattle:false \}/);
-  CM5.WX.off = true; CM5.SPELL.off = true; CM5.NPC.on = true;   // the shipped defaults (another test file may have flipped them)
+  assert.match(data, /SPELL:\{ off:false,/); assert.match(data, /WX:\{ off:true,/); assert.match(data, /NPC:\{ on:false,/); assert.match(data, /UI:\{ phaseText:false, badges1:true, fastBattle:false \}/);
+  CM5.WX.off = true; CM5.SPELL.off = false; CM5.NPC.on = false;   // the shipped defaults (another test file may have flipped them)
   let s = E.newMatch({ tier: 'v4', mech: 'v3', seed: 77, mode: 'ai', ai: { p1: 'veteran', p2: 'veteran' }, clock: { ms: 240000 }, armies: { p1: 'tokugawa', p2: 'maurya' } });
-  let wx = 0, charge = 0, npc = 0;
+  let wx = 0, charge = 0, npc = 0, legal = 0;
   for (let i = 0; i < 160 && !s.result; i++) {
     const acts = E.legalActions(s, {});
-    assert.ok(!acts.some(a => a.type === 'spell'), 'no spell is ever legal');
+    if (acts.some(a => a.type === 'spell')) legal++;
     const mv = acts.filter(a => a.type === 'move'); if (!mv.length) break;
     const r = E.apply(s, Object.assign({ t: Math.min(239000, i * 1600) }, mv[(i * 7) % mv.length]));
     r.events.forEach(e => { if (/^m3wx/.test(e.t)) wx++; if (e.t === 'm3charge') charge++; if (e.t === 'm3npc') npc++; });
     s = r.state;
   }
-  assert.strictEqual(wx, 0, 'no telegraph / weather'); assert.strictEqual(charge, 0, 'no spell charge');
-  assert.ok(npc > 0, 'NPCs still drop');
+  assert.strictEqual(wx, 0, 'no telegraph / weather'); assert.ok(charge >= 2, 'each side gets its spell charge: ' + charge);
+  assert.ok(legal > 0, 'the spell becomes castable'); assert.strictEqual(npc, 0, 'no NPC drops');
   const m3 = require('fs').readFileSync(require('path').join(__dirname, '..', 'js/ui-m3.js'), 'utf8');
   assert.match(m3, /if \(!BC\.data\.COMBAT_M3\.SPELL\.off\) row\.appendChild\(spB\)/);
   assert.match(m3, /UI\.phaseText === false\) \{ sound/);
@@ -283,6 +285,7 @@ test('m3 r5 (owner) + panel round: at most 3 NPCs a whole match, 2 on the board;
 });
 
 test('m3 panel round: NPCs drop at 1:00 / 1:35 / 2:10 (clock column) and any still standing leaves at 3:00', () => {
+  CM.NPC.on = true; try {   // round 7: NPCs are off by default (owner) — the dormant code stays covered
   const SC = E.m3.sched(mk({ p1: [K1], p2: [K2] }));
   assert.deepStrictEqual([0, 1, 2].map(k => SC.npcAt(k)), [60000, 95000, 130000]);
   assert.strictEqual(SC.npcAt(3), Infinity); assert.strictEqual(SC.npcLeave, 180000);
@@ -297,4 +300,5 @@ test('m3 panel round: NPCs drop at 1:00 / 1:35 / 2:10 (clock column) and any sti
   s.m3.t = 181000; E._.m3Boundary(s, env);
   assert.strictEqual(E.m3.npcCount(s), 0);
   assert.ok(env.ev.some(e => e.t === 'm3npcLeave'));
+  } finally { CM.NPC.on = false; }
 });
