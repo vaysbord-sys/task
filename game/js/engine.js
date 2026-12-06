@@ -253,6 +253,13 @@
     // V2 (docs/V2-mechanics.md): the rules version ('v1' default; lessons always V1) and who moves first (§6)
     out.mech = (cfg.mech === 'v2' || cfg.mech === 'v3' || cfg.mech === 'v4') && out.mode !== 'lesson' && out.mode !== 'tutorial' ? cfg.mech : 'v1';
     out.first = cfg.first === 'p2' ? 'p2' : 'p1';
+    if (cfg.rt) {                           // V5 real time (js/rt.js): V3 rules on tier v4, the arena lineup, the 3:00 clock
+      const R5 = D.RT_V5 || {};
+      out.rt = Object.assign({ v: 5 }, cfg.rt);
+      out.tier = 'v4'; out.mech = 'v3'; out.first = 'p1';
+      if (!cfg.setup && D.rtLineup) out.setup = D.rtLineup(out.rt.lineup || R5.LINEUP || 'arena');
+      if (!out.clock) out.clock = { ms: (R5.CLOCK && R5.CLOCK.ms) || 180000 };
+    }
     if (!D.BOARDS[out.board]) throw new Error('unknown board ' + out.board);
     if (D.BOARDS[out.board].size !== 8) throw new Error('boards are 8×8 only: ' + out.board);
     return out;
@@ -329,6 +336,7 @@
     if (opposed(s)) s.rulesV = 4;                                   // V4 §2.4: the save version of the rules
     if (v2(s)) { s.mech = 'v2'; s.gifts = { p1: null, p2: null }; }
     if (m3(s)) s.m3 = newM3State(s);                              // V3 (docs/V3-mechanics.md §13)
+    if (s.m3 && cfg.rt) s.m3.phase = 'brawl';                       // V5 real time: no chess opening, no recruit, no events
     if (cfg.first === 'p2') { s.first = 'p2'; s.turn = 'p2'; }      // V2 §6: cfg.first (the Kings' roll) — any tier
     s.players = { p1: newPlayer(s, 'p1', cfg.armies.p1), p2: newPlayer(s, 'p2', cfg.armies.p2) };
     ['p1', 'p2'].forEach(function (side) {
@@ -2179,6 +2187,9 @@
     if (!action || !action.type) fail('missing action');
     if (state.over) fail('the match is over');
     const s = cloneState(state, !!io.sim);
+    const rt = !!(io.rt && s.cfg.rt);                // V5 real time: any side acts at any moment; no turn ever ends
+    if (rt) { s.turn = io.side === 'p2' ? 'p2' : 'p1'; s.pending = null; }
+    else if (action.type === 'rtCast') fail('rtCast is a real-time action');
     const env = { ev: [], sim: !!io.sim, faces: action.faces ? action.faces.slice() : null };
     const side = s.turn, P = s.players[side];
     let ends = true;
@@ -2194,6 +2205,7 @@
       if (action.type === 'rob') fail('Theft was removed (round 5): coins come only from kills');
       if (action.type === 'recruit') { m3Minor(s, action, env, action.type); if (s.m3.promo) ends = false; action = { type: '_m3' }; }
       else if (action.type === 'drop') { doDrop(s, action, env); action = { type: '_m3' }; }
+      else if (action.type === 'rtCast' && rt) { doRtCast(s, action, env); action = { type: '_m3' }; }
       else if (action.type === 'hire') { doHire3(s, action, env); action = { type: '_m3' }; }
       else if (action.type === 'spell') { doSpell(s, action, env); ends = false; action = { type: '_m3' }; }
       else if (action.type === 'promo3') { ends = !doPromo3(s, action, env); action = { type: '_m3' }; }
@@ -2236,9 +2248,34 @@
       }
       default: fail('unknown action type ' + action.type);
     }
+    if (rt) {                                        // V5: promotions resolve on the spot, the dice key moves on, no endTurn
+      rtPromos(s, env);
+      s.turn = side;
+      if (!s.over) checkWin(s, side, env);
+      for (let i = 0; i < s.board.length; i++) { const q = s.board[i]; if (q && q.m3) q.m3.rec = null; }
+      s.ply++; s.dieK = 0;
+      return { state: s, events: env.ev };
+    }
     if (!s.over) checkWin(s, side, env);
     if (!s.over && ends) endTurn(s, env, action);
     return { state: s, events: env.ev };
+  }
+  /** V5 real time: an open class promotion (rank 3 / 4) or a due one is chosen at once by the AI rule (ai.js promoPick3:
+   *  a Rook if offered, else a Queen while under QUEEN_CAP, else stay) — a real-time match never waits on a picker */
+  function rtPromos(s, env) {
+    for (let n = 0; n < 8; n++) {
+      if (!s.m3.promo) {
+        let due = -1;
+        for (let i = 0; i < s.board.length && due < 0; i++) { const q = s.board[i]; if (q && q.m3 && q.m3.promoDue) due = i; }
+        if (due < 0) return;
+        s.turn = s.board[due].side;
+        if (!m3Offer(s, due, env, true)) { s.board[due].m3.promoDue = false; continue; }
+      }
+      const pr = s.m3.promo;
+      s.turn = pr.side;
+      const cls = pr.options.indexOf('R') >= 0 ? 'R' : (pr.options.indexOf('Q') >= 0 ? 'Q' : null);
+      doPromo3(s, { type: 'promo3', id: pr.id, cls: pr.options.indexOf(cls) >= 0 ? cls : pr.options[0] }, env);
+    }
   }
   function setSmoke(s, at, attacked) {
     const p = s.board[at];
@@ -2512,7 +2549,7 @@
     if (!CM.DAZE || !p || !p.m3 || p.npc || p.cls === 'K' || p.hp <= 0 || M3_NODAZE[source]) return;
     p.m3.dz = s.ply + (p.side === s.turn ? 2 : 1);
   }
-  function m3Dazed(s, p) { return !!CM.DAZE && !!p && !!p.m3 && p.cls !== 'K' && p.m3.dz === s.ply && s.m3.lifted !== p.side; }
+  function m3Dazed(s, p) { if (s.cfg.rt) return false; return !!CM.DAZE && !!p && !!p.m3 && p.cls !== 'K' && p.m3.dz === s.ply && s.m3.lifted !== p.side; }
   function initM3Piece(p, x) {
     const w = x.wins || 0;
     p.m3 = { wins: w, rank: Math.min(CM.RANK_MAX, w), promoted: !!x.promoted3, rec: null,
@@ -2522,9 +2559,11 @@
     if (p.cls !== 'K' && p.m3.rank >= CM.BOUNTY.rank) p.fame = true;     // round 5: a set-up veteran already wears the bounty
   }
   function cloneM3p(m) {
-    return { wins: m.wins, rank: m.rank, promoted: m.promoted, rec: m.rec,
+    const o = { wins: m.wins, rank: m.rank, promoted: m.promoted, rec: m.rec,
       st: { stun: m.st.stun, bound: m.st.bound, curse: m.st.curse }, noRecruit: { p1: m.noRecruit.p1, p2: m.noRecruit.p2 }, hist: m.hist,
       reserve: m.reserve, promoDue: m.promoDue, banner: m.banner, dz: m.dz == null ? null : m.dz };
+    if (m.rtSuper) o.rtSuper = true;               // V5 real time: a Super card armed on this piece
+    return o;
   }
   function newM3Player() {
     return { gold: 0, slots: CM.SLOTS, recruits: 0, spell: 0, castPly: -1, skills: { P: true, N: true, B: true, R: true, K: true },
@@ -2860,7 +2899,7 @@
     let heavy = false, volley = false, sup = false;
     if (kind === 'attack') {
       const want = opts.skill2 === true ? M3_CLS_SKILL[att.cls] : opts.skill2;
-      const ready = want ? m3SkillReady(s, a, d) : null;
+      const ready = want && s.cfg.rt ? (want === 'volley' && att.cls === 'B' && cheb(s, a, d) >= 2 ? 'volley' : null) : (want ? m3SkillReady(s, a, d) : null);
       if (want && ready === want) {
         ctx.sk2 = ready;
         if (ready === 'volley') volley = true;
@@ -2886,6 +2925,15 @@
     if (m3Mired(s, d)) Dn('Mired', CM.WX.mired, 'mired');
     if (def.m3 && def.m3.st.bound && s.m3.lifted !== def.side) Dn('Bound', CM.SPELL.bindDef, 'bound');
     if (def.m3 && def.m3.st.curse && s.m3.lifted !== def.side) Dn('Cursed', CM.SPELL.curseDef, 'curse');
+    if (s.cfg.rt && s.m3.rtBuff && kind === 'attack') {     // V5 real time: the order cards (rt.js writes s.m3.rtBuff before each apply)
+      const R5 = D.RT_V5.BUFF, ba = s.m3.rtBuff[att.side], bd = s.m3.rtBuff[def.side];
+      if (ba && ba.charge && att.cls === 'P') A('Charge', R5.chargeAtk, 'rtCharge');
+      if (ba && ba.hunt && ba.hunt === def.id) A('Hunt', R5.huntAtk, 'rtHunt');
+      if (bd && bd.wall) {
+        const k = kingIdx(s, def.side);
+        if (k >= 0 && (k === d || cheb(s, k, d) === 1)) Dn('Wall', R5.wallDef, 'rtWall');
+      }
+    }
     let am = 0, dm = 0;
     for (let k = 0; k < atkL.length; k++) am += atkL[k].value;
     for (let k = 0; k < defL.length; k++) dm += defL[k].value;
@@ -3435,25 +3483,30 @@
     if (!att || att.side !== side) fail('no piece of yours on ' + act.from);
     if (!def || def.side === side) fail('no enemy on ' + act.to);
     if (!pendingFilter(s, a, moveGen(s, a, false)).some(function (x) { return x.to === d && x.type === 'attack'; })) fail(act.from + '→' + act.to + ' is not a legal attack');
-    const P = s.players[side];
+    const P = s.players[side], rt = !!s.cfg.rt;
     if (act.special) fail('V3 has no «Натиск»: use {super:true}');
-    const sk = act.skill2 || null;
-    if (sk) {
+    let sk = act.skill2 || null;
+    if (rt) {                         // V5 real time: a bishop strikes at range 2..3 as a Volley (always ready), never further
+      sk = null;
+      if (att.cls === 'B') { const dd = cheb(s, a, d); if (dd > rtBishopRange()) fail('a bishop strikes at most ' + rtBishopRange() + ' squares away'); if (dd >= 2) sk = 'volley'; }
+      if (act.super && !att.m3.rtSuper) fail('no Super card on this piece');
+    } else if (sk) {
       const want = sk === true ? M3_CLS_SKILL[att.cls] : sk;
       if (!want || m3SkillReady(s, a, d) !== want) fail('class skill not available (' + m3SkillWhy(s, a, d) + ')');
     }
     if (act.rob) fail('Strike + Theft was removed (round 5): coins come only from kills');
-    if (act.super) {
+    if (act.super && !rt) {
       if (sk) fail('a super and a class skill cannot be combined');
       if (s.m3.phase === 'chess') fail('the elixir is locked until the Brawl');
       if ((P.elixir || 0) < CM.ELIXIR.cost) fail('not enough elixir');
     }
-    const ctx = combatCtx3(s, a, d, { super: !!act.super, skill2: sk });
-    if (act.super) {
+    const ctx = combatCtx3(s, a, d, { super: !!act.super, skill2: sk, rt: rt });
+    if (act.super && rt) { att.m3.rtSuper = false; P.m3.supers++; env.ev.push({ t: 'rtSuperUsed', side, id: att.id, super: D.superFor(att).id }); }
+    else if (act.super) {
       P.elixir -= CM.ELIXIR.cost; P.m3.supers++;
       env.ev.push({ t: 'elixir', side, delta: -CM.ELIXIR.cost, value: P.elixir, reason: 'super', id: D.superFor(att).id });
     }
-    if (ctx.sk2) { P.m3.skills[att.cls] = false; env.ev.push({ t: 'skill2', side, id: ctx.sk2, cls: att.cls, pieceId: att.id, m3: true }); }
+    if (ctx.sk2 && !rt) { P.m3.skills[att.cls] = false; env.ev.push({ t: 'skill2', side, id: ctx.sk2, cls: att.cls, pieceId: att.id, m3: true }); }
     if (ctx.spear) { s.players[def.side].m3.skills.P = false; env.ev.push({ t: 'skill2', side: def.side, id: 'spear', cls: 'P', pieceId: def.id, passive: true, m3: true }); }
     P.attacks = (P.attacks || 0) + 1;
     const t = table4(ctx), od = odds4(ctx, t);
@@ -3550,22 +3603,41 @@
     }
     if (bf) { const r = hurt(s, a, 1, 'backfire', env); ev.dmgAtt = r.dealt; ev.killedAtt = r.killed; }
   }
+  /** V5 real time: m3DropWhy without the gold, the slots and the phase (and no check rule): own half, empty, no water, not next
+   *  to the enemy King, no pawn on rank 1 / 8, the Queen cap. The army cap and the reserved squares are rt.js's (it owns them). */
+  function rtDropWhy(s, side, cls, t) {
+    const N = s.size;
+    if (['P', 'N', 'B', 'R', 'Q'].indexOf(cls) < 0) return 'cls';
+    if (t < 0 || t >= s.board.length) return 'square';
+    if (!m3OwnHalf(s, side, t)) return 'half';
+    if (s.board[t]) return 'occupied';
+    if (terrain(s).water[t] || (s.m3.cell[t] & 15)) return 'event';
+    const ek = kingIdx(s, other(side));
+    if (ek >= 0 && cheb(s, ek, t) <= 1) return 'king';
+    const r = Math.floor(t / N);
+    if (cls === 'P' && (r === 0 || r === N - 1)) return 'pawnRank';
+    if (cls === 'Q' && m3Queens(s, side) >= CM.QUEEN_CAP) return 'queenCap';
+    return null;
+  }
   function doDrop(s, act, env) {
-    const side = s.turn, P = s.players[side], t = I(s, act.to), cls = act.cls;
-    const why = m3DropWhy(s, side, cls, t);
+    const side = s.turn, P = s.players[side], t = I(s, act.to), cls = act.cls, rt = !!s.cfg.rt;
+    const why = rt ? rtDropWhy(s, side, cls, t) : m3DropWhy(s, side, cls, t);
     if (why) fail('drop ' + cls + '@' + act.to + ' is not legal (' + why + ')');
     const opp = s.players[other(side)].captured, army = P.army;
     let rid = null;
     for (let k = 0; k < opp.length && !rid; k++) if (opp[k].cls === cls && opp[k].rid) rid = opp[k].rid;
     if (!rid && D.ROSTER && D.ROSTER[army] && D.ROSTER[army][cls + '1']) rid = army + '.' + cls + '1';
-    P.m3.drops++; P.m3.slots--;
-    P.m3.gold -= CM.PRICE[cls];
-    env.ev.push({ t: 'm3gold', side, delta: -CM.PRICE[cls], value: P.m3.gold, reason: 'drop', lost: 0 });
+    P.m3.drops++;
+    if (!rt) {
+      P.m3.slots--;
+      P.m3.gold -= CM.PRICE[cls];
+      env.ev.push({ t: 'm3gold', side, delta: -CM.PRICE[cls], value: P.m3.gold, reason: 'drop', lost: 0 });
+    }
     const x = { id: side + '-r' + P.m3.drops, reserve: true, char: classChar(army, cls, 0) };
     if (rid) x.persona = rid;
     const p = makePiece(s, side, army, cls, act.to, x);
     s.board[t] = p;
-    env.ev.push({ t: 'm3drop', side, cls, to: act.to, id: p.id, rid: p.rid || null, price: CM.PRICE[cls], slots: P.m3.slots });
+    env.ev.push({ t: 'm3drop', side, cls, to: act.to, id: p.id, rid: p.rid || null, price: rt ? 0 : CM.PRICE[cls], slots: P.m3.slots });
     logLine(s, env, armyName(army) + ' call a reserve ' + D.CLASSES[cls].name + ' to ' + act.to + '.', 'move');
   }
   function doSpell(s, act, env) {
@@ -3587,6 +3659,91 @@
     env.ev.push({ t: 'm3spell', side, army: P.army, spell: r.id, at: sq, tiles: r.tiles.map(function (i) { return S(s, i); }), hits: r.hits });
     logLine(s, env, armyName(P.army) + ' cast ' + r.id + ' on ' + sq + '.', 'card');
   }
+  // ---- V5 real time (js/rt.js): card spells, the bishop range, the rt view of the rules
+  function rtBishopRange() { return (D.RT_V5 && D.RT_V5.BISHOP && D.RT_V5.BISHOP.range) || 3; }
+  /** the tiles of a real-time spell: '3x3' = m3Foot (centre b2–g7, else null) · 'plus' = the centre + its 4 orthogonal
+   *  neighbours (clipped at the edge; any centre) */
+  function rtTiles(s, card, at) {
+    const C = D.RT_CARDS && D.RT_CARDS[card];
+    if (!C || at < 0 || at >= s.board.length) return null;
+    if (C.shape === 'plus') {
+      const N = s.size, c = at % N, r = (at - c) / N, out = [at];
+      [[0, 1], [1, 0], [0, -1], [-1, 0]].forEach(function (d) { const cc = c + d[0], rr = r + d[1]; if (cc >= 0 && rr >= 0 && cc < N && rr < N) out.push(rr * N + cc); });
+      return out.sort(function (x, y) { return x - y; });
+    }
+    return m3Foot(s, at);
+  }
+  /** who a real-time spell changes on `tiles` (index list): volley = enemies (no King, no Queen, ≥ 2 ❤) · fireball = enemies
+   *  but the King · bind = enemies but the King, not yet bound · heal = friends but the King, wounded or bound */
+  function rtSpellTargets(s, side, card, tiles) {
+    const out = [];
+    (tiles || []).forEach(function (t) {
+      const p = s.board[t];
+      if (!p || p.npc || p.cls === 'K') return;
+      if (card === 'heal') { if (p.side === side && (p.hp < p.maxHp || (p.m3 && p.m3.st.bound))) out.push(t); return; }
+      if (p.side === side) return;
+      if (card === 'volley') { if (p.cls !== 'Q' && p.hp >= 2) out.push(t); }
+      else if (card === 'bind') { if (!(p.m3 && p.m3.st.bound)) out.push(t); }
+      else out.push(t);
+    });
+    return out;
+  }
+  /** {type:'rtCast', card, at}: Volley (a d20 per enemy, face ≥ VOLLEY.face → −1 ❤, never the last), Fireball (1 damage to
+   *  each enemy in the plus, may finish a 1-❤ piece: +1 eaten), Heal (+1 ❤, bind off), Bind (bound; rt.js lifts it). Spells
+   *  never touch a King. Dice through roll() (seed, ply, dieK), so a replay throws the same faces. */
+  function doRtCast(s, act, env) {
+    const side = s.turn, card = act.card, at = I(s, act.at), C = D.RT_CARDS && D.RT_CARDS[card];
+    if (!C || C.type !== 'spell') fail('not a spell card: ' + card);
+    const tiles = rtTiles(s, card, at);
+    if (!tiles) fail('no ' + card + ' centre at ' + act.at);
+    const tg = rtSpellTargets(s, side, card, tiles), hits = [];
+    tg.forEach(function (i) {
+      const p = s.board[i], h = { id: p.id, sq: S(s, i), side: p.side, cls: p.cls, effect: 'none', dmg: 0, killed: false, face: null };
+      if (card === 'volley') {
+        h.face = roll(s, env, { kind: 'rtVolley', sq: S(s, i), id: p.id });
+        if (h.face >= ((D.RT_V5 && D.RT_V5.VOLLEY.face) || CM.SPELL.zhuge.wound)) { h.dmg = m3SpellWound(s, i, env); h.effect = h.dmg ? 'dmg' : 'none'; }
+      } else if (card === 'fireball') {
+        const r = hurt(s, i, 1, 'spell', env);
+        h.dmg = r.dealt; h.killed = r.killed; h.effect = 'dmg';
+      } else if (card === 'heal') {
+        h.dmg = -heal(s, i, 1, 'spell', env); h.effect = 'heal';
+        if (p.m3 && p.m3.st.bound) m3SetSt(s, i, 'bound', false, env, 'heal');
+      } else if (card === 'bind') {
+        m3SetSt(s, i, 'bound', true, env, 'bind'); h.effect = 'bind';
+      }
+      hits.push(h);
+    });
+    s.players[side].m3.casts++;
+    env.ev.push({ t: 'rtCast', side, card, at: S(s, at), tiles: tiles.map(function (i) { return S(s, i); }), hits });
+    logLine(s, env, armyName(s.players[side].army) + ' cast ' + card + ' on ' + S(s, at) + '.', 'card');
+  }
+  /** the rt view of moveGen for the piece `id`: legal {type:'move'|'attack', to, ranged?} now — no castling, a bishop strikes
+   *  at most BISHOP.range away (2..range = a ranged Volley) */
+  function rtTargets(s, id) {
+    const i = typeof id === 'number' ? id : findId(s, id), out = [];
+    if (i < 0) return out;
+    const p = s.board[i], br = rtBishopRange();
+    pendingFilter(s, i, moveGen(s, i, false)).forEach(function (m) {
+      if (m.type === 'castle') return;
+      if (m.type === 'attack' && p.cls === 'B') { const dd = cheb(s, i, m.to); if (dd > br) return; if (dd >= 2) { out.push({ type: 'attack', to: S(s, m.to), ranged: true }); return; } }
+      out.push({ type: m.type, to: S(s, m.to) });
+    });
+    return out;
+  }
+  const RTAPI = {
+    targets: rtTargets,
+    dropWhy: function (s, side, cls, sq) { return rtDropWhy(s, side, cls, I(s, sq)); },
+    tiles: function (s, card, sq) { const t = rtTiles(s, card, I(s, sq)); return t ? t.map(function (i) { return S(s, i); }) : null; },
+    spellTargets: function (s, side, card, sq) { const t = rtTiles(s, card, I(s, sq)); return t ? rtSpellTargets(s, side, card, t).map(function (i) { return S(s, i); }) : []; },
+    /** in place on rt's working copy: a status on / off (bound) → the m3status events */
+    setStatus: function (s, id, st, on) { const i = findId(s, id), env = { ev: [], sim: true }; if (i >= 0) m3SetSt(s, i, st, !!on, env, 'rt'); return env.ev; },
+    /** in place: the order buffs combatCtx3 reads ({p1:{charge, hunt:id, wall}, p2:…}) */
+    setBuffs: function (s, buffs) { s.m3.rtBuff = buffs; },
+    /** in place: arm / disarm a Super card on a piece */
+    setSuper: function (s, id, on) { const i = findId(s, id); if (i >= 0 && s.board[i].m3) { if (on) s.board[i].m3.rtSuper = true; else delete s.board[i].m3.rtSuper; return true; } return false; },
+    score: function (s) { return m3Score(s); },
+    bishopRange: rtBishopRange
+  };
   /** → true when the choice is free (offered at the start of the turn): the side still has its turn */
   function doPromo3(s, act, env) {
     const pr = s.m3.promo;
@@ -3940,7 +4097,9 @@
     v2, combatCtx2, bandOf2, outcome2, cornered, strikes, jumpedOver, skill2Ready, rankOf,
     // V3 (docs/V3-mechanics.md)
     m3, combatCtx3, bandOf3, outcome3, m3InCheck, m3Val, m3MinorOdds, m3SpellTargets, m3Foot, m3SpellId, m3DropSquares, m3PromoCls, m3Queens, m3Mired, m3Fog, m3InWater, m3SkillReady,
-    m3Cells, m3Pick, m3Cands, m3Count, m3Boundary, m3Land, m3LiftCheck, m3NpcSpawn, m3NpcAct, m3NpcAttack, m3NpcSquare
+    m3Cells, m3Pick, m3Cands, m3Count, m3Boundary, m3Land, m3LiftCheck, m3NpcSpawn, m3NpcAct, m3NpcAttack, m3NpcSquare,
+    // V5 real time
+    m3SetSt, m3DropWhy, m3OwnHalf, rtDropWhy, rtTiles, rtSpellTargets, m3Score, odds4, table4
   };
 
   return { engine: {
@@ -3959,6 +4118,7 @@
     // V2 (docs/V2-mechanics.md): rules version, gifts (§5), the Kings' roll (§6), class skills (§7), growth helpers (§3)
     mech: function (state) { return m4(state) ? 'v4' : m3(state) ? 'v3' : (v2(state) ? 'v2' : 'v1'); },
     m3: M3API,                           // V3 "Brawl" helpers (docs/V3-mechanics.md); see the M3API block
+    rt: RTAPI,                           // V5 real time (js/rt.js): targets, dropWhy, tiles, setStatus, setBuffs, setSuper, score
     giftsValid, applyGifts, autoGifts, randomGifts, giftTargets, firstRoll, skillsFor, rankOf,
     rankXp: rankXp2,
     cornered: function (state, sq) { const i = I(state, sq); return i >= 0 && !!state.board[i] && state.board[i].cls === 'K' && cornered(state, i); },
