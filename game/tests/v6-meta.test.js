@@ -122,7 +122,7 @@ test('v6 meta 5: upgrades cost 2/4/10/20 copies + gold, stop at level 5, and unl
 
 test('v6 meta 6: deck slots take only owned cards of that role, armies may mix', () => {
   let s = M.fresh();
-  let r = M.setDeck(s, 'Q', 'maurya:Q:asandhimitra'); assert.ok(r.ok); s = r.state;
+  let r = M.setDeck(s, 'Q', 'maurya:Q:sanghamitra'); assert.ok(r.ok); s = r.state;
   r = M.setDeck(s, 'B', 'china:B:zhugeliang'); assert.ok(r.ok); s = r.state;
   assert.equal(new Set(M.deckCards(s).map(c => c.army)).size, 3);
   assert.equal(M.setDeck(s, 'Q', 'maurya:K:ashoka').err, 'wrong-role');
@@ -203,6 +203,30 @@ test('v6 meta 9: migrate() upgrades a v0 blob, repairs bad fields and keeps the 
   assert.deepEqual(j.chronicle['china:K:liubei'].moment, { text: 'Wept' });
   assert.deepEqual(M.migrate(null), M.fresh()); assert.deepEqual(M.migrate([1, 2]), M.fresh());
   assert.deepEqual(M.migrate(M.migrate(junk)), j, 'idempotent');
+});
+
+test('v6 meta 9b: migrate() maps card ids of replaced heroes to their successors (collection, deck, chronicle, shop)', () => {
+  Object.keys(R.RENAMED).forEach(old => {
+    assert.equal(R.card(old), null, old + ' is no longer a card');
+    const now = R.card(R.RENAMED[old]);
+    assert.ok(now, old + ' maps to an existing card');
+    assert.equal(now.role, old.split(':')[1], old + ' keeps its role');
+    assert.equal(R.canon(old), now.id);
+  });
+  assert.equal(R.canon('tokugawa:K:ieyasu'), 'tokugawa:K:ieyasu');
+  const old = { v: 1, profile: { gold: 50, xp: 0 },
+    collection: { 'maurya:Q:asandhimitra': { count: 3, level: 2 }, 'china:P:dengzhi': { count: 1, level: 1 }, 'china:P:liushan': { count: 2, level: 3 } },
+    deck: { Q: 'maurya:Q:asandhimitra', P: 'china:P:dengzhi' },
+    chronicle: { 'maurya:Q:asandhimitra': { matches: 4, wins: 3 } },
+    shop: { date: DAY, offers: [{ id: 'tokugawa:P:takatora', price: 10 }, { id: 'bogus:X:y', price: 1 }] } };
+  const s = M.migrate(old);
+  assert.deepEqual(s.collection['maurya:Q:sanghamitra'], { count: 3, level: 2 });
+  assert.deepEqual(s.collection['china:P:liushan'], { count: 3, level: 3 }, 'old + new copies merge, best level kept');
+  assert.ok(!s.collection['maurya:Q:asandhimitra'] && !s.collection['china:P:dengzhi']);
+  assert.equal(s.deck.Q, 'maurya:Q:sanghamitra'); assert.equal(s.deck.P, 'china:P:liushan');
+  assert.equal(s.chronicle['maurya:Q:sanghamitra'].matches, 4);
+  assert.deepEqual(s.shop.offers.map(o => o.id), ['tokugawa:P:musashi']);
+  assert.deepEqual(M.migrate(s), s, 'idempotent');
 });
 
 test('v6 meta 10: BC.hubStrings — unique keys, EN and RU filled, placeholders match, RU without Latin words', () => {

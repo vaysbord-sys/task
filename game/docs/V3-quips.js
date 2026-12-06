@@ -261,7 +261,7 @@ var V3_QUIPS = {
       ['heroic', 'Promoted! Pick your weapon, pick your glory!', 'Повышен! Выбирай оружие, выбирай славу!']
     ],
     promoteQueen: [
-      ['heroic', 'Crowned! Asandhimitra has company!', 'Коронован! У Асандхимитры компания!'],
+      ['heroic', 'Crowned! Sanghamitra has company!', 'Коронован! У Сангхамитры компания!'],
       ['gloat', 'A new queen. Cheaper than a royal wedding.', 'Новый ферзь. Дешевле царской свадьбы.'],
       ['deadpan', 'Queen. Paperwork filed. Try to keep her.', 'Ферзь. Бумаги оформлены. Берегите её.']
     ],
