@@ -1,0 +1,48 @@
+/* anim.css — BC.anim (js/ui-anim.js): the hero cut-outs' small movements (V6, Siege only in this build).
+   Idle breathing is a CSS animation on the figure image (compositor only); every action is WAAPI on the figure (ui-anim.js).
+   Only transform and opacity ever animate. Reduced motion: no idle, the actions become fades (ui-anim.js plans). */
+
+/* idle: breathe scaleY 1 → 1.025 with a ±1° sway; period and phase per piece (--an-dur, --an-delay from the piece id) */
+.u-img.an-idle{ animation:an-breathe var(--an-dur, 2800ms) ease-in-out infinite; animation-delay:var(--an-delay, 0ms); transform-origin:50% 100%; }
+@keyframes an-breathe{ 0%,100%{ transform:rotate(-1deg) scaleY(1); } 50%{ transform:rotate(1deg) scaleY(1.025); } }
+.an-paused .an-idle{ animation-play-state:paused; }
+
+/* the figure turns from its feet; the light overlay and the cue ring live inside the figure */
+.sg .u-fig{ transform-origin:50% 100%; }
+.an-flash{ position:absolute; inset:8% 14% 0; border-radius:40% 40% 30% 30%; pointer-events:none; opacity:0;
+  background:radial-gradient(closest-side, rgba(255,255,255,.95), rgba(255,255,255,0)); mix-blend-mode:screen; }
+.an-flash[data-tone="red"]{ background:radial-gradient(closest-side, rgba(255,90,90,.95), rgba(255,60,60,0)); }
+.an-flash[data-tone="crack"]{ background:radial-gradient(closest-side, rgba(255,236,190,.95), rgba(255,120,60,0)); }
+.an-ring{ position:absolute; left:8%; right:8%; bottom:-6%; height:22%; border-radius:50%; pointer-events:none; opacity:0;
+  box-shadow:0 0 0 2px var(--team, #fff), 0 0 12px var(--team, #fff); }
+
+/* one-shot effect elements (positioned in the caller's layer at their centre: left/top, the transform moves them) */
+.an-fx{ position:absolute; pointer-events:none; will-change:transform, opacity; }
+.an-dust{ width:calc(var(--an-sq, 48px) * .9); height:calc(var(--an-sq, 48px) * .38); margin:calc(var(--an-sq, 48px) * -.19) 0 0 calc(var(--an-sq, 48px) * -.45);
+  border-radius:50%; background:radial-gradient(closest-side, rgba(226,214,190,.85), rgba(190,170,140,.35) 60%, transparent); }
+.an-dring{ width:calc(var(--an-sq, 48px) * .9); height:calc(var(--an-sq, 48px) * .34); margin:calc(var(--an-sq, 48px) * -.17) 0 0 calc(var(--an-sq, 48px) * -.45);
+  border-radius:50%; border:2px solid rgba(232,220,196,.85); background:radial-gradient(closest-side, transparent 55%, rgba(232,220,196,.35)); }
+.an-debris{ width:calc(var(--an-sq, 48px) * 1.1); height:calc(var(--an-sq, 48px) * .7); margin:calc(var(--an-sq, 48px) * -.5) 0 0 calc(var(--an-sq, 48px) * -.55);
+  background:
+    radial-gradient(circle at 20% 70%, #8d7a63 0 7%, transparent 8%), radial-gradient(circle at 42% 30%, #a39077 0 6%, transparent 7%),
+    radial-gradient(circle at 70% 60%, #7c6a55 0 8%, transparent 9%), radial-gradient(circle at 85% 25%, #a39077 0 5%, transparent 6%),
+    radial-gradient(closest-side, rgba(200,180,150,.55), transparent); }
+.an-spark{ width:calc(var(--an-sq, 48px) * .5); height:calc(var(--an-sq, 48px) * .5); margin:calc(var(--an-sq, 48px) * -.25) 0 0 calc(var(--an-sq, 48px) * -.25);
+  background:conic-gradient(from 0deg, transparent 0 10%, #fff 12%, transparent 16% 35%, #ffe9a8 37%, transparent 41% 60%, #fff 62%, transparent 66% 85%, #ffe9a8 87%, transparent 91%);
+  border-radius:50%; }
+.an-streak{ left:0; top:0; width:calc(var(--an-sq, 48px) * .7); height:4px; margin-top:-2px; margin-left:calc(var(--an-sq, 48px) * -.35); border-radius:2px; transform-origin:50% 50%;
+  background:linear-gradient(90deg, transparent, rgba(255,255,255,.9) 60%, #fff); box-shadow:0 0 6px rgba(255,255,255,.8); }
+.an-streak.t-tower{ height:5px; background:linear-gradient(90deg, transparent, rgba(255,214,140,.9) 60%, #fff3d6); box-shadow:0 0 8px rgba(255,190,90,.9); }
+
+/* a fallen tower leaves rubble on its square (static) */
+.an-rubble{ position:absolute; left:0; top:0; pointer-events:none;
+  background:
+    radial-gradient(ellipse 34% 14% at 50% 82%, rgba(30,18,10,.45), transparent),
+    radial-gradient(circle at 30% 72%, #8a7660 0 9%, transparent 10%), radial-gradient(circle at 52% 66%, #a08c72 0 11%, transparent 12%),
+    radial-gradient(circle at 70% 74%, #7a6853 0 8%, transparent 9%), radial-gradient(circle at 44% 80%, #6d5c49 0 7%, transparent 8%),
+    radial-gradient(circle at 62% 58%, #b09c80 0 5%, transparent 6%); }
+
+@media (prefers-reduced-motion: reduce){
+  .u-img.an-idle{ animation:none; }
+}
+html[data-motion="reduced"] .u-img.an-idle{ animation:none; }

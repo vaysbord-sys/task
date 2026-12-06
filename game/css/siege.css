@@ -1,0 +1,221 @@
+/* siege.css — the «Осада» / Siege screen (js/ui-siege.js, V6) and the technique plates over the dice (js/ui-field.js o.plates).
+   One column on a phone: top bar (⚑ · clock · towers + eaten · ☰) · enemy strip (its reserve + elixir) · board side to side ·
+   Manual | Auto · coach · your reserve (4 cards) · elixir. Desktop: enemy strip left of the board, the reserve right of it.
+   The board itself is ui-board.js; the fights are ui-field.js (css/field.css). Every size comes from sizes() as --sg-* vars. */
+.app.route-siege{ background:var(--grad-bg); min-height:100vh; min-height:100dvh; }
+.sg{ position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:var(--sg-gap, 6px);
+  padding:calc(var(--sg-pad, 12px) / 2) 4px; min-height:100vh; min-height:100dvh; height:100vh; height:100dvh;
+  box-sizing:border-box; color:var(--text); user-select:none; -webkit-user-select:none; touch-action:manipulation; overflow:hidden; }
+.sg-side, .sg-center{ display:contents; }
+.sg > *, .sg-side > *, .sg-center > *{ width:100%; max-width:var(--sg-bs, 360px); flex:none; box-sizing:border-box; }
+
+/* ---- top bar */
+.sg-top{ display:flex; align-items:center; justify-content:space-between; gap:6px; height:var(--sg-top, 44px); }
+.sg-tl, .sg-tr{ display:flex; align-items:center; gap:6px; flex:none; }
+.sg-top .menu-btn.sg-menu{ width:var(--sg-top, 44px); height:var(--sg-top, 44px); border-radius:12px; padding:0; font-size:22px; }
+.sg-top .menu-btn.sg-menu .mb-l{ display:none; }
+.sg-top .ibtn{ width:var(--sg-top, 44px); height:var(--sg-top, 44px); font-size:22px; line-height:1; color:var(--text); background:var(--bg-2); border-radius:12px; border:0;
+  box-shadow: inset 0 2px 0 var(--white-a20, rgba(255,255,255,.2)), 0 3px 0 var(--bg-0); }
+.sg-mid{ display:flex; flex-direction:column; align-items:flex-start; gap:2px; min-width:58px; }
+.sg-clock{ font:900 24px/1 var(--f-display); letter-spacing:.02em; font-variant-numeric:tabular-nums; text-shadow:0 2px 0 var(--ink); }
+.sg-clock.low{ color:var(--orange-hi); } .sg-clock.ot{ color:#FFB49A; }
+.sg-phase{ font:800 10px/1 var(--f-ui); padding:2px 7px; border-radius:99px; background:var(--spirit, #7B5CFF); color:#fff; opacity:0; transition:opacity .2s; white-space:nowrap; }
+.sg-phase.on{ opacity:1; } .sg-phase.ot{ background:#FF5E3A; color:var(--ink); }
+/* towers ♜♜ + pieces eaten: you left, the enemy right */
+.sg-score{ display:flex; align-items:center; justify-content:center; gap:6px; flex:1 1 auto; min-width:0; padding:4px 8px; border-radius:14px; background:rgba(21,6,48,.45); }
+.sg-sc{ display:flex; align-items:center; gap:4px; }
+.sg-sc-tw{ display:flex; gap:1px; font-size:17px; line-height:1; }
+.sg-sc.me .sg-sc-tw{ color:var(--tk-hi); } .sg-sc.foe .sg-sc-tw{ color:var(--mr-hi); }
+.sg-sc-tw i{ font-style:normal; transition:opacity .3s, transform .3s; text-shadow:0 2px 0 var(--ink); }
+.sg-sc-tw i.down{ opacity:.22; transform:translateY(2px) rotate(-12deg); }
+.sg-sc-n{ font:900 22px/1 var(--f-display); min-width:1.1em; text-align:center; text-shadow:0 2px 0 var(--ink); font-variant-numeric:tabular-nums; }
+.sg-sc-sep{ font:900 18px/1 var(--f-display); color:var(--text-3); }
+
+/* ---- the enemy strip: its whole reserve (always visible) + its elixir */
+.sg-foe{ display:flex; align-items:center; gap:6px; height:var(--sg-foe, 28px); padding:0 4px; font:700 12px/1 var(--f-ui); color:var(--text-3); }
+.sg-foe-l{ flex:none; }
+.sg-foe-res{ display:flex; gap:4px; flex:1 1 auto; min-width:0; }
+.sg-fchip{ position:relative; display:inline-flex; align-items:center; gap:2px; height:calc(var(--sg-foe, 28px) - 4px); padding:0 6px; border-radius:8px; background:var(--mr-lo); color:#fff; flex:none; }
+.sg-fchip .sg-fg{ font-size:15px; line-height:1; }
+.sg-fchip b{ font:900 12px/1 var(--f-ui); }
+.sg-fchip.out{ opacity:.45; }
+.sg-fback{ position:absolute; right:-4px; top:-6px; font:900 9px/1 var(--f-ui); padding:1px 3px; border-radius:6px; background:var(--bg-0); color:var(--text-2); }
+.sg-foe-elix{ display:flex; align-items:center; gap:4px; flex:none; }
+.sg-foe-n{ width:22px; height:22px; border-radius:50%; background:var(--spirit); color:#fff; font:900 12px/22px var(--f-display); text-align:center; box-shadow:0 2px 0 var(--ink); }
+.sg-foe-bar{ position:relative; width:38px; height:6px; border-radius:3px; background:rgba(21,6,48,.7); overflow:hidden; box-shadow:inset 0 0 0 1px rgba(185,166,255,.3); }
+.sg-foe-fill{ position:absolute; left:0; top:0; bottom:0; width:50%; background:var(--grad-spirit); }
+
+/* ---- the board, its layers: own ranks (under the troops), tower lines, rings and HP pips (over them) */
+.sg-board{ position:relative; display:flex; justify-content:center; flex:none; align-items:center; }
+.sg-board .board{ touch-action:none; }
+.sg-own{ position:absolute; left:0; width:100%; pointer-events:none; background:linear-gradient(180deg, rgba(63,224,207,.10), rgba(63,224,207,.16));
+  box-shadow:inset 0 2px 0 rgba(63,224,207,.45); transition:background .2s; }
+.sg.picking .sg-own{ background:linear-gradient(180deg, rgba(63,224,207,.16), rgba(63,224,207,.24)); }
+.sg-ranges{ position:absolute; inset:0; pointer-events:none; }
+.sg-range{ position:absolute; box-sizing:border-box; pointer-events:none; animation:sg-range .7s ease-in-out infinite alternate; }
+.sg-range.mine{ background:color-mix(in srgb, var(--tk-hi) 22%, transparent); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--tk-hi) 60%, transparent); }
+.sg-range.theirs{ background:color-mix(in srgb, #FF3D5A 22%, transparent); box-shadow:inset 0 0 0 1px rgba(255,61,90,.6); }
+@keyframes sg-range{ from{ opacity:.45; } to{ opacity:1; } }
+.sg .board .sq.t-hint::after{ background:rgba(63,224,207,.42); box-shadow:inset 0 0 0 2px rgba(63,224,207,.9); }
+.board .sq.sg-hover{ box-shadow:inset 0 0 0 3px var(--orange); }
+.sg-over{ position:absolute; left:0; top:0; width:100%; height:100%; pointer-events:none; z-index:33; }
+/* ---- visual calm (one action at a time): only the actor (+ its target) stands out; a 15 % veil around a live fight; a soft
+   glow on the acting side's edge; minimal marks (an order dot, the selection, a wounded tint); no rings, no badges */
+.sg{ --sg-veil:#0B0320; }
+.sg-veil{ position:absolute; inset:0; z-index:29; pointer-events:none; background:var(--sg-veil); opacity:0; transition:opacity .24s ease-out; }
+.sg.sg-dim .sg-veil{ opacity:.15; transition-duration:.16s; }
+.sg .unit.sg-focus{ z-index:35 !important; }
+.sg .b-lanes{ z-index:30; }
+.sg.sg-dim .unit:not(.sg-focus) .an-idle{ animation-play-state:paused; }
+.sg-edge{ position:absolute; inset:0; z-index:32; pointer-events:none; opacity:0; transition:opacity .2s; }
+.sg.sg-turn-p1 .sg-edge{ opacity:1; background:linear-gradient(0deg, color-mix(in srgb, var(--tk-hi) 30%, transparent), transparent 9%); }
+.sg.sg-turn-p2 .sg-edge{ opacity:1; background:linear-gradient(180deg, color-mix(in srgb, var(--mr-hi) 30%, transparent), transparent 9%); }
+.sg-wait{ position:absolute; left:0; right:0; bottom:0; height:2px; z-index:33; pointer-events:none; opacity:0; transition:opacity .2s; }
+.sg-wait > i{ display:block; height:100%; background:var(--orange-hi, #FFB547); transform-origin:0 50%; border-radius:2px; }
+.sg.sg-yourturn .sg-wait{ opacity:1; }
+.sg .unit.sg-elig .u-shadow{ box-shadow:0 0 0 2px color-mix(in srgb, var(--tk-hi) 55%, transparent); border-radius:50%; }
+.sg .unit.sg-target .u-shadow{ box-shadow:0 0 0 2px #8E1420, 0 0 6px rgba(142,20,32,.7); border-radius:50%; }
+.sg .unit.sg-sel{ z-index:28 !important; }
+.sg .unit.sg-sel .u-shadow{ box-shadow:0 0 0 3px var(--orange); border-radius:50%; }
+.sg .unit.sg-hurt .u-img{ filter:drop-shadow(0 0 2px rgba(255,61,90,.7)); }
+.sg-odot{ position:absolute; right:10%; top:10%; width:6px; height:6px; border-radius:50%; background:var(--orange-hi, #FFB547);
+  box-shadow:0 0 0 1px rgba(21,6,48,.7); pointer-events:none; }
+.sg-rubble{ position:absolute; inset:0; pointer-events:none; }
+.sg .u-hpw, .sg .u-bdgs, .sg .u-v2{ display:none; }
+/* HP pips: 4 on a tower, 2 on a King (the keep shield while a tower stands), on the square's top edge */
+.sg-pips{ position:absolute; left:0; top:0; display:flex; justify-content:center; align-items:center; gap:2px; height:9px; padding-top:2px; pointer-events:none; }
+.sg-pips i{ width:clamp(5px, calc(var(--sq, 44px) * .14), 9px); height:6px; border-radius:2px; background:rgba(21,6,48,.75); box-shadow:0 0 0 1px rgba(21,6,48,.8); }
+.sg-pips.mine i.on{ background:var(--tk-hi); } .sg-pips.theirs i.on{ background:#FF6B86; }
+.sg-pips.king i{ width:8px; height:8px; border-radius:50%; }
+.sg-pips.king i.on{ background:var(--heart, #FF3D5A); }
+.sg-pips.grace i.on{ box-shadow:0 0 0 1px var(--gold), 0 0 6px var(--gold); }
+.sg-keep{ font-size:10px; line-height:1; margin-right:1px; filter:drop-shadow(0 1px 0 var(--ink)); }
+.sg-pips.crack{ animation:sg-crack .5s ease-out; }
+@keyframes sg-crack{ 0%{ transform-origin:center; filter:brightness(2.2); } 40%{ filter:brightness(1.6) drop-shadow(0 0 6px #fff); } 100%{ filter:none; } }
+
+/* the end line and the alarm */
+.sg-banner{ position:absolute; left:50%; top:42%; transform:translate(-50%, -50%) scale(.9); z-index:40; padding:10px 18px; border-radius:16px;
+  background:rgba(15,4,36,.86); font:900 26px/1.1 var(--f-display); text-align:center; text-shadow:0 2px 0 var(--ink); opacity:0;
+  transition:opacity .2s, transform .2s; pointer-events:none; max-width:90%; }
+.sg-banner.on{ opacity:1; transform:translate(-50%, -50%) scale(1); }
+.sg-banner.win{ color:var(--gold); } .sg-banner.loss{ color:var(--text-2); } .sg-banner.draw{ color:#E9E3FF; }
+.sg-alarm{ position:absolute; left:0; right:0; bottom:-2px; z-index:41; text-align:center; font:900 14px/28px var(--f-ui); color:#fff;
+  background:linear-gradient(90deg, transparent, rgba(255,61,127,.9), transparent); opacity:0; transition:opacity .2s; pointer-events:none; }
+.sg-alarm.on{ opacity:1; }
+.sg-coach{ font:700 13px/1.3 var(--f-ui); color:var(--text-2); text-align:center; height:var(--sg-coach, 18px); line-height:var(--sg-coach, 18px);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; opacity:0; transition:opacity .3s; }
+.sg-coach.on{ opacity:1; }
+.sg.manual .sg-coach{ color:var(--gold); }
+
+/* ---- the Manual | Auto switch (the V5b look) */
+.sg-pilot{ display:flex; justify-content:center; align-items:center; height:var(--sg-pilot, 36px); }
+.sg-pilot-seg{ height:100%; box-sizing:border-box; padding:3px; border-radius:12px; width:min(100%, 300px); }
+.sg-pilot-seg .seg-b{ flex:1 1 0; min-width:0; height:100%; padding:0 10px; border-radius:9px; font:900 14px/1 var(--f-display); text-transform:uppercase; letter-spacing:.3px; white-space:nowrap; }
+.sg.sg-s .sg-pilot-seg .seg-b{ font-size:13px; }
+.sg.manual .sg-pilot-seg{ box-shadow:0 0 0 2px rgba(255,201,60,.55); }
+
+/* ---- your reserve: 4 cards */
+.sg-reserve{ display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; height:var(--sg-reserve, 84px); }
+.sg-card{ position:relative; display:flex; align-items:center; justify-content:center; min-height:0; min-width:0; padding:4px 2px; border:0; border-radius:12px;
+  background:linear-gradient(180deg, #5B3BC4 0%, #3B1A86 100%); color:var(--text); box-shadow: inset 0 2px 0 rgba(255,255,255,.2), 0 4px 0 var(--bg-0);
+  cursor:grab; touch-action:none; font:inherit; }
+.sg-card.dim{ filter:saturate(.3) brightness(.68); }
+.sg-card.out{ filter:saturate(0) brightness(.5); cursor:default; }
+.sg-card.sel{ box-shadow: inset 0 0 0 3px var(--gold), 0 4px 0 var(--bg-0); transform:translateY(-4px); }
+.sg-card.dim.sel{ filter:saturate(.6) brightness(.85); }
+.sg-card:focus-visible{ outline:3px solid var(--gold); outline-offset:2px; }
+.sg-card-in{ display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; pointer-events:none; width:100%; height:100%; }
+.sg-cost{ position:absolute; left:4px; top:4px; width:22px; height:22px; border-radius:50%; background:var(--spirit); color:#fff; font:900 13px/22px var(--f-ui);
+  text-align:center; box-shadow:0 2px 0 var(--ink); }
+.sg-ic{ font-size:30px; line-height:1; font-weight:400; text-shadow:0 2px 0 rgba(21,6,48,.6); }
+.sg-nm{ font:800 11px/1.1 var(--f-ui); text-align:center; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-2); }
+.sg-cnt{ position:absolute; right:5px; top:5px; font:900 13px/1 var(--f-display); color:#fff; text-shadow:0 2px 0 var(--ink); }
+.sg-back{ position:absolute; left:50%; bottom:3px; transform:translateX(-50%); font:900 10px/1 var(--f-ui); padding:2px 5px; border-radius:7px; background:var(--bg-0); color:var(--gold); white-space:nowrap; }
+.sg.sg-s .sg-nm{ display:none; } .sg.sg-s .sg-ic{ font-size:26px; }
+.sg.sg-s .sg-cost{ width:20px; height:20px; font-size:12px; line-height:20px; }
+.sg-ghost{ position:fixed; z-index:1000; transform:translate(-50%, -60%); width:48px; height:56px; border-radius:12px; background:var(--grad-orange);
+  display:flex; align-items:center; justify-content:center; pointer-events:none; box-shadow:0 8px 20px rgba(0,0,0,.5); }
+
+/* ---- elixir */
+.sg-elix{ position:relative; display:flex; align-items:center; gap:8px; height:var(--sg-elix, 30px); padding:0 4px; }
+.sg-elix-n{ width:30px; height:30px; border-radius:50%; background:var(--spirit); color:#fff; font:900 16px/30px var(--f-display); text-align:center; box-shadow:0 2px 0 var(--ink); flex:none; }
+.sg-elix-bar{ position:relative; flex:1; height:16px; border-radius:8px; background:rgba(21,6,48,.7); overflow:hidden; box-shadow:inset 0 0 0 1px rgba(185,166,255,.35); }
+.sg-elix-fill{ position:absolute; left:0; top:0; bottom:0; width:50%; background:var(--grad-spirit); transition:width .1s linear; }
+.sg-elix.full .sg-elix-fill{ box-shadow:0 0 10px var(--spirit-hi, #B9A6FF); }
+.sg-elix-segs{ position:absolute; inset:0; display:grid; grid-template-columns:repeat(10, 1fr); }
+.sg-elix-segs i{ border-right:2px solid rgba(185,166,255,.18); } .sg-elix-segs i:last-child{ border-right:0; }
+.sg-elix-x2, .sg-elix-cu{ display:none; flex:none; font:900 13px/1 var(--f-display); padding:3px 6px; border-radius:8px; }
+.sg-elix-x2{ background:var(--spirit); color:#fff; }
+.sg-elix-cu{ background:#1E7F57; color:#C9FFE4; }
+.sg-elix.fast .sg-elix-x2, .sg-elix.cu .sg-elix-cu{ display:block; }
+.sg-elix-float{ position:absolute; left:18px; top:-6px; font:900 18px/1 var(--f-display); color:var(--spirit-hi, #CBB8FF); pointer-events:none; animation:sg-float 1.4s ease-out forwards; }
+@keyframes sg-float{ 0%{ opacity:0; transform:translateY(8px) scale(.7); } 15%{ opacity:1; transform:translateY(0) scale(1.15); } 100%{ opacity:0; transform:translateY(-26px) scale(1); } }
+.sg.sg-s .sg-elix-n{ width:26px; height:26px; font-size:14px; line-height:26px; }
+.sg.sg-s .sg-clock{ font-size:22px; } .sg.sg-s .sg-sc-n{ font-size:20px; } .sg.sg-s .sg-sc-tw{ font-size:15px; } .sg.sg-s .sg-coach{ font-size:12px; }
+
+/* ---- desktop: the score and the enemy strip left, board + switch centre, the reserve and the elixir right */
+.sg.desk{ display:grid; grid-template-columns:minmax(0, 1fr) auto minmax(0, 1fr); grid-template-rows:var(--sg-top, 48px) auto; align-content:center;
+  column-gap:20px; row-gap:var(--sg-gap, 8px); padding:var(--sg-pad, 8px) 20px; justify-items:center; }
+.sg.desk > .sg-top{ grid-column:1 / -1; max-width:calc(var(--sg-bs) + 2 * var(--sg-side, 300px) + 40px); }
+.sg.desk .sg-side, .sg.desk .sg-center{ display:flex; flex-direction:column; gap:var(--sg-gap, 8px); grid-row:2; }
+.sg.desk .sg-side{ width:100%; max-width:var(--sg-side, 300px); justify-content:center; }
+.sg.desk .sg-side-l{ grid-column:1; justify-self:end; }
+.sg.desk .sg-center{ grid-column:2; width:var(--sg-bs); }
+.sg.desk .sg-side-r{ grid-column:3; justify-self:start; }
+.sg.desk .sg-side > *{ max-width:none; }
+.sg.desk .sg-score{ flex:0 1 auto; padding:6px 16px; }
+.sg.desk .sg-sc-n{ font-size:28px; } .sg.desk .sg-sc-tw{ font-size:22px; }
+.sg.desk .sg-foe{ flex-direction:column; align-items:stretch; height:auto; gap:8px; padding:12px; border-radius:18px; background:rgba(21,6,48,.45); font-size:14px; }
+.sg.desk .sg-foe-res{ display:grid; grid-template-columns:repeat(2, 1fr); gap:6px; }
+.sg.desk .sg-fchip{ height:40px; justify-content:center; gap:6px; }
+.sg.desk .sg-fchip .sg-fg{ font-size:24px; } .sg.desk .sg-fchip b{ font-size:16px; }
+.sg.desk .sg-foe-elix{ justify-content:center; } .sg.desk .sg-foe-bar{ width:160px; height:8px; }
+.sg.desk .sg-reserve{ height:auto; grid-template-columns:repeat(2, 1fr); gap:10px; }
+.sg.desk .sg-card{ height:120px; }
+.sg.desk .sg-ic{ font-size:44px; } .sg.desk .sg-nm{ font-size:14px; } .sg.desk .sg-cnt{ font-size:16px; }
+
+/* ---- sheets: surrender, how to play Siege (a mini diagram: your three ranks, the King between two towers) */
+.sg-howto{ display:flex; flex-direction:column; align-items:center; gap:10px; margin-top:6px; }
+.sg-mini-wrap{ display:flex; flex-direction:column; align-items:center; gap:4px; }
+.sg-mini{ display:grid; grid-template-columns:repeat(8, 26px); grid-auto-rows:26px; border-radius:6px; overflow:hidden; box-shadow:0 3px 0 var(--bg-0); }
+.sg-mini i{ display:flex; align-items:center; justify-content:center; font-style:normal; font-size:19px; line-height:1; color:#fff; text-shadow:0 1px 0 var(--ink); }
+.sg-mini i.dk{ background:#3B2A78; } .sg-mini i.lt{ background:#5A47A8; }
+.sg-mini i.own.dk{ background:#2C6A73; } .sg-mini i.own.lt{ background:#3F8C8F; }
+.sg-mini i.tw{ color:var(--tk-hi); }
+.sg-mini-cap{ font:800 12px/1 var(--f-ui); color:#7FE7DA; }
+.sg-howto-l{ margin:0; padding-left:20px; text-align:left; display:flex; flex-direction:column; gap:6px; font:700 14px/1.35 var(--f-ui); color:var(--text-2); max-width:360px; }
+@media (max-height:700px){ .sg-howto-l{ font-size:13px; gap:4px; } .sg-mini{ grid-template-columns:repeat(8, 22px); grid-auto-rows:22px; } .sg-mini i{ font-size:16px; } }
+
+/* ---- the hub: the «НОВОЕ» badge on the third mode */
+.play-seg .seg-b{ position:relative; }
+.play-new{ position:absolute; right:-4px; top:-9px; padding:2px 5px 3px; border-radius:7px; background:var(--heart, #FF3D5A); color:#fff;
+  font:900 9px/1 var(--f-display); letter-spacing:.2px; transform:rotate(6deg); pointer-events:none; z-index:2; }
+.play-seg.hub-playseg .play-in{ gap:4px; }
+@media (max-width:420px){ .play-seg .play-l{ font-size:13px; } .play-seg .play-ic{ font-size:14px; } .play-seg .seg-b{ padding-left:4px; padding-right:4px; } }
+@media (max-width:380px){ .play-seg .play-ic{ display:none; } .play-seg .play-l{ font-size:12.5px; letter-spacing:0; } }
+
+/* ---- the technique plates over the dice (Siege fights; js/ui-field.js) */
+.ff-plate{ position:absolute; left:0; top:0; z-index:9; display:flex; flex-direction:column; align-items:center; gap:1px; box-sizing:border-box;
+  padding:3px 7px 4px; border-radius:9px; background:rgba(21,6,48,.9); color:#fff; text-align:center; pointer-events:auto; touch-action:none;
+  box-shadow:0 2px 0 rgba(10,2,30,.6), inset 0 0 0 2px var(--pl-rim, rgba(255,255,255,.35)); width:max-content; }
+.ff-plate[data-team="tk"]{ --pl-team:var(--tk-hi); } .ff-plate[data-team="mr"]{ --pl-team:var(--mr-hi); } .ff-plate[data-team="cn"]{ --pl-team:var(--cn-hi, #6EE7B7); }
+.ff-plate-n{ font:900 clamp(10px, calc(var(--sq, 44px) * .19), 14px)/1.1 var(--f-display); letter-spacing:.1px; color:var(--pl-team, #fff); max-width:100%; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; text-wrap:balance; }
+.ff-plate-sep{ display:none; }
+.ff-plate-p{ font:800 clamp(9px, calc(var(--sq, 44px) * .17), 13px)/1 var(--f-ui); color:#E9E3FF; white-space:nowrap; }
+.ff-plate.strong{ --pl-rim:rgba(185,166,255,.85); }
+.ff-plate.legendary{ --pl-rim:var(--gold, #FFC93C); background:linear-gradient(180deg, rgba(74,40,10,.95), rgba(28,10,4,.95)); box-shadow:0 2px 0 rgba(10,2,30,.6), inset 0 0 0 2px var(--gold, #FFC93C), 0 0 12px rgba(255,201,60,.55); }
+.ff-plate.legendary .ff-plate-p{ color:var(--gold, #FFC93C); }
+.ff-die.sm{ width:calc(var(--sq, 48px) * .46); height:calc(var(--sq, 48px) * .46); }
+.ff-die.sm .ff-total{ font-size:15px; }
+.ff-die.sm.landed .ff-face{ font-size:12px; }
+.ff-plate-raw{ position:absolute; z-index:72; transform:translate(-50%, 0); padding:4px 8px; border-radius:8px; background:rgba(15,4,36,.95); color:#fff;
+  font:800 11px/1.2 var(--f-ui); white-space:nowrap; pointer-events:none; box-shadow:0 0 0 1px rgba(255,255,255,.3), 0 4px 10px rgba(0,0,0,.45); }
+.ff-plate-raw.up{ transform:translate(-50%, -100%); }
+.ff-banner.sg-tower{ font-size:clamp(18px, calc(var(--bs, 360px) * .065), 32px); }
+@media (prefers-reduced-motion: reduce){
+  .sg-range{ animation:none; }
+  .sg-veil, .sg-edge, .sg-wait{ transition:none; }
+  .sg-elix-float{ animation-duration:.01s; }
+}
+html[data-motion="reduced"] .sg-range{ animation:none; }
+html[data-motion="reduced"] .sg-veil, html[data-motion="reduced"] .sg-edge, html[data-motion="reduced"] .sg-wait{ transition:none; }
