@@ -43,10 +43,12 @@
   function kingArt(army) { return ui().cut(rosterOf(army, 'K').art); }
   /** the hub's choices: army, rival ('random' or an army id), difficulty. A new player starts on Easy and steps up to
    *  Normal after 2 wins, unless they picked a difficulty themselves; the auto value always shows as selected. Auto Battle
-   *  (settings.play 'auto', real time) starts on Normal: its autopilot is tuned to win 35–40 % hands-off there. */
+   *  (settings.play 'auto', real time) starts on Normal: its autopilot is tuned to win 35–40 % hands-off there; Siege
+   *  (settings.play 'siege', V6) starts on Normal too. */
   function setup() {
     var p = A().progress, s = p.lastSetup || {}, ids = armies();
-    var auto = (p.wins || 0) < 2 && A().settings.play !== 'auto' ? 'rookie' : 'veteran';
+    var sg = A().settings.play === 'siege';                       // V6 «Осада»: Normal from the first match, like Auto Battle
+    var auto = !sg && (p.wins || 0) < 2 && A().settings.play !== 'auto' ? 'rookie' : 'veteran';
     var army = ids.indexOf(s.army) >= 0 ? s.army : ids[0];
     var rival = s.rival === 'random' || (ids.indexOf(s.rival) >= 0 && s.rival !== army) ? s.rival : 'random';
     return { opponent: s.picked && OPPS.indexOf(s.opponent) >= 0 ? s.opponent : auto, army: army, rival: rival, picked: !!s.picked };
@@ -61,7 +63,7 @@
     saveSetup(st);
     var rv = st.rival === 'random' && st.shown && st.shown !== st.army ? st.shown : st.rival;   // V41 N1: the rival you saw
     M().start({ kind: kind || 'quick', opponent: st.opponent, army: st.army, rival: rv });
-    if (A().current() !== 'rt') A().go('match', {}, { replace: false });   // V5: «Автобитва» went to its own real-time screen
+    if (A().current() !== 'rt' && A().current() !== 'siege') A().go('match', {}, { replace: false });   // V5: «Автобитва» / V6 «Осада» went to their own real-time screens
   }
   function startLesson(id, army) {
     M().start({ kind: 'lesson', lesson: id, army: army || setup().army });
@@ -598,6 +600,15 @@
       h('b.bd-tot.stroke', { 'data-testid': 'res-total-' + foeSide }, String((m3b || R).score[foeSide].total))));
     return card;
   }
+  /** V6 «Осада»: the one-screen results block (testid res-siege) — «Башни 2 : 1 · Король ❤2 : ❤1 · Срублено 9 : 8» and
+   *  «Высадок 21 · Эликсира потрачено 41 · Приказов 6» (you first, the rival second) */
+  function siegeBlock(g) {
+    var two = function (o, pre) { o = o || {}; return (pre || '') + (o.p1 != null ? o.p1 : 0) + ' : ' + (pre || '') + (o.p2 != null ? o.p2 : 0); };
+    var st = g.stats || {};
+    return h('div.res-auto.res-siege', { 'data-testid': 'res-siege' },
+      h('div.res-auto-t', T('sg.res.towers') + ' ' + two(g.towers) + ' · ' + T('sg.res.king') + ' ' + two(g.kingHp, '❤') + ' · ' + T('sg.res.eaten') + ' ' + two(g.eaten)),
+      h('div.res-auto-k', T('sg.res.deploys') + ' ' + (st.deploys || 0) + ' · ' + T('sg.res.spent') + ' ' + Math.round(st.spent || 0) + ' · ' + T('sg.res.orders') + ' ' + (st.orders || 0)));
+  }
   var results = {};
   results.mount = function (el, p) {
     results._el = el; results._p = p;
@@ -696,6 +707,8 @@
     var m3Time = s.m3 ? (oSc && oSc.p1.kills === oSc.p2.kills && !over.duel ? 'm3.res.timeValue' : 'm3.res.time') : 'res.time';
     var reason = { regicide: 'res.king', time: m3Time, surrender: 'res.surrender', duel: won ? 'res.duel' : 'res.duelLost',
       leader: 'res.reasonLeader', rout: 'res.reasonRout' }[over.reason] || (over.reason ? 'res.king' : 'res.king');
+    var sgm = r.meta && r.meta.siege && typeof r.meta.siege === 'object' ? r.meta.siege : null;   // V6 «Осада»: its own reasons
+    if (sgm && sgm.reason) reason = 'sg.reason.' + sgm.reason;
     var info = h('div.res-info',
       h('div.res-reason', { 'data-testid': 'res-reason' }, T(reason)),
       !won && !draw && !hot && over.reason === 'regicide' ? h('div.res-coach.stroke-sm', T('res.guardKing')) : null,
@@ -705,6 +718,7 @@
       h('div.res-auto-t', '♛ ' + T('rt.reason.' + (r.meta.rt.reason || 'time')) + (r.meta.rt.score ? ' · ' + T('rt.score') + ' ' + r.meta.rt.score.p1 + ' : ' + r.meta.rt.score.p2 : '')),
       h('div.res-auto-k', T('rt.res.cards') + ' ' + (rtm.cards || 0) + ' · ' + T('rt.res.orders') + ' ' + (rtm.orders || 0) + ' · ' + T('rt.res.best') + ' ' + (rtm.best || 0) +
         ' · ' + T('rt.res.wasted') + ' ' + Math.round(rtm.wasted || 0))));
+    if (sgm && !hot) info.appendChild(siegeBlock(sgm));                // V6 «Осада»: towers, King ❤, eaten; deploys, elixir, orders
     root.appendChild(info);
     root.appendChild(podium);
     var col = h('div.res-col');
@@ -790,8 +804,8 @@
     bvSeg.setAttribute('data-testid', 'set-bview');
     var bvD = h('small.bview-d', { 'data-testid': 'set-bview-d' });
     var bvNote = function () {
-      var au = A().normPlay(A().settings.play) === 'auto', cur = A().normBattleView(A().settings.battleView);
-      bvD.textContent = au ? T('ff.set.auto') : T('ff.set.' + cur + '.d');
+      var pl = A().normPlay(A().settings.play), au = pl !== 'classic', cur = A().normBattleView(A().settings.battleView);
+      bvD.textContent = au ? T(pl === 'siege' ? 'ff.set.siege' : 'ff.set.auto') : T('ff.set.' + cur + '.d');
       bvSeg.classList.toggle('off', au);
       Array.prototype.forEach.call(bvSeg.children, function (b) { b.disabled = au; b.setAttribute('aria-pressed', String(b.dataset.v === cur)); });
     };

@@ -444,9 +444,11 @@
   /* V2 (docs/V2-mechanics.md): the rules version of new v4 matches — V3 "Brawl" is the default (owner 2026-12-04 round 3) */
   var MECHS = ['v1', 'v2', 'v3', 'v4'];   // V4 "Wheels": the fourth segment (V3 rules, battles on two wheels)          // V3 "Brawl" (docs/V3-mechanics.md §11): the third segment
   function normMech(v) { return MECHS.indexOf(v) >= 0 ? v : 'v3'; }
-  /* the pre-match GAME MODE — Classic (turn by turn, every move by hand) or Auto Battle («Автобитва», V5 real time: js/rt.js
-     + js/ui-rt.js; both armies act at once, the player plays cards and gives orders). Quick vs AI only. */
-  var PLAYS = ['classic', 'auto'];
+  /* the pre-match GAME MODE — Classic (turn by turn, every move by hand), Auto Battle («Автобитва», V5 real time: js/rt.js
+     + js/ui-rt.js; both armies act at once, the player plays cards and gives orders) or Siege («Осада», V6: js/siege.js +
+     js/ui-siege.js; deploy a visible reserve with elixir, bring down the towers or the King). Quick vs AI only. */
+  var PLAYS = ['classic', 'auto', 'siege'];
+  var PLAY_ICON = { classic: '♟', auto: '⚡', siege: '♜' };
   function normPlay(v) { return PLAYS.indexOf(v) >= 0 ? v : 'classic'; }
   /* ===== V5:field — where a V3-rule fight plays: on the board (two d20 over the squares, the default) or in the battle window
      (the cinematic, unchanged). Auto Battle always fights on the board. ===== */
@@ -601,7 +603,7 @@
   }
 
   // ================================================================== router
-  var ROUTES = ['hub', 'match', 'results', 'army', 'campaign', 'settings', 'howto', 'tutorial', 'games', 'rt'];
+  var ROUTES = ['hub', 'match', 'results', 'army', 'campaign', 'settings', 'howto', 'tutorial', 'games', 'rt', 'siege'];
   var current = null, currentName = null, routeParams = {};
   function parseHash() {
     var h0 = (win().location && win().location.hash || '').replace(/^#\/?/, '').split('?')[0];
@@ -648,8 +650,10 @@
     currentName = name;
     if (name === 'match' && !M.state) { if (!M.resume()) { name = 'hub'; currentName = 'hub'; appEl.className = 'app route-hub'; } }
     if (name === 'rt' && !(routeParams.rt && routeParams.rt.rs && !routeParams.rt.rs.over)) { name = 'hub'; currentName = 'hub'; appEl.className = 'app route-hub'; }   // V5: a real-time match is never saved
+    if (name === 'siege' && !(routeParams.siege && routeParams.siege.rs && !routeParams.siege.rs.over)) { name = 'hub'; currentName = 'hub'; appEl.className = 'app route-hub'; }   // V6: a Siege match is never saved either
     var mod = name === 'campaign' ? (BC.uiCampaign && BC.uiCampaign.mount ? BC.uiCampaign : null)
             : name === 'rt' ? (BC.rtui && BC.rtui.screen ? BC.rtui.screen : null)
+            : name === 'siege' ? (BC.siegeui && BC.siegeui.screen ? BC.siegeui.screen : null)
             : name === 'games' ? (BC.hub && BC.hub.screen ? BC.hub.screen : null)
             : (BC.screens && BC.screens[name]);
     if (!mod) { mod = BC.screens.hub; currentName = 'hub'; appEl.className = 'app route-hub'; }
@@ -787,6 +791,9 @@
     var tier = tierFor(), mech = tier === 'v4' ? M.mech() : 'v1';
     var autoPlay = kind === 'quick' && !hot && tier === 'v4' && normPlay(settings.play) === 'auto';   // Auto Battle: Quick vs AI only (real time)
     if (autoPlay && BC.rt && BC.rtui) { M.startRT({ army: army, rival: rival, opponent: opts.opponent && opts.opponent !== 'hotseat' ? opts.opponent : 'veteran', seed: seed }); return; }   // V5: «Автобитва» is real time
+    var siegePlay = kind === 'quick' && !hot && tier === 'v4' && normPlay(settings.play) === 'siege';   // V6 «Осада»: Quick vs AI only (real time)
+    if (siegePlay && BC.siege && BC.siegeui) { M.startSiege({ army: army, rival: rival, opponent: opts.opponent && opts.opponent !== 'hotseat' ? opts.opponent : 'veteran', seed: seed }); return; }
+    if (siegePlay) console.warn('siege: js/siege.js is not loaded, a Classic match starts instead');
     var first = E().coinFlip(seed);
     // V2 (docs/V2-mechanics.md §6): the Kings' roll decides who moves first, so the player always holds p1 (the bottom)
     var humanSide = hot || first === 0 || mech === 'v2' || mech === 'v3' || mech === 'v4' ? 'p1' : 'p2', aiSide = humanSide === 'p1' ? 'p2' : 'p1';
@@ -834,6 +841,46 @@
     var kos = {}; Object.keys(rs.stats.p1.mvp || {}).forEach(function (id) { kos[id] = rs.stats.p1.mvp[id]; });
     Object.keys(rs.stats.p2.mvp || {}).forEach(function (id) { kos[id] = rs.stats.p2.mvp[id]; });
     go('results', { state: s, human: 'p1', win: won, draw: false, stats: { kos: kos, attacks: 0 }, meta: meta, rankUps: [], tutorial: false,
+      unlockedCards: false, lossStreak: progress.lossStreak, kind: 'quick' }, { replace: true });
+  };
+  /** V6 «Осада» / Siege (js/siege.js + js/ui-siege.js): King e1 between rook-towers c1 / g1, a visible reserve deployed with
+   *  elixir onto ranks 1–3; real time at the V5b pace. No save, no watchdog; the player is p1 (the bottom). */
+  M.startSiege = function (o) {
+    o = o || {};
+    if (M.state && !M.state.over && !M.prelude) M.save();             // a classic match in progress keeps its save
+    M._aiToken++; M.unpause && M.unpause();
+    M.state = null; M.prelude = null; M.busy = false; M._playing = false;
+    var lvl = ['rookie', 'veteran', 'warlord'].indexOf(o.opponent) >= 0 ? o.opponent : 'veteran';
+    var rs = BC.siege.create({ seed: o.seed >>> 0, armies: { p1: o.army, p2: o.rival }, ai: { p1: null, p2: lvl }, human: ['p1'],
+      pilot: { p1: settings.rtPilot !== false } });                       // the V5b Manual | Auto choice carries over (replays exact)
+    var meta = { kind: 'quick', opponent: lvl, army: o.army, rival: o.rival, humanSide: 'p1', siege: true, startedAt: Date.now() };
+    if (!progress.siegePlayed) { progress.siegePlayed = true; saveProgress(); }   // the «НОВОЕ» ribbon goes after the first Siege match
+    go('siege', { rs: rs, meta: meta });
+    return rs;
+  };
+  /** the end of a Siege match: progress (a draw counts as a draw), the V6 barracks record, then the one-screen results with the
+   *  Siege block (meta.siege: reason, towers, King ❤, eaten, your stats and the enemy's). opts.toHub (☰ Quit): straight to the hub. */
+  M.finishSiege = function (rs, meta, opts) {
+    var s = rs.s, o = rs.over || {}, won = o.winner === 'p1', draw = !!o.draw || (o.winner == null && !!rs.over);
+    var st = (rs.stats && rs.stats.p1) || {}, foe = (rs.stats && rs.stats.p2) || {};
+    meta = Object.assign({}, meta || {}, { siege: { reason: o.reason || 'surrender', towers: o.towers || null, kingHp: o.kingHp || null, eaten: o.eaten || null,
+      eatenValue: o.eatenValue || null, t: o.t != null ? o.t : rs.t, late: !!o.late, stats: st, foe: foe } });
+    progress.matches++;
+    if (won) { progress.wins++; progress.lossStreak = 0; }
+    else if (draw) { progress.draws = (progress.draws || 0) + 1; }
+    else progress.lossStreak = (progress.lossStreak || 0) + 1;
+    saveProgress();
+    if (BC.meta && BC.meta.recordMatch) {
+      try {
+        var rec = BC.meta.recordMatch(BC.meta.load(), { game: 'chess', result: won ? 'win' : draw ? 'draw' : 'loss',
+          difficulty: { rookie: 'easy', veteran: 'normal', warlord: 'hard' }[meta.opponent] || 'normal',
+          opponent: (s.cfg.armies && s.cfg.armies.p2) || null, captures: o.eaten ? o.eaten.p1 || 0 : 0, heroes: [] }, Date.now());
+        if (rec.ok) { BC.meta.save(rec.state); meta.v6 = { reward: rec.reward, levelUps: rec.levelUps, unlocks: rec.unlocks }; }
+      } catch (e) { console.warn('v6 meta', e); }
+    }
+    if (opts && opts.toHub) { go('hub', {}, { replace: true }); if (!won && !draw) toast(T('menu.quitDone')); return; }
+    var kos = {}; ['p1', 'p2'].forEach(function (sd) { var mv = (rs.stats && rs.stats[sd] && rs.stats[sd].mvp) || {}; Object.keys(mv).forEach(function (id) { kos[id] = mv[id]; }); });
+    go('results', { state: s, human: 'p1', win: won, draw: draw, stats: { kos: kos, attacks: 0 }, meta: meta, rankUps: [], tutorial: false,
       unlockedCards: false, lossStreak: progress.lossStreak, kind: 'quick' }, { replace: true });
   };
   /* V2 (docs/V2-mechanics.md §5–§6): the pre-match prelude — the General's gifts (each human side on its screen, the AI side
@@ -1960,9 +2007,10 @@
     live(el, 'bc:mech', function () { Array.prototype.forEach.call(el.children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.v === settings.mech)); }); });
     return el;
   }
-  /** the GAME MODE segment [♟ Classic] [⚡ Auto Battle] (hub thumb zone, settings) */
+  /** the GAME MODE segment [♟ Classic] [⚡ Auto Battle] [♜ Siege «НОВОЕ»] (hub thumb zone, settings) */
   function playSeg(cls) {
-    var el = seg(PLAYS.map(function (v) { return { v: v, node: h('span.play-in', h('b.play-ic', { 'aria-hidden': 'true' }, v === 'auto' ? '⚡' : '♟'), h('span.play-l', T('play.' + v))) }; }),
+    var el = seg(PLAYS.map(function (v) { return { v: v, node: h('span.play-in', h('b.play-ic', { 'aria-hidden': 'true' }, PLAY_ICON[v] || '♟'), h('span.play-l', T('play.' + v)),
+      v === 'siege' && !progress.siegePlayed ? h('span.play-new.stroke-sm', { 'data-testid': 'play-siege-new' }, T('hub.new')) : null) }; }),
       normPlay(settings.play), function (v) { setPlay(v); }, 'play-seg' + (cls ? ' ' + cls : ''));
     el.setAttribute('aria-label', T('play.set')); el.setAttribute('data-testid', 'play-mode');
     Array.prototype.forEach.call(el.children, function (b) { b.setAttribute('title', T('play.' + b.dataset.v + '.d')); b.setAttribute('data-testid', 'play-' + b.dataset.v); });
@@ -2055,12 +2103,14 @@
       btn('orange', T('menu.quitYes'), function () { q.close(); onYes(); }, { 'data-testid': 'quit-yes' })));
     return q;
   }
-  /** BC.ui.menuPanel(ctx): the ☰ panel (U §1.2). ctx.kind: 'hub' | 'other' | 'match' | 'lesson' | 'campaign' | 'mission' | 'rt' (ctx.onQuit) */
+  /** BC.ui.menuPanel(ctx): the ☰ panel (U §1.2). ctx.kind: 'hub' | 'other' | 'match' | 'lesson' | 'campaign' | 'mission' | 'rt' | 'siege'
+   *  (ctx.onQuit; ctx.onHowto replaces the how-to carousel) */
   function menuPanel(ctx) {
     ctx = ctx || {};
     if (hasDOM && document.querySelector('.menu-layer:not(.out)')) return null;
     var inMatch = ['match', 'lesson', 'campaign', 'mission'].indexOf(ctx.kind) >= 0 && !!M.state;
     var inRT = ctx.kind === 'rt';                 // V5b: the real-time screen's ☰ (its driver pauses while any sheet is open)
+    if (ctx.kind === 'siege') inRT = true;        // V6 «Осада»: the same panel (Resume + «Выйти из боя»), its own how-to sheet
     if (inMatch) M.pause();
     var s = sheet({ cls: 'menu-layer', panel: false, testid: 'menu-panel', onLang: fill, onClose: function () { if (inMatch) M.unpause(); if (ctx.onClose) ctx.onClose(); } });
     s.body.classList.add('menu-sheet');
@@ -2079,7 +2129,7 @@
       var snd = btn('purple', T(settings.muted ? 'menu.soundOff' : 'menu.soundOn'), function () {
         toggleMute(); snd.querySelector('.btn-label').textContent = T(settings.muted ? 'menu.soundOff' : 'menu.soundOn');
       }, { class: 'mp-half', 'data-testid': 'menu-sound' });
-      var how = btn('purple', T('pause.howto'), function () { openHowto(); }, { class: 'mp-half' });
+      var how = btn('purple', T('pause.howto'), function () { if (typeof ctx.onHowto === 'function') { s.close(); ctx.onHowto(); } else openHowto(); }, { class: 'mp-half', 'data-testid': 'menu-howto' });
       var set = btn('purple', T('set.title'), function () { if (!inMatch && !inRT) s.close(); openSettings(inMatch || inRT); }, { class: 'mp-half' });
       var ctxBlock = null;
       if (inRT) {

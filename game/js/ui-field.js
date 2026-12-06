@@ -10,7 +10,10 @@
 
    API (every call is a no-op without a DOM, so node tests run):
      attach(view, {mode:'rt'|'classic', lang, reduced, hud, crown(side) → el, bottom}) · detach()
-     fight(ev, {lateMs, speedK, mode, state}) → Promise   ev = an rtFight event or a raw engine 'combat' event
+     fight(ev, {lateMs, speedK, mode, state, plates, figs, quips}) → Promise   ev = an rtFight event or a raw engine 'combat' event;
+       plates = {att, def} (V6 Siege only, BC.techniques.plate): the technique plates over the dice, the dice turn small;
+       figs:false (V6 Siege) — no sprite motion of its own (lift, squash, lunge nudge, K.O. tip-over, recoils, the move-in hop:
+       BC.anim moves the figures); quips:false (V6 Siege) — no pre / win / lose / King bubbles. Without them nothing changes.
      cast(ev) → Promise · drop(ev) · float(idOrSq, text, cls) · scoreFly(fromSq, side)
      quip(pieceId, text, {pri, kind}) → bool · banner(key, vars, {pri}) → Promise · countdown(n) → Promise · tick(n)
      emote(side, key, anchorId) · kingHit(side, hp, graceMs) · threat(targetId, attId, on) · shake(px, ms) · streak(side, n)
@@ -606,11 +609,11 @@
     var u = F.V && F.V.units ? F.V.units[f.attId] : null; if (u && u.el) u.el.classList.remove('ff-sup');
     if (snap && F.V && F.V.state && F.V.setState) { try { F.V.setState(F.V.state, { hold: busyIds() }); } catch (e) { /* the screen went away */ } }
   }
-  function koBeat(f, victimId, victimSq, killerSide, t) {
+  function koBeat(f, victimId, victimSq, killerSide, t, figs) {
     var a = anchorOf(victimSq) || anchorOf(victimId); if (!a) return;
     var cy = a.y + S() * 0.55;
     puff(a.x, cy);
-    var fg = figOf(victimId);
+    var fg = figs === false ? null : figOf(victimId);                 // V6 Siege (figs:false): BC.anim tips the figure over
     if (fg) {
       if (reduced()) anim(fg, [{ opacity: 1 }, { opacity: 0 }], { duration: 300 * t.k, fill: 'forwards' });
       else anim(fg, [{ transform: 'rotate(0deg) translateY(0)', opacity: 1 }, { transform: 'rotate(' + (f.side === bottom() ? -80 : 80) + 'deg) translateY(6px)', opacity: 0.9, offset: 0.55 },
@@ -637,6 +640,7 @@
     var k = rt ? 1 : (o.speedK != null ? o.speedK : (function () { try { return A().speedK(); } catch (e) { return 1; } })());
     if (!rt && !(k > 0)) return Promise.resolve(f);                 // Instant: no show (the board just takes the result)
     var rmo = reduced(), compact = isCompact(F.fights.length);
+    var figs = o.figs !== false, quips = o.quips !== false;          // V6 Siege: figs:false (BC.anim moves the figures), quips:false (no bubbles)
     var t = timeline(mode, rmo, compact, rt ? (o.lockMs || ev.lockMs || 0) : 0);
     var post = o.state || (F.V && F.V.state), V = F.V;
     var slowAt = t.totals, slowK = rt ? 1.5 : 2;                     // King falls: slow motion once the totals are up (rt 1/1.5, Classic 1/2)
@@ -671,8 +675,8 @@
     var spin = null, base = 'translateY(-6px) scale(1.12)';
     // 0 ms: lift, the lane, dice pop, throw cue; the attacker's pre line (it waits until the dice land)
     sc.at(t.dice, function (fast) {
-      if (V.lift) V.lift(f.attId, true);
-      if (V.squash && !fast) V.squash(f.attId);
+      if (V.lift && figs) V.lift(f.attId, true);
+      if (V.squash && !fast && figs) V.squash(f.attId);
       if (f.super) { var u = V.units && V.units[f.attId]; if (u && u.el) u.el.classList.add('ff-sup'); }
       if (!fast && !rmo) { anim(dA, [{ transform: 'translate(-50%,-50%) scale(.4)' }, { transform: 'translate(-50%,-50%) scale(1)' }], { duration: 135, easing: 'ease-out' });
         anim(dD, [{ transform: 'translate(-50%,-50%) scale(.4)' }, { transform: 'translate(-50%,-50%) scale(1)' }], { duration: 135, easing: 'ease-out' }); }
@@ -689,7 +693,7 @@
             { duration: Math.max(60, tum), easing: 'ease-out' });
         });
       }
-      if (attP && attP.side !== 'npc' && chance(f, 'pre', 0.3)) { var l0 = lineFor(attP, 'pre'); if (l0) quip(f.attId, l0, { kind: 'pre', born: now() }); }
+      if (quips && attP && attP.side !== 'npc' && chance(f, 'pre', 0.3)) { var l0 = lineFor(attP, 'pre'); if (l0) quip(f.attId, l0, { kind: 'pre', born: now() }); }
       if (f.super && attP) {
         var nm = '';
         try { var su = BC.data.superFor(attP); nm = su && su.name ? (lang() === 'ru' ? su.name.ru : su.name.en) || su.name.en : ''; } catch (e) { nm = ''; }
@@ -733,13 +737,14 @@
       else win.style.transform = 'translate(-50%,-50%) scale(1.25)';
       lose.style.transform = 'translate(-50%,-50%) scale(.85)';
       if (!rt && t.chips != null) modChips(f, dA, dD, t.chipsMs * sc_k());
+      if (o.plates) plates(f, o.plates, dA, dD, spots, big, totals, faces, fast || rmo);   // V6 Siege only: the technique plates
     });
     // lunge (a ranged bishop shoots instead)
     if (t.lunge != null) sc.at(t.lunge, function (fast) {
       if (fast) return;
       var dv = dirTo(aA, aD), px = S() * 0.35;
       if (f.ranged) laneShot(f, Math.max(80, (t.impact - t.lunge) * sc_k()));
-      else nudge(f.attId, Math.round(dv.x * px), Math.round(dv.y * px), Math.max(80, (t.impact - t.lunge) * sc_k() * 2.2), true, base);
+      else if (figs) nudge(f.attId, Math.round(dv.x * px), Math.round(dv.y * px), Math.max(80, (t.impact - t.lunge) * sc_k() * 2.2), true, base);
     });
     // impact: hit-stop on this fight's two sprites, flash, sparks, the shake by outcome
     sc.at(t.impact, function (fast) {
@@ -760,24 +765,24 @@
       f.laneOff = true; fadeOut([f.fromEl].concat(f.lane || []), Math.round(320 * Math.min(1, sc_k())), fast);
       if (f.kind === 'ko' || (f.kind === 'backfire' && f.killedAtt)) {
         var vic = f.kind === 'ko' ? f.defId : f.attId, vsq = f.kind === 'ko' ? f.to : f.from, killer = f.kind === 'ko' ? attSide : defSide;
-        koBeat(f, vic, vsq, killer, t);
+        koBeat(f, vic, vsq, killer, t, figs);
         if (f.kind === 'backfire') { var aa = anchorOf(f.from); if (aa) word(T('ff.dmg', { n: f.dmgAtt || 1 }), 'dmg', aa.x, aa.y - S() * 0.05, 700, 24); }
         sc_fly(vsq, killer);
         if ((f.kind === 'ko' && f.kingBlowDef) || (f.kind === 'backfire' && f.kingBlowAtt)) snd('peril');
       } else if (f.kind === 'wound') {
         var big2 = f.kingBlowDef;
         word(T('ff.dmg', { n: f.dmgDef || 1 }), 'dmg' + (big2 ? ' big' : ''), aD.x, aD.y - S() * 0.05, 700, 24);
-        var dv = dirTo(aA, aD); nudge(f.defId, Math.round(dv.x * S() * 0.12), Math.round(dv.y * S() * 0.12), 200, true);
+        var dv = dirTo(aA, aD); if (figs) nudge(f.defId, Math.round(dv.x * S() * 0.12), Math.round(dv.y * S() * 0.12), 200, true);
         if (V.syncUnit) V.syncUnit(f.defId, post);
         snd('hit');
         if (big2) kingHit(defSide, f.kingHp != null ? f.kingHp : hpOf(f.defId, post), rt ? graceMs() : 0, f.defId);
       } else if (f.kind === 'miss') {
         var dv2 = dirTo(aA, aD), side0 = Math.round(S() * 0.15);
-        nudge(f.defId, Math.round(-dv2.y * side0), Math.round(dv2.x * side0), 220, true);
+        if (figs) nudge(f.defId, Math.round(-dv2.y * side0), Math.round(dv2.x * side0), 220, true);
         word(T('ff.miss'), 'miss', aD.x, aD.y + S() * 0.05, 650, 12);
         snd('whiff');
       } else if (f.kind === 'backfire') {
-        var dv3 = dirTo(aD, aA); nudge(f.attId, Math.round(dv3.x * S() * 0.14), Math.round(dv3.y * S() * 0.14), 220, true, base);
+        var dv3 = dirTo(aD, aA); if (figs) nudge(f.attId, Math.round(dv3.x * S() * 0.14), Math.round(dv3.y * S() * 0.14), 220, true, base);
         word(T('ff.dmg', { n: f.dmgAtt || 1 }), 'dmg', aA.x, aA.y - S() * 0.05, 700, 24);
         sparks(aA.x, aA.y + S() * 0.4, 5, '');
         if (V.syncUnit) V.syncUnit(f.attId, post);
@@ -786,7 +791,7 @@
       }
       // quips: the winner 35 %, the loser 20 %, a King blow always — after the result word has had its moment (never over it)
       var winP = f.winner === 'att' ? attP : defP, loseP = f.winner === 'att' ? defP : attP;
-      setTimeout(function () {
+      if (quips) setTimeout(function () {
         if (!dom()) return;
         if (f.kingBlowDef && defP) { var kl = kingLine(defP); if (kl) quip(f.defId, kl, { kind: 'king', pri: 4 }); }
         else if (f.kingBlowAtt && attP) { var kl2 = kingLine(attP); if (kl2) quip(f.attId, kl2, { kind: 'king', pri: 4 }); }
@@ -799,7 +804,7 @@
     });
     function sc_fly(vsq, killer) { setTimeout(function () { scoreFly(vsq, killer); }, Math.max(0, (t.fly - t.result) * sc_k())); }
     // the melee move-in hop
-    if (f.movedIn && f.kind === 'ko' && !f.ranged) sc.at(t.hop, function () {
+    if (f.movedIn && f.kind === 'ko' && !f.ranged && figs) sc.at(t.hop, function () {
       if (V.hop && V.units && V.units[f.attId]) { try { V.hop(f.attId, f.from, f.to, { sound: false }); } catch (e) { /* gone */ } }
     });
     // fade the dice, totals and the dark-red target (the lane went at the result)
@@ -837,6 +842,110 @@
       x[0].appendChild(box);
       setTimeout(function () { box.classList.add('out'); }, Math.max(200, ms));
     });
+  }
+  /* ---- V6 «Осада» / Siege only: the technique plates. fight(ev, {plates: {att, def}}) (each from BC.techniques.plate) puts,
+     at the totals beat, a plate «Название · сила N» over each fighter's die — the headline — and the two dice turn small
+     (.ff-die.sm: the raw faces stay visible). The plates fade with the dice. A long press on a plate shows the raw numbers and
+     the band for 2.6 s. Without o.plates not one node or beat changes (Classic and Auto Battle are untouched). */
+  var PLATE = { gap: 3, holdMs: 420, rawMs: 2600 };
+  function rectsHit2(a, b) { return a.left < b.left + b.w && a.left + a.w > b.left && a.top < b.top + b.h && a.top + a.h > b.top; }
+  /** platePlace(spots, sizes, o) → [{left, top, w, h, below}] (board px, pure): each plate centred above its die (under it
+      when it would leave the board's top edge); two plates that overlap: the lower die's plate goes under its die, then (still
+      overlapping) both step apart sideways; all clamped inside the board; o.avoid = the rects of other fights' plates still up
+      (a plate that hits one tries the other side of its die, then beside it). spots = die centres, sizes = [{w, h}],
+      o = {W (board px), die (die size px)} */
+  function platePlace(spots, sizes, o) {
+    o = o || {};
+    var W = o.W || 384, dz = o.die || 30, g = PLATE.gap, out = [];
+    (spots || []).forEach(function (p, i) {
+      var z = sizes[i] || { w: 90, h: 30 }, top = p.y - dz / 2 - g - z.h, below = false;
+      if (top < 1) { top = p.y + dz / 2 + g; below = true; }
+      out.push({ left: p.x - z.w / 2, top: top, w: z.w, h: z.h, below: below });
+    });
+    function clamp(q) { q.left = Math.max(2, Math.min(W - q.w - 2, q.left)); q.top = Math.max(1, Math.min(W - q.h - 1, q.top)); }
+    out.forEach(clamp);
+    if (out.length === 2 && rectsHit2(out[0], out[1])) {
+      var lo = spots[1].y >= spots[0].y ? 1 : 0, q = out[lo], p = spots[lo], hi = out[1 - lo];
+      if (!q.below && p.y + dz / 2 + g + q.h <= W - 1) { q.top = p.y + dz / 2 + g; q.below = true; }
+      else if (q.below && !hi.below) { hi.top = spots[1 - lo].y - dz / 2 - g - hi.h; }
+      out.forEach(clamp);
+      if (rectsHit2(out[0], out[1])) {
+        var a = out[0], b = out[1], dir = spots[0].x <= spots[1].x ? 1 : -1;
+        var ov = Math.min(a.left + a.w, b.left + b.w) - Math.max(a.left, b.left) + 4;
+        a.left -= dir * ov / 2; b.left += dir * ov / 2;
+        out.forEach(clamp);
+      }
+    }
+    /* plates of other fights still on the board (o.avoid): step this one above / under its die or sideways off them */
+    var avoid = (o.avoid || []).slice();
+    function hitsAny(q) { for (var k = 0; k < avoid.length; k++) if (rectsHit2(q, avoid[k])) return true; return false; }
+    out.forEach(function (q, i) {
+      if (hitsAny(q)) {
+        var p = spots[i], tops = [q.top, q.below ? p.y - dz / 2 - g - q.h : p.y + dz / 2 + g];
+        var lefts = [q.left, p.x - q.w - dz / 2 - g, p.x + dz / 2 + g, q.left - q.w * 0.6, q.left + q.w * 0.6];
+        for (var a = 0, done = false; a < tops.length && !done; a++) for (var b = 0; b < lefts.length && !done; b++) {
+          var c = { left: lefts[b], top: tops[a], w: q.w, h: q.h, below: a ? !q.below : q.below };
+          clamp(c);
+          if (!hitsAny(c)) { q.left = c.left; q.top = c.top; q.below = c.below; done = true; }
+        }
+      }
+      avoid.push(q);
+    });
+    out.forEach(function (q) { q.left = Math.round(q.left); q.top = Math.round(q.top); });
+    return out;
+  }
+  function plates(f, P, dA, dD, spots, big, totals, faces, fast) {
+    if (!P || !spots || !spots[0] || !spots[1]) return;
+    var V = F.V, s = S(), Wd = W(), els = [], sizes = [], rows = [[P.att, dA, 'att', 0], [P.def, dD, 'def', 1]];
+    dA.classList.add('sm'); dD.classList.add('sm');
+    rows.forEach(function (r) {
+      var pl = r[0]; if (!pl || !pl.name) { els.push(null); sizes.push({ w: 0, h: 0 }); return; }
+      var el = h('div.ff-plate.' + (pl.tier || 'common'), { 'data-testid': 'ff-plate', 'data-tier': pl.tier || 'common', 'data-who': r[2], 'data-team': r[1].dataset.team || '' },
+        h('b.ff-plate-n', {}, pl.name), h('span.ff-plate-sep', {}, ' · '), h('span.ff-plate-p', {}, pl.power || T('sg.plate.power', { n: pl.n })));
+      el.style.maxWidth = Math.round(Math.min(Wd * 0.46, s * 2.7)) + 'px';
+      V.fxLayer.appendChild(el); f.els.push(el); els.push(el);
+      sizes.push({ w: el.offsetWidth || Math.round(s * 2), h: el.offsetHeight || 30 });
+      bindPlate(el, f, r[2], pl, totals, faces);
+    });
+    var avoid = Array.prototype.filter.call(V.fxLayer.querySelectorAll('.ff-plate'), function (x) { return els.indexOf(x) < 0; }).map(function (x) {
+      return { left: parseFloat(x.style.left) || 0, top: parseFloat(x.style.top) || 0, w: x.offsetWidth, h: x.offsetHeight };
+    });
+    var pos = platePlace(spots, sizes, { W: Wd, die: Math.round(s * DIE_K * (big ? 1.28 : 1) * 1.25), avoid: avoid });
+    els.forEach(function (el, i) {
+      if (!el) return;
+      el.style.left = pos[i].left + 'px'; el.style.top = pos[i].top + 'px';
+      if (pos[i].below) el.classList.add('below');
+      if (!fast) anim(el, [{ opacity: 0, transform: 'scale(.7)' }, { opacity: 1, transform: 'scale(1.06)', offset: 0.6 }, { opacity: 1, transform: 'scale(1)' }], { duration: 220, easing: 'ease-out' });
+    });
+    if (rows.some(function (r) { return r[0] && r[0].tier === 'legendary'; })) snd('perfect');
+  }
+  /** a long press on a plate: «к20 12 +2 = 14 · сильный приём (Башня)» under it for 2.6 s (it outlives the fight's fade) */
+  function bindPlate(el, f, who, pl, totals, faces) {
+    var tm = 0;
+    function stop(e) { if (e) e.stopPropagation(); }
+    el.addEventListener('pointerdown', function (e) { stop(e); clearTimeout(tm); tm = setTimeout(function () { plateRaw(el, f, who, pl, totals, faces); }, PLATE.holdMs); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (k) { el.addEventListener(k, function (e) { if (k === 'pointerup') stop(e); clearTimeout(tm); }); });
+    el.addEventListener('contextmenu', function (e) { e.preventDefault(); plateRaw(el, f, who, pl, totals, faces); });
+  }
+  function plateRawText(f, who, pl, totals, faces) {
+    var face = faces ? faces[who === 'att' ? 0 : 1] : null, mod = (f.mods && f.mods[who]) || 0, n = totals ? totals[who] : pl.n;
+    var names = ((f.lines && f.lines[who]) || []).filter(function (l) { return l && l.value; }).map(function (l) {
+      var k = 'sg.line.' + (l.kind || ''), nm = (BC.i18n && BC.i18n.has && BC.i18n.has(k)) ? T(k) : '';
+      return nm ? nm + ' ' + (l.value > 0 ? '+' : '−') + Math.abs(l.value) : '';
+    }).filter(Boolean);
+    var txt = T('sg.plate.raw', { face: face == null ? '?' : face, mod: mod ? (mod > 0 ? '+' : '−') + Math.abs(mod) : '+0', n: n, tier: T('sg.tier.' + (pl.tier || 'common')) });
+    return names.length ? txt + ' · ' + names.join(', ') : txt;
+  }
+  function plateRaw(el, f, who, pl, totals, faces) {
+    if (!dom()) return;
+    rm(F.rawEl);
+    var r = h('div.ff-plate-raw.stroke-sm', { 'data-testid': 'ff-plate-raw', role: 'status' }, plateRawText(f, who, pl, totals, faces));
+    var x = (parseFloat(el.style.left) || 0) + (el.offsetWidth || 0) / 2, y = (parseFloat(el.style.top) || 0) + (el.classList.contains('below') ? -4 : (el.offsetHeight || 0) + 4);
+    r.style.left = Math.round(Math.max(60, Math.min(W() - 60, x))) + 'px'; r.style.top = Math.round(y) + 'px';
+    if (el.classList.contains('below')) r.classList.add('up');
+    F.V.overlay.appendChild(r); F.rawEl = r;
+    try { A().haptic && A().haptic('light'); } catch (e) { /* no vibration */ }
+    setTimeout(function () { if (F.rawEl === r) { rm(r); F.rawEl = null; } }, PLATE.rawMs);
   }
 
   // ---------------------------------------------------------------- score fly, crowns, floats
@@ -1177,6 +1286,7 @@
     Object.keys(F.thrLanes).forEach(function (k) { clearTimeout(F.thrLanes[k].t); F.thrLanes[k].els.forEach(rm); }); F.thrLanes = {};
     Object.keys(F.grace).forEach(function (k) { rm(F.grace[k]); }); F.grace = {};
     if (F.tickEl) { rm(F.tickEl); F.tickEl = null; }
+    if (F.rawEl) { rm(F.rawEl); F.rawEl = null; }
     F.shakeG.reset(); if (F.sgate) F.sgate.reset();
     F.ko = { p1: [], p2: [] };
   }
@@ -1194,6 +1304,7 @@
     quip: quip, banner: banner, countdown: countdown, tick: tick, emote: emote, kingHit: kingHit, threat: threat, shake: shake, streak: streak,
     recruit: recruit, duel: duel, busyIds: busyIds, clear: clear, EMOTES: EMO,
     _: { F: function () { return F; }, timeline: timeline, placeDice: placeDice, quipGate: quipGate, bannerQueue: bannerQueue, shakeGate: shakeGate, soundGate: soundGate,
-      norm: norm, quipPri: quipPri, bubblePlace: bubblePlace, rectsHit: rectsHit, streakRate: streakRate, BANNER_PRI: BANNER_PRI, QUIP: QUIP, lockMs: lockMs, RT_T: RT_T, CLASSIC_T: CLASSIC_T, RT_BASE: RT_BASE, SPIN_MS: SPIN_MS, DUEL_T: DUEL_T, THREAT_MS: THREAT_MS, laneSquares: laneSquares, isCompact: isCompact, POOL_MAX: POOL_MAX }
+      norm: norm, quipPri: quipPri, bubblePlace: bubblePlace, rectsHit: rectsHit, streakRate: streakRate, BANNER_PRI: BANNER_PRI, QUIP: QUIP, lockMs: lockMs, RT_T: RT_T, CLASSIC_T: CLASSIC_T, RT_BASE: RT_BASE, SPIN_MS: SPIN_MS, DUEL_T: DUEL_T, THREAT_MS: THREAT_MS, laneSquares: laneSquares, isCompact: isCompact, POOL_MAX: POOL_MAX,
+      platePlace: platePlace, plateRawText: plateRawText, PLATE: PLATE }
   } };
 });
