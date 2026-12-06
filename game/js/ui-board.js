@@ -622,6 +622,12 @@
       if (!V.rings) { V.rings = h('div.b-rings', { 'aria-hidden': 'true' }); el.insertBefore(V.rings, unitLayer); }
       return V.rings;
     };
+    /** the attack-lane layer (js/ui-field.js): lane tiles, the attacker's outline and the dark-red target square — under the
+        troops (so the pieces stay readable on their tinted squares), above the squares; made on first use */
+    V.laneLayer = function () {
+      if (!V.lanes) { V.lanes = h('div.b-lanes', { 'aria-hidden': 'true' }); el.insertBefore(V.lanes, unitLayer); }
+      return V.lanes;
+    };
     /** a local hit-stop: the running animations of these units freeze for ms, then go on (other fights keep moving) */
     V.hitStop = function (ids, ms) {
       var an = [];
