@@ -435,7 +435,8 @@
 
   var VIEWS = ['cinematic', 'hybrid', 'classic'];
   var SETTINGS0 = { v: 1, volume: 0.7, muted: false, vibration: true, speed: 'normal', reducedMotion: false, view: 'cinematic', cries: false, battleAuto: 2,
-    boardMode: 'v1', advisor: true, mech: 'v3', play: 'classic', autoPace: 'normal', autoView: 'key' };
+    boardMode: 'v1', advisor: true, mech: 'v3', play: 'classic', autoPace: 'normal', autoView: 'key',
+    rtDeck: null, rtAutoCards: true, rtEnemyEmotes: true };   // V5 real time: the deck (8 card ids or null = default), the leak guard, enemy emotes
   function normView(v) { return VIEWS.indexOf(v) >= 0 ? v : 'cinematic'; }
   /* V5:board — board mode V1 (one view for everyone) / V2 (the side to move turns into chess pieces, the rest stay heroes) */
   var BOARD_MODES = ['v1', 'v2'];
@@ -586,7 +587,7 @@
   }
 
   // ================================================================== router
-  var ROUTES = ['hub', 'match', 'results', 'army', 'campaign', 'settings', 'howto', 'tutorial', 'games'];
+  var ROUTES = ['hub', 'match', 'results', 'army', 'campaign', 'settings', 'howto', 'tutorial', 'games', 'rt'];
   var current = null, currentName = null, routeParams = {};
   function parseHash() {
     var h0 = (win().location && win().location.hash || '').replace(/^#\/?/, '').split('?')[0];
@@ -632,7 +633,9 @@
     appEl.className = 'app route-' + name;
     currentName = name;
     if (name === 'match' && !M.state) { if (!M.resume()) { name = 'hub'; currentName = 'hub'; appEl.className = 'app route-hub'; } }
+    if (name === 'rt' && !(routeParams.rt && routeParams.rt.rs && !routeParams.rt.rs.over)) { name = 'hub'; currentName = 'hub'; appEl.className = 'app route-hub'; }   // V5: a real-time match is never saved
     var mod = name === 'campaign' ? (BC.uiCampaign && BC.uiCampaign.mount ? BC.uiCampaign : null)
+            : name === 'rt' ? (BC.rtui && BC.rtui.screen ? BC.rtui.screen : null)
             : name === 'games' ? (BC.hub && BC.hub.screen ? BC.hub.screen : null)
             : (BC.screens && BC.screens[name]);
     if (!mod) { mod = BC.screens.hub; currentName = 'hub'; appEl.className = 'app route-hub'; }
@@ -769,6 +772,7 @@
     var rival = opts.rival && opts.rival !== 'random' && ids.indexOf(opts.rival) >= 0 && opts.rival !== army ? opts.rival : randomRival(army, seed);
     var tier = tierFor(), mech = tier === 'v4' ? M.mech() : 'v1';
     var autoPlay = kind === 'quick' && !hot && tier === 'v4' && normPlay(settings.play) === 'auto';   // Hybrid Auto: Quick vs AI only, on V3 rules
+    if (autoPlay && BC.rt && BC.rtui) { M.startRT({ army: army, rival: rival, opponent: opts.opponent && opts.opponent !== 'hotseat' ? opts.opponent : 'veteran', seed: seed }); return; }   // V5: «Автобитва» is real time
     if (autoPlay) mech = 'v3';
     var first = E().coinFlip(seed);
     // V2 (docs/V2-mechanics.md §6): the Kings' roll decides who moves first, so the player always holds p1 (the bottom)
@@ -782,6 +786,41 @@
     if (BC.data.TIERS[tier] && BC.data.TIERS[tier].cards) { cfg.decks = { p1: deckFor(armies.p1), p2: deckFor(armies.p2) }; }
     var st = E().newMatch(cfg);
     M.begin(st, { kind: kind, opponent: hot ? 'hotseat' : ai[aiSide], army: army, rival: rival, humanSide: humanSide }, M.preludeFor(cfg, st, { roll: true }));
+  };
+  /** V5 «Автобитва» in real time (js/rt.js + js/ui-rt.js): both armies act at once; no turns, no save, no watchdog.
+   *  The player is always p1 (the bottom); the AI plays its level's deck, the player the deck from settings.rtDeck. */
+  M.startRT = function (o) {
+    o = o || {};
+    if (M.state && !M.state.over && !M.prelude) M.save();             // a classic match in progress keeps its save
+    M._aiToken++; autoCancel(); M.unpause && M.unpause();
+    M.state = null; M.prelude = null; M.busy = false; M._playing = false;
+    var lvl = ['rookie', 'veteran', 'warlord'].indexOf(o.opponent) >= 0 ? o.opponent : 'veteran';
+    var deck = BC.data.rtDeck(settings.rtDeck || BC.data.RT_DECKS.default);
+    var rs = BC.rt.create({ seed: o.seed >>> 0, armies: { p1: o.army, p2: o.rival }, ai: { p1: null, p2: lvl }, human: ['p1'],
+      decks: { p1: deck }, autoCards: settings.rtAutoCards === false ? 'off' : 'guard' });
+    var meta = { kind: 'quick', opponent: lvl, army: o.army, rival: o.rival, humanSide: 'p1', rt: true, startedAt: Date.now() };
+    go('rt', { rs: rs, meta: meta });
+    return rs;
+  };
+  /** the end of a real-time match: progress, the V6 barracks record, then the results screen (with the RT stats in meta.rt) */
+  M.finishRT = function (rs, meta) {
+    var s = rs.s, o = rs.over || {}, won = o.winner === 'p1';
+    meta = Object.assign({}, meta || {}, { rt: { stats: rs.stats.p1, foe: rs.stats.p2, reason: o.reason, score: o.score, t: rs.t } });
+    progress.matches++;
+    if (won) { progress.wins++; progress.lossStreak = 0; } else progress.lossStreak = (progress.lossStreak || 0) + 1;
+    saveProgress();
+    if (BC.meta && BC.meta.recordMatch) {
+      try {
+        var rec = BC.meta.recordMatch(BC.meta.load(), { game: 'chess', result: won ? 'win' : 'loss',
+          difficulty: { rookie: 'easy', veteran: 'normal', warlord: 'hard' }[meta.opponent] || 'normal',
+          opponent: (s.cfg.armies && s.cfg.armies.p2) || null, captures: o.score ? o.score.p1 : 0, heroes: [] }, Date.now());
+        if (rec.ok) { BC.meta.save(rec.state); meta.v6 = { reward: rec.reward, levelUps: rec.levelUps, unlocks: rec.unlocks }; }
+      } catch (e) { console.warn('v6 meta', e); }
+    }
+    var kos = {}; Object.keys(rs.stats.p1.mvp || {}).forEach(function (id) { kos[id] = rs.stats.p1.mvp[id]; });
+    Object.keys(rs.stats.p2.mvp || {}).forEach(function (id) { kos[id] = rs.stats.p2.mvp[id]; });
+    go('results', { state: s, human: 'p1', win: won, draw: false, stats: { kos: kos, attacks: 0 }, meta: meta, rankUps: [], tutorial: false,
+      unlockedCards: false, lossStreak: progress.lossStreak, kind: 'quick' }, { replace: true });
   };
   /* V2 (docs/V2-mechanics.md §5–§6): the pre-match prelude — the General's gifts (each human side on its screen, the AI side
      placed by E.autoGifts) and the Kings' roll (cfg.first). The match is begun on a gift-less preview state; nothing moves,
@@ -862,7 +901,7 @@
     };
     if (w && typeof w.requestIdleCallback === 'function') w.requestIdleCallback(go, { timeout: 1500 }); else setTimeout(go, 300);
   }
-  function validSave(s) { return !!(s && s.state && !s.state.over && s.state.cfg && (!BC.data.TIERS.v4 || s.state.cfg.tier === 'v4') && BC.data.BOARDS[s.state.cfg.board] && (s.state.size || 8) === 8); }
+  function validSave(s) { return !!(s && s.state && !s.state.over && s.state.cfg && !s.state.cfg.rt && (!BC.data.TIERS.v4 || s.state.cfg.tier === 'v4') && BC.data.BOARDS[s.state.cfg.board] && (s.state.size || 8) === 8); }
   M.resume = function () {
     var s = load(KEYS.match, MATCH_V);
     if (!validSave(s)) return false;

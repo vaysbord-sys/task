@@ -60,7 +60,7 @@
     saveSetup(st);
     var rv = st.rival === 'random' && st.shown && st.shown !== st.army ? st.shown : st.rival;   // V41 N1: the rival you saw
     M().start({ kind: kind || 'quick', opponent: st.opponent, army: st.army, rival: rv });
-    A().go('match', {}, { replace: false });
+    if (A().current() !== 'rt') A().go('match', {}, { replace: false });   // V5: «Автобитва» went to its own real-time screen
   }
   function startLesson(id, army) {
     M().start({ kind: 'lesson', lesson: id, army: army || setup().army });
@@ -286,8 +286,12 @@
     games.appendChild(h('span.btn-label.stroke', T('hub.games')));
     // Hybrid Auto: the GAME MODE choice before the match — [♟ Classic] [⚡ Hybrid Auto], what it means under it
     var playD = h('small.play-d', { 'data-testid': 'play-d' }, T('play.' + A().normPlay(A().settings.play) + '.d'));
-    var playRow = h('div.hub-play', ui().playSeg('hub-playseg'), playD);
-    ui().live(playD, 'bc:play', function () { playD.textContent = T('play.' + A().normPlay(A().settings.play) + '.d'); });
+    // V5 real time: the deck chip under the mode switch (only in «Автобитва»)
+    var deckChip = h('button.chip.hub-rtdeck', { type: 'button', 'data-testid': 'rt-deck', onClick: function () { A().sound('tap'); if (BC.rtui && BC.rtui.deckSheet) BC.rtui.deckSheet(); } }, '🂠 ' + T('rt.deck'));
+    var deckVis = function () { deckChip.hidden = A().normPlay(A().settings.play) !== 'auto' || !(BC.rtui && BC.rtui.deckSheet); };
+    deckVis();
+    var playRow = h('div.hub-play', ui().playSeg('hub-playseg'), playD, deckChip);
+    ui().live(playD, 'bc:play', function () { playD.textContent = T('play.' + A().normPlay(A().settings.play) + '.d'); deckVis(); });
     var center = h('div.hub-center.hub-thumb',
       diff,
       play,
@@ -692,6 +696,11 @@
     if (au && !hot) info.appendChild(h('div.res-auto', { 'data-testid': 'res-auto' },     // Hybrid Auto: what your hand and your orders did
       h('div.res-auto-t', '⚡ ' + T('auto.res', { hand: au.hand || 0, auto: au.auto || 0, t: au.targets || 0 })),
       h('div.res-auto-k', T('auto.res2', { hk: au.handKills || 0, ok: au.orderKills || 0, t: au.targets || 0 }))));
+    var rtm = r.meta && r.meta.rt && r.meta.rt.stats;
+    if (rtm && !hot) info.appendChild(h('div.res-auto.res-rt', { 'data-testid': 'res-rt' },     // V5 real time: the reason, the eaten score and your card play
+      h('div.res-auto-t', '♛ ' + T('rt.reason.' + (r.meta.rt.reason || 'time')) + (r.meta.rt.score ? ' · ' + T('rt.score') + ' ' + r.meta.rt.score.p1 + ' : ' + r.meta.rt.score.p2 : '')),
+      h('div.res-auto-k', T('rt.res.cards') + ' ' + (rtm.cards || 0) + ' · ' + T('rt.res.orders') + ' ' + (rtm.orders || 0) + ' · ' + T('rt.res.best') + ' ' + (rtm.best || 0) +
+        ' · ' + T('rt.res.wasted') + ' ' + (rtm.wasted || 0))));
     root.appendChild(info);
     root.appendChild(podium);
     var col = h('div.res-col');

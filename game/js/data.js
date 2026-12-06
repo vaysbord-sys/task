@@ -252,10 +252,10 @@
    *  'area' (a 3×3 centre, b2–g7), 'plus' (a 5-tile plus, any centre), 'enemy' (an enemy piece), 'own' (an own non-King piece),
    *  'none' (no target: drop it anywhere / tap twice). icon = the card glyph; names are i18n card.<id>. */
   const RT_CARDS = {
-    pawn:     { id: 'pawn',     type: 'drop',  cost: 2, cls: 'P', target: 'drop',  icon: 'P' },
-    knight:   { id: 'knight',   type: 'drop',  cost: 4, cls: 'N', target: 'drop',  icon: 'N' },
-    rook:     { id: 'rook',     type: 'drop',  cost: 5, cls: 'R', target: 'drop',  icon: 'R' },
-    queen:    { id: 'queen',    type: 'drop',  cost: 7, cls: 'Q', target: 'drop',  icon: 'Q' },
+    pawn:     { id: 'pawn',     type: 'drop',  cost: 2, cls: 'P', target: 'drop',  icon: '♟' },
+    knight:   { id: 'knight',   type: 'drop',  cost: 4, cls: 'N', target: 'drop',  icon: '♞' },
+    rook:     { id: 'rook',     type: 'drop',  cost: 5, cls: 'R', target: 'drop',  icon: '♜' },
+    queen:    { id: 'queen',    type: 'drop',  cost: 7, cls: 'Q', target: 'drop',  icon: '♛' },
     volley:   { id: 'volley',   type: 'spell', cost: 3, target: 'area', shape: '3x3', icon: '🏹' },
     fireball: { id: 'fireball', type: 'spell', cost: 4, target: 'plus', shape: 'plus', finish: true, icon: '🔥' },
     heal:     { id: 'heal',     type: 'spell', cost: 3, target: 'area', shape: '3x3', friendly: true, icon: '✚' },

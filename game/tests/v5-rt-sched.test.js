@@ -182,3 +182,15 @@ test('no peek: the AI card brain ignores the opponent hand and elixir', () => {
   rs.elix.p1 = X.ELIXIR.max * X.ELIXIR.regenMs;
   assert.equal(JSON.stringify(A.cards(rs, 'p2', 'veteran')), before);
 });
+
+test('event contract: a fresh seed-7 run emits every event type in tests/fixtures/rt-events.json with the same fields', () => {
+  const fx = require('./fixtures/rt-events.json');
+  const r = RT.run({ seed: 7, ai: { p1: null, p2: 'veteran' }, human: ['p1'] }, { p1: 'good' });
+  const first = {};
+  r.events.forEach(e => { if (!first[e.t]) first[e.t] = e; });
+  Object.keys(fx.samples).forEach(t => {
+    assert.ok(first[t], 'event type ' + t);
+    Object.keys(fx.samples[t]).forEach(k => assert.ok(k in first[t], t + '.' + k));
+  });
+  ['rtFight', 'rtMove', 'rtDrop', 'rtCast', 'rtCard', 'rtScore', 'rtEnd'].forEach(t => assert.ok(fx.samples[t], 'fixture has ' + t));
+});
