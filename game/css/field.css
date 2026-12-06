@@ -1,0 +1,155 @@
+/* field.css — V5 fights on the board (js/ui-field.js): d20 chips with totals over the squares, square tints, the tether,
+   result words, the K.O. puff, quip bubbles, banners, the "+1" flyer, King grace, threat marks, spell footprints, the
+   real-time readiness rings and the Classic attack chip row. Team colours come from tokens.css. Transform + opacity only. */
+.b-fx .ff-die, .b-fx .ff-word, .b-fx .ff-bub, .b-fx .ff-puff, .b-fx .ff-threat, .b-fx .ff-dust{ will-change:transform, opacity; }
+
+/* ---- the d20 chip: a hexagon in the army colour (::before), a lighter facet (::after), white numerals ---- */
+.ff-die{ --dc:var(--purple); --dc-hi:var(--purple-hi); position:absolute; left:0; top:0; width:calc(var(--sq, 48px) * .62); height:calc(var(--sq, 48px) * .62);
+  transform:translate(-50%,-50%); z-index:6; pointer-events:none; display:flex; align-items:center; justify-content:center;
+  filter:drop-shadow(0 3px 4px rgba(10,2,30,.45)); transition:filter .12s; }
+.ff-die[data-team="tk"]{ --dc:var(--tk); --dc-hi:var(--tk-hi); }
+.ff-die[data-team="mr"]{ --dc:var(--mr-lo); --dc-hi:var(--mr); }
+.ff-die[data-team="cn"]{ --dc:var(--cn-lo, #0B5E3A); --dc-hi:var(--cn, #1FA463); }
+.ff-die[data-team="npc"]{ --dc:#4B4466; --dc-hi:#8A82A8; }
+.ff-die::before, .ff-die::after{ content:''; position:absolute; inset:0; clip-path:polygon(50% 0, 93% 25%, 93% 75%, 50% 100%, 7% 75%, 7% 25%); }
+.ff-die::before{ background:linear-gradient(160deg, var(--dc-hi) 0%, var(--dc) 70%); }
+.ff-die::after{ inset:22% 24% 30%; clip-path:polygon(50% 0, 100% 100%, 0 100%); background:rgba(255,255,255,.18); }
+.ff-die.king{ width:calc(var(--sq, 48px) * .8); height:calc(var(--sq, 48px) * .8); }
+.ff-die.king::before{ background:linear-gradient(160deg, #FFE08A 0%, var(--gold) 45%, var(--gold-lo) 100%); }
+.ff-die.king::after{ inset:3px; clip-path:polygon(50% 0, 93% 25%, 93% 75%, 50% 100%, 7% 75%, 7% 25%); background:linear-gradient(160deg, var(--dc-hi) 0%, var(--dc) 70%); }
+.ff-die.mini{ width:calc(var(--sq, 48px) * .44); height:calc(var(--sq, 48px) * .44); }
+.ff-face, .ff-total{ position:relative; z-index:1; color:#fff; font:900 13px/1 var(--f-display); letter-spacing:-.3px;
+  -webkit-text-stroke:2px rgba(21,6,48,.85); paint-order:stroke fill; font-variant-numeric:tabular-nums; }
+.ff-die.landed .ff-face{ font-size:16px; }
+.ff-die.mini .ff-face{ font-size:11px; }
+.ff-total{ display:none; font-size:22px; }
+.ff-die.tot .ff-face{ display:none; }
+.ff-die.tot .ff-total{ display:block; }
+.ff-die.win{ filter:drop-shadow(0 0 7px rgba(255,201,60,.95)) drop-shadow(0 3px 4px rgba(10,2,30,.45)); }
+.ff-die.win .ff-total{ color:#FFE58A; }
+.ff-die.lose{ filter:grayscale(1) drop-shadow(0 2px 3px rgba(10,2,30,.4)); opacity:.6; }
+.ff-mod{ position:absolute; left:50%; top:-14px; z-index:2; font:900 13px/1 var(--f-display); color:#9FF0C8; -webkit-text-stroke:2px rgba(21,6,48,.85); paint-order:stroke fill; white-space:nowrap; }
+.ff-mod.dn{ color:#FF9AAE; }
+.ff-eq{ position:absolute; left:50%; bottom:-15px; transform:translateX(-50%); font:900 14px/1 var(--f-display); font-style:normal; color:#fff; -webkit-text-stroke:2px rgba(21,6,48,.85); paint-order:stroke fill; }
+.ff-lines{ position:absolute; left:50%; top:calc(100% + 4px); transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:2px; z-index:3; transition:opacity .2s; }
+.ff-lines.out{ opacity:0; }
+.ff-line{ font:800 10px/1.15 var(--f-ui); color:#fff; background:rgba(21,6,48,.82); border-radius:6px; padding:1px 5px; white-space:nowrap; }
+.ff-line.up{ color:#9FF0C8; } .ff-line.dn{ color:#FF9AAE; }
+/* the lower die steps aside for the other fight's (placeDice); a lost die never covers a total */
+.ff-die.lose{ z-index:5; } .ff-die.win{ z-index:7; }
+
+/* ---- square tints and the tether ---- */
+.ff-tint{ position:absolute; pointer-events:none; z-index:1; border-radius:4px; opacity:.55; }
+.ff-tint.att{ background:var(--hl-select); }
+.ff-tint.att[data-team="tk"]{ background:rgba(124,58,237,.38); } .ff-tint.att[data-team="mr"]{ background:rgba(255,159,28,.42); } .ff-tint.att[data-team="cn"]{ background:rgba(31,164,99,.4); }
+.ff-tint.def{ background:rgba(229,72,77,.45); }
+.ff-tether{ position:absolute; height:2px; margin-top:-1px; transform-origin:0 50%; z-index:4; pointer-events:none; background:var(--purple-hi); opacity:.75; border-radius:1px; }
+.ff-tether[data-team="tk"]{ background:var(--tk-hi); } .ff-tether[data-team="mr"]{ background:var(--mr); } .ff-tether[data-team="cn"]{ background:var(--cn-hi, #6EE7B7); }
+.ff-tether.arrow{ height:3px; background:linear-gradient(90deg, transparent, #fff 70%, var(--gold)); opacity:1; }
+.ff-tether.threat{ background:#ff3b3b; opacity:.5; }
+
+/* ---- result words and floats ---- */
+.ff-word{ position:absolute; left:0; top:0; transform:translate(-50%,-50%); z-index:8; pointer-events:none; white-space:nowrap; font:900 15px/1 var(--f-display); color:#fff; }
+.ff-word.ko{ font-size:13px; letter-spacing:.3px; padding:3px 8px 4px; border-radius:7px; background:#E5484D; box-shadow:0 2px 0 #8E1F2B, 0 4px 10px rgba(0,0,0,.35); rotate:-6deg; -webkit-text-stroke:0; }
+.ff-word.dmg{ color:var(--heart); font-size:16px; }
+.ff-word.dmg.big{ font-size:21px; }
+.ff-word.miss{ color:#D9D2EE; font-size:13px; }
+.ff-word.joins{ color:var(--gold); font-size:14px; }
+.ff-word.heal{ color:#6EF0A6; } .ff-word.bind{ color:#BFD7FF; font-size:18px; } .ff-word.info{ color:#fff; font-size:13px; }
+
+/* ---- K.O. dust puff ---- */
+.ff-puff{ position:absolute; left:0; top:0; width:0; height:0; z-index:7; pointer-events:none; }
+.ff-puff i{ position:absolute; left:-6px; top:-6px; width:12px; height:12px; border-radius:50%; background:rgba(236,230,250,.9); animation:ffPuff .3s cubic-bezier(.22,1,.36,1) forwards; }
+.ff-puff i:nth-child(odd){ width:9px; height:9px; background:rgba(200,190,225,.85); }
+@keyframes ffPuff{ from{ transform:translate(0,0) scale(.6); opacity:1; } to{ transform:translate(var(--dx), var(--dy)) scale(1.4); opacity:0; } }
+
+/* ---- quip bubbles (≤ 2, tiny) and emotes ---- */
+.ff-bub{ --tx:50%; position:absolute; left:0; top:0; z-index:9; pointer-events:auto; max-width:132px; padding:4px 7px 5px; border-radius:9px;
+  background:#fff; color:var(--bg-1); font:800 11px/1.25 var(--f-ui); box-shadow:0 3px 10px rgba(10,2,30,.35), inset 3px 0 0 var(--bub-c, var(--purple));
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; animation:ffBubIn .16s var(--ease-spring) both; }
+.ff-bub[data-team="tk"]{ --bub-c:var(--tk); } .ff-bub[data-team="mr"]{ --bub-c:var(--mr); } .ff-bub[data-team="cn"]{ --bub-c:var(--cn, #1FA463); }
+.ff-bub::after{ content:''; position:absolute; left:calc(var(--tx) - 5px); bottom:-5px; border:5px solid transparent; border-bottom:0; border-top-color:#fff; }
+.ff-bub.below::after{ bottom:auto; top:-5px; border-top:0; border-bottom:5px solid #fff; }
+.ff-bub{ overflow:visible; }
+.ff-bub .ff-bub-t{ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.ff-bub.emote{ display:flex; align-items:center; gap:5px; font-size:12px; }
+.ff-bub-i{ font-size:18px; line-height:1; }
+.ff-bub.out{ opacity:0; transform:scale(.9); transition:opacity .16s, transform .16s; }
+@keyframes ffBubIn{ from{ transform:scale(.6); opacity:0; } to{ transform:scale(1); opacity:1; } }
+
+/* ---- banners (1 s, one at a time) over the board ---- */
+.ff-banner{ position:absolute; left:50%; top:46%; width:70%; transform:translate(-50%,-50%); z-index:70; pointer-events:none; text-align:center;
+  padding:10px 12px 12px; border-radius:14px; font:900 clamp(18px, calc(var(--bs, 360px) * .07), 36px)/1.08 var(--f-display); color:#fff;
+  background:linear-gradient(180deg, rgba(38,16,92,.92), rgba(15,4,36,.92)); box-shadow:0 10px 30px rgba(0,0,0,.45), inset 0 0 0 2px rgba(255,201,60,.55); }
+.ff-banner.double{ box-shadow:0 10px 30px rgba(0,0,0,.45), inset 0 0 0 2px var(--spirit); color:var(--spirit-hi); }
+.ff-banner.ot{ box-shadow:0 10px 30px rgba(0,0,0,.45), inset 0 0 0 2px #FF5E3A; color:#FFD0B8; }
+.ff-banner.kingFalls{ background:linear-gradient(180deg, rgba(120,12,26,.94), rgba(40,4,12,.94)); box-shadow:0 10px 30px rgba(0,0,0,.5), inset 0 0 0 2px #FF4D6D; }
+.ff-banner.time, .ff-banner.duel{ color:var(--gold); }
+.ff-banner.super{ color:#FFE58A; font-size:clamp(16px, calc(var(--bs, 360px) * .06), 30px); }
+.ff-banner.streak{ width:auto; min-width:46%; font-size:clamp(16px, calc(var(--bs, 360px) * .06), 30px); color:var(--gold); }
+.ff-banner.streak.foe{ color:#FF9AAE; }
+.ff-banner.count{ width:auto; background:none; box-shadow:none; padding:0; font-size:clamp(56px, calc(var(--bs, 360px) * .22), 110px); color:var(--gold); }
+.ff-banner.count.go{ font-size:clamp(34px, calc(var(--bs, 360px) * .13), 64px); color:#fff; }
+.ff-tick{ position:absolute; left:50%; top:46%; transform:translate(-50%,-50%); z-index:65; pointer-events:none; font:900 clamp(60px, calc(var(--bs, 360px) * .3), 140px)/1 var(--f-display); color:#fff; opacity:.4; }
+
+/* ---- "+1" to the crown, the double-kill toast ---- */
+.ff-fly{ position:fixed; left:0; top:0; z-index:9000; pointer-events:none; transform:translate(-50%,-50%); font:900 22px/1 var(--f-display); color:var(--gold); }
+.ff-fly.foe{ color:#FF5A6E; }
+.ff-toast{ position:fixed; z-index:9000; pointer-events:none; transform:translate(-50%,0); font:900 13px/1 var(--f-display); color:var(--gold); white-space:nowrap;
+  background:rgba(21,6,48,.85); padding:4px 9px; border-radius:9px; }
+
+/* ---- King: grace shield, cracked hearts; threat telegraph ---- */
+.ff-grace{ position:absolute; z-index:3; pointer-events:none; border-radius:50%; box-shadow:inset 0 0 0 3px rgba(255,201,60,.9), 0 0 14px rgba(255,201,60,.65);
+  animation:ffGrace .9s ease-in-out infinite alternate; }
+.ff-grace.queen{ animation:ffGrace .3s ease-out 2 alternate; }
+@keyframes ffGrace{ from{ opacity:.65; transform:scale(.92); } to{ opacity:1; transform:scale(1.04); } }
+.u-hpw.ff-crack{ animation:ffCrack .5s ease-out; }
+.u-hpw.ff-crack .u-bar i{ background:#FF4D6D; }
+@keyframes ffCrack{ 0%,100%{ translate:0 0; } 20%{ translate:-3px 0; } 40%{ translate:3px 0; } 60%{ translate:-2px 0; } 80%{ translate:2px 0; } }
+.ff-threat{ position:absolute; left:0; top:0; z-index:9; pointer-events:none; transform:translate(-50%,-100%); width:20px; height:20px; border-radius:50%;
+  background:#E5484D; color:#fff; font:900 15px/20px var(--f-display); text-align:center; box-shadow:0 0 0 2px #fff, 0 2px 6px rgba(0,0,0,.4); animation:ffThreat .6s ease-in-out infinite alternate; }
+@keyframes ffThreat{ from{ scale:1; } to{ scale:1.18; } }
+
+/* ---- spells and drops ---- */
+.ff-foot{ position:absolute; z-index:2; pointer-events:none; border-radius:5px; background:rgba(255,201,60,.35); animation:ffFoot .7s ease-out both; }
+.ff-foot.fireball{ background:rgba(255,94,58,.5); } .ff-foot.heal{ background:rgba(47,210,122,.42); } .ff-foot.bind{ background:rgba(110,160,255,.42); }
+.ff-foot.volley{ background:rgba(255,255,255,.4); }
+@keyframes ffFoot{ 0%{ opacity:0; transform:scale(.7); } 25%{ opacity:1; transform:scale(1.04); } 70%{ opacity:.8; transform:scale(1); } 100%{ opacity:0; } }
+.ff-dust{ position:absolute; left:0; top:0; z-index:2; width:calc(var(--sq, 48px) * .9); height:calc(var(--sq, 48px) * .3); transform:translate(-50%,-50%); border-radius:50%;
+  box-shadow:0 0 0 3px rgba(236,230,250,.85); pointer-events:none; animation:ffDust .25s ease-out forwards; }
+@keyframes ffDust{ from{ opacity:1; scale:.5; } to{ opacity:0; scale:1.4; } }
+.unit.ff-sup .u-img, .unit.ff-sup .u-cls{ filter:drop-shadow(0 0 3px #FFE58A) drop-shadow(0 0 6px rgba(255,201,60,.85)); }
+
+/* ---- real-time readiness rings (js/ui-rt.js writes --rdy 0..1 once per tick) ---- */
+.b-rings{ position:absolute; inset:0; pointer-events:none; z-index:2; }
+.b-ring{ --rdy:0; --ring-c:#fff; position:absolute; left:0; top:0; width:calc(var(--sq, 48px) * .84); height:calc(var(--sq, 48px) * .3); border-radius:50%;
+  background:conic-gradient(from 180deg, var(--ring-c) calc(var(--rdy) * 360deg), rgba(255,255,255,.16) 0);
+  -webkit-mask:radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px)); mask:radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px)); }
+.b-ring.order{ --ring-c:var(--gold); }
+.b-ring.hold{ animation:ffBreath 1.5s ease-in-out infinite; }
+@keyframes ffBreath{ 0%,100%{ opacity:.55; } 50%{ opacity:1; } }
+
+/* ---- Classic: the attack chip row beside the defender (no window) ---- */
+.ff-chips{ position:absolute; z-index:75; pointer-events:auto; display:flex; flex-direction:column; gap:5px; padding:6px; border-radius:12px;
+  background:rgba(15,4,36,.88); box-shadow:0 8px 22px rgba(0,0,0,.45); animation:ffBubIn .14s var(--ease-spring) both; max-width:220px; }
+.ff-chip{ display:flex; align-items:center; gap:6px; min-height:36px; padding:6px 10px; border:0; border-radius:9px; cursor:pointer; text-align:left;
+  font:800 13px/1.1 var(--f-ui); color:#fff; background:var(--grad-dark); box-shadow:inset 0 -2px 0 rgba(0,0,0,.25); white-space:nowrap; }
+.ff-chip b{ font:900 13px/1 var(--f-display); color:var(--gold); margin-left:auto; padding-left:8px; }
+.ff-chip small{ font:800 11px/1 var(--f-ui); color:var(--text-2); }
+.ff-chip.strike{ background:var(--grad-orange); } .ff-chip.strike b{ color:#fff; }
+.ff-chip.super{ background:var(--grad-spirit); } .ff-chip.super b{ color:#fff; }
+.ff-chip.recruit{ background:var(--grad-teal); } .ff-chip.recruit b{ color:#fff; }
+.ff-chip[disabled]{ opacity:.45; cursor:default; }
+.ff-chip:focus-visible{ outline:3px solid var(--gold); outline-offset:2px; }
+.ff-chips-hint{ font:700 10px/1.2 var(--f-ui); color:var(--text-3); max-width:200px; white-space:normal; padding:0 2px; }
+
+/* the settings row note */
+.set-bview-row .bview-d{ display:block; margin:-4px 0 8px; color:var(--text-3); font:700 12px/1.3 var(--f-ui); }
+.seg.set-bview.off{ opacity:.5; }
+
+html[data-motion="reduced"] .ff-bub, html[data-motion="reduced"] .ff-grace, html[data-motion="reduced"] .ff-threat, html[data-motion="reduced"] .ff-foot,
+html[data-motion="reduced"] .ff-dust, html[data-motion="reduced"] .ff-puff i, html[data-motion="reduced"] .b-ring.hold, html[data-motion="reduced"] .ff-chips{ animation:none; }
+@media (prefers-reduced-motion: reduce){ .ff-bub, .ff-grace, .ff-threat, .ff-foot, .ff-dust, .ff-puff i, .b-ring.hold, .ff-chips{ animation:none; } }
+
+/* the target of a Classic attack while the chip row is up (and during the 250 ms aim beat) */
+.sq.ff-aim { box-shadow: inset 0 0 0 3px var(--ff-aim, #ffd25a); }

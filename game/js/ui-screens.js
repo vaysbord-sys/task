@@ -775,10 +775,25 @@
     };
     playNote();
     ui().live(playD, 'bc:play', playNote);
+    // V5:field — Battles: on board / in window (Auto Battle always fights on the board: the row is disabled there, with a note)
+    var bvSeg = ui().seg(A().BATTLE_VIEWS.map(function (v) { return { v: v, label: T('ff.set.' + v) }; }), A().normBattleView(S.battleView),
+      function (v) { A().setBattleView(v); }, 'set-bview');
+    bvSeg.setAttribute('data-testid', 'set-bview');
+    var bvD = h('small.bview-d', { 'data-testid': 'set-bview-d' });
+    var bvNote = function () {
+      var au = A().normPlay(A().settings.play) === 'auto', cur = A().normBattleView(A().settings.battleView);
+      bvD.textContent = au ? T('ff.set.auto') : T('ff.set.' + cur + '.d');
+      bvSeg.classList.toggle('off', au);
+      Array.prototype.forEach.call(bvSeg.children, function (b) { b.disabled = au; b.setAttribute('aria-pressed', String(b.dataset.v === cur)); });
+    };
+    bvNote();
+    ui().live(bvD, 'bc:play', bvNote);
+    ui().live(bvD, 'bc:battleview', bvNote);
+    var bvRow = h('div.set-bview-row', { 'data-testid': 'set-bview-row' }, row(T('ff.set'), bvSeg, 'wrap bview'), bvD);
     return h('div.set-panel',
       row(T('set.volume'), vol),
       h('div.set-play-row', { 'data-testid': 'set-play-row' }, row(T('play.set'), ui().playSeg('set-play'), 'play'), playD, rulesN),
-      paceRow, viewRow,
+      paceRow, viewRow, bvRow,
       h('div.set-mech-row', row(T('mech.set'), ui().mechSeg('set-mech'), 'mech'), mechD, mechN),   // V2 (docs/V2-mechanics.md): MECHANICS V1 · V2
       row(T('set.view'), view, 'wrap'),
       row(T('bm.set'), ui().boardSeg('set-bm'), 'wrap'),

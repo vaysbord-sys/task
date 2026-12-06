@@ -308,8 +308,14 @@
       var b = u.bdgs.querySelector('.k-' + kind) || u.bdgs;
       return b.getBoundingClientRect();
     };
-    /** keyed sync of units to a state (no animation; moved units jump) */
-    V.setState = function (state) {
+    /** keyed sync of units to a state (no animation; moved units jump).
+        V5 on-board fights (js/ui-field.js): o.hold = [ids] — those sprites stay exactly where and as they are (a K.O.'d
+        defender is not removed, an attacker that moved in does not jump) until the fight releases them; the next setState
+        without them snaps the board to the true state. */
+    V.setState = function (state, o) {
+      var hold = {};
+      ((o && o.hold) || []).forEach(function (id) { hold[id] = true; });
+      V.held = hold;
       V.state = state;
       if (V.N !== state.size || V.bottom !== (BC.match.bottomSide ? BC.match.bottomSide() : 'p1')) {
         V.N = state.size;
@@ -324,11 +330,13 @@
         var p = state.board[i]; if (!p) continue;
         var sq = U().idxToSq(i, state.size);
         occ[sq] = p.side === 'npc' ? 'npc' : ui().team(p.side, state) + (p.side === V.bottom ? ' own' : ' foe');
+        if (hold[p.id] && V.units[p.id]) { seen[p.id] = true; continue; }   // V5: a fight still owns this sprite
         var u = V.units[p.id] || (V.units[p.id] = makeUnit(p));
         u.el.classList.remove('gone'); u.hpw.classList.remove('gone'); u.st.classList.remove('gone');
         updUnit(u, p, sq, state);
         seen[p.id] = true;
       }
+      Object.keys(hold).forEach(function (id) { if (V.units[id]) seen[id] = true; });
       // round 5 (owner): the square under each piece takes a soft tone of its army colour (NPCs grey) — replaces the ellipse
       Object.keys(V.squares).forEach(function (q) { var o = occ[q] || ''; if ((V.squares[q].dataset.occ || '') !== o) { if (o) V.squares[q].dataset.occ = o; else delete V.squares[q].dataset.occ; } });
       Object.keys(V.units).forEach(function (id) {
@@ -600,6 +608,38 @@
           { duration: 1100, easing: 'ease-out' });
       });
     };
+    // ---------------------------------------------------------------- V5 on-board fights (js/ui-field.js) hooks
+    /** V.anchor(idOrSq) → {x, y, sq, r, c, s}: the centre of the square's top edge in board px (the fx layer's frame) */
+    V.anchor = function (k) {
+      if (!k || !V.N) return null;
+      var sq = V.units[k] ? V.units[k].sqName : (V.squares[k] ? k : null);
+      if (!sq) return null;
+      var p = V.xy(sq);
+      return { x: p.x + V.sq / 2, y: p.y, sq: sq, r: p.r, c: p.c, s: V.sq };
+    };
+    /** the readiness-ring layer (real-time mode): under the troops, above the squares; made on first use */
+    V.ringLayer = function () {
+      if (!V.rings) { V.rings = h('div.b-rings', { 'aria-hidden': 'true' }); el.insertBefore(V.rings, unitLayer); }
+      return V.rings;
+    };
+    /** a local hit-stop: the running animations of these units freeze for ms, then go on (other fights keep moving) */
+    V.hitStop = function (ids, ms) {
+      var an = [];
+      (ids || []).forEach(function (id) {
+        var u = V.units[id]; if (!u || !u.el.getAnimations) return;
+        try { an = an.concat(u.el.getAnimations({ subtree: true })); } catch (e) { /* old engine */ }
+      });
+      an.forEach(function (a) { try { a.pause(); } catch (e) { /* finished */ } });
+      setTimeout(function () { an.forEach(function (a) { try { if (a.playState === 'paused') a.play(); } catch (e) { /* gone */ } }); }, Math.max(0, ms || 0));
+      return an.length;
+    };
+    /** redraw one unit from a state (default V.state) where it stands now — a fight ticks the hearts at its result beat */
+    V.syncUnit = function (id, state) {
+      var st = state || V.state, u = V.units[id]; if (!u || !st) return false;
+      for (var i = 0; i < st.board.length; i++) { var p = st.board[i]; if (p && p.id === id) { updUnit(u, p, u.sqName || U().idxToSq(i, st.size), st); return true; } }
+      return false;
+    };
+    V.unitHpw = function (id) { return V.units[id] ? V.units[id].hpw : null; };
     V.unitEl = function (id) { return V.units[id] ? V.units[id].el : null; };
     V.unitPiece = function (id) { return V.units[id] ? V.units[id].piece : null; };
     V.overlay = over;

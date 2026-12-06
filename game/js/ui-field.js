@@ -1,0 +1,1015 @@
+/* ui-field.js — V5 fights on the board (BC.field). No popup window: two d20 roll right above the attacker's and the
+   defender's squares, the totals with their bonuses float above each die so the winner is obvious, the attacker lunges,
+   hit-stop, flash, a light board shake, «−1 ❤» floats; a K.O. is a dust puff, the piece tips over and fades, "+1" flies to
+   the killer's crown. Quip bubbles are tiny and few (≤ 2 on the board), big moments get a 1 s banner over the board.
+   Used by every V3-rule match: Classic (turn-based; js/ui-fx.js play() awaits fight()) and the real-time Auto Battle
+   (js/ui-rt.js, fire-and-forget; several fights at once, each its own timeline).
+
+   API (every call is a no-op without a DOM, so node tests run):
+     attach(view, {mode:'rt'|'classic', lang, reduced, hud, crown(side) → el}) · detach()
+     fight(ev, {lateMs, speedK, mode, state}) → Promise   ev = an rtFight event or a raw engine 'combat' event
+     cast(ev) → Promise · drop(ev) · float(idOrSq, text, cls) · scoreFly(fromSq, side)
+     quip(pieceId, text, {pri, kind}) → bool · banner(key, vars, {pri}) → Promise · countdown(n) → Promise · tick(n)
+     emote(side, key, anchorId) · kingHit(side, hp, graceMs) · threat(targetId, attId, on) · shake(px, ms) · streak(side, n)
+     recruit(ev, o) → Promise · duel(duelEv, o) → Promise          (Classic: Recruit and the King's Duel on the board)
+     busyIds() → string[] · clear()
+     _: { timeline(mode, reduced, compact), placeDice(rects, active, o), quipGate(now, st, req), bannerQueue(), shakeGate(),
+          soundGate(), norm(ev), quipPri(piece, bottom), streakRate(n), BANNER_PRI, lockMs() }        (pure, testable)
+
+   Real time: call fight(ev) BEFORE V.setState(state, {hold: BC.field.busyIds()}) — fight() registers its two ids at once;
+   the sprites stay put until the fight releases them (1200 ms, = D.RT_V5.FIGHT.ms), then the board snaps to the true state.
+   UI settings (speed, reduced motion) change visuals only; the real-time lock never scales. */
+(function (root, factory) {
+  var api = factory(root.BC || {});
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.BC = Object.assign(root.BC || {}, api);
+})(typeof self !== 'undefined' ? self : this, function (BC) {
+  'use strict';
+  if (!BC.engine && typeof global !== 'undefined' && global.BC) BC = global.BC;     // node tests: the shared namespace
+
+  // ================================================================== pure parts
+  /** the real-time fight lock (ms): D.RT_V5.FIGHT.ms when the real-time table is loaded, else 1200 */
+  function lockMs() { var R = BC.data && BC.data.RT_V5; return (R && R.FIGHT && R.FIGHT.ms) || 1200; }
+  /* one fight's beats (ms from its start). rt: never scaled, ends inside the 1200 ms sim lock. classic: × the speed setting;
+     a tap skips to the result. */
+  var RT_T = { lift: 0, dice: 0, tumble: 520, faces: 520, mods: 520, totals: 600, lunge: 680, impact: 800, stop: 60, result: 860,
+    fly: 900, hop: 1000, fade: 1050, end: 1200 };
+  var CLASSIC_T = { lift: 0, dice: 0, tumble: 900, faces: 900, mods: 900, totals: 1000, chips: 1000, chipsMs: 1200, lunge: 1100, impact: 1200,
+    stop: 60, result: 1260, fly: 1300, fade: 1750, hop: 1900, end: 2060 };
+  /** timeline(mode, reduced, compact) → a fresh copy of the beat table. Reduced motion: faces at 0, totals at 150, no tumble /
+      lunge / shake / hit-stop, the result word at 250 (the rt lock is unchanged). Compact (> 3 fight visuals live): no tumble,
+      faces at 0, totals at 200. */
+  function timeline(mode, reduced, compact) {
+    var src = mode === 'rt' ? RT_T : CLASSIC_T, t = {};
+    Object.keys(src).forEach(function (k) { t[k] = src[k]; });
+    t.mode = mode === 'rt' ? 'rt' : 'classic';
+    if (reduced) {
+      t.tumble = 0; t.faces = 0; t.mods = 0; t.totals = 150; t.lunge = null; t.stop = 0;
+      t.impact = 250; t.result = 250; t.fly = 300; if (t.chips != null) t.chips = 150;
+      t.hop = t.mode === 'rt' ? 600 : 900; t.fade = t.mode === 'rt' ? 1050 : 1200; t.end = t.mode === 'rt' ? 1200 : 1350;
+      t.reduced = true;
+    } else if (compact) {
+      t.tumble = 0; t.faces = 0; t.mods = 0; t.totals = 200; t.compact = true;
+    }
+    return t;
+  }
+  /** placeDice(rects, active, o): rects = [{x, y, top}] wanted die centres (board px; top: the square is on the top row, so
+      the die sits under the feet instead); active = [{x, y}] dice already on the board. A die that would overlap shifts
+      sideways ±0.3 sq, then stacks 26 px (up; down on the top row). o = {sq, size, W} → [{x, y}] */
+  function placeDice(rects, active, o) {
+    o = o || {};
+    var sq = o.sq || 48, size = o.size || Math.round(sq * 0.62), W = o.W || sq * 8, out = [], taken = (active || []).slice();
+    function hits(p) { for (var i = 0; i < taken.length; i++) if (Math.abs(taken[i].x - p.x) < size && Math.abs(taken[i].y - p.y) < size) return true; return false; }
+    (rects || []).forEach(function (r) {
+      var dir = r.top ? 1 : -1, cands = [{ x: r.x, y: r.y }, { x: r.x - sq * 0.3, y: r.y }, { x: r.x + sq * 0.3, y: r.y }];
+      for (var k = 1; k <= 6; k++) cands.push({ x: r.x, y: r.y + dir * 26 * k }, { x: r.x - sq * 0.3, y: r.y + dir * 26 * k }, { x: r.x + sq * 0.3, y: r.y + dir * 26 * k });
+      var pick = null;
+      for (var j = 0; j < cands.length && !pick; j++) {
+        var cy = cands[j].y;
+        if (cy < size / 2) cy = r.y + (r.y - cy);                 // a stack that would leave the board's top edge goes down instead
+        var c = { x: Math.max(size / 2, Math.min(W - size / 2, cands[j].x)), y: Math.min(W - size / 2, cy) };
+        if (!hits(c)) pick = c;
+      }
+      if (!pick) pick = { x: r.x, y: r.y };
+      pick.x = Math.round(pick.x); pick.y = Math.round(pick.y);
+      out.push(pick); taken.push(pick);
+    });
+    return out;
+  }
+  /* quip priority: King 4 > Queen / named hero 3 > your pieces 2 > enemy 1 */
+  function quipPri(p, bottom) {
+    if (!p) return 1;
+    if (p.cls === 'K') return 4;
+    if (p.cls === 'Q' || p.fame || (p.m3 && p.m3.hist != null)) return 3;
+    return p.side === (bottom || 'p1') ? 2 : 1;
+  }
+  var QUIP = { cap: 2, gap: 700, cool: 6000, stale: 1000 };
+  /** quipGate(now, st, req) → {ok, wait, replace, why}. st = {live:[{pieceId, pri, until}], lastAt, cool:{pieceId: t}};
+      req = {pieceId, pri, diceUp, born}. ≤ 2 on the board, 1 per piece, ≥ 700 ms between new bubbles, 6 s per piece; never
+      while the speaker's dice tumble (it waits, or is dropped once older than 1 s); a lower priority is dropped, a higher one
+      replaces the lowest live bubble. A King (pri 4) skips the gap and the cooldown. */
+  function quipGate(now, st, req) {
+    st = st || {}; req = req || {};
+    var live = (st.live || []).filter(function (q) { return q.until > now; }), pri = req.pri || 1;
+    if (req.diceUp) return now - (req.born == null ? now : req.born) <= QUIP.stale ? { ok: false, wait: true, why: 'dice' } : { ok: false, why: 'stale' };
+    if (req.pieceId != null && live.some(function (q) { return q.pieceId === req.pieceId; })) return { ok: false, why: 'piece' };
+    var cool = st.cool || {};
+    if (pri < 4 && req.pieceId != null && cool[req.pieceId] != null && now - cool[req.pieceId] < QUIP.cool) return { ok: false, why: 'cool' };
+    if (pri < 4 && st.lastAt != null && now - st.lastAt < QUIP.gap) return { ok: false, why: 'gap' };
+    if (live.length >= QUIP.cap) {
+      var low = live.slice().sort(function (a, b) { return a.pri - b.pri || a.until - b.until; })[0];
+      return pri > low.pri ? { ok: true, replace: low.pieceId } : { ok: false, why: 'cap' };
+    }
+    return { ok: true };
+  }
+  var BANNER_PRI = { count: 7, kingFalls: 6, time: 5, ot: 5, duel: 5, double: 4, super: 3, streak4: 2, streak3: 2, streak2: 1 };
+  /** bannerQueue(): one banner at a time; a higher one waits its turn first, a lower one waits ≤ 1.5 s, then is dropped;
+      King falls always shows (it cuts the current one). push(item, now) → 'show'|'preempt'|'queue'; done(now) → next | null */
+  function bannerQueue() {
+    var cur = null, q = [];
+    return {
+      push: function (it, now) {
+        it.pri = it.pri != null ? it.pri : (BANNER_PRI[it.key] || 1); it.born = now;
+        if (!cur) { cur = it; return 'show'; }
+        if (it.key === 'kingFalls' && cur.key !== 'kingFalls') { cur = it; return 'preempt'; }
+        q.push(it); q.sort(function (a, b) { return b.pri - a.pri || a.born - b.born; });
+        return 'queue';
+      },
+      done: function (now) {
+        cur = null;
+        var dropped = [];
+        q = q.filter(function (it) { var keep = it.key === 'kingFalls' || it.key === 'count' || now - it.born <= 1500; if (!keep) dropped.push(it); return keep; });
+        cur = q.shift() || null;
+        return { next: cur, dropped: dropped };
+      },
+      current: function () { return cur; },
+      size: function () { return q.length; },
+      clear: function () { var all = q.slice(); q = []; cur = null; return all; }
+    };
+  }
+  /** shakeGate(): ≤ 1 shake per 300 ms; within that window only a stronger request wins. req(px, ms, now) → {px, ms} | null */
+  function shakeGate() {
+    var last = -1e9, lastPx = 0;
+    return {
+      req: function (px, ms, now) {
+        if (!(px > 0)) return null;
+        if (now - last < 300 && px <= lastPx) return null;
+        last = now; lastPx = px;
+        return { px: px, ms: ms };
+      },
+      reset: function () { last = -1e9; lastPx = 0; }
+    };
+  }
+  /** soundGate(): the audio throttle (BC.audio.gate) — the same cue ≥ 60 ms apart, ≤ 6 cues / 250 ms, dice ≤ 1 / 300 ms,
+      result priority King > K.O. > wound > miss. A permissive stand-in when audio.js is not loaded. */
+  function soundGate() {
+    if (BC.audio && typeof BC.audio.gate === 'function') return BC.audio.gate();
+    return { ok: function () { return true; }, reset: function () {} };
+  }
+  /** a K.O. cue pitched +2 semitones per streak step (n = kills in the rolling window, 1 = none yet) */
+  function streakRate(n) { return Math.pow(2, (2 * Math.max(0, Math.min(6, (n || 1) - 1))) / 12); }
+  /** compact mode: more than 3 fight visuals live (counting the new one) → no tumble, the faces at once, the totals at 200 ms */
+  var COMPACT_AT = 3;
+  function isCompact(liveBefore) { return (liveBefore || 0) >= COMPACT_AT; }
+  var SEQ = 0;
+  /** norm(ev): an rtFight or a raw engine 'combat' event → one fight record (kind 'none' reads 'miss') */
+  function norm(ev) {
+    if (!ev) return null;
+    var raw = ev.ev || ev, faces = ev.faces || raw.faces || null, mods = ev.mods || raw.mods || { att: 0, def: 0 };
+    var totals = ev.totals || raw.totals || (faces ? { att: faces[0] + (mods.att || 0), def: faces[1] + (mods.def || 0) } : null);
+    var kind = ev.kind || raw.kind || (ev.killedDef ? 'ko' : (ev.dmgDef ? 'wound' : (ev.dmgAtt ? 'backfire' : 'miss')));
+    if (kind === 'none') kind = 'miss';
+    var sup = ev.super != null ? ev.super : (raw.super || (raw.m3 && raw.m3.super) || null);
+    var f = {
+      fightId: ev.fightId || ('ff' + (++SEQ)), side: ev.side || raw.side, attId: ev.attId, defId: ev.defId, from: ev.from, to: ev.to,
+      attCls: ev.attCls || raw.attCls || null, defCls: ev.defCls || raw.defCls || null, faces: faces, totals: totals, mods: mods,
+      lines: ev.lines || raw.lines || { att: [], def: [] }, band: ev.band || raw.band || null, kind: kind,
+      dmgDef: ev.dmgDef || 0, dmgAtt: ev.dmgAtt || 0, killedDef: !!ev.killedDef, killedAtt: !!ev.killedAtt,
+      movedIn: !!(ev.movedIn != null ? ev.movedIn : raw.movedIn), ranged: !!(ev.ranged != null ? ev.ranged : raw.ranged), super: sup || null,
+      npc: ev.npc || raw.npc || null
+    };
+    f.king = ev.king != null ? !!ev.king : f.defCls === 'K';
+    f.kingFight = f.king || f.attCls === 'K' || f.defCls === 'K';
+    f.kingHp = ev.kingHp != null ? ev.kingHp : null;
+    f.kingBlowDef = f.defCls === 'K' && (f.dmgDef > 0 || f.killedDef);
+    f.kingBlowAtt = f.attCls === 'K' && (f.dmgAtt > 0 || f.killedAtt);
+    f.kingDies = (f.defCls === 'K' && f.killedDef) || (f.attCls === 'K' && f.killedAtt);
+    f.winner = !totals ? (f.kind === 'ko' || f.kind === 'wound' ? 'att' : 'def') : (totals.att >= totals.def ? 'att' : 'def');
+    f.tie = !!(totals && totals.att === totals.def);
+    return f;
+  }
+
+  // ================================================================== DOM side
+  function dom() { return typeof document !== 'undefined' && !!(F.V && F.V.fxLayer && F.V.el && F.V.el.isConnected !== false); }
+  function A() { return BC.app; }
+  function T(k, v) { try { return BC.ui.T(k, v); } catch (e) { return k; } }
+  function now() { return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now(); }
+  function h(tag, attrs) {
+    var parts = tag.split('.'), el = document.createElement(parts[0] || 'div');
+    if (parts.length > 1) el.className = parts.slice(1).join(' ');
+    Object.keys(attrs || {}).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+    for (var i = 2; i < arguments.length; i++) { var c = arguments[i]; if (c == null) continue; el.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c); }
+    return el;
+  }
+  function rm(el) { if (el && el.parentNode) el.parentNode.removeChild(el); }
+  function anim(el, kf, o) { if (!el || !el.animate) return null; try { return el.animate(kf, o); } catch (e) { return null; } }
+
+  var F = { V: null, mode: 'classic', o: {}, fights: [], bubbles: [], qst: { live: [], lastAt: null, cool: {} }, banners: bannerQueue(), bannerEl: null,
+    shakeG: shakeGate(), sgate: null, hapAt: -1e9, ko: { p1: [], p2: [] }, lite: 0, slow: 0, threats: {}, grace: {}, perf: null };
+  function reduced() {
+    if (F.o && F.o.reduced != null) return !!F.o.reduced;
+    try { return !!A().reducedMotion(); } catch (e) { return false; }
+  }
+  function bottom() { try { return BC.match && BC.match.bottomSide ? BC.match.bottomSide() : 'p1'; } catch (e) { return 'p1'; } }
+  function teamOf(side, st) {
+    if (side !== 'p1' && side !== 'p2') return 'npc';
+    try { return BC.ui.team(side, st || F.V.state); } catch (e) { return side === 'p1' ? 'tk' : 'mr'; }
+  }
+  function lang() { try { return BC.ui.lang(); } catch (e) { return 'en'; } }
+  function snd(cue, o) {
+    if (!F.sgate) F.sgate = soundGate();
+    if (!F.sgate.ok(cue, now())) return false;
+    try { A().sound(cue, o || {}); } catch (e) { /* audio is optional */ }
+    return true;
+  }
+  function haptic(p, mine) {
+    var t = now();
+    if (typeof p === 'number' && t - F.hapAt < 400) return;
+    F.hapAt = t;
+    try { A().haptic(p); } catch (e) { /* no vibration */ }
+    void mine;
+  }
+  function pieceOf(id, st) {
+    var s = st || (F.V && F.V.state), q = null;
+    if (F.V && F.V.unitPiece) q = F.V.unitPiece(id);
+    if (!q && s && s.board) s.board.forEach(function (x) { if (x && x.id === id) q = x; });
+    return q;
+  }
+  function sideOfPiece(id, fallback) { var p = pieceOf(id); return p ? p.side : fallback; }
+
+  // ---------------------------------------------------------------- frame watch: two frames over 24 ms → no sparks / dust for 5 s
+  function perfWatch() {
+    if (F.perf || typeof requestAnimationFrame !== 'function') return;
+    var last = 0, bad = 0;
+    F.perf = true;
+    (function fr(t) {
+      if (!F.fights.length && !F.bubbles.length) { F.perf = null; return; }
+      if (last && t - last > 40) { bad++; if (bad >= 2) { F.lite = now() + 5000; bad = 0; } }
+      last = t;
+      requestAnimationFrame(fr);
+    })(0);
+  }
+  function lite() { return now() < F.lite; }
+
+  // ---------------------------------------------------------------- pools: 8 dice, 6 words, 4 puffs (reused elements)
+  var POOL = { die: [], word: [], puff: [] }, POOL_MAX = { die: 8, word: 6, puff: 4 };
+  function take(kind, make) { var el = POOL[kind].pop(); if (!el) el = make(); el.className = ''; el.removeAttribute('style'); el.textContent = ''; return el; }
+  function give(kind, el) { if (!el) return; rm(el); if (el.getAnimations) { try { el.getAnimations().forEach(function (a) { a.cancel(); }); } catch (e) { /* fine */ } } if (POOL[kind].length < POOL_MAX[kind]) POOL[kind].push(el); }
+
+  // ---------------------------------------------------------------- geometry
+  function S() { return F.V.sq || 48; }
+  function W() { return (F.V.sq || 48) * (F.V.N || 8); }
+  function anchorOf(k) { return F.V.anchor ? F.V.anchor(k) : null; }
+  /** the wanted die centre over a square: above the head (0.45 sq over the square's top), under the feet on the top row */
+  function dieSpot(a, big) {
+    var s = S(), top = a.r === 0;
+    var y = top ? a.y + s * (1.0 + 0.36 * (big ? 1.3 : 1)) : a.y - s * 0.4;
+    return { x: a.x, y: y, top: top };
+  }
+  function liveDice() {
+    var out = [];
+    F.fights.forEach(function (f) { (f.spots || []).forEach(function (p) { out.push(p); }); });
+    return out;
+  }
+
+  // ---------------------------------------------------------------- the scheduler of one fight (setTimeout; skip; late start)
+  function Sched(k, lateMs) {
+    var items = [], timers = [], t0 = 0, done = false, endCb = null, self = {};
+    self.at = function (ms, fn) { if (ms == null) return self; items.push({ t: ms, fn: fn, ran: false }); return self; };
+    function exec(it, fast) { if (it.ran) return; it.ran = true; try { it.fn(!!fast); } catch (e) { if (typeof console !== 'undefined') console.error(e); } }
+    self.run = function (endMs) {
+      return new Promise(function (res) {
+        endCb = res; t0 = now();
+        items.sort(function (a, b) { return a.t - b.t; });
+        var late = lateMs || 0;
+        items.forEach(function (it) {
+          var d = (it.t - late) * k;
+          if (d <= 0) exec(it, late > 0); else timers.push(setTimeout(function () { exec(it, false); }, d));
+        });
+        timers.push(setTimeout(function () { fin(); }, Math.max(0, (endMs - late) * k)));
+      });
+    };
+    function fin() { if (done) return; done = true; timers.forEach(clearTimeout); items.forEach(function (it) { if (!it.ran) exec(it, true); }); if (endCb) endCb(); }
+    /** jump to beat tMs: every earlier beat runs now (fast), the later ones keep their spacing from now */
+    self.skipTo = function (tMs, endMs) {
+      if (done) return;
+      timers.forEach(clearTimeout); timers = [];
+      var el = (now() - t0) / (k || 1) + (lateMs || 0);
+      if (tMs <= el) return;
+      items.forEach(function (it) { if (!it.ran && it.t < tMs) exec(it, true); });
+      items.forEach(function (it) { if (!it.ran) timers.push(setTimeout(function () { exec(it, false); }, (it.t - tMs) * k)); });
+      timers.push(setTimeout(fin, Math.max(0, (endMs - tMs) * k)));
+    };
+    self.kill = function () { fin(); };
+    self.done = function () { return done; };
+    return self;
+  }
+
+  // ---------------------------------------------------------------- small visuals
+  function dieEl(team, big, kind) {
+    var d = take('die', function () { return document.createElement('div'); });
+    d.className = 'ff-die' + (big ? ' king' : '') + (kind ? ' ' + kind : '');
+    d.dataset.team = team; d.setAttribute('data-testid', 'ff-die'); d.setAttribute('aria-hidden', 'true');
+    var face = h('b.ff-face', {}, ''), tot = h('span.ff-total', {}, '');
+    d.appendChild(face); d.appendChild(tot);
+    d._face = face; d._tot = tot;
+    return d;
+  }
+  function putAt(el, x, y) { el.style.left = Math.round(x) + 'px'; el.style.top = Math.round(y) + 'px'; }
+  function word(text, cls, x, y, ms, rise) {
+    var w = take('word', function () { return document.createElement('div'); });
+    w.className = 'ff-word stroke-sm' + (cls ? ' ' + cls : ''); w.textContent = text; w.setAttribute('data-testid', 'ff-word');
+    putAt(w, x, y); F.V.fxLayer.appendChild(w);
+    var rm0 = reduced();
+    var a = anim(w, rm0 ? [{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }]
+      : [{ transform: 'translate(-50%,-50%) scale(.6)', opacity: 0 }, { transform: 'translate(-50%,-50%) scale(1.12)', opacity: 1, offset: 0.14 },
+        { transform: 'translate(-50%,calc(-50% - ' + (rise || 0) * 0.6 + 'px)) scale(1)', opacity: 1, offset: 0.7 },
+        { transform: 'translate(-50%,calc(-50% - ' + (rise || 0) + 'px)) scale(1)', opacity: 0 }], { duration: ms || 700, easing: 'ease-out', fill: 'forwards' });
+    setTimeout(function () { give('word', w); }, (ms || 700) + 40);
+    void a;
+    return w;
+  }
+  function sparks(x, y, n, cls) {
+    if (reduced() || lite()) return;
+    if (BC.fx && BC.fx.burst) { try { BC.fx.burst(F.V.fxLayer, x, y, n, cls || 'gold'); } catch (e) { /* fine */ } }
+  }
+  function puff(x, y) {
+    if (reduced() || lite()) return;
+    var p = take('puff', function () { return document.createElement('div'); });
+    p.className = 'ff-puff'; putAt(p, x, y);
+    for (var i = 0; i < 8; i++) {
+      var g = document.createElement('i'), ang = (Math.PI * 2 * i) / 8, d = S() * (0.35 + (i % 3) * 0.08);
+      g.style.setProperty('--dx', Math.round(Math.cos(ang) * d) + 'px'); g.style.setProperty('--dy', Math.round(Math.sin(ang) * d * 0.6 - S() * 0.1) + 'px');
+      p.appendChild(g);
+    }
+    F.V.fxLayer.appendChild(p);
+    setTimeout(function () { give('puff', p); }, 360);
+  }
+  function tint(sq, cls, team) {
+    var a = anchorOf(sq); if (!a) return null;
+    var t = h('div.ff-tint.' + cls, { 'data-team': team });
+    t.style.left = (a.x - S() / 2) + 'px'; t.style.top = a.y + 'px'; t.style.width = t.style.height = S() + 'px';
+    F.V.fxLayer.appendChild(t);
+    return t;
+  }
+  function tether(p1, p2, team, cls) {
+    var dx = p2.x - p1.x, dy = p2.y - p1.y, L = Math.sqrt(dx * dx + dy * dy);
+    if (L < 4) return null;
+    var t = h('div.ff-tether' + (cls ? '.' + cls : ''), { 'data-team': team });
+    t.style.left = p1.x + 'px'; t.style.top = p1.y + 'px'; t.style.width = Math.round(L) + 'px';
+    t.style.transform = 'rotate(' + (Math.atan2(dy, dx) * 180 / Math.PI).toFixed(1) + 'deg)';
+    F.V.fxLayer.insertBefore(t, F.V.fxLayer.firstChild);
+    return t;
+  }
+  function figOf(id) { return F.V.unitFig ? F.V.unitFig(id) : null; }
+  function dirTo(a, b) { var dx = b.x - a.x, dy = b.y - a.y, L = Math.sqrt(dx * dx + dy * dy) || 1; return { x: dx / L, y: dy / L }; }
+  function nudge(id, dx, dy, ms, back, base) {
+    var fg = figOf(id); if (!fg || reduced()) return null;
+    var b0 = base || '';
+    var kf = back ? [{ transform: b0 + ' translate(0,0)' }, { transform: b0 + ' translate(' + dx + 'px,' + dy + 'px)', offset: 0.45 }, { transform: b0 + ' translate(0,0)' }]
+      : [{ transform: b0 + ' translate(0,0)' }, { transform: b0 + ' translate(' + dx + 'px,' + dy + 'px)' }];
+    return anim(fg, kf, { duration: ms, easing: 'cubic-bezier(.22,1,.36,1)', fill: back ? 'none' : 'forwards' });
+  }
+  function shakeNow(px, ms) {
+    if (!dom() || reduced()) return false;
+    var g = F.shakeG.req(px, ms, now()); if (!g) return false;
+    var el = F.V.el;
+    if (F.shakeA) { try { F.shakeA.cancel(); } catch (e) { /* done */ } }
+    var p = g.px;
+    F.shakeA = anim(el, [{ translate: '0 0' }, { translate: p + 'px ' + (-p * 0.5) + 'px' }, { translate: (-p) + 'px ' + (p * 0.4) + 'px' },
+      { translate: (p * 0.6) + 'px 0' }, { translate: '0 0' }], { duration: g.ms, easing: 'linear' });
+    return true;
+  }
+
+  // ---------------------------------------------------------------- quip bubbles (≤ 2, 1 per piece, ≥ 700 ms apart)
+  function bubbleSpot(id, dice) {
+    var a = anchorOf(id); if (!a) return null;
+    return { x: a.x, y: a.y - S() * (dice ? 1.05 : 0.6), r: a.r, a: a };
+  }
+  function dropBubble(b) {
+    if (!b || b.gone) return;
+    b.gone = true; clearTimeout(b.t);
+    F.bubbles = F.bubbles.filter(function (x) { return x !== b; });
+    F.qst.live = F.qst.live.filter(function (q) { return q.ref !== b; });
+    if (b.el) { b.el.classList.add('out'); setTimeout(function () { rm(b.el); }, 180); }
+  }
+  /** quip(pieceId, text, {pri, kind, dice, born, emote, side}) → true when it shows. Emote bubbles skip the gate. */
+  function quip(pieceId, text, o) {
+    o = o || {};
+    if (!dom() || !text || !pieceId) return false;
+    var p = pieceOf(pieceId), t = now(), pri = typeof o.pri === 'number' ? o.pri : quipPri(p, bottom());
+    if (!o.emote) {
+      var diceUp = F.fights.some(function (f) { return f.tumbling && (f.attId === pieceId || f.defId === pieceId); });
+      var g = quipGate(t, F.qst, { pieceId: pieceId, pri: pri, diceUp: diceUp, born: o.born != null ? o.born : t });
+      if (g.wait) {                                                // the dice tumble: try again when they land (≤ 1 s old)
+        var born = o.born != null ? o.born : t;
+        setTimeout(function () { quip(pieceId, text, Object.assign({}, o, { born: born, pri: pri })); }, 140);
+        return false;
+      }
+      if (!g.ok) return false;
+      if (g.replace != null) F.bubbles.filter(function (b) { return b.pieceId === g.replace && !b.emote; }).forEach(dropBubble);
+    }
+    var dice = F.fights.some(function (f) { return !f.diceGone && (f.attId === pieceId || f.defId === pieceId); });
+    var sp = bubbleSpot(pieceId, dice); if (!sp) return false;
+    var side = p ? p.side : o.side;
+    var el = h('div.ff-bub' + (o.emote ? '.emote' : ''), { 'data-testid': o.emote ? 'ff-emote' : 'ff-bub', 'data-team': teamOf(side), 'data-kind': o.kind || '' });
+    if (o.icon) el.appendChild(h('span.ff-bub-i', {}, o.icon));
+    el.appendChild(h('span.ff-bub-t', {}, text));
+    el.style.maxWidth = Math.min(132, Math.round(W() * 0.46)) + 'px';
+    F.V.fxLayer.appendChild(el);
+    var bw = el.offsetWidth || 100, bh = el.offsetHeight || 28, Wd = W();
+    var left = Math.max(2, Math.min(Wd - bw - 2, sp.x - bw / 2)), top = sp.y - bh;
+    if (top < 2) { top = sp.a.y + S() * (dice ? 1.5 : 1.02); el.classList.add('below'); }
+    top = Math.max(2, Math.min(Wd - bh - 2, top));
+    el.style.left = Math.round(left) + 'px'; el.style.top = Math.round(top) + 'px';
+    el.style.setProperty('--tx', Math.round(Math.max(10, Math.min(bw - 10, sp.x - left))) + 'px');
+    var life = o.ms || Math.min(2000, 1600 + 20 * String(text).length);
+    var b = { el: el, pieceId: pieceId, pri: pri, emote: !!o.emote, until: t + life };
+    el.addEventListener('pointerdown', function (e) { e.stopPropagation(); dropBubble(b); });
+    b.t = setTimeout(function () { dropBubble(b); }, life);
+    F.bubbles.push(b);
+    if (!o.emote) {
+      F.qst.live.push({ pieceId: pieceId, pri: pri, until: t + life, ref: b });
+      F.qst.lastAt = t; F.qst.cool[pieceId] = t;
+    }
+    perfWatch();
+    return true;
+  }
+  function armySlot(p) {
+    if (BC.fx && BC.fx.armySlot) return BC.fx.armySlot(p);
+    var rid = p && p.rid ? String(p.rid) : '', i = rid.indexOf('.');
+    return i > 0 ? { army: rid.slice(0, i), slot: rid.slice(i + 1) } : { army: (p && p.army) || '', slot: (p && p.cls) || 'P' };
+  }
+  function lineFor(p, kind, salt) {
+    if (!p || !BC.lines || !BC.lines.pick) return '';
+    var as = armySlot(p), st = F.V && F.V.state, seed = ((st && st.cfg && st.cfg.seed) || 0) + ':' + ((st && st.ply) || 0) + ':' + p.id + ':' + kind + ':' + (salt || '');
+    try { return BC.lines.pick(as.army, as.slot, kind, seed, lang()) || ''; } catch (e) { return ''; }
+  }
+  function kingLine(p) {
+    var s = lineFor(p, 'lose', 'king');
+    if (s) return s;
+    try { var L = BC.v3 && BC.v3.KING_QUIPS, k = L && (L[(p && p.army) || ''] || L._default); return k && k.brawl ? (lang() === 'ru' ? k.brawl[1] : k.brawl[0]) : ''; } catch (e) { return ''; }
+  }
+  function chance(f, salt, p) {
+    var s = String(f.fightId) + ':' + (f.faces ? f.faces.join(',') : '') + ':' + salt, x = 2166136261;
+    for (var i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 16777619) >>> 0; }
+    return (x % 1000) / 1000 < p;
+  }
+
+  // ---------------------------------------------------------------- one fight
+  function release(f, snap) {
+    if (f.released) return;
+    f.released = true;
+    F.fights = F.fights.filter(function (x) { return x !== f; });
+    (f.els || []).forEach(function (el) { if (el && el.classList && el.classList.contains('ff-die')) give('die', el); else rm(el); });
+    f.els = [];
+    if (F.V && F.V.lift && F.V.units && F.V.units[f.attId]) { try { F.V.lift(f.attId, false); } catch (e) { /* gone */ } }
+    var u = F.V && F.V.units ? F.V.units[f.attId] : null; if (u && u.el) u.el.classList.remove('ff-sup');
+    if (snap && F.V && F.V.state && F.V.setState) { try { F.V.setState(F.V.state, { hold: busyIds() }); } catch (e) { /* the screen went away */ } }
+  }
+  function koBeat(f, victimId, victimSq, killerSide, t) {
+    var a = anchorOf(victimSq) || anchorOf(victimId); if (!a) return;
+    var cy = a.y + S() * 0.55;
+    puff(a.x, cy);
+    var fg = figOf(victimId);
+    if (fg) {
+      if (reduced()) anim(fg, [{ opacity: 1 }, { opacity: 0 }], { duration: 300 * t.k, fill: 'forwards' });
+      else anim(fg, [{ transform: 'rotate(0deg) translateY(0)', opacity: 1 }, { transform: 'rotate(' + (f.side === bottom() ? -80 : 80) + 'deg) translateY(6px)', opacity: 0.9, offset: 0.55 },
+        { transform: 'rotate(' + (f.side === bottom() ? -80 : 80) + 'deg) translateY(6px)', opacity: 0 }], { duration: 300 * t.k, easing: 'ease-in', fill: 'forwards' });
+    }
+    var hw = F.V.unitHpw ? F.V.unitHpw(victimId) : null; if (hw) anim(hw, [{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: 'forwards' });
+    word(T('ff.ko'), 'ko', a.x, a.y + S() * 0.15, 700 * Math.max(1, t.k), 10);
+    var n = noteKo(killerSide);
+    snd('punch'); snd('ko', { rate: streakRate(n) });
+    var mine = killerSide === bottom() || sideOfPiece(victimId) === bottom();
+    haptic(killerSide === bottom() ? 30 : 15, mine);
+  }
+  function noteKo(side) {
+    var t = now(), L = F.ko[side] || (F.ko[side] = []);
+    L.push(t); F.ko[side] = L.filter(function (x) { return t - x <= 4000; });
+    return F.ko[side].length;
+  }
+  /** fight(ev, o) → Promise: the whole beat sheet of one fight on the board */
+  function fight(ev, o) {
+    o = o || {};
+    var f = norm(ev); if (!f) return Promise.resolve(null);
+    if (!dom()) return Promise.resolve(f);
+    var mode = o.mode || F.mode || 'classic', rt = mode === 'rt';
+    var k = rt ? 1 : (o.speedK != null ? o.speedK : (function () { try { return A().speedK(); } catch (e) { return 1; } })());
+    if (!rt && !(k > 0)) return Promise.resolve(f);                 // Instant: no show (the board just takes the result)
+    var rmo = reduced(), compact = isCompact(F.fights.length);
+    var t = timeline(mode, rmo, compact);
+    t.k = rt ? 1 : Math.max(0.1, k);
+    var post = o.state || (F.V && F.V.state), V = F.V;
+    if (f.kingDies && !rmo) Object.keys(t).forEach(function (kk) { if (typeof t[kk] === 'number' && t[kk] > 600 && kk !== 'stop' && kk !== 'chipsMs') t[kk] = 600 + (t[kk] - 600) * 2; });   // King falls: 0.5× from 600 ms
+    var pre = !rt && f.super ? 250 : 0;                              // Classic: a super gets a 250 ms pre-beat
+    if (pre) Object.keys(t).forEach(function (kk) { if (typeof t[kk] === 'number' && kk !== 'stop' && kk !== 'chipsMs') t[kk] += pre; });
+    f.mode = mode; f.els = []; f.tumbling = !rmo && !compact; f.diceGone = false;
+    F.fights.push(f);                                                // busy at once (rt: before the caller's setState)
+    perfWatch();
+    var aA = anchorOf(f.attId) || anchorOf(f.from), aD = anchorOf(f.defId) || anchorOf(f.to);
+    if (!aA || !aD) { release(f, rt); return Promise.resolve(f); }
+    var attSide = f.side, defSide = sideOfPiece(f.defId, f.side === 'p1' ? 'p2' : 'p1');
+    if (f.npc && attSide !== 'p1' && attSide !== 'p2') attSide = 'npc';
+    var tmA = teamOf(sideOfPiece(f.attId, attSide)), tmD = teamOf(defSide);
+    var big = f.kingFight;
+    var spots = placeDice([dieSpot(aA, big), dieSpot(aD, big)], liveDice(), { sq: S(), size: Math.round(S() * 0.62 * (big ? 1.3 : 1)), W: W() });
+    f.spots = spots;
+    var dA = dieEl(tmA, big, 'att'), dD = dieEl(tmD, big, 'def');
+    putAt(dA, spots[0].x, spots[0].y); putAt(dD, spots[1].x, spots[1].y);
+    var tiA = tint(f.from, 'att', tmA), tiD = tint(f.to, 'def', tmD);
+    var teth = tether(spots[0], spots[1], tmA);
+    [tiA, tiD, teth].forEach(function (e) { if (e) f.els.push(e); });
+    V.fxLayer.appendChild(dA); V.fxLayer.appendChild(dD); f.els.push(dA, dD);
+    var faces = f.faces || [1 + (f.fightId.length * 7) % 20, 1 + (f.fightId.length * 13) % 20];
+    var totals = f.totals || { att: faces[0], def: faces[1] };
+    var sc = Sched(t.k, Math.max(0, o.lateMs || 0));
+    var spin = null, base = 'translateY(-6px) scale(1.12)';
+    var defP = pieceOf(f.defId, o.prev) || pieceOf(f.defId), attP = pieceOf(f.attId, o.prev) || pieceOf(f.attId);
+    // 0 ms: lift, tints, dice pop, tether, throw cue; the attacker's pre line (it waits until the dice land)
+    sc.at(t.dice, function (fast) {
+      if (V.lift) V.lift(f.attId, true);
+      if (V.squash && !fast) V.squash(f.attId);
+      if (f.super) { var u = V.units && V.units[f.attId]; if (u && u.el) u.el.classList.add('ff-sup'); }
+      if (!fast && !rmo) { anim(dA, [{ transform: 'translate(-50%,-50%) scale(.4)' }, { transform: 'translate(-50%,-50%) scale(1)' }], { duration: 90, easing: 'ease-out' });
+        anim(dD, [{ transform: 'translate(-50%,-50%) scale(.4)' }, { transform: 'translate(-50%,-50%) scale(1)' }], { duration: 90, easing: 'ease-out' }); }
+      snd('dieThrow');
+      if (f.tumbling && !fast) {
+        var n = 0;
+        dA._face.textContent = String(1 + (faces[1] * 7) % 20); dD._face.textContent = String(1 + (faces[0] * 11) % 20);
+        spin = setInterval(function () { n++; dA._face.textContent = String(1 + ((faces[0] + n * 7) % 20)); dD._face.textContent = String(1 + ((faces[1] + n * 13) % 20)); }, 60);
+        var tum = (t.tumble - t.dice) * sc_k();
+        [[dA, 1], [dD, -1]].forEach(function (x) {
+          anim(x[0], [{ transform: 'translate(-50%,-50%) rotate(0deg)' }, { transform: 'translate(-50%,calc(-50% - 6px)) rotate(' + 25 * x[1] + 'deg)', offset: 0.25 },
+            { transform: 'translate(-50%,-50%) rotate(' + (-12 * x[1]) + 'deg)', offset: 0.45 }, { transform: 'translate(-50%,calc(-50% - 4px)) rotate(' + 8 * x[1] + 'deg)', offset: 0.65 },
+            { transform: 'translate(-50%,-50%) rotate(0deg)', offset: 0.8 }, { transform: 'translate(-50%,calc(-50% - 2px)) rotate(0deg)', offset: 0.9 }, { transform: 'translate(-50%,-50%) rotate(0deg)' }],
+            { duration: Math.max(60, tum), easing: 'ease-out' });
+        });
+      }
+      if (attP && attP.side !== 'npc' && chance(f, 'pre', 0.3)) { var l0 = lineFor(attP, 'pre'); if (l0) quip(f.attId, l0, { kind: 'pre', born: now() }); }
+      if (f.super && attP) {
+        var nm = '';
+        try { var su = BC.data.superFor(attP); nm = su && su.name ? (lang() === 'ru' ? su.name.ru : su.name.en) || su.name.en : ''; } catch (e) { nm = ''; }
+        if (nm) banner('super', { name: nm }); snd('superFx');
+      }
+    });
+    function sc_k() { return t.k; }
+    // the dice land on the engine's faces
+    sc.at(t.faces, function () {
+      if (spin) { clearInterval(spin); spin = null; }
+      f.tumbling = false;
+      dA._face.textContent = String(faces[0]); dD._face.textContent = String(faces[1]);
+      dA.classList.add('landed'); dD.classList.add('landed');
+      snd('dieSettle');
+    });
+    // the bonus chips merge in, the dice become the totals; the higher total glows, ties read "="
+    sc.at(t.mods, function (fast) {
+      [[dA, f.mods.att], [dD, f.mods.def]].forEach(function (x) {
+        if (!x[1]) return;
+        var c = h('span.ff-mod' + (x[1] > 0 ? '.up' : '.dn'), {}, (x[1] > 0 ? '+' : '−') + Math.abs(x[1]));
+        x[0].appendChild(c);
+        if (!fast && !rmo) anim(c, [{ transform: 'translate(-50%,0) scale(1)', opacity: 1 }, { transform: 'translate(-50%,-14px) scale(1)', opacity: 1, offset: 0.4 }, { transform: 'translate(-50%,6px) scale(.5)', opacity: 0 }],
+          { duration: Math.max(60, (t.totals - t.mods) * sc_k()), fill: 'forwards', easing: 'ease-in' });
+        else c.style.opacity = '0';
+      });
+    });
+    sc.at(t.totals, function (fast) {
+      dA._tot.textContent = String(totals.att); dD._tot.textContent = String(totals.def);
+      dA.classList.add('tot'); dD.classList.add('tot');
+      var win = f.winner === 'att' ? dA : dD, lose = f.winner === 'att' ? dD : dA;
+      win.classList.add('win'); lose.classList.add('lose');
+      if (f.tie) dA.appendChild(h('i.ff-eq', {}, '='));
+      if (!fast && !rmo) anim(win, [{ transform: 'translate(-50%,-50%) scale(1)' }, { transform: 'translate(-50%,-50%) scale(1.38)' }, { transform: 'translate(-50%,-50%) scale(1.25)' }], { duration: 160, fill: 'forwards' });
+      else win.style.transform = 'translate(-50%,-50%) scale(1.25)';
+      lose.style.transform = 'translate(-50%,-50%) scale(.85)';
+      if (!rt && t.chips != null) modChips(f, dA, dD, t.chipsMs * sc_k());
+    });
+    // lunge (a ranged bishop shoots instead)
+    if (t.lunge != null) sc.at(t.lunge, function (fast) {
+      if (fast) return;
+      var dv = dirTo(aA, aD), px = S() * 0.35;
+      if (f.ranged) arrow(aA, aD, tmA);
+      else nudge(f.attId, Math.round(dv.x * px), Math.round(dv.y * px), Math.max(80, (t.impact - t.lunge) * sc_k() * 2.2), true, base);
+    });
+    // impact: hit-stop on this fight's two sprites, flash, sparks, the shake by outcome
+    sc.at(t.impact, function (fast) {
+      if (fast) return;
+      if (!rmo && t.stop && V.hitStop) V.hitStop([f.attId, f.defId], t.stop);
+      var hitId = f.kind === 'backfire' ? f.attId : f.defId;
+      if (f.kind !== 'miss' && V.flash) V.flash(hitId);
+      var hp = f.kind === 'backfire' ? aA : aD;
+      if (f.kind !== 'miss') sparks(hp.x, hp.y + S() * 0.45, 6, f.kind === 'ko' ? 'gold' : '');
+      var sh = f.kingDies ? [6, 300] : (f.kingBlowDef || f.kingBlowAtt) ? [5, 200] : f.kind === 'ko' ? [3, 120] : (f.kind === 'wound' || f.kind === 'backfire') ? [2, 100] : null;
+      if (sh) shakeNow(sh[0], sh[1]);
+      if (f.kingDies) banner('kingFalls');
+    });
+    // the result beat
+    sc.at(t.result, function () {
+      var mine = attSide === bottom() || defSide === bottom();
+      if (f.kind === 'ko' || (f.kind === 'backfire' && f.killedAtt)) {
+        var vic = f.kind === 'ko' ? f.defId : f.attId, vsq = f.kind === 'ko' ? f.to : f.from, killer = f.kind === 'ko' ? attSide : defSide;
+        koBeat(f, vic, vsq, killer, t);
+        if (f.kind === 'backfire') { var aa = anchorOf(f.from); if (aa) word(T('ff.dmg', { n: f.dmgAtt || 1 }), 'dmg', aa.x, aa.y - S() * 0.05, 700, 24); }
+        sc_fly(vsq, killer);
+        if ((f.kind === 'ko' && f.kingBlowDef) || (f.kind === 'backfire' && f.kingBlowAtt)) snd('peril');
+      } else if (f.kind === 'wound') {
+        var big2 = f.kingBlowDef;
+        word(T('ff.dmg', { n: f.dmgDef || 1 }), 'dmg' + (big2 ? ' big' : ''), aD.x, aD.y - S() * 0.05, 700, 24);
+        var dv = dirTo(aA, aD); nudge(f.defId, Math.round(dv.x * S() * 0.12), Math.round(dv.y * S() * 0.12), 200, true);
+        if (V.syncUnit) V.syncUnit(f.defId, post);
+        snd('hit');
+        if (big2) kingHit(defSide, f.kingHp != null ? f.kingHp : hpOf(f.defId, post), rt ? graceMs() : 0, f.defId);
+      } else if (f.kind === 'miss') {
+        var dv2 = dirTo(aA, aD), side0 = Math.round(S() * 0.15);
+        nudge(f.defId, Math.round(-dv2.y * side0), Math.round(dv2.x * side0), 220, true);
+        word(T('ff.miss'), 'miss', aD.x, aD.y + S() * 0.05, 650, 12);
+        snd('whiff');
+      } else if (f.kind === 'backfire') {
+        var dv3 = dirTo(aD, aA); nudge(f.attId, Math.round(dv3.x * S() * 0.14), Math.round(dv3.y * S() * 0.14), 220, true, base);
+        word(T('ff.dmg', { n: f.dmgAtt || 1 }), 'dmg', aA.x, aA.y - S() * 0.05, 700, 24);
+        sparks(aA.x, aA.y + S() * 0.4, 5, '');
+        if (V.syncUnit) V.syncUnit(f.attId, post);
+        snd('riposte');
+        if (f.kingBlowAtt) kingHit(attSide, hpOf(f.attId, post), rt ? graceMs() : 0, f.attId);
+      }
+      // quips: the winner 35 %, the loser 20 %, a King blow always — after the result word has had its moment (never over it)
+      var winP = f.winner === 'att' ? attP : defP, loseP = f.winner === 'att' ? defP : attP;
+      setTimeout(function () {
+        if (!dom()) return;
+        if (f.kingBlowDef && defP) { var kl = kingLine(defP); if (kl) quip(f.defId, kl, { kind: 'king', pri: 4 }); }
+        else if (f.kingBlowAtt && attP) { var kl2 = kingLine(attP); if (kl2) quip(f.attId, kl2, { kind: 'king', pri: 4 }); }
+        else {
+          if (winP && winP.side !== 'npc' && chance(f, 'win', 0.35)) { var lw = lineFor(winP, 'win'); if (lw) quip(winP.id, lw, { kind: 'win' }); }
+          if (loseP && loseP.side !== 'npc' && chance(f, 'lose', 0.2) && !(f.kind === 'ko' && loseP.id === f.defId)) { var ll = lineFor(loseP, 'lose'); if (ll) quip(loseP.id, ll, { kind: 'lose' }); }
+        }
+      }, rmo ? 0 : Math.round((rt ? 380 : 560) * sc_k()));
+      void mine;
+    });
+    function sc_fly(vsq, killer) { setTimeout(function () { scoreFly(vsq, killer); }, Math.max(0, (t.fly - t.result) * sc_k())); }
+    // the melee move-in hop
+    if (f.movedIn && f.kind === 'ko' && !f.ranged) sc.at(t.hop, function () {
+      if (V.hop && V.units && V.units[f.attId]) { try { V.hop(f.attId, f.from, f.to, { sound: false }); } catch (e) { /* gone */ } }
+    });
+    // fade the dice, totals and tints
+    sc.at(t.fade, function (fast) {
+      f.diceGone = true;
+      (f.els || []).forEach(function (el) { if (fast || rmo) { el.style.opacity = '0'; return; } anim(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 150, fill: 'forwards' }); });
+    });
+    // Classic: a tap anywhere skips to the result
+    var offTap = null;
+    if (!rt && typeof document !== 'undefined') {
+      var onTap = function (e) { if (e.target && e.target.closest && e.target.closest('.ff-bub, .ff-chips, .layer, button')) return; sc.skipTo(t.result, t.end); };
+      document.addEventListener('pointerdown', onTap, true);
+      offTap = function () { document.removeEventListener('pointerdown', onTap, true); };
+    }
+    f.sched = sc;
+    return sc.run(t.end).then(function () {
+      if (spin) clearInterval(spin);
+      if (offTap) offTap();
+      release(f, rt);
+      return f;
+    });
+  }
+  function hpOf(id, st) { var p = pieceOf(id, st); return p ? p.hp : 0; }
+  function graceMs() { var R = BC.data && BC.data.RT_V5; return (R && R.KING && R.KING.graceMs) || 1500; }
+  /** Classic: the labelled modifier chips (the engine's own lines, e.g. «Rank +1») under each total for 1.2 s */
+  function modChips(f, dA, dD, ms) {
+    [[dA, (f.lines && f.lines.att) || []], [dD, (f.lines && f.lines.def) || []]].forEach(function (x) {
+      var ls = x[1].filter(function (l) { return l && l.value; }).slice(0, 3);
+      if (!ls.length) return;
+      var box = h('div.ff-lines');
+      ls.forEach(function (l) {
+        var lab = l.label && typeof l.label === 'object' ? (lang() === 'ru' ? l.label.ru : l.label.en) || l.label.en : String(l.label || '');
+        box.appendChild(h('span.ff-line' + (l.value > 0 ? '.up' : '.dn'), {}, lab + ' ' + (l.value > 0 ? '+' : '−') + Math.abs(l.value)));
+      });
+      x[0].appendChild(box);
+      setTimeout(function () { box.classList.add('out'); }, Math.max(200, ms));
+    });
+  }
+  function arrow(a, b, team) {
+    var s = { x: a.x, y: a.y + S() * 0.35 }, e = { x: b.x, y: b.y + S() * 0.45 };
+    var t = tether(s, e, team, 'arrow'); if (!t) return;
+    anim(t, [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)', offset: 0.7 }, { clipPath: 'inset(0 0 0 100%)' }], { duration: 120, fill: 'forwards' });
+    setTimeout(function () { rm(t); }, 200);
+    snd('attack', { cls: 'B' });
+  }
+
+  // ---------------------------------------------------------------- score fly, crowns, floats
+  function crownEl(side) {
+    try {
+      if (F.o.crown) { var c = F.o.crown(side); if (c) return c; }
+      if (F.o.hud && F.o.hud.scoreTarget) { var t = F.o.hud.scoreTarget(side); if (t) return t; }
+      if (BC.match && BC.match.view && BC.match.view.scoreTarget) { var m = BC.match.view.scoreTarget(side); if (m) return m; }
+    } catch (e) { /* no HUD */ }
+    return typeof document !== 'undefined' ? document.querySelector('[data-ff-crown="' + side + '"]') : null;
+  }
+  /** "+1" flies from the square into the side's crown (500 ms, ease-in) and the crown bumps (gold yours, red theirs) */
+  function scoreFly(fromSq, side) {
+    if (!dom() || (side !== 'p1' && side !== 'p2')) return false;
+    var sr = F.V.sqClientRect ? F.V.sqClientRect(fromSq) : null, cel = crownEl(side);
+    if (!sr) return false;
+    var mine = side === bottom();
+    var fl = h('div.ff-fly.stroke' + (mine ? '.mine' : '.foe'), { 'data-testid': 'ff-fly', 'aria-hidden': 'true' }, '+1');
+    var x0 = sr.left + sr.width / 2, y0 = sr.top + sr.height * 0.3;
+    fl.style.left = x0 + 'px'; fl.style.top = y0 + 'px';
+    document.body.appendChild(fl);
+    var big = 1 + 0.2 * Math.max(0, ((F.ko[side] || []).length || 1) - 1);
+    var done = function () {
+      rm(fl);
+      if (cel && cel.animate) anim(cel, [{ transform: 'scale(1)' }, { transform: 'scale(1.2)', filter: mine ? 'drop-shadow(0 0 6px #FFC93C)' : 'drop-shadow(0 0 6px #ff3b3b)' }, { transform: 'scale(1)' }], { duration: 150 * 2 });
+      snd('crown');
+    };
+    if (!cel || reduced()) {
+      anim(fl, [{ opacity: 0, transform: 'translate(-50%,-50%) scale(' + big + ')' }, { opacity: 1, offset: 0.2 }, { opacity: 0, transform: 'translate(-50%,-90%) scale(' + big + ')' }], { duration: 500, fill: 'forwards' });
+      setTimeout(done, 500);
+      return true;
+    }
+    var cr = cel.getBoundingClientRect(), dx = cr.left + cr.width / 2 - x0, dy = cr.top + cr.height / 2 - y0;
+    var a = anim(fl, [{ transform: 'translate(-50%,-50%) scale(' + big + ')', opacity: 1 },
+      { transform: 'translate(calc(-50% + ' + dx * 0.35 + 'px), calc(-50% + ' + (dy * 0.35 - 30) + 'px)) scale(' + big * 1.1 + ')', opacity: 1, offset: 0.35 },
+      { transform: 'translate(calc(-50% + ' + dx + 'px), calc(-50% + ' + dy + 'px)) scale(.7)', opacity: 0.9 }], { duration: 500, easing: 'ease-in', fill: 'forwards' });
+    if (a) a.onfinish = done; else setTimeout(done, 500);
+    setTimeout(function () { rm(fl); }, 900);
+    return true;
+  }
+  /** a short word rising over a piece or a square (−1 ❤, +1 ❤, ⛓ …) */
+  function float(k, text, cls) {
+    if (!dom() || !text) return false;
+    var a = anchorOf(k); if (!a) return false;
+    word(text, cls || 'info', a.x, a.y + S() * 0.1, 750, 24);
+    return true;
+  }
+
+  // ---------------------------------------------------------------- banners (one at a time) and the countdown
+  function showBanner(it) {
+    if (!dom()) { finishBanner(it); return; }
+    rm(F.bannerEl);
+    var el = h('div.ff-banner.stroke' + (it.cls ? '.' + it.cls : ''), { 'data-testid': 'ff-banner', 'data-key': it.key, role: 'status', 'aria-live': 'polite' }, it.text);
+    F.V.overlay.appendChild(el); F.bannerEl = el;
+    var ms = it.ms || 1000;
+    if (reduced()) anim(el, [{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }], { duration: ms, fill: 'forwards' });
+    else anim(el, [{ transform: 'translate(-50%,-50%) scale(.6)', opacity: 0 }, { transform: 'translate(-50%,-50%) scale(1)', opacity: 1, offset: 0.15 },
+      { transform: 'translate(-50%,-50%) scale(1)', opacity: 1, offset: 0.85 }, { transform: 'translate(-50%,-50%) scale(1.04)', opacity: 0 }], { duration: ms, easing: 'ease-out', fill: 'forwards' });
+    if (it.cue) snd(it.cue);
+    haptic(20);
+    it.timer = setTimeout(function () { if (F.bannerEl === el) { rm(el); F.bannerEl = null; } finishBanner(it); }, ms);
+  }
+  function finishBanner(it) {
+    if (it.res) { it.res(); it.res = null; }
+    var r = F.banners.done(now());
+    (r.dropped || []).forEach(function (d) { if (d.res) { d.res(); d.res = null; } });
+    if (r.next) showBanner(r.next);
+  }
+  var BANNER_CUE = { double: 'phaseMayhem', ot: 'stamp', kingFalls: 'banner', time: 'timeUp', super: null, streak2: 'crown', streak3: 'crown', streak4: 'crown', duel: 'banner' };
+  /** banner(key, vars, {pri, ms, text}) → Promise (resolves when it ends or is dropped) */
+  function banner(key, vars, o) {
+    o = o || {};
+    if (!dom()) return Promise.resolve(false);
+    var text = o.text || (key === 'count' ? String(vars && vars.n != null ? vars.n : '') : T('ff.b.' + key, vars || {}));
+    return new Promise(function (res) {
+      var it = { key: key, text: text, pri: o.pri, ms: o.ms, cue: o.cue !== undefined ? o.cue : BANNER_CUE[key], cls: o.cls || key, res: res };
+      var r = F.banners.push(it, now());
+      if (r === 'show') showBanner(it);
+      else if (r === 'preempt') { if (F.bannerEl) { rm(F.bannerEl); F.bannerEl = null; } showBanner(it); }
+      if (key === 'ot') snd('heat');
+      if (key === 'streak4') shakeNow(3, 140);
+    });
+  }
+  /** 3 · 2 · 1 · Fight! (≈ 1.5 s + the go word); resolves when "Fight!" is up */
+  function countdown(n) {
+    if (!dom()) return Promise.resolve(false);
+    n = n || 3;
+    var chain = Promise.resolve();
+    for (var i = n; i >= 1; i--) (function (x) { chain = chain.then(function () { return banner('count', { n: x }, { ms: 500, cue: 'clockTick', cls: 'count' }); }); })(i);
+    return chain.then(function () { banner('count', null, { text: T('ff.go'), ms: 700, cue: 'tapReady', cls: 'count go' }); return true; });
+  }
+  /** the last 10 s: a faint centre number with a tick */
+  function tick(n) {
+    if (!dom() || n == null) return false;
+    rm(F.tickEl);
+    var el = h('div.ff-tick.stroke', { 'aria-hidden': 'true' }, String(n));
+    F.V.overlay.appendChild(el); F.tickEl = el;
+    anim(el, [{ opacity: 0.4, transform: 'translate(-50%,-50%) scale(1.15)' }, { opacity: 0, transform: 'translate(-50%,-50%) scale(1)' }], { duration: 900, fill: 'forwards' });
+    snd('clockTick', { last: n <= 3 });
+    setTimeout(function () { if (F.tickEl === el) { rm(el); F.tickEl = null; } }, 950);
+    return true;
+  }
+  var EMO = { gg: '👍', haha: '😂', wow: '😮', bring: '😤' };
+  /** an emote bubble over the side's King (1.5 s; never counted in the quip cap) */
+  function emote(side, key, anchorId) {
+    if (!dom() || !EMO[key]) return false;
+    var id = anchorId || kingId(side); if (!id) return false;
+    snd('tap');
+    return quip(id, T('ff.emote.' + key), { emote: true, icon: EMO[key], ms: 1500, side: side, kind: 'emote' });
+  }
+  function kingId(side) {
+    var s = F.V && F.V.state, id = null;
+    if (s && s.board) s.board.forEach(function (p) { if (p && p.cls === 'K' && p.side === side) id = p.id; });
+    return id;
+  }
+  /** a King lost a ❤: the hearts crack, a gold grace shield for graceMs, the peril cue, a haptic */
+  function kingHit(side, hp, ms, id) {
+    if (!dom()) return false;
+    id = id || kingId(side); if (!id) return false;
+    var hw = F.V.unitHpw ? F.V.unitHpw(id) : null;
+    if (hw) { hw.classList.add('ff-crack'); setTimeout(function () { hw.classList.remove('ff-crack'); }, 700); }
+    snd('peril');
+    haptic(side === bottom() ? [60, 40, 60] : 40, true);
+    if (ms > 0) {
+      var a = anchorOf(id);
+      if (a) {
+        rm(F.grace[side]);
+        var g = h('div.ff-grace', { 'data-testid': 'ff-grace' });
+        g.style.left = (a.x - S() / 2) + 'px'; g.style.top = a.y + 'px'; g.style.width = g.style.height = S() + 'px';
+        F.V.fxLayer.appendChild(g); F.grace[side] = g;
+        setTimeout(function () { if (F.grace[side] === g) { rm(g); F.grace[side] = null; } }, ms);
+      }
+    }
+    void hp;
+    return true;
+  }
+  /** the threat telegraph: a red «!» over the target and a faint 300 ms tether from the attacker */
+  function threat(targetId, attId, on) {
+    if (!dom()) return false;
+    var cur = F.threats[targetId];
+    if (!on) { if (cur) { rm(cur); delete F.threats[targetId]; } return true; }
+    var a = anchorOf(targetId); if (!a) return false;
+    if (!cur) { cur = h('div.ff-threat.stroke-sm', { 'data-testid': 'ff-threat' }, '!'); F.V.fxLayer.appendChild(cur); F.threats[targetId] = cur; }
+    cur.style.left = a.x + 'px'; cur.style.top = (a.y - S() * 0.2) + 'px';
+    var b = attId ? anchorOf(attId) : null;
+    if (b && !reduced()) {
+      var t = tether({ x: b.x, y: b.y + S() * 0.5 }, { x: a.x, y: a.y + S() * 0.5 }, 'threat', 'threat');
+      if (t) { anim(t, [{ opacity: 0.5 }, { opacity: 0 }], { duration: 300, fill: 'forwards' }); setTimeout(function () { rm(t); }, 320); }
+    }
+    return true;
+  }
+  function shake(px, ms) { return shakeNow(px, ms || 120); }
+  /** a kill streak: 2 → a small toast by your crown (none for the enemy), 3 → Triple kill!, 4+ → Rampage! (+ a 3 px shake) */
+  function streak(side, n) {
+    if (!dom() || n < 2) return false;
+    var mine = side === bottom();
+    if (n === 2) {
+      if (!mine) return false;
+      var cel = crownEl(side), r = cel && cel.getBoundingClientRect ? cel.getBoundingClientRect() : null;
+      var t = h('div.ff-toast.stroke-sm', { 'data-testid': 'ff-streak' }, T('ff.b.streak2'));
+      document.body.appendChild(t);
+      if (r) { t.style.left = (r.left + r.width / 2) + 'px'; t.style.top = (r.bottom + 6) + 'px'; } else { t.style.left = '50%'; t.style.top = '20%'; }
+      anim(t, [{ opacity: 0, transform: 'translate(-50%,6px)' }, { opacity: 1, transform: 'translate(-50%,0)', offset: 0.15 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { duration: 1200, fill: 'forwards' });
+      setTimeout(function () { rm(t); }, 1250);
+      snd('crown');
+      return true;
+    }
+    banner(n >= 4 ? 'streak4' : 'streak3', null, { cls: 'streak' + (mine ? ' mine' : ' foe') });
+    return true;
+  }
+
+  // ---------------------------------------------------------------- cards on the board: spells and drops
+  var CAST_CUE = { volley: 'spellCast', fireball: 'crit', heal: 'heal', bind: 'shield', charge: 'charge', hunt: 'select', wall: 'shield', super: 'superArm' };
+  /** cast(ev): rtCast {side, card, at, tiles, hits:[{id, sq, effect, dmg, killed, face}]} → Promise (≈ 700 ms) */
+  function cast(ev) {
+    if (!dom() || !ev) return Promise.resolve(false);
+    var tiles = [], tm = teamOf(ev.side);
+    snd('whoosh'); if (CAST_CUE[ev.card]) snd(CAST_CUE[ev.card]);
+    if (ev.card === 'hunt') setTimeout(function () { snd('select'); }, 120);
+    haptic(10);
+    (ev.tiles || []).forEach(function (sq, i) {
+      var a = anchorOf(sq); if (!a) return;
+      var t = h('div.ff-foot.' + (ev.card || 'spell'), { 'data-team': tm });
+      t.style.left = (a.x - S() / 2) + 'px'; t.style.top = a.y + 'px'; t.style.width = t.style.height = S() + 'px';
+      t.style.animationDelay = (reduced() ? 0 : i * 18) + 'ms';
+      F.V.fxLayer.appendChild(t); tiles.push(t);
+    });
+    if (ev.card === 'fireball') { var c = anchorOf(ev.at); if (c) sparks(c.x, c.y + S() * 0.5, 10, 'gold'); shakeNow(2, 100); }
+    var hits = ev.hits || [], minis = [];
+    hits.forEach(function (x) {
+      if (ev.card === 'volley' && x.face != null) {                  // a mini d20 over each target for 300 ms
+        var a = anchorOf(x.sq || x.id); if (!a) return;
+        var d = dieEl(tm, false, 'mini'); d._face.textContent = String(x.face); d.classList.add('landed');
+        putAt(d, a.x, a.y - S() * 0.25); F.V.fxLayer.appendChild(d); minis.push(d);
+      }
+    });
+    if (minis.length) setTimeout(function () { minis.forEach(function (d) { give('die', d); }); }, 300);
+    return new Promise(function (res) {
+      setTimeout(function () {
+        hits.forEach(function (x) {
+          var a = anchorOf(x.sq || x.id); if (!a) return;
+          if (x.effect === 'heal') float(x.sq || x.id, '+' + (x.dmg || 1) + ' ❤', 'heal');
+          else if (x.effect === 'bind') float(x.sq || x.id, '⛓', 'bind');
+          else if (x.dmg) float(x.sq || x.id, T('ff.dmg', { n: x.dmg }), 'dmg');
+          if (x.killed) { puff(a.x, a.y + S() * 0.55); var fg = figOf(x.id); if (fg) anim(fg, [{ opacity: 1 }, { opacity: 0 }], { duration: 300, fill: 'forwards' }); scoreFly(x.sq, ev.side); snd('ko'); }
+          else if (x.dmg && F.V.syncUnit) F.V.syncUnit(x.id);
+        });
+        if (F.V.syncUnit) hits.forEach(function (x) { if (!x.killed) F.V.syncUnit(x.id); });
+      }, reduced() ? 0 : 320);
+      setTimeout(function () { tiles.forEach(rm); res(true); }, reduced() ? 400 : 720);
+    });
+  }
+  /** drop(ev): rtDrop {side, cls, to, id, landMs} — the piece falls from above, a dust ring for 250 ms */
+  function drop(ev) {
+    if (!dom() || !ev) return false;
+    var a = anchorOf(ev.to); if (!a) return false;
+    snd('dust');
+    var ring = h('div.ff-dust', { 'data-team': teamOf(ev.side) });
+    putAt(ring, a.x, a.y + S() * 0.82); F.V.fxLayer.appendChild(ring);
+    setTimeout(function () { rm(ring); }, 300);
+    var go = function () {
+      var fg = ev.id ? figOf(ev.id) : null;
+      if (fg && !reduced()) anim(fg, [{ transform: 'translateY(' + (-S() * 1.2) + 'px)', opacity: 0 }, { transform: 'translateY(0)', opacity: 1, offset: 0.7 }, { transform: 'translateY(0) scale(1.08,.9)' }, { transform: 'none' }],
+        { duration: 300, easing: 'ease-in' });
+      if (ev.cls === 'Q') { var g = h('div.ff-grace.queen'); g.style.left = (a.x - S() / 2) + 'px'; g.style.top = a.y + 'px'; g.style.width = g.style.height = S() + 'px'; F.V.fxLayer.appendChild(g); setTimeout(function () { rm(g); }, 600); }
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(go); else go();
+    return true;
+  }
+
+  // ---------------------------------------------------------------- Classic extras: Recruit and the King's Duel on the board
+  /** recruit(ev): the same two dice over the recruiter and the target; «Joins!» / «Caught!» (a backfire: −1 ❤ on the recruiter) */
+  function recruit(ev, o) {
+    o = o || {};
+    if (!dom() || !ev) return Promise.resolve(false);
+    var k = o.speedK != null ? o.speedK : (function () { try { return A().speedK(); } catch (e) { return 1; } })();
+    if (!(k > 0)) return Promise.resolve(false);
+    var f = { fightId: 'rc' + (++SEQ), attId: ev.attId, defId: ev.defId, els: [], spots: [], tumbling: true };
+    var aA = anchorOf(ev.attId) || anchorOf(ev.from), aD = anchorOf(ev.defId) || anchorOf(ev.to);
+    if (!aA || !aD) return Promise.resolve(false);
+    F.fights.push(f);
+    var tmA = teamOf(ev.side), tmD = teamOf(sideOfPiece(ev.defId, ev.side === 'p1' ? 'p2' : 'p1'));
+    var spots = placeDice([dieSpot(aA), dieSpot(aD)], liveDice(), { sq: S(), size: Math.round(S() * 0.62), W: W() }); f.spots = spots;
+    var dA = dieEl(tmA, false, 'att'), dD = dieEl(tmD, false, 'def');
+    putAt(dA, spots[0].x, spots[0].y); putAt(dD, spots[1].x, spots[1].y);
+    F.V.fxLayer.appendChild(dA); F.V.fxLayer.appendChild(dD); f.els.push(dA, dD);
+    var te = tether(spots[0], spots[1], tmA); if (te) f.els.push(te);
+    var rmo = reduced(), t = timeline('classic', rmo), faces = ev.faces || [10, 10], tot = ev.totals || { att: faces[0], def: faces[1] };
+    var sc = Sched(Math.max(0.1, k), 0), spin = null;
+    sc.at(0, function (fast) {
+      snd('dieThrow');
+      if (!rmo && !fast) { var n = 0; spin = setInterval(function () { n++; dA._face.textContent = String(1 + ((faces[0] + n * 7) % 20)); dD._face.textContent = String(1 + ((faces[1] + n * 13) % 20)); }, 60); }
+    });
+    sc.at(t.faces, function () { if (spin) clearInterval(spin); spin = null; f.tumbling = false; dA._face.textContent = String(faces[0]); dD._face.textContent = String(faces[1]); dA.classList.add('landed'); dD.classList.add('landed'); snd('dieSettle'); });
+    sc.at(t.totals, function () {
+      dA._tot.textContent = String(tot.att); dD._tot.textContent = String(tot.def); dA.classList.add('tot'); dD.classList.add('tot');
+      (ev.ok ? dA : dD).classList.add('win'); (ev.ok ? dD : dA).classList.add('lose');
+    });
+    sc.at(t.result, function () {
+      if (ev.ok) { word(T('ff.joins'), 'joins', aD.x, aD.y + S() * 0.1, 900, 12); snd('crown'); if (F.V.flash) F.V.flash(ev.defId); }
+      else if (ev.band === 'backfire') { word(T('ff.dmg', { n: ev.dmgAtt || 1 }), 'dmg', aA.x, aA.y, 800, 24); snd('riposte'); }
+      else { word(T('ff.caught'), 'miss', aD.x, aD.y + S() * 0.1, 800, 12); snd('whiff'); }
+    });
+    sc.at(t.fade, function () { f.diceGone = true; f.els.forEach(function (el) { anim(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 150, fill: 'forwards' }); }); });
+    var offTap = null;
+    if (typeof document !== 'undefined') { var onTap = function () { sc.skipTo(t.result, t.end); }; document.addEventListener('pointerdown', onTap, true); offTap = function () { document.removeEventListener('pointerdown', onTap, true); }; }
+    return sc.run(t.end).then(function () { if (spin) clearInterval(spin); if (offTap) offTap(); release(f, false); return true; });
+  }
+  /** duel(du, o): the King's Duel at 0:00 — two dice over the two Kings (the deciding throw + each side's bonus), 1.5 s */
+  function duel(du, o) {
+    o = o || {};
+    if (!dom() || !du || !du.rolls || !du.rolls.length) return Promise.resolve(false);
+    var st = o.state || F.V.state, k1 = null, k2 = null;
+    (st && st.board || []).forEach(function (p) { if (p && p.cls === 'K') { if (p.side === 'p1') k1 = p.id; else if (p.side === 'p2') k2 = p.id; } });
+    var a1 = k1 ? anchorOf(k1) : null, a2 = k2 ? anchorOf(k2) : null;
+    if (!a1 || !a2) return Promise.resolve(false);
+    banner('duel');
+    var last = du.rolls[du.rolls.length - 1], b = du.bonus || { p1: 0, p2: 0 };
+    var spots = placeDice([dieSpot(a1, true), dieSpot(a2, true)], [], { sq: S(), size: Math.round(S() * 0.8), W: W() });
+    var d1 = dieEl(teamOf('p1', st), true, 'att'), d2 = dieEl(teamOf('p2', st), true, 'def'), els = [d1, d2];
+    putAt(d1, spots[0].x, spots[0].y); putAt(d2, spots[1].x, spots[1].y);
+    F.V.fxLayer.appendChild(d1); F.V.fxLayer.appendChild(d2);
+    var rmo = reduced(), spin = null, n = 0;
+    snd('dieThrow');
+    if (!rmo) spin = setInterval(function () { n++; d1._face.textContent = String(1 + ((last.p1 + n * 7) % 20)); d2._face.textContent = String(1 + ((last.p2 + n * 13) % 20)); }, 60);
+    return new Promise(function (res) {
+      setTimeout(function () { if (spin) clearInterval(spin); d1._face.textContent = String(last.p1); d2._face.textContent = String(last.p2); d1.classList.add('landed'); d2.classList.add('landed'); snd('dieSettle'); }, rmo ? 0 : 600);
+      setTimeout(function () {
+        d1._tot.textContent = String(last.p1 + (b.p1 || 0)); d2._tot.textContent = String(last.p2 + (b.p2 || 0)); d1.classList.add('tot'); d2.classList.add('tot');
+        (du.winner === 'p1' ? d1 : d2).classList.add('win'); (du.winner === 'p1' ? d2 : d1).classList.add('lose');
+        snd('crown');
+      }, rmo ? 150 : 850);
+      setTimeout(function () { els.forEach(function (d) { give('die', d); }); res(true); }, 1500);
+    });
+  }
+
+  // ---------------------------------------------------------------- lifecycle
+  function busyIds() {
+    var out = [];
+    F.fights.forEach(function (f) { if (!f.released) { if (f.attId && out.indexOf(f.attId) < 0) out.push(f.attId); if (f.defId && out.indexOf(f.defId) < 0) out.push(f.defId); } });
+    return out;
+  }
+  function clear() {
+    F.fights.slice().forEach(function (f) { if (f.sched) f.sched.kill(); release(f, false); });
+    F.fights = [];
+    F.bubbles.slice().forEach(dropBubble); F.bubbles = []; F.qst = { live: [], lastAt: null, cool: {} };
+    F.banners.clear().forEach(function (it) { if (it.res) it.res(); });
+    if (F.bannerEl) { rm(F.bannerEl); F.bannerEl = null; }
+    Object.keys(F.threats).forEach(function (k) { rm(F.threats[k]); }); F.threats = {};
+    Object.keys(F.grace).forEach(function (k) { rm(F.grace[k]); }); F.grace = {};
+    if (F.tickEl) { rm(F.tickEl); F.tickEl = null; }
+    F.shakeG.reset(); if (F.sgate) F.sgate.reset();
+    F.ko = { p1: [], p2: [] };
+  }
+  function attach(view, o) {
+    o = o || {};
+    if (F.V && F.V !== view) clear();
+    F.V = view || null; F.o = o; F.mode = o.mode === 'rt' ? 'rt' : 'classic';
+    return !!F.V;
+  }
+  function detach() { clear(); F.V = null; F.o = {}; }
+  function attached() { return F.V; }
+
+  return { field: {
+    attach: attach, detach: detach, attached: attached, fight: fight, cast: cast, drop: drop, float: float, scoreFly: scoreFly,
+    quip: quip, banner: banner, countdown: countdown, tick: tick, emote: emote, kingHit: kingHit, threat: threat, shake: shake, streak: streak,
+    recruit: recruit, duel: duel, busyIds: busyIds, clear: clear, EMOTES: EMO,
+    _: { timeline: timeline, placeDice: placeDice, quipGate: quipGate, bannerQueue: bannerQueue, shakeGate: shakeGate, soundGate: soundGate,
+      norm: norm, quipPri: quipPri, streakRate: streakRate, BANNER_PRI: BANNER_PRI, QUIP: QUIP, lockMs: lockMs, RT_T: RT_T, CLASSIC_T: CLASSIC_T, isCompact: isCompact, POOL_MAX: POOL_MAX }
+  } };
+});

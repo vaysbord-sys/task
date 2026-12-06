@@ -1298,6 +1298,42 @@
       'Оба бойца бросают кубик и прибавляют силу. У кого больше, тот и победил: столько же или больше — враг сражён · отстал на 1–4: рана · на 5–12: промах · на 13+: отпор, ты теряешь 1 ❤. Короля валят два удара.'],
   ]);
   // ===== /V3 dice rule =====
+  // ===== V5:field (fights on the board: result words, banners, streaks, emotes, the Battles setting, the attack chip row — js/ui-field.js) =====
+  rows([
+    ['ff.ko', 'K.O.!', 'Сражён!'],
+    ['ff.miss', 'Miss', 'Мимо'],
+    ['ff.dmg', '−{n} ❤', '−{n} ❤'],
+    ['ff.joins', 'Joins!', 'Перешёл!'],
+    ['ff.caught', 'Caught!', 'Попался!'],
+    ['ff.go', 'Fight!', 'В бой!'],
+    ['ff.b.double', 'Double elixir!', 'Двойной эликсир!'],
+    ['ff.b.ot', 'Overtime! First kill wins', 'Овертайм! Первый удар решает'],
+    ['ff.b.kingFalls', 'The King has fallen!', 'Король пал!'],
+    ['ff.b.time', 'Time!', 'Время!'],
+    ['ff.b.super', '⚡ {name}', '⚡ {name}'],
+    ['ff.b.duel', 'King\'s Duel', 'Поединок королей'],
+    ['ff.b.streak2', 'Double kill!', 'Двойной удар!'],
+    ['ff.b.streak3', 'Triple kill!', 'Тройной удар!'],
+    ['ff.b.streak4', 'Rampage!', 'Разгром!'],
+    ['ff.emote.gg', 'Well played!', 'Хорошо сыграно!'],
+    ['ff.emote.haha', 'Ha-ha!', 'Ха-ха!'],
+    ['ff.emote.wow', 'Whoa!', 'Ого!'],
+    ['ff.emote.bring', 'Bring it!', 'Ну держись!'],
+    ['ff.set', 'Battles', 'Бои'],
+    ['ff.set.board', 'On board', 'На доске'],
+    ['ff.set.window', 'In window', 'В окне'],
+    ['ff.set.board.d', 'Dice roll right on the board, the game never stops', 'Кубики катятся прямо на доске, игра не прерывается'],
+    ['ff.set.window.d', 'Every fight opens the battle window', 'Каждый бой открывается в окне битвы'],
+    ['ff.set.auto', 'In Auto Battle, battles are always on the board', 'В Автобитве бои всегда на доске'],
+    ['ff.toast', 'Battles: {v}', 'Бои: {v}'],
+    ['ff.chip.strike', 'Strike', 'Удар'],
+    ['ff.chip.ko', 'K.O. {p}%', 'Сражён {p}%'],
+    ['ff.chip.pct', '{p}%', '{p}%'],
+    ['ff.chip.cost', '{n} 💧', '{n} 💧'],
+    ['ff.chip.hint', 'Pick a blow · tap the target again for a plain strike', 'Выбери удар · ещё раз по цели — простой удар'],
+    ['ff.a11y.chips', 'Attack options', 'Варианты атаки']
+  ]);
+  // ===== /V5:field =====
   // ------------------------------------------------------------------ language state
   const listeners = [];
   function store() { try { return typeof localStorage !== 'undefined' ? localStorage : (root && root.localStorage) || null; } catch (e) { return null; } }
