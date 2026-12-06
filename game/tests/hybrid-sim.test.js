@@ -1,5 +1,5 @@
 'use strict';
-/* Hybrid Auto («Автобитва»): headless matches — the player's autopilot (orders, gold kept, steady keeps the supers) against the AI
+/* Hybrid Auto («Автобитва»): headless matches — the player's autopilot (orders, gold kept, King care, the spell after the grace) against the AI
    with its own orders (foeOrders). Every pick is legal, every match finishes (or ends on time), the score is the count of enemy
    pieces eaten, a King at full health never dies to one blow, and the autopilot side is neither hopeless nor unbeatable. */
 const test = require('node:test');
@@ -10,23 +10,39 @@ const AI = BC.ai, A3 = AI._m3;
 const STANCES = ['steady', 'charge', 'guard'];
 function kingHp(s) { const o = {}; s.board.forEach(function (p) { if (p && p.cls === 'K' && !p.npc) o[p.id] = p.hp; }); return o; }
 
-function sim(seed, lvl, foeLvl) {
+/** the shell's autopilot options (ui-app.js autoOpts): the orders + gold kept + King care; the spell after the grace (autoSpell3) */
+function pilotOpts(s, lvl, orders, bankedMs, leftMs) {
+  const o = { deterministic: true, budget: 250, seed: s.cfg.seed, humanSide: 'p2', spells: A3.autoSpell3(s, 'p1', bankedMs, leftMs),
+    orders: Object.assign({ gold: false, kingCare: true }, orders) };
+  if (lvl === 'veteran') { o.casual = true; o.slack = 0.55; o.kingSafePly = 8; }
+  return o;
+}
+function foeOpts(s, lvl) {
+  const o = { deterministic: true, budget: 250, seed: s.cfg.seed, humanSide: 'p1', foeOrders: true };
+  if (lvl === 'veteran') { o.casual = true; o.slack = 0.55; o.kingSafePly = 8; }
+  return o;
+}
+function sim(seed, lvl, foeLvl, handsOff) {
   let s = mk(null, { seed, mode: 'ai', ai: { p1: null, p2: foeLvl }, human: ['p1'], auto: { v: 1, pace: 'normal', view: 'key' } });
-  const eaten = { p1: 0, p2: 0 }, used = { drop: 0, poor: 0 };
-  let focusId = null;
+  const eaten = { p1: 0, p2: 0 }, used = { drop: 0, poor: 0, spell: 0 };
+  let focusId = null, banked = null;
   for (let k = 0; k < 320 && !s.over; k++) {
     let a;
+    const t = 1200 * (k + 1);
     if (s.turn === 'p1') {
-      const st = STANCES[Math.floor(k / 24) % 3];                      // the player changes the stance now and then
-      if (k % 40 === 10) { const foe = s.board.filter(function (p) { return p && p.side === 'p2' && p.cls !== 'K'; }); focusId = foe.length ? foe[k % foe.length].id : null; }
-      const orders = { stance: st, focusId, rally: k % 60 === 30 ? 'd5' : null, gold: false, keepSuper: true };
+      const st = handsOff ? 'steady' : STANCES[Math.floor(k / 24) % 3];   // the player changes the stance now and then (or never touches it)
+      if (!handsOff && k % 40 === 10) { const foe = s.board.filter(function (p) { return p && p.side === 'p2' && p.cls !== 'K'; }); focusId = foe.length ? foe[k % foe.length].id : null; }
+      const orders = { stance: st, focusId, rally: !handsOff && k % 60 === 30 ? 'd5' : null };
       const goldBefore = s.players.p1.m3 ? s.players.p1.m3.gold : 0;
-      a = AI.plan(s, lvl, null, { deterministic: true, spells: false, orders }).action;
+      const sp = E.m3.spell(s, 'p1');
+      if (sp.charges > 0 && !sp.used) { if (banked == null) banked = t; } else banked = null;
+      a = AI.plan(s, lvl, null, pilotOpts(s, lvl, orders, banked == null ? 0 : t - banked, Math.max(0, 240000 - t))).action;
+      if (a && a.type === 'spell') used.spell++;
       if (a && (a.type === 'drop' || a.type === 'hire')) { used.drop++; if (goldBefore < BC.data.AUTO_M3.OVERFLOW) used.poor++; }
-    } else a = AI.plan(s, foeLvl, null, { deterministic: true, foeOrders: true }).action;
+    } else a = AI.plan(s, foeLvl, null, foeOpts(s, foeLvl)).action;
     if (!a) break;
     const kh = kingHp(s);
-    const r = E.apply(s, Object.assign({ t: 900 * (k + 1) }, a));          // throws on an illegal action
+    const r = E.apply(s, Object.assign({ t }, a));                      // throws on an illegal action
     r.events.forEach(function (e) {
       if (e.t === 'death' && (e.by === 'p1' || e.by === 'p2') && e.cls !== 'K') eaten[e.by]++;
       if (e.t === 'death' && e.cls === 'K' && e.id && kh[e.id] != null) assert.ok(kh[e.id] <= 1, 'seed ' + seed + ' ply ' + k + ': a King at ' + kh[e.id] + ' HP died to one blow');
@@ -40,7 +56,7 @@ function sim(seed, lvl, foeLvl) {
   if (!s.over) s = E.apply(s, { type: 'timeUp' }).state;
   assert.ok(s.over, 'seed ' + seed + ': the match is over');
   assert.equal(s.over.score.p1.total, eaten.p1); assert.equal(s.over.score.p2.total, eaten.p2);
-  return { winner: s.over.winner || null, draw: !!s.over.draw || s.over.winner == null, used };
+  return { winner: s.over.winner || null, draw: !!s.over.draw || s.over.winner == null, used, kingDead: s.over.reason === 'regicide' && s.over.winner === 'p2' };
 }
 
 test('hybrid sim 1: rookie autopilot vs rookie AI with orders — legal, finished, score = eaten, Kings take two blows, no poor drops', () => {
@@ -70,4 +86,24 @@ test('hybrid sim 3: the engine keeps cfg.auto in the state and the save (JSON) �
   const plain = mk(null, { seed: 3, mode: 'ai', ai: { p1: null, p2: 'veteran' }, human: ['p1'] });
   assert.equal(plain.cfg.auto, undefined, 'a classic match has no auto block');
   assert.equal(typeof A3.autoOrders3(s, 'veteran', 'p2').stance, 'string');
+});
+
+test('hybrid sim 4: hands-off at Normal (veteran, Steady, no orders) is a fair fight, not a near-certain loss; the autopilot casts its spell', () => {
+  let wins = 0, lost = 0, kingDead = 0, spells = 0;
+  const N = 10, SP = BC.data.COMBAT_M3.SPELL, wo = SP.woundOnly;
+  SP.woundOnly = true;                       // the game's own spells (other test files load with the per-army effects on)
+  try {
+    for (let seed = 1; seed <= N; seed++) {
+      const r = sim(1000 + seed, 'veteran', 'veteran', true);
+      if (r.winner === 'p1') wins++; else if (r.winner === 'p2') lost++;
+      if (r.kingDead) kingDead++;
+      if (r.used.spell) spells++;
+      assert.equal(r.used.poor, 0);
+    }
+  } finally { SP.woundOnly = wo; }
+  const share = wins / N;
+  if (process.env.HY_LOG) console.log('hands-off', { wins, lost, kingDead, spells, N });
+  assert.ok(share >= 0.3 && share <= 0.75, 'hands-off wins ' + Math.round(share * 100) + '% (30–75%), lost ' + lost + ', King killed ' + kingDead);
+  assert.ok(kingDead <= N * 0.6, 'the player\'s King falls in ' + kingDead + ' of ' + N + ' (it fell in nearly all before King care and supers)');
+  assert.ok(spells >= N * 0.6, 'the autopilot cast its spell in ' + spells + ' of ' + N + ' matches');
 });

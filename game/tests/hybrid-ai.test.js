@@ -22,8 +22,10 @@ const plan = (s, opts) => AI.plan(s, opts.level || 'veteran', null, Object.assig
 
 test('hybrid ai 1: AUTO_M3 holds the numbers (pace table, gold line, bias weights, AI orders switch)', () => {
   const X = D.AUTO_M3;
-  assert.deepEqual(X.PACE, { calm: { brawl: 2400, chess: 1200 }, normal: { brawl: 1500, chess: 900 }, fast: { brawl: 900, chess: 700 } });
-  assert.equal(X.promoMs, 600); assert.equal(X.minResumeMs, 600); assert.equal(X.holdIdleMs, 10000); assert.equal(X.OVERFLOW, 20);
+  assert.deepEqual(X.PACE, { calm: { brawl: 2400, chess: 1600 }, normal: { brawl: 1500, chess: 1200 }, fast: { brawl: 900, chess: 800 } });
+  assert.ok(X.PACE.normal.chess >= 1200, 'the opening ghost stays long enough to read');
+  assert.equal(X.promoMs, 600); assert.equal(X.promoIdleMs, 4000); assert.equal(X.spellGraceMs, 45000);
+  assert.ok(X.AI.focusAtk < X.BIAS.focus.atk, 'the AI\'s own focus pulls lighter than the player\'s'); assert.equal(X.BIAS.guard.opt, 0, 'Guard never bans the supers'); assert.equal(X.minResumeMs, 600); assert.equal(X.holdIdleMs, 10000); assert.equal(X.OVERFLOW, 20);
   assert.equal(X.lateSpellMs, 20000); assert.equal(X.lastChanceMs, 30000); assert.equal(X.rallyPlies, 8); assert.equal(X.window.gapMs, 20000);
   assert.equal(X.AI.orders, true); assert.equal(X.AI.toastGapMs, 10000);
   assert.equal(typeof A3.orderBias3, 'function'); assert.equal(typeof A3.autoOrders3, 'function'); assert.equal(typeof A3.orderNeutral3, 'function');
@@ -133,4 +135,42 @@ test('hybrid ai 8: the AI uses its own orders only in a Hybrid Auto match (opts.
       assert.deepEqual(plan(s, { foeOrders: true }).action, plan(s, { orders: own }).action, 'foeOrders = its autoOrders3 ' + i);
     });
   } finally { X.orders = was; }
+});
+
+test('hybrid ai 9: King care — a struck King: blocking or fleeing earns BIAS.king per attacker removed (Guard full, the autopilot half); steady without care is neutral', () => {
+  const W = D.AUTO_M3.BIAS.king;
+  const near = (x, y) => assert.ok(Math.abs(x - y) < 1e-9, x + ' ≈ ' + y);
+  const mkS = (hp) => { const s = undaze(phase(mk({ p1: [K1, { sq: 'd4', cls: 'R' }], p2: [K2, { sq: 'a7', cls: 'R' }] }), 'brawl')); if (hp) s.board[idx('a1')].hp = hp; return s; };
+  let s = mkS();
+  assert.equal(A3.kingHits3(s, 'p1'), 1, 'the rook on a7 strikes at a1');
+  near(A3.orderBias3(s, { type: 'move', from: 'd4', to: 'a4' }, { stance: 'guard' }), W.guard * W.full);              // block (King at full HP)
+  near(A3.orderBias3(s, { type: 'move', from: 'a1', to: 'b1' }, { stance: 'guard' }), W.guard * W.full);              // flee
+  near(A3.orderBias3(s, { type: 'move', from: 'd4', to: 'a4' }, { stance: 'steady', kingCare: true }), W.care * W.full);
+  near(A3.orderBias3(s, { type: 'move', from: 'd4', to: 'd5' }, { stance: 'guard' }), 0);                             // ignores the danger: nothing
+  near(A3.orderBias3(s, { type: 'move', from: 'd4', to: 'a4' }, { stance: 'steady' }), 0);                            // the AI's neutral steady
+  s = mkS(1);                                                                                                       // 1 HP: the full weight
+  near(A3.orderBias3(s, { type: 'move', from: 'd4', to: 'a4' }, { stance: 'guard' }), W.guard);
+  near(A3.orderBias3(s, { type: 'move', from: 'd4', to: 'a4' }, { stance: 'steady', kingCare: true }), W.care);
+  assert.equal(A3.orderNeutral3({ stance: 'steady', kingCare: true }), false);
+  // a safe King: King care changes no pick (identity on quiet positions)
+  positions(4, 9).forEach((p, i) => { if (!A3.kingHits3(p, p.turn)) assert.deepEqual(plan(p, { orders: { stance: 'steady', kingCare: true } }).action, plan(p, {}).action, 'safe ' + i); });
+  // the AI's own focus carries its lighter pull
+  const t2 = undaze(phase(mk({ p1: [K1, { sq: 'b2', cls: 'N' }], p2: [K2, { sq: 'e5', cls: 'B' }] }), 'brawl'));
+  t2.board[idx('e5')].m3.rank = CM.BOUNTY.rank;
+  assert.equal(A3.autoOrders3(t2, 'warlord', 'p1').focusAtk, D.AUTO_M3.AI.focusAtk);
+});
+
+test('hybrid ai 10: autoSpell3 — the autopilot may cast only after the grace, with a King at 1 HP, or late; never without a charge', () => {
+  const X = D.AUTO_M3;
+  const s = undaze(phase(mk({ p1: [K1, { sq: 'd4', cls: 'R' }], p2: [K2, { sq: 'd7', cls: 'P' }] }), 'brawl'));
+  assert.equal(A3.autoSpell3(s, 'p1', 1e9, 1000), false, 'no charge: never');
+  s.players.p1.m3.spell = 1;
+  assert.equal(A3.autoSpell3(s, 'p1', 0, 200000), false, 'just banked: the player\'s turn to tap');
+  assert.equal(A3.autoSpell3(s, 'p1', X.spellGraceMs - 1, 200000), false);
+  assert.equal(A3.autoSpell3(s, 'p1', X.spellGraceMs, 200000), true, 'after the grace');
+  assert.equal(A3.autoSpell3(s, 'p1', 0, X.lateSpellMs), true, 'the late safety net');
+  s.board[idx('h8')].hp = 1;
+  assert.equal(A3.autoSpell3(s, 'p1', 0, 200000), true, 'a King at 1 HP: now');
+  s.board[idx('h8')].hp = 2; s.players.p1.m3.casts = 1;
+  if (CM.SPELL.once) assert.equal(A3.autoSpell3(s, 'p1', 1e9, 1000), false, 'spent: never');
 });

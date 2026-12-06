@@ -103,7 +103,8 @@ test('hybrid ui 8: i18n — every Hybrid Auto key in EN and RU, RU strictly Cyri
   const keys = ['play.set', 'play.classic', 'play.auto', 'play.classic.d', 'play.auto.d', 'auto.on', 'auto.hand', 'auto.toastOn', 'auto.toastOff',
     'st.charge', 'st.steady', 'st.guard', 'st.charge.d', 'st.steady.d', 'st.guard.d', 'auto.focus', 'auto.focus.pick', 'auto.target', 'auto.rally',
     'auto.down', 'auto.queued', 'auto.unqueued', 'auto.last', 'auto.spellAuto', 'auto.foe', 'auto.pace', 'auto.pace.calm', 'auto.pace.normal',
-    'auto.pace.fast', 'auto.view', 'auto.view.key', 'auto.view.all', 'auto.rules', 'auto.coach1', 'auto.coach2', 'auto.res', 'a11y.autoBtn'];
+    'auto.pace.fast', 'auto.view', 'auto.view.key', 'auto.view.all', 'auto.rules', 'auto.coach1', 'auto.coach2', 'auto.res', 'a11y.autoBtn',
+    'auto.res2', 'auto.castNow', 'auto.kingHint', 'auto.spellWait'];
   keys.forEach(k => {
     assert.ok(D.en[k], 'EN ' + k); assert.ok(D.ru[k], 'RU ' + k);
     assert.doesNotMatch(D.ru[k].replace(/\{\w+\}/g, ''), /[A-Za-z]/, 'RU has no Latin letters: ' + k + ' = ' + D.ru[k]);
@@ -111,4 +112,18 @@ test('hybrid ui 8: i18n — every Hybrid Auto key in EN and RU, RU strictly Cyri
     assert.equal(ph(D.ru[k]), ph(D.en[k]), 'placeholders ' + k);
   });
   assert.match(D.en['auto.res'], /\{hand\}.*\{auto\}.*\{t\}/);
+});
+
+test('hybrid ui 9: a Spell tap on the enemy\'s ply queues a banked charge (.ready is false off your turn); the mode is not called "Hybrid" in EN', () => {
+  const s = st(); s.turn = 'p2';
+  const info = () => BC.engine.m3.spell(s, 'p1');
+  assert.equal(AU.queueVerdict(info(), false), 'empty', 'no charge yet');
+  s.players.p1.m3.spell = 1;
+  assert.equal(info().ready, false, 'the engine\'s ready needs your turn');
+  assert.equal(AU.queueVerdict(info(), false), 'queue', 'a banked charge queues on the enemy\'s ply');
+  assert.equal(AU.queueVerdict(info(), true), 'queue', 'tap again: unqueue');
+  assert.equal(AU.queueVerdict({ charges: 0, used: true }, true), 'used');
+  assert.match(read('js/ui-m3.js'), /BC\.autoui\.queueVerdict\(/);
+  const D = BC.i18n.DICT;
+  assert.doesNotMatch(D.en['play.auto'], /hybrid/i, 'the view toggle already says HYBRID on desktop');
 });

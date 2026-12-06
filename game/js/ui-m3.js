@@ -503,10 +503,10 @@
     sound('tap');
     if (X && X.mode && X.mode.kind === 'spell') { exitMode(); return; }
     var m0 = M();
-    if (m0.autoOn && m0.autoOn() && !m0.isHuman(s.turn)) {                  // Hybrid Auto: tapped in the enemy's ply → it waits for yours
-      var sp0 = E().m3.spell(s, mySide());
-      if (sp0.used) { toast(T('m3.spell.used')); return; }
-      if (!sp0.ready && !m0.meta.auto.spellQ) { var sec0 = spellSecs(s); toast(sec0 != null ? T('m3.spell.next', { s: sec0 }) : T('m3.spell.empty')); return; }
+    if (m0.autoOn && m0.autoOn() && (!m0.isHuman(s.turn) || !myTurn())) {   // Hybrid Auto: tapped in the enemy's ply (or while your own ply animates) → it waits for your ply
+      var qv = BC.autoui.queueVerdict(E().m3.spell(s, mySide()), m0.meta.auto.spellQ);   // (.ready needs your turn: a banked charge is charges > 0)
+      if (qv === 'used') { toast(T('m3.spell.used')); return; }
+      if (qv === 'empty') { var sec0 = spellSecs(s); toast(sec0 != null ? T('m3.spell.next', { s: sec0 }) : T('m3.spell.empty')); return; }
       m0.autoQueueSpell(); if (X && X.ctx.refreshChrome) X.ctx.refreshChrome(); return;
     }
     if (!myTurn()) return;
@@ -1078,7 +1078,7 @@
     var c2 = Object.assign({}, ctx, { events: events }), pre = Promise.resolve();
     events.forEach(function (ev) {
       if (ev.t === 'm3spell') pre = pre.then(function () { return spellFx(ev, c2); });
-      if (ev.t === 'm3recruit') pre = pre.then(function () { return BC.fx && BC.fx.minorBattle ? BC.fx.minorBattle(ev, c2) : minorFx(ev); });
+      if (ev.t === 'm3recruit') pre = pre.then(function () { return BC.fx && BC.fx.minorBattle && !ctx.minorQuick ? BC.fx.minorBattle(ev, c2) : minorFx(ev); });   // Hybrid Auto: not by hand → the board roll
       if (ev.t === 'm3hire' && BC.fx && BC.fx.closeAll) pre = pre.then(function () { BC.fx.closeAll(); });   // round 5: a hire needs no roll
     });
     return pre.then(function () { return orig(events, ctx); }).then(function (r) {
@@ -1247,7 +1247,7 @@
     active: function () { return !!X; }, mode: function () { return X && X.mode ? X.mode.kind : null; },
     // Hybrid Auto: the tray holds the autopilot's countdown; an idle hold closes it and any drop mode; the autopilot's promotion pick
     trayOpen: function () { return !!(X && X.tray); }, cancelModes: function () { if (!X) return; closeTray(); closeFan(); exitMode(true); },
-    closePicker: function () { if (X && X.picker) { try { X.picker.close(); } catch (e) { /* gone */ } } },
+    closePicker: function () { if (X && X.picker) { try { X.picker.close(); } catch (e) { /* gone */ } } }, pickerOpen: function () { return !!(X && X.picker); },
     /** the score chip's number for a side (the battle window's «+1» flies there), or the chip itself */
     scoreEl: scoreElOf
   } };

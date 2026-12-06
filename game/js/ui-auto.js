@@ -70,6 +70,14 @@
     return { on: on, stance: st, icon: on ? ST_ICON[st] : '✋', label: on ? 'auto.on' : 'auto.hand', focus: !!a.focusId, rally: a.rally || null,
       rallyLeft: a.rally ? (a.rallyLeft || 0) : 0, spellQ: !!a.spellQ, order: a.focusId ? 'focus' : (a.rally ? 'rally' : null) };
   }
+  /** a Spell tap while the autopilot is on and it is not your ply to act (the enemy's ply, or your own still animating) →
+   *  'used' | 'empty' | 'queue'. info = BC.engine.m3.spell(s, mySide): its .ready needs your turn, so a banked charge is
+   *  charges > 0 and not used (a queued spell can always be unqueued). */
+  function queueVerdict(info, queued) {
+    if (!info || info.used) return 'used';
+    if (!(info.charges > 0) && !queued) return 'empty';
+    return 'queue';
+  }
   /** what the ghost of an action draws: {kind:'move'|'attack'|'drop'|'promo'|'spell'|'pass', from, to, cls, id} */
   function ghostFor(action) {
     if (!action || !action.type) return { kind: 'pass' };
@@ -169,7 +177,11 @@
     X.pill.setAttribute('aria-pressed', String(c.on));
     X.pill.querySelector('.auto-ic').textContent = c.icon;
     X.pill.querySelector('.auto-l').textContent = T(c.label);
-    Array.prototype.forEach.call(X.sts.children, function (b) { var on = b.dataset.st === c.stance; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+    var s0 = S(), warn = !!(c.on && s0 && s0.m3 && !s0.over && c.stance !== 'guard' && kingDanger(s0));
+    Array.prototype.forEach.call(X.sts.children, function (b) {
+      var on = b.dataset.st === c.stance; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+      if (b.dataset.st === 'guard') { b.classList.toggle('king-warn', warn); if (warn) b.setAttribute('data-warn', T('auto.kingHint')); else b.removeAttribute('data-warn'); }
+    });
     X.fbtn.classList.toggle('on', !!X.focus);
     X.fbtn.classList.toggle('has', !!c.order);
     X.fbtn.querySelector('.auto-fb').textContent = c.order === 'rally' ? '🚩' + c.rallyLeft : (c.order === 'focus' ? '●' : '');
@@ -219,6 +231,8 @@
       if (Bd.squares[g.from]) Bd.squares[g.from].classList.add('auto-src');
       if (Bd.squares[g.to]) Bd.squares[g.to].classList.add('auto-dst');
       if (g.promo || g.super) { var st = h('b.auto-gtag.stroke-sm', g.super ? '⚡' : '✦'); st.style.left = (b.x + q * 0.78) + 'px'; st.style.top = (b.y + q * 0.04) + 'px'; box.appendChild(st); }
+      var am = meta(), why = am && am.focusId && pieceById(s, am.focusId) && pieceById(s, am.focusId).sq === g.to ? '🎯' : (am && am.stance && am.stance !== 'steady' ? ST_ICON[am.stance] : '');
+      if (why && L > q * 1.2) { var wt = h('b.auto-gwhy', why); wt.style.left = ((x1 + x2) / 2) + 'px'; wt.style.top = ((y1 + y2) / 2) + 'px'; box.appendChild(wt); }   // why this move: your order
     } else if (g.kind === 'drop' && g.to) {
       var r = Bd.xy(g.to), gp = h('span.auto-gdrop');
       gp.style.left = r.x + 'px'; gp.style.top = r.y + 'px'; gp.style.width = gp.style.height = q + 'px';
@@ -293,9 +307,37 @@
     var m = M(), s = S(), sp = X.ctx.youBanner && X.ctx.youBanner.querySelector('.m3-spell'); if (!sp || !s) return;
     var left = null; try { left = m.clock && m.clock.live() ? m.clock.left() : null; } catch (e) { left = null; }
     var info = null; try { info = BC.engine.m3.spell(s, mySide()); } catch (e) { info = null; }
-    var on = !!(m.autoOn() && left != null && left <= (AU().lastChanceMs || 30000) && left > 0 && info && !info.used && info.ready);
-    sp.classList.toggle('last-chance', on);
-    if (on) sp.setAttribute('data-last', T('auto.last')); else sp.removeAttribute('data-last');
+    var banked = !!(info && info.charges > 0 && !info.used);                 // .ready needs your turn: the glow must not blink off on the enemy's ply
+    var on = !!(m.autoOn() && left != null && left <= (AU().lastChanceMs || 30000) && left > 0 && banked);
+    var nudge = !on && m.autoOn() && banked && s.turn === mySide() && spellGood(s);   // the AI would cast it now: «Cast now!»
+    sp.classList.toggle('last-chance', on || nudge);
+    sp.classList.toggle('cast-now', nudge);
+    if (on || nudge) sp.setAttribute('data-last', T(on ? 'auto.last' : 'auto.castNow')); else sp.removeAttribute('data-last');
+    if (banked && m.autoOn() && !X.spellTold && !(left != null && left <= (AU().lastChanceMs || 30000))) {   // once per charge: how long it waits for you
+      X.spellTold = true; toast('✨ ' + T('auto.spellWait', { s: Math.round((AU().spellGraceMs || 45000) / 1000) }));
+    } else if (!banked) X.spellTold = false;
+  }
+  /** would the AI's spell pick cast now (ai.js spellPick3)? once per ply */
+  function spellGood(s) {
+    var key = s.ply + ':' + (s.m3.t || 0);
+    if (X.spellKey === key) return X.spellOk;
+    var ok = false; try { ok = !!(BC.ai && BC.ai._m3 && BC.ai._m3.spellPick3(s, meta().level || 'veteran')); } catch (e) { ok = false; }
+    X.spellKey = key; X.spellOk = ok;
+    return ok;
+  }
+  /** is my King in danger (down to 1 HP, struck at, or the enemy's focus)? once per ply → the Guard chip pulses «Protect the King!» */
+  function kingDanger(s) {
+    var key = s.ply + ':' + (s.m3.t || 0);
+    if (X.kdKey === key) return X.kd;
+    var me = mySide(), k = null, d = false;
+    for (var i = 0; i < s.board.length; i++) { var q = s.board[i]; if (q && q.cls === 'K' && q.side === me && !q.npc) { k = q; break; } }
+    if (k) {
+      var fo = foeOrders(s);
+      d = k.hp <= 1 || !!(fo && fo.focusId === k.id);
+      if (!d && s.m3.phase !== 'chess') { try { d = BC.ai._m3.kingHits3(s, me) > 0; } catch (e) { d = false; } }   // a chess-minute check is answered by the rules
+    }
+    X.kdKey = key; X.kd = d;
+    return d;
   }
 
   // ---------------------------------------------------------------- Focus mode, taps, the card button
@@ -386,6 +428,6 @@
     mount: mount, unmount: unmount, refresh: refresh, chrome: chrome, fit: fit, tap: tap, onCard: onCard,
     active: function () { return !!X; }, focusMode: function () { return !!(X && X.focus); }, enterFocus: enterFocus, exitFocus: exitFocus,
     // pure parts (tests)
-    windowFor: windowFor, previewQuick: previewQuick, chipState: chipState, ghostFor: ghostFor, STANCES: STANCES, ST_ICON: ST_ICON
+    windowFor: windowFor, previewQuick: previewQuick, chipState: chipState, ghostFor: ghostFor, queueVerdict: queueVerdict, STANCES: STANCES, ST_ICON: ST_ICON
   } };
 });

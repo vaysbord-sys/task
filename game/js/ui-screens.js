@@ -685,7 +685,9 @@
       !won && !draw && !hot && over.reason === 'regicide' ? h('div.res-coach.stroke-sm', T('res.guardKing')) : null,
       won && !hot && A().progress.wins === 2 && !(A().progress.lastSetup || {}).picked ? h('div.res-coach.stroke-sm', T('res.nextNormal')) : null);
     var au = r.meta && r.meta.auto && r.meta.auto.stats;
-    if (au && !hot) info.appendChild(h('div.res-auto', { 'data-testid': 'res-auto' }, '⚡ ' + T('auto.res', { hand: au.hand || 0, auto: au.auto || 0, t: au.targets || 0 })));
+    if (au && !hot) info.appendChild(h('div.res-auto', { 'data-testid': 'res-auto' },     // Hybrid Auto: what your hand and your orders did
+      h('div.res-auto-t', '⚡ ' + T('auto.res', { hand: au.hand || 0, auto: au.auto || 0, t: au.targets || 0 })),
+      h('div.res-auto-k', T('auto.res2', { hk: au.handKills || 0, ok: au.orderKills || 0, t: au.targets || 0 }))));
     root.appendChild(info);
     root.appendChild(podium);
     var col = h('div.res-col');

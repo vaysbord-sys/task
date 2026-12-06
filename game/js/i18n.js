@@ -1251,19 +1251,19 @@
   rows([
     ['play.set', 'Game mode', 'Режим игры'],
     ['play.classic', 'Classic', 'Классика'],
-    ['play.auto', 'Hybrid Auto', 'Автобитва'],
+    ['play.auto', 'Auto Battle', 'Автобитва'],
     ['play.classic.d', 'You move every piece yourself.', 'Каждый ход делаешь сам.'],
     ['play.auto.d', 'Your army fights on its own. You give orders, cast spells and step in any time.', 'Войско бьётся само. Ты отдаёшь приказы, колдуешь и вмешиваешься в любой момент.'],
     ['auto.on', 'AUTO', 'АВТО'],
-    ['auto.hand', 'HAND', 'РУКИ'],
+    ['auto.hand', 'HAND', 'САМ'],
     ['auto.toastOn', 'Autopilot on', 'Автопилот включён'],
     ['auto.toastOff', 'Autopilot off: you move', 'Автопилот выключен: ходишь ты'],
     ['st.charge', 'Charge', 'Натиск'],
     ['st.steady', 'Steady', 'Ровно'],
     ['st.guard', 'Guard', 'Защита'],
     ['st.charge.d', 'attack, push forward, use supers', 'атаковать, давить вперёд, бить суперударом'],
-    ['st.steady.d', 'the best move, no supers', 'лучший ход, без суперударов'],
-    ['st.guard.d', 'safe fights, keep the King covered', 'только верные бои, прикрывать Короля'],
+    ['st.steady.d', 'the best move, supers when they pay off', 'лучший ход, суперудар — когда выгодно'],
+    ['st.guard.d', 'safe fights, shield and save the King', 'только верные бои, спасать и прикрывать Короля'],
     ['auto.focus', 'Focus', 'Цель'],
     ['auto.focus.pick', 'Tap an enemy to hunt it, or an empty square to rally there', 'Нажми врага, чтобы охотиться на него, или пустую клетку для сбора'],
     ['auto.target', 'Target', 'Цель'],
@@ -1281,11 +1281,15 @@
     ['auto.view', 'Battles', 'Бои'],
     ['auto.view.key', 'Key only', 'Только важные'],
     ['auto.view.all', 'All', 'Все'],
-    ['auto.rules', 'Hybrid Auto plays the Brawl rules against the computer (Quick match).', 'Автобитва идёт по правилам Свалки против компьютера (быстрый бой).'],
+    ['auto.rules', 'Auto Battle plays the Brawl rules against the computer (Quick match).', 'Автобитва идёт по правилам Свалки против компьютера (быстрый бой).'],
     ['auto.coach1', 'Your army moves itself. Tap any piece to take over this move.', 'Войско ходит само. Нажми свою фигуру, чтобы сделать этот ход самому.'],
     ['auto.coach2', 'Reserves are open: drop a fighter from the tray, the autopilot saves gold.', 'Резерв открыт: брось бойца из лотка, автопилот копит золото.'],
     ['auto.res', 'By hand: {hand} · Autopilot: {auto} · Targets down: {t}', 'Сам: {hand} · Автопилот: {auto} · Целей повержено: {t}'],
-    ['a11y.autoBtn', 'Autopilot on or off', 'Автопилот: вкл или выкл']
+    ['a11y.autoBtn', 'Autopilot on or off', 'Автопилот: вкл или выкл'],
+    ['auto.res2', 'Kills by your hand: {hk} · under your orders: {ok}', 'Убито твоей рукой: {hk} · по твоим приказам: {ok}'],
+    ['auto.castNow', 'Cast now!', 'Колдуй!'],
+    ['auto.kingHint', 'Protect the King!', 'Спасай Короля!'],
+    ['auto.spellWait', 'Spell ready: tap it yourself, or the autopilot casts it in {s} s', 'Заклинание готово: нажми сам, или автопилот прочтёт его через {s} с']
   ]);
   // ===== /Hybrid Auto =====
   // ------------------------------------------------------------------ language state

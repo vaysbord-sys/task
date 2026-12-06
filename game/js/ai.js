@@ -2669,7 +2669,41 @@
      no focus, no rally, no keepSuper) touch nothing and re-sort nothing: the pick is identical to a plain plan3. keepSuper (the
      player's autopilot) makes Steady leave the supers to the player's own hand. */
   function AUTO3() { return D.AUTO_M3 || { BIAS: {}, AI: {} }; }
-  function orderNeutral3(o) { return !o || ((o.stance || 'steady') === 'steady' && !o.focusId && !o.rally && !o.keepSuper); }
+  function orderNeutral3(o) { return !o || ((o.stance || 'steady') === 'steady' && !o.focusId && !o.rally && !o.keepSuper && !o.kingCare); }
+  /** how many enemy pieces could strike side's King next turn (0 without a King) */
+  function kingHits3(s, side) {
+    const k = X().kingIdx(s, side);
+    if (k < 0) return 0;
+    let n = 0;
+    for (let i = 0; i < s.board.length; i++) { const q = s.board[i]; if (q && q.side !== side && !q.npc && attacks(s, i, k)) n++; }
+    return n;
+  }
+  /** King care (Guard, and the player's autopilot via orders.kingCare): when the own King is struck at, or is down to 1 HP with
+   *  an enemy two squares away, an action that leaves fewer enemy pieces able to strike it earns W.king per attacker removed
+   *  (block, flee, take the attacker) and loses as much per attacker added. Cached per state: the danger test runs once. */
+  let kc3 = { s: null, d: null };
+  function kingCare3(s, a, o) {
+    const W = AUTO3().BIAS.king, me = s.turn;
+    if (!W) return 0;
+    if (kc3.s !== s) {
+      const X_ = X(), k = X_.kingIdx(s, me);
+      let d = null;
+      if (k >= 0) {
+        const n = kingHits3(s, me), K = s.board[k];
+        let near = false;
+        if (!n && K.hp <= 1) for (let i = 0; i < s.board.length && !near; i++) { const q = s.board[i]; if (q && q.side !== me && !q.npc && X_.cheb(s, i, k) <= 2) near = true; }
+        if (n || near) d = { n, hp: K.hp };
+      }
+      kc3 = { s, d };
+    }
+    const d = kc3.d;
+    if (!d || a.type === 'spell' || a.type === 'promo3') return 0;
+    let w;
+    try { w = E().apply(s, a, SIM).state; } catch (e) { return 0; }
+    if (w.over) return w.over.winner === me ? 0 : -3 * W.guard;
+    const after = kingHits3(w, me), wt = (o.stance === 'guard' ? W.guard : W.care) * (d.hp <= 1 ? 1 : W.full);
+    return wt * (d.n - after);
+  }
   function orderBias3(s, a, o) {
     if (orderNeutral3(o) || !a) return 0;
     const X_ = X(), N = s.size, W = AUTO3().BIAS, me = s.turn;
@@ -2677,11 +2711,14 @@
     const cheb = function (x, y) { return X_.cheb(s, x, y); };
     const atk = a.type === 'attack', walks = (a.type === 'move' || atk) && p && p.cls !== 'K';
     let v = 0;
+    if ((o.kingCare || o.stance === 'guard') && W.king) v += kingCare3(s, a, o);
     if (o.focusId && W.focus) {
       let fj = -1;
       for (let i = 0; i < s.board.length; i++) { const q = s.board[i]; if (q && q.id === o.focusId && q.side !== me) { fj = i; break; } }
       if (fj >= 0) {
-        if (atk && ti === fj) v += W.focus.atk;
+        let c = null;
+        if (atk && ti === fj) { try { c = X_.combatCtx(s, fi, ti, a.skill2 ? { skill2: a.skill2 } : (a.super ? { super: true } : {})); } catch (e) { c = null; } }
+        if (atk && ti === fj) { if (!c || c.mod >= 0) v += o.focusAtk != null ? o.focusAtk : W.focus.atk; }   // no push into a losing roll
         else if (walks && ti >= 0) { const d = cheb(fi, fj) - cheb(ti, fj); if (d > 0) v += W.focus.step * d; }
       }
     }
@@ -2715,6 +2752,18 @@
     }
     return v;
   }
+  /** may the player's autopilot use its banked spell now (it still casts only when spellPick3 likes the board)? Yes once the charge
+   *  has waited spellGraceMs for the player's own tap, when either King is down to 1 HP, or in the last lateSpellMs (the safety net). */
+  function autoSpell3(s, side, bankedMs, leftMs) {
+    const X_ = X(), A = AUTO3();
+    if (!X_.m3(s)) return false;
+    const sp = E().m3.spell(s, side);
+    if (!(sp.charges > 0) || sp.used) return false;
+    if (leftMs != null && leftMs <= (A.lateSpellMs || 20000)) return true;
+    if ((bankedMs || 0) >= (A.spellGraceMs || 45000)) return true;
+    for (let i = 0; i < s.board.length; i++) { const q = s.board[i]; if (q && q.cls === 'K' && !q.npc && q.hp <= 1) return true; }
+    return false;
+  }
   /** the opponent's own orders in a Hybrid Auto match (pure, from the state): stance by the score and the clock, a focus target by
    *  level (rookie never). side = whose orders (default the side to move); the UI calls it for display. */
   function autoOrders3(s, level, side) {
@@ -2733,6 +2782,7 @@
     if ((mine - theirs >= (AI.guardLead || 2) && left < (AI.guardLeftMs || 60000)) || (myK && myK.hp <= 1)) out.stance = 'guard';
     else if ((mine < theirs && left < (AI.chargeLeftMs || 90000)) || el >= CM.ELIXIR.max) out.stance = 'charge';
     if (level === 'rookie') return out;
+    const tgt = function (id) { out.focusId = id; if (AI.focusAtk != null) out.focusAtk = AI.focusAtk; return out; };   // the AI's own focus pull (lighter than the player's)
     const attackers = function (t) {
       let n = 0;
       for (let i = 0; i < s.board.length; i++) {
@@ -2746,14 +2796,14 @@
     if (foeK && foeK.hp <= 1) {
       let near = false;
       for (let i = 0; i < s.board.length && !near; i++) { const q = s.board[i]; if (q && q.side === side && !q.npc && q.cls !== 'K' && X_.cheb(s, i, kFoe) <= (AI.kingReach || 2)) near = true; }
-      if (near || attackers(kFoe) > 0) { out.focusId = foeK.id; return out; }
+      if (near || attackers(kFoe) > 0) return tgt(foeK.id);
     }
     let vet = -1, vr = 0;
     for (let i = 0; i < s.board.length; i++) { const q = s.board[i]; if (q && q.side === foe && !q.npc && q.cls !== 'K' && q.m3 && q.m3.rank >= CM.BOUNTY.rank && q.m3.rank > vr) { vr = q.m3.rank; vet = i; } }
-    if (vet >= 0) { out.focusId = s.board[vet].id; return out; }
+    if (vet >= 0) return tgt(s.board[vet].id);
     for (let i = 0; i < s.board.length; i++) {
       const q = s.board[i];
-      if (q && q.side === foe && q.cls === 'Q' && !q.npc && attackers(i) >= (AI.queenAttackers || 2)) { out.focusId = q.id; return out; }
+      if (q && q.side === foe && q.cls === 'Q' && !q.npc && attackers(i) >= (AI.queenAttackers || 2)) return tgt(q.id);
     }
     void N;
     return out;
@@ -3074,5 +3124,5 @@
   return { ai: { choose, plan, planAsync, evaluate, WEIGHTS, outcomes, special: function (state, action, level) { return special(state, action, level || 'veteran'); },
     superPick: function (state, action, level) { return superPick(state, action, level || 'veteran'); }, superValue,
     PERFECT_RATE, SPV, ev1: function (s, a, side) { return ev1(s, a, side || s.turn, null, false); },
-    quickAttack, kingDanger, LEVELS, L4, L2, _v2: { plan2, static2, leaf2, gain2, val2, TUNE2 }, L3, _m3: { plan3, static3, leaf3, gain3, val3, goldVal3, spellPick3, promoPick3, prefilter3, openAdj3, TUNE3, orderNeutral3, orderBias3, autoOrders3 }, _v4: { K4, plan4, plan4G, akey, Search4, set: function (k, v) { if (k === 'press') PRESS = v; else TUNE[k] = v; }, TUNE }, levelName: function (level, army) { const L = LEVELS[level]; return L ? (L.names[army] || level) : level; } } };
+    quickAttack, kingDanger, LEVELS, L4, L2, _v2: { plan2, static2, leaf2, gain2, val2, TUNE2 }, L3, _m3: { plan3, static3, leaf3, gain3, val3, goldVal3, spellPick3, promoPick3, prefilter3, openAdj3, TUNE3, orderNeutral3, orderBias3, autoOrders3, autoSpell3, kingHits3 }, _v4: { K4, plan4, plan4G, akey, Search4, set: function (k, v) { if (k === 'press') PRESS = v; else TUNE[k] = v; }, TUNE }, levelName: function (level, army) { const L = LEVELS[level]; return L ? (L.names[army] || level) : level; } } };
 });

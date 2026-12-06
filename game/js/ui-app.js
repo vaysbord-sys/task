@@ -949,7 +949,7 @@
         afterPaint(function () { if (M.state === sAI) { try { M.aiStart(sAI); } catch (e) { console.warn(e); } } });
       }
     })(opts.auto ? { ai: false } : opts);
-    M.play(prev, res.events, action, !!opts.ai, seq, { manual: !opts.ai && M.isHuman(prev.turn) && action.type === 'attack', auto: !!opts.auto }).then(function () {
+    M.play(prev, res.events, action, !!opts.ai, seq, { manual: !opts.ai && M.isHuman(prev.turn) && action.type === 'attack', hand: !opts.ai && M.isHuman(prev.turn), auto: !!opts.auto }).then(function () {
       if (battle) idleSave();
       if (seq !== M._playSeq) return;               // V51:debug — the watchdog already resolved this ply (late finish: ignore)
       // V5:generals — both generals comment on the resolved ply (moves and battles alike), after the battle screen closed.
@@ -1046,6 +1046,7 @@
     if (M.view) M.view.lock(true);
     var p, fctx = { prev: prev, state: M.state, view: M.view, action: action, byAI: byAI };
     if (win) { fctx.window = win.window; fctx.quick = !!win.quick; fctx.auto = true; }
+    if (M.autoOn() && !(o && o.hand)) fctx.minorQuick = true;   // Hybrid Auto: a recruit you did not make by hand rolls on the board (no 8 s window)
     try { p = (M.view && BC.fx && BC.fx.play) ? BC.fx.play(events, fctx) : Promise.resolve(); }
     catch (e) { p = Promise.reject(e); }            // V51:debug — a synchronous throw must not leave M.busy stuck
     return p.catch(function (e) {
@@ -1356,15 +1357,18 @@
   function autoOpts(s) {
     var a = M.meta.auto, side = s.turn, level = a.level || 'veteran';
     var o = { level: level, side: side, now: aiClock, clock: aiClock, budget: 250, seed: s.cfg.seed, humanSide: side === 'p1' ? 'p2' : 'p1', spells: false,
-      orders: { stance: a.stance || 'steady', focusId: a.focusId || null, rally: a.rally || null, gold: false, keepSuper: true } };
-    if (clock.live() && M.state === s) {
-      o.timeLeftMs = Math.max(0, Math.round(clock.left()));
-      if (o.timeLeftMs <= AUTO().lateSpellMs) o.spells = true;          // the safety net: a banked spell never goes to waste
-    }
+      orders: { stance: a.stance || 'steady', focusId: a.focusId || null, rally: a.rally || null, gold: false, kingCare: true } };
+    if (clock.live() && M.state === s) o.timeLeftMs = Math.max(0, Math.round(clock.left()));
+    /* the spell: the player's own tap first — the autopilot may cast (when the AI's spellPick3 likes the board) once the charge has
+       waited spellGraceMs, when a King is down to 1 HP, or in the last lateSpellMs (ai.js autoSpell3) */
+    var sp = null; try { sp = E().m3.spell(s, side); } catch (e) { sp = null; }
+    if (sp && sp.charges > 0 && !sp.used) { if (a.spellAt == null) a.spellAt = autoElapsed(); } else a.spellAt = null;
+    try { o.spells = !!BC.ai._m3.autoSpell3(s, side, a.spellAt == null ? 0 : autoElapsed() - a.spellAt, o.timeLeftMs != null ? o.timeLeftMs : null); } catch (e) { o.spells = false; }
     if (a.focusId || a.rally) o.book = false;
     if (level === 'veteran' && s.cfg.mode === 'ai') { o.casual = true; o.slack = 0.55; o.kingSafePly = 8; }
     return o;
   }
+  M.autoOpts = autoOpts;
   /** the autopilot's pick for s, synchronously (the fallback of a failed job) */
   function autoChoose(s) {
     var A = BC.ai, act = null;
@@ -1387,6 +1391,7 @@
     if (mu && mu.mode && mu.mode()) r.push('mode');
     if (mu && mu.trayOpen && mu.trayOpen()) r.push('tray');
     if (BC.autoui && BC.autoui.focusMode && BC.autoui.focusMode()) r.push('focus');
+    if (mu && mu.pickerOpen && mu.pickerOpen()) r.push('promo');                 // the promotion pick is yours (it lets go after promoIdleMs)
     if (hasDOM && !noDom && document.querySelector('.cc-layer:not(.out)')) r.push('card');
     return r;
   };
@@ -1446,7 +1451,12 @@
     var held = M.autoHeld(), frozen = autoFrozen();
     if (held.length) {
       if (X.heldAt == null) { X.heldAt = t; autoEmit('hold'); }
-      if (!frozen && t - Math.max(X.heldAt, X.touchAt || 0) >= AUTO().holdIdleMs) autoIdleRelease(X);
+      var promoOnly = held.length === 1 && held[0] === 'promo';
+      var idle = promoOnly ? (AUTO().promoIdleMs || 4000) : AUTO().holdIdleMs;   // a promotion pick waits less
+      if (!frozen && t - Math.max(X.heldAt, X.touchAt || 0) >= idle) {
+        if (promoOnly && X.plan && autoFire(X)) return;   // the open picker: the autopilot picks (closing it alone would only reopen it)
+        autoIdleRelease(X);
+      }
     } else if (X.heldAt != null) { X.heldAt = null; if (X.ms) X.left = Math.max(X.left, AUTO().minResumeMs); autoEmit('release'); }
     if (!held.length && !frozen && X.plan) {
       X.left -= dt;
@@ -1459,6 +1469,7 @@
     X.holds = {}; X.heldAt = null; X.touchAt = now();
     if (M.ui && M.ui.sel) { M.ui.sel = null; if (M.view && M.view.clearSelection) { try { M.view.clearSelection(); } catch (e) { /* gone */ } } }
     try { if (BC.m3ui && BC.m3ui.cancelModes) BC.m3ui.cancelModes(); } catch (e) { /* gone */ }
+    try { if (BC.m3ui && BC.m3ui.closePicker) BC.m3ui.closePicker(); } catch (e) { /* gone */ }
     try { if (BC.autoui && BC.autoui.exitFocus) BC.autoui.exitFocus(); } catch (e) { /* gone */ }
     if (hasDOM) { var cc = document.querySelector('.cc-layer:not(.out)'); if (cc && cc._close) cc._close(); }
     if (X.ms) X.left = Math.max(X.left, AUTO().minResumeMs);
@@ -1522,6 +1533,12 @@
     var a = M.meta.auto, mine = M.isHuman(prev.turn), plyDone = res.state.turn !== prev.turn;
     if (mine && action.type !== 'spell' && action.type !== 'promo3' && action.type !== 'timeUp' && action.type !== 'surrender') {
       if (opts.auto) a.stats.auto++; else if (!opts.ai) a.stats.hand++;
+    }
+    if (mine) {                                                     // whose kills: your hand, or the autopilot under your orders
+      var kills = (res.events || []).filter(function (e) { return e.t === 'death' && e.by === prev.turn && e.side !== prev.turn && e.side !== 'npc'; }).length;
+      var ordered = (a.stance && a.stance !== 'steady') || a.focusId || a.rally;
+      if (kills && !opts.ai && !opts.auto) a.stats.handKills = (a.stats.handKills || 0) + kills;
+      else if (kills && opts.auto && ordered) a.stats.orderKills = (a.stats.orderKills || 0) + kills;
     }
     if (mine) autoCancel();
     if (mine && plyDone && a.rally) { a.rallyLeft = (a.rallyLeft || 0) - 1; if (a.rallyLeft <= 0) { a.rally = null; a.rallyLeft = 0; autoEmit('orders'); } }

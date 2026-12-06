@@ -162,3 +162,26 @@ test('hybrid shell 7: the watchdog\'s auto verdict — overdue countdown on the 
     });
   } finally { prm.speed = was; }
 });
+
+test('hybrid shell 8: the autopilot\'s options — King care on, no super ban, the spell only after the grace / late; the promotion picker holds', () => {
+  withSettings({ play: 'auto' }, () => {
+    quick(12, 'veteran');
+    const s = M.state, side = s.cfg.human[0];
+    let o = M.autoOpts(s);
+    assert.equal(o.orders.kingCare, true); assert.equal(o.orders.keepSuper, undefined, 'Steady may super'); assert.equal(o.orders.gold, false);
+    assert.equal(o.spells, false, 'no charge: no spell');
+    s.players[side].m3.spell = 1;
+    o = M.autoOpts(s);
+    assert.equal(o.spells, false, 'just banked: the player\'s turn to tap'); assert.ok(M.meta.auto.spellAt != null, 'the bank time is kept');
+    M.meta.auto.spellAt -= BC.data.AUTO_M3.spellGraceMs;
+    assert.equal(M.autoOpts(s).spells, true, 'after the grace the autopilot may cast');
+    s.players[side].m3.spell = 0;
+    M.autoOpts(s); assert.equal(M.meta.auto.spellAt, null, 'spent: the grace starts over');
+    const mu = BC.m3ui, was = mu && mu.pickerOpen;
+    if (mu) {
+      try { mu.pickerOpen = function () { return true; }; assert.ok(M.autoHeld(true).indexOf('promo') >= 0, 'an open promotion picker holds the countdown'); }
+      finally { mu.pickerOpen = was; }
+    }
+    stop();
+  });
+});
