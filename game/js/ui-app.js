@@ -830,7 +830,7 @@
         if (rec.ok) { BC.meta.save(rec.state); meta.v6 = { reward: rec.reward, levelUps: rec.levelUps, unlocks: rec.unlocks }; }
       } catch (e) { console.warn('v6 meta', e); }
     }
-    if (opts && opts.toHub) { go('hub', {}, { replace: true }); toast(T('menu.quitDone')); return; }   // V5b «Выйти из боя»
+    if (opts && opts.toHub) { go('hub', {}, { replace: true }); if (!won) toast(T('menu.quitDone')); return; }   // V5b «Выйти из боя» (a match already won in its end beat stays a win: no «loss» toast)
     var kos = {}; Object.keys(rs.stats.p1.mvp || {}).forEach(function (id) { kos[id] = rs.stats.p1.mvp[id]; });
     Object.keys(rs.stats.p2.mvp || {}).forEach(function (id) { kos[id] = rs.stats.p2.mvp[id]; });
     go('results', { state: s, human: 'p1', win: won, draw: false, stats: { kos: kos, attacks: 0 }, meta: meta, rankUps: [], tutorial: false,

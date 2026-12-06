@@ -469,7 +469,7 @@ html[data-motion="reduced"] .m3-spellhint{ animation:none; }
   .cine-v4.m3l .f-you, .cine-v4.m3l .f-foe{ --feet:calc(min(48.5%, 100% - var(--tray-h) - var(--below)) - 4px);
     height:min(27vh, calc(var(--feet) - 126px)); }
 }
-.match.m3 .sq.ai-path::after{ background:rgba(255,40,50,.42); box-shadow:inset 0 0 0 1px rgba(255,90,90,.55); }   /* round 7: the path reads on dark squares too */
+.match.m3 .sq.ai-path::after{ background:repeating-linear-gradient(135deg, rgba(255,40,50,.55) 0 4px, rgba(255,40,50,.22) 4px 9px); box-shadow:inset 0 0 0 1px rgba(255,90,90,.55); }   /* round 7: the path reads on dark squares too */
 
 /* ===== wheel round (owner): anime split screen · alive fighters · wheel of fortune · V4 "Wheels" ===== */
 .cine[data-you="tk"]{ --you-c:#7C3AED; --you-lo:#2A0F66; } .cine[data-you="mr"]{ --you-c:#FF9F1C; --you-lo:#6B2E00; } .cine[data-you="cn"]{ --you-c:#1FA463; --you-lo:#073D25; }

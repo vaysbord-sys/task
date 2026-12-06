@@ -154,6 +154,10 @@
 .rt.rt-s .rt-elix-n{ width:26px; height:26px; font-size:14px; line-height:26px; } .rt.rt-s .rt-emo{ width:32px; height:32px; line-height:32px; font-size:17px; }
 .rt.rt-s .rt-clock{ font-size:22px; } .rt.rt-s .rt-sc-n{ font-size:22px; } .rt.rt-s .rt-crown{ font-size:16px; } .rt.rt-s .rt-coach{ font-size:12px; }
 .rt.rt-s .rt-card.mini{ width:40px; height:46px; }
+/* the enemy strip's chip keeps its own row shape on a short phone (the rules above are for the hand: «Огнешар» was cut to «О…») */
+.rt.rt-s .rt-card.mini.foe{ width:auto; height:22px; padding:0 8px 0 22px; }
+.rt.rt-s .rt-card.mini.foe .rt-ic{ font-size:14px; }
+.rt.rt-s .rt-card.mini.foe .rt-cost{ width:16px; height:16px; font-size:10px; line-height:16px; }
 
 /* V5b: the Manual | Auto switch right under the board */
 .rt-pilot{ display:flex; justify-content:center; align-items:center; height:var(--rt-pilot, 36px); }

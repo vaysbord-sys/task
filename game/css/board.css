@@ -1403,8 +1403,10 @@ html[data-motion="reduced"] .el-drop::after, html[data-motion="reduced"] .pip::a
 /* ===== /V52:speed ===== */
 
 /* V53: the AI's attack preview — its path in translucent red, the victim's square in deep red, the attacker ringed */
-.sq.ai-path::after{ content:""; position:absolute; inset:0; background:rgba(255,50,50,.28); pointer-events:none; }
-.sq.ai-target::after{ content:""; position:absolute; inset:0; background:rgba(220,20,30,.62); box-shadow:inset 0 0 0 3px #ff2a2a; pointer-events:none; animation:aiTgt .55s ease-in-out infinite alternate; }
+/* V5b (owner: «the lane of tiles the figure needs to cross, the attacked one in dark red»): the path hatched like the board
+   fight lanes (js/ui-field.js .ff-lane), the target the same dark red as .ff-tgt */
+.sq.ai-path::after{ content:""; position:absolute; inset:0; background:repeating-linear-gradient(135deg, rgba(255,50,50,.40) 0 4px, rgba(255,50,50,.14) 4px 9px); pointer-events:none; }
+.sq.ai-target::after{ content:""; position:absolute; inset:0; background:rgba(122,15,23,.80); box-shadow:inset 0 0 0 3px #E8323F, inset 0 0 0 5px rgba(255,170,175,.35); pointer-events:none; animation:aiTgt .55s ease-in-out infinite alternate; }
 .sq.ai-from::after{ content:""; position:absolute; inset:0; box-shadow:inset 0 0 0 3px rgba(255,80,80,.9); background:rgba(255,60,60,.14); pointer-events:none; }
 @keyframes aiTgt{ from{ opacity:.75 } to{ opacity:1 } }
 html[data-motion="reduced"] .sq.ai-target::after{ animation:none; }
