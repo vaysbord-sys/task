@@ -5,9 +5,11 @@
  * the two d20 over the squares, totals, lunge, K.O. dust and "+1" into the crown, cast footprints, drops, banners, emote
  * bubbles. Fights are fire-and-forget; the board takes each new state with {hold: BC.field.busyIds()}.
  *
- * HUD (top to bottom): top bar (surrender flag, clock, phase chip, four inline emote buttons: they never pause) · crown score row (eaten pieces) · enemy strip
- * (last card played; never the enemy hand) · board (BC.board.create) with my own overlay layer (readiness rings, threat «!»,
- * order arrows, spell areas) · hand (4 cards + next) · elixir bar with command pips.
+ * HUD (top to bottom): top bar (surrender flag, clock, phase chip, four inline emote buttons: they never pause, the ☰ menu) · crown score
+ * row (eaten pieces) · enemy strip (last card played; never the enemy hand) · board (BC.board.create, side to side like the Classic
+ * board) with my own overlay layer (readiness rings, threat «!», order arrows, spell areas) · the Manual | Auto switch (V5b: BC.rt
+ * input {kind:'pilot'}) · coach line · hand (4 cards + next) · elixir bar with command pips. On a desktop the score sits left of the
+ * board and the hand right of it (the Classic proportion); sizes() is the one size table for both.
  * Input: drag a card onto the board, or tap a card then a target; tap a piece then a square for an order; press and hold a
  * piece to make it stand still. Inputs are queued and fed to the next step, so the sim stays deterministic. */
 (function (root, factory) {
@@ -107,8 +109,10 @@
     if (!RT() || !p.rs) { A().go('hub', {}, { replace: true }); return; }
     var rs = p.rs, X = D().RT_V5;
     S = { el: el, rs: rs, meta: p.meta || {}, queue: [], seq: 0, acc: 0, last: 0, raf: 0, selCard: null, selPiece: null, drag: null,
-      lastFoeCard: null, done: false, coachAt: 0, coachK: 0, kingAlarmAt: -1e9, threats: {}, toastAt: 0, rings: {}, pend: { p1: 0, p2: 0 }, counted: false, lastTick: null };
+      lastFoeCard: null, done: false, coachAt: 0, coachK: 0, kingAlarmAt: -1e9, threats: {}, toastAt: 0, rings: {}, pend: { p1: 0, p2: 0 }, counted: false, lastTick: null,
+      pilotLocal: A().settings.rtPilot !== false, pilotWant: null, pilotTries: 0, pilotSentTick: -1 };
     var root = h('div.rt.match', { 'data-testid': 'rt' });
+    S.root = root;
     el.appendChild(root);
     // top bar
     var flag = h('button.ibtn.rt-flag', { type: 'button', 'aria-label': T('rt.flag'), title: T('rt.flag'), 'data-testid': 'rt-flag' }, '⚑');
@@ -127,20 +131,25 @@
       });
       emo.appendChild(b);
     });
-    root.appendChild(h('div.rt-top', flag, h('div.rt-mid', S.clock, S.phase), emo));
+    // V5b: the Classic ☰ menu button back (sound, settings, how to play, «Выйти из боя»); the driver pauses while it is open
+    var menuB = ui().menuButton ? ui().menuButton(function () { return { kind: 'rt', onQuit: quit }; }) : null;
+    if (menuB) menuB.classList.add('rt-menu');
+    root.appendChild(h('div.rt-top', h('div.rt-tl', flag), h('div.rt-mid', S.clock, S.phase), h('div.rt-tr', emo, menuB)));
+    var sideL = h('div.rt-side.rt-side-l'), center = h('div.rt-center'), sideR = h('div.rt-side.rt-side-r');
+    root.appendChild(sideL); root.appendChild(center); root.appendChild(sideR);
     // crown score row
     S.scMe = h('b.rt-sc-n', '0'); S.scFoe = h('b.rt-sc-n', '0');
     var army = function (side) { try { return ui().armyLabel(rs.s.players[side].army); } catch (e) { return side; } };
-    root.appendChild(h('div.rt-score', { 'data-testid': 'rt-score', title: T('rt.score') },
+    sideL.appendChild(h('div.rt-score', { 'data-testid': 'rt-score', title: T('rt.score') },
       h('div.rt-sc.me', h('span.rt-crown', '♛'), h('span.rt-sc-l', T('rt.you')), S.scMe),
       h('span.rt-sc-sep', ':'),
       h('div.rt-sc.foe', S.scFoe, h('span.rt-sc-l', army(FOE)), h('span.rt-crown', '♛'))));
     // enemy strip
     S.foeCard = h('span.rt-foe-card');
-    root.appendChild(h('div.rt-foe', h('span.rt-foe-l', T('rt.foe')), S.foeCard));
+    sideL.appendChild(h('div.rt-foe', h('span.rt-foe-l', T('rt.foe')), S.foeCard));
     // board
     S.wrap = h('div.rt-board');
-    root.appendChild(S.wrap);
+    center.appendChild(S.wrap);
     S.view = BC.board.create(S.wrap, {});
     S.view.setState(rs.s);
     S.over = h('div.rt-over', { 'aria-hidden': 'true' });
@@ -149,16 +158,19 @@
     S.wrap.appendChild(S.alarm);
     S.banner = h('div.rt-banner');             // the end line only (the countdown and phase banners are the field's)
     S.wrap.appendChild(S.banner);
+    // V5b: the Manual | Auto switch right under the board (BC.rt input {kind:'pilot'}; remembered in settings.rtPilot)
+    center.appendChild(pilotRow());
+    S.coach = h('div.rt-coach', { 'aria-live': 'polite' });
+    center.appendChild(S.coach);
     // hand + elixir
     S.hand = h('div.rt-hand', { 'data-testid': 'rt-hand' });
     S.nextEl = h('div.rt-next');
-    root.appendChild(h('div.rt-handrow', S.hand, S.nextEl));
+    sideR.appendChild(h('div.rt-handrow', S.hand, S.nextEl));
     S.elixFill = h('div.rt-elix-fill');
     S.elixN = h('b.rt-elix-n', '5');
     S.pips = h('div.rt-pips', { title: T('rt.tokens') });
-    root.appendChild(h('div.rt-elix', { 'data-testid': 'rt-elixir', title: T('rt.elixir') }, S.elixN, h('div.rt-elix-bar', S.elixFill, segs()), S.pips));
-    S.coach = h('div.rt-coach');
-    root.appendChild(S.coach);
+    sideR.appendChild(h('div.rt-elix', { 'data-testid': 'rt-elixir', title: T('rt.elixir') }, S.elixN, h('div.rt-elix-bar', S.elixFill, segs()), S.pips));
+    if (!S.pilotLocal) { S.pilotWant = false; sendPilot(false); }      // the remembered Manual: the first tick takes it
     S.field = boardField({ view: S.view, host: S.wrap, rs: function () { return S && S.rs; }, side: ME, T: T });
     bindBoard();
     renderHand(true);
@@ -179,17 +191,105 @@
     try { S.view && S.view.destroy(); } catch (e) { /* view */ }
     S = null;
   };
-  screen.onLang = function () { if (!S) return; renderHand(true); };
+  screen.onLang = function () { if (!S) return; renderHand(true); paintPilot(true); S.coach.textContent = ''; };
 
   function segs() { var w = h('div.rt-elix-segs'); for (var k = 0; k < 10; k++) w.appendChild(h('i')); return w; }
+  /** V5b: the one size table (pure; tests/v5b-screen.test.js). The board follows the Classic rule: side to side on a phone
+   *  (W − 8, as js/ui-m3.js sizes()) unless the height cannot hold it; on a desktop min(720, H − 150, W − 2·300 − 40) with the
+   *  score left and the hand right of it. Rows (px): top bar, score, enemy strip, switch, coach, hand, elixir, gap, padding.
+   *  Spare height on a tall phone first grows the cards (≤ +36), the rest centres the column (no dead band above the board). */
+  function sizes(W, H) {
+    if (W >= 900 && H >= 560) {
+      var bsD = Math.max(240, Math.min(720, H - 150, W - 2 * 300 - 40));
+      return { desk: true, bp: 'd', bs: bsD, top: 48, score: 44, foe: 34, pilot: 40, coach: 20, hand: 112, elix: 34, gap: 8, pad: 8, side: 300 };
+    }
+    var bp = H <= 700 ? 's' : (H <= 760 ? 'm' : 'l');
+    var t = { s: { top: 40, score: 28, foe: 22, pilot: 32, coach: 16, hand: 72, elix: 26, gap: 4, pad: 8 },
+      m: { top: 44, score: 30, foe: 24, pilot: 34, coach: 18, hand: 84, elix: 28, gap: 5, pad: 10 },
+      l: { top: 44, score: 36, foe: 28, pilot: 40, coach: 20, hand: 104, elix: 32, gap: 8, pad: 12 } }[bp];
+    var used = t.top + t.score + t.foe + t.pilot + t.coach + t.hand + t.elix + 7 * t.gap + t.pad;
+    var bs = Math.max(240, Math.min(W - 8, H - used));
+    var spare = Math.max(0, H - used - Math.floor(bs / 8) * 8);
+    var hand = t.hand + Math.min(36, Math.floor(spare / 2));
+    return { desk: false, bp: bp, bs: bs, top: t.top, score: t.score, foe: t.foe, pilot: t.pilot, coach: t.coach, hand: hand, elix: t.elix, gap: t.gap, pad: t.pad, side: 0 };
+  }
   function layout() {
     if (!S) return;
-    var vw = window.innerWidth, vh = window.innerHeight;
-    var desk = vw >= 900;
-    var used = desk ? 44 + 34 + 26 + 104 + 34 + 28 : 44 + 34 + 26 + 100 + 34 + 30;
-    var px = Math.max(240, Math.min(vw - 32, vh - used, desk ? 560 : 640));
-    S.view.layout(px);
+    var z = sizes(window.innerWidth, window.innerHeight), st = S.root.style;
+    S.root.classList.toggle('desk', z.desk);
+    ['s', 'm', 'l', 'd'].forEach(function (b) { S.root.classList.toggle('rt-' + b, z.bp === b); });
+    ['top', 'score', 'foe', 'pilot', 'coach', 'hand', 'elix', 'gap', 'pad', 'side'].forEach(function (k) { st.setProperty('--rt-' + k, z[k] + 'px'); });
+    S.view.layout(z.bs);
     S.el.style.setProperty('--rt-bs', S.view.bsPx + 'px');
+    st.setProperty('--rt-bs', S.view.bsPx + 'px');
+  }
+
+  // ---------------------------------------------------------------- V5b: the Manual | Auto switch (BC.rt input {kind:'pilot'})
+  /* rs.pilot.p1 (true = autopilot) is the truth once the engine has it: the switch shows it every frame. A choice not yet taken
+     (S.pilotWant) shows at once and is re-sent (at most 3 times, never during the countdown) if a tick passed without it; an
+     engine without the pilot input rejects it silently and the switch keeps the local choice. */
+  function pilotRow() {
+    S.pilotBtns = {};
+    var seg = h('div.seg.rt-pilot-seg', { role: 'group', 'aria-label': T('rt.pilot') });
+    ['manual', 'auto'].forEach(function (v) {
+      var b = h('button.seg-b', { type: 'button', 'data-v': v, 'data-testid': 'rt-pilot-' + v, 'aria-pressed': 'false' }, h('span.rt-pilot-l'));
+      b.addEventListener('click', function () { setPilot(v === 'auto'); });
+      S.pilotBtns[v] = b; seg.appendChild(b);
+    });
+    S.pilotEl = h('div.rt-pilot', { 'data-testid': 'rt-pilot', 'data-mode': '' }, seg);
+    paintPilot(true);
+    return S.pilotEl;
+  }
+  function hasPilot() { var p = S.rs.pilot; return !!(p && typeof p[ME] === 'boolean'); }
+  /** true = Auto: the choice in flight, else the engine's, else (an engine without the pilot input) the local one */
+  function pilotOn() {
+    if (S.pilotWant != null) return S.pilotWant;
+    return hasPilot() ? S.rs.pilot[ME] : S.pilotLocal;
+  }
+  function sendPilot(on) {
+    S.queue = S.queue.filter(function (x) { return x.kind !== 'pilot'; });
+    send({ kind: 'pilot', on: !!on });
+    S.pilotTries++; S.pilotSentTick = S.rs.tick;
+  }
+  function setPilot(on) {
+    if (!S || S.rs.over) return;
+    on = !!on;
+    A().sound('tap');
+    S.pilotLocal = on;
+    try { A().settings.rtPilot = on; A().saveSettings(); } catch (e) { /* storage */ }
+    if (S.pilotWant == null && hasPilot() && S.rs.pilot[ME] === on) { paintPilot(); return; }   // already so
+    S.pilotWant = on; S.pilotTries = 0;
+    sendPilot(on);
+    if (on && S.selPiece) clearSel();
+    paintPilot();
+    try { A().toast(T(on ? 'rt.pilot.toastAuto' : 'rt.pilot.toastManual')); } catch (e) { /* no toast box */ }
+  }
+  function syncPilot() {
+    if (S.pilotWant != null && hasPilot()) {
+      var queued = S.queue.some(function (x) { return x.kind === 'pilot'; });
+      if (S.rs.pilot[ME] === S.pilotWant) S.pilotWant = null;                        // taken
+      else if (!queued && S.rs.tick > S.pilotSentTick && S.rs.phase !== 'count') {   // a tick went by without it
+        if (S.pilotTries < 3) sendPilot(S.pilotWant); else S.pilotWant = null;      // three refusals: show the engine's truth
+      }
+    } else if (S.pilotWant != null && !hasPilot() && S.rs.tick > S.pilotSentTick) {
+      S.pilotWant = null;                                                           // no pilot input in this engine: keep the local choice
+    }
+    paintPilot();
+  }
+  function paintPilot(force) {
+    if (!S || !S.pilotEl) return;
+    var mode = pilotOn() ? 'auto' : 'manual';
+    if (force) {
+      S.pilotEl.querySelector('.rt-pilot-seg').setAttribute('aria-label', T('rt.pilot'));
+      ['manual', 'auto'].forEach(function (v) {
+        var b = S.pilotBtns[v]; b.querySelector('.rt-pilot-l').textContent = T('rt.pilot.' + v);
+        b.setAttribute('title', T('rt.pilot.' + v + '.d'));
+      });
+    }
+    if (!force && S.pilotEl.dataset.mode === mode) return;
+    S.pilotEl.dataset.mode = mode;
+    S.root.classList.toggle('manual', mode === 'manual');
+    ['manual', 'auto'].forEach(function (v) { S.pilotBtns[v].setAttribute('aria-pressed', String(v === mode)); });
   }
 
   // ---------------------------------------------------------------- driver
@@ -227,7 +327,8 @@
         case 'rtFight': sync = true; break;                    // the field plays the dice, the result and the move-in hop
         case 'rtDrop': case 'rtCast': case 'rtPromo': case 'rtStatus': case 'rtBuff': sync = true; break;
         case 'rtCard': if (e.side === FOE) { S.lastFoeCard = e.card; renderFoeCard(); } else renderHand(); break;
-        case 'rtReject': if (e.side === ME) reject(e.why); break;
+        case 'rtReject': if (e.side === ME && e.kind !== 'pilot') reject(e.why); break;
+        case 'rtPilot': if (e.side === ME) { S.pilotLocal = !!e.on; if (S.pilotWant === !!e.on) S.pilotWant = null; paintPilot(); } break;
         case 'rtKingHit': if (e.side === ME) { S.kingAlarmAt = performance.now(); A().haptic && A().haptic('heavy'); } break;
         case 'rtThreat': if (e.on) S.threats[e.targetId] = e.attId; else delete S.threats[e.targetId]; break;
         case 'rtEnd': end(e); break;
@@ -269,6 +370,7 @@
       for (var k = 0; k < X.TOKENS.cap; k++) S.pips.appendChild(h('i' + (k < tk ? '.on' : '')));
     }
     S.alarm.classList.toggle('on', now - S.kingAlarmAt < 1600);
+    syncPilot();
     rings();
     coach(now);
   }
@@ -296,7 +398,9 @@
   function coach(now) {
     if (!S.coachAt) S.coachAt = now;
     var k = S.rs.stats[ME].cards === 0 ? 'rt.coach1' : S.rs.stats[ME].orders === 0 ? 'rt.coach2' : (now - S.coachAt < 45000 ? 'rt.coach3' : '');
-    if (S.rs.phase === 'count' || S.rs.over) k = '';
+    if (S.rs.phase === 'count') k = '';
+    if (!pilotOn()) k = 'rt.pilot.coach';                       // V5b Manual: nothing moves without you
+    if (S.rs.over) k = '';
     var txt = k ? T(k) : '';
     if (S.coach.textContent !== txt) { S.coach.textContent = txt; S.coach.classList.toggle('on', !!txt); }
   }
@@ -459,6 +563,18 @@
       ui().btn('orange', T('rt.surrenderYes'), function () { sh.close(); if (!S) return; var evs = RT().surrender(S.rs, ME); onEvents(evs); }, { 'data-testid': 'rt-surrender-yes' })));
   }
 
+  // ---------------------------------------------------------------- V5b «Выйти из боя» (from the ☰ menu, after its confirm)
+  /* the surrender path ends the match as a loss (rs.over; the progress, streak and barracks record in M.finishRT), then the
+     hub — no end line, no results screen. A match already over just leaves (its result is the one recorded). */
+  function quit() {
+    if (!S) return;
+    var rs = S.rs, meta = S.meta;
+    S.done = true;
+    if (!rs.over) RT().surrender(rs, ME);
+    if (BC.match && BC.match.finishRT) BC.match.finishRT(rs, meta, { toHub: true });
+    else A().go('hub', {}, { replace: true });
+  }
+
   // ---------------------------------------------------------------- the end
   function end(e) {
     if (S.done) return; S.done = true;
@@ -510,5 +626,6 @@
     return sh;
   }
 
-  return { rtui: { screen: screen, deckSheet: deckSheet, _: { boardField: boardField, EMOTE_KEY: EMOTE_KEY, EMOTES: EMOTES } } };
+  return { rtui: { screen: screen, deckSheet: deckSheet, _: { boardField: boardField, EMOTE_KEY: EMOTE_KEY, EMOTES: EMOTES, sizes: sizes, S: function () { return S; },
+    setS: function (x) { S = x; }, setPilot: function (on) { setPilot(on); }, syncPilot: function () { syncPilot(); }, pilotOn: function () { return pilotOn(); }, quit: function () { quit(); } } } };
 });

@@ -1,13 +1,20 @@
 /* rt.css — the real-time «Автобитва» screen (js/ui-rt.js, V5). One column: top bar · crown score · enemy strip · board ·
    hand + next · elixir. The board itself is ui-board.js; this file only adds the screen and its overlay layer. */
 .app.route-rt{ background:var(--grad-bg); min-height:100vh; min-height:100dvh; }
-.rt{ position:relative; display:flex; flex-direction:column; align-items:center; gap:6px; padding:6px 16px 10px; min-height:100vh; min-height:100dvh;
+.rt{ position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:var(--rt-gap, 6px);
+  padding:calc(var(--rt-pad, 12px) / 2) 4px calc(var(--rt-pad, 12px) / 2); min-height:100vh; min-height:100dvh; height:100vh; height:100dvh;
   box-sizing:border-box; color:var(--text); user-select:none; -webkit-user-select:none; touch-action:manipulation; overflow:hidden; }
-.rt > *{ width:100%; max-width:max(var(--rt-bs, 360px), 360px); }
+/* V5b (owner: «size of chess board as it was — side to side»): one column on a phone, the board as wide as the Classic board
+   (W − 8, js/ui-rt.js sizes()); the three wrappers only group the rows for the desktop grid below */
+.rt-side, .rt-center{ display:contents; }
+.rt > *, .rt-side > *, .rt-center > *{ width:100%; max-width:var(--rt-bs, 360px); flex:none; box-sizing:border-box; }
 
 /* top bar */
-.rt-top{ display:flex; align-items:center; justify-content:space-between; height:44px; }
-.rt-top .ibtn{ width:44px; height:44px; font-size:22px; line-height:1; color:var(--text); background:var(--bg-2); border-radius:12px; border:0;
+.rt-top{ display:flex; align-items:center; justify-content:space-between; gap:6px; height:var(--rt-top, 44px); }
+.rt-tl, .rt-tr{ display:flex; align-items:center; gap:6px; }
+.rt-top .menu-btn.rt-menu{ width:var(--rt-top, 44px); height:var(--rt-top, 44px); border-radius:12px; padding:0; font-size:22px; }
+.rt-top .menu-btn.rt-menu .mb-l{ display:none; }
+.rt-top .ibtn{ width:var(--rt-top, 44px); height:var(--rt-top, 44px); font-size:22px; line-height:1; color:var(--text); background:var(--bg-2); border-radius:12px; border:0;
   box-shadow: inset 0 2px 0 var(--white-a20, rgba(255,255,255,.2)), 0 3px 0 var(--bg-0); }
 .rt-mid{ display:flex; flex-direction:column; align-items:center; gap:2px; }
 .rt-clock{ font:900 24px/1 var(--f-display); letter-spacing:.02em; font-variant-numeric:tabular-nums; text-shadow:0 2px 0 var(--ink); }
@@ -16,7 +23,7 @@
 .rt-phase.on{ opacity:1; }
 
 /* crown score row: pieces eaten */
-.rt-score{ display:flex; align-items:center; justify-content:center; gap:10px; height:34px; }
+.rt-score{ display:flex; align-items:center; justify-content:center; gap:10px; height:var(--rt-score, 34px); }
 .rt-sc{ display:flex; align-items:center; gap:6px; flex:1; min-width:0; }
 .rt-sc.me{ justify-content:flex-end; }
 .rt-sc.foe{ justify-content:flex-start; }
@@ -29,7 +36,7 @@
 .rt-sc-sep{ font:900 20px/1 var(--f-display); color:var(--text-3); }
 
 /* enemy strip */
-.rt-foe{ position:relative; display:flex; align-items:center; gap:8px; height:26px; font:700 12px/1 var(--f-ui); color:var(--text-3); }
+.rt-foe{ position:relative; display:flex; align-items:center; gap:8px; height:var(--rt-foe, 26px); padding:0 4px; font:700 12px/1 var(--f-ui); color:var(--text-3); }
 .rt-foe-card{ display:flex; align-items:center; gap:6px; }
 .rt-foe-card .rt-nm{ color:var(--text-2); }
 
@@ -64,13 +71,14 @@
 .rt-alarm{ position:absolute; left:0; right:0; bottom:-2px; z-index:41; text-align:center; font:900 14px/28px var(--f-ui); color:#fff;
   background:linear-gradient(90deg, transparent, rgba(255,61,127,.9), transparent); opacity:0; transition:opacity .2s; pointer-events:none; }
 .rt-alarm.on{ opacity:1; }
-.rt-coach{ font:700 13px/1.3 var(--f-ui); color:var(--text-2); text-align:center; min-height:18px; opacity:0; transition:opacity .3s; }
+.rt-coach{ font:700 13px/1.3 var(--f-ui); color:var(--text-2); text-align:center; height:var(--rt-coach, 18px); line-height:var(--rt-coach, 18px);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; opacity:0; transition:opacity .3s; }
 .rt-coach.on{ opacity:1; }
 
 /* hand */
-.rt-handrow{ display:flex; align-items:stretch; gap:8px; }
+.rt-handrow{ display:flex; align-items:stretch; gap:8px; height:var(--rt-hand, 84px); }
 .rt-hand{ flex:1; display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; }
-.rt-card{ position:relative; display:flex; align-items:center; justify-content:center; min-height:84px; padding:6px 2px; border:0; border-radius:12px;
+.rt-card{ position:relative; display:flex; align-items:center; justify-content:center; min-height:0; padding:6px 2px; border:0; border-radius:12px;
   background:var(--grad-dark); color:var(--text); box-shadow: inset 0 2px 0 rgba(255,255,255,.2), 0 4px 0 var(--bg-0); cursor:grab; touch-action:none; }
 .rt-card.t-drop{ background:linear-gradient(180deg, #5B3BC4 0%, #3B1A86 100%); }
 .rt-card.t-spell{ background:linear-gradient(180deg, #F2600C 0%, #8A3200 100%); }
@@ -97,7 +105,7 @@
 .rt-ghost .rt-cost{ left:-6px; top:-6px; }
 
 /* elixir + command pips */
-.rt-elix{ display:flex; align-items:center; gap:8px; height:30px; }
+.rt-elix{ display:flex; align-items:center; gap:8px; height:var(--rt-elix, 30px); padding:0 4px; }
 .rt-elix-n{ width:30px; height:30px; border-radius:50%; background:var(--spirit); color:#fff; font:900 16px/30px var(--f-display); text-align:center;
   box-shadow:0 2px 0 var(--ink); flex:none; }
 .rt-elix-bar{ position:relative; flex:1; height:16px; border-radius:8px; background:rgba(21,6,48,.7); overflow:hidden; }
@@ -119,11 +127,6 @@
 .hub-rtdeck[hidden]{ display:none; }
 .rt-toggle{ display:flex; align-items:center; gap:6px; font:700 13px/1.2 var(--f-ui); color:var(--text-2); }
 
-@media (min-width: 900px){
-  .rt{ padding-top:8px; }
-  .rt > *{ max-width:max(var(--rt-bs, 460px), 460px); }
-  .rt-card{ min-height:92px; }
-}
 @media (prefers-reduced-motion: reduce){
   .rt-ring.threat::after{ animation:none; }
 }
@@ -144,11 +147,41 @@
 :where(.rt) .sq:where([data-occ~="tk"]){ box-shadow:inset 0 0 0 100px color-mix(in srgb, var(--tk) 48%, transparent); }
 :where(.rt) .sq:where([data-occ~="mr"]){ box-shadow:inset 0 0 0 100px color-mix(in srgb, var(--mr) 48%, transparent); }
 :where(.rt) .sq:where([data-occ~="cn"]){ box-shadow:inset 0 0 0 100px color-mix(in srgb, var(--cn) 48%, transparent); }
-/* the thumb zone sits low on a tall phone: the board takes the spare height and centres in it */
-.rt-board{ flex:1 1 auto; align-items:center; }
-@media (max-width: 899px) and (min-height: 760px){
-  .rt-card{ min-height:96px; } .rt-ic{ font-size:32px; } .rt-nm{ font-size:13px; }
-}
+/* V5b: no dead band above the board — the board takes exactly its size; the column centres in a tall screen */
+.rt-board{ flex:none; align-items:center; }
+.rt.rt-l .rt-ic{ font-size:32px; } .rt.rt-l .rt-nm{ font-size:13px; }
+.rt.rt-s .rt-ic{ font-size:24px; } .rt.rt-s .rt-card{ padding:4px 2px; } .rt.rt-s .rt-cost{ width:20px; height:20px; font-size:12px; line-height:20px; }
+.rt.rt-s .rt-elix-n{ width:26px; height:26px; font-size:14px; line-height:26px; } .rt.rt-s .rt-emo{ width:32px; height:32px; line-height:32px; font-size:17px; }
+.rt.rt-s .rt-clock{ font-size:22px; } .rt.rt-s .rt-sc-n{ font-size:22px; } .rt.rt-s .rt-crown{ font-size:16px; } .rt.rt-s .rt-coach{ font-size:12px; }
+.rt.rt-s .rt-card.mini{ width:40px; height:46px; }
+
+/* V5b: the Manual | Auto switch right under the board */
+.rt-pilot{ display:flex; justify-content:center; align-items:center; height:var(--rt-pilot, 36px); }
+.rt-pilot-seg{ height:100%; box-sizing:border-box; padding:3px; border-radius:12px; width:min(100%, 300px); }
+.rt-pilot-seg .seg-b{ flex:1 1 0; min-width:0; height:100%; padding:0 10px; border-radius:9px; font:900 14px/1 var(--f-display); text-transform:uppercase; letter-spacing:.3px; white-space:nowrap; }
+.rt.rt-s .rt-pilot-seg .seg-b{ font-size:13px; }
+.rt.manual .rt-coach{ color:var(--gold); }
+.rt.manual .rt-pilot-seg{ box-shadow:0 0 0 2px rgba(255,201,60,.55); }
+
+/* V5b desktop: score left, board + switch centre, hand right (the Classic proportion: the board H − 150 tall) */
+.rt.desk{ display:grid; grid-template-columns:minmax(0, 1fr) auto minmax(0, 1fr); grid-template-rows:var(--rt-top, 48px) auto; align-content:center;
+  column-gap:20px; row-gap:var(--rt-gap, 8px); padding:var(--rt-pad, 8px) 20px; justify-items:center; }
+.rt.desk > .rt-top{ grid-column:1 / -1; max-width:calc(var(--rt-bs) + 2 * var(--rt-side, 300px) + 40px); }
+.rt.desk .rt-side, .rt.desk .rt-center{ display:flex; flex-direction:column; gap:var(--rt-gap, 8px); grid-row:2; }
+.rt.desk .rt-side{ width:100%; max-width:var(--rt-side, 300px); justify-content:center; }
+.rt.desk .rt-side-l{ grid-column:1; justify-self:end; }
+.rt.desk .rt-center{ grid-column:2; width:var(--rt-bs); }
+.rt.desk .rt-side-r{ grid-column:3; justify-self:start; }
+.rt.desk .rt-side > *{ max-width:none; }
+.rt.desk .rt-score{ flex-direction:column; height:auto; gap:4px; padding:12px; border-radius:18px; background:rgba(21,6,48,.45); }
+.rt.desk .rt-sc{ justify-content:center; flex:none; }
+.rt.desk .rt-sc-n{ font-size:34px; }
+.rt.desk .rt-foe{ justify-content:center; }
+.rt.desk .rt-handrow{ height:auto; flex-direction:column; align-items:stretch; }
+.rt.desk .rt-hand{ grid-template-columns:repeat(2, 1fr); gap:8px; }
+.rt.desk .rt-hand .rt-card{ height:var(--rt-hand, 112px); }
+.rt.desk .rt-next{ width:auto; justify-content:center; }
+.rt.desk .rt-next-in{ flex-direction:row; gap:8px; }
 /* sheet buttons share the row and wrap their label instead of cutting it («Обычная колода», «Готово» at 360 px) */
 .rt-sheet .rt-sheet-row > .btn{ flex:1 1 0; min-width:0; padding-left:10px; padding-right:10px; }
 .rt-sheet .rt-sheet-row > .btn .btn-label{ white-space:normal; overflow:visible; text-overflow:clip; line-height:1.05; font-size:min(17px, 4.6vw); }
@@ -169,3 +202,109 @@
   border-radius:14px; background:rgba(26,8,64,.82); box-shadow:inset 0 0 0 2px rgba(255,201,60,.65); display:flex; flex-direction:column; gap:3px; }
 .res-auto-t{ color:var(--gold, #FFC93C); font-weight:900; }
 .res-auto-k{ font-size:13px; color:var(--text-2, #E9E3FF); }
+
+/* ================================================================ V5b «Выйти из боя» / "Quit battle" (js/ui-app.js quitBtn, quitConfirm) */
+.quit-sheet{ text-align:center; }
+.quit-ask{ font:800 15px/1.35 var(--f-ui); color:var(--text-2); margin:8px auto 0; max-width:320px; text-wrap:balance; }
+.quit-row{ display:flex; gap:10px; justify-content:center; margin-top:16px; }
+.quit-row > .btn{ flex:1 1 0; min-width:0; padding-left:10px; padding-right:10px; }
+.quit-row > .btn .btn-label{ white-space:normal; overflow:visible; text-overflow:clip; line-height:1.05; font-size:min(18px, 4.8vw); }
+/* the extra button must not push «В меню» / Home off a short screen: the in-match block tightens */
+@media (max-height:700px), (min-width:1000px) and (max-height:820px){
+  .mp-ctx{ gap:8px; padding:10px; } .mp-ctx .btn.big{ height:56px; } .mp-ctx .btn{ height:46px; } .mp-ctx .textbtn{ padding:6px 16px; }
+}
+@media (min-width:1000px) and (min-height:600px) and (max-height:820px){
+  .menu-layer .sheet{ margin-top:64px; padding:16px 20px; }
+  .menu-layer .vt-d{ display:none; }
+  .menu-layer .mp-in{ gap:8px; }
+}
+
+/* ================================================================ V5b results: everything on ONE screen, no scroll (Auto Battle and
+   Classic; owner: «place all information in one screen»). Phones: the screen is exactly one viewport tall; every row is compact
+   and fixed, the two hero portraits (side by side) take whatever height is left, so the primary button is always on screen. */
+@media (max-width:999px), (max-height:599px){
+  .results.v41{ height:100vh; height:100dvh; min-height:0; overflow:hidden; overflow:clip; padding:0 12px max(8px, env(safe-area-inset-bottom)); }
+  .results.v41 > *{ flex:none; }
+  .results.v41 .topbar{ height:44px; margin-bottom:-6px; }
+  .results.v41 .res-title{ font-size:clamp(30px, 9.4vw, 42px); }
+  html[lang="ru"] .results.v41 .res-title{ font-size:clamp(28px, 9vw, 40px); }
+  .results.v41 .res-info{ margin-top:0; gap:2px; width:100%; max-width:400px; }
+  .results.v41 .res-reason{ font-size:13px; }
+  .results.v41 .res-coach{ font-size:13px; margin-top:0; }
+  .results.v41 .res-auto{ margin:2px auto 0; padding:4px 10px; border-radius:12px; gap:1px; font-size:12px; line-height:1.25; width:100%; box-sizing:border-box; }
+  .results.v41 .res-auto-k{ font-size:11.5px; }
+  /* the podium: two smaller portraits side by side, as tall as the rest of the screen allows */
+  .results.v41 .res-podium{ flex:1 1 0; min-height:64px; max-height:340px; margin-top:4px; align-items:stretch; gap:8px; }
+  .results.v41 .res-hero{ height:100%; justify-content:flex-end; }
+  .results.v41 .rh-stage{ flex:1 1 0; min-height:0; height:auto; }
+  .results.v41 .rh-fig{ height:100%; }
+  .results.v41 .rh-plate{ margin-top:3px; padding:3px 10px 4px; border-radius:12px; gap:1px; }
+  .results.v41 .rh-role{ font-size:10px; }
+  .results.v41 .rh-name{ font-size:clamp(13px, 3.8vw, 16px); -webkit-line-clamp:1; white-space:nowrap; display:block; text-overflow:ellipsis; }
+  .results.v41 .rh-line{ display:block; font-size:11px; }
+  .results.v41 .res-trade-mark{ bottom:44px; }
+  /* the score card: condensed */
+  .results.v41 .res-col{ margin-top:6px; gap:6px; max-width:400px; }
+  .results.v41 .breakdown{ padding:6px 8px; gap:4px; border-radius:18px; }
+  .results.v41 .bd-title{ font-size:12px; }
+  .results.v41 .bd-cols{ gap:6px; }
+  .results.v41 .bd-col{ padding:5px 6px; gap:3px; border-radius:12px; }
+  .results.v41 .bd-head{ font-size:13px; padding-bottom:0; }
+  .results.v41 .bd-lbl{ font-size:10.5px; line-height:1.1; text-align:left; }
+  .results.v41 .bd-chips{ gap:2px; min-height:20px; }
+  .results.v41 .bd-none{ font-size:11px; line-height:20px; }
+  .results.v41 .bd-chips .pt-chip.sm{ height:20px; padding:0 1px; border-radius:6px; box-shadow:0 2px 0 rgba(21,6,48,.45); }
+  .results.v41 .bd-chips .pt-chip.sm .glyph-ic{ width:18px; height:18px; }
+  .results.v41 .bd-chips .pt-chip.sm b{ font-size:11px; padding-right:2px; }
+  .results.v41 .bd-row{ font-size:12px; }
+  .results.v41 .bd-row b{ font-size:16px; }
+  .results.v41 .bd-duel{ padding:3px 6px; border-radius:12px; }
+  .results.v41 .bd-king{ padding:4px 6px; font-size:12px; border-radius:10px; }
+  .results.v41 .bd-total{ padding:0 6px; }
+  .results.v41 .bd-tot{ font-size:24px; }
+  .results.v41 .bd-tot-l{ font-size:12px; }
+  .results.v41 .try-easy{ margin-top:0; height:28px; font-size:13px; }
+  .results.v41 .res-col .btn.big{ height:56px; margin-top:0; }
+  .results.v41 .res-col .btn.big[data-testid="play-again"]{ position:relative; bottom:auto; }
+  .results.v41 .textbtn.home{ padding:2px 16px; font-size:15px; }
+  .results.v41 .adv.adv-res{ margin-top:0; max-width:400px; }
+  .results.v41 .adv.adv-res .adv-por{ width:44px; height:52px; }
+  .results.v41 .adv.adv-res .adv-say{ margin-bottom:2px; padding:4px 10px 5px; }
+  .results.v41 .adv.adv-res .adv-line{ font-size:12.5px; line-height:1.2; }
+}
+/* a short phone (≤ 700 px): tighter still */
+@media (max-height:700px) and (max-width:999px){
+  .results.v41 .topbar{ height:40px; }
+  .results.v41 .res-head{ margin-top:4px; }
+  .results.v41 .res-title{ font-size:clamp(26px, 8.4vw, 34px); }
+  html[lang="ru"] .results.v41 .res-title{ font-size:clamp(26px, 8vw, 34px); }
+  .results.v41 .res-podium{ min-height:56px; }
+  .results.v41 .rh-line{ display:none; }
+  .results.v41 .res-col .btn.big{ height:50px; }
+  .results.v41 .res-col{ gap:4px; margin-top:4px; }
+  .results.v41 .adv.adv-res .adv-por{ width:36px; height:44px; }
+  .results.v41 .adv.adv-res .adv-line{ font-size:12px; }
+  .results.v41 .adv.adv-res .adv-name{ font-size:11px; }
+}
+/* desktop: the column is one screen too (the two heroes stand at the sides; nothing scrolls) */
+@media (min-width:1000px) and (min-height:600px){
+  .results.v41{ height:100vh; height:100dvh; min-height:0; overflow:hidden; overflow:clip; padding-bottom:12px; }
+  .results.v41 .topbar{ margin-bottom:0; }
+  .results.v41 .res-title{ font-size:min(60px, 8.2vh); }
+  html[lang="ru"] .results.v41 .res-title{ font-size:min(56px, 7.8vh); }
+  .results.v41 .res-info{ max-width:600px; }
+  .results.v41 .res-coach{ max-width:600px; font-size:15px; margin-top:0; }
+  .results.v41 .res-auto{ max-width:600px; margin-top:4px; padding:5px 12px; gap:1px; }
+  .results.v41 .res-col{ max-width:600px; margin-block:auto 0; padding-bottom:0; gap:6px; }
+  .results.v41 .res-col .btn.big{ height:60px; margin-top:0; }
+  .results.v41 .textbtn.home{ padding:4px 16px; }
+  .results.v41 .breakdown{ padding:8px 14px; gap:5px; }
+  .results.v41 .bd-col{ padding:6px 8px; gap:4px; }
+  .results.v41 .bd-chips{ gap:3px; min-height:24px; }
+  .results.v41 .bd-chips .pt-chip.sm{ height:24px; padding:0 2px; border-radius:7px; }
+  .results.v41 .bd-chips .pt-chip.sm .glyph-ic{ width:20px; height:20px; }
+  .results.v41 .bd-tot{ font-size:30px; }
+  .results.v41 .adv.adv-res{ margin-top:0; max-width:600px; }
+  .results.v41 .adv.adv-res .adv-por{ width:50px; height:58px; }
+  .results.v41 .adv.adv-res .adv-say{ padding:5px 12px 6px; }
+}

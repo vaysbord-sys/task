@@ -1382,6 +1382,23 @@
     ['rtc.super', 'Super', 'Удар силы'], ['rtc.super.d', 'One piece gets a super strike', 'Одна фигура получает удар силы']
   ]);
   // ===== /V5 real time =====
+  // ===== V5b screen (owner: the menu button back, «Выйти из боя», the Manual | Auto switch under the board; RU rows carry no Latin letters) =====
+  rows([
+    ['menu.quit', 'Quit battle', 'Выйти из боя'],
+    ['menu.quitAsk', 'Quit? The battle counts as a loss.', 'Выйти? Бой будет засчитан как поражение.'],
+    ['menu.quitYes', 'Quit', 'Выйти'],
+    ['menu.quitNo', 'Keep fighting', 'Остаться'],
+    ['menu.quitDone', 'Battle left: counted as a loss', 'Бой покинут: засчитано поражение'],
+    ['rt.pilot', 'Who controls your army', 'Кто ведёт твоё войско'],
+    ['rt.pilot.manual', 'Manual', 'Вручную'],
+    ['rt.pilot.auto', 'Auto', 'Авто'],
+    ['rt.pilot.manual.d', 'Your pieces wait for your orders', 'Фигуры ждут твоих приказов'],
+    ['rt.pilot.auto.d', 'Your pieces fight on their own', 'Фигуры бьются сами'],
+    ['rt.pilot.coach', "You're in control: tap a piece, then a square", 'Ты управляешь: тапни фигуру, затем клетку'],
+    ['rt.pilot.toastManual', 'Manual: your pieces wait for orders', 'Вручную: фигуры ждут приказов'],
+    ['rt.pilot.toastAuto', 'Auto: your pieces fight on their own', 'Авто: фигуры бьются сами']
+  ]);
+  // ===== /V5b screen =====
   // ------------------------------------------------------------------ language state
   const listeners = [];
   function store() { try { return typeof localStorage !== 'undefined' ? localStorage : (root && root.localStorage) || null; } catch (e) { return null; } }
