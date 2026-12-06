@@ -152,3 +152,20 @@
 /* sheet buttons share the row and wrap their label instead of cutting it («Обычная колода», «Готово» at 360 px) */
 .rt-sheet .rt-sheet-row > .btn{ flex:1 1 0; min-width:0; padding-left:10px; padding-right:10px; }
 .rt-sheet .rt-sheet-row > .btn .btn-label{ white-space:normal; overflow:visible; text-overflow:clip; line-height:1.05; font-size:min(17px, 4.6vw); }
+
+/* ================================================================ GAME MODE segment (hub, settings) and the results card line
+   (moved here from the removed hybrid stylesheet; .res-auto is the shared look of the real-time results line .res-rt) */
+.play-seg .seg-b{ min-width:0; flex:1 1 0; }
+.play-in{ display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+.play-ic{ font-size:16px; line-height:1; }
+.play-d{ font:700 12px/1.3 var(--f-ui); color:var(--text-3); text-align:center; max-width:340px; margin:2px auto 0; }
+.hub-play{ display:flex; flex-direction:column; gap:2px; width:100%; max-width:360px; margin:0 auto; }
+.hub-play .play-seg{ width:100%; }
+.set-play-row{ display:flex; flex-direction:column; gap:2px; padding-bottom:6px; }
+.set-play-row .set-row{ flex-wrap:nowrap; }
+.set-play-row .play-d{ text-align:left; margin:0; max-width:none; }
+.auto-rules{ font:700 12px/1.35 var(--f-ui); color:var(--gold); text-align:left; }
+.res-auto{ font:800 14px/1.3 var(--f-ui); color:var(--text, #fff); text-align:center; margin:8px auto 0; padding:8px 12px; max-width:360px;
+  border-radius:14px; background:rgba(26,8,64,.82); box-shadow:inset 0 0 0 2px rgba(255,201,60,.65); display:flex; flex-direction:column; gap:3px; }
+.res-auto-t{ color:var(--gold, #FFC93C); font-weight:900; }
+.res-auto-k{ font-size:13px; color:var(--text-2, #E9E3FF); }

@@ -1616,10 +1616,7 @@
      (M3_AUTO after the TAP); a tap skips. Times below are from the throw, like the table in js/timing.js (left untouched). */
   var M3_T = { aiThrow: 150, A: 600, roAtt: 620, dStart: 120, D: 750, cmp: 780, R: 1450, fade: 150, reroll: 300, rerollCut: 0, rerollExtra: 0, tap: { minor: 1500, wound: 1500, ko: 1500 } };
   var M3_AUTO = 2800 - M3_T.aiThrow - M3_T.tap.minor;
-  /* Hybrid Auto: a non-manual full window (a King fight, a super) plays at the quick 2.8 s pace through ctx.quick of THAT play() call
-     (QUICK is set around its cinematic and cleared at every play()); the global COMBAT_M3.UI.fastBattle stays false */
-  var QUICK = false;
-  function m3Battle() { if (QUICK) return true; var U = (BC.data && BC.data.COMBAT_M3 && BC.data.COMBAT_M3.UI) || {}; return !!(U.fastBattle && BC.m3ui && BC.m3ui.active && BC.m3ui.active()); }   // owner keeps the V5 battle pace; fastBattle:true restores the 2.8 s window
+  function m3Battle() { var U = (BC.data && BC.data.COMBAT_M3 && BC.data.COMBAT_M3.UI) || {}; return !!(U.fastBattle && BC.m3ui && BC.m3ui.active && BC.m3ui.active()); }   // owner keeps the V5 battle pace; fastBattle:true restores the 2.8 s window
   function timeline(group, speed) {
     var rm = speed === 'rm', k = rm ? 1 : (SPEED_K[speed] != null ? SPEED_K[speed] : 1), src = rm ? RM_T : (m3Battle() ? M3_T : BASE_T), o = { speed: speed || 'normal', k: k, rm: rm, m3: src === M3_T };
     Object.keys(src).forEach(function (x) { if (x !== 'tap') o[x] = Math.round(src[x] * k); });
@@ -3669,7 +3666,6 @@
   // ================================================================== event playback
   /** ctx: {prev, state, view, action, byAI}. The board shows ctx.prev when this starts. */
   function play(events, ctx) {
-    QUICK = false;
     var V = ctx.view, B = V && V.board;
     if (!B) { closeCur(); return Promise.resolve(); }
     var k = kOf();
@@ -3681,10 +3677,9 @@
       for (var j = ci + 1; j < endI; j++) if (events[j].t !== 'turn' && !events[j].npc && !(events[j].t === 'elixir' && events[j].reason === 'turn')) consumed[j] = ci;   // round 5: an NPC's own step plays on its own
     });
     var running = function () { return BC.match && BC.match.whenRunning ? BC.match.whenRunning() : null; };
-    /* a fight resolved on the board, no window (an NPC fight no human plays; Hybrid Auto's board fights with dice = true: a small
-       d20 chip in each army's colour over attacker and defender shows the faces that decided it, 900 ms, the clock runs on) */
+    /* a fight resolved on the board, no window (an NPC fight no human plays; the clock runs on) */
     function npcBoardFight(ev, ctx, related, moveIn, k) {
-      var dice = arguments[5] === true;   // Hybrid Auto: a fight shown on the board with two d20 chips
+      var dice = false;
       var sqEl = function (sq) { return B.squares ? B.squares[sq] : null; };
       var marks = [], chips = [];
       if (dice && !k) { B.setState(ctx.state); if (V.refreshChrome) V.refreshChrome(); return Promise.resolve(); }
@@ -3759,7 +3754,6 @@
           // a damage / K.O. float, ~0.8 s — no battle window. An NPC against the human's piece keeps the preview + window.
           var hum = (ctx.state && ctx.state.cfg && ctx.state.cfg.human) || ['p1'];
           if (fieldOn(ctx, ev)) return fieldFight(ev, ctx, related, moveIn, k);   // V5:field — the fight on the board (no window)
-          if (ctx.window === 'board') return npcBoardFight(ev, ctx, related, moveIn, k, true);   // Hybrid Auto (AUTO on): dice on the board
           if (ev.npc && hum.indexOf(ev.defSide) < 0) return npcBoardFight(ev, ctx, related, moveIn, k);
           // V3 panel round: the window opens only when a human attacks or defends — an AI strike on an NPC resolves on the board
           if (ev.v === 4 && ctx.prev && ctx.prev.m3 && BC.m3ui && BC.m3ui.active && BC.m3ui.active()) {
@@ -3769,8 +3763,7 @@
           }
           // V3 round 5: an NPC strike shows who strikes whom first (the AI-preview look), then the battle window
           var pre = ev.npc && V.npcPreview ? V.npcPreview(ev, ctx) : Promise.resolve();
-          return pre.then(function () { QUICK = !!(ctx.quick && ctx.window === 'full'); return cinematic(ev, ctx, related); }).then(function (res) {
-            QUICK = false;
+          return pre.then(function () { return cinematic(ev, ctx, related); }).then(function (res) {
             B.setState(ctx.state);
             B.lift(ev.attId, false);
             if (V.refreshChrome) V.refreshChrome();

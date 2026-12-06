@@ -191,27 +191,6 @@
     C.PHASE_PLY = { brawl: P(C.PHASE_MS.brawl), recruit: P(C.PHASE_MS.recruit), mayhem: P(C.PHASE_MS.mayhem) };
     C.SLOT_MS = R(S.slot * f); C.SLOT_PLY = P(C.SLOT_MS); C.TICK_MS = R(S.tick * f); C.TICK_PLY = P(C.TICK_MS);
   })();
-  /** Hybrid Auto («Автобитва»): the autopilot of a Quick vs-AI match on V3 "Brawl" rules (settings.play = 'auto').
-   *  PACE = how long the ghost move waits before it plays (ms) by pace and phase (chess ≥ 1.2 s at Normal: time to read the ghost);
-   *  promoMs = the autopilot's wait on a pending promotion pick once the picker is closed; promoIdleMs = an open picker (your pick)
-   *  holds the countdown this long untouched; spellGraceMs = a banked spell waits this long for your own tap before the autopilot may
-   *  cast it; BIAS.king = King care (Guard / the autopilot) per enemy attacker removed from a struck King;
-   *  minResumeMs = the least left after a hold ends; holdIdleMs = an untouched hold lets go; lateSpellMs = the autopilot casts a
-   *  banked spell itself in the last 20 s; lastChanceMs = the Spell button glows from 0:30; rallyPlies = how long a rally flag lasts;
-   *  OVERFLOW = the autopilot only spends coins on drops / hires at this much gold; window.gapMs = at most one super fight in the
-   *  full window per 20 s of match time; WD_MS = the watchdog's grace past an overdue countdown. BIAS = the order weights in pawn
-   *  units (ai.js orderBias3; tune here, not in code). AI = the opponent's own orders (orders:false = the kill-switch). Not frozen:
-   *  tests flip AI.orders and restore it. */
-  const AUTO_M3 = {
-    PACE: { calm: { brawl: 2400, chess: 1600 }, normal: { brawl: 1500, chess: 1200 }, fast: { brawl: 900, chess: 800 } },
-    promoMs: 600, promoIdleMs: 4000, minResumeMs: 600, minPlyMs: 700, holdIdleMs: 10000, lateSpellMs: 20000, spellGraceMs: 45000, lastChanceMs: 30000,
-    rallyPlies: 8, OVERFLOW: 20, window: { gapMs: 20000 }, WD_MS: 4000,
-    BIAS: { focus: { atk: 1.2, step: 0.15 }, rally: { step: 0.15, atk: 0.3 }, king: { guard: 1.0, care: 0.5, full: 0.5 },
-      charge: { atk: 0.3, fwd: 0.05, sup: 0.5, back: -0.15 },
-      guard: { risky: -0.6, opt: 0, ring: 0.15, kWalk: -0.5 },
-      steady: { sup: -2.0 } },
-    AI: { orders: true, focusAtk: 0.6, chargeLeftMs: 90000, guardLeftMs: 60000, guardLead: 2, toastGapMs: 10000, queenAttackers: 2, kingReach: 2 }
-  };
   // ===================== V5 real-time «Автобитва» (the merged V5 spec §1–§2) =====================
   /** RT_V5: every number of the real-time Auto Battle (js/rt.js). Times are SIM ms (100 ms ticks), never wall time; the UI speed
    *  and reduced-motion settings never change them. Not frozen: tests mutate a knob and restore it. Tuning order (§11): TOKENS.ms
@@ -2089,7 +2068,7 @@
   return { data: {
     CLASSES, MOD_CLAMP, BANDS, STAR_CAP, FATE_CAP, FATE_BONUS, SPIRIT_CAP, HAND_SIZE, DECK_SIZE, SUPPORT_CLAMP, LEVEL_EDGE_CLAMP,
     TIERS, BOARDS, ARMIES, FIELD_NAMES, CHARACTERS, CARDS, COMMANDERS, TRAITS, RENOWN, CHRONICLE, HINTS, LESSONS, lessonCfg, tutorialFor, CODEX, ROSTER, rosterSlot, rosterFor, slotsFor, pieceInfo,
-    MATERIAL, DUEL_PRIZE, MATCH_MS, ROUND_CAP_V3, COMBAT4, COMBAT_V2, COMBAT_M3, COMBAT_M4, AUTO_M3, RT_V5, RT_CARDS, RT_CARD_IDS, RT_DECKS, rtDeck, rtLineup, SKILLS_V2, LINES_V2, ELIXIR, POWER_MOD, SPECIAL_MOD, PERKS, SP_FX4, SPECIALS, specialFor, SUPER_TYPES, SUPER_VFX, HERO_SUPER, superFor, ARMY_IDS, CRIES, CRY_CLASS, voiceFor,
+    MATERIAL, DUEL_PRIZE, MATCH_MS, ROUND_CAP_V3, COMBAT4, COMBAT_V2, COMBAT_M3, COMBAT_M4, RT_V5, RT_CARDS, RT_CARD_IDS, RT_DECKS, rtDeck, rtLineup, SKILLS_V2, LINES_V2, ELIXIR, POWER_MOD, SPECIAL_MOD, PERKS, SP_FX4, SPECIALS, specialFor, SUPER_TYPES, SUPER_VFX, HERO_SUPER, superFor, ARMY_IDS, CRIES, CRY_CLASS, voiceFor,
     WP, BASE_VALUE, ELEPHANT_VALUE, SPIRIT_START_DEFAULT, COMMANDER_COST, SPELL_TYPES,
     card, pool, deckAverage, renownLevel, unlocked
   } };

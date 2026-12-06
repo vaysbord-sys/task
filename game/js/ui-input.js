@@ -44,8 +44,6 @@
     function tapAt(sq, unitId) {
       var m = M(), s = m.state;
       if (!s || s.over) return;
-      var au = !!(s.m3 && BC.autoui && BC.autoui.active && BC.autoui.active());   // Hybrid Auto (ui-auto.js)
-      if (au && BC.autoui.focusMode() && BC.autoui.tap(sq)) return;             // Focus mode: the pick
       // V3 round 7 (owner): a double tap on an ENEMY piece or an NPC opens its info card (own pieces: tap, then tap again)
       var now = Date.now(), dbl = lastTap && lastTap.sq === sq && now - lastTap.t < 450;
       lastTap = dbl ? null : { sq: sq, t: now };
@@ -53,10 +51,8 @@
         var pc = sq ? pieceAt(s, sq) : null;
         if (pc && (pc.npc || pc.side !== s.turn || (s.cfg && s.cfg.human && s.cfg.human.indexOf(pc.side) < 0))) { B.hideTag(); scr.openCard(pc.id); return; }
       }
-      if (au && BC.autoui.tap(sq)) return;                     // Hybrid Auto: Go now on the ghost's square, the rally flag
       if (s.m3 && BC.m3ui && BC.m3ui.tap(sq)) return;          // V3 "Brawl": spell aim, drop squares, the action fan, the promotion pick
       var piece = sq ? pieceAt(s, sq) : null;
-      if (au && piece && !m.isHuman(piece.side) && !(m.ui && m.ui.sel)) { B.hideTag(); scr.openCard(piece.id); return; }   // Hybrid Auto: one tap on an enemy → its card (🎯 Target)
       if (!m.myTurn()) {
         if (piece) { B.showTag(piece.id, 2500, true); scr.stage(piece.id); A().sound('tap'); }
         return;

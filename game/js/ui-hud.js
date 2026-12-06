@@ -365,9 +365,6 @@
     if (BC.m3ui && BC.m3ui.on(m.state)) BC.m3ui.mount({ root: root, boardWrap: S.boardWrap, board: S.board, oppBanner: S.oppBanner, youBanner: S.youBanner,
       hint: hintBubble, notice: notice, floatText: floatText, refreshChrome: refreshChrome,
       refresh: function () { if (S) { refresh(true); refreshChrome(); } }, nudge: function (sq) { if (S && S.input) S.input.nudge(sq); } });
-    /* Hybrid Auto («Автобитва»): the command row, the ghost move, orders and markers — js/ui-auto.js (only in a Hybrid Auto match) */
-    if (BC.autoui && m.autoActive && m.autoActive()) BC.autoui.mount({ root: root, boardWrap: S.boardWrap, board: S.board, oppBanner: S.oppBanner, youBanner: S.youBanner, left: S.left,
-      hint: hintBubble, notice: notice, refresh: function () { if (S) refresh(true); }, layout: function () { layout(); } });
     layout();
     refresh();
     // default left panel: your King (V3 §4.6: never blank)
@@ -402,8 +399,6 @@
     if (S.adv) clearTimeout(S.adv.timer);
     if (S.input) S.input.detach();
     if (BC.m3ui) BC.m3ui.unmount();
-    if (BC.autoui) BC.autoui.unmount();
-    if (M().autoCancel) M().autoCancel();          // Hybrid Auto: no countdown runs without the match screen (re-armed on its return)
     if (M().view === S.view) M().view = null;
     M()._aiToken++; M()._playSeq = (M()._playSeq || 0) + 1; M().unpause();     // V51:debug — a battle still playing on the old screen never finishes into the new one
     if (BC.fx && BC.fx.closeAll) { try { BC.fx.closeAll(); } catch (e) { /* no fx */ } }
@@ -430,7 +425,6 @@
     if (m3) {
       /* V3 §11: the size table (top bar · enemy widget · board · your widget) by breakpoint */
       var z = BC.m3ui.sizes(W, H, desk);
-      if (BC.autoui && BC.autoui.active() && BC.autoui.fit) z = BC.autoui.fit(z, W, H);   // Hybrid Auto: room for the command row
       ['s', 'm', 'l', 'd'].forEach(function (b) { S.root.classList.toggle('m3' + b, z.bp === b); });
       ['top', 'opp', 'you', 'gap', 'w', 'btn', 'chip'].forEach(function (key) { S.root.style.setProperty('--m3' + key, z[key] + 'px'); });
       S.root.style.setProperty('--bs', z.bs + 'px');
@@ -481,7 +475,6 @@
     guideUpdate();
     advCheck();
     if (m3) BC.m3ui.refresh();
-    if (BC.autoui && BC.autoui.active()) BC.autoui.refresh();
   }
   // ---------------------------------------------------------------- V5:board — board mode V2 (strategic + historical at once)
   /* V2: the side to move sees ITS pieces as Classic chess pieces (the strategy read), the other side stays historical.
@@ -521,7 +514,6 @@
       S.chipRow.appendChild(h('button.chip.skip-chip', { type: 'button', 'data-testid': 'pass', onClick: function () { A().sound('tap'); m.act({ type: 'pass' }); } }, T('btn.skip')));
     }
     if (S.stagePid) stage(S.stagePid, true);
-    if (BC.autoui && BC.autoui.active()) BC.autoui.chrome();      // Hybrid Auto: the enemy's stance, the queued spell, LAST CHANCE
   }
   function topSide() { var b = M().bottomSide(); return b === 'p1' ? 'p2' : 'p1'; }
   function renderBanner(box, side, isYou) {
@@ -764,15 +756,6 @@
     var k = A().speedK();
     if (!k) return Promise.resolve();
     var st = M().state;
-    if (o && o.quick && (action.type === 'attack' || action.type === 'recruit' || action.type === 'hire')) {   // Hybrid Auto: a board fight's short preview
-      var pq = BC.input.pieceAt(st, action.from);
-      if (pq) {
-        S.board.lift(pq.id, true);
-        var qa = S.board.squares[action.from], qb = S.board.squares[action.to];
-        if (qa) qa.classList.add('ai-from'); if (qb) qb.classList.add('ai-target');
-        return A().delay(aiPv('previewMove', 420) * k).then(function () { if (qa) qa.classList.remove('ai-from'); if (qb) qb.classList.remove('ai-target'); });
-      }
-    }
     if (action.type === 'drop' && action.to) {                // round 5: an AI reserve call — its square glows red a moment
       var q = S.board.squares[action.to];
       if (q) q.classList.add('ai-target');
@@ -856,7 +839,6 @@
     if (!p) return;
     stage(pid);
     var sh = openCharCard(infoForPiece(p, s), function () { return infoForPiece(p, M().state || s); });
-    if (BC.autoui && BC.autoui.active() && BC.autoui.onCard) { try { BC.autoui.onCard(sh, p); } catch (e) { console.warn(e); } }   // Hybrid Auto: 🎯 Target on an enemy's card
   }
   /** V2 (docs/V2-mechanics.md §3–§4, QA #3): a growth notice over the board (fame, Slayer, Last stand, Banner). Its own element:
    *  clearSelection() wipes the hint bubbles right after the ply that raised it */

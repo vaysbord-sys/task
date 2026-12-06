@@ -435,7 +435,7 @@
 
   var VIEWS = ['cinematic', 'hybrid', 'classic'];
   var SETTINGS0 = { v: 1, volume: 0.7, muted: false, vibration: true, speed: 'normal', reducedMotion: false, view: 'cinematic', cries: false, battleAuto: 2,
-    boardMode: 'v1', advisor: true, mech: 'v3', play: 'classic', autoPace: 'normal', autoView: 'key', battleView: 'board',
+    boardMode: 'v1', advisor: true, mech: 'v3', play: 'classic', battleView: 'board',
     rtDeck: null, rtAutoCards: true, rtEnemyEmotes: true };   // V5 real time: the deck (8 card ids or null = default), the leak guard, enemy emotes
   function normView(v) { return VIEWS.indexOf(v) >= 0 ? v : 'cinematic'; }
   /* V5:board — board mode V1 (one view for everyone) / V2 (the side to move turns into chess pieces, the rest stay heroes) */
@@ -444,12 +444,10 @@
   /* V2 (docs/V2-mechanics.md): the rules version of new v4 matches — V3 "Brawl" is the default (owner 2026-12-04 round 3) */
   var MECHS = ['v1', 'v2', 'v3', 'v4'];   // V4 "Wheels": the fourth segment (V3 rules, battles on two wheels)          // V3 "Brawl" (docs/V3-mechanics.md §11): the third segment
   function normMech(v) { return MECHS.indexOf(v) >= 0 ? v : 'v3'; }
-  /* Hybrid Auto («Автобитва», D.AUTO_M3): the pre-match GAME MODE — Classic (every move by hand, exactly as before) or Hybrid
-     Auto (the army fights on its own, the player gives orders and steps in any time). Quick vs AI only; it forces V3 rules. */
-  var PLAYS = ['classic', 'auto'], AUTO_PACES = ['calm', 'normal', 'fast'], AUTO_VIEWS = ['key', 'all'];
+  /* the pre-match GAME MODE — Classic (turn by turn, every move by hand) or Auto Battle («Автобитва», V5 real time: js/rt.js
+     + js/ui-rt.js; both armies act at once, the player plays cards and gives orders). Quick vs AI only. */
+  var PLAYS = ['classic', 'auto'];
   function normPlay(v) { return PLAYS.indexOf(v) >= 0 ? v : 'classic'; }
-  function normPace(v) { return AUTO_PACES.indexOf(v) >= 0 ? v : 'normal'; }
-  function normAutoView(v) { return AUTO_VIEWS.indexOf(v) >= 0 ? v : 'key'; }
   /* ===== V5:field — where a V3-rule fight plays: on the board (two d20 over the squares, the default) or in the battle window
      (the cinematic, unchanged). Auto Battle always fights on the board. ===== */
   var BATTLE_VIEWS = ['board', 'window'];
@@ -523,7 +521,7 @@
     if (hasDOM) document.dispatchEvent(new CustomEvent('bc:mech', { detail: { mech: v } }));
   }
   function setCries(on) { settings.cries = !!on; settings.criesV41 = true; saveSettings(); }
-  /** Hybrid Auto: the GAME MODE toggle Classic / Hybrid Auto (bc1.settings.play); fires 'bc:play'. A running match keeps its mode. */
+  /** the GAME MODE toggle Classic / Auto Battle (bc1.settings.play); fires 'bc:play'. A running match keeps its mode. */
   function setPlay(v) {
     v = normPlay(v);
     if (settings.play === v) return;
@@ -538,8 +536,6 @@
     if (hasDOM) document.dispatchEvent(new CustomEvent('bc:battleview', { detail: { view: v } }));
     if (!quiet) toast(T('ff.toast', { v: T('ff.set.' + v) }));
   }
-  function setAutoPace(v) { settings.autoPace = normPace(v); saveSettings(); }
-  function setAutoView(v) { settings.autoView = normAutoView(v); saveSettings(); }
   function reducedMotion() { return hasDOM && document.documentElement.getAttribute('data-motion') === 'reduced'; }
 
   // ================================================================== params (?test=1&speed=instant&seed=7)
@@ -789,9 +785,8 @@
     var hot = kind === 'friend';
     var rival = opts.rival && opts.rival !== 'random' && ids.indexOf(opts.rival) >= 0 && opts.rival !== army ? opts.rival : randomRival(army, seed);
     var tier = tierFor(), mech = tier === 'v4' ? M.mech() : 'v1';
-    var autoPlay = kind === 'quick' && !hot && tier === 'v4' && normPlay(settings.play) === 'auto';   // Hybrid Auto: Quick vs AI only, on V3 rules
+    var autoPlay = kind === 'quick' && !hot && tier === 'v4' && normPlay(settings.play) === 'auto';   // Auto Battle: Quick vs AI only (real time)
     if (autoPlay && BC.rt && BC.rtui) { M.startRT({ army: army, rival: rival, opponent: opts.opponent && opts.opponent !== 'hotseat' ? opts.opponent : 'veteran', seed: seed }); return; }   // V5: «Автобитва» is real time
-    if (autoPlay) mech = 'v3';
     var first = E().coinFlip(seed);
     // V2 (docs/V2-mechanics.md §6): the Kings' roll decides who moves first, so the player always holds p1 (the bottom)
     var humanSide = hot || first === 0 || mech === 'v2' || mech === 'v3' || mech === 'v4' ? 'p1' : 'p2', aiSide = humanSide === 'p1' ? 'p2' : 'p1';
@@ -800,7 +795,6 @@
     var cfg = { board: 'sekigahara8', tier: tier, mode: hot ? 'hotseat' : 'ai', armies: armies, ai: ai,
       human: hot ? ['p1', 'p2'] : [humanSide], seed: seed, speed: speed(), clock: { ms: matchMs(tier === 'v4' ? mech : 'v1') } };
     if (tier === 'v4') cfg.mech = mech;
-    if (autoPlay) cfg.auto = { v: 1, pace: normPace(settings.autoPace), view: normAutoView(settings.autoView) };
     if (BC.data.TIERS[tier] && BC.data.TIERS[tier].cards) { cfg.decks = { p1: deckFor(armies.p1), p2: deckFor(armies.p2) }; }
     var st = E().newMatch(cfg);
     M.begin(st, { kind: kind, opponent: hot ? 'hotseat' : ai[aiSide], army: army, rival: rival, humanSide: humanSide }, M.preludeFor(cfg, st, { roll: true }));
@@ -810,7 +804,7 @@
   M.startRT = function (o) {
     o = o || {};
     if (M.state && !M.state.over && !M.prelude) M.save();             // a classic match in progress keeps its save
-    M._aiToken++; autoCancel(); M.unpause && M.unpause();
+    M._aiToken++; M.unpause && M.unpause();
     M.state = null; M.prelude = null; M.busy = false; M._playing = false;
     var lvl = ['rookie', 'veteran', 'warlord'].indexOf(o.opponent) >= 0 ? o.opponent : 'veteran';
     var deck = BC.data.rtDeck(settings.rtDeck || BC.data.RT_DECKS.default);
@@ -865,7 +859,7 @@
     var st;
     try { st = E().newMatch(c); } catch (e) { console.error(e); delete c.gifts; st = E().newMatch(c); }
     M.prelude = null;
-    M._aiToken++; autoCancel();
+    M._aiToken++;
     M.state = st; M.busy = false; M._playing = false; M.ui = freshUI();
     M.meta.first = st.first || 'p1'; M.meta.gifts = st.gifts || null;
     M.save();
@@ -874,7 +868,7 @@
     return true;
   };
   M.begin = function (state, meta, prelude) {
-    M._aiToken++; M.unpause(); autoCancel();
+    M._aiToken++; M.unpause();
     M.state = state; M.finished = false; M.busy = false; M._playing = false;
     M.prelude = prelude || null;
     if (M.prelude) M.discard();                                // V2 prelude: the old save goes now (a new match was started)
@@ -882,11 +876,6 @@
     M.meta = Object.assign({ lastMove: null, opponent: 'veteran', startedAt: Date.now(), humanAttacks: 0, yourTurnShown: false }, meta || {});
     var hs = state.cfg.human;
     if (!M.meta.kind) M.meta.kind = M.script ? 'campaign' : (state.cfg.human.length > 1 ? 'friend' : 'quick');
-    if (state.cfg.auto && M.meta.kind === 'quick' && hs.length === 1) {       // Hybrid Auto: the orders and the counters ride in the save
-      var aiS = hs[0] === 'p1' ? 'p2' : 'p1';
-      M.meta.auto = Object.assign({ on: true, stance: 'steady', focusId: null, rally: null, rallyLeft: 0, spellQ: false, level: state.cfg.ai[aiS] || 'veteran',
-        stats: { hand: 0, auto: 0, targets: 0 }, lastFullMs: -1e9, coach: {} }, M.meta.auto || {});
-    }
     M.meta.startSlots = [];
     state.board.forEach(function (p) {
       if (!p || hs.indexOf(p.side) < 0) return;
@@ -923,7 +912,7 @@
   M.resume = function () {
     var s = load(KEYS.match, MATCH_V);
     if (!validSave(s)) return false;
-    M._aiToken++; M.script = null; autoCancel();
+    M._aiToken++; M.script = null;
     M.state = s.state; M.meta = s.meta || {}; M.stats = s.stats || { kos: {}, attacks: 0 };
     M.ui = freshUI(); M.busy = false; M.finished = false; M.guide = null; M.lesson = null; M._playing = false; M.prelude = null;
     clock.reset(M.state.cfg.clock ? (M.meta.clockMs != null ? M.meta.clockMs : M.state.cfg.clock.ms) : null);
@@ -987,7 +976,6 @@
     catch (e) { haptic([20, 40, 20]); if (M.view && M.view.nudge) M.view.nudge(); return false; }
     M.state = res.state;
     noteEvents(prev, res.events, action);
-    if (M.meta && M.meta.auto && prev.cfg.auto) autoNote(prev, res, action, opts);   // Hybrid Auto: counters, rally plies, TARGET DOWN
     /* V51:fix (round 3) — a battle ply is saved once its battle screen has gone, in an idle moment: the synchronous localStorage
        write of the whole match (~25 ms at CPU ×4) sat in the STOP tap's task, i.e. in the first frames of the dice. Leaving the
        match (hub, back, reload) still saves at once (route change / beforeunload). */
@@ -1000,13 +988,13 @@
     else if (M.view && M.view.clearSelection) M.view.clearSelection();
     if (M.lesson) lessonNote(action, res.events, prev);
     var seq = ++M._playSeq;
-    (function (opts) {                                         // Hybrid Auto: the autopilot's plies count as the player's own here
+    (function (opts) {
       if (!opts.ai && !M.lesson && !M.script) {   // V52:speed — think during the show (posted after the tap's first frame)
         var sAI = M.state;
         afterPaint(function () { if (M.state === sAI) { try { M.aiStart(sAI); } catch (e) { console.warn(e); } } });
       }
-    })(opts.auto ? { ai: false } : opts);
-    M.play(prev, res.events, action, !!opts.ai, seq, { manual: !opts.ai && M.isHuman(prev.turn) && action.type === 'attack', hand: !opts.ai && M.isHuman(prev.turn), auto: !!opts.auto }).then(function () {
+    })(opts);
+    M.play(prev, res.events, action, !!opts.ai, seq, { manual: !opts.ai && M.isHuman(prev.turn) && action.type === 'attack', hand: !opts.ai && M.isHuman(prev.turn) }).then(function () {
       if (battle) idleSave();
       if (seq !== M._playSeq) return;               // V51:debug — the watchdog already resolved this ply (late finish: ignore)
       // V5:generals — both generals comment on the resolved ply (moves and battles alike), after the battle screen closed.
@@ -1098,13 +1086,10 @@
   M.play = function (prev, events, action, byAI, seq, o) {
     M.busy = true; M._playing = true;
     M._wd.busy = null;                                         // the busy grace counts per ply, never across a chain of plies
-    var win = autoWindow(prev, events, action, o);            // Hybrid Auto (AUTO on): board fight or the full window; null = classic
-    var cine = isBattle(events) && !(win && win.board);       // a board fight never holds the clock
+    var cine = isBattle(events);
     if (cine) clock.pause('cine');
     if (M.view) M.view.lock(true);
     var p, fctx = { prev: prev, state: M.state, view: M.view, action: action, byAI: byAI };
-    if (win) { fctx.window = win.window; fctx.quick = !!win.quick; fctx.auto = true; }
-    if (M.autoOn() && !(o && o.hand)) fctx.minorQuick = true;   // Hybrid Auto: a recruit you did not make by hand rolls on the board (no 8 s window)
     try { p = (M.view && BC.fx && BC.fx.play) ? BC.fx.play(events, fctx) : Promise.resolve(); }
     catch (e) { p = Promise.reject(e); }            // V51:debug — a synchronous throw must not leave M.busy stuck
     return p.catch(function (e) {
@@ -1149,7 +1134,6 @@
     if (saveDue) idleSave();                                  // V52:speed — the ply(s) since the last save, in the human's turn
     if (fresh && M.view && M.view.turnStart) M.view.turnStart(s.turn);
     if (M.script && M.script.onTurn) { try { M.script.onTurn(); } catch (e) { console.warn(e); } }
-    if (M.autoOn()) M.autoArm();                              // Hybrid Auto: the autopilot plans this ply (the ghost move + countdown)
   };
   M.refresh = function () { M._rfDone = null; if (M.view) M.view.refresh(); };
 
@@ -1188,8 +1172,7 @@
     }).then(function (action) {
       if (!action || token !== M._aiToken || M.state !== s) return null;
       if (M.view) M.view.thinking(false);
-      var quick = M.autoOn() && BC.autoui && BC.autoui.previewQuick ? BC.autoui.previewQuick(s, action, M.meta, autoElapsed()) : false;   // Hybrid Auto: a board fight gets the short preview
-      var pre = M.view && M.view.aiPreview ? (quick ? M.view.aiPreview(action, { quick: true }) : M.view.aiPreview(action)) : Promise.resolve();
+      var pre = M.view && M.view.aiPreview ? M.view.aiPreview(action) : Promise.resolve();
       return pre.then(function () {
         if (token !== M._aiToken || M.state !== s) return;
         M.busy = false;
@@ -1211,14 +1194,14 @@
                   they hold the AI on purpose)
      Game rules never change: the engine state is untouched, only the UI flow is unstuck. A late finish of the stuck chain
      is ignored (M._playSeq / M._aiToken). */
-  M.WD_MS = { busy: 10000, cine: 2000, ai: 3000, frozen: 15000, auto: 4000, field: 20000 };
-  M._wd = { busy: null, cine: null, ai: null, frozen: null, auto: null, fired: [] };
+  M.WD_MS = { busy: 10000, cine: 2000, ai: 3000, frozen: 15000, field: 20000 };
+  M._wd = { busy: null, cine: null, ai: null, frozen: null, field: null, fired: [] };
   var WD_WAIT = { tap: 1, duel: 1, tally: 1, time: 1 };
   M.wdCheck = function (t, env) {
     var W = M._wd, s = M.state;
     env = env || {};
     var live = !!(s && !s.over && !M.finished && !M.paused && !M.prelude && !env.hidden && env.route === 'match' && !(M.lesson && M.lesson.done));
-    if (!live) { W.busy = W.cine = W.ai = W.frozen = W.auto = W.field = null; return null; }
+    if (!live) { W.busy = W.cine = W.ai = W.frozen = W.field = null; return null; }
     var overlay = !!(env.sheet || env.hist);
     if (env.cine && !M.busy && !overlay) { if (W.cine == null) W.cine = t; if (t - W.cine >= M.WD_MS.cine) { W.cine = null; return 'cine'; } } else W.cine = null;
     var waits = WD_WAIT[env.phase] || (env.phase === 'hold' && !M._playing);
@@ -1229,11 +1212,6 @@
     var field = !!env.field && t - W.field < M.WD_MS.field;
     if (M.busy && !env.cine && !field && !overlay) { if (W.busy == null) W.busy = t; if (t - W.busy >= M.WD_MS.busy) { W.busy = null; return 'busy'; } } else W.busy = null;
     if (!M.busy && !M.isHuman(s.turn) && !env.cine && !field && !overlay && !M.lesson && !M.script) { if (W.ai == null) W.ai = t; if (t - W.ai >= M.WD_MS.ai) { W.ai = null; return 'ai'; } } else W.ai = null;
-    /* Hybrid Auto: the human's ply with AUTO on, nothing held or on top, and the countdown overdue by WD_MS → re-arm / commit */
-    if (M.autoOn() && !M.busy && M.isHuman(s.turn) && !env.cine && !overlay && !M.autoHeld(true).length) {
-      if (W.auto == null) W.auto = t;
-      if (t - W.auto >= M.autoMs(s) + (AUTO().WD_MS || M.WD_MS.auto)) { W.auto = null; return 'auto'; }
-    } else W.auto = null;
     return null;
   };
   M.wdApply = function (verdict) {
@@ -1253,7 +1231,6 @@
       return;
     }
     if (verdict === 'ai') M.after();
-    if (verdict === 'auto') autoRescue();
   };
   var wdPh = { key: null, at: 0 };
   function wdTick() {
@@ -1275,7 +1252,6 @@
     /* Quick Battle on Normal plays casual (QA r2: Normal routed new players in under a minute): no King shots before
        ply 8 and a looser pick. The campaign keeps its tuned fights. */
     if (level === 'veteran' && !M.script && s.cfg.mode === 'ai') { opts.casual = true; opts.slack = 0.55; opts.kingSafePly = 8; }
-    if (s.cfg.auto && s.m3 && AUTO().AI && AUTO().AI.orders) opts.foeOrders = true;   // Hybrid Auto: the opponent uses the same orders (plan3)
     return opts;
   }
   /** the AI's raw pick → a legal action (promo Q, a refused «Натиск» dropped), else the fallback */
@@ -1342,7 +1318,7 @@
     return job;
   }
   /** one planning job on the worker (or the sliced search): {state, promise → a legal action, cancel(), abandon()} — the body
-   *  M.aiStart always had; the Hybrid Auto autopilot runs the same thing for the human side (abandon() leaves a busy worker be) */
+   *  M.aiStart always had (abandon() leaves a busy worker be) */
   function planJob(s, opts, fallback) {
     var A = BC.ai, stop = null, job = { state: s, dead: false, cancel: function () { job.dead = true; if (stop) stop(); },
       abandon: function () { job.dead = true; if (!job.worker && stop) stop(); } };
@@ -1382,260 +1358,6 @@
     }
     return aiFinish(s, act);
   };
-  // ------------------------------------------------------------------ Hybrid Auto («Автобитва»): the autopilot of the human side
-  /* On each of the player's plies (AUTO on) the autopilot plans with the opponent's own search and level (BC.ai plan3 + the
-     player's orders: stance, focus, rally; no drops below the gold overflow, the spell only as the late safety net). The plan shows
-     as a ghost move and plays after a countdown (D.AUTO_M3.PACE) unless the player holds it — a selected troop, the reserve tray /
-     a drop, Focus mode, a character card — or plays the ply by hand. Holds freeze the countdown (and so do pause, a hidden tab, a
-     battle window, M.busy); letting go resumes it with at least minResumeMs left; an untouched hold lets go after holdIdleMs. Every
-     timer is guarded by M._autoTok + M.state, so a stale plan never plays into a newer ply. The engine never knows about any of it. */
-  var AUTO0 = { PACE: { normal: { brawl: 1500, chess: 900 } }, promoMs: 600, minResumeMs: 600, minPlyMs: 700, holdIdleMs: 10000, lateSpellMs: 20000, rallyPlies: 8, OVERFLOW: 20, window: { gapMs: 20000 }, WD_MS: 4000, AI: { orders: true } };
-  function AUTO() { return (BC.data && BC.data.AUTO_M3) || AUTO0; }
-  M._autoTok = 0; M._auto = null;
-  /** a Hybrid Auto match (quick vs AI, V3) — AUTO may be on or off */
-  M.autoActive = function () { var s = M.state; return !!(s && s.cfg && s.cfg.auto && s.m3 && M.meta && M.meta.auto && s.cfg.human.length === 1 && !M.lesson && !M.script); };
-  /** the autopilot is on (M.autoActive and the AUTO pill on) */
-  M.autoOn = function () { return M.autoActive() && M.meta.auto.on !== false; };
-  /** the countdown of this ply: the pace × phase table, the promotion pick 600 ms, never under minPlyMs; 0 with ?speed=instant */
-  M.autoMs = function (s) {
-    s = s || M.state;
-    if (speed() === 'instant') return 0;
-    var X = AUTO(), pace = (s && s.cfg && s.cfg.auto && s.cfg.auto.pace) || 'normal', P = X.PACE[pace] || X.PACE.normal;
-    if (s && s.m3 && s.m3.promo) return X.promoMs;
-    return Math.max(X.minPlyMs || 700, s && s.m3 && s.m3.phase === 'chess' ? P.chess : P.brawl);
-  };
-  function autoElapsed() {
-    if (clock.live() && CL.total != null) return Math.max(0, CL.total - clock.left());
-    return (M.state && M.state.m3 && M.state.m3.t) || 0;
-  }
-  M.autoElapsed = autoElapsed;
-  function autoEmit(kind, extra) { if (hasDOM) document.dispatchEvent(new CustomEvent('bc:auto', { detail: Object.assign({ kind: kind }, extra || {}) })); }
-  function autoCancel() {
-    M._autoTok++;
-    var X = M._auto; M._auto = null;
-    if (X) { if (X.timer) clearTimeout(X.timer); X.timer = null; if (X.job && X.job.abandon) X.job.abandon(); }
-    M._autoJob = null;
-    if (X) autoEmit('cancel');
-  }
-  M.autoCancel = autoCancel;
-  function autoOpts(s) {
-    var a = M.meta.auto, side = s.turn, level = a.level || 'veteran';
-    var o = { level: level, side: side, now: aiClock, clock: aiClock, budget: 250, seed: s.cfg.seed, humanSide: side === 'p1' ? 'p2' : 'p1', spells: false,
-      orders: { stance: a.stance || 'steady', focusId: a.focusId || null, rally: a.rally || null, gold: false, kingCare: true } };
-    if (clock.live() && M.state === s) o.timeLeftMs = Math.max(0, Math.round(clock.left()));
-    /* the spell: the player's own tap first — the autopilot may cast (when the AI's spellPick3 likes the board) once the charge has
-       waited spellGraceMs, when a King is down to 1 HP, or in the last lateSpellMs (ai.js autoSpell3) */
-    var sp = null; try { sp = E().m3.spell(s, side); } catch (e) { sp = null; }
-    if (sp && sp.charges > 0 && !sp.used) { if (a.spellAt == null) a.spellAt = autoElapsed(); } else a.spellAt = null;
-    try { o.spells = !!BC.ai._m3.autoSpell3(s, side, a.spellAt == null ? 0 : autoElapsed() - a.spellAt, o.timeLeftMs != null ? o.timeLeftMs : null); } catch (e) { o.spells = false; }
-    if (a.focusId || a.rally) o.book = false;
-    if (level === 'veteran' && s.cfg.mode === 'ai') { o.casual = true; o.slack = 0.55; o.kingSafePly = 8; }
-    return o;
-  }
-  M.autoOpts = autoOpts;
-  /** the autopilot's pick for s, synchronously (the fallback of a failed job) */
-  function autoChoose(s) {
-    var A = BC.ai, act = null;
-    try { var o = autoOpts(s); var r = A.plan(s, o.level, null, o); act = r && r.action; } catch (e) { act = null; }
-    return aiFinish(s, act);
-  }
-  /** start the autopilot's plan for s (worker / sliced search, like the AI's) → job; M._autoJob */
-  M.autoStart = function (s) {
-    if (!s || s.over || !M.isHuman(s.turn) || !M.autoActive()) return null;
-    var job = planJob(s, autoOpts(s), autoChoose);
-    M._autoJob = job;
-    return job;
-  };
-  /** what holds the countdown now: explicit holds + a selected troop, a drop mode / the tray (ui-m3), Focus mode, a character card */
-  M.autoHeld = function (noDom) {
-    var X = M._auto, r = [];
-    if (X) Object.keys(X.holds).forEach(function (k) { r.push(k); });
-    if (M.ui && M.ui.sel) r.push('select');
-    var mu = BC.m3ui;
-    if (mu && mu.mode && mu.mode()) r.push('mode');
-    if (mu && mu.trayOpen && mu.trayOpen()) r.push('tray');
-    if (BC.autoui && BC.autoui.focusMode && BC.autoui.focusMode()) r.push('focus');
-    if (mu && mu.pickerOpen && mu.pickerOpen()) r.push('promo');                 // the promotion pick is yours (it lets go after promoIdleMs)
-    if (hasDOM && !noDom && document.querySelector('.cc-layer:not(.out)')) r.push('card');
-    return r;
-  };
-  M.autoHold = function (reason) { var X = M._auto; if (!X) return false; X.holds[reason || 'hold'] = 1; X.touchAt = now(); autoEmit('hold'); return true; };
-  M.autoRelease = function (reason) {
-    var X = M._auto; if (!X) return false;
-    if (reason) delete X.holds[reason]; else X.holds = {};
-    X.touchAt = now(); autoEmit('release');
-    return true;
-  };
-  M.autoTouch = function () { if (M._auto) M._auto.touchAt = now(); };
-  /** arm the autopilot for the player's ply: a queued spell first (a V3 spell keeps the ply), then the plan and its countdown */
-  M.autoArm = function () {
-    var s = M.state;
-    if (!M.autoOn() || !s || s.over || !M.isHuman(s.turn) || !M.myTurn()) return false;
-    if (M._auto && M._auto.s === s) return true;
-    autoCancel();
-    var a = M.meta.auto;
-    if (a.spellQ) {
-      a.spellQ = false;
-      var sp = null; try { sp = E().m3.spell(s, s.turn); } catch (e) { sp = null; }
-      if (sp && sp.ready && !sp.used && !sp.castThisTurn && !s.m3.promo && M.act({ type: 'spell' }, { auto: true })) return true;   // the ply goes on: armed again after the cast
-    }
-    var X = M._auto = { tok: M._autoTok, s: s, plan: null, ms: 0, left: 0, holds: {}, last: null, heldAt: null, touchAt: now(), armedAt: now(), timer: null, job: null };
-    autoEmit('arm');
-    autoPlan(X, null);
-    return true;
-  };
-  function autoPlan(X, keepLeft) {
-    var s = X.s, job = M.autoStart(s);
-    X.job = job;
-    var pr = job && job.promise ? job.promise : Promise.resolve().then(function () { return autoChoose(s); });
-    pr.then(function (act) {
-      if (M._auto !== X || X.tok !== M._autoTok || M.state !== s || (job && X.job !== job)) return;
-      X.plan = act || fallbackAI(s);
-      var ms = M.autoMs(s);
-      if (keepLeft != null) { X.left = Math.max(ms ? AUTO().minResumeMs : 0, keepLeft); X.ms = Math.max(ms, X.left); }
-      else { X.ms = ms; X.left = ms; }
-      X.last = now();
-      autoEmit('plan', { action: X.plan });
-      autoTick(X);
-    }).catch(function (e) { console.warn(e); });
-  }
-  function autoFrozen() {
-    if (M.paused || M.busy || !M.myTurn()) return true;
-    if (!hasDOM) return false;
-    if (document.hidden || document.querySelector('.cine') || document.querySelector('.hist:not(.out)')) return true;
-    var ls = document.querySelectorAll('.layer:not(.out)');           // a sheet on top (settings, menu) — not the card, not the promotion pick
-    for (var i = 0; i < ls.length; i++) if (!ls[i].classList.contains('cc-layer') && !ls[i].classList.contains('m3-promo')) return true;
-    return false;
-  }
-  function autoTick(X) {
-    if (X.timer) { clearTimeout(X.timer); X.timer = null; }
-    if (M._auto !== X || X.tok !== M._autoTok || M.state !== X.s || X.s.over) return;
-    var t = now(), dt = X.last == null ? 0 : t - X.last;
-    X.last = t;
-    var held = M.autoHeld(), frozen = autoFrozen();
-    if (held.length) {
-      if (X.heldAt == null) { X.heldAt = t; autoEmit('hold'); }
-      var promoOnly = held.length === 1 && held[0] === 'promo';
-      var idle = promoOnly ? (AUTO().promoIdleMs || 4000) : AUTO().holdIdleMs;   // a promotion pick waits less
-      if (!frozen && t - Math.max(X.heldAt, X.touchAt || 0) >= idle) {
-        if (promoOnly && X.plan && autoFire(X)) return;   // the open picker: the autopilot picks (closing it alone would only reopen it)
-        autoIdleRelease(X);
-      }
-    } else if (X.heldAt != null) { X.heldAt = null; if (X.ms) X.left = Math.max(X.left, AUTO().minResumeMs); autoEmit('release'); }
-    if (!held.length && !frozen && X.plan) {
-      X.left -= dt;
-      if (X.left <= 0) { autoFire(X); return; }
-    }
-    X.timer = setTimeout(function () { autoTick(X); }, X.ms ? 50 : (X.plan ? 0 : 10));
-  }
-  /** a hold nobody touched for holdIdleMs lets go (a phone put down): selection, drop mode / tray, Focus mode and the card close */
-  function autoIdleRelease(X) {
-    X.holds = {}; X.heldAt = null; X.touchAt = now();
-    if (M.ui && M.ui.sel) { M.ui.sel = null; if (M.view && M.view.clearSelection) { try { M.view.clearSelection(); } catch (e) { /* gone */ } } }
-    try { if (BC.m3ui && BC.m3ui.cancelModes) BC.m3ui.cancelModes(); } catch (e) { /* gone */ }
-    try { if (BC.m3ui && BC.m3ui.closePicker) BC.m3ui.closePicker(); } catch (e) { /* gone */ }
-    try { if (BC.autoui && BC.autoui.exitFocus) BC.autoui.exitFocus(); } catch (e) { /* gone */ }
-    if (hasDOM) { var cc = document.querySelector('.cc-layer:not(.out)'); if (cc && cc._close) cc._close(); }
-    if (X.ms) X.left = Math.max(X.left, AUTO().minResumeMs);
-    autoEmit('release');
-    if (M.refresh) { try { M.refresh(); } catch (e) { /* gone */ } }
-  }
-  function autoFire(X) {
-    if (M._auto !== X || M.state !== X.s || !X.plan || !M.myTurn()) return false;
-    var act = X.plan, s = X.s;
-    if (act.type === 'promo3' && BC.m3ui && BC.m3ui.closePicker) { try { BC.m3ui.closePicker(); } catch (e) { /* gone */ } }
-    M._autoTok++; M._auto = null; if (X.timer) clearTimeout(X.timer);
-    autoEmit('fire', { action: act });
-    var ok = M.act(act, { ai: true, auto: true });
-    if (!ok) { var fb = fallbackAI(s); if (fb && M.state === s) ok = M.act(fb, { ai: true, auto: true }); }
-    if (ok && act.type === 'spell') toast(T('auto.spellAuto'));
-    return ok;
-  }
-  /** Go now: the ghost move plays at once (a tap on its target square) */
-  M.autoGo = function () { var X = M._auto; if (!X || !X.plan || M.state !== X.s) return false; X.holds = {}; return autoFire(X); };
-  /** orders: {stance, focusId, rally} merged into meta.auto; an armed ply re-plans at once (countdown max(minResumeMs, left)) */
-  M.setOrders = function (patch) {
-    if (!M.autoActive() || !patch) return false;
-    var a = M.meta.auto;
-    Object.keys(patch).forEach(function (k) { a[k] = patch[k]; });
-    if ('rally' in patch) a.rallyLeft = patch.rally ? AUTO().rallyPlies : 0;
-    idleSave();
-    autoEmit('orders');
-    var X = M._auto;
-    if (X && M.state === X.s && !X.s.over) {
-      var rem = X.plan ? X.left : null;
-      X.plan = null;
-      if (X.job && X.job.abandon) X.job.abandon();
-      X.job = null;
-      autoEmit('replan');
-      autoPlan(X, rem);
-    }
-    return true;
-  };
-  /** the AUTO pill: on (the autopilot plays) / off (by hand: exactly classic V3); the orders stay remembered */
-  M.autoToggle = function (on) {
-    if (!M.autoActive()) return false;
-    var a = M.meta.auto;
-    a.on = on == null ? a.on === false : !!on;
-    idleSave();
-    if (!a.on) autoCancel(); else if (M.myTurn()) M.autoArm();
-    autoEmit('toggle');
-    toast(T(a.on ? 'auto.toastOn' : 'auto.toastOff'));
-    return a.on;
-  };
-  /** a spell tapped during the enemy's ply waits for the player's ply (tap again to cancel) */
-  M.autoQueueSpell = function () {
-    if (!M.autoActive()) return false;
-    var a = M.meta.auto;
-    a.spellQ = !a.spellQ;
-    toast(T(a.spellQ ? 'auto.queued' : 'auto.unqueued'));
-    autoEmit('orders');
-    return a.spellQ;
-  };
-  /** after every applied ply of a Hybrid Auto match: hand / autopilot counters, the rally's plies, TARGET DOWN */
-  function autoNote(prev, res, action, opts) {
-    var a = M.meta.auto, mine = M.isHuman(prev.turn), plyDone = res.state.turn !== prev.turn;
-    if (mine && action.type !== 'spell' && action.type !== 'promo3' && action.type !== 'timeUp' && action.type !== 'surrender') {
-      if (opts.auto) a.stats.auto++; else if (!opts.ai) a.stats.hand++;
-    }
-    if (mine) {                                                     // whose kills: your hand, or the autopilot under your orders
-      var kills = (res.events || []).filter(function (e) { return e.t === 'death' && e.by === prev.turn && e.side !== prev.turn && e.side !== 'npc'; }).length;
-      var ordered = (a.stance && a.stance !== 'steady') || a.focusId || a.rally;
-      if (kills && !opts.ai && !opts.auto) a.stats.handKills = (a.stats.handKills || 0) + kills;
-      else if (kills && opts.auto && ordered) a.stats.orderKills = (a.stats.orderKills || 0) + kills;
-    }
-    if (mine) autoCancel();
-    if (mine && plyDone && a.rally) { a.rallyLeft = (a.rallyLeft || 0) - 1; if (a.rallyLeft <= 0) { a.rally = null; a.rallyLeft = 0; autoEmit('orders'); } }
-    if (a.focusId) {
-      var alive = res.state.board.filter(function (p) { return p && p.id === a.focusId; })[0];
-      if (!alive || M.isHuman(alive.side)) {
-        a.stats.targets++;
-        var sq = null; (prev.board || []).forEach(function (p, i) { if (p && p.id === a.focusId) sq = BC.util.idxToSq(i, prev.size); });
-        a.focusId = null;
-        autoEmit('down', { sq: sq });
-      }
-    }
-  }
-  /** the board-fight / full-window choice of this ply (null: classic — no Hybrid Auto match, or AUTO off) */
-  function autoWindow(prev, events, action, o) {
-    if (!M.autoOn() || !BC.autoui || !BC.autoui.windowFor) return null;
-    var r = null;
-    try { r = BC.autoui.windowFor(prev, events, action, M.meta, autoElapsed(), o || {}); } catch (e) { console.warn(e); r = null; }
-    if (!r) return null;
-    if (r.superFull) M.meta.auto.lastFullMs = autoElapsed();
-    r.board = r.window === 'board' && !(events || []).some(function (ev) { return ev.t === 'm3recruit' || ev.t === 'duel' || ev.t === 'timeUp'; });
-    return r;
-  }
-  /** the watchdog's 'auto': commit the pick, else re-arm, else the fallback move */
-  function autoRescue() {
-    var X = M._auto, s = M.state;
-    if (!s || s.over || !M.autoOn() || !M.isHuman(s.turn)) return;
-    if (X && X.s === s && X.plan) { X.holds = {}; if (autoFire(X)) return; }
-    if (X && X.s === s && X.rearmed) { autoCancel(); var fb = fallbackAI(s); if (fb) M.act(fb, { ai: true, auto: true }); return; }
-    autoCancel();
-    M.autoArm();
-    if (M._auto) M._auto.rearmed = true;
-  }
   function legalFor(s, a) { try { E().apply(s, a, { sim: true }); return true; } catch (e) { return false; } }
   function plainActs(s) {
     return E().legalActions(s, { cards: false, strikes: false, fate: false, skills: false })
@@ -2076,7 +1798,7 @@
     if (!s || s.over || !s.cfg.clock || CL.firing) return Promise.resolve(false);
     if (M._playing) { return delay(120).then(M.timeUp); }
     CL.firing = true;
-    M._aiToken++; M.ui = freshUI(); autoCancel();
+    M._aiToken++; M.ui = freshUI();
     if (M.view) { if (M.view.clearSelection) M.view.clearSelection(); if (M.view.thinking) M.view.thinking(false); }
     settle(); CL.ms = 0; clock.pause('timeup'); emit();
     var res;
@@ -2097,7 +1819,6 @@
   // ------------------------------------------------------------------ finish (§4.7, §4.8; V3 draws)
   M.finish = function () {
     if (M.finished) return; M.finished = true;
-    autoCancel();
     var s = M.state, over = s.over;
     clock.pause('timeup');
     if (M.script && M.script.ownsFinish) {
@@ -2158,7 +1879,7 @@
   };
   M.surrender = function () {
     if (!M.state || M.state.over) return;
-    M._aiToken++; M.busy = false; autoCancel();
+    M._aiToken++; M.busy = false;
     var side = M.isHuman(M.state.turn) ? M.state.turn : M.state.cfg.human[0];
     var s = M.state;
     if (s.turn !== side) s = Object.assign({}, E().clone(s), { turn: side });
@@ -2166,7 +1887,7 @@
     catch (e) { console.error(e); }
   };
   M.leave = function (to) {
-    M._aiToken++; M.busy = false; autoCancel();
+    M._aiToken++; M.busy = false;
     if (M.script && M.script.onLeave) { M.script.onLeave(); return; }
     var wasLesson = !!M.lesson;
     M.save(); clock.reset(null); M.state = null; M.lesson = null; M.guide = null;
@@ -2221,7 +1942,7 @@
     live(el, 'bc:mech', function () { Array.prototype.forEach.call(el.children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.v === settings.mech)); }); });
     return el;
   }
-  /** Hybrid Auto: the GAME MODE segment [♟ Classic] [⚡ Hybrid Auto] (hub thumb zone, settings) */
+  /** the GAME MODE segment [♟ Classic] [⚡ Auto Battle] (hub thumb zone, settings) */
   function playSeg(cls) {
     var el = seg(PLAYS.map(function (v) { return { v: v, node: h('span.play-in', h('b.play-ic', { 'aria-hidden': 'true' }, v === 'auto' ? '⚡' : '♟'), h('span.play-l', T('play.' + v))) }; }),
       normPlay(settings.play), function (v) { setPlay(v); }, 'play-seg' + (cls ? ' ' + cls : ''));
@@ -2383,7 +2104,7 @@
       if (!settings.autoV52) { if (settings.battleAuto === 0) settings.battleAuto = 2; settings.autoV52 = true; }
       settings.boardMode = normBoardMode(settings.boardMode);                    // V5:board
       settings.mech = normMech(settings.mech);                                   // V2 (docs/V2-mechanics.md)
-      settings.play = normPlay(settings.play); settings.autoPace = normPace(settings.autoPace); settings.autoView = normAutoView(settings.autoView);   // Hybrid Auto
+      settings.play = normPlay(settings.play); delete settings.autoPace; delete settings.autoView;   // the game mode (the old hybrid's keys dropped)
       /* V2 fix: one-time move back to V1 (the old default was V2); a later explicit V2 pick sticks (mechV3 stays true) */
       if (!settings.mechV3) { settings.mech = 'v1'; settings.mechV3 = true; }
       /* V3 round 3 (owner): one-time move of every save to V3 "Brawl", the new default; a later explicit V1 / V2 pick sticks */
@@ -2437,7 +2158,7 @@
     setView: setView, setCries: setCries, VIEWS: VIEWS, setBoardMode: setBoardMode, setMech: setMech, MECHS: MECHS, normMech: normMech, setAdvisor: setAdvisor, BOARD_MODES: BOARD_MODES, normBoardMode: normBoardMode, SETTINGS0: SETTINGS0, normView: normView, migrateProgress: migrateProgress, LESSON_IDS: LESSON_IDS, MATCH_V: MATCH_V,
     openSettings: openSettings, openHowto: openHowto,
     BATTLE_VIEWS: BATTLE_VIEWS, normBattleView: normBattleView, setBattleView: setBattleView, boardFights: boardFights,
-    PLAYS: PLAYS, normPlay: normPlay, setPlay: setPlay, normPace: normPace, normAutoView: normAutoView, setAutoPace: setAutoPace, setAutoView: setAutoView, AUTO_PACES: AUTO_PACES, AUTO_VIEWS: AUTO_VIEWS
+    PLAYS: PLAYS, normPlay: normPlay, setPlay: setPlay
   };
   if (hasDOM) win().BCT = { app: api, match: M, state: function () { return M.state; }, lang: lang, clock: clock };
   return { app: api, match: M, ui: ui };
