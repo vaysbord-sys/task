@@ -149,3 +149,12 @@ test('a V5 state (RT.create) has no tower field anywhere and no Siege lines', ()
   });
   r.rs.s.board.forEach(p => { if (p) assert.ok(!('tower' in p)); });
 });
+
+test('reserveOf during the countdown shows the full reserve (not "back at 0"); deploys are still refused with count', () => {
+  const rs = SG.create({ seed: 5, armies: { p1: 'tokugawa', p2: 'maurya' }, ai: { p1: null, p2: 'veteran' }, human: ['p1'] });
+  assert.equal(rs.phase, 'count');
+  const r = SG.reserveOf(rs, 'p1');
+  assert.deepEqual(r.map(x => x.cls + x.n + ':' + x.cost + ':' + x.back.length), ['P8:1:0', 'N2:3:0', 'B2:3:0', 'Q1:6:0']);
+  const st = SG.step(rs, [{ side: 'p1', kind: 'deploy', cls: 'P', sq: 'd3', seq: 1 }]);
+  assert.ok(st.events.some(e => e.t === 'rtReject' && e.why === 'count'));
+});

@@ -125,14 +125,14 @@
     return o;
   }
   function readyUnits(rs, side, cls) {
-    var on = onBoard(rs, side), t = rs.t;
+    var on = onBoard(rs, side), t = Math.max(0, rs.t);            // the countdown (t < 0) shows the full reserve, not 'back at 0'
     return rs.reserve[side].filter(function (u) { return u.cls === cls && !on[u.uid] && u.backAt <= t; })
       .sort(function (a, b) { return (a.up - b.up) || (num(a.uid) - num(b.uid)); });
   }
   function num(uid) { return +uid.slice(uid.lastIndexOf('u') + 1); }
   function costOf(rs, side, cls) { var u = readyUnits(rs, side, cls)[0]; return u ? X().COST[cls] + u.up : null; }
   function reserveOf(rs, side) {
-    var on = onBoard(rs, side), t = rs.t, C = X().COST;
+    var on = onBoard(rs, side), t = Math.max(0, rs.t), C = X().COST;
     return CLS.map(function (cls) {
       var ready = readyUnits(rs, side, cls), back = [];
       rs.reserve[side].forEach(function (u) { if (u.cls === cls && !on[u.uid] && u.backAt > t) back.push({ uid: u.uid, at: u.backAt, cost: C[cls] + u.up }); });

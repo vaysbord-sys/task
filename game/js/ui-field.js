@@ -727,7 +727,7 @@
       win.classList.add('win'); lose.classList.add('lose');
       if (f.hurt) (f.hurt === 'att' ? dA : dD).classList.add('hurt');
       if (f.tie) dA.appendChild(h('i.ff-eq', {}, '='));
-      if (f.margin != null && !t.compact && spots[0] && spots[1]) {         // «−3 · ранение» between the two dice
+      if (f.margin != null && !t.compact && !o.plates && spots[0] && spots[1]) {   // «−3 · ранение» between the two dice (V6 Siege: the plates say it, one label less)
         var gp = h('div.ff-gap.stroke-sm.' + f.kind, { 'data-testid': 'ff-gap' }, (f.margin > 0 ? '+' : f.margin < 0 ? '−' : '±') + Math.abs(f.margin) + ' · ' + T('ff.gap.' + f.kind));
         putAt(gp, (spots[0].x + spots[1].x) / 2, (spots[0].y + spots[1].y) / 2);
         V.fxLayer.appendChild(gp); f.els.push(gp);
@@ -910,7 +910,9 @@
     var avoid = Array.prototype.filter.call(V.fxLayer.querySelectorAll('.ff-plate'), function (x) { return els.indexOf(x) < 0; }).map(function (x) {
       return { left: parseFloat(x.style.left) || 0, top: parseFloat(x.style.top) || 0, w: x.offsetWidth, h: x.offsetHeight };
     });
-    var pos = platePlace(spots, sizes, { W: Wd, die: Math.round(s * DIE_K * (big ? 1.28 : 1) * 1.25), avoid: avoid });
+    var dz = Math.round(s * DIE_K * (big ? 1.28 : 1) * 1.25);
+    spots.forEach(function (p) { if (p) avoid.push({ left: p.x - dz / 2, top: p.y - dz / 2, w: dz, h: dz }); });   // a plate never covers either die
+    var pos = platePlace(spots, sizes, { W: Wd, die: dz, avoid: avoid });
     els.forEach(function (el, i) {
       if (!el) return;
       el.style.left = pos[i].left + 'px'; el.style.top = pos[i].top + 'px';

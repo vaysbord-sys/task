@@ -219,3 +219,8 @@
 }
 html[data-motion="reduced"] .sg-range{ animation:none; }
 html[data-motion="reduced"] .sg-veil, html[data-motion="reduced"] .sg-edge, html[data-motion="reduced"] .sg-wait{ transition:none; }
+/* the hub's three-mode segment: a long label ("AUTO BATTLE" on a 300 px desktop column) wraps to two short lines instead of
+   being cut off; the icon stays beside it */
+.play-seg.hub-playseg .play-in{ white-space:normal; text-align:center; line-height:1.02; justify-content:center; }
+.play-seg.hub-playseg .play-l{ overflow-wrap:normal; word-break:keep-all; }
+@media (max-width:400px){ .play-seg.hub-playseg .play-ic{ display:none; } }
