@@ -170,7 +170,8 @@ test('V5b switch: it follows rs.pilot.p1 every frame; a refused choice is re-sen
 test('V5b switch: a remembered Manual is sent at mount; the event rtPilot and the reject path are wired; Manual shows its coach line', () => {
   const src = rd('js/ui-rt.js');
   assert.match(src, /pilotLocal: A\(\)\.settings\.rtPilot !== false/);
-  assert.match(src, /if \(!S\.pilotLocal\) \{ S\.pilotWant = false; sendPilot\(false\); \}/);
+  assert.match(src, /if \(!S\.pilotLocal && !\(hasPilot\(\) && S\.rs\.pilot\[ME\] === false\)\) \{ S\.pilotWant = false; sendPilot\(false\); \}/);
+  assert.match(rd('js/ui-app.js'), /pilot: \{ p1: settings\.rtPilot !== false \}/, 'M.startRT starts a remembered Manual through cfg.pilot');
   assert.match(src, /case 'rtPilot': if \(e\.side === ME\)/);
   assert.match(src, /case 'rtReject': if \(e\.side === ME && e\.kind !== 'pilot'\) reject\(e\.why\)/);
   assert.match(src, /if \(!pilotOn\(\)\) k = 'rt\.pilot\.coach';/);

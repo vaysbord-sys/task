@@ -72,7 +72,7 @@
             if (e.kind === 'super' && e.side === ME) Fd.banner('super', { name: ctx.T('rtc.super') }, { cue: 'superArm' });
             break;
           }
-          case 'rtThreat':   // the ring keeps the «!» on the piece; the field draws the faint 300 ms tether
+          case 'rtThreat':   // the ring keeps the «!» on the piece; the field lights the faint 700 ms lane + target (no lines)
             if (e.on) { Fd.threat(e.targetId, e.attId, true); Fd.threat(e.targetId, null, false); }
             break;
           case 'rtOrder': if (e.state === 'fail' && e.side === ME) Fd.float(e.id, '?', 'miss'); break;
@@ -170,7 +170,7 @@
     S.elixN = h('b.rt-elix-n', '5');
     S.pips = h('div.rt-pips', { title: T('rt.tokens') });
     sideR.appendChild(h('div.rt-elix', { 'data-testid': 'rt-elixir', title: T('rt.elixir') }, S.elixN, h('div.rt-elix-bar', S.elixFill, segs()), S.pips));
-    if (!S.pilotLocal) { S.pilotWant = false; sendPilot(false); }      // the remembered Manual: the first tick takes it
+    if (!S.pilotLocal && !(hasPilot() && S.rs.pilot[ME] === false)) { S.pilotWant = false; sendPilot(false); }   // the remembered Manual (M.startRT already starts it via cfg.pilot)
     S.field = boardField({ view: S.view, host: S.wrap, rs: function () { return S && S.rs; }, side: ME, T: T });
     bindBoard();
     renderHand(true);

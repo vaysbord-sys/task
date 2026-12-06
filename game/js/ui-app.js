@@ -809,7 +809,8 @@
     var lvl = ['rookie', 'veteran', 'warlord'].indexOf(o.opponent) >= 0 ? o.opponent : 'veteran';
     var deck = BC.data.rtDeck(settings.rtDeck || BC.data.RT_DECKS.default);
     var rs = BC.rt.create({ seed: o.seed >>> 0, armies: { p1: o.army, p2: o.rival }, ai: { p1: null, p2: lvl }, human: ['p1'],
-      decks: { p1: deck }, autoCards: settings.rtAutoCards === false ? 'off' : 'guard' });
+      decks: { p1: deck }, autoCards: settings.rtAutoCards === false ? 'off' : 'guard',
+      pilot: { p1: settings.rtPilot !== false } });                       // V5b: a remembered Manual starts the match manual (replays exact)
     var meta = { kind: 'quick', opponent: lvl, army: o.army, rival: o.rival, humanSide: 'p1', rt: true, startedAt: Date.now() };
     go('rt', { rs: rs, meta: meta });
     return rs;
