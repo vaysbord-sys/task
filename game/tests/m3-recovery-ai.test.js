@@ -24,7 +24,7 @@ function blockedVs(s, from, actorSq) { return E.legalActions(s, { supers: true, 
 
 test('m3 panel round: the recovery rule is gone — a wounded survivor (once undazed) may strike back at its attacker', function () {
   let s = phase(mk({ p1: [K1, { sq: 'd4', cls: 'R' }, { sq: 'a6', cls: 'N' }], p2: [K2, { sq: 'd6', cls: 'R' }] }), 'brawl');
-  s = E.apply(s, { type: 'attack', from: 'd4', to: 'd6', faces: facesFor(-7) }).state;   // a graze
+  s = E.apply(s, { type: 'attack', from: 'd4', to: 'd6', faces: facesFor(-2) }).state;   // a graze (lose by 1–4)
   assert.strictEqual(at(s, 'd6').hp, 1);
   assert.ok(E.m3.statusOf(s, 'd6').dazeNow, 'daze is the only "cannot act" rule');
   assert.ok(!E.m3.statusOf(s, 'd6').recover);

@@ -16,7 +16,7 @@ const LATIN = /[A-Za-z]/;
 
 test('m3 r4 1: a wounded piece cannot act on its side\'s next turn (💫); it acts again the turn after', () => {
   let s = phase(mk({ p1: [K1, { sq: 'd4', cls: 'R' }], p2: [K2, { sq: 'd6', cls: 'R' }, { sq: 'b6', cls: 'N' }] }), 'brawl');
-  s = E.apply(s, { type: 'attack', from: 'd4', to: 'd6', faces: facesFor(-7) }).state;     // a graze: d6 → 1 HP
+  s = E.apply(s, { type: 'attack', from: 'd4', to: 'd6', faces: facesFor(-2) }).state;     // a graze: d6 → 1 HP
   assert.equal(at(s, 'd6').hp, 1);
   assert.ok(E.m3.statusOf(s, 'd6').daze && E.m3.statusOf(s, 'd6').dazeNow);
   assert.ok(!E.legalActions(s).some(a => a.from === 'd6'), 'no move, attack, Theft or Recruit');
@@ -37,7 +37,7 @@ test('m3 r4 2: a backfire wounds the attacker on its own turn — it sits out it
   // the King: wounded, still moves
   let k = phase(mk({ p1: [{ sq: 'd4', cls: 'K' }, { sq: 'a2', cls: 'P' }], p2: [{ sq: 'h8', cls: 'K' }, { sq: 'd6', cls: 'R' }] }), 'brawl');
   k.turn = 'p2';
-  k = E.apply(k, { type: 'attack', from: 'd6', to: 'd4', faces: facesFor(-7) }).state;
+  k = E.apply(k, { type: 'attack', from: 'd6', to: 'd4', faces: facesFor(-2) }).state;
   assert.equal(at(k, 'd4').hp, 1);
   assert.ok(!E.m3.statusOf(k, 'd4').daze);
   assert.ok(E.legalActions(k).some(a => a.from === 'd4' && a.type === 'move'), 'the King still moves after a wound');

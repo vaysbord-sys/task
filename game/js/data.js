@@ -114,7 +114,9 @@
     // armour 'chess' | 'brawl' | true restores Royal Armour) · QUEEN_RANK: B/N/R → Queen offered at this rank (pawns: PROMO_RANK)
     // owner 2026-12-05: «make kings unkillable from 1 hit, like before» — like:false, every landed blow (supers too) takes 1 ❤
     HP:2, KING:{ hp:2, like:false, blow:1, heavyBlow:1, armour:false, mayhemBlow:0 }, CORNERED:2, CAP:6,
-    KO:{ chess:-2, brawl:-5 }, BF:-15, MISS:-10, VOLLEY_KO:3,
+    // owner 2026-12-06 «у кого больше, тот и победил»: total ≥ defender's → K.O. · lose by 1–4 → wound · 5–12 → miss · 13+ → backfire
+    // (one table in every phase now; Volley K.O.s on +3 = KO + VOLLEY_KO, no backfire. The AI reads exact engine odds, so no retune.)
+    KO:{ chess:0, brawl:0 }, BF:-13, MISS:-5, VOLLEY_KO:3,
     // V3 round 3 (owner 2026-12-04: «V3 по умолчанию, 3 минуты, интенсивнее»): SCHED is the 3:00 table — chess opening
     // 0:00–0:30, BRAWL at `open` (Theft, loot, elixir), Recruit `recruit` later, MAYHEM `mayhem` after Brawl; from Mayhem a
     // natural event every `slot` ms (odd slots: the Earthquake → one every 2 slots) and a spell charge + war chest every `tick`.
@@ -131,6 +133,7 @@
     // royal promise make it easier), bf = the "caught bribing" band (the recruiter takes 1), max per side per match
     KILL:{ P:2, N:4, B:4, R:6, Q:9, K:0, rank:1 }, BOUNTY:{ rank:3, atk:2, mult:2 },
     // panel round: off:true hides Recruit (strictly worse than Strike; Hire covers changing sides); the code stays, false restores it
+    // bf stays its own line (−12, 9 % in an even fight): with BF −13 a Recruit is still a touch riskier than a Strike (7 %)
     RECRUIT:{ off:false, P:4, N:7, B:7, R:9, Q:12, rank:1, wounded:-3, king:-2, max:2, bf:-12 },
     UI:{ phaseText:false, badges1:true, fastBattle:false, wheel:false },   // owner: «bring back dice fight» — wheel:false = V3 keeps the classic dice battle (STOP dial); V4 still uses its wheels
       // panel round: badges1 = one board mark per piece (💫 > 🎯 ring > ⭐N)   // round 5 (owner): no phase banners / chip names — the phase shows through play; the clock stays

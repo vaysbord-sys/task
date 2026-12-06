@@ -19,22 +19,29 @@ test('m3: the rules switch — v3 is its own mechanics, V1 / V2 untouched; lesso
   assert.strictEqual(E.newMatch({ tier: 'v4', mech: 'v2', seed: 1 }).m3, undefined);
 });
 
-test('m3 §14.1: exact 400-pair bands — chess 15/40/98/247, brawl 15/40/50/295', function () {
+test('m3 §14.1 (owner 2026-12-06 «higher total wins»): exact 400-pair bands — chess = brawl 28/92/70/210; margin edges 0 / −4 / −5 / −12 / −13', function () {
   const s = duel();
   let o = E.odds(s, 'd4', 'e6');
-  assert.deepStrictEqual([n400(o.kinds.backfire), n400(o.kinds.none), n400(o.kinds.wound), n400(o.kinds.ko)], [15, 40, 98, 247]);
-  assert.strictEqual(o.mech, 'v3'); assert.strictEqual(o.m3.ko, CM.KO.chess);
+  // margin ≥ 0 → K.O. (k ≥ 0: 210) · −1…−4 → wound (16+17+18+19 = 70) · −5…−12 → miss (8+…+15 = 92) · ≤ −13 → backfire (1+…+7 = 28)
+  assert.deepStrictEqual([n400(o.kinds.backfire), n400(o.kinds.none), n400(o.kinds.wound), n400(o.kinds.ko)], [28, 92, 70, 210]);
+  assert.strictEqual(o.mech, 'v3'); assert.strictEqual(o.m3.ko, CM.KO.chess); assert.strictEqual(CM.KO.chess, 0);
   phase(s, 'brawl');
   o = E.odds(s, 'd4', 'e6');
-  assert.deepStrictEqual([n400(o.kinds.backfire), n400(o.kinds.none), n400(o.kinds.wound), n400(o.kinds.ko)], [15, 40, 50, 295]);
-  // against a 1-HP piece a wound is a K.O. too: 86.25 % in both phases
+  assert.deepStrictEqual([n400(o.kinds.backfire), n400(o.kinds.none), n400(o.kinds.wound), n400(o.kinds.ko)], [28, 92, 70, 210]);
+  assert.strictEqual(o.m3.ko, CM.KO.brawl); assert.strictEqual(CM.KO.brawl, 0);
+  // the band edges on real rolls: a tie is a K.O.; losing by 4 still wounds, by 5 misses, by 12 misses, by 13 backfires
+  [[1, 'crit'], [0, 'crit'], [-1, 'graze'], [-4, 'graze'], [-5, 'miss'], [-12, 'miss'], [-13, 'backfire'], [-19, 'backfire']].forEach(function (row) {
+    const ev = E.apply(s, { type: 'attack', from: 'd4', to: 'e6', faces: facesFor(row[0], o.mod) }).events.find(function (e) { return e.t === 'combat'; });
+    assert.strictEqual(ev.band, row[1], 'margin ' + row[0]);
+  });
+  // against a 1-HP piece a wound is a K.O. too: 70 % (280) in both phases
   at(s, 'e6').hp = 1;
-  assert.strictEqual(n400(E.odds(s, 'd4', 'e6').kinds.ko), 345);
+  assert.strictEqual(n400(E.odds(s, 'd4', 'e6').kinds.ko), 280);
   phase(s, 'chess');
-  assert.strictEqual(n400(E.odds(s, 'd4', 'e6').kinds.ko), 345);
+  assert.strictEqual(n400(E.odds(s, 'd4', 'e6').kinds.ko), 280);
 });
 
-test('m3 §14.1 (round 5): Recruit need 4/7/7/9/12 → 136/91/91/66/36 (backfire ≤ −12: 36), super K.O. 372, the ±6 cap 190 / 364', function () {
+test('m3 §14.1 (round 5): Recruit need 4/7/7/9/12 → 136/91/91/66/36 (backfire ≤ −12: 36), super K.O. 322, the ±6 cap 105 / 309', function () {
   const s = phase(duel(), 'recruit');
   assert.strictEqual(E.m3.recruitOdds(s, 'd4', 'e5'), null);              // empty square
   [['P', 136, 4], ['N', 91, 7], ['B', 91, 7], ['R', 66, 9], ['Q', 36, 12]].forEach(function (row) {
@@ -42,21 +49,21 @@ test('m3 §14.1 (round 5): Recruit need 4/7/7/9/12 → 136/91/91/66/36 (backfire
     const o = E.m3.recruitOdds(t, 'd4', 'f5');
     assert.strictEqual(o.need, row[2], row[0]); assert.strictEqual(o.counts.ok, row[1], row[0]); assert.strictEqual(o.counts.backfire, 36, row[0]);
   });
-  // the super: +3, no backfire, any landed blow K.Os → 372 in an even fight
+  // the super: +3, no backfire, any landed blow (margin ≥ −4, so k ≥ −7) K.Os → 400 − (1+…+12) = 322 in an even fight
   const su = E.odds(s, 'd4', 'e6', { super: true });
-  assert.strictEqual(n400(su.kinds.ko), 372); assert.strictEqual(su.kinds.backfire, 0);
-  // +8 raw (rank 3 attacker +3, Bound −2 D, Cursed −3 D) is held to +6 → 364
+  assert.strictEqual(n400(su.kinds.ko), 322); assert.strictEqual(su.kinds.backfire, 0);
+  // +8 raw (rank 3 attacker +3, Bound −2 D, Cursed −3 D) is held to +6 → K.O. on k ≥ −6: 400 − (1+…+13) = 309
   const c = phase(mk({ p1: [K1, { sq: 'd4', cls: 'N', wins: 3 }], p2: [K2, { sq: 'e6', cls: 'N' }] }), 'brawl');
   at(c, 'e6').m3.st.bound = true; at(c, 'e6').m3.st.curse = true;
   const oc = E.odds(c, 'd4', 'e6');
-  assert.strictEqual(oc.mod, 6); assert.strictEqual(oc.rawMod, 8); assert.strictEqual(n400(oc.kinds.ko), 364);
+  assert.strictEqual(oc.mod, 6); assert.strictEqual(oc.rawMod, 8); assert.strictEqual(n400(oc.kinds.ko), 309);
   assert.ok(oc.atk.lines.some(function (l) { return l.kind === 'cap' && l.value === -2; }));
-  // −6: the attacker mired (−2) and in fog... fog −3 on the actor's tile, the defender a rank-5 hero (+1 D) → 190
+  // −6: the attacker mired (−2) and in fog... fog −3 on the actor's tile, the defender a rank-5 hero (+1 D) → K.O. on k ≥ 6: 1+…+14 = 105
   const m = phase(mk({ p1: [K1, { sq: 'd4', cls: 'N' }], p2: [K2, { sq: 'e6', cls: 'N', wins: 5 }] }), 'brawl');
   at(m, 'e6').fame = false;                                                // (no bounty here: the cap line alone)
   zone(m, 'storm', ['d4']); zone(m, 'fog', ['e6']);
   const om = E.odds(m, 'd4', 'e6');
-  assert.strictEqual(om.mod, -6); assert.strictEqual(n400(om.kinds.ko), 190);
+  assert.strictEqual(om.mod, -6); assert.strictEqual(n400(om.kinds.ko), 105);
 });
 
 test('m3 §2: the modifier table (rank A, rank-5 D, cornered King, Spear wall, Banner, Charge, mired, fog, bound, curse)', function () {
@@ -102,9 +109,9 @@ test('m3 §14.4 (owner 2026-12-05): the King — 2 HP, no Royal Armour; every la
   const K = at(s, 'e7');
   assert.strictEqual(K.hp, 2); assert.strictEqual(K.maxHp, 2); assert.strictEqual(K.armour, false);
   assert.strictEqual(CM.KING.hp, 2); assert.strictEqual(CM.KING.like, false);
-  // a wound band: 1
+  // a wound band (lose by 1–4): 1
   const ctx = E.odds(s, 'e4', 'e7');
-  let r = E.apply(s, { type: 'attack', from: 'e4', to: 'e7', faces: facesFor(-7, ctx.mod) });
+  let r = E.apply(s, { type: 'attack', from: 'e4', to: 'e7', faces: facesFor(-2, ctx.mod) });
   assert.strictEqual(r.events.find(function (e) { return e.t === 'combat'; }).band, 'graze');
   assert.strictEqual(at(r.state, 'e7').hp, 1);
   // a K.O. band takes only 1 from a fresh King — he survives; a second landed blow ends the match (regicide)
@@ -119,7 +126,7 @@ test('m3 §14.4 (owner round 2): two landed wounds kill a fresh King, like any p
   const hp = [];
   for (let k = 0; k < 3 && !s.over; k++) {
     const ctx = E.odds(s, 'e4', 'e7');
-    s = E.apply(s, { type: 'attack', from: 'e4', to: 'e7', faces: facesFor(-7, ctx.mod) }).state;
+    s = E.apply(s, { type: 'attack', from: 'e4', to: 'e7', faces: facesFor(-2, ctx.mod) }).state;   // a wound (lose by 1–4)
     hp.push(s.over ? 0 : at(s, 'e7').hp);
     if (s.over) break;
     s = E.apply(s, { type: 'move', from: ['a7', 'a6'][k], to: ['a6', 'a5'][k] }).state;
@@ -128,14 +135,16 @@ test('m3 §14.4 (owner round 2): two landed wounds kill a fresh King, like any p
   assert.ok(s.over && s.over.reason === 'regicide');
 });
 
-test('m3 §14.10: class skills — Volley (no backfire, K.O. margin −2 in brawl / +1 in chess, stays), Ram, Charge', function () {
+test('m3 §14.10: class skills — Volley (no backfire, K.O. margin +3 in both phases, stays), Ram, Charge', function () {
   const s = mk({ p1: [K1, { sq: 'c3', cls: 'B' }], p2: [K2, { sq: 'f6', cls: 'N' }] });
   assert.strictEqual(E.m3.skillReady(s, 'c3', 'f6'), 'volley');
   let o = E.odds(s, 'c3', 'f6', { skill2: 'volley' });
   assert.strictEqual(o.kinds.backfire, 0); assert.strictEqual(o.m3.ko, CM.KO.chess + CM.VOLLEY_KO);
   phase(s, 'brawl');
   o = E.odds(s, 'c3', 'f6', { skill2: 'volley' });
-  assert.strictEqual(o.m3.ko, -2); assert.strictEqual(n400(o.kinds.ko), 247);
+  // K.O. on margin ≥ +3 (k ≥ 3: 17+…+1 = 153); no backfire, so the 28 backfire pairs are misses
+  assert.strictEqual(o.m3.ko, CM.KO.brawl + CM.VOLLEY_KO); assert.strictEqual(o.m3.ko, 3); assert.strictEqual(n400(o.kinds.ko), 153);
+  assert.strictEqual(o.kinds.backfire, 0); assert.strictEqual(n400(o.kinds.none), 120);
   const r = E.apply(s, { type: 'attack', from: 'c3', to: 'f6', skill2: 'volley', faces: [20, 1] });
   assert.ok(at(r.state, 'c3') && !at(r.state, 'f6'), 'the volleying bishop stays');
   assert.strictEqual(r.state.players.p1.m3.skills.B, false);
@@ -146,7 +155,7 @@ test('m3 §14.10: class skills — Volley (no backfire, K.O. margin −2 in braw
   // Ram: any landed blow is a K.O.
   const rm = phase(mk({ p1: [K1, { sq: 'd4', cls: 'R' }], p2: [K2, { sq: 'd7', cls: 'N' }] }), 'brawl');
   const or = E.odds(rm, 'd4', 'd7', { skill2: 'ram' });
-  assert.strictEqual(or.kinds.wound, 0); assert.strictEqual(n400(or.kinds.ko), 345);
+  assert.strictEqual(or.kinds.wound, 0); assert.strictEqual(n400(or.kinds.ko), 280);           // landed = margin ≥ −4: 210 + 70
 });
 
 test('m3 §6: the elixir super — locked in the chess minute, costs 5, +3 A, no backfire, a landed blow K.Os (King 2)', function () {
@@ -154,7 +163,7 @@ test('m3 §6: the elixir super — locked in the chess minute, costs 5, +3 A, no
   s.players.p1.elixir = 5;
   assert.throws(function () { E.apply(s, { type: 'attack', from: 'd4', to: 'e6', super: true }); }, /locked/);
   phase(s, 'brawl');
-  const r = E.apply(s, { type: 'attack', from: 'd4', to: 'e6', super: true, faces: facesFor(-8, 3) });
+  const r = E.apply(s, { type: 'attack', from: 'd4', to: 'e6', super: true, faces: facesFor(-3, 3) });   // the wound band (lose by 1–4) with the +3
   assert.strictEqual(r.state.players.p1.elixir, 0);
   const cv = r.events.find(function (e) { return e.t === 'combat'; });
   assert.strictEqual(cv.band, 'graze'); assert.strictEqual(cv.killedDef, true);

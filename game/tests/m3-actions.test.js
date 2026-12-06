@@ -13,7 +13,7 @@ const test = (function (test0) {   // panel round: Recruit is off by flag (RECRU
   };
 })(require('node:test'));
 const assert = require('node:assert');
-const { E, CM, mk, at, phase, zone, idx, quietMove, undaze, K1, K2 } = require('./m3-helpers.js');
+const { E, CM, mk, at, phase, zone, idx, quietMove, undaze, facesFor, K1, K2 } = require('./m3-helpers.js');
 const WIN = [20, 1], LOSE = [1, 20];
 
 function pass(s) { return E.apply(s, quietMove(s)).state; }        // the side to move makes a quiet move
@@ -242,6 +242,6 @@ test('m3 §14.8 (round 5): kill bounty — score = the victim\'s rank; coins onl
   assert.strictEqual((sc1.p1.total - sc1.p2.total) - (sc0.p1.total - sc0.p2.total), 1);   // owner (score round): one eaten piece = +1; bounty no longer scores
   // a wound pays nothing
   const w = phase(mk({ p1: [K1, { sq: 'd4', cls: 'R' }], p2: [K2, { sq: 'd6', cls: 'B' }] }), 'brawl');
-  const rw = E.apply(w, { type: 'attack', from: 'd4', to: 'd6', faces: [5, 13] });
+  const rw = E.apply(w, { type: 'attack', from: 'd4', to: 'd6', faces: facesFor(-2, E.odds(w, 'd4', 'd6').mod) });   // the wound band (lose by 1–4)
   assert.strictEqual(at(rw.state, 'd6').hp, 1); assert.strictEqual(rw.state.players.p1.m3.gold, 0);
 });

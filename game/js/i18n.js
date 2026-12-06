@@ -1292,6 +1292,12 @@
     ['auto.spellWait', 'Spell ready: tap it yourself, or the autopilot casts it in {s} s', 'Заклинание готово: нажми сам, или автопилот прочтёт его через {s} с']
   ]);
   // ===== /Hybrid Auto =====
+  // ===== V3 dice rule (owner 2026-12-06 «у кого больше, тот и победил»; COMBAT_M3 KO 0 · MISS −5 · BF −13; the How to play card under Brawl) =====
+  rows([
+    ['howto.c2.m3', 'Both fighters throw a die and add their strength. Higher total wins: equal or more — K.O. · behind by 1–4: wound · by 5–12: miss · by 13+: backfire, you lose 1 ❤. A King takes 2 landed blows.',
+      'Оба бойца бросают кубик и прибавляют силу. У кого больше, тот и победил: столько же или больше — враг сражён · отстал на 1–4: рана · на 5–12: промах · на 13+: отпор, ты теряешь 1 ❤. Короля валят два удара.'],
+  ]);
+  // ===== /V3 dice rule =====
   // ------------------------------------------------------------------ language state
   const listeners = [];
   function store() { try { return typeof localStorage !== 'undefined' ? localStorage : (root && root.localStorage) || null; } catch (e) { return null; } }

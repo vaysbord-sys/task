@@ -445,7 +445,9 @@
     for (var n = 1; n <= N; n++) {
       var picEl;
       if (n === 2) {
-        var z = []; for (var f = 1; f <= 20; f++) z.push(f <= 2 ? 'clash' : f <= 7 ? 'miss' : f <= 14 ? 'hit' : 'crit');
+        // V3 «higher total wins» against an average roll: ≈ 5 % backfire · 20 % miss · 20 % wound · 55 % K.O. (exact 7 / 23 / 17.5 / 52.5)
+        var v3s = A().settings && A().settings.mech === 'v3';
+        var z = []; for (var f = 1; f <= 20; f++) z.push(v3s ? (f <= 1 ? 'clash' : f <= 5 ? 'miss' : f <= 9 ? 'hit' : 'crit') : (f <= 2 ? 'clash' : f <= 7 ? 'miss' : f <= 14 ? 'hit' : 'crit'));
         picEl = BC.fx && BC.fx.buildScale ? BC.fx.buildScale(z, { cls: 'car-scale', plain: true }).el : h('div.car-pic.stroke', '🎲');
       } else if (n === 4) {
         picEl = h('div.car-pic.car-points');
@@ -457,7 +459,9 @@
         if (BC.glyphs) picEl.appendChild(BC.glyphs.el(BC.glyphs.badge('bolt')));
       } else if (n === 8) picEl = h('div.car-pic.car-hold', h('span.ch-ring'), ui().icon('dice'));
       else picEl = h('div.car-pic.stroke', { 1: '♞', 3: '★', 5: '★★★' }[n]);
-      track.appendChild(h('div.car-card', picEl, h('h3.stroke', T('howto.c' + n + '.t')), h('p', T('howto.c' + n + '.b'))));
+      // V3 (the default Brawl rules) reads its own dice card: «higher total wins» (COMBAT_M3 KO / MISS / BF)
+      var bKey = n === 2 && A().settings && A().settings.mech === 'v3' ? 'howto.c2.m3' : 'howto.c' + n + '.b';
+      track.appendChild(h('div.car-card', picEl, h('h3.stroke', T('howto.c' + n + '.t')), h('p', T(bKey))));
     }
     var dots = h('div.car-dots');
     for (var k = 0; k < N; k++) dots.appendChild(h('i' + (k === 0 ? '.on' : '')));

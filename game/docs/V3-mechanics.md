@@ -114,19 +114,20 @@ Flavour data (spells, phase and event strings, historic names, all quips, new i1
 
 **The roll:** both sides throw a d20. `margin = (attD20 + A) − (defD20 + D)`, where A − D is the sum of modifiers, **clamped to ±6** (`COMBAT_M3.CAP`).
 
+**"Higher total wins" (owner 2026-12-06: «у кого больше, тот и победил»):** one table in every phase (`KO:{ chess:0, brawl:0 }, MISS:-5, BF:-13`).
+
 | margin | band (engine id) | effect |
 |---|---|---|
-| ≤ −15 | `backfire` | the attacker takes 1 (this can kill a 1-HP attacker) |
-| −14 … −10 | `miss` | nothing |
-| −9 … KO−1 | `graze` (wound) | 1 damage |
-| ≥ KO | `crit` (K.O.) | all remaining HP (the King too) |
+| ≤ −13 | `backfire` | the attacker takes 1 (this can kill a 1-HP attacker) |
+| −12 … −5 | `miss` | nothing |
+| −4 … −1 | `graze` (wound) | 1 damage |
+| ≥ 0 (a tie or better) | `crit` (K.O.) | all remaining HP (a King: 1, see below) |
 
 | Phase | KO margin | Even fight: backfire / miss / wound / **K.O.** | K.O. against a 1-HP piece |
 |---|---|---|---|
-| Chess minute | ≥ −2 | 3.75 / 10.0 / 24.5 / **61.75 %** (247/400) | 86.25 % |
-| Brawl and Mayhem | ≥ −5 | 3.75 / 10.0 / 12.5 / **73.75 %** (295/400) | 86.25 % |
+| Chess minute, Brawl and Mayhem | ≥ 0 | 7.0 / 23.0 / 17.5 / **52.5 %** (28 / 92 / 70 / 210 of 400) | 70 % (280) |
 
-Exact counts come from P(diff = k) = (20 − |k|)/400. Once ranks, wounds and statuses are mixed in, the expected kill rate is about 64 % in the chess minute and 76–80 % later. That meets the target of about 75 %.
+Exact counts come from P(diff = k) = (20 − |k|)/400. Before 2026-12-06 the table was KO ≥ −2 (chess) / ≥ −5 (brawl), MISS ≤ −10, BF ≤ −15: 61.75 % / 73.75 % K.O. and 86.25 % landed in an even fight. The new rule is easier to read and makes fights swingier: an even Strike now K.Os half the time and lands 70 %.
 
 **Modifiers** (all go into A − D, then the ±6 cap):
 
@@ -146,14 +147,15 @@ Exact counts come from P(diff = k) = (20 − |k|)/400. Once ranks, wounds and st
 
 **Reference kill rates in brawl:**
 
-| situation | kill rate |
-|---|---|
-| attacker at −3 net | 61.75 % |
-| attacker at −2 net | 66 % |
-| +2 net | 80.5 % |
-| +3 net | 83.5 % |
-| at the +6 cap | 91 % |
-| at the −6 cap | 47.5 % |
+| situation | kill rate (K.O.) | landed (K.O. + wound) |
+|---|---|---|
+| attacker at −3 net | 38.25 % | 57.25 % |
+| attacker at −2 net | 42.75 % | 61.75 % |
+| even | 52.5 % | 70 % |
+| +2 net | 61.75 % | 77.25 % |
+| +3 net | 66 % | 80.5 % |
+| at the +6 cap | 77.25 % | 88.75 % |
+| at the −6 cap | 26.25 % | 42.75 % |
 
 **After the roll:**
 - The kill and move-in behaviour is V2's. A **mired** or **volleying** attacker stays on its square even when it kills.
@@ -167,8 +169,8 @@ Every option is chosen **inside the battle window**. Tapping an enemy the select
 
 | Section | Option | Roll | Odds in an even Brawl fight (exact /400) | Trade-off |
 |---|---|---|---|---|
-| ⚔ STRIKE | **Strike** | the V3 bands (§2) | K.O. 73.75 % (295), landed 86.25 % (345) | a kill pays the kill purse (§4) |
-| 🎭 DECEPTION | **Recruit** (§3.2) | margin ≥ need | P 34 % · N/B 22.75 % · R 16.5 % · Q 9 % | caught ≤ −12 (9 %): the recruiter takes 1; 2 per side |
+| ⚔ STRIKE | **Strike** | the V3 bands (§2) | K.O. 52.5 % (210), landed 70 % (280) | a kill pays the kill purse (§4) |
+| 🎭 DECEPTION | **Recruit** (§3.2) | margin ≥ need | P 34 % · N/B 22.75 % · R 16.5 % · Q 9 % | caught ≤ −12 (9 %, its own line `RECRUIT.bf`; a Strike backfires ≤ −13, 7 %): the recruiter takes 1; 2 per side |
 
 - **Strict chess geometry (round 5):** every attack-like action (Strike, super, class skill, Recruit) targets only a square the piece could **capture on in real chess** (pawn diagonals forward, knight jumps, sliders along open lines, the King one step). The old "8 squares around" widening is gone: a pawn never attacks sideways or straight ahead. `tests/m3-round5.test.js` enumerates every V3 target action for every piece type of both sides against an independent capture checker.
 - The Recruit roll plays in the same window: both dice, the totals against the `need` chip, then "Recruited!" / "Caught!". The AI's choice is named on its plate and previewed on the board first (§10).
@@ -271,7 +273,7 @@ card and the log («(+1 taken)») all show this number; the battle plates no lon
 - **Locked until Brawl:** it fills during the chess minute but cannot be spent.
 - **Super effect** (unified in V3, for readability):
   - +3 A, no backfire, and any landed blow is a K.O. (King: 2 damage).
-  - That is 93 % (372/400) K.O. in an even fight.
+  - That is 80.5 % (322/400) K.O. in an even fight (a landed blow is margin ≥ −4 with the +3; was 93 %, 372, before 2026-12-06).
   - Name, cry and VFX come from `HERO_SUPER` / `superFor(piece)`, or the generic "Super".
 - **Expected use:** about 4 supers per side per match.
 
@@ -283,7 +285,7 @@ card and the log («(+1 taken)») all show this number; the battle plates no lon
 |---|---|---|
 | P | Spear wall | Passive: +2 D when a friendly pawn is adjacent. Spent automatically the first time it applies. |
 | N | Charge | +2 A on an attack that leaps over a piece |
-| B | Volley | Attack from range without moving in. No backfire (a backfire becomes a miss). The KO margin is 3 higher (brawl ≥ −2 = 61.75 %, chess ≥ +1). Cannot target into or out of fog. |
+| B | Volley | Attack from range without moving in. No backfire (a backfire becomes a miss). The KO margin is 3 higher (≥ +3 in every phase = 38.25 % in an even fight; landed 70 % as for a Strike). Cannot target into or out of fog. |
 | R | Ram | Any landed blow is a K.O. (King: 2 damage) |
 | K | Banner | Friends next to the King get +1 D until your next turn |
 
@@ -311,7 +313,7 @@ card and the log («(+1 taken)») all show this number; the battle plates no lon
 | Army (King) | Spell (EN / RU) | Effect on enemies in the 3×3 |
 |---|---|---|
 | tokugawa (Ieyasu) | **Kamikaze, the Divine Wind** / Камикадзе — божественный ветер | See the Kamikaze rules below. |
-| maurya (Ashoka) | **Nāgapāśa, the Serpent Noose** / Нагапаша — змеиная петля | Every non-King enemy is **Bound**: it cannot move, attack, rob or recruit, and has −2 D (an 80.5 % K.O. target for your move this turn). |
+| maurya (Ashoka) | **Nāgapāśa, the Serpent Noose** / Нагапаша — змеиная петля | Every non-King enemy is **Bound**: it cannot move, attack, rob or recruit, and has −2 D (a 61.75 % K.O. target for your move this turn). |
 | china (Liu Bei; Zhuge Liang's invention) | **Zhuge Volley** / Залп Чжугэ | One seeded d20 per enemy. 1–7: nothing. 8–16: 1 damage. 17–20: K.O. King: 8–20 = 1 damage, non-lethal. |
 | every other army (`_default`) | **War Curse** / Проклятие войны | Enemies have −3 D. |
 
@@ -592,7 +594,7 @@ Cut for phone readability: Wildfire, Dust storm (it duplicates Fog), Eclipse (a 
 ```js
 const COMBAT_M3 = {
   HP:2, KING:{ hp:2, like:true, blow:1, heavyBlow:2, armour:false, mayhemBlow:0 }, CORNERED:2, CAP:6,
-  KO:{ chess:-2, brawl:-5 }, BF:-15, MISS:-10, VOLLEY_KO:3,
+  KO:{ chess:0, brawl:0 }, BF:-13, MISS:-5, VOLLEY_KO:3,   // owner 2026-12-06: higher total wins
   SCHED:{ ms:240000, base:180000, open:30000, recruit:10000, mayhem:20000, slot:13000, tick:30000, plyMs:1500 }, MATCH_PLY:160,
   // derived for 4:00 (f = 1.4): PHASE_MS {30000, 44000, 58000}, PHASE_PLY {20, 29, 39}, SLOT_MS 18200, SLOT_PLY 12, TICK_MS 42000, TICK_PLY 28
   TELEGRAPH_PLIES:2, ZONE_PLIES:4, MAX_ZONES:2,
@@ -636,13 +638,12 @@ const COMBAT_M3 = {
 ## 14. Acceptance tests (`tests/m3-*.test.js`; the existing 457 must still pass)
 
 1. **Bands:** an exact 400-pair enumeration gives:
-   - chess 15 / 40 / 98 / 247;
-   - brawl 15 / 40 / 50 / 295;
+   - chess = brawl 28 / 92 / 70 / 210 (owner 2026-12-06, "higher total wins"; was 15 / 40 / 98 / 247 and 15 / 40 / 50 / 295), with the band edges 0 / −4 / −5 / −12 / −13 checked on real rolls;
    - Theft success 345 (round 2);
    - Recruit `need` 4 / 7 / 9 / 12 → 136 / 91 / 66 / 36, caught 36 (round 2);
    - Strike + Theft K.O. 247, landed 309;
-   - super K.O. 372;
-   - the ±6 cap → 190 and 364 (47.5 % / 91 %).
+   - super K.O. 322 (was 372);
+   - the ±6 cap → 105 and 309 (26.25 % / 77.25 %; was 190 / 364).
 2. **Phases:**
    - Driven only by ply: brawl at 14, recruit at 21, mayhem at 28, slots every 7.
    - Driven by `a.t`: brawl at 60000 even at ply 3.
@@ -670,7 +671,7 @@ const COMBAT_M3 = {
    - Queen cap 2: a last-rank pawn becomes a Rook.
    - Kill bounty gold and score: a rank-5 pawn is worth 6.
 9. **Elixir:** first mover starts at 0, second at 1; +1 every 2 own turns; +1 per non-pawn loss; cannot be spent before Brawl.
-10. **Skills:** they recharge at each phase start (3 uses). Volley has no backfire and KO −2 in brawl. Ram: a landed blow is a K.O. Charge +2.
+10. **Skills:** they recharge at each phase start (3 uses). Volley has no backfire and K.O.s on ≥ +3 (153/400 even). Ram: a landed blow is a K.O. Charge +2.
 11. **Spells:**
     - Charges at the minute marks, banked at most 1, one cast per turn before the move.
     - The 3×3 legality rules, including "not leaving own King in check".
