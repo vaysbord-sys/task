@@ -1047,7 +1047,11 @@
     var line = ev.say ? (lang() === 'ru' ? ev.say.ru : ev.say.en) : '';
     var txt = lead ? (line ? lead + ': ' + line : lead) : line;
     if (!txt) return;
-    msg({ pri: pri || 'quip', type: 'bubble', show: function () { return npcBubble(txt, sq) || false; }, kill: killEl });
+    msg({ pri: pri || 'quip', type: 'bubble', show: function () {
+      var pid = idAt(sq);                                    // V5:field — on-board fights: the line joins the board's bubble budget (≤ 2)
+      if (pid && fieldBoard()) return BC.field.quip(pid, txt, { pri: 3, kind: 'npc' }) ? null : false;
+      return npcBubble(txt, sq) || false;
+    }, kill: killEl });
   }
   /** panel round: the AI's (and an on-board NPC fight's) preview — a 3 px red arrow from the actor to the target. → remove() */
   var ARW = 0;
@@ -1078,7 +1082,10 @@
     var c2 = Object.assign({}, ctx, { events: events }), pre = Promise.resolve();
     events.forEach(function (ev) {
       if (ev.t === 'm3spell') pre = pre.then(function () { return spellFx(ev, c2); });
-      if (ev.t === 'm3recruit') pre = pre.then(function () { return BC.fx && BC.fx.minorBattle && !ctx.minorQuick ? BC.fx.minorBattle(ev, c2) : minorFx(ev); });   // Hybrid Auto: not by hand → the board roll
+      if (ev.t === 'm3recruit') pre = pre.then(function () {
+        if (fieldBoard(ctx)) return BC.field.recruit(ev, { state: ctx.state });   // V5:field — the two dice over the recruiter and the target, on the board
+        return BC.fx && BC.fx.minorBattle && !ctx.minorQuick ? BC.fx.minorBattle(ev, c2) : minorFx(ev);   // Hybrid Auto: not by hand → the board roll
+      });
       if (ev.t === 'm3hire' && BC.fx && BC.fx.closeAll) pre = pre.then(function () { BC.fx.closeAll(); });   // round 5: a hire needs no roll
     });
     return pre.then(function () { return orig(events, ctx); }).then(function (r) {
@@ -1210,6 +1217,101 @@
     if (ev.kind === 'tsunami') (ev.tiles || []).forEach(function (sq, i) { if (i % 2 === 0) fxAt(sq, '🌊', 'm3-wave', 900); });
   }
 
+  // ================================================================== V5:field — Classic attacks with fights on the board
+  /** does this match fight on the board? (attaches BC.field to this board when it does) */
+  function fieldBoard(ctx) {
+    var Bd = (ctx && ctx.view && ctx.view.board) || B();
+    if (!Bd || !BC.field || !BC.fx || !BC.fx.fieldOn) return false;
+    if (!BC.fx.fieldOn(ctx || S())) return false;
+    if (BC.field.attached() !== Bd) BC.field.attach(Bd, { mode: 'classic', hud: (ctx && ctx.view) || (X && X.ctx) });
+    return true;
+  }
+  /** the options of a human attack from → to, read from the same engine calls the battle window uses (E.supersFor →
+      E.m3.superRows, E.m3.deceitRows; odds = E.odds): [{slot, id, name, cost, pct, enabled, why, ch}] where ch is what
+      BC.fx.preRoll resolves for M.attack ({} plain · {super:true} · {skill2:id} · {deceit:'recruit', action}) */
+  function chipRows(s, from, to) {
+    var out = [], sups = null, dr = null;
+    try { sups = E().supersFor ? E().supersFor(s, from, to, {}) : null; } catch (e) { sups = null; }
+    try { dr = E().m3 && E().m3.deceitRows ? E().m3.deceitRows(s, from, to) : null; } catch (e) { dr = null; }
+    if (!sups) { var o0 = null; try { o0 = E().odds(s, from, to, {}); } catch (e) { o0 = null; } if (o0) sups = [{ slot: 'plain', available: true, affordable: true, cost: 0, odds: o0 }]; }
+    (sups || []).forEach(function (op) {
+      if (op.slot !== 'plain' && op.slot !== 'super' && op.slot !== 'skill') return;
+      if (op.why === 'reach' || (op.slot === 'plain' && op.available === false)) return;   // a Recruit-only target: no blow chips
+      var ok = op.available !== false && op.affordable !== false;
+      if (op.slot === 'skill' && op.available === false) return;          // a class skill the piece cannot use here is not offered
+      var ch = op.slot === 'plain' ? {} : (op.slot === 'super' ? { super: true } : { skill2: op.id || true });
+      out.push({ slot: op.slot, id: op.id || null, name: op.name || null, cost: op.cost || 0, pct: Math.round(((op.odds && op.odds.ko) || 0) * 100), enabled: ok, why: op.why || null, ch: ch });
+    });
+    (dr || []).forEach(function (r) {
+      if (!r.available) return;
+      out.push({ slot: r.slot, id: r.slot, name: null, cost: r.cost || 0, pct: Math.round((r.p || 0) * 100), enabled: r.affordable !== false, why: r.why || null,
+        ch: { deceit: r.slot, action: Object.assign({}, r.action) } });
+    });
+    return out;
+  }
+  var CHIP_ICON = { plain: '⚔', super: '⚡', skill: '✦', recruit: '🎭', hire: '🪙' };
+  function chipLabel(r) {
+    if (r.slot === 'plain') return [CHIP_ICON.plain + ' ' + T('ff.chip.strike'), T('ff.chip.ko', { p: r.pct })];
+    if (r.slot === 'recruit') return [CHIP_ICON.recruit + ' ' + T('m3.opt.recruit'), T('ff.chip.pct', { p: r.pct })];
+    if (r.slot === 'hire') return [CHIP_ICON.hire + ' ' + T('m3.opt.hire'), T('ff.chip.pct', { p: r.pct }), r.cost ? '🪙 ' + r.cost : null];
+    var nm = r.name ? (lang() === 'ru' ? r.name.ru : r.name.en) || r.name.en : T(r.slot === 'super' ? 'ff.b.super' : 'm3.opt.plain', { name: '' }).trim();
+    return [(CHIP_ICON[r.slot] || '•') + ' ' + nm, T('ff.chip.pct', { p: r.pct }), r.cost ? T('ff.chip.cost', { n: r.cost }) : null];
+  }
+  /** BC.fx.preRoll's board version: Strike alone → a 250 ms aim beat; else a chip row beside the defender. Tap a chip to
+      confirm, the target again for a plain Strike, anywhere else to cancel. → Promise of M.attack's choice */
+  function chipRow(ctx) {
+    var s = ctx.state, from = ctx.from, to = ctx.to, Bd = (ctx.view && ctx.view.board) || B();
+    var rows = chipRows(s, from, to), live = rows.filter(function (r) { return r.enabled; }), strike = live.filter(function (r) { return r.slot === 'plain'; })[0];
+    if (!Bd || typeof document === 'undefined' || !Bd.overlay) return Promise.resolve(strike ? {} : (live[0] ? live[0].ch : { cancel: true }));
+    var att = BC.input && BC.input.pieceAt ? BC.input.pieceAt(s, from) : null, aimSq = Bd.squares[to];
+    if (att && Bd.lift) Bd.lift(att.id, true);
+    if (aimSq) aimSq.classList.add('ff-aim');
+    var unaim = function () { if (aimSq) aimSq.classList.remove('ff-aim'); };
+    if (strike && live.length === 1) {
+      sound('select');
+      return new Promise(function (r) { setTimeout(function () { unaim(); r({}); }, 250); });
+    }
+    if (!live.length) { unaim(); if (att && Bd.lift) Bd.lift(att.id, false); return Promise.resolve({ cancel: true }); }
+    return new Promise(function (resolve) {
+      var done = false;
+      var box = h('div.ff-chips', { 'data-testid': 'ff-chips', role: 'group', 'aria-label': T('ff.a11y.chips') });
+      rows.forEach(function (r) {
+        var L = chipLabel(r);
+        var b = h('button.ff-chip.' + (r.slot === 'plain' ? 'strike' : r.slot), { type: 'button', 'data-slot': r.slot, 'data-testid': 'ff-chip-' + r.slot },
+          h('span', L[0]), L[2] ? h('small', L[2]) : null, h('b', L[1]));
+        if (!r.enabled) b.disabled = true;
+        b.addEventListener('click', function (e) { e.stopPropagation(); if (r.enabled) finish(r.ch, true); });
+        box.appendChild(b);
+      });
+      box.appendChild(h('div.ff-chips-hint', T('ff.chip.hint')));
+      Bd.overlay.appendChild(box);
+      var p = Bd.xy(to), W = Bd.sq * Bd.N, bw = box.offsetWidth || 180, bh = box.offsetHeight || 120;
+      var left = p.x + Bd.sq + 6; if (left + bw > W - 2) left = p.x - bw - 6;
+      left = Math.max(2, Math.min(W - bw - 2, left));
+      var top = Math.max(2, Math.min(W - bh - 2, p.y + Bd.sq / 2 - bh / 2));
+      box.style.left = Math.round(left) + 'px'; box.style.top = Math.round(top) + 'px';
+      sound('cardLift');
+      var first = box.querySelector('button:not([disabled])'); if (first) { try { first.focus({ preventScroll: true }); } catch (e) { /* fine */ } }
+      function finish(ch, tapped) {
+        if (done) return; done = true;
+        document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', key, true);
+        if (box.parentNode) box.parentNode.removeChild(box);
+        unaim();
+        if (ch.cancel && att && Bd.lift) Bd.lift(att.id, false);
+        if (tapped) sound('tap');
+        resolve(ch);
+      }
+      function outside(e) {
+        if (box.contains(e.target)) return;
+        var sq = Bd.sqFromPoint ? Bd.sqFromPoint(e.clientX, e.clientY) : null;
+        e.stopPropagation(); if (e.cancelable) e.preventDefault();
+        finish(sq === to && strike ? {} : { cancel: true }, true);
+      }
+      function key(e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish({ cancel: true }, true); } }
+      setTimeout(function () { if (!done) { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', key, true); } }, 0);
+    });
+  }
+
   // ---------------------------------------------------------------- ui-board unit badges (in the .u-v2 strip)
   function statusAt(s, sq) { try { return E().m3.statusOf(s, sq); } catch (e) { return null; } }
   /* round 4 (owner): every badge stays inside its own square — at most 2 compact badges (⭐N, 🩸N) and a "+N" overflow */
@@ -1240,6 +1342,7 @@
   return { m3ui: {
     on: on, mount: mount, unmount: unmount, sizes: sizes, banner: banner, topBar: topBar, refresh: refresh, deco: deco, tap: tap, extendSel: extendSel,
     msg: msg, claim: claim, genLine: genLine, genOk: genOk, GEN_GAP: GEN_GAP, arrow: arrow, edgeName: edgeName, chevSvg: chevSvg, heartsEl: heartsEl, MSG: MSG, MSG_MS: MSG_MS,
+    chipRow: chipRow, chipRows: chipRows, fieldBoard: fieldBoard,      // V5:field
     withKing: withKing, badgesEl: badgesEl, badgeKey: badgeKey, badgeKinds: badgeKinds, statusAt: statusAt, openPicker: openPicker, wrapPlay: wrapPlay,
     // pure parts (tests)
     chipText: chipText, ticks: ticks, fmt: fmt, starsText: starsText, rankUpText: rankUpText, schedOf: schedOf, fanPlace: fanPlace, kingBeat: kingBeat, kingText: kingText, eventRule: eventRule,

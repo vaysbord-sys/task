@@ -435,7 +435,7 @@
 
   var VIEWS = ['cinematic', 'hybrid', 'classic'];
   var SETTINGS0 = { v: 1, volume: 0.7, muted: false, vibration: true, speed: 'normal', reducedMotion: false, view: 'cinematic', cries: false, battleAuto: 2,
-    boardMode: 'v1', advisor: true, mech: 'v3', play: 'classic', autoPace: 'normal', autoView: 'key' };
+    boardMode: 'v1', advisor: true, mech: 'v3', play: 'classic', autoPace: 'normal', autoView: 'key', battleView: 'board' };
   function normView(v) { return VIEWS.indexOf(v) >= 0 ? v : 'cinematic'; }
   /* V5:board — board mode V1 (one view for everyone) / V2 (the side to move turns into chess pieces, the rest stay heroes) */
   var BOARD_MODES = ['v1', 'v2'];
@@ -449,6 +449,16 @@
   function normPlay(v) { return PLAYS.indexOf(v) >= 0 ? v : 'classic'; }
   function normPace(v) { return AUTO_PACES.indexOf(v) >= 0 ? v : 'normal'; }
   function normAutoView(v) { return AUTO_VIEWS.indexOf(v) >= 0 ? v : 'key'; }
+  /* ===== V5:field — where a V3-rule fight plays: on the board (two d20 over the squares, the default) or in the battle window
+     (the cinematic, unchanged). Auto Battle always fights on the board. ===== */
+  var BATTLE_VIEWS = ['board', 'window'];
+  function normBattleView(v) { return BATTLE_VIEWS.indexOf(v) >= 0 ? v : 'board'; }
+  /** does this V3-rule state fight on the board? (real-time matches always; else the setting) */
+  function boardFights(state) {
+    if (state && state.cfg && state.cfg.rt) return true;
+    return normBattleView(settings.battleView) === 'board';
+  }
+  /* ===== /V5:field ===== */
   var LESSON_IDS = ['move', 'fight', 'special', 'win'];
   function progress0() {
     return { v: 1, matches: 0, wins: 0, draws: 0, lossStreak: 0, career: {}, cardsUnlocked: false, tutorialDone: false, lastSetup: null, hints: {},
@@ -518,6 +528,14 @@
     if (settings.play === v) return;
     settings.play = v; saveSettings();
     if (hasDOM) document.dispatchEvent(new CustomEvent('bc:play', { detail: { play: v } }));
+  }
+  /** V5:field — Battles: on board / in window (bc1.settings.battleView); fires 'bc:battleview' */
+  function setBattleView(v, quiet) {
+    v = normBattleView(v);
+    if (settings.battleView === v) return;
+    settings.battleView = v; saveSettings();
+    if (hasDOM) document.dispatchEvent(new CustomEvent('bc:battleview', { detail: { view: v } }));
+    if (!quiet) toast(T('ff.toast', { v: T('ff.set.' + v) }));
   }
   function setAutoPace(v) { settings.autoPace = normPace(v); saveSettings(); }
   function setAutoView(v) { settings.autoView = normAutoView(v); saveSettings(); }
@@ -2325,6 +2343,7 @@
       /* V3 round 3 (owner): one-time move of every save to V3 "Brawl", the new default; a later explicit V1 / V2 pick sticks */
       if (!settings.mechR3) { settings.mech = 'v3'; settings.mechR3 = true; }
       if (typeof settings.advisor !== 'boolean') settings.advisor = true;
+      settings.battleView = normBattleView(settings.battleView);                 // V5:field — a missing value becomes 'board'
       progress = migrateProgress(Object.assign(progress0(), load(KEYS.progress) || {}));
       api.progress = progress;
       if (params.reset) { resetProgress(); settings = Object.assign({}, SETTINGS0); api.settings = settings; drop(KEYS.settings); }
@@ -2371,6 +2390,7 @@
     resetProgress: resetProgress, otherArmy: otherArmy, randomRival: randomRival, armyIds: armyIds, delay: delay, raf2: raf2, firstGesture: firstGesture, ui: ui,
     setView: setView, setCries: setCries, VIEWS: VIEWS, setBoardMode: setBoardMode, setMech: setMech, MECHS: MECHS, normMech: normMech, setAdvisor: setAdvisor, BOARD_MODES: BOARD_MODES, normBoardMode: normBoardMode, SETTINGS0: SETTINGS0, normView: normView, migrateProgress: migrateProgress, LESSON_IDS: LESSON_IDS, MATCH_V: MATCH_V,
     openSettings: openSettings, openHowto: openHowto,
+    BATTLE_VIEWS: BATTLE_VIEWS, normBattleView: normBattleView, setBattleView: setBattleView, boardFights: boardFights,
     PLAYS: PLAYS, normPlay: normPlay, setPlay: setPlay, normPace: normPace, normAutoView: normAutoView, setAutoPace: setAutoPace, setAutoView: setAutoView, AUTO_PACES: AUTO_PACES, AUTO_VIEWS: AUTO_VIEWS
   };
   if (hasDOM) win().BCT = { app: api, match: M, state: function () { return M.state; }, lang: lang, clock: clock };

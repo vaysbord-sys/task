@@ -11,6 +11,7 @@
   else root.BC = Object.assign(root.BC || {}, api);
 })(typeof self !== 'undefined' ? self : this, function (BC) {
   'use strict';
+  if (!BC.engine && typeof global !== 'undefined' && global.BC) BC = global.BC;     // node tests: the shared namespace (V5:field)
   function A() { return BC.app; }
   function ui() { return BC.ui; }
   function T(k, v) { return BC.ui.T(k, v); }
@@ -1068,8 +1069,20 @@
   function fOf(ms) { var p = (ms % PERIOD) / (PERIOD / 2); return p <= 1 ? p : 2 - p; }
   function kOf() { var k = A().speedK(); return k || 0; }
 
+  /* ===== V5:field — every V3-rule fight plays on the board (js/ui-field.js) unless Battles: in window is chosen; real-time and
+     Auto Battle matches always do. V4 "Wheels" (no dice faces) keeps its window. ctxOrState: a play() ctx or a state. ===== */
+  function fieldOn(ctxOrState, ev) {
+    var s = ctxOrState && ctxOrState.board ? ctxOrState : (ctxOrState && (ctxOrState.prev || ctxOrState.state));
+    if (!BC.field || !s || !s.m3 || !s.cfg) return false;
+    if (ev && (ev.m4 || !ev.faces)) return false;
+    try { if (E().mech && E().mech(s) === 'v4') return false; } catch (e) { /* fine */ }
+    if (s.cfg.rt || s.cfg.auto) return true;
+    return A().boardFights ? !!A().boardFights(s) : A().settings && A().settings.battleView !== 'window';
+  }
+  /* ===== /V5:field ===== */
   /** V3 §9.2: the human's pre-roll half. Resolves {special, power} (or {cancel:true}); the battle screen stays open. */
   function preRoll(ctx) {
+    if (fieldOn(ctx) && BC.m3ui && BC.m3ui.chipRow) { closeCur(); return BC.m3ui.chipRow(ctx); }   // V5:field — the chip row beside the target, no window
     var s = ctx.state, k = kOf();
     var P = s.players[ctx.side || s.turn];
     var canSp = !!(E().canSpecial ? E().canSpecial(s, ctx.side || s.turn) : (P.elixir >= 5));
@@ -3434,6 +3447,11 @@
     var V = ctx.view;
     if (!V || k === 0 || !tu) return Promise.resolve();
     closeCur();
+    if (fieldOn(ctx) && V.board && BC.field) {                      // V5:field — «Time!» over the board, then the King's Duel on the board
+      BC.field.attach(V.board, { mode: 'classic', hud: V });
+      A().sound('timeUp', { armies: [ctx.prev.players.p1.army, ctx.prev.players.p2.army] });
+      return BC.field.banner('time', null, { cue: null }).then(function () { return du ? BC.field.duel(du, { state: ctx.prev }) : null; });
+    }
     var prev = ctx.prev, M = BC.match, bottom = M.bottomSide(), top = bottom === 'p1' ? 'p2' : 'p1';
     var host = V.root || document.body;
     var rootEl = h('div.cine.cine-v3.timeup', { 'data-testid': 'timeup', 'data-phase': 'time' });
@@ -3701,6 +3719,26 @@
         return moveIn && k ? B.hop(moveIn.id, moveIn.from, moveIn.to) : null;
       });
     }
+    /* V5:field — two d20 over the squares, totals, lunge, impact, the result, the move-in hop (js/ui-field.js); the clock stays
+       held ('cine', M.play) while this plays, so a fight never eats thinking time; then the K.O. winner moment on the board */
+    function fieldFight(ev, ctx, related, moveIn, k) {
+      closeCur();
+      BC.field.attach(B, { mode: 'classic', hud: V });
+      var pre = ev.npc && V.npcPreview ? V.npcPreview(ev, ctx) : Promise.resolve();
+      return pre.then(function () { return BC.field.fight(ev, { mode: 'classic', speedK: k, state: ctx.state, prev: ctx.prev }); }).then(function (f) {
+        B.setState(ctx.state);
+        B.lift(ev.attId, false);
+        if (V.refreshChrome) V.refreshChrome();
+        if (ev.v2) v2Board(V, related, ctx);
+        var victorId = ev.killedDef && !ev.killedAtt ? ev.attId : (ev.killedAtt && !ev.killedDef ? ev.defId : null);
+        if (f && k && victorId && B.unitSq) {
+          var vsq = B.unitSq(victorId), vp = null;
+          (ctx.state.board || []).forEach(function (q) { if (q && q.id === victorId) vp = q; });
+          if (vsq && vp) { try { winnerP = winner(vsq, 'ko', { id: victorId, team: ui().team(vp.side, ctx.state), view: V, army: ui().audioArmy(vp) }); } catch (e) { console.warn(e); } }
+        }
+        return null;
+      });
+    }
     var winnerP = null;
     events.forEach(function (ev, i) {
       chain = chain.then(running).then(function () {
@@ -3720,6 +3758,7 @@
           // V3 round 5 (owner): an NPC against a piece no human plays resolves on the board — attacker lit, target flash,
           // a damage / K.O. float, ~0.8 s — no battle window. An NPC against the human's piece keeps the preview + window.
           var hum = (ctx.state && ctx.state.cfg && ctx.state.cfg.human) || ['p1'];
+          if (fieldOn(ctx, ev)) return fieldFight(ev, ctx, related, moveIn, k);   // V5:field — the fight on the board (no window)
           if (ctx.window === 'board') return npcBoardFight(ev, ctx, related, moveIn, k, true);   // Hybrid Auto (AUTO on): dice on the board
           if (ev.npc && hum.indexOf(ev.defSide) < 0) return npcBoardFight(ev, ctx, related, moveIn, k);
           // V3 panel round: the window opens only when a human attacks or defends — an AI strike on an NPC resolves on the board
@@ -3807,5 +3846,5 @@
     m4Key: m4Key, m4LineKey: m4LineKey, timeline4: timeline4, M4_T: M4_T, M3_READ: { skip: M3_SKIP_READ, min: M3_MIN_READ, tap: M3_TAP_READ, aim: M3_AI_AIM }, M3_TAP: M3_TAP, m3Pace: m3Pace, minorBattle: minorBattle, whyText: whyText, DECEIT: DECEIT, promoAnnounce: promoAnnounce, closeAll: closeAll, screenState: scrState, timeUp: timeUp, winner: winner, cinematic: cinematic, scaleRoll: scaleRoll, buildScale: buildScale, stamp: stamp,
     burst: burst, shake: shake, flyer: flyer, DIAL: DIAL, stopIdle: stopIdle, dialPos: dialPos, inGold: inGold, hopPlan: hopPlan, zonesFor: zonesFor, zonesOf: zonesOf, ARC: ARC, PERIOD: PERIOD, fOf: fOf, fitWord: fitWord, _test: TEST,
     current: function () { return CUR; }, timeline: timeline, groupOf: groupOf, tradeOf: tradeOf, stripInfo: stripInfo, chipsOf: chipsOf, headOf: headOf,
-    VFX_KIND: VFX_KIND, VFX_ART: VFX_ART, armySlot: armySlot, supAimOf: supAimOf, vfxSprite: vfxSprite, hitRect: hit } };       // V5:battle pure parts
+    fieldOn: fieldOn, VFX_KIND: VFX_KIND, VFX_ART: VFX_ART, armySlot: armySlot, supAimOf: supAimOf, vfxSprite: vfxSprite, hitRect: hit } };       // V5:battle pure parts
 });

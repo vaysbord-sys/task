@@ -1053,9 +1053,38 @@
     phaseBrawl: { v: function () { return [['taikoTrio', 0, 1, 1]]; }, h: [25, 60, 25, 60, 40] },
     phaseMayhem: { v: function () { return [['gong', 0, 0.8, 1], ['wxThunder', 0.25, 0.5, 1]]; }, h: [40, 40, 80] },
     spellCast: { v: function (o) { return [['spirit', 0, 1, 0.8], ['whoosh', 0.05, 0.7, 0.8], [A(o) === 'maurya' ? 'ghanta' : 'rin', 0.1, 0.6, 1]]; }, h: [20, 30, 20] },
-    gold: { v: function () { return [['crown', 0, 1, 1], ['crown', 0.09, 0.6, 1.12]]; } }
+    gold: { v: function () { return [['crown', 0, 1, 1], ['crown', 0.09, 0.6, 1.12]]; } },
     // ===== /V3 "Brawl" =====
+    // ===== V5 on-board fights (js/ui-field.js): composed from existing prims, no new samples =====
+    dust: { v: function () { return [['land', 0, 0.9, 0.85], ['whoosh', 0.02, 0.35, 0.7]]; }, h: 'land' },
+    banner: { v: function () { return [['stamp', 0, 0.9, 1], ['taikoDon', 0.03, 0.45, 1]]; } }
+    // ===== /V5 on-board fights =====
   };
+  /* V5 on-board fights: one throttle for a busy board (several fights at once). ok(cue, now) → true when the cue may play:
+     the same cue ≥ 60 ms apart · ≤ 6 cues per 250 ms · dice cues ≤ 1 per 300 ms · a result cue below one that just played
+     (King > K.O. > wound > miss, within 120 ms) is dropped. Pure: the caller passes the clock. */
+  const GATE_DICE = { dieThrow: 1, dieSettle: 1, dice: 1, dieClack: 1 };
+  const GATE_RES = { peril: 4, heartBreak: 4, ko: 3, punch: 3, riposte: 2, hit: 2, wound: 2, whiff: 1, miss: 1 };
+  function gate() {
+    let lastBy = {}, recent = [], lastRes = { pri: 0, at: -1e9 }, lastDice = -1e9;
+    return {
+      ok: function (cue, now) {
+        now = now == null ? Date.now() : now;
+        const prev = lastBy[cue];
+        if (prev != null && now - prev < 60) return false;
+        if (GATE_DICE[cue] && now - lastDice < 300) return false;          // all the dice cues together: ≤ 1 per 300 ms
+        recent = recent.filter(function (t) { return now - t < 250; });
+        if (recent.length >= 6) return false;
+        const rp = GATE_RES[cue] || 0;
+        if (rp && now - lastRes.at < 120 && rp < lastRes.pri) return false;
+        lastBy[cue] = now; recent.push(now);
+        if (GATE_DICE[cue]) lastDice = now;
+        if (rp) lastRes = { pri: rp, at: now };
+        return true;
+      },
+      reset: function () { lastBy = {}; recent = []; lastRes = { pri: 0, at: -1e9 }; lastDice = -1e9; }
+    };
+  }
   const ALIAS = {
     pick: 'select', place: 'move', 'dice-land': 'land', diceLand: 'land', dieLand: 'land', roll: 'tick',
     kill: 'ko', death: 'ko', cut: 'crit', repel: 'miss', repelled: 'miss', armourCrack: 'armour', card: 'cardLift',
@@ -1352,7 +1381,7 @@
     hapticsOn: function () { return S.haptics; },
     setArmy: function (army) { if (army === 'tokugawa' || army === 'maurya') S.army = army; return S.army; },
     ready, idlePending: function () { return IQ.jobs.length; },   // V51:debug — test hook: jobs waiting in the idle queue
-    cues: function () { return Object.keys(CUES); }, aliases: function () { return Object.keys(ALIAS); },
+    cues: function () { return Object.keys(CUES); }, aliases: function () { return Object.keys(ALIAS); }, gate: gate,
     HAPTIC,
     synth: { PRIMS, render: renderPrim, renderCue, voices, totalSeconds, CUES, SCALES, cryRender, cryInfo, gait, VTYPE }
   } };
