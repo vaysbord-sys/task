@@ -24,7 +24,7 @@ const I = BC.i18n;
 
 test('fx-field 1: the real-time timeline ends inside the sim lock (D.RT_V5.FIGHT.ms, else 1200) in every variant; impact before result', () => {
   const lock = X.lockMs();
-  assert.ok(lock >= 1000 && lock <= 1400, 'lock ' + lock);
+  assert.ok(lock >= 1000 && lock <= 2600, 'lock ' + lock);              // 2400 since the ×2 slower pace (2026-12-06)
   [[false, false], [true, false], [false, true]].forEach(([rm, cp]) => {
     const t = X.timeline('rt', rm, cp);
     assert.equal(t.mode, 'rt');

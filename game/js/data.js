@@ -196,46 +196,53 @@
    *  and reduced-motion settings never change them. Not frozen: tests mutate a knob and restore it. Tuning order (§11): TOKENS.ms
    *  (pace), KING.graceMs / guardMin (King kills), AI threshold / reactMs / noise and the leak-guard delay (win rates), READY,
    *  FIGHT.max, card costs. The dice bands, the King's 2 ❤ and the eaten-count score are never tuned here. */
+  /* PACE ×2 SLOWER (the owner, 2026-12-06: "make it slower twice"): every tempo knob below — readiness, stagger, drops, the
+     fight lock, command tokens, elixir regen, AI think / react, order TTL, King grace, buff lengths, auto-cards, stall urgency,
+     the streak window, idle retry, emote gap, the fight-lock FX part — is double its V5 launch value. */
   const RT_V5 = {
     TICK: 100,
     CLOCK: { countMs: 1500, ms: 180000, doubleAt: 120000, otMs: 60000 },
-    READY: { P: 1200, N: 1600, B: 2000, R: 2600, Q: 2000, K: 3000 },
+    READY: { P: 2400, N: 3200, B: 4000, R: 5200, Q: 4000, K: 6000 },
     TEMPO_K: 0.75,
     ATTACK_RECOVER: 1.25,
-    STAGGER_MS: 800,
+    STAGGER_MS: 1600,
     START_FILL: [0, 0.6],
-    DROP: { landMs: 600, firstReadyMs: 1000 },
-    FIGHT: { ms: 1200, max: 3, perSide: 2 },
-    TOKENS: { ms: 1000, msFast: 800, cap: 3, start: 2, humanReserve: 1, aiReserve: { rookie: 1, veteran: 0, warlord: 0 } },
+    DROP: { landMs: 1200, firstReadyMs: 2000 },
+    FIGHT: { ms: 2400, max: 3, perSide: 2 },
+    TOKENS: { ms: 2000, msFast: 1600, cap: 3, start: 2, humanReserve: 1, aiReserve: { rookie: 1, veteran: 0, warlord: 0 } },
     PER_TICK: 2,
-    IDLE: { min: 0.15, retryMs: 300 },
-    ORDERS: { ttl: 6000, max: 3, blockedMs: 1500 },
-    ELIXIR: { start: 5, max: 10, regenMs: 2800, regenFastMs: 1400 },
+    IDLE: { min: 0.15, retryMs: 600 },
+    ORDERS: { ttl: 12000, max: 3, blockedMs: 3000 },
+    ELIXIR: { start: 5, max: 10, regenMs: 5600, regenFastMs: 2800 },
     ARMY_CAP: 16,
-    LINEUP: 'arena',
+    // full chess armies (the owner, 2026-12-06): the standard 16 v 16; drop cards wait for the first losses (army cap 16)
+    LINEUP: 'full',
     // graceMs: after a landed blow the King cannot be struck for this long (otGraceMs in overtime); guardDef: real time only,
     // the King's defence +guardDef per own piece next to him (≤ guardMax) — guard your King and he holds; attackMin: a King
     // strikes only at full ❤ and with at least this chance to land (no royal suicides)
-    KING: { graceMs: 5000, otGraceMs: 1500, guardMin: 2, guardDef: 1, guardMax: 3, attackMin: 0.85 },
+    KING: { graceMs: 10000, otGraceMs: 3000, guardMin: 2, guardDef: 1, guardMax: 3, attackMin: 0.85 },
     // late-game pressure (ai-rt.js urgency): the last leftMs of normal time while level or behind, and all of overtime, the
     // brains drop most of their risk weight and go for kills; stallMs without any fight anywhere ramps the same push in
-    URGENCY: { leftMs: 60000, stallMs: 12000, stallRampMs: 15000 },
+    URGENCY: { leftMs: 60000, stallMs: 24000, stallRampMs: 30000 },
     // reinforcements: n free pawns per side at double tempo and again at overtime (army cap permitting)
     WAVE: { n: 2, cls: 'P' },
     // the AI's own emotes: at most one per gapMs, pct % of the time a trigger fires (its kill streak, a King blow, the end)
-    EMOTE: { gapMs: 14000, pct: 45 },
+    EMOTE: { gapMs: 28000, pct: 45 },
     BISHOP: { range: 3 },
-    BUFF: { chargeMs: 6000, chargeAtk: 1, chargeK: 0.5, chargeFree: 4,
-      huntMs: 8000, huntAtk: 1, huntFree: 3, huntBoost: 0.3,
-      wallMs: 8000, wallDef: 2, wallPull: 3, bindMs: 3000, superMs: 10000 },
+    BUFF: { chargeMs: 12000, chargeAtk: 1, chargeK: 0.5, chargeFree: 4,
+      huntMs: 16000, huntAtk: 1, huntFree: 3, huntBoost: 0.3,
+      wallMs: 16000, wallDef: 2, wallPull: 3, wallPullMs: 400, bindMs: 6000, superMs: 20000 },
     VOLLEY: { face: 8 },
     // the autopilot's cards: after fullMs at a full bar it plays the `level` card brain's pick (else cycles any card)
-    AUTOCARDS: { fullMs: 2500, level: 'veteran' },
-    AI: { rookie: { thinkMs: 1800, reactMs: 1800, threshold: 1.0, noise: 0.35, top: 3 },
-      veteran: { thinkMs: 1000, reactMs: 1300, threshold: 2.2, noise: 0.12, top: 1 },
-      warlord: { thinkMs: 600, reactMs: 600, threshold: 1.6, noise: 0, top: 1 } },
-    STREAK_MS: 4000,
-    FX: { fightLockPart: 1200 },
+    AUTOCARDS: { fullMs: 5800, level: 'veteran' },        // ×2 = 5000, then +800 ms for the hands-off gate (35–42 %)
+    AI: { rookie: { thinkMs: 3600, reactMs: 3600, threshold: 1.0, noise: 0.35, top: 3 },
+      veteran: { thinkMs: 2000, reactMs: 2600, threshold: 2.2, noise: 0.12, top: 1 },
+      warlord: { thinkMs: 1200, reactMs: 1200, threshold: 1.6, noise: 0, top: 1 } },
+    STREAK_MS: 8000,
+    FX: { fightLockPart: 2400 },
+    // small scheduler beats (rt.js): the AI's think jitter step (×0..4), a blocked engine call's retry, how long a step of
+    // a goto / chase order keeps it alive
+    BEATS: { thinkJitter: 200, errorHoldMs: 1000, orderKeepMs: 2000 },
     HAND: 4, DECK: 8
   };
   /** the 12 cards of the real-time pool (§2). type drop | spell | order | super; target: 'drop' (an empty own-half square),
@@ -267,8 +274,8 @@
     const ok = Array.isArray(list) && list.length === RT_V5.DECK && list.every(function (id, k) { return RT_CARDS[id] && list.indexOf(id) === k; });
     return (ok ? list : RT_DECKS.default).slice();
   }
-  /** the real-time lineups as cfg.setup: 'arena' = the full back rank + pawns on c d e f (12 v 12; the army cap is 16, so drops
-   *  have room); 'full' = the standard 16 v 16 (tests) */
+  /** the real-time lineups as cfg.setup: 'full' = the standard 16 v 16 (RT_V5.LINEUP since 2026-12-06); 'arena' = the full
+   *  back rank + pawns on c d e f (12 v 12, the V5 launch lineup; kept for tests and experiments) */
   function rtLineup(kind) {
     const back = 'RNBQKBNR', files = 'abcdefgh', pawns = kind === 'full' ? 'abcdefgh' : 'cdef', out = { p1: [], p2: [] };
     for (let c = 0; c < 8; c++) { out.p1.push({ sq: files[c] + '1', cls: back[c] }); out.p2.push({ sq: files[c] + '8', cls: back[c] }); }
