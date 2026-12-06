@@ -60,7 +60,7 @@ test('V5 merge: boardField maps every rt event onto BC.field (fights, casts, dro
   assert.deepStrictEqual(r.calls.filter(c => c[0] === 'emote').map(c => c[1] + ':' + c[2]), ['p2:gg', 'p1:wow'], 'the screen\'s emote keys map onto the field\'s');
   ev({ t: 'rtThreat', targetId: 'K1', attId: 'K2', on: true });
   const th = r.calls.filter(c => c[0] === 'threat');
-  assert.strictEqual(th.length, 2, 'the tether is drawn; the «!» stays on the ring overlay');
+  assert.strictEqual(th.length, 2, 'the lane flashes; the «!» stays on the ring overlay');
   ev({ t: 'rtOrder', side: 'p1', id: 'P1', state: 'fail' });
   assert.ok(r.calls.some(c => c[0] === 'float' && c[1] === 'P1' && c[2] === '?'), 'a failed order shows a grey «?»');
   const nb = r.calls.filter(c => c[0] === 'banner').length;

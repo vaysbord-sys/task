@@ -24,36 +24,38 @@ const I = BC.i18n;
 
 test('fx-field 1: the real-time timeline ends inside the sim lock (D.RT_V5.FIGHT.ms, else 1200) in every variant; impact before result', () => {
   const lock = X.lockMs();
-  assert.ok(lock >= 1000 && lock <= 1400, 'lock ' + lock);
-  [[false, false], [true, false], [false, true]].forEach(([rm, cp]) => {
-    const t = X.timeline('rt', rm, cp);
-    assert.equal(t.mode, 'rt');
-    Object.keys(t).forEach(k => { if (typeof t[k] === 'number') assert.ok(t[k] <= lock, 'rt ' + k + ' = ' + t[k] + ' (rm ' + rm + ', compact ' + cp + ')'); });
-    assert.ok(t.end <= lock);
+  assert.ok(lock >= 1000 && lock <= 3000, 'lock ' + lock);
+  [lock, 1200, 2400].forEach(L => [[false, false], [true, false], [false, true]].forEach(([rm, cp]) => {
+    const t = X.timeline('rt', rm, cp, L === lock ? undefined : L);
+    assert.equal(t.mode, 'rt'); assert.equal(t.lock, L);
+    Object.keys(t).forEach(k => { if (typeof t[k] === 'number' && k !== 'lock') assert.ok(t[k] <= L, 'rt ' + k + ' = ' + t[k] + ' (lock ' + L + ', rm ' + rm + ', compact ' + cp + ')'); });
+    assert.ok(t.end <= L);
     assert.ok(t.impact <= t.result && t.result <= t.end, 'impact → result → end');
     assert.ok(t.totals >= t.faces, 'totals after the faces');
-  });
-  // the table itself is never mutated by a variant
-  assert.equal(X.RT_T.tumble, 520); assert.equal(X.RT_T.end, 1200);
+  }));
+  // the table itself is never mutated by a variant (V5b: written for the doubled 2400 ms lock, scaled to the live one)
+  assert.equal(X.RT_T.tumble, 780); assert.equal(X.RT_T.end, 2400); assert.equal(X.RT_BASE, 2400);
 });
 
-test('fx-field 2: the Classic beats — tumble 0–900, totals + chips 900–1100 (chips 1.2 s), lunge 1100, impact 1200, move-in 1900–2060', () => {
+test('fx-field 2: the Classic beats (V5b ×1.5) — tumble 0–1350, totals + chips 1350–1650 (chips 1.8 s), lunge 1650, impact 1800, move-in 2850–3090', () => {
   const t = X.timeline('classic');
-  assert.equal(t.tumble, 900); assert.equal(t.faces, 900);
-  assert.ok(t.totals >= 900 && t.totals <= 1100, 'totals in 900–1100');
-  assert.equal(t.chipsMs, 1200);
-  assert.equal(t.lunge, 1100); assert.equal(t.impact, 1200);
-  assert.ok(t.result > t.impact && t.result <= 1900);
-  assert.equal(t.hop, 1900); assert.equal(t.end, 2060);
+  assert.equal(t.tumble, 1350); assert.equal(t.faces, 1350);
+  assert.ok(t.totals >= 1350 && t.totals <= 1650, 'totals in 1350–1650');
+  assert.equal(t.chipsMs, 1800);
+  assert.equal(t.lunge, 1650); assert.equal(t.impact, 1800);
+  assert.ok(t.result > t.impact && t.result <= 2850);
+  assert.equal(t.hop, 2850); assert.equal(t.end, 3090);
   // reduced motion: faces at once, totals at 150, no lunge / hit-stop, the result at 250
   const r = X.timeline('classic', true);
   assert.equal(r.tumble, 0); assert.equal(r.faces, 0); assert.equal(r.totals, 150); assert.equal(r.lunge, null); assert.equal(r.stop, 0);
   assert.equal(r.result, 250); assert.ok(r.end < t.end);
-  const rr = X.timeline('rt', true);
-  assert.equal(rr.end, 1200, 'reduced motion never changes the real-time lock');
-  // compact: no tumble, the faces at 0, totals at 200
-  const c = X.timeline('rt', false, true);
-  assert.equal(c.tumble, 0); assert.equal(c.faces, 0); assert.equal(c.totals, 200); assert.equal(c.compact, true);
+  const rr = X.timeline('rt', true, false, 2400);
+  assert.equal(rr.end, 2400, 'reduced motion never changes the real-time lock');
+  assert.equal(X.timeline('rt', true).end, X.lockMs());
+  // compact: no tumble, the faces at 0, the totals soon after
+  const c = X.timeline('rt', false, true, 2400);
+  assert.equal(c.tumble, 0); assert.equal(c.faces, 0); assert.equal(c.totals, 300); assert.equal(c.compact, true);
+  assert.equal(X.timeline('classic', false, true).totals, 200);
 });
 
 test('fx-field 3: compact mode starts when more than 3 fight visuals are live; pools hold 8 dice, 6 words, 4 puffs', () => {

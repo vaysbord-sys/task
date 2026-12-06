@@ -1,4 +1,4 @@
-/* field.css — V5 fights on the board (js/ui-field.js): d20 chips with totals over the squares, square tints, the tether,
+/* field.css — V5 fights on the board (js/ui-field.js): d20 chips with totals over the squares, the attack lane (attacker outline, crossed squares, dark-red target — no lines),
    result words, the K.O. puff, quip bubbles, banners, the "+1" flyer, King grace, threat marks, spell footprints, the
    real-time readiness rings and the Classic attack chip row. Team colours come from tokens.css. Transform + opacity only. */
 .b-fx .ff-die, .b-fx .ff-word, .b-fx .ff-bub, .b-fx .ff-puff, .b-fx .ff-threat, .b-fx .ff-dust{ will-change:transform, opacity; }
@@ -38,15 +38,36 @@
 /* the lower die steps aside for the other fight's (placeDice); a lost die never covers a total */
 .ff-die.lose{ z-index:5; } .ff-die.win{ z-index:7; }
 
-/* ---- square tints and the tether ---- */
-.ff-tint{ position:absolute; pointer-events:none; z-index:1; border-radius:4px; opacity:.55; }
-.ff-tint.att{ background:var(--hl-select); }
-.ff-tint.att[data-team="tk"]{ background:rgba(124,58,237,.38); } .ff-tint.att[data-team="mr"]{ background:rgba(255,159,28,.42); } .ff-tint.att[data-team="cn"]{ background:rgba(31,164,99,.4); }
-.ff-tint.def{ background:rgba(229,72,77,.45); }
-.ff-tether{ position:absolute; height:2px; margin-top:-1px; transform-origin:0 50%; z-index:4; pointer-events:none; background:var(--purple-hi); opacity:.75; border-radius:1px; }
-.ff-tether[data-team="tk"]{ background:var(--tk-hi); } .ff-tether[data-team="mr"]{ background:var(--mr); } .ff-tether[data-team="cn"]{ background:var(--cn-hi, #6EE7B7); }
-.ff-tether.arrow{ height:3px; background:linear-gradient(90deg, transparent, #fff 70%, var(--gold)); opacity:1; }
-.ff-tether.threat{ background:#ff3b3b; opacity:.5; }
+/* ---- who attacks whom: the lane of squares (V5b — no lines). Under the troops (.b-lanes sits right under .b-units), so the
+   pieces stay readable on their tinted squares. --lc = the attacker's army colour (r,g,b); --lh = its light rim. ---- */
+.b-lanes{ position:absolute; inset:0; pointer-events:none; z-index:1; }
+.ff-from, .ff-lane, .ff-tgt{ --lc:124,58,237; --lh:196,181,253; position:absolute; left:0; top:0; pointer-events:none; box-sizing:border-box; }
+.ff-from[data-team="mr"], .ff-lane[data-team="mr"]{ --lc:226,124,0; --lh:255,208,138; }
+.ff-from[data-team="cn"], .ff-lane[data-team="cn"]{ --lc:20,140,82; --lh:110,231,183; }
+.ff-from[data-team="npc"], .ff-lane[data-team="npc"]{ --lc:96,88,128; --lh:200,194,222; }
+/* the attacker's own square: a subtle outline */
+.ff-from{ z-index:2; border-radius:3px; background:rgba(var(--lc),.10); box-shadow:inset 0 0 0 2px rgba(var(--lc),.85), inset 0 0 0 3px rgba(var(--lh),.55); }
+/* the squares it crosses: a clear, quiet tint + a chevron toward the target (--dir); drawn from the attacker out. Hatched, so
+   a lane never reads as the flat army tint of an occupied square (board.css: .sq[data-occ]) */
+.ff-lane{ z-index:1; background:repeating-linear-gradient(135deg, rgba(var(--lc),.55) 0 4px, rgba(var(--lc),.22) 4px 9px);
+  box-shadow:inset 0 0 0 2px rgba(var(--lc),.9); animation:ffLaneIn .2s ease-out both; }
+.ff-lane::after{ content:''; position:absolute; left:50%; top:50%; width:28%; height:32%; background:#fff; clip-path:polygon(0 0, 100% 50%, 0 100%, 28% 50%);
+  transform:translate(-50%,-50%) rotate(var(--dir, 0deg)); filter:drop-shadow(0 0 1.5px rgba(var(--lc),1)); opacity:.92; }
+.ff-lane.lite{ background:repeating-linear-gradient(135deg, rgba(var(--lc),.34) 0 4px, rgba(var(--lc),.12) 4px 9px); }
+/* the attacked square: dark red, a strong rim — the one thing that never fades early */
+.ff-tgt{ z-index:3; border-radius:3px; background:rgba(122,15,23,.80); box-shadow:inset 0 0 0 3px #E8323F, inset 0 0 0 5px rgba(255,170,175,.35), 0 0 10px rgba(122,15,23,.55);
+  animation:ffTgtIn .18s ease-out both; }
+@keyframes ffLaneIn{ from{ opacity:0; } to{ opacity:1; } }
+@keyframes ffTgtIn{ from{ opacity:0; transform:scale(.86); } to{ opacity:1; transform:scale(1); } }
+/* the real-time threat telegraph: the same lane, lighter and short (one CSS run of THREAT_MS) */
+.ff-lane.threat, .ff-from.threat, .ff-tgt.threat{ animation:ffThrLane .7s ease-out both; }
+.ff-lane.threat{ background:repeating-linear-gradient(135deg, rgba(var(--lc),.26) 0 4px, rgba(var(--lc),.08) 4px 9px); box-shadow:inset 0 0 0 1px rgba(var(--lc),.5); }
+.ff-lane.threat::after{ opacity:.55; }
+.ff-from.threat{ background:none; box-shadow:inset 0 0 0 2px rgba(var(--lc),.55); }
+.ff-tgt.threat{ background:rgba(122,15,23,.42); box-shadow:inset 0 0 0 2px rgba(232,50,63,.8); }
+@keyframes ffThrLane{ 0%{ opacity:0; } 20%{ opacity:1; } 70%{ opacity:1; } 100%{ opacity:0; } }
+/* Recruit: the same lane; the target rim is gold (an offer, not a blow) */
+.ff-tgt.recruit{ background:rgba(120,82,8,.55); box-shadow:inset 0 0 0 3px var(--gold), 0 0 10px rgba(255,201,60,.45); }
 
 /* ---- result words and floats ---- */
 .ff-word{ position:absolute; left:0; top:0; transform:translate(-50%,-50%); z-index:8; pointer-events:none; white-space:nowrap; font:900 15px/1 var(--f-display); color:#fff; }
@@ -150,6 +171,8 @@
 html[data-motion="reduced"] .ff-bub, html[data-motion="reduced"] .ff-grace, html[data-motion="reduced"] .ff-threat, html[data-motion="reduced"] .ff-foot,
 html[data-motion="reduced"] .ff-dust, html[data-motion="reduced"] .ff-puff i, html[data-motion="reduced"] .b-ring.hold, html[data-motion="reduced"] .ff-chips{ animation:none; }
 @media (prefers-reduced-motion: reduce){ .ff-bub, .ff-grace, .ff-threat, .ff-foot, .ff-dust, .ff-puff i, .b-ring.hold, .ff-chips{ animation:none; } }
+html[data-motion="reduced"] .ff-lane, html[data-motion="reduced"] .ff-tgt, html[data-motion="reduced"] .ff-from{ animation:none; }
+@media (prefers-reduced-motion: reduce){ .ff-lane, .ff-tgt, .ff-from{ animation:none; } }
 
 /* the target of a Classic attack while the chip row is up (and during the 250 ms aim beat) */
 .sq.ff-aim { box-shadow: inset 0 0 0 3px var(--ff-aim, #ffd25a); }
