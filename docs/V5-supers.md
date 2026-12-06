@@ -113,16 +113,16 @@ Stronghold habit of a unit announcing itself. The `line` is the one-liner the su
 | Q | Komatsuhime | We're Closed / Закрыто! | ward · 3 | fx_shieldwall | "Not even for my father-in-law." / «Даже свёкру не открыла.» |
 | N1 | Ii Naomasa | Red Devil / Красный чёрт | dmg · 4 | fx_cleave | "Red armour hides the bruises." / «В красных доспехах синяков не видно.» |
 | N2 | Honda Tadakatsu | Dragonfly Cutter / Тонбокири | pierce · 2 | fx_pierce | "A dragonfly landed on it. Once." / «На него села стрекоза. Один раз.» |
-| B1 | Ōshima Unpachi | Still Got It / Глаз-алмаз | sure · 2 | fx_bullseye | "Ninety-three. Glasses not invented yet." / «Девяносто три. Очки ещё не изобрели.» |
+| B1 | Kuroda Kanbei | Calculated / Всё учтено | sure · 2 | fx_bullseye | "A year in a cell to think. Every shot counted." / «Год в темнице на раздумья. Всё рассчитано.» |
 | B2 | Hattori Hanzō | Nobody Saw That / Никто не видел | reroll · 2 | fx_smoke | "That miss? A ninja was never here." / «Промах? Ниндзя здесь не было.» |
 | R1 | Torii Mototada | Last Stand / Последний бой | dmg · 4 | fx_thunder | "Fushimi held. To the last man. Literally." / «Фусими стоял. До последнего. Буквально.» |
-| R2 | Sakai Tadatsugu | Shrimp Dance / Танец креветки | stun · 3 | fx_drum | "The enemy stops to watch. Mistake." / «Враг засмотрелся. Зря.» |
+| R2 | Katō Kiyomasa | Musha-gaeshi / Муся-гаэси | stun · 3 | fx_drum | "The wall curves out. Climbers fall back." / «Стена выгибается — и враг летит вниз.» |
 | P1 | Fukushima Masanori | First Spear / Первое копьё | aim · 2 | fx_charge | "First at Shizugatake. First here too." / «Первый при Сидзугатакэ. И тут первый.» |
-| P2 | Matsudaira Tadayoshi | No Orders Needed / Без приказа | aim · 2 | fx_charge | "Started Sekigahara early. In the fog." / «Начал Сэкигахару раньше всех. В тумане.» |
+| P2 | Yagyū Munenori | Life-Giving Sword / Меч жизни | aim · 2 | fx_charge | "The sword that gives life. Mostly to me." / «Меч, дарующий жизнь. В основном мне.» |
 | P3 | Ōkubo Hikozaemon | Told You So / Я же говорил! | exec · 1 | fx_hunt | "Wrote it all down. Will remind you." / «Всё записал. Ещё напомнит.» |
 | P4 | Kuroda Nagamasa | Join Our Side / Переходи к нам | stun · 3 | fx_drum | "Kobayakawa said yes. Eventually." / «Кобаякава согласился. В итоге.» |
-| P5 | Tōdō Takatora | Built It Myself / Сам построил | ward · 3 | fx_shieldwall | "Changed masters seven times. Walls, never." / «Сменил семь хозяев. Стены — ни разу.» |
-| P6 | Hosokawa Tadaoki | Tea Break / Чайная пауза | heal · 3 | fx_incense | "War can wait. The tea cannot." / «Война подождёт. Чай — нет.» |
+| P5 | Miyamoto Musashi | Two Heavens / Два неба | ward · 3 | fx_shieldwall | "Two swords: one strikes, one guards." / «Два меча: один бьёт, другой хранит.» |
+| P6 | Date Masamune | White Robes / Белые одежды | heal · 3 | fx_incense | "Dressed for death at Odawara. Walked out alive." / «Под Одаварой оделся к смерти. Ушёл живым.» |
 | P7 | Ikeda Terumasa | Storm by Lunch / Штурм к обеду | volley · 3 | fx_volley | "Gifu took a day. You take a turn." / «Гифу взял за день. Тебя — за ход.» |
 | P8 | Kobayakawa Hideaki | Change of Heart / Я передумал | reroll · 2 | fx_fate | "Er… whose side am I on? Again!" / «Э-э… а я за кого? Ещё раз!» |
 
@@ -131,21 +131,21 @@ Stronghold habit of a unit announcing itself. The `line` is the one-liner the su
 | slot | hero | super EN / RU | type · cost | VFX | line EN / RU |
 |---|---|---|---|---|---|
 | K | Ashoka | Peace Treaty / Мирный договор | ward · 3 | fx_shieldwall | "Peace, carved in stone. After Kalinga." / «Мир, высеченный в камне. После Калинги.» |
-| Q | Asandhimitra | Subtle Hint / Тонкий намёк | pierce · 2 | fx_pierce | "The chief queen does not repeat herself." / «Старшая царица не повторяет дважды.» |
+| Q | Sanghamitra | Across the Sea / Через море | pierce · 2 | fx_pierce | "Carried a tree across the sea. Reaches you too." / «Донесла дерево через море. Дотянется и до тебя.» |
 | N1 | Chandragupta Maurya | 500 Elephants / Пятьсот слонов | stun · 3 | fx_stomp | "Gave Seleucus 500. Kept the angry ones." / «Селевку отдал пятьсот. Злых оставил.» |
 | N2 | Bindusara | Foe-Slayer / Амитрагхата | dmg · 4 | fx_cleave | "It's literally his title." / «Это буквально его титул.» |
 | B1 | Chanakya | Plan B / План Б | reroll · 2 | fx_fate | "Also wrote plans C through Z." / «Планы от В до Я тоже готовы.» |
 | B2 | Radhagupta | Just Doing My Job / Долг службы | exec · 1 | fx_hunt | "Crowned one prince. Finishes the rest." / «Одного царевича короновал. Остальных добьёт.» |
-| R1 | Pushyagupta | The Dam Holds / Плотина держит | ward · 3 | fx_shieldwall | "Sudarshana lake. Built to last centuries." / «Озеро Сударшана. Строил на века.» |
-| R2 | Tushaspa | Open the Sluices / Открыть шлюзы | volley · 3 | fx_volley | "Irrigation, but aggressive." / «Орошение, но агрессивное.» |
+| R1 | Megasthenes | Walls of the Capital / Стены столицы | ward · 3 | fx_shieldwall | "570 towers, 64 gates. All in the book." / «570 башен, 64 ворот. Всё записано.» |
+| R2 | Porus | Porus's Elephants / Слоны Пора | volley · 3 | fx_volley | "Alexander remembered these elephants." / «Александр этих слонов запомнил.» |
 | P1 | Mahinda | The Middle Way / Срединный путь | sure · 2 | fx_bullseye | "Not a miss. Not a crit. Enlightened graze." / «Не промах, не крит. Просветлённое ранение.» |
-| P2 | Sanghamitra | Bodhi Sapling / Росток Бодхи | heal · 3 | fx_incense | "Carried a tree to Lanka. Carries you too." / «Донесла дерево до Ланки. Донесёт и тебя.» |
+| P2 | Durdhara | Mother's Gift / Дар матери | heal · 3 | fx_incense | "She gave her son his life. Gives you yours." / «Подарила сыну жизнь. Подарит и тебе.» |
 | P3 | Kunala | Lullaby / Колыбельная | stun · 3 | fx_drum | "Sings so well, enemies forget to move." / «Поёт так, что враг забывает ходить.» |
-| P4 | Tivala | Quiet Poke / Тихий тычок | aim · 2 | fx_charge | "The only prince named in stone. Pokes hard." / «Единственный царевич в надписи. Тычет больно.» |
+| P4 | Bhadrabahu | Foresight / Прозорливость | aim · 2 | fx_charge | "Saw a famine twelve years long. Sees your gap." / «Предвидел голод на двенадцать лет. Видит брешь.» |
 | P5 | Karuvaki | Gifts for All / Дары всем | volley · 3 | fx_volley | "Her edict lists the gifts. And the neighbours." / «В её указе — дары. И соседям достанется.» |
 | P6 | Dasharatha | Back to the Cave / Назад в пещеру | reroll · 2 | fx_smoke | "Gave away caves. Keeps one for retries." / «Раздарил пещеры. Одну оставил для повтора.» |
 | P7 | Samprati | Ahimsa, Mostly / Ахимса… почти | aim · 2 | fx_charge | "Non-violence. With exceptions." / «Ненасилие. С исключениями.» |
-| P8 | Vitashoka | King for a Week / Царь на неделю | dmg · 4 | fx_thunder | "Seven days on the throne. Make them count." / «Семь дней на троне. Надо успеть.» |
+| P8 | Rakshasa | Signet Ring / Перстень | dmg · 4 | fx_thunder | "Lost his ring. Found a new master. Hits hard." / «Потерял перстень, нашёл господина. Бьёт больно.» |
 
 ### Shu Han (Three Kingdoms, 3rd c.)
 
@@ -158,15 +158,15 @@ Stronghold habit of a unit announcing itself. The `line` is the one-liner the su
 | B1 | Zhuge Liang | Borrowed Arrows / Стрелы взаймы | volley · 3 | fx_volley | "Borrowed 100 000 from Cao Cao. Returning now." / «Занял у Цао Цао сто тысяч. Возвращаю.» |
 | B2 | Pang Tong | From the Ashes / Из пепла | reroll · 2 | fx_wind | "Phoenixes get a second try." / «Фениксу положена вторая попытка.» |
 | R1 | Zhang Fei | Bridge Roar / Рык на мосту | stun · 3 | fx_drum | "One shout at Changban. Army reconsidered." / «Один крик у Чанбаня — войско передумало.» |
-| R2 | Huang Zhong | Old, Not Blind / Стар, не слеп | sure · 2 | fx_bullseye | "Seventy at Dingjun. Still hits." / «Под Динцзюнем ему семьдесят. Попадает.» |
+| R2 | Huang Zhong | Old, Not Blind / Стар, не слеп | sure · 2 | fx_bullseye | "An old soldier at Dingjun. Still hits." / «Под Динцзюнем — старый солдат. Попадает.» |
 | P1 | Wei Yan | Shortcut / Короткий путь | pierce · 2 | fx_pierce | "The Ziwu plan, finally approved." / «План через Цзыу наконец одобрен.» |
 | P2 | Jiang Wei | Ninth Time Lucky / Девятый поход | reroll · 2 | fx_fate | "Eight northern campaigns. One more!" / «Восемь походов на север. Ещё один!» |
 | P3 | Guan Ping | Father's Shadow / Тень отца | ward · 3 | fx_shieldwall | "Dad's got the beard. I've got his back." / «У отца борода. У меня — его спина.» |
 | P4 | Ma Dai | I Dare! / Я посмею! | exec · 1 | fx_hunt | "Someone asked who dares. He did." / «Кто-то спросил, кто посмеет. Он посмел.» |
-| P5 | Liao Hua | Vanguard by Default / Я за главного | aim · 2 | fx_charge | "No great generals left. So: Liao Hua." / «Великих не осталось. Значит, Ляо Хуа.» |
-| P6 | Wang Ping | Fake Ambush / Ложная засада | stun · 3 | fx_drum | "Drums at Jieting. Nobody behind them." / «Барабаны у Цзетина. За ними — никого.» |
-| P7 | Zhang Ni | One Last March / Ещё один марш | dmg · 4 | fx_thunder | "Sick, old, marching anyway." / «Больной, старый — и всё равно в поход.» |
-| P8 | Deng Zhi | Words Land Too / Слово в цель | sure · 2 | fx_bullseye | "Talked Wu into peace. Talks you into a wound." / «Уговорил У на мир. Уговорит и на ранение.» |
+| P5 | Ma Su | Attack the Heart / Бей в сердце | aim · 2 | fx_charge | "Win hearts, not cities. This one is a heart." / «Покоряй сердца, не города. Это — сердце.» |
+| P6 | Fa Zheng | Now Is the Time / Час настал | stun · 3 | fx_drum | "At Dingjun he picked the moment. This is it." / «Под Динцзюнем он выбрал миг. Вот он.» |
+| P7 | Ma Liang | White Eyebrows / Белые брови | dmg · 4 | fx_thunder | "Best of five brothers. Hits like all five." / «Лучший из пяти братьев. Бьёт за всех пятерых.» |
+| P8 | Liu Shan | Too Happy to Miss / Не скучаю | sure · 2 | fx_bullseye | "Doesn't miss Shu. Doesn't miss you either." / «По Шу не скучает. И мимо не бьёт.» |
 
 Fallback: every other piece (campaign `west.*`, `nanda.*`, `legend.*`, `kalinga.*`, generic armies, unknown rid) →
 «Натиск» / Charge, cost 5, fx_charge, line = `sp.fx.v4`.

@@ -132,6 +132,9 @@
   function chronicle(st, cardId) { return (st.chronicle && st.chronicle[cardId]) || emptyChron(); }
   function deckCards(st) { return ROLES.map(function (r) { return st.deck[r] ? RO().card(st.deck[r]) : null; }); }
 
+  /** a card id from any save in its current form (heroes replaced in a later roster map to their successor) */
+  function cid(id) { var R = RO(); return R && R.canon ? R.canon(id) : id; }
+
   /** normalise any stored blob to the current schema (never throws) */
   function migrate(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return fresh();
@@ -142,10 +145,10 @@
       var cardsIn = src.cards || src.collection || {};
       Object.keys(cardsIn).forEach(function (id) {
         var e = cardsIn[id];
-        if (typeof e === 'number') v1.collection[id] = { count: Math.max(0, e - 1), level: 1 };
-        else if (e && typeof e === 'object') v1.collection[id] = { count: e.count, level: e.level };
+        if (typeof e === 'number') v1.collection[cid(id)] = { count: Math.max(0, e - 1), level: 1 };
+        else if (e && typeof e === 'object') v1.collection[cid(id)] = { count: e.count, level: e.level };
       });
-      (Array.isArray(src.deck) ? src.deck : []).forEach(function (id) { var c = RO().card(id); if (c) v1.deck[c.role] = id; });
+      (Array.isArray(src.deck) ? src.deck : []).forEach(function (id) { var c = RO().card(cid(id)); if (c) v1.deck[c.role] = c.id; });
       src = v1;
     }
     /* v1 normalisation (also defends against hand-edited / partial blobs and future versions) */
@@ -156,13 +159,15 @@
     st.profile.level = levelInfo(st.profile.xp).level;
     var col = {};
     Object.keys(src.collection || {}).forEach(function (id) {
-      var e = src.collection[id]; if (!RO().card(id) || !e) return;
-      col[id] = { count: int0(e.count), level: Math.min(ECON.maxHeroLevel, Math.max(1, Math.floor(num(e.level, 1)))) };
+      var e = src.collection[id], nid = cid(id); if (!RO().card(nid) || !e) return;
+      var got = { count: int0(e.count), level: Math.min(ECON.maxHeroLevel, Math.max(1, Math.floor(num(e.level, 1)))) };
+      if (col[nid]) got = { count: col[nid].count + got.count, level: Math.max(col[nid].level, got.level) };   // old + new id in one save
+      col[nid] = got;
     });
     st.collection = Object.keys(col).length ? col : starter;
     var deck = {};
     ROLES.forEach(function (r) {
-      var id = src.deck && src.deck[r], c = id && RO().card(id);
+      var id = src.deck && src.deck[r] && cid(src.deck[r]), c = id && RO().card(id);
       if (c && c.role === r && st.collection[id]) deck[r] = id;
       else {   // keep the deck legal: first owned card of that role
         var pick = Object.keys(st.collection).filter(function (k) { return RO().card(k).role === r; })[0];
@@ -171,15 +176,16 @@
     });
     st.deck = deck;
     Object.keys(src.chronicle || {}).forEach(function (id) {
-      var e = src.chronicle[id]; if (!RO().card(id) || !e) return;
+      var e = src.chronicle[id], nid = cid(id); if (!RO().card(nid) || !e || (nid !== id && src.chronicle[nid])) return;
       var ch = emptyChron();
       ['matches', 'wins', 'captures', 'deaths', 'supers', 'best'].forEach(function (k) { ch[k] = int0(e[k]); });
       ch.moment = e.moment && typeof e.moment === 'object' ? e.moment : (typeof e.moment === 'string' ? { text: e.moment } : null);
       ch.battles = (Array.isArray(e.battles) ? e.battles : []).slice(0, ECON.battlesKept);
-      st.chronicle[id] = ch;
+      st.chronicle[nid] = ch;
     });
     if (src.shop && typeof src.shop.date === 'string' && Array.isArray(src.shop.offers)) {
-      st.shop = { date: src.shop.date, offers: src.shop.offers.filter(function (o) { return o && RO().card(o.id); }) };
+      st.shop = { date: src.shop.date, offers: src.shop.offers.filter(function (o) { return o && RO().card(cid(o.id)); })
+        .map(function (o) { return cid(o.id) === o.id ? o : Object.assign({}, o, { id: cid(o.id) }); }) };
     }
     var s = src.stats || {};
     st.stats = { matches: int0(s.matches), wins: int0(s.wins), draws: int0(s.draws), losses: int0(s.losses), byGame: s.byGame && typeof s.byGame === 'object' ? s.byGame : {} };
