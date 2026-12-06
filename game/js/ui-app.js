@@ -815,7 +815,7 @@
     return rs;
   };
   /** the end of a real-time match: progress, the V6 barracks record, then the results screen (with the RT stats in meta.rt) */
-  M.finishRT = function (rs, meta) {
+  M.finishRT = function (rs, meta, opts) {
     var s = rs.s, o = rs.over || {}, won = o.winner === 'p1';
     meta = Object.assign({}, meta || {}, { rt: { stats: rs.stats.p1, foe: rs.stats.p2, reason: o.reason, score: o.score, t: rs.t } });
     progress.matches++;
@@ -829,6 +829,7 @@
         if (rec.ok) { BC.meta.save(rec.state); meta.v6 = { reward: rec.reward, levelUps: rec.levelUps, unlocks: rec.unlocks }; }
       } catch (e) { console.warn('v6 meta', e); }
     }
+    if (opts && opts.toHub) { go('hub', {}, { replace: true }); toast(T('menu.quitDone')); return; }   // V5b «Выйти из боя»
     var kos = {}; Object.keys(rs.stats.p1.mvp || {}).forEach(function (id) { kos[id] = rs.stats.p1.mvp[id]; });
     Object.keys(rs.stats.p2.mvp || {}).forEach(function (id) { kos[id] = rs.stats.p2.mvp[id]; });
     go('results', { state: s, human: 'p1', win: won, draw: false, stats: { kos: kos, attacks: 0 }, meta: meta, rankUps: [], tutorial: false,
@@ -1872,6 +1873,13 @@
         if (rec.ok) { BC.meta.save(rec.state); M.meta.v6 = { reward: rec.reward, levelUps: rec.levelUps, unlocks: rec.unlocks }; }
       } catch (e) { console.warn('v6 meta', e); }
     }
+    if (M._quitToHub) {                                        // V5b «Выйти из боя»: the loss is counted, the hub comes next
+      M._quitToHub = false; M.script = null;
+      clock.reset(null); M.state = null; M.guide = null;
+      go('hub', {}, { replace: true });
+      toast(T('menu.quitDone'));
+      return;
+    }
     var res = { state: s, human: human, win: won, draw: draw, stats: M.stats, meta: M.meta, rankUps: rankUps, tutorial: tutorial, unlockedCards: false,
       lossStreak: progress.lossStreak, kind: M.kind() };
     if (M.script && M.script.onFinish) { try { M.script.onFinish(res); } catch (e) { console.warn(e); } }
@@ -1885,6 +1893,15 @@
     if (s.turn !== side) s = Object.assign({}, E().clone(s), { turn: side });
     try { var r = E().apply(s, { type: 'surrender' }); M.state = r.state; M.after(); }
     catch (e) { console.error(e); }
+  };
+  /** V5b «Выйти из боя»: the match ends as a loss through the resign path (progress, streak, barracks record), then the hub
+   *  instead of the results screen. A match still in its prelude (the Kings' roll) is resigned the same way. */
+  M.quit = function () {
+    if (!M.state || M.state.over || M.script || M.lesson) { M.leave(); return; }
+    M.prelude = null;
+    M._quitToHub = true;
+    M.surrender();
+    if (M._quitToHub) { M._quitToHub = false; M.leave(); }        // the resign did not finish the match: never strand the player
   };
   M.leave = function (to) {
     M._aiToken++; M.busy = false;
@@ -2022,11 +2039,27 @@
     }
     return sq;
   }
-  /** BC.ui.menuPanel(ctx): the ☰ panel (U §1.2). ctx.kind: 'hub' | 'other' | 'match' | 'lesson' | 'campaign' | 'mission' */
+  /** V5b «Выйти из боя» / "Quit battle": a confirm sheet over the menu («the battle counts as a loss»); yes closes both and
+   *  runs onQuit (Classic: M.quit, real time: the screen's quit — both a loss, straight back to the hub). */
+  function quitBtn(menu, onQuit) {
+    return btn('dark', T('menu.quit'), function () { quitConfirm(function () { menu.close(); if (onQuit) onQuit(); }); }, { class: 'wide mp-quit', 'data-testid': 'menu-quit' });
+  }
+  function quitConfirm(onYes) {
+    var q = sheet({ cls: 'quit-layer', testid: 'quit-sheet' });
+    q.body.classList.add('quit-sheet');
+    q.body.appendChild(h('h2.sheet-title.stroke', T('menu.quit')));
+    q.body.appendChild(h('p.quit-ask', T('menu.quitAsk')));
+    q.body.appendChild(h('div.quit-row',
+      btn('dark', T('menu.quitNo'), function () { q.close(); }, { 'data-testid': 'quit-no' }),
+      btn('orange', T('menu.quitYes'), function () { q.close(); onYes(); }, { 'data-testid': 'quit-yes' })));
+    return q;
+  }
+  /** BC.ui.menuPanel(ctx): the ☰ panel (U §1.2). ctx.kind: 'hub' | 'other' | 'match' | 'lesson' | 'campaign' | 'mission' | 'rt' (ctx.onQuit) */
   function menuPanel(ctx) {
     ctx = ctx || {};
     if (hasDOM && document.querySelector('.menu-layer:not(.out)')) return null;
     var inMatch = ['match', 'lesson', 'campaign', 'mission'].indexOf(ctx.kind) >= 0 && !!M.state;
+    var inRT = ctx.kind === 'rt';                 // V5b: the real-time screen's ☰ (its driver pauses while any sheet is open)
     if (inMatch) M.pause();
     var s = sheet({ cls: 'menu-layer', panel: false, testid: 'menu-panel', onLang: fill, onClose: function () { if (inMatch) M.unpause(); if (ctx.onClose) ctx.onClose(); } });
     s.body.classList.add('menu-sheet');
@@ -2046,9 +2079,13 @@
         toggleMute(); snd.querySelector('.btn-label').textContent = T(settings.muted ? 'menu.soundOff' : 'menu.soundOn');
       }, { class: 'mp-half', 'data-testid': 'menu-sound' });
       var how = btn('purple', T('pause.howto'), function () { openHowto(); }, { class: 'mp-half' });
-      var set = btn('purple', T('set.title'), function () { if (!inMatch) s.close(); openSettings(inMatch); }, { class: 'mp-half' });
+      var set = btn('purple', T('set.title'), function () { if (!inMatch && !inRT) s.close(); openSettings(inMatch || inRT); }, { class: 'mp-half' });
       var ctxBlock = null;
-      if (inMatch) {
+      if (inRT) {
+        ctxBlock = h('div.mp-ctx');
+        ctxBlock.appendChild(btn('orange', T('btn.resume'), function () { s.close(); }, { class: 'wide big mp-resume', 'data-testid': 'resume' }));
+        ctxBlock.appendChild(quitBtn(s, ctx.onQuit));
+      } else if (inMatch) {
         ctxBlock = h('div.mp-ctx');
         ctxBlock.appendChild(btn('orange', T('btn.resume'), function () { s.close(); }, { class: 'wide big mp-resume', 'data-testid': 'resume' }));
         if (ctx.kind === 'lesson') {
@@ -2065,6 +2102,7 @@
             clearTimeout(sureT); s.close(); M.surrender();
           }, { class: 'wide', 'data-testid': 'surrender' });
           ctxBlock.appendChild(sur);
+          ctxBlock.appendChild(quitBtn(s, function () { M.quit(); }));
           ctxBlock.appendChild(h('button.textbtn', { type: 'button', 'data-testid': 'menu-home', onClick: function () { sound('tap'); s.close(); M.leave(); } }, T('btn.home')));
         }
       }

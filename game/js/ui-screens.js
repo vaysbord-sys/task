@@ -704,7 +704,7 @@
     if (rtm && !hot) info.appendChild(h('div.res-auto.res-rt', { 'data-testid': 'res-rt' },     // V5 real time: the reason, the eaten score and your card play
       h('div.res-auto-t', '♛ ' + T('rt.reason.' + (r.meta.rt.reason || 'time')) + (r.meta.rt.score ? ' · ' + T('rt.score') + ' ' + r.meta.rt.score.p1 + ' : ' + r.meta.rt.score.p2 : '')),
       h('div.res-auto-k', T('rt.res.cards') + ' ' + (rtm.cards || 0) + ' · ' + T('rt.res.orders') + ' ' + (rtm.orders || 0) + ' · ' + T('rt.res.best') + ' ' + (rtm.best || 0) +
-        ' · ' + T('rt.res.wasted') + ' ' + (rtm.wasted || 0))));
+        ' · ' + T('rt.res.wasted') + ' ' + Math.round(rtm.wasted || 0))));
     root.appendChild(info);
     root.appendChild(podium);
     var col = h('div.res-col');
