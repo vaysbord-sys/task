@@ -1,32 +1,34 @@
 {
- "note": "V5 Auto Battle event contract samples: BC.rt.run({seed:7, ai:{p1:null,p2:\"veteran\"}, human:[\"p1\"]}, {p1:\"good\"}). Every event has t (type) and at (sim ms). rtFight.ev carries the raw engine combat event (omitted here). rtCast uses sq for its centre.",
+ "note": "V5 Auto Battle event contract samples: BC.rt.run({seed:7, ai:{p1:null,p2:\"veteran\"}, human:[\"p1\"]}, {p1: \"good\" + {kind:\"pilot\",on:false} at 20 s and {kind:\"pilot\",on:true} at 30 s}). Every event has t (type) and at (sim ms). rtFight.ev carries the raw engine combat event (omitted here). rtCast uses sq for its centre. Pace ×2 slower and 16 v 16 since 2026-12-06.",
  "seed": 7,
- "hash": "24b00bfe",
+ "hash": "50879140",
  "over": {
-  "winner": "p2",
-  "reason": "regicide",
+  "winner": "p1",
+  "reason": "time",
   "score": {
-   "p1": 14,
-   "p2": 17
+   "p1": 19,
+   "p2": 14
   },
-  "t": 140400,
+  "t": 180000,
   "duel": null
  },
  "counts": {
   "rtPhase": 2,
-  "rtCard": 33,
-  "rtCast": 13,
-  "rtOrder": 43,
-  "rtMove": 178,
-  "rtThreat": 7,
-  "rtFight": 44,
-  "rtStreak": 15,
-  "rtScore": 28,
-  "rtDrop": 16,
-  "rtStatus": 41,
-  "rtBuff": 4,
+  "rtCard": 25,
+  "rtCast": 11,
+  "rtMove": 105,
+  "rtOrder": 59,
+  "rtFight": 47,
+  "rtStreak": 21,
+  "rtScore": 30,
+  "rtPilot": 2,
+  "rtDrop": 12,
+  "rtStatus": 36,
+  "rtBuff": 6,
+  "rtPromo": 4,
+  "rtThreat": 2,
+  "rtEmote": 2,
   "rtKingHit": 1,
-  "rtPromo": 1,
   "rtEnd": 1
  },
  "samples": {
@@ -63,8 +65,8 @@
    ],
    "hits": [
     {
-     "id": "p2-c7",
-     "sq": "c7",
+     "id": "p2-a7",
+     "sq": "a7",
      "side": "p2",
      "cls": "P",
      "effect": "dmg",
@@ -73,14 +75,34 @@
      "face": 19
     },
     {
-     "id": "p2-a8",
-     "sq": "a8",
+     "id": "p2-b7",
+     "sq": "b7",
      "side": "p2",
-     "cls": "R",
+     "cls": "P",
      "effect": "dmg",
      "dmg": 1,
      "killed": false,
      "face": 10
+    },
+    {
+     "id": "p2-c7",
+     "sq": "c7",
+     "side": "p2",
+     "cls": "P",
+     "effect": "dmg",
+     "dmg": 1,
+     "killed": false,
+     "face": 15
+    },
+    {
+     "id": "p2-a8",
+     "sq": "a8",
+     "side": "p2",
+     "cls": "R",
+     "effect": "none",
+     "dmg": 0,
+     "killed": false,
+     "face": 4
     },
     {
      "id": "p2-b8",
@@ -90,29 +112,19 @@
      "effect": "dmg",
      "dmg": 1,
      "killed": false,
-     "face": 15
+     "face": 9
     },
     {
      "id": "p2-c8",
      "sq": "c8",
      "side": "p2",
      "cls": "B",
-     "effect": "none",
-     "dmg": 0,
+     "effect": "dmg",
+     "dmg": 1,
      "killed": false,
-     "face": 4
+     "face": 15
     }
    ],
-   "at": 100
-  },
-  "rtOrder": {
-   "t": "rtOrder",
-   "side": "p1",
-   "id": "p1-a1",
-   "kind": "attack",
-   "to": "a8",
-   "targetId": "p2-a8",
-   "state": "queued",
    "at": 100
   },
   "rtMove": {
@@ -121,32 +133,35 @@
    "side": "p2",
    "from": "f7",
    "to": "f5",
-   "at": 600
+   "at": 1300
   },
-  "rtThreat": {
-   "t": "rtThreat",
-   "targetId": "p1-h1",
-   "attId": "p2-h8",
-   "on": true,
-   "at": 1000
+  "rtOrder": {
+   "t": "rtOrder",
+   "side": "p1",
+   "id": "p1-g1",
+   "kind": "attack",
+   "to": "g5",
+   "targetId": "p2-d8",
+   "state": "queued",
+   "at": 10100
   },
   "rtFight": {
    "t": "rtFight",
    "fightId": 1,
    "side": "p1",
-   "attId": "p1-a1",
-   "defId": "p2-a8",
-   "from": "a1",
-   "to": "a8",
-   "attCls": "R",
-   "defCls": "R",
+   "attId": "p1-g1",
+   "defId": "p2-d8",
+   "from": "h3",
+   "to": "g5",
+   "attCls": "N",
+   "defCls": "Q",
    "faces": [
-    5,
-    19
+    3,
+    5
    ],
    "totals": {
-    "att": 5,
-    "def": 19
+    "att": 3,
+    "def": 5
    },
    "mods": {
     "att": 0,
@@ -156,10 +171,10 @@
     "att": [],
     "def": []
    },
-   "band": "backfire",
-   "kind": "backfire",
-   "dmgDef": 0,
-   "dmgAtt": 1,
+   "band": "graze",
+   "kind": "wound",
+   "dmgDef": 1,
+   "dmgAtt": 0,
    "killedDef": false,
    "killedAtt": false,
    "movedIn": false,
@@ -167,80 +182,101 @@
    "super": null,
    "king": false,
    "kingHp": null,
-   "lockMs": 1200,
-   "at": 2400
+   "lockMs": 2400,
+   "at": 11100
   },
   "rtStreak": {
    "t": "rtStreak",
    "side": "p1",
    "n": 2,
-   "at": 6100
+   "at": 11500
   },
   "rtScore": {
    "t": "rtScore",
-   "p1": 2,
+   "p1": 3,
    "p2": 0,
-   "at": 6100
+   "at": 11500
+  },
+  "rtPilot": {
+   "t": "rtPilot",
+   "side": "p1",
+   "on": false,
+   "at": 20100
   },
   "rtDrop": {
    "t": "rtDrop",
    "side": "p2",
    "cls": "R",
-   "to": "a7",
+   "to": "f6",
    "id": "p2-r1",
-   "landMs": 600,
-   "at": 13300
+   "landMs": 1200,
+   "wave": false,
+   "at": 25200
   },
   "rtStatus": {
    "t": "rtStatus",
    "id": "p2-r1",
    "st": "land",
    "on": true,
-   "until": 13900,
-   "at": 13300
+   "until": 26400,
+   "at": 25200
   },
   "rtBuff": {
    "t": "rtBuff",
    "side": "p2",
    "kind": "hunt",
-   "until": 26700,
+   "until": 50600,
    "targetId": "p1-d1",
-   "at": 18700
-  },
-  "rtKingHit": {
-   "t": "rtKingHit",
-   "side": "p1",
-   "hp": 1,
-   "graceUntil": 46600,
-   "at": 44600
+   "at": 34600
   },
   "rtPromo": {
    "t": "rtPromo",
-   "id": "p2-f7",
-   "cls": "Q",
-   "sq": "g1",
-   "at": 46900
+   "id": "p2-c7",
+   "cls": "R",
+   "sq": "d2",
+   "at": 67300
+  },
+  "rtThreat": {
+   "t": "rtThreat",
+   "targetId": "p1-a1",
+   "attId": "p2-r2",
+   "on": true,
+   "at": 123000
+  },
+  "rtEmote": {
+   "t": "rtEmote",
+   "side": "p2",
+   "key": "haha",
+   "ai": true,
+   "at": 153200
+  },
+  "rtKingHit": {
+   "t": "rtKingHit",
+   "side": "p2",
+   "hp": 1,
+   "graceUntil": 164800,
+   "at": 154800
   },
   "rtEnd": {
    "t": "rtEnd",
-   "winner": "p2",
-   "reason": "regicide",
+   "winner": "p1",
+   "reason": "time",
    "score": {
-    "p1": 14,
-    "p2": 17
+    "p1": 19,
+    "p2": 14
    },
    "stats": {
     "p1": {
-     "cards": 18,
-     "kills": 14
+     "cards": 11,
+     "kills": 19
     },
     "p2": {
-     "cards": 15,
-     "kills": 18
+     "cards": 14,
+     "kills": 14
     }
    },
    "duel": null,
-   "at": 140400
+   "at": 180000
   }
  }
 }

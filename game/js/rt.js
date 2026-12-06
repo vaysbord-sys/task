@@ -6,13 +6,19 @@
  *
  * API
  *   create(cfg) → rs           cfg = {seed, armies:{p1,p2}, ai:{p1:null|level, p2:level}, human:['p1'], decks:{p1:[8],p2:[8]},
- *                              autoCards:'guard'|'off', lineup:'arena'|'full'}
- *   step(rs, inputs) → {rs, events}     exactly one tick; inputs = [{tick?, seq?, side, kind:'card'|'order'|'cancel'|'hold'|'emote', …}]
+ *                              autoCards:'guard'|'off', lineup:'arena'|'full', pilot:{p1?:bool, p2?:bool}}
+ *   step(rs, inputs) → {rs, events}     exactly one tick; inputs = [{tick?, seq?, side, kind:'card'|'order'|'cancel'|'hold'|
+ *                              'emote'|'pilot', …}]
  *   run(cfg, policies, ms, o) → {rs, events}   headless; policies[side](rs, side) → inputs for this tick
  *   hash(rs)  validate(rs, input) → reason|null  cardTargets(rs, side, cardId)  brain(rs, id, level)
- *   elixir(rs, side)  hand(rs, side) → {cards:[4], next}  orderFor(rs, id)  ready(rs, id) → 0..1
+ *   elixir(rs, side)  hand(rs, side) → {cards:[4], next}  orderFor(rs, id)  ready(rs, id) → 0..1  pilot(rs, side) → bool
+ * The pilot (play auto / manual): rs.pilot = {p1:true, p2:true} (cfg.pilot may start a human side at false). Input
+ *   {kind:'pilot', side, on} flips it (logged like any human input, so a replay agrees; also taken in the countdown); an AI
+ *   side is always on. With the pilot off a side's pieces take NO autonomous action — a piece acts only on a player order
+ *   (move / attack / chase / goto) once ready; the full-bar auto-cards and the King's emergency Wall are off; cards are played
+ *   by hand. Event rtPilot {side, on}.
  * Events (each {t, at}): rtMove rtFight rtDrop rtCast rtCard rtOrder rtBuff rtStatus rtThreat rtKingHit rtPhase rtStreak
- *   rtScore rtEmote rtEnd (the V5 contract, §12.1). rtCast carries its centre as `sq` (`at` is the time stamp of every event).
+ *   rtScore rtEmote rtPilot rtEnd (the V5 contract, §12.1). rtCast carries its centre as `sq` (`at` is the time stamp of every event).
  * A replay is the seed + the HUMAN input log (rs.log); the AI is recomputed deterministically. */
 (function (root, factory) {
   var api = factory(root.BC || (typeof require === 'function' ? requireAll() : {}));
@@ -28,6 +34,7 @@
   function E() { return BC.engine; }
   function D() { return BC.data; }
   function R() { return BC.data.RT_V5; }
+  function beat(k, dflt) { var B = R().BEATS; return B && B[k] != null ? B[k] : dflt; }
   function U() { return BC.util; }
   var AIRT_ = null;
   function AIRT() {
@@ -50,12 +57,13 @@
     for (var k = a.length - 1; k > 0; k--) { var j = hash32(seed, k, 0x51) % (k + 1); var t = a[k]; a[k] = a[j]; a[j] = t; }
     return a;
   }
-  /** the seeded queue of a deck: rerolled until the opening hand (first 4) holds a card costing ≤ 3 */
+  /** the seeded queue of a deck: rerolled until the opening hand (first 4) holds a card costing ≤ 3 that is not a drop (the
+   *  armies start full at 16, so a drop card waits for the first losses) */
   function openQueue(deck, seed) {
     var C = D().RT_CARDS, q = deck;
     for (var n = 0; n < 24; n++) {
       q = seededShuffle(deck, (seed + n * 0x9E37) >>> 0);
-      if (q.slice(0, R().HAND).some(function (id) { return C[id].cost <= 3; })) return q;
+      if (q.slice(0, R().HAND).some(function (id) { return C[id].cost <= 3 && C[id].type !== 'drop'; })) return q;
     }
     return q;
   }
@@ -77,10 +85,11 @@
       hand: {}, ai: { p1: null, p2: null }, auto: { p1: { fullSince: null }, p2: { fullSince: null } },
       streak: { p1: [], p2: [] }, score: { p1: 0, p2: 0 }, last: { p1: null, p2: null },
       stats: { p1: stats0(), p2: stats0() }, log: [], errors: 0, pol: { p1: {}, p2: {} },
-      lastClash: 0, emo: { p1: -1e9, p2: -1e9 }
+      lastClash: 0, emo: { p1: -1e9, p2: -1e9 }, pilot: { p1: true, p2: true }
     };
     SIDES.forEach(function (side, k) {
       var lvl = cfg.ai[side];
+      if (!lvl && cfg.pilot && cfg.pilot[side] === false) rs.pilot[side] = false;   // an AI side is always on
       var deck = D().rtDeck(decks[side] || (lvl && D().RT_DECKS[lvl]) || D().RT_DECKS.default);
       rs.hand[side] = openQueue(deck, (cfg.seed ^ 0x48A4D ^ (k + 1)) >>> 0);
       if (lvl) rs.ai[side] = { level: lvl, nextThinkAt: 0, pending: null };
@@ -100,6 +109,8 @@
   function elixir(rs, side) { var X = R().ELIXIR; return Math.min(X.max, Math.floor(rs.elix[side] / X.regenMs)); }
   function handOf(rs, side) { var q = rs.hand[side]; return { cards: q.slice(0, R().HAND), next: q[R().HAND] || null }; }
   function fast(rs) { return rs.phase === 'double' || rs.phase === 'ot'; }
+  /** is the side on autopilot (its pieces act on their own)? true unless a human turned it off */
+  function pilot(rs, side) { return !(rs.pilot && rs.pilot[side] === false); }
   function durFor(rs, p) {
     var X = R(), d = X.READY[p.cls] || 2000;
     if (fast(rs)) d *= X.TEMPO_K;
@@ -303,7 +314,7 @@
         if (d === 2) pull.push({ id: p.id, i: i });
       });
       bf.wallPull = pull.slice(0, B.wallPull).map(function (x) { return x.id; });
-      bf.wallPull.forEach(function (id) { var b = rs.bars[id]; if (b) b.readyAt = Math.min(b.readyAt, rs.t + 200); });
+      bf.wallPull.forEach(function (id) { var b = rs.bars[id]; if (b) b.readyAt = Math.min(b.readyAt, rs.t + (B.wallPullMs || 400)); });
       ev(rs, out, { t: 'rtBuff', side: side, kind: 'wall', until: bf.wall, targetId: null });
     } else if (card === 'super') {
       E().rt.setSuper(rs.s, inp.targetId, true);
@@ -415,7 +426,7 @@
     var a = Object.assign({}, act, { t: Math.max(0, rs.t) });
     var r;
     try { r = E().apply(rs.s, a, { rt: true, side: side }); }
-    catch (e) { rs.errors++; rs.lastError = { t: rs.t, type: act.type, msg: String(e && e.message || e) }; if (act.id || act.from) { var p = act.from ? rs.s.board[idx(rs.s, act.from)] : null; var b = p && rs.bars[p.id]; if (b) b.hold = rs.t + 500; } return null; }
+    catch (e) { rs.errors++; rs.lastError = { t: rs.t, type: act.type, msg: String(e && e.message || e) }; if (act.id || act.from) { var p = act.from ? rs.s.board[idx(rs.s, act.from)] : null; var b = p && rs.bars[p.id]; if (b) b.hold = rs.t + beat('errorHoldMs', 1000); } return null; }
     rs.s = r.state;
     pushBuffs(rs);
     post(rs, r.events, side, out);
@@ -493,7 +504,11 @@
     rs.tick++; rs.t += X.TICK;
     if (rs.phase === 'count') {
       if (rs.t >= 0) { rs.t = 0; rs.phase = 'normal'; ev(rs, out, { t: 'rtPhase', phase: 'normal' }); }
-      else return { rs: rs, events: out };
+      else {
+        // the countdown takes only the pilot switch (the play auto / manual toggle may be flipped before the start)
+        (inputs || []).forEach(function (inp) { if (inp && inp.kind === 'pilot') input(rs, inp, out, true); });
+        return { rs: rs, events: out };
+      }
     }
     var pri = priSide(rs);
     // 2. human inputs, (tick, seq) order, same-tick conflicts by pri
@@ -525,9 +540,10 @@
     var X = R();
     if (!inp || rs.over) return false;
     var why = validate(rs, inp);
-    if (why) { if (inp.kind === 'order' || inp.kind === 'card') ev(rs, out, { t: 'rtReject', side: inp.side, kind: inp.kind, why: why, card: inp.card || null, id: inp.id || null }); return false; }
+    if (why) { if (inp.kind === 'order' || inp.kind === 'card' || inp.kind === 'pilot') ev(rs, out, { t: 'rtReject', side: inp.side, kind: inp.kind, why: why, card: inp.card || null, id: inp.id || null }); return false; }
     if (logIt && !inp.ai && !inp.auto) rs.log.push(Object.assign({ tick: rs.tick }, inp));
-    if (inp.kind === 'card') playCard(rs, inp, out);
+    if (inp.kind === 'pilot') setPilot(rs, inp.side, inp.on, out);
+    else if (inp.kind === 'card') playCard(rs, inp, out);
     else if (inp.kind === 'order') addOrder(rs, inp, out);
     else if (inp.kind === 'cancel') { var o = rs.orders[inp.id]; if (o) endOrder(rs, o, 'cancel', out); }
     else if (inp.kind === 'hold') {
@@ -542,7 +558,27 @@
     if (inp.kind === 'card') return cardWhy(rs, inp);
     if (inp.kind === 'order' || inp.kind === 'hold' || inp.kind === 'cancel') return orderWhy(rs, inp);
     if (inp.kind === 'emote') return ['wp', 'haha', 'whoa', 'bring'].indexOf(inp.key) >= 0 ? null : 'emote';
+    if (inp.kind === 'pilot') {
+      if (rs.over) return 'over';
+      if (typeof inp.on !== 'boolean') return 'pilot';
+      if (rs.ai[inp.side] && !inp.on) return 'aiPilot';                 // the AI side is always on autopilot
+      return null;
+    }
     return 'kind';
+  }
+  /** the pilot switch: on = the pieces act on their own (the default); off = manual, orders only. Clears the side's
+   *  full-bar timer, threat telegraphs and idle holds so the new mode starts clean. */
+  function setPilot(rs, side, on, out) {
+    if (!rs.pilot) rs.pilot = { p1: true, p2: true };
+    rs.pilot[side] = !!on;
+    rs.auto[side].fullSince = null;
+    rs.s.board.forEach(function (p) {
+      if (!p || p.side !== side) return;
+      var b = rs.bars[p.id]; if (!b) return;
+      if (b.pre) ev(rs, out, { t: 'rtThreat', targetId: b.pre.targetId, attId: p.id, on: false });
+      b.pre = null; if (b.hold > rs.t) b.hold = 0;
+    });
+    ev(rs, out, { t: 'rtPilot', side: side, on: !!on });
   }
   function aiCards(rs, side, out) {
     var A = AIRT(), st = rs.ai[side], L = R().AI[st.level] || R().AI.veteran;
@@ -553,14 +589,14 @@
       if (!cardWhy(rs, inp)) playCard(rs, inp, out);
     }
     if (!st.pending && rs.t >= st.nextThinkAt) {
-      st.nextThinkAt = rs.t + L.thinkMs + Math.round((hash32(rs.cfg.seed ^ 0xA1C4, rs.tick, side === 'p1' ? 1 : 2) % 5) * 100);
+      st.nextThinkAt = rs.t + L.thinkMs + Math.round((hash32(rs.cfg.seed ^ 0xA1C4, rs.tick, side === 'p1' ? 1 : 2) % 5) * beat('thinkJitter', 200));
       var pick = A.cards(rs, side, st.level);
       if (pick) st.pending = { card: pick.card, sq: pick.sq || null, targetId: pick.targetId || null, readyAt: rs.t + (pick.urgent ? Math.round(L.reactMs / 2) : L.reactMs) };
     }
   }
   function leakGuard(rs, side, out) {
     var X = R(), au = rs.auto[side];
-    if (rs.cfg.autoCards === 'off' || rs.phase === 'count') { au.fullSince = null; return; }
+    if (rs.cfg.autoCards === 'off' || rs.phase === 'count' || !pilot(rs, side)) { au.fullSince = null; return; }
     var A = AIRT();
     // King at 1 ❤ and threatened, Wall in hand → Wall at once
     var s = rs.s, ki = E()._.kingIdx(s, side);
@@ -629,6 +665,7 @@
         else return { wait: true };
       } else { oa.o.blockedAt = null; return { act: oa.act, manual: true, o: oa.o, keep: !!oa.keep }; }
     }
+    if (!pilot(rs, side)) return null;                                 // manual play: no free swings, no brain
     var meI = findI(rs.s, id), me = meI >= 0 ? rs.s.board[meI] : null;
     var hurtKing = !!(me && me.cls === 'K' && me.hp < Math.max(2, me.maxHp || 2));   // a wounded King never takes a free swing
     if (!hurtKing && bf.hunt && bf.hunt.until > rs.t && bf.hunt.free > 0) {
@@ -650,6 +687,7 @@
       var b = rs.bars[p.id];
       if (!b || b.readyAt > t || b.hold > t) return;
       if (locked(rs, p.id) || bound(rs, p.id) || landing(rs, p.id)) return;
+      if (!pilot(rs, p.side) && !rs.orders[p.id]) return;               // manual play: only pieces with an order act
       lists[p.side].push({ id: p.id, at: b.readyAt });
     });
     SIDES.forEach(function (side) { lists[side].sort(function (a, b) { return (a.at - b.at) || (a.id < b.id ? -1 : 1); }); });
@@ -695,7 +733,7 @@
     if (a.type === 'attack' && act.super) { if (rs.st[id]) rs.st[id].super = 0; }
     if (pk.free === 'hunt') { var h = rs.buffs[side].hunt; if (h) h.free--; }
     if (pk.manual && pk.o) {
-      if (pk.keep && np && rs.orders[id] === pk.o) { pk.o.until = Math.max(pk.o.until, rs.t + 1000); }
+      if (pk.keep && np && rs.orders[id] === pk.o) { pk.o.until = Math.max(pk.o.until, rs.t + beat('orderKeepMs', 2000)); }
       else endOrder(rs, pk.o, 'done', out);
     }
     return true;
@@ -705,7 +743,7 @@
     var A = AIRT(); if (!A || rs.over) return;
     var s = rs.s;
     s.board.forEach(function (p) {
-      if (!p || p.npc) return;
+      if (!p || p.npc || !pilot(rs, p.side)) return;                   // a manual side never picks on its own
       var b = rs.bars[p.id]; if (!b) return;
       var r = ready(rs, p.id);
       if (r < 0.85 || b.pre !== null || locked(rs, p.id) || bound(rs, p.id)) return;
@@ -786,7 +824,7 @@
     var s = rs.s, board = [];
     s.board.forEach(function (p, i) { if (p) board.push([i, p.id, p.cls, p.side, p.hp, p.m3 ? p.m3.st.bound : 0, p.m3 && p.m3.rtSuper ? 1 : 0]); });
     var str = canon({ t: rs.t, ph: rs.phase, b: board, bars: rs.bars, lock: rs.lock, resv: rs.resv, st: rs.st, gr: rs.grace, or: rs.orders, ho: rs.hold,
-      bu: rs.buffs, el: rs.elix, tk: rs.tokens, hd: rs.hand, sc: rs.score, ai: rs.ai, ply: s.ply, over: rs.over ? [rs.over.winner, rs.over.reason] : null });
+      bu: rs.buffs, el: rs.elix, tk: rs.tokens, hd: rs.hand, sc: rs.score, ai: rs.ai, pi: rs.pilot, ply: s.ply, over: rs.over ? [rs.over.winner, rs.over.reason] : null });
     var h = 0x811C9DC5;
     for (var k = 0; k < str.length; k++) { h ^= str.charCodeAt(k); h = Math.imul(h, 0x01000193) >>> 0; }
     return ('0000000' + h.toString(16)).slice(-8);
@@ -797,6 +835,6 @@
     create: create, step: step, run: run, hash: hash, validate: validate, cardTargets: cardTargets, brain: brain, surrender: surrender,
     elixir: elixir, hand: handOf, orderFor: orderFor, orderKind: orderKind, ready: ready, candidates: candidates, durFor: durFor,
     locked: locked, landing: landing, bound: bound, reserved: reserved, inGrace: inGrace, liveFights: liveFights, armySize: armySize,
-    other: other, canon: canon
+    other: other, canon: canon, pilot: pilot
   } };
 });

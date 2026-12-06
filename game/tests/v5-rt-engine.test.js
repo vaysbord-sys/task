@@ -16,14 +16,23 @@ function clear(s) { for (let i = 0; i < s.board.length; i++) { const p = s.board
 function find(s, f) { for (let i = 0; i < s.board.length; i++) if (s.board[i] && f(s.board[i])) return { p: s.board[i], sq: U.idxToSq(i, s.size), i }; return null; }
 function apply(s, act, side) { return E.apply(s, Object.assign({ t: 1000 }, act), { rt: true, side }); }
 
-test('cfg.rt: tier v4, mech v3, brawl phase, arena lineup (back rank + c–f pawns), no draw clock', () => {
+test('cfg.rt: tier v4, mech v3, brawl phase, full chess armies (16 v 16, the standard setup), no draw clock', () => {
   const rs = fresh(1), s = rs.s;
   assert.equal(s.cfg.tier, 'v4'); assert.equal(s.cfg.mech, 'v3');
   assert.equal(s.cfg.rt.v, 5);
   assert.equal(s.m3.phase, 'brawl');
+  assert.equal(D.RT_V5.LINEUP, 'full');
   const p1 = s.board.filter(p => p && p.side === 'p1'), p2 = s.board.filter(p => p && p.side === 'p2');
-  assert.equal(p1.length, 12); assert.equal(p2.length, 12);
-  assert.equal(p1.filter(p => p.cls === 'P').length, 4);
+  assert.equal(p1.length, 16); assert.equal(p2.length, 16);
+  assert.equal(p1.filter(p => p.cls === 'P').length, 8);
+  assert.equal(p2.filter(p => p.cls === 'P').length, 8);
+  ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].forEach((f, k) => {
+    assert.equal(at(s, f + '2').cls, 'P'); assert.equal(at(s, f + '7').cls, 'P');
+    assert.equal(at(s, f + '1').cls, 'RNBQKBNR'[k]); assert.equal(at(s, f + '8').cls, 'RNBQKBNR'[k]);
+  });
+  // the V5 launch lineup is still there on request
+  const arena = RT.create({ seed: 1, lineup: 'arena' }).s.board.filter(p => p && p.side === 'p1');
+  assert.equal(arena.length, 12);
   assert.equal(find(s, p => p.cls === 'K' && p.side === 'p1').p.hp, 2, 'the King has 2 ❤');
 });
 
@@ -44,6 +53,9 @@ test('rt apply: either side may act in any order; no turn change, ply and dieK a
 
 test('rt drops: own half, empty, not next to the enemy King, no pawn on the last rank, Queen cap; free (no gold)', () => {
   const rs = fresh(4), s = rs.s;
+  // a full army (16) has no room: every drop card is refused with a reason the UI shows (rt.reject.armyFull)
+  ['pawn', 'knight', 'rook', 'queen'].forEach(id => assert.equal(RT.cardTargets(rs, 'p1', id).reason, 'armyFull', id));
+  s.board[U.sqToIdx('a2', s.size)] = null;                                  // the first loss opens a slot
   assert.ok(RT.cardTargets(rs, 'p1', 'pawn').list.length > 0);
   const k2 = find(s, p => p.cls === 'K' && p.side === 'p2');
   assert.ok(E.rt.dropWhy(s, 'p1', 'N', 'e7'), 'enemy half refused');

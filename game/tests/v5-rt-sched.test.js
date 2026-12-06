@@ -183,14 +183,21 @@ test('no peek: the AI card brain ignores the opponent hand and elixir', () => {
   assert.equal(JSON.stringify(A.cards(rs, 'p2', 'veteran')), before);
 });
 
-test('event contract: a fresh seed-7 run emits every event type in tests/fixtures/rt-events.json with the same fields', () => {
+test('event contract: a fresh seed-7 run (good play, the pilot off at 20 s and on at 30 s) emits every event type in tests/fixtures/rt-events.json with the same fields', () => {
   const fx = require('./fixtures/rt-events.json');
-  const r = RT.run({ seed: 7, ai: { p1: null, p2: 'veteran' }, human: ['p1'] }, { p1: 'good' });
+  const pol = (rs, side) => {
+    const out = A.policies.good(rs, side);
+    if (rs.t === 20000) out.push({ kind: 'pilot', on: false });
+    if (rs.t === 30000) out.push({ kind: 'pilot', on: true });
+    return out;
+  };
+  const r = RT.run({ seed: 7, ai: { p1: null, p2: 'veteran' }, human: ['p1'] }, { p1: pol });
   const first = {};
   r.events.forEach(e => { if (!first[e.t]) first[e.t] = e; });
   Object.keys(fx.samples).forEach(t => {
     assert.ok(first[t], 'event type ' + t);
     Object.keys(fx.samples[t]).forEach(k => assert.ok(k in first[t], t + '.' + k));
   });
-  ['rtFight', 'rtMove', 'rtDrop', 'rtCast', 'rtCard', 'rtScore', 'rtEnd'].forEach(t => assert.ok(fx.samples[t], 'fixture has ' + t));
+  ['rtFight', 'rtMove', 'rtDrop', 'rtCast', 'rtCard', 'rtScore', 'rtPilot', 'rtEnd'].forEach(t => assert.ok(fx.samples[t], 'fixture has ' + t));
+  assert.deepEqual(Object.keys(fx.samples.rtPilot).sort(), ['at', 'on', 'side', 't']);
 });

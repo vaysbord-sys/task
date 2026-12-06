@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 /* TIMURAJI · real-time Auto Battle balance sim (V5 §11): node tools/rt-sim.js [seeds=40] [player=handsOff] [ai=veteran]
  * Prints the match shape (first contact, K.O.s, King kills, double tempo, overtime, duel, live fights) and the win rate of the
- * player policy against the AI level. Knobs are D.RT_V5 (js/data.js); never the dice bands, the King's 2 ❤ or the score. */
+ * player policy against the AI level. Knobs are D.RT_V5 (js/data.js); never the dice bands, the King's 2 ❤ or the score.
+ * Since 2026-12-06 (×2 slower pace, 16 v 16) the gate rows pool 3 × 150 seeds: bases 5 / 77777 / 123456 (5th argument). */
 'use strict';
 const path = require('path');
 require(path.join(__dirname, '..', 'tests', 'load.js'));
 const RT = require(path.join(__dirname, '..', 'js', 'rt.js')).rt;
 require(path.join(__dirname, '..', 'js', 'ai-rt.js'));
 // RTV5='{"TOKENS":{"ms":1100}}' node tools/rt-sim.js … tries a knob without editing data.js
+function RT_V5() { return require(path.join(__dirname, '..', 'js', 'data.js')).data.RT_V5; }
 function merge(a, b) { for (const k in b) { if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && a[k]) merge(a[k], b[k]); else a[k] = b[k]; } }
 if (process.env.RTV5) merge(require(path.join(__dirname, "..", "js", "data.js")).data.RT_V5, JSON.parse(process.env.RTV5));
 
@@ -26,7 +28,7 @@ function sim(n, player, ai, base) {
     out.reasons[o.reason] = (out.reasons[o.reason] || 0) + 1;
     out.kos.push(o.score.p1, o.score.p2);
     if (contact != null) out.contact.push(contact / 1000);
-    if (r.rs.t >= 120000) out.dbl++;
+    if (r.rs.t >= RT_V5().CLOCK.doubleAt) out.dbl++;
     out.cards.push(r.rs.stats.p1.cards, r.rs.stats.p2.cards);
     out.len.push(r.rs.t / 1000);
     out.errors += r.rs.errors;
