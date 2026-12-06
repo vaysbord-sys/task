@@ -284,12 +284,17 @@
     games.innerHTML = '';
     games.appendChild(ui().icon('dice', 'mode-ic'));
     games.appendChild(h('span.btn-label.stroke', T('hub.games')));
+    // Hybrid Auto: the GAME MODE choice before the match — [♟ Classic] [⚡ Hybrid Auto], what it means under it
+    var playD = h('small.play-d', { 'data-testid': 'play-d' }, T('play.' + A().normPlay(A().settings.play) + '.d'));
+    var playRow = h('div.hub-play', ui().playSeg('hub-playseg'), playD);
+    ui().live(playD, 'bc:play', function () { playD.textContent = T('play.' + A().normPlay(A().settings.play) + '.d'); });
     var center = h('div.hub-center.hub-thumb',
       diff,
       play,
       isDesktop() ? bmode : null,
       saved ? h('button.textbtn.new-game', { type: 'button', 'data-testid': 'new-battle', onClick: function () { A().sound('tap'); M().discard(); hub.onLang(); } }, T('hub.newBattle')) : null,
       h('div.hub-modes', tut, camp, friend, games));
+    center.insertBefore(playRow, play);                     // Hybrid Auto: GAME MODE right above PLAY
     root.appendChild(center);
     if (tutNew && !A().reducedMotion() && !A().progress.hints.hubTutHand) {
       A().progress.hints.hubTutHand = true; A().saveProgress();
@@ -679,6 +684,8 @@
       h('div.res-reason', { 'data-testid': 'res-reason' }, T(reason)),
       !won && !draw && !hot && over.reason === 'regicide' ? h('div.res-coach.stroke-sm', T('res.guardKing')) : null,
       won && !hot && A().progress.wins === 2 && !(A().progress.lastSetup || {}).picked ? h('div.res-coach.stroke-sm', T('res.nextNormal')) : null);
+    var au = r.meta && r.meta.auto && r.meta.auto.stats;
+    if (au && !hot) info.appendChild(h('div.res-auto', { 'data-testid': 'res-auto' }, '⚡ ' + T('auto.res', { hand: au.hand || 0, auto: au.auto || 0, t: au.targets || 0 })));
     root.appendChild(info);
     root.appendChild(podium);
     var col = h('div.res-col');
@@ -748,8 +755,24 @@
     };
     mechNote();
     ui().live(mechD, 'bc:mech', mechNote);
+    // Hybrid Auto: GAME MODE (Classic / Hybrid Auto) above the rules; its pace and battle view only while Hybrid Auto is chosen
+    var playD = h('small.play-d', { 'data-testid': 'set-play-d' });
+    var paceRow = row(T('auto.pace'), ui().seg(A().AUTO_PACES.map(function (v) { return { v: v, label: T('auto.pace.' + v) }; }), A().normPace(S.autoPace),
+      function (v) { A().setAutoPace(v); }, 'set-autopace'), 'wrap auto-pace');
+    var viewRow = row(T('auto.view'), ui().seg(A().AUTO_VIEWS.map(function (v) { return { v: v, label: T('auto.view.' + v) }; }), A().normAutoView(S.autoView),
+      function (v) { A().setAutoView(v); }, 'set-autoview'), 'wrap auto-view');
+    var rulesN = h('small.auto-rules', { 'data-testid': 'auto-rules' }, T('auto.rules'));
+    var playNote = function () {
+      var au = A().normPlay(A().settings.play) === 'auto';
+      playD.textContent = T('play.' + A().normPlay(A().settings.play) + '.d');
+      [paceRow, viewRow, rulesN].forEach(function (x) { x.style.display = au ? '' : 'none'; });
+    };
+    playNote();
+    ui().live(playD, 'bc:play', playNote);
     return h('div.set-panel',
       row(T('set.volume'), vol),
+      h('div.set-play-row', { 'data-testid': 'set-play-row' }, row(T('play.set'), ui().playSeg('set-play'), 'play'), playD, rulesN),
+      paceRow, viewRow,
       h('div.set-mech-row', row(T('mech.set'), ui().mechSeg('set-mech'), 'mech'), mechD, mechN),   // V2 (docs/V2-mechanics.md): MECHANICS V1 · V2
       row(T('set.view'), view, 'wrap'),
       row(T('bm.set'), ui().boardSeg('set-bm'), 'wrap'),

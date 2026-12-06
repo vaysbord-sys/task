@@ -2663,8 +2663,105 @@
     }
     return v;
   }
+  /* Hybrid Auto («Автобитва», D.AUTO_M3): orders steer plan3's root ranking — a stance (charge / steady / guard), a focus target (a
+     piece id) or a rally square. orderBias3 adds pawn units to a root action AFTER the search ranked it, so the search itself never
+     changes, a legal action is never removed and a suicidal focus attack can still lose to a better move. Neutral orders (steady,
+     no focus, no rally, no keepSuper) touch nothing and re-sort nothing: the pick is identical to a plain plan3. keepSuper (the
+     player's autopilot) makes Steady leave the supers to the player's own hand. */
+  function AUTO3() { return D.AUTO_M3 || { BIAS: {}, AI: {} }; }
+  function orderNeutral3(o) { return !o || ((o.stance || 'steady') === 'steady' && !o.focusId && !o.rally && !o.keepSuper); }
+  function orderBias3(s, a, o) {
+    if (orderNeutral3(o) || !a) return 0;
+    const X_ = X(), N = s.size, W = AUTO3().BIAS, me = s.turn;
+    const fi = a.from ? X_.I(s, a.from) : -1, ti = a.to ? X_.I(s, a.to) : -1, p = fi >= 0 ? s.board[fi] : null;
+    const cheb = function (x, y) { return X_.cheb(s, x, y); };
+    const atk = a.type === 'attack', walks = (a.type === 'move' || atk) && p && p.cls !== 'K';
+    let v = 0;
+    if (o.focusId && W.focus) {
+      let fj = -1;
+      for (let i = 0; i < s.board.length; i++) { const q = s.board[i]; if (q && q.id === o.focusId && q.side !== me) { fj = i; break; } }
+      if (fj >= 0) {
+        if (atk && ti === fj) v += W.focus.atk;
+        else if (walks && ti >= 0) { const d = cheb(fi, fj) - cheb(ti, fj); if (d > 0) v += W.focus.step * d; }
+      }
+    }
+    if (o.rally && W.rally) {
+      const rj = X_.I(s, o.rally);
+      if (rj >= 0 && ti >= 0) {
+        if (walks) { const d = cheb(fi, rj) - cheb(ti, rj); if (d > 0) v += W.rally.step * d; }
+        if (atk && cheb(ti, rj) <= 2) v += W.rally.atk;
+      }
+    }
+    const st = o.stance || 'steady';
+    if (st === 'charge' && W.charge) {
+      if (atk) v += W.charge.atk;
+      if (a.super) v += W.charge.sup;
+      if (a.type === 'move' && p && ti >= 0) {
+        const fr = (fi - fi % N) / N, tr = (ti - ti % N) / N, fwd = me === 'p1' ? tr - fr : fr - tr;
+        if (fwd > 0) v += W.charge.fwd * fwd; else if (fwd < 0) v += W.charge.back;
+      }
+    } else if (st === 'guard' && W.guard) {
+      if (a.super || a.skill2) v += W.guard.opt;
+      if (atk && fi >= 0 && ti >= 0) {
+        let c = null; try { c = X_.combatCtx(s, fi, ti, a.skill2 ? { skill2: a.skill2 } : (a.super ? { super: true } : {})); } catch (e) { c = null; }
+        if (c && c.mod < 0) v += W.guard.risky;
+      }
+      if (p && ti >= 0 && a.type === 'move') {
+        if (p.cls === 'K') { const tr = (ti - ti % N) / N, rel = me === 'p1' ? tr : N - 1 - tr; if (rel >= 2) v += W.guard.kWalk; }
+        else { const k = X_.kingIdx(s, me); if (k >= 0 && cheb(ti, k) <= 1) v += W.guard.ring; }
+      }
+    } else if (st === 'steady' && W.steady) {
+      if (a.super && o.keepSuper) v += W.steady.sup;      // the autopilot's steady: the elixir stays the player's for a manual strike
+    }
+    return v;
+  }
+  /** the opponent's own orders in a Hybrid Auto match (pure, from the state): stance by the score and the clock, a focus target by
+   *  level (rookie never). side = whose orders (default the side to move); the UI calls it for display. */
+  function autoOrders3(s, level, side) {
+    side = side || s.turn;
+    const out = { stance: 'steady', focusId: null, rally: null };
+    if (!X().m3(s)) return out;
+    const X_ = X(), AI = AUTO3().AI || {}, CM = D.COMBAT_M3, foe = other(side), N = s.size;
+    let sc = null; try { sc = E().m3.score(s); } catch (e) { sc = null; }
+    const mine = sc ? sc[side].total : 0, theirs = sc ? sc[foe].total : 0;
+    const SC = E().m3.sched(s);
+    const byPly = (SC.ply.end - s.ply) * CM.SCHED.plyMs * (SC.T / CM.SCHED.ms);
+    const left = Math.max(0, Math.min(s.cfg.clock ? SC.T - (s.m3.t || 0) : Infinity, byPly));
+    const kMe = X_.kingIdx(s, side), kFoe = X_.kingIdx(s, foe);
+    const myK = kMe >= 0 ? s.board[kMe] : null, foeK = kFoe >= 0 ? s.board[kFoe] : null;
+    const el = s.players[side].elixir || 0;
+    if ((mine - theirs >= (AI.guardLead || 2) && left < (AI.guardLeftMs || 60000)) || (myK && myK.hp <= 1)) out.stance = 'guard';
+    else if ((mine < theirs && left < (AI.chargeLeftMs || 90000)) || el >= CM.ELIXIR.max) out.stance = 'charge';
+    if (level === 'rookie') return out;
+    const attackers = function (t) {
+      let n = 0;
+      for (let i = 0; i < s.board.length; i++) {
+        const q = s.board[i];
+        if (!q || q.side !== side || q.npc) continue;
+        const ms = X_.moveGen(s, i, false) || [];
+        for (let k = 0; k < ms.length; k++) if (ms[k].type === 'attack' && ms[k].to === t) { n++; break; }
+      }
+      return n;
+    };
+    if (foeK && foeK.hp <= 1) {
+      let near = false;
+      for (let i = 0; i < s.board.length && !near; i++) { const q = s.board[i]; if (q && q.side === side && !q.npc && q.cls !== 'K' && X_.cheb(s, i, kFoe) <= (AI.kingReach || 2)) near = true; }
+      if (near || attackers(kFoe) > 0) { out.focusId = foeK.id; return out; }
+    }
+    let vet = -1, vr = 0;
+    for (let i = 0; i < s.board.length; i++) { const q = s.board[i]; if (q && q.side === foe && !q.npc && q.cls !== 'K' && q.m3 && q.m3.rank >= CM.BOUNTY.rank && q.m3.rank > vr) { vr = q.m3.rank; vet = i; } }
+    if (vet >= 0) { out.focusId = s.board[vet].id; return out; }
+    for (let i = 0; i < s.board.length; i++) {
+      const q = s.board[i];
+      if (q && q.side === foe && q.cls === 'Q' && !q.npc && attackers(i) >= (AI.queenAttackers || 2)) { out.focusId = q.id; return out; }
+    }
+    void N;
+    return out;
+  }
   function plan3(s, level, opts, clock) {
     const L = L3[level] || L3.veteran, me = s.turn;
+    if (opts.foeOrders && !opts.orders && AUTO3().AI && AUTO3().AI.orders) opts = Object.assign({}, opts, { orders: autoOrders3(s, level, me) });   // Hybrid Auto: the AI's own orders
+    const ord = opts.orders && !orderNeutral3(opts.orders) ? opts.orders : null;
     if (s.m3.promo) return { action: s.m3.promo.side === me ? promoPick3(s) : { type: 'pass' }, value: 0, depth: 0, m3: true, nodes: 0 };
     const sp = opts.spells === false ? null : spellPick3(s, level);
     if (sp) return { action: sp.action, value: sp.score, depth: 0, m3: true, spell: true, nodes: 0 };
@@ -2673,6 +2770,10 @@
     const S = { nodes: 0, max: opts.nodes || L.nodes, beam: L.beam, clock: wall ? clock : null, t0: wall ? clock() : 0, cap };
     const out = function () { return S.nodes > S.max || (S.clock && S.clock() - S.t0 > S.cap); };
     let acts = prefilter3(s, rootActs(s, opts, LO3));
+    if (opts.orders && opts.orders.gold === false && (s.players[me].m3.gold || 0) < AUTO3().OVERFLOW) {   // the autopilot keeps the coins for the player
+      const keep = acts.filter(function (a) { return a.type !== 'drop' && a.type !== 'hire'; });
+      if (keep.length) acts = keep;
+    }
     if (level === 'rookie') {
       const rnd = seeded(s, 0x7003);
       const minors = acts.filter(function (a) { return a.type === 'recruit' && (TUNE3.rookieRecruit >= 1 || rnd() < TUNE3.rookieRecruit); });
@@ -2683,7 +2784,7 @@
     // V7 (owner: «шахматная стратегия, как у сильного AI»): the opening book in the chess minute, then the V7 search on the compact
     // board below each root action's exact engine children; the old shallow expectimax stays as the fallback for a position the
     // compact board cannot hold
-    if ((level !== 'rookie' || s.ply < TUNE3.rookieBook) && s.m3.phase === 'chess' && opts.book !== false) {   // round 7: the rookie opens by the book too (its first moves)
+    if ((level !== 'rookie' || s.ply < TUNE3.rookieBook) && s.m3.phase === 'chess' && opts.book !== false && !(ord && (ord.focusId || ord.rally))) {   // round 7: the rookie opens by the book too (its first moves)
       const bk = bookMove(s, acts);
       if (bk) return { action: clean3(bk), value: 0, depth: 0, m3: true, nodes: 0, book: true, ranked: [{ a: bk, v: 0 }] };
     }
@@ -2732,6 +2833,7 @@
         S.nodes += S2.nodes;
       }
     }
+    if (ord) { ranked.forEach(function (r) { r.v += orderBias3(s, r.a, ord); }); ranked.sort(byV); }   // Hybrid Auto orders (after the search)
     if (TUNE3.chessJit && s.m3.phase === 'chess' && level !== 'rookie') {          // a seeded tie-break in the chess minute (the book varies the openings)
       const jr = seeded(s, 0x7004);
       ranked.forEach(function (r) { r.v += 0.25 * TUNE3.chessJit * (2 * jr() - 1); });
@@ -2972,5 +3074,5 @@
   return { ai: { choose, plan, planAsync, evaluate, WEIGHTS, outcomes, special: function (state, action, level) { return special(state, action, level || 'veteran'); },
     superPick: function (state, action, level) { return superPick(state, action, level || 'veteran'); }, superValue,
     PERFECT_RATE, SPV, ev1: function (s, a, side) { return ev1(s, a, side || s.turn, null, false); },
-    quickAttack, kingDanger, LEVELS, L4, L2, _v2: { plan2, static2, leaf2, gain2, val2, TUNE2 }, L3, _m3: { plan3, static3, leaf3, gain3, val3, goldVal3, spellPick3, promoPick3, prefilter3, openAdj3, TUNE3 }, _v4: { K4, plan4, plan4G, akey, Search4, set: function (k, v) { if (k === 'press') PRESS = v; else TUNE[k] = v; }, TUNE }, levelName: function (level, army) { const L = LEVELS[level]; return L ? (L.names[army] || level) : level; } } };
+    quickAttack, kingDanger, LEVELS, L4, L2, _v2: { plan2, static2, leaf2, gain2, val2, TUNE2 }, L3, _m3: { plan3, static3, leaf3, gain3, val3, goldVal3, spellPick3, promoPick3, prefilter3, openAdj3, TUNE3, orderNeutral3, orderBias3, autoOrders3 }, _v4: { K4, plan4, plan4G, akey, Search4, set: function (k, v) { if (k === 'press') PRESS = v; else TUNE[k] = v; }, TUNE }, levelName: function (level, army) { const L = LEVELS[level]; return L ? (L.names[army] || level) : level; } } };
 });

@@ -44,6 +44,7 @@
     function tapAt(sq, unitId) {
       var m = M(), s = m.state;
       if (!s || s.over) return;
+      if (s.m3 && BC.autoui && BC.autoui.tap && BC.autoui.tap(sq)) return;   // Hybrid Auto: Focus mode picks, Go now on the ghost's square
       // V3 round 7 (owner): a double tap on an ENEMY piece or an NPC opens its info card (own pieces: tap, then tap again)
       var now = Date.now(), dbl = lastTap && lastTap.sq === sq && now - lastTap.t < 450;
       lastTap = dbl ? null : { sq: sq, t: now };

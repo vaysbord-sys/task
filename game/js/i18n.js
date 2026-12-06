@@ -1247,6 +1247,47 @@
     ['set.battleAuto.tapShort', 'On tap', 'По нажатию']
   ]);
   // ===== /V52:speed =====
+  // ===== Hybrid Auto («Автобитва»: the autopilot plays your army, you command — js/ui-auto.js) =====
+  rows([
+    ['play.set', 'Game mode', 'Режим игры'],
+    ['play.classic', 'Classic', 'Классика'],
+    ['play.auto', 'Hybrid Auto', 'Автобитва'],
+    ['play.classic.d', 'You move every piece yourself.', 'Каждый ход делаешь сам.'],
+    ['play.auto.d', 'Your army fights on its own. You give orders, cast spells and step in any time.', 'Войско бьётся само. Ты отдаёшь приказы, колдуешь и вмешиваешься в любой момент.'],
+    ['auto.on', 'AUTO', 'АВТО'],
+    ['auto.hand', 'HAND', 'РУКИ'],
+    ['auto.toastOn', 'Autopilot on', 'Автопилот включён'],
+    ['auto.toastOff', 'Autopilot off: you move', 'Автопилот выключен: ходишь ты'],
+    ['st.charge', 'Charge', 'Натиск'],
+    ['st.steady', 'Steady', 'Ровно'],
+    ['st.guard', 'Guard', 'Защита'],
+    ['st.charge.d', 'attack, push forward, use supers', 'атаковать, давить вперёд, бить суперударом'],
+    ['st.steady.d', 'the best move, no supers', 'лучший ход, без суперударов'],
+    ['st.guard.d', 'safe fights, keep the King covered', 'только верные бои, прикрывать Короля'],
+    ['auto.focus', 'Focus', 'Цель'],
+    ['auto.focus.pick', 'Tap an enemy to hunt it, or an empty square to rally there', 'Нажми врага, чтобы охотиться на него, или пустую клетку для сбора'],
+    ['auto.target', 'Target', 'Цель'],
+    ['auto.rally', 'Rally point', 'Точка сбора'],
+    ['auto.down', 'TARGET DOWN!', 'ЦЕЛЬ ПОВЕРЖЕНА!'],
+    ['auto.queued', 'Spell queued: cast on your next move', 'Заклинание в очереди: на следующем ходу'],
+    ['auto.unqueued', 'Spell unqueued', 'Заклинание снято с очереди'],
+    ['auto.last', 'Last chance', 'Последний шанс'],
+    ['auto.spellAuto', 'Autopilot cast the spell', 'Автопилот прочёл заклинание'],
+    ['auto.foe', 'Enemy hunts your {name}!', 'Враг охотится на твоего героя: {name}!'],
+    ['auto.pace', 'Auto pace', 'Темп автопилота'],
+    ['auto.pace.calm', 'Calm', 'Спокойно'],
+    ['auto.pace.normal', 'Normal', 'Обычно'],
+    ['auto.pace.fast', 'Fast', 'Быстро'],
+    ['auto.view', 'Battles', 'Бои'],
+    ['auto.view.key', 'Key only', 'Только важные'],
+    ['auto.view.all', 'All', 'Все'],
+    ['auto.rules', 'Hybrid Auto plays the Brawl rules against the computer (Quick match).', 'Автобитва идёт по правилам Свалки против компьютера (быстрый бой).'],
+    ['auto.coach1', 'Your army moves itself. Tap any piece to take over this move.', 'Войско ходит само. Нажми свою фигуру, чтобы сделать этот ход самому.'],
+    ['auto.coach2', 'Reserves are open: drop a fighter from the tray, the autopilot saves gold.', 'Резерв открыт: брось бойца из лотка, автопилот копит золото.'],
+    ['auto.res', 'By hand: {hand} · Autopilot: {auto} · Targets down: {t}', 'Сам: {hand} · Автопилот: {auto} · Целей повержено: {t}'],
+    ['a11y.autoBtn', 'Autopilot on or off', 'Автопилот: вкл или выкл']
+  ]);
+  // ===== /Hybrid Auto =====
   // ------------------------------------------------------------------ language state
   const listeners = [];
   function store() { try { return typeof localStorage !== 'undefined' ? localStorage : (root && root.localStorage) || null; } catch (e) { return null; } }
