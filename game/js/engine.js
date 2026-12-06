@@ -217,6 +217,7 @@
     if (x.mirror) p.mirror = true;
     if (v2(s)) initV2(p, x);
     if (m3(s)) initM3Piece(p, x);
+    if (x.tower) { p.tower = true; const th = (D.SIEGE_V6 && D.SIEGE_V6.TOWER.hp) || 4; p.maxHp = th; p.hp = x.hp != null ? x.hp : th; }   // V6 Siege: a rook-tower
     return p;
   }
   /** V2 piece state (docs/V2-mechanics.md §3–§5): xp (float), rank (earned), sword/shield gifts, armour pips, grit,
@@ -395,6 +396,7 @@
     if (p.hunter) q.hunter = true;
     if (p.courier) q.courier = true;
     if (p.mirror) q.mirror = true;
+    if (p.tower) q.tower = true;                   // V6 Siege
     if (p.rid !== undefined) q.rid = p.rid;
     if (p.persona !== undefined) q.persona = p.persona;
     if (p.xp !== undefined) {         // V2 (docs/V2-mechanics.md §3–§5)
@@ -512,6 +514,7 @@
       const m = activeEffect(s, 'slideLimit', function (e) { return e.owner === opp && (!e.data.cls || e.data.cls.indexOf(p.cls) >= 0); });
       if (m) limit = m.data.v;
     }
+    if (p.tower) { canMove = false; limit = Math.min(limit, (D.SIEGE_V6 && D.SIEGE_V6.TOWER.range) || 3); }   // V6 Siege: a tower never moves, strikes ≤ 3 on its lines
     function tgt(t, k, ranged) {
       const q = b[t];
       if (!q) { if (canMove && !TW[t]) res.push({ to: t, type: 'move' }); return false; }
@@ -1005,8 +1008,8 @@
   function table4(ctx) {
     if (ctx.m4) return m4Table(ctx);
     const att = ctx.att, def = ctx.def, sp = !!ctx.special, rg = !!ctx.ranged, su = (!sp && ctx.sup) || null;
-    const key = att.cls + att.hp + (att.armour ? 'a' : '') + (att.lastStand ? 'l' : '') + '|' + def.cls + def.hp + (def.armour ? 'a' : '') +
-      (def.lastStand ? 'l' : '') + '|' + ctx.atkMod + '|' + ctx.defMod + (sp ? 's' : '') + (rg ? 'r' : '') + (su ? '|' + su.type : '') +
+    const key = att.cls + att.hp + (att.armour ? 'a' : '') + (att.lastStand ? 'l' : '') + (att.tower ? 't' : '') + '|' + def.cls + def.hp + (def.armour ? 'a' : '') +
+      (def.lastStand ? 'l' : '') + (def.tower ? 't' : '') + '|' + ctx.atkMod + '|' + ctx.defMod + (sp ? 's' : '') + (rg ? 'r' : '') + (su ? '|' + su.type : '') +
       (ctx.v2 ? '|v2:' + (ctx.dmgAdd || 0) + 'x' + (ctx.dmgMul || 1) : '') +
       (ctx.m3 ? '|m3:' + ctx.m3.ko + (ctx.m3.heavy ? 'h' : '') + (ctx.m3.volley ? 'v' : '') + (ctx.m3.sup ? 's' : '') + (ctx.m3.kb > 1 ? 'k' + ctx.m3.kb : '') : '');
     let t = T4 && T4.get(key);
@@ -2885,6 +2888,8 @@
     return null;
   }
   /** the V3 context (attack, rob or recruit). opts = {kind, super, skill2} */
+  /** V6 Siege: the towers of `side` still standing */
+  function towersUp(s, side) { let n = 0; for (let i = 0; i < s.board.length; i++) { const p = s.board[i]; if (p && p.tower && p.side === side) n++; } return n; }
   function combatCtx3(s, a, d, opts) {
     opts = opts || {};
     const att = s.board[a], def = s.board[d], kind = opts.kind || 'attack';
@@ -2934,11 +2939,17 @@
         if (k >= 0 && (k === d || cheb(s, k, d) === 1)) Dn('Wall', R5.wallDef, 'rtWall');
       }
       const KG = D.RT_V5.KING;
-      if (def.cls === 'K' && KG && KG.guardDef) {          // the royal guard: +guardDef per own piece next to the King
+      if (def.cls === 'K' && KG && KG.guardDef && !(s.cfg.rt.siege && D.SIEGE_V6 && D.SIEGE_V6.KING.guard === false)) {   // the royal guard: +guardDef per own piece next to the King
         const nb = NB(s, d); let n = 0;
         for (let j = 0; j < nb.length; j++) { const q = s.board[nb[j]]; if (q && q !== def && q.side === def.side && !q.npc) n++; }
         if (n) Dn('Guard', Math.min(KG.guardMax || 3, n) * KG.guardDef, 'rtGuard');
       }
+    }
+    if (s.cfg.rt && s.cfg.rt.siege && kind === 'attack') {   // V6 Siege: the tower's +2, its defence (0 at start), the keep
+      const TW = (D.SIEGE_V6 && D.SIEGE_V6.TOWER) || { atk: 2, def: 0 };
+      if (att.tower) A('Tower', TW.atk, 'sgTower');
+      if (def.tower && TW.def) Dn('Tower', TW.def, 'sgTowerDef');
+      if (def.cls === 'K' && towersUp(s, def.side) > 0) Dn('Keep', (D.SIEGE_V6 && D.SIEGE_V6.KING.keepDef) || 2, 'sgKeep');
     }
     let am = 0, dm = 0;
     for (let k = 0; k < atkL.length; k++) am += atkL[k].value;
@@ -2948,7 +2959,7 @@
     ctx.atkLines = atkL; ctx.defLines = defL; ctx.atkMod = am; ctx.defMod = dm;
     ctx.breakdown = atkL.concat(defL.map(function (l) { return { label: l.label, value: -l.value, kind: l.kind }; }));
     ctx.mod = mod; ctx.rawMod = raw;
-    ctx.ranged = volley;
+    ctx.ranged = volley || !!(att.tower && s.cfg.rt && s.cfg.rt.siege);   // V6: a tower shot is ranged (it stays on its square)
     ctx.m3 = { ko: (att.npc && CM.NPC.ko != null ? CM.NPC.ko : (s.m3.phase === 'chess' ? CM.KO.chess : CM.KO.brawl)) + (volley ? CM.VOLLEY_KO : 0), heavy, volley, sup, kind, phase: s.m3.phase,
       kb: s.m3.phase === 'mayhem' && CM.KING.mayhemBlow ? CM.KING.mayhemBlow : CM.KING.blow };
     if (m4(s) && kind === 'attack') { ctx.m4 = m4Wheels(s, att, def); ctx.spear = false; ctx.sk2 = null; }
@@ -2981,7 +2992,7 @@
     return L[L.length - 1];
   }
   function m4Table(ctx) {
-    const att = ctx.att, def = ctx.def, W = ctx.m4, key = 'm4|' + att.cls + att.hp + (att.armour ? 'a' : '') + '|' + def.cls + def.hp + (def.armour ? 'a' : '') +
+    const att = ctx.att, def = ctx.def, W = ctx.m4, key = 'm4|' + att.cls + att.hp + (att.armour ? 'a' : '') + (att.tower ? 't' : '') + '|' + def.cls + def.hp + (def.armour ? 'a' : '') + (def.tower ? 't' : '') +
       '|' + W.att.list.map(function (x) { return x.id[0] + x.w; }).join('') + '|' + W.def.list.map(function (x) { return x.id[0] + x.w; }).join('');
     let t = T4 && T4.get(key);
     if (t) return t;
@@ -3031,10 +3042,11 @@
    *  everyone (KING.like; the old cap — every landed blow 1, Ram / super 2 — when like is off) */
   function outcome3(oc, raw) {
     const m = oc.m3, o = { raw, band: raw, dmgDef: 0, dmgAtt: 0, destroy: false };
-    if (o.band === 'backfire' && (m.volley || m.sup)) o.band = 'miss';
+    if (o.band === 'backfire' && (m.volley || m.sup || (oc.att && oc.att.tower))) o.band = 'miss';
     if (o.band === 'miss') return o;
     if (o.band === 'backfire') { o.dmgAtt = 1; return o; }
-    if (oc.def.cls === 'K' && !CM.KING.like) o.dmgDef = m.heavy ? Math.max(CM.KING.heavyBlow, m.kb || 0) : (m.kb || CM.KING.blow);
+    if (oc.def.tower) o.dmgDef = (D.SIEGE_V6 && D.SIEGE_V6.TOWER.blow) || 1;     // V6 Siege: a tower loses 1 per landed blow
+    else if (oc.def.cls === 'K' && !CM.KING.like) o.dmgDef = m.heavy ? Math.max(CM.KING.heavyBlow, m.kb || 0) : (m.kb || CM.KING.blow);
     else if (o.band === 'crit' || m.heavy) o.destroy = true;
     else o.dmgDef = 1;
     return o;
@@ -3621,7 +3633,7 @@
     const ek = kingIdx(s, other(side));
     if (ek >= 0 && cheb(s, ek, t) <= 1) return 'king';
     const r = Math.floor(t / N);
-    if (cls === 'P' && (r === 0 || r === N - 1)) return 'pawnRank';
+    if (cls === 'P' && (r === 0 || r === N - 1) && !(s.cfg.rt && s.cfg.rt.siege && D.SIEGE_V6 && D.SIEGE_V6.DEPLOY.pawnRank1 && r === (side === 'p1' ? 0 : N - 1))) return 'pawnRank';
     if (cls === 'Q' && m3Queens(s, side) >= CM.QUEEN_CAP) return 'queenCap';
     return null;
   }

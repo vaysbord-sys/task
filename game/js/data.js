@@ -282,6 +282,43 @@
     for (let k = 0; k < pawns.length; k++) { out.p1.push({ sq: pawns[k] + '2', cls: 'P' }); out.p2.push({ sq: pawns[k] + '7', cls: 'P' }); }
     return out;
   }
+  // ===================== V6 «Осада» / Siege (js/siege.js, js/ai-siege.js; contract scratchpad v6/SIEGE-contract.md §3.1) =====================
+  /** SIEGE_V6: the Siege knobs. Tempo is NOT duplicated here: readiness, the fight lock, drops, stagger, King grace, orders and the
+   *  bishop range come from RT_V5 (the calm V5b pace). T = tuned by tools/siege-sim.js; the rest is fixed by the design.
+   *  One action at a time (owner, 2026-12-06): BEAT is the global beat queue — slots alternate sides, one move / fight / tower
+   *  shot per slot (cue → action → gap). Not frozen: tests mutate a knob and restore it. */
+  const SIEGE_V6 = {
+    CLOCK:   { countMs: 1500, ms: 240000 /*T 180000–240000*/, rushAt: 195000 /* = ms − 45000 */, otMs: 60000 },
+    LINEUP:  { K: 'e', towers: ['c', 'g'] },
+    TOWER:   { hp: 4, blow: 1, range: 3, atk: 2, def: 0 /*T 0–1*/, everyMs: 6000 /*T 5000–9000, a reload*/, firstMs: 0, fallElixir: 3 },
+    BEAT:    { first: 'p1', cueMs: 300 /*T 200–400*/, moveMs: 1200 /*T 1000–1400*/, moveStepMs: 0 /*T 0–200*/, moveMaxMs: 1800,
+               settleMs: 600 /*T 400–800*/, gapMs: 400 /*T 300–600*/, waitMs: 3000 /*T 2000–4000*/, shotBonus: 1.5 /*T*/,
+               aiDeployInFight: false, firstMs: 0 },
+    KING:    { keepDef: 2, guard: true /*T*/ },
+    RESERVE: { P: 8, N: 2, B: 2, Q: 1 },
+    COST:    { P: 1, N: 3, B: 3, Q: 6 },
+    RETURN:  { ms: 10000, up: 1, maxUp: 2 },
+    DEPLOY:  { ranks: 3, pawnRank1: true },
+    ELIXIR:  { start: 5, max: 10, regenMs: 4500 /*T 4000–5000*/, fastK: 2 },
+    CATCHUP: { gap: 5, k: 1.25 },
+    MATERIAL:{ P: 1, N: 3, B: 3, Q: 9, R: 5 },
+    AI: {
+      rookie:  { thinkMs: 3600, reactMs: 3600, keep: 0, noise: 0.35, top: 3 },
+      veteran: { thinkMs: 2000, reactMs: 2600, keep: 2 /*T*/, noise: 0.12, top: 1 },
+      warlord: { thinkMs: 1200, reactMs: 1200, keep: 0 /*T*/, noise: 0, top: 1 }
+    },
+    BRAIN: { towerW: 5 /*T*/, towerLowW: 1.5 /*T*/, kingW: 6, laneRisk: 0.6 /*T*/, flankW: 0.4 /*T*/, keepDistB: 0.4 /*T*/, huntQ: 0.6 /*T*/, min: 0.15, appr: 0.5 /*T*/, defNow: 6, defNext: 3.2 /*T*/, guardMin: 2 /*T*/, guardW: 2.5 /*T*/,
+      atkW: 1 /*T: weight of a blow on a piece*/, strikeW: 1.2 /*T*/, rescueW: 2 /*T*/, skill: { rookie: 0, auto: 0.5, veteran: 0.5, warlord: 1 } /*T*/,
+      press: { rookie: 0, auto: 0, veteran: 0.7, warlord: 1 } /*T: share of beats a level takes the value-first strike (King > tower > piece)*/, pressMin: 0 /*T*/ },
+    HOOKS: { formations: false, generals: false, triangle: false, techLevels: false }
+  };
+  /** the Siege start as cfg.setup: King on LINEUP.K, rook-towers (tower:true) on LINEUP.towers, rank 1 / rank 8, nothing else */
+  function siegeLineup() {
+    const L = SIEGE_V6.LINEUP, out = { p1: [], p2: [] };
+    out.p1.push({ sq: L.K + '1', cls: 'K' }); out.p2.push({ sq: L.K + '8', cls: 'K' });
+    L.towers.forEach(function (f) { out.p1.push({ sq: f + '1', cls: 'R', tower: true }); out.p2.push({ sq: f + '8', cls: 'R', tower: true }); });
+    return out;
+  }
   /** V2 class skills (§7): once per match per side per class. passive = applied by the engine on defence. */
   const SKILLS_V2 = {
     P: { id:'spear', passive:true, name:{ en:'Spear wall', ru:'Стена копий' }, desc:{ en:'Defence +2 when a friendly pawn stands next to it (once, automatic)', ru:'Защита +2, если рядом своя пешка (один раз, сама)' } },
@@ -2075,7 +2112,7 @@
   return { data: {
     CLASSES, MOD_CLAMP, BANDS, STAR_CAP, FATE_CAP, FATE_BONUS, SPIRIT_CAP, HAND_SIZE, DECK_SIZE, SUPPORT_CLAMP, LEVEL_EDGE_CLAMP,
     TIERS, BOARDS, ARMIES, FIELD_NAMES, CHARACTERS, CARDS, COMMANDERS, TRAITS, RENOWN, CHRONICLE, HINTS, LESSONS, lessonCfg, tutorialFor, CODEX, ROSTER, rosterSlot, rosterFor, slotsFor, pieceInfo,
-    MATERIAL, DUEL_PRIZE, MATCH_MS, ROUND_CAP_V3, COMBAT4, COMBAT_V2, COMBAT_M3, COMBAT_M4, RT_V5, RT_CARDS, RT_CARD_IDS, RT_DECKS, rtDeck, rtLineup, SKILLS_V2, LINES_V2, ELIXIR, POWER_MOD, SPECIAL_MOD, PERKS, SP_FX4, SPECIALS, specialFor, SUPER_TYPES, SUPER_VFX, HERO_SUPER, superFor, ARMY_IDS, CRIES, CRY_CLASS, voiceFor,
+    MATERIAL, DUEL_PRIZE, MATCH_MS, ROUND_CAP_V3, COMBAT4, COMBAT_V2, COMBAT_M3, COMBAT_M4, RT_V5, RT_CARDS, RT_CARD_IDS, RT_DECKS, rtDeck, rtLineup, SIEGE_V6, siegeLineup, SKILLS_V2, LINES_V2, ELIXIR, POWER_MOD, SPECIAL_MOD, PERKS, SP_FX4, SPECIALS, specialFor, SUPER_TYPES, SUPER_VFX, HERO_SUPER, superFor, ARMY_IDS, CRIES, CRY_CLASS, voiceFor,
     WP, BASE_VALUE, ELEPHANT_VALUE, SPIRIT_START_DEFAULT, COMMANDER_COST, SPELL_TYPES,
     card, pool, deckAverage, renownLevel, unlocked
   } };

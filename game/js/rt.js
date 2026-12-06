@@ -654,8 +654,8 @@
   function isHuman(rs, side) { return !rs.ai[side]; }
   function levelOf(rs, side) { return rs.ai[side] ? rs.ai[side].level : 'auto'; }
   /** one piece's pick: (a) a manual order, (b) a free Hunt attack, (c) a free Charge pawn, (d) the brain → {act, free, manual, o} */
-  function pickFor(rs, id, side, out) {
-    var X = R(), A = AIRT(), cands = candidates(rs, id), bf = rs.buffs[side];
+  function pickFor(rs, id, side, out, A0) {
+    var X = R(), A = A0 || AIRT(), cands = candidates(rs, id), bf = rs.buffs[side];
     var oa = orderAction(rs, id, cands);
     if (oa) {
       if (oa.fail) { endOrder(rs, oa.o, 'fail', out); }
@@ -679,7 +679,7 @@
     if (chargeFree) { bf.chargeFree = bf.chargeFree.filter(function (x) { return x !== id; }); if (pick) return { act: pick.act, free: 'charge' }; }
     return pick ? { act: pick.act, brain: true } : null;
   }
-  function actions(rs, out, pri) {
+  function actions(rs, out, pri, A0) {
     var X = R(), s = rs.s, t = rs.t;
     var lists = { p1: [], p2: [] };
     s.board.forEach(function (p) {
@@ -707,7 +707,7 @@
             (rs.buffs[side].hunt && rs.buffs[side].hunt.free > 0 && rs.buffs[side].hunt.until > t);
           if (rs.tokens[side] < (hasOrder ? 1 : Math.min(need, X.TOKENS.cap)) && !freeLikely) continue;
           evals[side]++;
-          var pk = pickFor(rs, it.id, side, out);
+          var pk = pickFor(rs, it.id, side, out, A0);
           if (!pk || pk.wait) { var bb = rs.bars[it.id]; if (bb) bb.hold = t + X.IDLE.retryMs; continue; }
           var free = !!pk.free;
           if (!free && rs.tokens[side] < (pk.manual ? 1 : Math.min(need, X.TOKENS.cap))) continue;
@@ -739,8 +739,8 @@
     return true;
   }
   /** the threat telegraph: an enemy piece whose bar passes 85 % with a pre-pick on a King, a Queen or a piece worth ≥ 5 */
-  function telegraph(rs, out) {
-    var A = AIRT(); if (!A || rs.over) return;
+  function telegraph(rs, out, A0) {
+    var A = A0 || AIRT(); if (!A || rs.over) return;
     var s = rs.s;
     s.board.forEach(function (p) {
       if (!p || p.npc || !pilot(rs, p.side)) return;                   // a manual side never picks on its own
@@ -835,6 +835,10 @@
     create: create, step: step, run: run, hash: hash, validate: validate, cardTargets: cardTargets, brain: brain, surrender: surrender,
     elixir: elixir, hand: handOf, orderFor: orderFor, orderKind: orderKind, ready: ready, candidates: candidates, durFor: durFor,
     locked: locked, landing: landing, bound: bound, reserved: reserved, inGrace: inGrace, liveFights: liveFights, armySize: armySize,
-    other: other, canon: canon, pilot: pilot
+    other: other, canon: canon, pilot: pilot,
+    /** internal helpers for BC.siege (V6) only — V5 never reads this key */
+    _: { applyE: applyE, post: post, actions: actions, telegraph: telegraph, expire: expire, actWhy: actWhy, placeDrop: placeDrop, input: input,
+      stagger: stagger, killNote: killNote, setPilot: setPilot, pushBuffs: pushBuffs, buff0: buff0, stats0: stats0, priSide: priSide, ev: ev, fast: fast,
+      pickFor: pickFor, candidates: candidates, doAct: doAct, orderAction: orderAction, endOrder: endOrder }
   } };
 });
