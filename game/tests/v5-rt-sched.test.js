@@ -35,7 +35,7 @@ test('scheduler: ≤ PER_TICK actions per side per tick, ≤ 3 live fights (≤ 
   const rs = mk({ seed: 21, ai: { p1: 'warlord', p2: 'veteran' }, human: [] });
   let maxF = 0;
   while (!rs.over && rs.t < 120000) {
-    const lockedBefore = Object.keys(rs.lock).filter(id => RT.locked(rs, id));
+    const lockedBefore = Object.keys(rs.lock).filter(id => rs.lock[id] > rs.t + X.TICK);   // still locked at the tick about to run
     const evs = tick(rs);
     const per = { p1: 0, p2: 0 };
     evs.forEach(e => {

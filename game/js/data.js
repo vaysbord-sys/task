@@ -234,13 +234,24 @@
     ELIXIR: { start: 5, max: 10, regenMs: 2800, regenFastMs: 1400 },
     ARMY_CAP: 16,
     LINEUP: 'arena',
-    KING: { graceMs: 2000, guardMin: 2 },
+    // graceMs: after a landed blow the King cannot be struck for this long (otGraceMs in overtime); guardDef: real time only,
+    // the King's defence +guardDef per own piece next to him (≤ guardMax) — guard your King and he holds; attackMin: a King
+    // strikes only at full ❤ and with at least this chance to land (no royal suicides)
+    KING: { graceMs: 5000, otGraceMs: 1500, guardMin: 2, guardDef: 1, guardMax: 3, attackMin: 0.85 },
+    // late-game pressure (ai-rt.js urgency): the last leftMs of normal time while level or behind, and all of overtime, the
+    // brains drop most of their risk weight and go for kills; stallMs without any fight anywhere ramps the same push in
+    URGENCY: { leftMs: 60000, stallMs: 12000, stallRampMs: 15000 },
+    // reinforcements: n free pawns per side at double tempo and again at overtime (army cap permitting)
+    WAVE: { n: 2, cls: 'P' },
+    // the AI's own emotes: at most one per gapMs, pct % of the time a trigger fires (its kill streak, a King blow, the end)
+    EMOTE: { gapMs: 14000, pct: 45 },
     BISHOP: { range: 3 },
     BUFF: { chargeMs: 6000, chargeAtk: 1, chargeK: 0.5, chargeFree: 4,
       huntMs: 8000, huntAtk: 1, huntFree: 3, huntBoost: 0.3,
       wallMs: 8000, wallDef: 2, wallPull: 3, bindMs: 3000, superMs: 10000 },
     VOLLEY: { face: 8 },
-    AUTOCARDS: { fullMs: 2000 },
+    // the autopilot's cards: after fullMs at a full bar it plays the `level` card brain's pick (else cycles any card)
+    AUTOCARDS: { fullMs: 2500, level: 'veteran' },
     AI: { rookie: { thinkMs: 1800, reactMs: 1800, threshold: 1.0, noise: 0.35, top: 3 },
       veteran: { thinkMs: 1000, reactMs: 1300, threshold: 2.2, noise: 0.12, top: 1 },
       warlord: { thinkMs: 600, reactMs: 600, threshold: 1.6, noise: 0, top: 1 } },

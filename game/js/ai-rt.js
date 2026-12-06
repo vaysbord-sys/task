@@ -4,7 +4,7 @@
  *                              the board, its own hand, its own elixir, the clock (a test proxies the rest and throws)
  *   attackersOf(s, side, i)    how many of `side`'s pieces could strike square index i (pseudo: statuses but bound ignored)
  *   dropSquare(rs, side, cls)  the best legal drop square (the leak guard and the AI)
- *   policies {handsOff, good, spam}   sim players for tests/v5-rt-balance (run(cfg, policies))
+ *   policies {handsOff, good, realistic, spam}   sim players for tests/v5-rt-balance (run(cfg, policies))
  * Levels: 'auto' (the human's autopilot: top-2 random 10 %), rookie (±0.35 noise, 10 % of holds become a step), veteran (±0.12),
  * warlord (exact). Noise comes from RNG.hash32 keyed by (seed ^ 0x5254, tick, side, k): no hidden stream, so replays agree. */
 (function (root, factory) {
@@ -114,6 +114,19 @@
     return false;
   }
   var NOISE = { auto: 0, rookie: 0.35, veteran: 0.12, warlord: 0 };
+  /** urgency(rs, side) → 0..1: how hard the side must push now. All of overtime = 1 (any kill wins); the last URGENCY.leftMs
+   *  of normal time while level or behind = 0.5 → 1; a board with no fight anywhere for stallMs ramps up to 0.6 over
+   *  stallRampMs (no more minute-long standoffs). Public information only (the clock, the score, the board). */
+  function urgency(rs, side) {
+    var X = R(), U = X.URGENCY;
+    if (!U || rs.t <= 0) return 0;
+    if (rs.phase === 'ot') return 1;
+    var u = 0, left = X.CLOCK.ms - rs.t, opp = other(side);
+    if (left <= U.leftMs && rs.score[side] <= rs.score[opp]) u = 0.5 + 0.5 * Math.max(0, Math.min(1, 1 - left / U.leftMs));
+    var idle = rs.t - (rs.lastClash || 0);
+    if (U.stallMs && idle > U.stallMs) u = Math.max(u, 0.6 * Math.min(1, (idle - U.stallMs) / (U.stallRampMs || 15000)));
+    return u;
+  }
   function piece(rs, id, level, cands, o) {
     o = o || {};
     var s = rs.s, X = R(), i = findI(s, id);
@@ -130,6 +143,7 @@
     var guardNeed = ki >= 0 && p.cls !== 'K' && kAdj < X.KING.guardMin;
     var V = val(p), dNow = nearestEnemy(s, side, i, foes), rNow = side === 'p1' ? Math.floor(i / N) : N - 1 - Math.floor(i / N);
     var armed = !!(p.m3 && p.m3.rtSuper), noise = NOISE[level] || 0;
+    var u = urgency(rs, side), rk = 1 - 0.75 * u, ek = kingI(s, opp);
     var scored = [];
     for (var k = 0; k < cands.length; k++) {
       var a = cands[k], d = sqI(s, a.to), sc = null;
@@ -138,11 +152,12 @@
         var od = E().odds(s, a.from, a.to, { super: armed, skill2: a.ranged ? 'volley' : null });
         if (!od) continue;
         var pKO = od.ko, pW = od.wound, pBF = od.backfire, pLand = pKO + pW;
-        if (p.cls === 'K' && (pLand < 0.6 || M[opp][d] > 0)) continue;
-        if (df.cls === 'K') { sc = 6 * pLand; if (df.hp <= 1) sc += 100 * pLand; }
-        else sc = pKO * val(df) + pW * 0.4 * val(df);
-        sc -= pBF * 0.5 * V;
-        if (!a.ranged) { var ex = Math.max(0, M[opp][d] - 0.5 * (M[side][d] - (covers(s, i, d) ? 1 : 0))); sc -= ex * 0.5 * V * pKO; }
+        // a King strikes only at full ❤, with a near-sure blow and nobody to answer (no royal suicides)
+        if (p.cls === 'K' && (p.hp < Math.max(2, p.maxHp || 2) || pLand < (X.KING.attackMin || 0.85) || M[opp][d] > 0)) continue;
+        if (df.cls === 'K') { sc = 6 * pLand; if (df.hp <= 1) sc += 100 * pLand; sc += 3 * u * pLand; }
+        else sc = pKO * val(df) + pW * 0.4 * val(df) + 2 * u * pKO;
+        sc -= pBF * 0.5 * V * rk;
+        if (!a.ranged) { var ex = Math.max(0, M[opp][d] - 0.5 * (M[side][d] - (covers(s, i, d) ? 1 : 0))); sc -= ex * 0.5 * V * pKO * rk; }
         if (huntId && df.id === huntId) sc += 3;
         if (wall && ki >= 0 && covers(s, d, ki)) sc += 2;
         if (armed && val(df) >= 3) sc += 1;
@@ -156,8 +171,9 @@
           sc = 1.5 * (aNow - aTo) + 0.5;
         } else {
           var dD = nearestEnemy(s, side, d, foes), rTo = side === 'p1' ? Math.floor(d / N) : N - 1 - Math.floor(d / N);
-          sc = 0.6 * Math.max(-2, Math.min(2, dNow - dD)) + (rTo > rNow ? 0.15 : 0);
-          sc -= 0.5 * V * risk(M, side, opp, d, covers(s, i, d));
+          sc = (0.6 + 0.6 * u) * Math.max(-2, Math.min(2, dNow - dD)) + (rTo > rNow ? 0.15 : 0);
+          if (u && ek >= 0) sc += 0.5 * u * Math.max(-2, Math.min(2, cheb(s, i, ek) - cheb(s, d, ek)));
+          sc -= 0.5 * V * risk(M, side, opp, d, covers(s, i, d)) * rk;
           sc += 0.4 * V * risk(M, side, opp, i, false);
           if (guardNeed) { if (cheb(s, d, ki) === 1) sc += 3; else if (cheb(s, i, ki) === 1) sc -= 3; }
           if (pull) sc += cheb(s, d, ki) === 1 ? 3 : (cheb(s, d, ki) < cheb(s, i, ki) ? 1 : -1);
@@ -179,7 +195,7 @@
             for (var r3 = 0; r3 < N; r3++) { var w2 = s.board[r3 * N + d % N]; if (w2 && w2.side === side && w2.cls === 'P') { own = true; break; } }
             if (!own) sc += 0.3;
           } else if (p.cls === 'Q') {
-            if (M[opp][d] >= 2) sc -= 5;
+            if (M[opp][d] >= 2) sc -= 5 * rk;
           }
         }
       }
@@ -332,12 +348,34 @@
       var sq = dropSquare(rs, side, C[id].cls);
       if (sq) push({ card: id, sq: sq }, { pawn: 1.0, knight: 1.4, rook: 1.6, queen: 2.4 }[id], 'reinforce');
     });
-    if (!opts.length) return null;
+    if (!opts.length) return el >= X.ELIXIR.max ? cycle(rs, side) : null;      // a full bar never sits on a clogged hand
     opts.sort(function (a, b) { return (b.score - a.score) || (a.card < b.card ? -1 : 1); });
     var pick = opts[0];
     if (rookie && opts.length > 1) pick = opts[Math.floor(rnd(rs, side, 73) * Math.min(3, opts.length))];
     if (el >= 9) return pick;                                         // 7. leak: always play at ≥ 9
     return pick.score >= L.threshold ? pick : null;
+  }
+  /** cycle(rs, side) → a legal play of ANY affordable card with its simplest useful target (drops on the best square, spells
+   *  on the centre that touches most, Hunt on the most valuable reachable enemy, Super on the strongest piece, Wall / Charge
+   *  as they are) — the full-bar fallback, so spells and orders cycle too. null only when no card in hand has a target. */
+  function cycle(rs, side) {
+    var s = rs.s, C = D().RT_CARDS, el = myElixir(rs, side), best = null;
+    cardsIn(rs, side).forEach(function (id) {
+      var c = C[id]; if (!c || c.cost > el) return;
+      var tg = RT().cardTargets(rs, side, id);
+      if (tg.reason) return;
+      var inp = { side: side, kind: 'card', card: id }, sc = 1;
+      if (c.type === 'drop') { var dq = dropSquare(rs, side, c.cls); if (!dq) return; inp.sq = dq; sc = 3 + 0.3 * c.cost; }
+      else if (tg.kind === 'squares') { var b = bestArea(rs, side, id, function (t) { return t.length; }); if (!b) return; inp.sq = b.sq; sc = 1 + b.n; }
+      else if (tg.kind === 'pieces') {
+        var bp = null;
+        tg.list.forEach(function (pid) { var i = findI(s, pid); if (i < 0) return; var q = s.board[i], v = val(q) + (id === 'hunt' && strikersOn(s, side, i).length ? 2 : 0); if (!bp || v > bp.v) bp = { id: pid, v: v }; });
+        if (!bp) return; inp.targetId = bp.id; sc = 1.5;
+      }
+      if (RT().validate(rs, inp)) return;
+      if (!best || sc > best.score) best = { card: id, sq: inp.sq || null, targetId: inp.targetId || null, score: sc, tag: 'cycle' };
+    });
+    return best;
   }
   /** the human's autopilot never plays cards except through rt's leak guard; this is the picker the AI and the policies use */
 
@@ -369,6 +407,33 @@
       }
       return out;
     },
+    /** a realistic good human (the balance gate's "good play"): the Veteran card brain with ~1.2 s to decide plus 0.8 s to
+     *  drag the card (no exact odds), and one tap-tap order every 4 s: strike the enemy King, else the most valuable piece any
+     *  of ours can hit now (worth more than the striker risks) */
+    realistic: function (rs, side) {
+      var st = rs.pol[side], out = [];
+      if (rs.phase === 'count') return out;
+      if (st.pend && rs.t >= st.pend.at) { out.push(st.pend.inp); st.pend = null; }
+      if (!st.pend && (st.next == null || rs.t >= st.next)) {
+        st.next = rs.t + 1200;
+        var pk = cards(rs, side, 'veteran');
+        if (pk) st.pend = { at: rs.t + 800, inp: { kind: 'card', card: pk.card, sq: pk.sq, targetId: pk.targetId } };
+      }
+      if (st.nextO == null || rs.t >= st.nextO) {
+        st.nextO = rs.t + 4000;
+        var s = rs.s, CM = D().COMBAT_M3, best = null;
+        s.board.forEach(function (p, i) {
+          if (!p || p.side !== side) return;
+          E().rt.targets(s, i).forEach(function (m) {
+            if (m.type !== 'attack') return;
+            var d = s.board[sqI(s, m.to)], sc = (d.cls === 'K' ? 20 : (CM.VALUE[d.cls] || 0)) - (CM.VALUE[p.cls] || 0) * 0.3;
+            if (!best || sc > best.sc) best = { id: p.id, to: m.to, sc: sc };
+          });
+        });
+        if (best) out.push({ kind: 'order', id: best.id, to: best.to });
+      }
+      return out;
+    },
     /** plays the first affordable card at once, at a seeded random legal target */
     spam: function (rs, side) {
       if (rs.phase === 'count') return [];
@@ -386,7 +451,7 @@
     }
   };
 
-  var API = { piece: piece, cards: cards, attackersOf: attackersOf, maps: maps, covers: covers, canStrike: canStrike, dropSquare: dropSquare, policies: policies, val: val };
+  var API = { piece: piece, cards: cards, cycle: cycle, urgency: urgency, attackersOf: attackersOf, maps: maps, covers: covers, canStrike: canStrike, dropSquare: dropSquare, policies: policies, val: val };
   if (BC.ai) BC.ai.rt = API;
   return { airt: API };
 });

@@ -76,7 +76,8 @@
       tokens: { p1: X.TOKENS.start, p2: X.TOKENS.start },
       hand: {}, ai: { p1: null, p2: null }, auto: { p1: { fullSince: null }, p2: { fullSince: null } },
       streak: { p1: [], p2: [] }, score: { p1: 0, p2: 0 }, last: { p1: null, p2: null },
-      stats: { p1: stats0(), p2: stats0() }, log: [], errors: 0, pol: { p1: {}, p2: {} }
+      stats: { p1: stats0(), p2: stats0() }, log: [], errors: 0, pol: { p1: {}, p2: {} },
+      lastClash: 0, emo: { p1: -1e9, p2: -1e9 }
     };
     SIDES.forEach(function (side, k) {
       var lvl = cfg.ai[side];
@@ -214,25 +215,47 @@
     rs.stats[side].cards++;
     rs.stats[side].plays[card] = (rs.stats[side].plays[card] || 0) + 1;
   }
+  /** a piece lands on `sq` (a drop card, or a free reinforcement wave: o.wave) → its bar, the landing status, rtDrop */
+  function placeDrop(rs, side, cls, sq, out, o) {
+    var X = R(), r = applyE(rs, { type: 'drop', cls: cls, to: sq }, side, out);
+    if (!r) return false;
+    r.events.forEach(function (e) {
+      if (e.t !== 'm3drop') return;
+      var p = pieceOf(rs.s, e.id);
+      rs.bars[e.id] = { readyAt: rs.t + X.DROP.landMs + X.DROP.firstReadyMs, dur: durFor(rs, p), hold: 0, stag: 0, pre: null };
+      rs.st[e.id] = Object.assign(rs.st[e.id] || {}, { land: rs.t + X.DROP.landMs });
+      ev(rs, out, { t: 'rtDrop', side: side, cls: cls, to: e.to, id: e.id, landMs: X.DROP.landMs, wave: !!(o && o.wave) });
+      ev(rs, out, { t: 'rtStatus', id: e.id, st: 'land', on: true, until: rs.t + X.DROP.landMs });
+    });
+    return true;
+  }
+  /** reinforcements at double tempo and at overtime: WAVE.n free pawns per side on the brain's best drop squares */
+  function wave(rs, out) {
+    var X = R(), W = X.WAVE, A = AIRT();
+    if (!W || !W.n || !A || !A.dropSquare) return;
+    SIDES.forEach(function (side) {
+      for (var k = 0; k < W.n; k++) {
+        if (armySize(rs.s, side) >= X.ARMY_CAP) break;
+        var sq = A.dropSquare(rs, side, W.cls || 'P');
+        if (!sq || !placeDrop(rs, side, W.cls || 'P', sq, out, { wave: true })) break;
+      }
+    });
+  }
+  /** the AI's own emote (never the human's side): rate-limited, seeded, so a replay sends the same ones */
+  function aiEmote(rs, side, key, out, always) {
+    var X = R().EMOTE;
+    if (!X || !rs.ai[side]) return;
+    if (!always && (rs.t - rs.emo[side] < X.gapMs || hash32(rs.cfg.seed ^ 0xE307, rs.tick, side === 'p1' ? 1 : 2) % 100 >= X.pct)) return;
+    rs.emo[side] = rs.t;
+    ev(rs, out, { t: 'rtEmote', side: side, key: key, ai: true });
+  }
   /** plays a validated card → events */
   function playCard(rs, inp, out) {
     var side = inp.side, card = inp.card, C = D().RT_CARDS[card], X = R(), s = rs.s, B = X.BUFF;
     spend(rs, side, card);
     rs.last[side] = { card: card, at: rs.t };
     ev(rs, out, { t: 'rtCard', side: side, card: card, cost: C.cost, sq: inp.sq || null, targetId: inp.targetId || null, auto: !!inp.auto });
-    if (C.type === 'drop') {
-      var r = applyE(rs, { type: 'drop', cls: C.cls, to: inp.sq }, side, out);
-      if (!r) return;
-      r.events.forEach(function (e) {
-        if (e.t !== 'm3drop') return;
-        var p = pieceOf(rs.s, e.id);
-        rs.bars[e.id] = { readyAt: rs.t + X.DROP.landMs + X.DROP.firstReadyMs, dur: durFor(rs, p), hold: 0, stag: 0, pre: null };
-        rs.st[e.id] = Object.assign(rs.st[e.id] || {}, { land: rs.t + X.DROP.landMs });
-        ev(rs, out, { t: 'rtDrop', side: side, cls: C.cls, to: e.to, id: e.id, landMs: X.DROP.landMs });
-        ev(rs, out, { t: 'rtStatus', id: e.id, st: 'land', on: true, until: rs.t + X.DROP.landMs });
-      });
-      return;
-    }
+    if (C.type === 'drop') { placeDrop(rs, side, C.cls, inp.sq, out, null); return; }
     if (C.type === 'spell') {
       var r2 = applyE(rs, { type: 'rtCast', card: card, at: inp.sq }, side, out);
       if (!r2) return;
@@ -411,14 +434,15 @@
     var arr = rs.streak[side].filter(function (t0) { return rs.t - t0 < X.STREAK_MS; });
     arr.push(rs.t); rs.streak[side] = arr;
     if (arr.length > st.best) st.best = arr.length;
-    if (arr.length >= 2) ev(rs, out, { t: 'rtStreak', side: side, n: arr.length });
+    if (arr.length >= 2) { ev(rs, out, { t: 'rtStreak', side: side, n: arr.length }); aiEmote(rs, side, 'haha', out); }
   }
   function post(rs, events, side, out) {
     var X = R(), s = rs.s;
     var cev = null;
     events.forEach(function (e) { if (e.t === 'combat') cev = e; });
     if (cev) {
-      var until = rs.t + X.FIGHT.ms, fid = ++rs.fightSeq;
+      var until = rs.t + X.FIGHT.ms, fid = ++rs.fightSeq, gms = rs.phase === 'ot' && X.KING.otGraceMs != null ? X.KING.otGraceMs : X.KING.graceMs;
+      rs.lastClash = rs.t;
       var att = pieceOf(s, cev.attId), def = pieceOf(s, cev.defId);
       [cev.attId, cev.defId].forEach(function (id) { rs.lock[id] = until; });
       [cev.from, cev.to].forEach(function (sq) { rs.resv[sq] = until; });
@@ -429,12 +453,12 @@
       if (att && cev.dmgAtt > 0 && !cev.killedAtt) stagger(rs, cev.attId);
       var king = cev.defCls === 'K' || cev.attCls === 'K';
       if (cev.defCls === 'K' && def && cev.dmgDef > 0) {
-        rs.grace[def.side] = rs.t + X.KING.graceMs; rs.stats[def.side].kingHits++;
+        rs.grace[def.side] = rs.t + gms; rs.stats[def.side].kingHits++;
         ev(rs, out, { t: 'rtKingHit', side: def.side, hp: def.hp, graceUntil: rs.grace[def.side] });
         ev(rs, out, { t: 'rtStatus', id: def.id, st: 'grace', on: true, until: rs.grace[def.side] });
       }
       if (cev.attCls === 'K' && att && cev.dmgAtt > 0) {
-        rs.grace[att.side] = rs.t + X.KING.graceMs; rs.stats[att.side].kingHits++;
+        rs.grace[att.side] = rs.t + gms; rs.stats[att.side].kingHits++;
         ev(rs, out, { t: 'rtKingHit', side: att.side, hp: att.hp, graceUntil: rs.grace[att.side] });
       }
       var kind = cev.kind === 'none' ? 'miss' : cev.kind;
@@ -445,6 +469,7 @@
         ranged: !!cev.ranged, super: cev.super || null, king: king, kingHp: kp, lockMs: X.FIGHT.ms, ev: cev });
       if (cev.killedDef) killNote(rs, cev.side, cev.attId, out);
       if (cev.killedAtt) killNote(rs, other(cev.side), cev.defId, out);
+      if (cev.defCls === 'K' && cev.dmgDef > 0 && !cev.killedDef) { aiEmote(rs, cev.side, 'bring', out); aiEmote(rs, other(cev.side), 'whoa', out); }
       if (cev.movedIn) rs.resv[cev.to] = until;
     }
     events.forEach(function (e) {
@@ -545,15 +570,13 @@
     }
     if (elixir(rs, side) < X.ELIXIR.max) { au.fullSince = null; return; }
     if (au.fullSince == null) au.fullSince = rs.t;
-    if (rs.t - au.fullSince < X.AUTOCARDS.fullMs) return;
-    var hand = handOf(rs, side).cards.slice().sort(function (a, b) { return D().RT_CARDS[a].cost - D().RT_CARDS[b].cost || (a < b ? -1 : 1); });
-    for (var k = 0; k < hand.length; k++) {
-      var C = D().RT_CARDS[hand[k]];
-      if (C.type !== 'drop' && hand[k] !== 'charge') continue;
-      var inp = { side: side, kind: 'card', card: hand[k], auto: true };
-      if (C.type === 'drop') { var sq = A && A.dropSquare ? A.dropSquare(rs, side, C.cls) : null; if (!sq) continue; inp.sq = sq; }
-      if (!cardWhy(rs, inp)) { playCard(rs, inp, out); rs.stats[side].autoCards++; au.fullSince = null; return; }
-    }
+    if (rs.t - au.fullSince < X.AUTOCARDS.fullMs || !A) return;
+    /* full for fullMs: the autopilot plays the card brain's pick, else cycles whatever card has any legal target (so a hand of
+       spells / orders never clogs at 10 elixir) */
+    var pk = (A.cards && A.cards(rs, side, X.AUTOCARDS.level || 'veteran')) || (A.cycle && A.cycle(rs, side));
+    if (!pk) return;
+    var inp = { side: side, kind: 'card', card: pk.card, sq: pk.sq || null, targetId: pk.targetId || null, auto: true };
+    if (!cardWhy(rs, inp)) { playCard(rs, inp, out); rs.stats[side].autoCards++; au.fullSince = null; }
   }
   function expire(rs, out) {
     var s = rs.s, t = rs.t, alive = {};
@@ -606,7 +629,9 @@
         else return { wait: true };
       } else { oa.o.blockedAt = null; return { act: oa.act, manual: true, o: oa.o, keep: !!oa.keep }; }
     }
-    if (bf.hunt && bf.hunt.until > rs.t && bf.hunt.free > 0) {
+    var meI = findI(rs.s, id), me = meI >= 0 ? rs.s.board[meI] : null;
+    var hurtKing = !!(me && me.cls === 'K' && me.hp < Math.max(2, me.maxHp || 2));   // a wounded King never takes a free swing
+    if (!hurtKing && bf.hunt && bf.hunt.until > rs.t && bf.hunt.free > 0) {
       var hi = findI(rs.s, bf.hunt.id);
       if (hi >= 0) { var hsq = sqOf(rs.s, hi), ha = cands.filter(function (a) { return a.type === 'attack' && a.to === hsq; })[0]; if (ha) return { act: ha, free: 'hunt' }; }
     }
@@ -699,21 +724,25 @@
     var o = rs.s.over;
     var winner = o ? o.winner : null;
     if (!winner) winner = rs.score.p1 >= rs.score.p2 ? 'p1' : 'p2';
+    if (reason === 'duel' && !(o && o.duel)) reason = 'value';       // level on eaten pieces, decided by their value (no dice thrown)
     rs.phase = 'over';
     var sc = E().rt.score(rs.s);
     rs.score = { p1: sc.p1.kills, p2: sc.p2.kills };
     rs.over = { winner: winner, reason: reason, score: { p1: rs.score.p1, p2: rs.score.p2 }, t: rs.t, duel: o && o.duel ? o.duel : null };
     SIDES.forEach(function (side) { rs.stats[side].wasted = Math.round(rs.wasted[side] / R().ELIXIR.regenMs * 10) / 10; });
+    if (reason !== 'surrender') SIDES.forEach(function (side) { if (rs.ai[side]) aiEmote(rs, side, winner === side ? 'haha' : 'wp', out, true); });
     ev(rs, out, { t: 'rtEnd', winner: winner, reason: reason, score: rs.over.score, stats: rs.stats, duel: rs.over.duel });
   }
   function endChecks(rs, out) {
     var X = R(), C = X.CLOCK;
     if (rs.s.over) { finishBy(rs, out, rs.s.over.reason === 'surrender' ? 'surrender' : 'regicide'); return; }
-    if (rs.phase === 'normal' && rs.t >= C.doubleAt) { rs.phase = 'double'; ev(rs, out, { t: 'rtPhase', phase: 'double' }); }
+    if (rs.phase === 'normal' && rs.t >= C.doubleAt) { rs.phase = 'double'; ev(rs, out, { t: 'rtPhase', phase: 'double' }); wave(rs, out); }
     if (rs.phase === 'double' && rs.t >= C.ms) {
       if (rs.score.p1 !== rs.score.p2) { finishBy(rs, out, 'time', { type: 'timeUp' }); return; }
       rs.phase = 'ot'; rs.otKills = { p1: rs.score.p1, p2: rs.score.p2 };
+      SIDES.forEach(function (side) { rs.grace[side] = Math.min(rs.grace[side] || 0, rs.t); });   // sudden death: no King shield carries over
       ev(rs, out, { t: 'rtPhase', phase: 'ot' });
+      wave(rs, out);
       return;
     }
     if (rs.phase === 'ot') {

@@ -5,7 +5,7 @@
  * the two d20 over the squares, totals, lunge, K.O. dust and "+1" into the crown, cast footprints, drops, banners, emote
  * bubbles. Fights are fire-and-forget; the board takes each new state with {hold: BC.field.busyIds()}.
  *
- * HUD (top to bottom): top bar (surrender flag, clock, phase chip, emotes) · crown score row (eaten pieces) · enemy strip
+ * HUD (top to bottom): top bar (surrender flag, clock, phase chip, four inline emote buttons: they never pause) · crown score row (eaten pieces) · enemy strip
  * (last card played; never the enemy hand) · board (BC.board.create) with my own overlay layer (readiness rings, threat «!»,
  * order arrows, spell areas) · hand (4 cards + next) · elixir bar with command pips.
  * Input: drag a card onto the board, or tap a card then a target; tap a piece then a square for an order; press and hold a
@@ -32,6 +32,7 @@
      already is past the event (a frame that ran several ticks), so the visuals never trail the sim. Without BC.field (the
      late scripts not loaded yet) every call is skipped and the board just snaps to the state. */
   var EMOTE_KEY = { wp: 'gg', haha: 'haha', whoa: 'wow', bring: 'bring' };
+  var EMOTES = ['wp', 'haha', 'whoa', 'bring'], EMOTE_ICON = { wp: '👍', haha: '😂', whoa: '😮', bring: '😤' };
   var BUFF_ICON = { charge: '⚔', hunt: '🎯', wall: '🛡', super: '⚡' };
   var BUFF_CUE = { charge: 'charge', hunt: 'select', wall: 'shield', super: 'superArm' };
   function boardField(ctx) {
@@ -58,7 +59,10 @@
             Fd.cast(e);
             (e.hits || []).forEach(function (x) { if (x.killed) pend(e.side, 900); });
             break;
-          case 'rtDrop': Fd.drop(e); break;
+          case 'rtDrop':
+            Fd.drop(e);
+            if (e.wave && S && S.waveAt !== e.at) { S.waveAt = e.at; Fd.banner('wave'); }   // one banner per reinforcement wave
+            break;
           case 'rtBuff': {
             try { A().sound(BUFF_CUE[e.kind] || 'tap'); } catch (x) { /* audio */ }
             var ids = e.targetId ? [e.targetId] : e.kind === 'charge' ? piecesOf(e.side, 'P').slice(0, 6) : piecesOf(e.side, 'K');
@@ -80,7 +84,9 @@
             Fd.emote(e.side, EMOTE_KEY[e.key] || e.key);
             break;
           case 'rtEnd':
+            if (S) S.pend = { p1: 0, p2: 0 };                           // the crown shows the final count at once
             if (e.reason === 'regicide') Fd.banner('kingFalls');
+            else if (e.reason === 'value') Fd.banner('value');          // level on kills, decided by the value eaten
             else if (e.reason === 'duel' && e.duel) Fd.banner('time').then(function () { return Fd.duel(e.duel, { state: ctx.rs().s }); });   // two dice over the Kings
             else if (e.reason === 'time') Fd.banner('time');            // overtime / surrender: the end line says it
             break;
@@ -109,8 +115,18 @@
     flag.addEventListener('click', function () { A().sound('tap'); confirmSurrender(); });
     S.clock = h('div.rt-clock', { 'data-testid': 'rt-clock' }, '3:00');
     S.phase = h('div.rt-phase', { 'data-testid': 'rt-phase' });
-    var emo = h('button.ibtn.rt-emo', { type: 'button', 'aria-label': T('rt.emotes'), title: T('rt.emotes') }, '💬');
-    emo.addEventListener('click', function () { A().sound('tap'); emotes(); });
+    // four emote buttons right in the bar: one tap, no sheet, the match never pauses
+    var emo = h('div.rt-emos', { role: 'group', 'aria-label': T('rt.emotes') });
+    EMOTES.forEach(function (k) {
+      var b = h('button.rt-emo', { type: 'button', 'data-emote': k, 'aria-label': T('rt.emote.' + k), title: T('rt.emote.' + k) }, EMOTE_ICON[k]);
+      b.addEventListener('click', function () {
+        if (!S || S.rs.over || S.rs.phase === 'count' || performance.now() - (S.emoAt || 0) < 1500) return;
+        S.emoAt = performance.now(); A().sound('tap');
+        send({ kind: 'emote', key: k });
+        emo.classList.add('cool'); setTimeout(function () { emo.classList.remove('cool'); }, 1500);
+      });
+      emo.appendChild(b);
+    });
     root.appendChild(h('div.rt-top', flag, h('div.rt-mid', S.clock, S.phase), emo));
     // crown score row
     S.scMe = h('b.rt-sc-n', '0'); S.scFoe = h('b.rt-sc-n', '0');
@@ -273,7 +289,7 @@
       r.el.style.width = r.el.style.height = V.sq + 'px';
       r.el.style.setProperty('--f', (f * 360).toFixed(0) + 'deg');
       r.el.className = 'rt-ring ' + (p.side === ME ? 'mine' : 'theirs') + (f >= 1 ? ' full' : '') + (lk ? ' lock' : '') + (bd ? ' bound' : '') + (ld ? ' land' : '') +
-        (thr ? ' threat' : '') + (hold ? ' hold' : '') + (ord ? ' order' : '') + (sel ? ' sel' : '');
+        (thr ? ' threat' : '') + (hold ? ' hold' : '') + (ord ? ' order' : '') + (sel ? ' sel' : '') + (f >= 1 && !lk && !bd && !ld && !thr && !hold && !ord && !sel ? ' idle' : '');
     }
     Object.keys(S.rings).forEach(function (id) { if (!seen[id]) { var r = S.rings[id]; if (r.el.parentNode) r.el.parentNode.removeChild(r.el); delete S.rings[id]; } });
   }
@@ -433,7 +449,7 @@
     if (q && q.side === ME) { S.selPiece = q.id; decorate(); }
   }
 
-  // ---------------------------------------------------------------- sheets: surrender, emotes
+  // ---------------------------------------------------------------- the surrender sheet
   function confirmSurrender() {
     if (!S || S.rs.over) return;
     var sh = ui().sheet({ cls: 'rt-sheet', testid: 'rt-surrender' });
@@ -442,18 +458,11 @@
       ui().btn('dark', T('rt.surrenderNo'), function () { sh.close(); }),
       ui().btn('orange', T('rt.surrenderYes'), function () { sh.close(); if (!S) return; var evs = RT().surrender(S.rs, ME); onEvents(evs); }, { 'data-testid': 'rt-surrender-yes' })));
   }
-  function emotes() {
-    var sh = ui().sheet({ cls: 'rt-sheet' });
-    sh.body.appendChild(h('h2.sheet-title.stroke', T('rt.emotes')));
-    var row = h('div.rt-sheet-row.wrap');
-    ['wp', 'haha', 'whoa', 'bring'].forEach(function (k) { row.appendChild(ui().btn('purple', T('rt.emote.' + k), function () { sh.close(); send({ kind: 'emote', key: k }); })); });
-    sh.body.appendChild(row);
-  }
 
   // ---------------------------------------------------------------- the end
   function end(e) {
     if (S.done) return; S.done = true;
-    var rs = S.rs, fast = A().speed && A().speed() === 'instant', lead = e.reason === 'surrender' ? 0 : e.reason === 'ot' ? 700 : e.reason === 'duel' && e.duel ? 2700 : 1100;   // after the field's King-falls / Time banner
+    var rs = S.rs, fast = A().speed && A().speed() === 'instant', lead = e.reason === 'surrender' ? 0 : e.reason === 'ot' ? 700 : e.reason === 'duel' && e.duel ? 2700 : e.reason === 'value' ? 1400 : 1100;   // after the field's King-falls / Time banner
     setTimeout(function () {
       if (!S || S.rs !== rs) return;
       S.banner.textContent = (e.winner === ME ? '♛ ' : '') + T('rt.reason.' + e.reason);
@@ -501,5 +510,5 @@
     return sh;
   }
 
-  return { rtui: { screen: screen, deckSheet: deckSheet, _: { boardField: boardField, EMOTE_KEY: EMOTE_KEY } } };
+  return { rtui: { screen: screen, deckSheet: deckSheet, _: { boardField: boardField, EMOTE_KEY: EMOTE_KEY, EMOTES: EMOTES } } };
 });

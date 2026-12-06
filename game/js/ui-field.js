@@ -83,7 +83,31 @@
     if (p.cls === 'Q' || p.fame || (p.m3 && p.m3.hist != null)) return 3;
     return p.side === (bottom || 'p1') ? 2 : 1;
   }
-  var QUIP = { cap: 2, gap: 700, cool: 6000, stale: 1000 };
+  var QUIP = { cap: 2, gap: 700, cool: 6000, stale: 1000, maxLen: 30 };
+  /** rectsHit(a, list) → true when rect a {x, y, w, h} (left/top/size, board px) overlaps any rect of list (2 px slack) */
+  function rectsHit(a, list) {
+    for (var i = 0; i < (list || []).length; i++) { var b = list[i]; if (a.x < b.x + b.w - 2 && a.x + a.w > b.x + 2 && a.y < b.y + b.h - 2 && a.y + a.h > b.y + 2) return true; }
+    return false;
+  }
+  /** bubblePlace(c, bw, bh, W, busy) → {left, top, below} | null: the first spot round the piece (above, below, left, right;
+      c = {x, y, s, dice}: the square's centre-x, top-y and size) that stays on the board and clears every rect in busy (live
+      dice, fight squares, other bubbles); null = nowhere free */
+  function bubblePlace(c, bw, bh, W, busy) {
+    var s = c.s, up = c.y - s * (c.dice ? 1.05 : 0.6) - bh, cands = [
+      { left: c.x - bw / 2, top: up, below: false },
+      { left: c.x - bw / 2, top: c.y + s * (c.dice ? 1.5 : 1.02), below: true },
+      { left: c.x - s * 0.55 - bw, top: c.y + s * 0.1, below: false, side: true },
+      { left: c.x + s * 0.55, top: c.y + s * 0.1, below: false, side: true },
+      { left: c.x - bw / 2, top: up - s * 0.7, below: false }
+    ];
+    for (var k = 0; k < cands.length; k++) {
+      var q = cands[k], left = Math.max(2, Math.min(W - bw - 2, q.left)), top = q.top;
+      if (top < 2 || top + bh > W - 2) continue;
+      if (Math.abs(left - q.left) > bw * 0.5) continue;                 // pushed too far from its speaker
+      if (!rectsHit({ x: left, y: top, w: bw, h: bh }, busy)) return { left: left, top: top, below: q.below, side: !!q.side };
+    }
+    return null;
+  }
   /** quipGate(now, st, req) → {ok, wait, replace, why}. st = {live:[{pieceId, pri, until}], lastAt, cool:{pieceId: t}};
       req = {pieceId, pri, diceUp, born}. ≤ 2 on the board, 1 per piece, ≥ 700 ms between new bubbles, 6 s per piece; never
       while the speaker's dice tumble (it waits, or is dropped once older than 1 s); a lower priority is dropped, a higher one
@@ -102,7 +126,7 @@
     }
     return { ok: true };
   }
-  var BANNER_PRI = { count: 7, kingFalls: 6, time: 5, ot: 5, duel: 5, double: 4, super: 3, streak4: 2, streak3: 2, streak2: 1 };
+  var BANNER_PRI = { count: 7, kingFalls: 6, time: 5, value: 5, ot: 5, duel: 5, double: 4, wave: 4, super: 3, streak4: 2, streak3: 2, streak2: 1 };
   /** bannerQueue(): one banner at a time; a higher one waits its turn first, a lower one waits ≤ 1.5 s, then is dropped;
       King falls always shows (it cuts the current one). push(item, now) → 'show'|'preempt'|'queue'; done(now) → next | null */
   function bannerQueue() {
@@ -174,7 +198,11 @@
     f.kingBlowDef = f.defCls === 'K' && (f.dmgDef > 0 || f.killedDef);
     f.kingBlowAtt = f.attCls === 'K' && (f.dmgAtt > 0 || f.killedAtt);
     f.kingDies = (f.defCls === 'K' && f.killedDef) || (f.attCls === 'K' && f.killedAtt);
-    f.winner = !totals ? (f.kind === 'ko' || f.kind === 'wound' ? 'att' : 'def') : (totals.att >= totals.def ? 'att' : 'def');
+    /* the glow follows the OUTCOME, not the bigger number: whoever dealt the blow glows, whoever got hurt goes red (a wound
+       landed from 1–4 behind, a Volley that needs +3, a backfire all read right at a glance); the margin chip says why */
+    f.winner = f.kind === 'ko' || f.kind === 'wound' ? 'att' : 'def';
+    f.hurt = f.kind === 'ko' || f.kind === 'wound' ? 'def' : (f.kind === 'backfire' ? 'att' : null);
+    f.margin = totals ? totals.att - totals.def : null;
     f.tie = !!(totals && totals.att === totals.def);
     return f;
   }
@@ -194,7 +222,7 @@
   function rm(el) { if (el && el.parentNode) el.parentNode.removeChild(el); }
   function anim(el, kf, o) { if (!el || !el.animate) return null; try { return el.animate(kf, o); } catch (e) { return null; } }
 
-  var F = { V: null, mode: 'classic', o: {}, fights: [], bubbles: [], qst: { live: [], lastAt: null, cool: {} }, banners: bannerQueue(), bannerEl: null,
+  var F = { V: null, mode: 'classic', o: {}, fights: [], holds: [], bubbles: [], qst: { live: [], lastAt: null, cool: {} }, banners: bannerQueue(), bannerEl: null,
     shakeG: shakeGate(), sgate: null, hapAt: -1e9, ko: { p1: [], p2: [] }, lite: 0, slow: 0, threats: {}, grace: {}, perf: null };
   function reduced() {
     if (F.o && F.o.reduced != null) return !!F.o.reduced;
@@ -250,6 +278,7 @@
   function give(kind, el) { if (!el) return; rm(el); if (el.getAnimations) { try { el.getAnimations().forEach(function (a) { a.cancel(); }); } catch (e) { /* fine */ } } if (POOL[kind].length < POOL_MAX[kind]) POOL[kind].push(el); }
 
   // ---------------------------------------------------------------- geometry
+  var DIE_K = 0.72;                                                  // a die is 0.72 of a square (css/field.css .ff-die)
   function S() { return F.V.sq || 48; }
   function W() { return (F.V.sq || 48) * (F.V.N || 8); }
   function anchorOf(k) { return F.V.anchor ? F.V.anchor(k) : null; }
@@ -286,9 +315,9 @@
     /** jump to beat tMs: every earlier beat runs now (fast), the later ones keep their spacing from now */
     self.skipTo = function (tMs, endMs) {
       if (done) return;
-      timers.forEach(clearTimeout); timers = [];
       var el = (now() - t0) / (k || 1) + (lateMs || 0);
-      if (tMs <= el) return;
+      if (tMs <= el) return;                                         // already past it: keep the timers (the end must still fire)
+      timers.forEach(clearTimeout); timers = [];
       items.forEach(function (it) { if (!it.ran && it.t < tMs) exec(it, true); });
       items.forEach(function (it) { if (!it.ran) timers.push(setTimeout(function () { exec(it, false); }, (it.t - tMs) * k)); });
       timers.push(setTimeout(fin, Math.max(0, (endMs - tMs) * k)));
@@ -411,13 +440,20 @@
     el.style.maxWidth = Math.min(132, Math.round(W() * 0.46)) + 'px';
     F.V.fxLayer.appendChild(el);
     var bw = el.offsetWidth || 100, bh = el.offsetHeight || 28, Wd = W();
-    var left = Math.max(2, Math.min(Wd - bw - 2, sp.x - bw / 2)), top = sp.y - bh;
-    if (top < 2) { top = sp.a.y + S() * (dice ? 1.5 : 1.02); el.classList.add('below'); }
-    top = Math.max(2, Math.min(Wd - bh - 2, top));
+    // never over a live die, a fight's two squares or another bubble: try round the speaker, else (a plain quip) stay quiet
+    var pl = bubblePlace({ x: sp.a.x, y: sp.a.y, s: S(), dice: dice }, bw, bh, Wd, busyRects());   // emotes too (they show anyway)
+    if (!pl && !o.emote && pri < 4) { rm(el); return false; }
+    var left, top;
+    if (pl) { left = pl.left; top = pl.top; if (pl.below) el.classList.add('below'); if (pl.side) el.classList.add('side'); }
+    else {
+      left = Math.max(2, Math.min(Wd - bw - 2, sp.x - bw / 2)); top = sp.y - bh;
+      if (top < 2) { top = sp.a.y + S() * (dice ? 1.5 : 1.02); el.classList.add('below'); }
+      top = Math.max(2, Math.min(Wd - bh - 2, top));
+    }
     el.style.left = Math.round(left) + 'px'; el.style.top = Math.round(top) + 'px';
     el.style.setProperty('--tx', Math.round(Math.max(10, Math.min(bw - 10, sp.x - left))) + 'px');
     var life = o.ms || Math.min(2000, 1600 + 20 * String(text).length);
-    var b = { el: el, pieceId: pieceId, pri: pri, emote: !!o.emote, until: t + life };
+    var b = { el: el, pieceId: pieceId, pri: pri, emote: !!o.emote, until: t + life, rect: { x: left, y: top, w: bw, h: bh } };
     el.addEventListener('pointerdown', function (e) { e.stopPropagation(); dropBubble(b); });
     b.t = setTimeout(function () { dropBubble(b); }, life);
     F.bubbles.push(b);
@@ -428,20 +464,44 @@
     perfWatch();
     return true;
   }
+  /** drops every live bubble that overlaps the new fight's dice (or the margin chip between them) */
+  function clearBubblesOver(spots, big) {
+    if (!F.bubbles.length || !spots || !spots.length) return;
+    var z = S() * (big ? 0.95 : 0.8), rs = spots.map(function (p) { return { x: p.x - z / 2, y: p.y - z / 2 - 8, w: z, h: z + 16 }; });
+    if (spots.length === 2) rs.push({ x: (spots[0].x + spots[1].x) / 2 - 40, y: (spots[0].y + spots[1].y) / 2 - 10, w: 80, h: 20 });
+    F.bubbles.slice().forEach(function (b) { if (b.rect && rectsHit(b.rect, rs)) dropBubble(b); });
+  }
+  /** every rect a new bubble must clear: live dice (with their margin chip / totals), the fight squares, other bubbles */
+  function busyRects() {
+    var out = [], s = S();
+    F.fights.forEach(function (f) {
+      if (f.diceGone || f.released) return;
+      (f.spots || []).forEach(function (p) { var z = s * (f.kingFight ? 0.95 : 0.8); out.push({ x: p.x - z / 2, y: p.y - z / 2 - 8, w: z, h: z + 16 }); });
+      if (f.spots && f.spots.length === 2) { var mx = (f.spots[0].x + f.spots[1].x) / 2, my = (f.spots[0].y + f.spots[1].y) / 2; out.push({ x: mx - 40, y: my - 10, w: 80, h: 20 }); }
+      [f.from, f.to].forEach(function (k) { var a = k ? anchorOf(k) : null; if (a) out.push({ x: a.x - s / 2, y: a.y, w: s, h: s }); });
+    });
+    F.bubbles.forEach(function (b) { if (b.rect && !b.gone) out.push(b.rect); });
+    return out;
+  }
   function armySlot(p) {
     if (BC.fx && BC.fx.armySlot) return BC.fx.armySlot(p);
     var rid = p && p.rid ? String(p.rid) : '', i = rid.indexOf('.');
     return i > 0 ? { army: rid.slice(0, i), slot: rid.slice(i + 1) } : { army: (p && p.army) || '', slot: (p && p.cls) || 'P' };
   }
-  function lineFor(p, kind, salt) {
+  function lineRaw(p, kind, salt) {
     if (!p || !BC.lines || !BC.lines.pick) return '';
     var as = armySlot(p), st = F.V && F.V.state, seed = ((st && st.cfg && st.cfg.seed) || 0) + ':' + ((st && st.ply) || 0) + ':' + p.id + ':' + kind + ':' + (salt || '');
     try { return BC.lines.pick(as.army, as.slot, kind, seed, lang()) || ''; } catch (e) { return ''; }
   }
+  /** a quip that fits a tiny bubble whole (≤ QUIP.maxLen characters, never cut mid-phrase): a few seeded tries, else none */
+  function lineFor(p, kind, salt) {
+    for (var k = 0; k < 6; k++) { var l = lineRaw(p, kind, (salt || '') + (k ? '#' + k : '')); if (l && l.length <= QUIP.maxLen) return l; }
+    return '';
+  }
   function kingLine(p) {
     var s = lineFor(p, 'lose', 'king');
     if (s) return s;
-    try { var L = BC.v3 && BC.v3.KING_QUIPS, k = L && (L[(p && p.army) || ''] || L._default); return k && k.brawl ? (lang() === 'ru' ? k.brawl[1] : k.brawl[0]) : ''; } catch (e) { return ''; }
+    try { var L = BC.v3 && BC.v3.KING_QUIPS, k = L && (L[(p && p.army) || ''] || L._default), q = k && k.brawl ? (lang() === 'ru' ? k.brawl[1] : k.brawl[0]) : ''; return q && q.length <= QUIP.maxLen ? q : ''; } catch (e) { return ''; }
   }
   function chance(f, salt, p) {
     var s = String(f.fightId) + ':' + (f.faces ? f.faces.join(',') : '') + ':' + salt, x = 2166136261;
@@ -492,11 +552,11 @@
     if (!rt && !(k > 0)) return Promise.resolve(f);                 // Instant: no show (the board just takes the result)
     var rmo = reduced(), compact = isCompact(F.fights.length);
     var t = timeline(mode, rmo, compact);
-    t.k = rt ? 1 : Math.max(0.1, k);
     var post = o.state || (F.V && F.V.state), V = F.V;
     if (f.kingDies && !rmo) Object.keys(t).forEach(function (kk) { if (typeof t[kk] === 'number' && t[kk] > 600 && kk !== 'stop' && kk !== 'chipsMs') t[kk] = 600 + (t[kk] - 600) * 2; });   // King falls: 0.5× from 600 ms
     var pre = !rt && f.super ? 250 : 0;                              // Classic: a super gets a 250 ms pre-beat
     if (pre) Object.keys(t).forEach(function (kk) { if (typeof t[kk] === 'number' && kk !== 'stop' && kk !== 'chipsMs') t[kk] += pre; });
+    t.k = rt ? 1 : Math.max(0.1, k);                                 // the speed factor last: the beat shifts above must never touch it
     f.mode = mode; f.els = []; f.tumbling = !rmo && !compact; f.diceGone = false;
     F.fights.push(f);                                                // busy at once (rt: before the caller's setState)
     perfWatch();
@@ -506,8 +566,9 @@
     if (f.npc && attSide !== 'p1' && attSide !== 'p2') attSide = 'npc';
     var tmA = teamOf(sideOfPiece(f.attId, attSide)), tmD = teamOf(defSide);
     var big = f.kingFight;
-    var spots = placeDice([dieSpot(aA, big), dieSpot(aD, big)], liveDice(), { sq: S(), size: Math.round(S() * 0.62 * (big ? 1.3 : 1)), W: W() });
+    var spots = placeDice([dieSpot(aA, big), dieSpot(aD, big)], liveDice(), { sq: S(), size: Math.round(S() * DIE_K * (big ? 1.28 : 1)), W: W() });
     f.spots = spots;
+    clearBubblesOver(spots, big);                                    // a fight is never covered: a bubble in its way steps out
     var dA = dieEl(tmA, big, 'att'), dD = dieEl(tmD, big, 'def');
     putAt(dA, spots[0].x, spots[0].y); putAt(dD, spots[1].x, spots[1].y);
     var tiA = tint(f.from, 'att', tmA), tiD = tint(f.to, 'def', tmD);
@@ -571,7 +632,14 @@
       dA.classList.add('tot'); dD.classList.add('tot');
       var win = f.winner === 'att' ? dA : dD, lose = f.winner === 'att' ? dD : dA;
       win.classList.add('win'); lose.classList.add('lose');
+      if (f.hurt) (f.hurt === 'att' ? dA : dD).classList.add('hurt');
       if (f.tie) dA.appendChild(h('i.ff-eq', {}, '='));
+      if (f.margin != null && !t.compact && spots[0] && spots[1]) {         // «−3 · ранение» between the two dice
+        var gp = h('div.ff-gap.stroke-sm.' + f.kind, { 'data-testid': 'ff-gap' }, (f.margin > 0 ? '+' : f.margin < 0 ? '−' : '±') + Math.abs(f.margin) + ' · ' + T('ff.gap.' + f.kind));
+        putAt(gp, (spots[0].x + spots[1].x) / 2, (spots[0].y + spots[1].y) / 2);
+        V.fxLayer.appendChild(gp); f.els.push(gp);
+        if (!fast && !rmo) anim(gp, [{ opacity: 0, transform: 'translate(-50%,-50%) scale(.6)' }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)' }], { duration: 140, fill: 'forwards' });
+      }
       if (!fast && !rmo) anim(win, [{ transform: 'translate(-50%,-50%) scale(1)' }, { transform: 'translate(-50%,-50%) scale(1.38)' }, { transform: 'translate(-50%,-50%) scale(1.25)' }], { duration: 160, fill: 'forwards' });
       else win.style.transform = 'translate(-50%,-50%) scale(1.25)';
       lose.style.transform = 'translate(-50%,-50%) scale(.85)';
@@ -753,7 +821,7 @@
     (r.dropped || []).forEach(function (d) { if (d.res) { d.res(); d.res = null; } });
     if (r.next) showBanner(r.next);
   }
-  var BANNER_CUE = { double: 'phaseMayhem', ot: 'stamp', kingFalls: 'banner', time: 'timeUp', super: null, streak2: 'crown', streak3: 'crown', streak4: 'crown', duel: 'banner' };
+  var BANNER_CUE = { double: 'phaseMayhem', ot: 'stamp', kingFalls: 'banner', time: 'timeUp', value: 'timeUp', wave: 'dust', super: null, streak2: 'crown', streak3: 'crown', streak4: 'crown', duel: 'banner' };
   /** banner(key, vars, {pri, ms, text}) → Promise (resolves when it ends or is dropped) */
   function banner(key, vars, o) {
     o = o || {};
@@ -846,8 +914,16 @@
       var cel = crownEl(side), r = cel && cel.getBoundingClientRect ? cel.getBoundingClientRect() : null;
       var t = h('div.ff-toast.stroke-sm', { 'data-testid': 'ff-streak' }, T('ff.b.streak2'));
       document.body.appendChild(t);
-      if (r) { t.style.left = (r.left + r.width / 2) + 'px'; t.style.top = (r.bottom + 6) + 'px'; } else { t.style.left = '50%'; t.style.top = '20%'; }
-      anim(t, [{ opacity: 0, transform: 'translate(-50%,6px)' }, { opacity: 1, transform: 'translate(-50%,0)', offset: 0.15 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { duration: 1200, fill: 'forwards' });
+      // beside my crown, on the free side of the score row (never over the enemy strip under it)
+      var tx = 'translate(-50%,0)', row = F.mode === 'rt' && document.querySelector('.rt-foe'), rr = row && row.getBoundingClientRect ? row.getBoundingClientRect() : null;
+      if (rr && rr.width > 0) {                                      // real time: the free right end of the enemy-card row (never over a label)
+        t.style.left = (rr.right - 4) + 'px'; t.style.top = (rr.top + rr.height / 2) + 'px'; tx = 'translate(-100%,-50%)';
+      } else if (r) {
+        var tw = t.offsetWidth || 100;
+        if (r.left - 8 - tw >= 4) { t.style.left = (r.left - 8) + 'px'; t.style.top = (r.top + r.height / 2) + 'px'; tx = 'translate(-100%,-50%)'; }
+        else { t.style.left = (r.left + r.width / 2) + 'px'; t.style.top = Math.max(4, r.top - 4) + 'px'; tx = 'translate(-50%,-100%)'; }
+      } else { t.style.left = '50%'; t.style.top = '20%'; }
+      anim(t, [{ opacity: 0, transform: tx + ' scale(.8)' }, { opacity: 1, transform: tx + ' scale(1)', offset: 0.15 }, { opacity: 1, transform: tx, offset: 0.8 }, { opacity: 0, transform: tx }], { duration: 1200, fill: 'forwards' });
       setTimeout(function () { rm(t); }, 1250);
       snd('crown');
       return true;
@@ -862,6 +938,12 @@
   function cast(ev) {
     if (!dom() || !ev) return Promise.resolve(false);
     var tiles = [], tm = teamOf(ev.side);
+    // a spell K.O.: the victim's sprite is held (busyIds) until its own fade has played, then the board lets it go
+    var held = (ev.hits || []).filter(function (x) { return x.killed && x.id; }).map(function (x) { return x.id; });
+    if (held.length) {
+      var hd = { ids: held }; F.holds.push(hd);
+      setTimeout(function () { F.holds = F.holds.filter(function (x) { return x !== hd; }); if (F.V && F.V.state && F.V.setState) { try { F.V.setState(F.V.state, { hold: busyIds() }); } catch (e) { /* gone */ } } }, reduced() ? 420 : 760);
+    }
     snd('whoosh'); if (CAST_CUE[ev.card]) snd(CAST_CUE[ev.card]);
     if (ev.card === 'hunt') setTimeout(function () { snd('select'); }, 120);
     haptic(10);
@@ -889,7 +971,7 @@
           if (x.effect === 'heal') float(x.sq || x.id, '+' + (x.dmg || 1) + ' ❤', 'heal');
           else if (x.effect === 'bind') float(x.sq || x.id, '⛓', 'bind');
           else if (x.dmg) float(x.sq || x.id, T('ff.dmg', { n: x.dmg }), 'dmg');
-          if (x.killed) { puff(a.x, a.y + S() * 0.55); var fg = figOf(x.id); if (fg) anim(fg, [{ opacity: 1 }, { opacity: 0 }], { duration: 300, fill: 'forwards' }); scoreFly(x.sq, ev.side); snd('ko'); }
+          if (x.killed) { puff(a.x, a.y + S() * 0.55); var fg = figOf(x.id); if (fg) anim(fg, [{ opacity: 1 }, { opacity: 0 }], { duration: 300, fill: 'forwards' }); scoreFly(x.sq, ev.side); snd('ko'); haptic(30, true); }
           else if (x.dmg && F.V.syncUnit) F.V.syncUnit(x.id);
         });
         if (F.V.syncUnit) hits.forEach(function (x) { if (!x.killed) F.V.syncUnit(x.id); });
@@ -927,7 +1009,7 @@
     if (!aA || !aD) return Promise.resolve(false);
     F.fights.push(f);
     var tmA = teamOf(ev.side), tmD = teamOf(sideOfPiece(ev.defId, ev.side === 'p1' ? 'p2' : 'p1'));
-    var spots = placeDice([dieSpot(aA), dieSpot(aD)], liveDice(), { sq: S(), size: Math.round(S() * 0.62), W: W() }); f.spots = spots;
+    var spots = placeDice([dieSpot(aA), dieSpot(aD)], liveDice(), { sq: S(), size: Math.round(S() * DIE_K), W: W() }); f.spots = spots;
     var dA = dieEl(tmA, false, 'att'), dD = dieEl(tmD, false, 'def');
     putAt(dA, spots[0].x, spots[0].y); putAt(dD, spots[1].x, spots[1].y);
     F.V.fxLayer.appendChild(dA); F.V.fxLayer.appendChild(dD); f.els.push(dA, dD);
@@ -985,11 +1067,12 @@
   function busyIds() {
     var out = [];
     F.fights.forEach(function (f) { if (!f.released) { if (f.attId && out.indexOf(f.attId) < 0) out.push(f.attId); if (f.defId && out.indexOf(f.defId) < 0) out.push(f.defId); } });
+    F.holds.forEach(function (hd) { hd.ids.forEach(function (id) { if (out.indexOf(id) < 0) out.push(id); }); });
     return out;
   }
   function clear() {
     F.fights.slice().forEach(function (f) { if (f.sched) f.sched.kill(); release(f, false); });
-    F.fights = [];
+    F.fights = []; F.holds = [];
     F.bubbles.slice().forEach(dropBubble); F.bubbles = []; F.qst = { live: [], lastAt: null, cool: {} };
     F.banners.clear().forEach(function (it) { if (it.res) it.res(); });
     if (F.bannerEl) { rm(F.bannerEl); F.bannerEl = null; }
@@ -1012,7 +1095,7 @@
     attach: attach, detach: detach, attached: attached, fight: fight, cast: cast, drop: drop, float: float, scoreFly: scoreFly,
     quip: quip, banner: banner, countdown: countdown, tick: tick, emote: emote, kingHit: kingHit, threat: threat, shake: shake, streak: streak,
     recruit: recruit, duel: duel, busyIds: busyIds, clear: clear, EMOTES: EMO,
-    _: { timeline: timeline, placeDice: placeDice, quipGate: quipGate, bannerQueue: bannerQueue, shakeGate: shakeGate, soundGate: soundGate,
-      norm: norm, quipPri: quipPri, streakRate: streakRate, BANNER_PRI: BANNER_PRI, QUIP: QUIP, lockMs: lockMs, RT_T: RT_T, CLASSIC_T: CLASSIC_T, isCompact: isCompact, POOL_MAX: POOL_MAX }
+    _: { F: function () { return F; }, timeline: timeline, placeDice: placeDice, quipGate: quipGate, bannerQueue: bannerQueue, shakeGate: shakeGate, soundGate: soundGate,
+      norm: norm, quipPri: quipPri, bubblePlace: bubblePlace, rectsHit: rectsHit, streakRate: streakRate, BANNER_PRI: BANNER_PRI, QUIP: QUIP, lockMs: lockMs, RT_T: RT_T, CLASSIC_T: CLASSIC_T, isCompact: isCompact, POOL_MAX: POOL_MAX }
   } };
 });

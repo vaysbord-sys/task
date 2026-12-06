@@ -186,7 +186,7 @@ function engineFights(n) {
   return out;
 }
 
-test('fx-field 9: norm() over real V3 engine fights — totals, winner (higher total wins), kinds, King blows, ids kept', () => {
+test('fx-field 9: norm() over real V3 engine fights — totals, winner by outcome, margin, kinds, King blows, ids kept', () => {
   const fs = engineFights(40);
   assert.ok(fs.length >= 20, 'found ' + fs.length + ' fights');
   const kinds = {};
@@ -196,7 +196,10 @@ test('fx-field 9: norm() over real V3 engine fights — totals, winner (higher t
     assert.deepEqual(f.faces, ev.faces);
     assert.ok(f.totals && typeof f.totals.att === 'number' && typeof f.totals.def === 'number');
     assert.ok(['ko', 'wound', 'miss', 'backfire'].indexOf(f.kind) >= 0, 'kind ' + f.kind);
-    assert.equal(f.winner, f.totals.att >= f.totals.def ? 'att' : 'def');
+    // the glow follows the outcome: a landed blow (K.O. / wound) lights the attacker, a miss or a backfire the defender
+    assert.equal(f.winner, f.kind === 'ko' || f.kind === 'wound' ? 'att' : 'def');
+    assert.equal(f.hurt, f.kind === 'ko' || f.kind === 'wound' ? 'def' : f.kind === 'backfire' ? 'att' : null);
+    assert.equal(f.margin, f.totals.att - f.totals.def);
     assert.equal(f.tie, f.totals.att === f.totals.def);
     if (f.kind === 'ko') assert.ok(ev.killedDef || ev.killedAtt);
     if (ev.defCls === 'K') { assert.equal(f.king, true); assert.equal(f.kingFight, true); }

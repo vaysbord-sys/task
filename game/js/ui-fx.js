@@ -1904,7 +1904,7 @@
       sDef.lines = h('div.v2-lines', { 'data-testid': 'v2-lines-def' }); pDef.appendChild(sDef.lines);
       sAtt.m3lines = sDef.m3lines = mechM3;
     }
-    var vs = h('div.vs.stroke-sm', { 'data-testid': 'vs' }, 'VS');
+    var vs = h('div.vs.stroke-sm', { 'data-testid': 'vs' }, T('hub.vsMark'));
     var margin = h('div.margin-chip.stroke-sm', { 'data-testid': 'margin' }, '');
     var chips = h('div.odds-chips', { 'data-testid': 'odds-chips' });
     var ghost = h('span.hit-ghost', '');
@@ -1975,7 +1975,7 @@
     var fx = h('div.cine-fx');
     // V3 / V4 (owner, wheel round): black stage with each army's glow behind its fighter, a minimal VS between them (speed lines hidden by CSS)
     var speed = mechM3 ? h('div.cine-speed', { 'aria-hidden': 'true' }, h('i.sp-l'), h('i.sp-r'), h('i.sp-cut')) : null;
-    var swords = mechM3 ? h('div.cine-swords', { 'aria-hidden': 'true' }, 'VS') : null;
+    var swords = mechM3 ? h('div.cine-swords', { 'aria-hidden': 'true' }, T('hub.vsMark')) : null;
     var stage = h('div.cine-stage', speed, rays, world, swords, pDef, pAtt, bubble, word, sub, tray, hz, fx, skipHint, tap, resSeq);
     rootEl.appendChild(scrim); rootEl.appendChild(stage);
     if (opts.human) rootEl.appendChild(x);

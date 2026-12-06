@@ -42,10 +42,11 @@
   }
   function kingArt(army) { return ui().cut(rosterOf(army, 'K').art); }
   /** the hub's choices: army, rival ('random' or an army id), difficulty. A new player starts on Easy and steps up to
-   *  Normal after 2 wins, unless they picked a difficulty themselves; the auto value always shows as selected. */
+   *  Normal after 2 wins, unless they picked a difficulty themselves; the auto value always shows as selected. Auto Battle
+   *  (settings.play 'auto', real time) starts on Normal: its autopilot is tuned to win 35–40 % hands-off there. */
   function setup() {
     var p = A().progress, s = p.lastSetup || {}, ids = armies();
-    var auto = (p.wins || 0) < 2 ? 'rookie' : 'veteran';
+    var auto = (p.wins || 0) < 2 && A().settings.play !== 'auto' ? 'rookie' : 'veteran';
     var army = ids.indexOf(s.army) >= 0 ? s.army : ids[0];
     var rival = s.rival === 'random' || (ids.indexOf(s.rival) >= 0 && s.rival !== army) ? s.rival : 'random';
     return { opponent: s.picked && OPPS.indexOf(s.opponent) >= 0 ? s.opponent : auto, army: army, rival: rival, picked: !!s.picked };
@@ -290,8 +291,15 @@
     var deckChip = h('button.chip.hub-rtdeck', { type: 'button', 'data-testid': 'rt-deck', onClick: function () { A().sound('tap'); if (BC.rtui && BC.rtui.deckSheet) BC.rtui.deckSheet(); } }, '🂠 ' + T('rt.deck'));
     var deckVis = function () { deckChip.hidden = A().normPlay(A().settings.play) !== 'auto' || !(BC.rtui && BC.rtui.deckSheet); };
     deckVis();
+    if (BC.late && !BC.late.ready && BC.late.then) BC.late.then(function () { deckVis(); });   // the deck sheet lives in the late bundle
     var playRow = h('div.hub-play', ui().playSeg('hub-playseg'), playD, deckChip);
-    ui().live(playD, 'bc:play', function () { playD.textContent = T('play.' + A().normPlay(A().settings.play) + '.d'); deckVis(); });
+    ui().live(playD, 'bc:play', function () {
+      playD.textContent = T('play.' + A().normPlay(A().settings.play) + '.d'); deckVis();
+      if (!st.picked) {                                       // the auto difficulty follows the mode (Auto Battle starts on Normal)
+        st.opponent = setup().opponent;
+        Array.prototype.forEach.call(diff.children, function (x) { x.setAttribute('aria-pressed', String(x.getAttribute('data-v') === st.opponent)); });
+      }
+    });
     var center = h('div.hub-center.hub-thumb',
       diff,
       play,

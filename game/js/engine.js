@@ -2933,6 +2933,12 @@
         const k = kingIdx(s, def.side);
         if (k >= 0 && (k === d || cheb(s, k, d) === 1)) Dn('Wall', R5.wallDef, 'rtWall');
       }
+      const KG = D.RT_V5.KING;
+      if (def.cls === 'K' && KG && KG.guardDef) {          // the royal guard: +guardDef per own piece next to the King
+        const nb = NB(s, d); let n = 0;
+        for (let j = 0; j < nb.length; j++) { const q = s.board[nb[j]]; if (q && q !== def && q.side === def.side && !q.npc) n++; }
+        if (n) Dn('Guard', Math.min(KG.guardMax || 3, n) * KG.guardDef, 'rtGuard');
+      }
     }
     let am = 0, dm = 0;
     for (let k = 0; k < atkL.length; k++) am += atkL[k].value;

@@ -127,3 +127,28 @@
 @media (prefers-reduced-motion: reduce){
   .rt-ring.threat::after{ animation:none; }
 }
+
+/* ---- V5 fix pass ---- */
+/* four inline emote buttons (no sheet, no pause) */
+.rt-emos{ display:flex; gap:4px; }
+.rt-emo{ width:34px; height:34px; padding:0; border:0; border-radius:10px; font-size:18px; line-height:34px; background:var(--bg-2); cursor:pointer;
+  box-shadow: inset 0 2px 0 rgba(255,255,255,.18), 0 3px 0 var(--bg-0); }
+.rt-emo:active{ transform:translateY(2px); box-shadow: inset 0 2px 0 rgba(255,255,255,.18), 0 1px 0 var(--bg-0); }
+.rt-emos.cool .rt-emo{ opacity:.45; }
+.rt-emo:focus-visible{ outline:3px solid var(--gold); outline-offset:2px; }
+/* a readiness ring shows only while it fills (after the piece acted); a full, idle piece carries no ring */
+.rt-ring.idle::before{ opacity:0; transition:opacity .25s; }
+.rt-ring::before{ transition:opacity .15s; }
+/* who is who at a glance (owner round 5: the square under a piece carries its army colour, no ground ellipse): stronger in real
+   time, where a dozen pieces move at once */
+:where(.rt) .sq:where([data-occ~="tk"]){ box-shadow:inset 0 0 0 100px color-mix(in srgb, var(--tk) 48%, transparent); }
+:where(.rt) .sq:where([data-occ~="mr"]){ box-shadow:inset 0 0 0 100px color-mix(in srgb, var(--mr) 48%, transparent); }
+:where(.rt) .sq:where([data-occ~="cn"]){ box-shadow:inset 0 0 0 100px color-mix(in srgb, var(--cn) 48%, transparent); }
+/* the thumb zone sits low on a tall phone: the board takes the spare height and centres in it */
+.rt-board{ flex:1 1 auto; align-items:center; }
+@media (max-width: 899px) and (min-height: 760px){
+  .rt-card{ min-height:96px; } .rt-ic{ font-size:32px; } .rt-nm{ font-size:13px; }
+}
+/* sheet buttons share the row and wrap their label instead of cutting it («Обычная колода», «Готово» at 360 px) */
+.rt-sheet .rt-sheet-row > .btn{ flex:1 1 0; min-width:0; padding-left:10px; padding-right:10px; }
+.rt-sheet .rt-sheet-row > .btn .btn-label{ white-space:normal; overflow:visible; text-overflow:clip; line-height:1.05; font-size:min(17px, 4.6vw); }

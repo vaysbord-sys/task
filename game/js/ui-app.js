@@ -1097,6 +1097,7 @@
   M.deceitAt = function (from, to) { return deceitAt(M.state, from, to); };
   M.play = function (prev, events, action, byAI, seq, o) {
     M.busy = true; M._playing = true;
+    M._wd.busy = null;                                         // the busy grace counts per ply, never across a chain of plies
     var win = autoWindow(prev, events, action, o);            // Hybrid Auto (AUTO on): board fight or the full window; null = classic
     var cine = isBattle(events) && !(win && win.board);       // a board fight never holds the clock
     if (cine) clock.pause('cine');
@@ -1112,7 +1113,7 @@
       if (M.view && M.view.board && M.view.board.setState && M.state) M.view.board.setState(M.state);   // the board shows the applied ply
     }).then(function () {
       if (seq != null && seq !== M._playSeq) return; // V51:debug — the watchdog moved on: a late finish never touches the new ply's flags
-      M.busy = false; M._playing = false;
+      M.busy = false; M._playing = false; M._wd.busy = null;
       if (cine) clock.resume('cine');
       if (M._clearSel) { M._clearSel = false; if (M.view && M.view.clearSelection) { try { M.view.clearSelection(); } catch (e) { console.warn(e); } } }
       if (M.view) M.view.lock(false);
@@ -1166,7 +1167,7 @@
   };
   M.aiTurn = function () {
     var token = ++M._aiToken, s = M.state;
-    M.busy = true;
+    M.busy = true; M._wd.busy = null;
     var second = !!s.players[s.turn].cardPlayed;
     if (M.view) { M.view.lock(true); M.view.thinking(true); }
     var floor = M.thinkMs(s, second), t0 = Date.now();
@@ -1210,20 +1211,24 @@
                   they hold the AI on purpose)
      Game rules never change: the engine state is untouched, only the UI flow is unstuck. A late finish of the stuck chain
      is ignored (M._playSeq / M._aiToken). */
-  M.WD_MS = { busy: 10000, cine: 2000, ai: 3000, frozen: 15000, auto: 4000 };
+  M.WD_MS = { busy: 10000, cine: 2000, ai: 3000, frozen: 15000, auto: 4000, field: 20000 };
   M._wd = { busy: null, cine: null, ai: null, frozen: null, auto: null, fired: [] };
   var WD_WAIT = { tap: 1, duel: 1, tally: 1, time: 1 };
   M.wdCheck = function (t, env) {
     var W = M._wd, s = M.state;
     env = env || {};
     var live = !!(s && !s.over && !M.finished && !M.paused && !M.prelude && !env.hidden && env.route === 'match' && !(M.lesson && M.lesson.done));
-    if (!live) { W.busy = W.cine = W.ai = W.frozen = W.auto = null; return null; }
+    if (!live) { W.busy = W.cine = W.ai = W.frozen = W.auto = W.field = null; return null; }
     var overlay = !!(env.sheet || env.hist);
     if (env.cine && !M.busy && !overlay) { if (W.cine == null) W.cine = t; if (t - W.cine >= M.WD_MS.cine) { W.cine = null; return 'cine'; } } else W.cine = null;
     var waits = WD_WAIT[env.phase] || (env.phase === 'hold' && !M._playing);
     if (env.cine && M.busy && !overlay && !waits && env.phaseAge != null) { if (env.phaseAge >= M.WD_MS.frozen) return 'frozen'; }
-    if (M.busy && !env.cine && !overlay) { if (W.busy == null) W.busy = t; if (t - W.busy >= M.WD_MS.busy) { W.busy = null; return 'busy'; } } else W.busy = null;
-    if (!M.busy && !M.isHuman(s.turn) && !env.cine && !overlay && !M.lesson && !M.script) { if (W.ai == null) W.ai = t; if (t - W.ai >= M.WD_MS.ai) { W.ai = null; return 'ai'; } } else W.ai = null;
+    /* a fight playing on the board (BC.field, V5) is a live show like the battle window: it drives itself and ends on its own */
+    /* …but only for so long: a board show that outlives WD_MS.field (a lost end timer) is a hang like any other */
+    if (env.field) { if (W.field == null) W.field = t; } else W.field = null;
+    var field = !!env.field && t - W.field < M.WD_MS.field;
+    if (M.busy && !env.cine && !field && !overlay) { if (W.busy == null) W.busy = t; if (t - W.busy >= M.WD_MS.busy) { W.busy = null; return 'busy'; } } else W.busy = null;
+    if (!M.busy && !M.isHuman(s.turn) && !env.cine && !field && !overlay && !M.lesson && !M.script) { if (W.ai == null) W.ai = t; if (t - W.ai >= M.WD_MS.ai) { W.ai = null; return 'ai'; } } else W.ai = null;
     /* Hybrid Auto: the human's ply with AUTO on, nothing held or on top, and the countdown overdue by WD_MS → re-arm / commit */
     if (M.autoOn() && !M.busy && M.isHuman(s.turn) && !env.cine && !overlay && !M.autoHeld(true).length) {
       if (W.auto == null) W.auto = t;
@@ -1240,6 +1245,7 @@
     if (verdict === 'busy' || verdict === 'frozen') {
       M._aiToken++; M._playSeq++;                  // late resolutions of the stuck chain are ignored
       if (BC.fx && BC.fx.closeAll) BC.fx.closeAll();
+      if (BC.field && BC.field.clear) { try { BC.field.clear(); } catch (e) { /* gone */ } }   // a stuck board fight lets go of its pieces
       M.busy = false; M._playing = false; clock.resume('cine');
       if (M.view) { M.view.lock(false); if (M.view.thinking) M.view.thinking(false); if (M.view.board && M.view.board.setState) M.view.board.setState(M.state); }
       M.ui = freshUI(); M.refresh();
@@ -1255,8 +1261,9 @@
     var c = document.querySelector('.cine:not(.out)'), t = now();
     var key = c ? (c.__wdId || (c.__wdId = Math.random())) + '|' + (c.dataset.phase || '') : null;
     if (key !== wdPh.key) { wdPh.key = key; wdPh.at = t; }
+    var fb = 0; try { fb = BC.field && BC.field.busyIds ? BC.field.busyIds().length : 0; } catch (e) { fb = 0; }
     var env = { cine: !!c, phase: c ? c.dataset.phase : null, phaseAge: c ? t - wdPh.at : null, sheet: !!document.querySelector('.layer:not(.out)'), hist: !!document.querySelector('.hist:not(.out)'),
-      hidden: !!document.hidden, route: currentName };
+      hidden: !!document.hidden, route: currentName, field: fb > 0 };
     if (env.hidden) wdPh.at = t;                   // a hidden tab freezes the battle on purpose: its time does not count
     try { M.wdApply(M.wdCheck(t, env)); } catch (e) { console.warn(e); }
   }
@@ -2197,11 +2204,11 @@
   function boardSeg(cls) {
     var opts = BOARD_MODES.map(function (v) {
       var ic = v === 'v2' ? h('span.vs-two', icon('pawn'), icon('hero', 'vs-small')) : icon('hero');
-      return { v: v, node: h('span.bm-in', ic, h('b.bm-l', v.toUpperCase())) };
+      return { v: v, node: h('span.bm-in', ic, h('b.bm-l', T('bm.' + v + '.l'))) };
     });
     var el = seg(opts, settings.boardMode, function (v) { setBoardMode(v); }, 'board-seg' + (cls ? ' ' + cls : ''));
     el.setAttribute('aria-label', T('bm.title')); el.setAttribute('data-testid', 'board-seg');
-    Array.prototype.forEach.call(el.children, function (b) { var d = T('bm.' + b.dataset.v + '.d'); b.setAttribute('title', d); b.setAttribute('aria-label', b.dataset.v.toUpperCase() + ': ' + d); });
+    Array.prototype.forEach.call(el.children, function (b) { var d = T('bm.' + b.dataset.v + '.d'); b.setAttribute('title', d); b.setAttribute('aria-label', T('bm.' + b.dataset.v + '.l') + ': ' + d); });
     live(el, 'bc:boardmode', function () { Array.prototype.forEach.call(el.children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.v === settings.boardMode)); }); });
     return el;
   }

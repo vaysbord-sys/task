@@ -153,3 +153,19 @@ html[data-motion="reduced"] .ff-dust, html[data-motion="reduced"] .ff-puff i, ht
 
 /* the target of a Classic attack while the chip row is up (and during the 250 ms aim beat) */
 .sq.ff-aim { box-shadow: inset 0 0 0 3px var(--ff-aim, #ffd25a); }
+
+/* ---- V5 fix pass: bigger dice, outcome colours, the margin chip, bubbles beside a piece ---- */
+.ff-die{ width:calc(var(--sq, 48px) * .72); height:calc(var(--sq, 48px) * .72); }
+.ff-die.king{ width:calc(var(--sq, 48px) * .92); height:calc(var(--sq, 48px) * .92); }
+.ff-die.mini{ width:calc(var(--sq, 48px) * .46); height:calc(var(--sq, 48px) * .46); }
+.ff-die.landed .ff-face{ font-size:max(15px, calc(var(--sq, 48px) * .32)); }
+.ff-total{ font-size:max(19px, calc(var(--sq, 48px) * .42)); }
+.ff-die.mini .ff-face{ font-size:max(11px, calc(var(--sq, 48px) * .22)); }
+/* whoever got hurt: a red die and a red total (not greyed out: the loss is the news) */
+.ff-die.hurt{ filter:drop-shadow(0 0 6px rgba(255,59,90,.95)) drop-shadow(0 3px 4px rgba(10,2,30,.45)); opacity:1; }
+.ff-die.hurt .ff-total{ color:#FF8095; }
+.ff-gap{ position:absolute; left:0; top:0; transform:translate(-50%,-50%); z-index:8; pointer-events:none; white-space:nowrap;
+  font:900 11px/1 var(--f-ui); color:#fff; background:rgba(21,6,48,.88); padding:3px 6px; border-radius:7px; box-shadow:0 2px 6px rgba(0,0,0,.35); }
+.ff-gap.ko{ color:#FFE58A; } .ff-gap.wound{ color:#FFB3C0; } .ff-gap.miss{ color:#D9D2EE; } .ff-gap.backfire{ color:#FF8095; }
+.ff-bub.side::after{ display:none; }
+.ff-toast.side{ font-size:12px; }
