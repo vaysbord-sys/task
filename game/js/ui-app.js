@@ -1245,7 +1245,7 @@
     var base = (BC.late && BC.late.base) || '';
     try { if (!base) base = new URL('.', document.baseURI).href; } catch (e) { return null; }
     if (!/^https?:/.test(base)) return null;                       // file://: a blob worker cannot importScripts local files
-    return BC.late ? [base + 'ai-core.js'] : ['util', 'rng', 'data', 'data-campaign', 'engine', 'cards', 'ai'].map(function (f) { return base + 'js/' + f + '.js'; });
+    return BC.late ? [base + 'ai-core.js' + (BC.late.v ? '?v=' + BC.late.v : '')] : ['util', 'rng', 'data', 'data-campaign', 'engine', 'cards', 'ai'].map(function (f) { return base + 'js/' + f + '.js'; });
   }
   function aiwKill() { if (AIW.w) { try { AIW.w.terminate(); } catch (e) { /* gone */ } } AIW.w = null; AIW.ok = false; Object.keys(AIW.pend).forEach(function (k) { AIW.pend[k].reject(new Error('ai worker gone')); }); AIW.pend = {}; AIW.cur = null; }
   function aiwStart() {

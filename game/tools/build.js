@@ -88,10 +88,10 @@ const LATE_LOADER = `;(function (root) {
   var BC = root.BC = root.BC || {}, L = BC.late = { ready: false, q: [], tries: 0 };
   L.then = function (f) { if (L.ready) { try { f(); } catch (e) { console.error(e); } } else L.q.push(f); };
   var cs = typeof document !== 'undefined' && document.currentScript, base = cs && cs.src ? cs.src.replace(/[^\\/]*$/, '') : '';
-  L.base = base;
+  L.base = base; L.v = '__BUILD_V__';   // cache-busting stamp (owner: a new version must show without clearing the cache)
   function done() { L.ready = true; var q = L.q.splice(0); q.forEach(function (f) { try { f(); } catch (e) { console.error(e); } }); }
   function load() {
-    var s = document.createElement('script'); s.src = base + 'late.js'; s.async = true;
+    var s = document.createElement('script'); s.src = base + 'late.js?v=' + L.v; s.async = true;
     s.onload = done;
     s.onerror = function () { if (s.parentNode) s.parentNode.removeChild(s); if (++L.tries < 4) setTimeout(load, 600 * L.tries); };
     (document.head || document.documentElement).appendChild(s);
@@ -110,7 +110,9 @@ function build() {
   const split = late.length && core.some(m => m[1] === 'js/data.js') ? splitRoster(fs.readFileSync(path.join(ROOT, 'js/data.js'), 'utf8')) : null;
   const srcOf = f => (split && f === 'js/data.js') ? split.core : fs.readFileSync(path.join(ROOT, f), 'utf8');
   const pack = list => list.map(m => '/* ' + m[1] + ' */\n' + min(srcOf(m[1]), 'js') + '\n;').join('\n');
-  const js = pack(core) + (late.length ? '\n' + min(LATE_LOADER, 'js') : '');
+  const crypto = require('crypto');
+  const V = crypto.createHash('sha1').update(late.concat(core).map(m => srcOf(m[1])).join('') + sheets.map(m => fs.readFileSync(path.join(ROOT, m[1]), 'utf8')).join('')).digest('hex').slice(0, 10);
+  const js = pack(core) + (late.length ? '\n' + min(LATE_LOADER.replace('__BUILD_V__', V), 'js') : '');
   const css = sheets.map(m => min(fs.readFileSync(path.join(ROOT, m[1]), 'utf8'), 'css')).join('\n');
   fs.mkdirSync(OUT, { recursive: true });
   fs.writeFileSync(path.join(OUT, 'app.js'), js);
@@ -124,8 +126,8 @@ function build() {
   fs.writeFileSync(path.join(OUT, 'app.css'), css);
   let out = html;
   const lastCore = core[core.length - 1];
-  scripts.forEach(m => { out = out.replace(m[0], m === lastCore ? '<script defer src="app.js"></script>\n' : ''); });
-  sheets.forEach((m, i) => { out = out.replace(m[0], i === sheets.length - 1 ? '<link rel="stylesheet" href="app.css">\n' : ''); });
+  scripts.forEach(m => { out = out.replace(m[0], m === lastCore ? '<script defer src="app.js?v=' + V + '"></script>\n' : ''); });
+  sheets.forEach((m, i) => { out = out.replace(m[0], i === sheets.length - 1 ? '<link rel="stylesheet" href="app.css?v=' + V + '">\n' : ''); });
   fs.writeFileSync(path.join(OUT, 'index.html'), out);
   const kb = f => (fs.statSync(path.join(OUT, f)).size / 1024).toFixed(0) + ' KB';
   console.log('build: ' + core.length + ' scripts → app.js ' + kb('app.js') + (late.length ? ', ' + late.length + ' → late.js ' + kb('late.js') : '') + ', ' + sheets.length + ' sheets → app.css ' + kb('app.css') + ', ' + assets.length + ' assets in manifest' + (esb ? '' : ' (esbuild missing: not minified)'));

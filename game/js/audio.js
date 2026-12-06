@@ -1160,7 +1160,7 @@
   const AW = { w: null, dead: false, ok: false, pend: {} };
   function awUrl() {
     const L = G.BC && G.BC.late;
-    const u = L && L.base ? L.base + 'audio-core.js' : (/\/js\/audio\.js(\?.*)?$/.test(SELF_SRC) ? SELF_SRC : '');
+    const u = L && L.base ? L.base + 'audio-core.js' + (L.v ? '?v=' + L.v : '') : (/\/js\/audio\.js(\?.*)?$/.test(SELF_SRC) ? SELF_SRC : '');
     return /^https?:/.test(u) ? u : null;
   }
   const AW_SHIM = 'self.onmessage=function(e){var d=e.data,x=null,la=0;try{if(d.voice){var r=self.BC.audio.synth.cryRender(d.voice,d.sr,d.cry);x=r?r.data:null;la=r?r.lastAt:0}' +
