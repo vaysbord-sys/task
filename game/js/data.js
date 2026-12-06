@@ -212,6 +212,79 @@
       steady: { sup: -2.0 } },
     AI: { orders: true, focusAtk: 0.6, chargeLeftMs: 90000, guardLeftMs: 60000, guardLead: 2, toastGapMs: 10000, queenAttackers: 2, kingReach: 2 }
   };
+  // ===================== V5 real-time «Автобитва» (the merged V5 spec §1–§2) =====================
+  /** RT_V5: every number of the real-time Auto Battle (js/rt.js). Times are SIM ms (100 ms ticks), never wall time; the UI speed
+   *  and reduced-motion settings never change them. Not frozen: tests mutate a knob and restore it. Tuning order (§11): TOKENS.ms
+   *  (pace), KING.graceMs / guardMin (King kills), AI threshold / reactMs / noise and the leak-guard delay (win rates), READY,
+   *  FIGHT.max, card costs. The dice bands, the King's 2 ❤ and the eaten-count score are never tuned here. */
+  const RT_V5 = {
+    TICK: 100,
+    CLOCK: { countMs: 1500, ms: 180000, doubleAt: 120000, otMs: 60000 },
+    READY: { P: 1200, N: 1600, B: 2000, R: 2600, Q: 2000, K: 3000 },
+    TEMPO_K: 0.75,
+    ATTACK_RECOVER: 1.25,
+    STAGGER_MS: 800,
+    START_FILL: [0, 0.6],
+    DROP: { landMs: 600, firstReadyMs: 1000 },
+    FIGHT: { ms: 1200, max: 3, perSide: 2 },
+    TOKENS: { ms: 1000, msFast: 800, cap: 3, start: 2, humanReserve: 1, aiReserve: { rookie: 1, veteran: 0, warlord: 0 } },
+    PER_TICK: 2,
+    IDLE: { min: 0.15, retryMs: 300 },
+    ORDERS: { ttl: 6000, max: 3, blockedMs: 1500 },
+    ELIXIR: { start: 5, max: 10, regenMs: 2800, regenFastMs: 1400 },
+    ARMY_CAP: 16,
+    LINEUP: 'arena',
+    KING: { graceMs: 2000, guardMin: 2 },
+    BISHOP: { range: 3 },
+    BUFF: { chargeMs: 6000, chargeAtk: 1, chargeK: 0.5, chargeFree: 4,
+      huntMs: 8000, huntAtk: 1, huntFree: 3, huntBoost: 0.3,
+      wallMs: 8000, wallDef: 2, wallPull: 3, bindMs: 3000, superMs: 10000 },
+    VOLLEY: { face: 8 },
+    AUTOCARDS: { fullMs: 2000 },
+    AI: { rookie: { thinkMs: 1800, reactMs: 1800, threshold: 1.0, noise: 0.35, top: 3 },
+      veteran: { thinkMs: 1000, reactMs: 1300, threshold: 2.2, noise: 0.12, top: 1 },
+      warlord: { thinkMs: 600, reactMs: 600, threshold: 1.6, noise: 0, top: 1 } },
+    STREAK_MS: 4000,
+    FX: { fightLockPart: 1200 },
+    HAND: 4, DECK: 8
+  };
+  /** the 12 cards of the real-time pool (§2). type drop | spell | order | super; target: 'drop' (an empty own-half square),
+   *  'area' (a 3×3 centre, b2–g7), 'plus' (a 5-tile plus, any centre), 'enemy' (an enemy piece), 'own' (an own non-King piece),
+   *  'none' (no target: drop it anywhere / tap twice). icon = the card glyph; names are i18n card.<id>. */
+  const RT_CARDS = {
+    pawn:     { id: 'pawn',     type: 'drop',  cost: 2, cls: 'P', target: 'drop',  icon: '♟' },
+    knight:   { id: 'knight',   type: 'drop',  cost: 4, cls: 'N', target: 'drop',  icon: '♞' },
+    rook:     { id: 'rook',     type: 'drop',  cost: 5, cls: 'R', target: 'drop',  icon: '♜' },
+    queen:    { id: 'queen',    type: 'drop',  cost: 7, cls: 'Q', target: 'drop',  icon: '♛' },
+    volley:   { id: 'volley',   type: 'spell', cost: 3, target: 'area', shape: '3x3', icon: '🏹' },
+    fireball: { id: 'fireball', type: 'spell', cost: 4, target: 'plus', shape: 'plus', finish: true, icon: '🔥' },
+    heal:     { id: 'heal',     type: 'spell', cost: 3, target: 'area', shape: '3x3', friendly: true, icon: '✚' },
+    bind:     { id: 'bind',     type: 'spell', cost: 3, target: 'area', shape: '3x3', icon: '⛓' },
+    charge:   { id: 'charge',   type: 'order', cost: 2, target: 'none', icon: '⚔' },
+    hunt:     { id: 'hunt',     type: 'order', cost: 3, target: 'enemy', icon: '🎯' },
+    wall:     { id: 'wall',     type: 'order', cost: 2, target: 'none', icon: '🛡' },
+    super:    { id: 'super',    type: 'super', cost: 4, target: 'own', icon: '⚡' }
+  };
+  const RT_CARD_IDS = ['pawn', 'knight', 'rook', 'queen', 'volley', 'fireball', 'heal', 'bind', 'charge', 'hunt', 'wall', 'super'];
+  const RT_DECKS = {
+    default: ['pawn', 'knight', 'rook', 'volley', 'fireball', 'charge', 'hunt', 'wall'],
+    rookie: ['pawn', 'knight', 'rook', 'volley', 'fireball', 'charge', 'hunt', 'wall'],
+    veteran: ['pawn', 'knight', 'rook', 'volley', 'fireball', 'bind', 'hunt', 'wall'],
+    warlord: ['queen', 'knight', 'rook', 'volley', 'fireball', 'bind', 'hunt', 'wall']
+  };
+  /** a deck of exactly 8 distinct pool cards, else the default deck */
+  function rtDeck(list) {
+    const ok = Array.isArray(list) && list.length === RT_V5.DECK && list.every(function (id, k) { return RT_CARDS[id] && list.indexOf(id) === k; });
+    return (ok ? list : RT_DECKS.default).slice();
+  }
+  /** the real-time lineups as cfg.setup: 'arena' = the full back rank + pawns on c d e f (12 v 12; the army cap is 16, so drops
+   *  have room); 'full' = the standard 16 v 16 (tests) */
+  function rtLineup(kind) {
+    const back = 'RNBQKBNR', files = 'abcdefgh', pawns = kind === 'full' ? 'abcdefgh' : 'cdef', out = { p1: [], p2: [] };
+    for (let c = 0; c < 8; c++) { out.p1.push({ sq: files[c] + '1', cls: back[c] }); out.p2.push({ sq: files[c] + '8', cls: back[c] }); }
+    for (let k = 0; k < pawns.length; k++) { out.p1.push({ sq: pawns[k] + '2', cls: 'P' }); out.p2.push({ sq: pawns[k] + '7', cls: 'P' }); }
+    return out;
+  }
   /** V2 class skills (§7): once per match per side per class. passive = applied by the engine on defence. */
   const SKILLS_V2 = {
     P: { id:'spear', passive:true, name:{ en:'Spear wall', ru:'Стена копий' }, desc:{ en:'Defence +2 when a friendly pawn stands next to it (once, automatic)', ru:'Защита +2, если рядом своя пешка (один раз, сама)' } },
@@ -2005,7 +2078,7 @@
   return { data: {
     CLASSES, MOD_CLAMP, BANDS, STAR_CAP, FATE_CAP, FATE_BONUS, SPIRIT_CAP, HAND_SIZE, DECK_SIZE, SUPPORT_CLAMP, LEVEL_EDGE_CLAMP,
     TIERS, BOARDS, ARMIES, FIELD_NAMES, CHARACTERS, CARDS, COMMANDERS, TRAITS, RENOWN, CHRONICLE, HINTS, LESSONS, lessonCfg, tutorialFor, CODEX, ROSTER, rosterSlot, rosterFor, slotsFor, pieceInfo,
-    MATERIAL, DUEL_PRIZE, MATCH_MS, ROUND_CAP_V3, COMBAT4, COMBAT_V2, COMBAT_M3, COMBAT_M4, AUTO_M3, SKILLS_V2, LINES_V2, ELIXIR, POWER_MOD, SPECIAL_MOD, PERKS, SP_FX4, SPECIALS, specialFor, SUPER_TYPES, SUPER_VFX, HERO_SUPER, superFor, ARMY_IDS, CRIES, CRY_CLASS, voiceFor,
+    MATERIAL, DUEL_PRIZE, MATCH_MS, ROUND_CAP_V3, COMBAT4, COMBAT_V2, COMBAT_M3, COMBAT_M4, AUTO_M3, RT_V5, RT_CARDS, RT_CARD_IDS, RT_DECKS, rtDeck, rtLineup, SKILLS_V2, LINES_V2, ELIXIR, POWER_MOD, SPECIAL_MOD, PERKS, SP_FX4, SPECIALS, specialFor, SUPER_TYPES, SUPER_VFX, HERO_SUPER, superFor, ARMY_IDS, CRIES, CRY_CLASS, voiceFor,
     WP, BASE_VALUE, ELEPHANT_VALUE, SPIRIT_START_DEFAULT, COMMANDER_COST, SPELL_TYPES,
     card, pool, deckAverage, renownLevel, unlocked
   } };
