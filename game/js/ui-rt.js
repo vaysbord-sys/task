@@ -1,9 +1,9 @@
 /* TIMURAJI · Battle Chess — ui-rt.js (BC.rtui): the real-time «Автобитва» screen (V5). Pure view + input on top of BC.rt.
  *
  * Driver: requestAnimationFrame, acc += min(dt, 250), at most 5 sim steps (100 ms each) per frame; paused while the tab is
- * hidden or a sheet is open. Every step's events go to the field renderer: BC.field.create(ctx) when Workstream B's
- * ui-field.js is loaded, else stubField below (on-board d20 chips with totals, "−1 ❤", K.O.). ctx = {view, host, rs(),
- * side, T}. A field gets event(e) for every rt event and frame(now) once per animation frame; destroy() on unmount.
+ * hidden or a sheet is open. Every step's events go to boardField below, which maps them onto BC.field (js/ui-field.js):
+ * the two d20 over the squares, totals, lunge, K.O. dust and "+1" into the crown, cast footprints, drops, banners, emote
+ * bubbles. Fights are fire-and-forget; the board takes each new state with {hold: BC.field.busyIds()}.
  *
  * HUD (top to bottom): top bar (surrender flag, clock, phase chip, emotes) · crown score row (eaten pieces) · enemy strip
  * (last card played; never the enemy hand) · board (BC.board.create) with my own overlay layer (readiness rings, threat «!»,
@@ -16,6 +16,7 @@
   else root.BC = Object.assign(root.BC || {}, api);
 })(typeof self !== 'undefined' ? self : this, function (BC) {
   'use strict';
+  if (!BC.engine && typeof global !== 'undefined' && global.BC) BC = global.BC;     // node tests: the shared namespace
   function A() { return BC.app; }
   function ui() { return BC.ui; }
   function T(k, v) { return BC.ui.T(k, v); }
@@ -25,49 +26,70 @@
   function h() { return BC.ui.h.apply(null, arguments); }
   var ME = 'p1', FOE = 'p2';
 
-  // ---------------------------------------------------------------- fallback field (until ui-field.js lands)
-  function stubField(ctx) {
-    var V = ctx.view, layer = h('div.rt-field', { 'aria-hidden': 'true' });
-    V.el.appendChild(layer);
-    var live = [];
-    function chip(sq, cls, html, ms) {
-      var xy = V.xy(sq), c = h('div.rt-chip.' + cls);
-      c.innerHTML = html;
-      c.style.left = (xy.x + V.sq / 2) + 'px'; c.style.top = (xy.y + V.sq * 0.1) + 'px';
-      layer.appendChild(c);
-      live.push({ el: c, until: performance.now() + (ms || 1200) });
-      return c;
+  // ---------------------------------------------------------------- the field: rt events → BC.field (fights on the board)
+  /* Every rt event goes through here, in order, before the board takes the new state (so a fight registers its two ids and
+     V.setState(state, {hold: BC.field.busyIds()}) keeps those sprites put until the fight lets go). lateMs = how far the sim
+     already is past the event (a frame that ran several ticks), so the visuals never trail the sim. Without BC.field (the
+     late scripts not loaded yet) every call is skipped and the board just snaps to the state. */
+  var EMOTE_KEY = { wp: 'gg', haha: 'haha', whoa: 'wow', bring: 'bring' };
+  var BUFF_ICON = { charge: '⚔', hunt: '🎯', wall: '🛡', super: '⚡' };
+  var BUFF_CUE = { charge: 'charge', hunt: 'select', wall: 'shield', super: 'superArm' };
+  function boardField(ctx) {
+    var Fd = BC.field, V = ctx.view;
+    if (!Fd || !Fd.attach) return { event: function () {}, frame: function () {}, destroy: function () {}, busy: function () { return []; } };
+    Fd.attach(V, { mode: 'rt', bottom: ME, crown: function (side) { return S ? (side === ME ? S.scMe : S.scFoe) : null; } });
+    function pend(side, ms) {   // the crown count waits for its "+1" to land
+      if (!S || (side !== ME && side !== FOE)) return;
+      S.pend[side]++;
+      var rs = S.rs;
+      setTimeout(function () { if (S && S.rs === rs) S.pend[side] = Math.max(0, S.pend[side] - 1); }, ms);
     }
-    function outcome(e) {
-      if (e.killedDef) return '<b class="ko">' + T('rt.ko') + '</b>';
-      if (e.kind === 'backfire' || e.dmgAtt > 0) return '<b class="bf">' + T('rt.backfire') + '</b>';
-      if (e.dmgDef > 0) return '<b class="wd">' + T('rt.wound') + '</b>';
-      return '<b class="ms">' + T('rt.miss') + '</b>';
-    }
+    function piecesOf(side, cls) { var out = []; ctx.rs().s.board.forEach(function (p) { if (p && p.side === side && (!cls || p.cls === cls)) out.push(p.id); }); return out; }
     return {
-      event: function (e) {
-        if (e.t === 'rtFight') {
-          var f = e.faces || [0, 0], tt = e.totals || { att: f[0], def: f[1] };
-          chip(e.to, 'fight' + (e.side === ME ? '.mine' : '.theirs'),
-            '<span class="d20">' + f[0] + '</span><i>' + tt.att + ' : ' + tt.def + '</i><span class="d20 def">' + f[1] + '</span>' + outcome(e), e.lockMs || 1200);
-          var u = V.unitEl(e.defId); if (u && e.dmgDef > 0 && u.animate) u.animate([{ filter: 'brightness(2.2)' }, { filter: 'none' }], { duration: 260 });
-        } else if (e.t === 'rtCast') {
-          (e.tiles || []).forEach(function (sq) { var c = chip(sq, 'tile.' + e.card, '', 700); c.style.top = V.xy(sq).y + 'px'; c.style.left = V.xy(sq).x + 'px'; });
-          (e.hits || []).forEach(function (x) {
-            if (x.effect === 'dmg') chip(x.sq, 'spell', x.killed ? '<b class="ko">' + T('rt.ko') + '</b>' : '<b class="wd">' + T('rt.wound') + '</b>', 1000);
-            else if (x.effect === 'heal') chip(x.sq, 'spell', '<b class="hl">+❤</b>', 900);
-            else if (x.effect === 'bind') chip(x.sq, 'spell', '<b class="bd">⛓</b>', 900);
-          });
-        } else if (e.t === 'rtKingHit') {
-          var k = V.el; if (k.animate) k.animate([{ transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'none' }], { duration: 220 });
-        } else if (e.t === 'rtStreak' && e.side === ME && e.n >= 2) {
-          var c2 = h('div.rt-streak', T('rt.streak', { n: e.n })); layer.appendChild(c2); live.push({ el: c2, until: performance.now() + 1400 });
+      busy: function () { return Fd.busyIds(); },
+      event: function (e, lateMs) {
+        switch (e.t) {
+          case 'rtFight':
+            Fd.fight(e, { mode: 'rt', lateMs: lateMs || 0, state: ctx.rs().s });
+            if (e.killedDef) pend(e.side, Math.max(300, 1450 - (lateMs || 0)));
+            if (e.killedAtt) pend(e.side === ME ? FOE : ME, Math.max(300, 1450 - (lateMs || 0)));
+            break;
+          case 'rtCast':
+            Fd.cast(e);
+            (e.hits || []).forEach(function (x) { if (x.killed) pend(e.side, 900); });
+            break;
+          case 'rtDrop': Fd.drop(e); break;
+          case 'rtBuff': {
+            try { A().sound(BUFF_CUE[e.kind] || 'tap'); } catch (x) { /* audio */ }
+            var ids = e.targetId ? [e.targetId] : e.kind === 'charge' ? piecesOf(e.side, 'P').slice(0, 6) : piecesOf(e.side, 'K');
+            ids.forEach(function (id) { Fd.float(id, BUFF_ICON[e.kind] || '✦', e.kind === 'hunt' ? 'dmg' : 'info'); });
+            if (e.kind === 'super' && e.side === ME) Fd.banner('super', { name: ctx.T('rtc.super') }, { cue: 'superArm' });
+            break;
+          }
+          case 'rtThreat':   // the ring keeps the «!» on the piece; the field draws the faint 300 ms tether
+            if (e.on) { Fd.threat(e.targetId, e.attId, true); Fd.threat(e.targetId, null, false); }
+            break;
+          case 'rtOrder': if (e.state === 'fail' && e.side === ME) Fd.float(e.id, '?', 'miss'); break;
+          case 'rtPhase':
+            if (e.phase === 'double') Fd.banner('double');
+            else if (e.phase === 'ot') Fd.banner('ot');
+            break;
+          case 'rtStreak': Fd.streak(e.side, e.n); break;
+          case 'rtEmote':
+            if (e.side === FOE && A().settings.rtEnemyEmotes === false) break;
+            Fd.emote(e.side, EMOTE_KEY[e.key] || e.key);
+            break;
+          case 'rtEnd':
+            if (e.reason === 'regicide') Fd.banner('kingFalls');
+            else if (e.reason === 'duel' && e.duel) Fd.banner('time').then(function () { return Fd.duel(e.duel, { state: ctx.rs().s }); });   // two dice over the Kings
+            else if (e.reason === 'time') Fd.banner('time');            // overtime / surrender: the end line says it
+            break;
         }
       },
-      frame: function (now) {
-        live = live.filter(function (x) { if (now < x.until) return true; if (x.el.parentNode) x.el.parentNode.removeChild(x.el); return false; });
-      },
-      destroy: function () { if (layer.parentNode) layer.parentNode.removeChild(layer); }
+      countdown: function () { return Fd.countdown(3); },
+      tick: function (n) { return Fd.tick(n); },
+      frame: function () {},
+      destroy: function () { Fd.detach(); }
     };
   }
 
@@ -79,7 +101,7 @@
     if (!RT() || !p.rs) { A().go('hub', {}, { replace: true }); return; }
     var rs = p.rs, X = D().RT_V5;
     S = { el: el, rs: rs, meta: p.meta || {}, queue: [], seq: 0, acc: 0, last: 0, raf: 0, selCard: null, selPiece: null, drag: null,
-      lastFoeCard: null, done: false, coachAt: 0, coachK: 0, kingAlarmAt: -1e9, threats: {}, toastAt: 0, rings: {} };
+      lastFoeCard: null, done: false, coachAt: 0, coachK: 0, kingAlarmAt: -1e9, threats: {}, toastAt: 0, rings: {}, pend: { p1: 0, p2: 0 }, counted: false, lastTick: null };
     var root = h('div.rt.match', { 'data-testid': 'rt' });
     el.appendChild(root);
     // top bar
@@ -99,8 +121,7 @@
       h('div.rt-sc.foe', S.scFoe, h('span.rt-sc-l', army(FOE)), h('span.rt-crown', '♛'))));
     // enemy strip
     S.foeCard = h('span.rt-foe-card');
-    S.foeEmote = h('span.rt-bubble.foe');
-    root.appendChild(h('div.rt-foe', h('span.rt-foe-l', T('rt.foe')), S.foeCard, S.foeEmote));
+    root.appendChild(h('div.rt-foe', h('span.rt-foe-l', T('rt.foe')), S.foeCard));
     // board
     S.wrap = h('div.rt-board');
     root.appendChild(S.wrap);
@@ -110,10 +131,8 @@
     S.view.el.appendChild(S.over);
     S.alarm = h('div.rt-alarm', T('rt.kingAlarm'));
     S.wrap.appendChild(S.alarm);
-    S.banner = h('div.rt-banner', T('rt.count'));
+    S.banner = h('div.rt-banner');             // the end line only (the countdown and phase banners are the field's)
     S.wrap.appendChild(S.banner);
-    S.myEmote = h('span.rt-bubble.me');
-    S.wrap.appendChild(S.myEmote);
     // hand + elixir
     S.hand = h('div.rt-hand', { 'data-testid': 'rt-hand' });
     S.nextEl = h('div.rt-next');
@@ -124,9 +143,7 @@
     root.appendChild(h('div.rt-elix', { 'data-testid': 'rt-elixir', title: T('rt.elixir') }, S.elixN, h('div.rt-elix-bar', S.elixFill, segs()), S.pips));
     S.coach = h('div.rt-coach');
     root.appendChild(S.coach);
-    var mk = BC.field && BC.field.create ? BC.field.create : stubField;
-    try { S.field = mk({ view: S.view, host: S.wrap, rs: function () { return S && S.rs; }, side: ME, T: T }); }
-    catch (e) { console.warn('field', e); S.field = stubField({ view: S.view, host: S.wrap, rs: function () { return S && S.rs; }, side: ME, T: T }); }
+    S.field = boardField({ view: S.view, host: S.wrap, rs: function () { return S && S.rs; }, side: ME, T: T });
     bindBoard();
     renderHand(true);
     layout();
@@ -169,6 +186,7 @@
     var rs = S.rs, X = D().RT_V5;
     if (!paused() && !rs.over) {
       S.acc += dt;
+      if (rs.phase === 'count' && !S.counted) { S.counted = true; S.field.countdown && S.field.countdown(); }
       var n = 0, evs = [];
       while (S.acc >= X.TICK && n < 5 && !rs.over) {
         var inputs = S.queue.splice(0, S.queue.length).map(function (x) { x.tick = rs.tick + 1; return x; });
@@ -178,31 +196,29 @@
       }
       if (n) onEvents(evs);
     }
+    if (rs.over && !S.done) end(rs.over);   // never strand the screen on a finished match (the end event is the usual path)
     try { S.field.frame && S.field.frame(now); } catch (e) { /* field */ }
     hud(now);
   }
   function send(inp) { inp.side = ME; inp.seq = ++S.seq; S.queue.push(inp); }
 
   function onEvents(evs) {
-    var V = S.view, moved = [], sync = false;
+    var V = S.view, moved = [], sync = false, now = S.rs.t;
     evs.forEach(function (e) {
-      try { S.field.event(e); } catch (x) { console.warn('field', x); }
+      try { S.field.event(e, Math.max(0, now - (e.at || now))); } catch (x) { console.warn('field', x); }
       switch (e.t) {
         case 'rtMove': moved.push(e); sync = true; break;
-        case 'rtFight': if (e.movedIn) moved.push({ id: e.attId, from: e.from, to: e.to }); sync = true; A().sound(e.killedDef ? 'ko' : 'hit'); break;
-        case 'rtDrop': sync = true; setTimeout(function () { if (S) V.pop(e.id); }, 0); break;
-        case 'rtCast': case 'rtPromo': case 'rtStatus': case 'rtBuff': sync = true; break;
+        case 'rtFight': sync = true; break;                    // the field plays the dice, the result and the move-in hop
+        case 'rtDrop': case 'rtCast': case 'rtPromo': case 'rtStatus': case 'rtBuff': sync = true; break;
         case 'rtCard': if (e.side === FOE) { S.lastFoeCard = e.card; renderFoeCard(); } else renderHand(); break;
         case 'rtReject': if (e.side === ME) reject(e.why); break;
         case 'rtKingHit': if (e.side === ME) { S.kingAlarmAt = performance.now(); A().haptic && A().haptic('heavy'); } break;
         case 'rtThreat': if (e.on) S.threats[e.targetId] = e.attId; else delete S.threats[e.targetId]; break;
-        case 'rtPhase': phaseBanner(e.phase); break;
-        case 'rtEmote': bubble(e.side === ME ? S.myEmote : S.foeEmote, T('rt.emote.' + e.key), e.side); break;
         case 'rtEnd': end(e); break;
       }
     });
     if (sync) {
-      V.setState(S.rs.s);
+      V.setState(S.rs.s, { hold: S.field.busy() });
       moved.forEach(function (m) { V.hop(m.id, m.from, m.to, { sound: false }); });
       if (S.selPiece && !pieceById(S.selPiece)) clearSel();
     }
@@ -219,8 +235,14 @@
     S.clock.classList.toggle('low', rs.t > X.CLOCK.ms - 10000 && rs.phase !== 'count');
     var ph = rs.phase === 'double' ? T('rt.double') : rs.phase === 'ot' ? T('rt.ot') : '';
     if (S.phase.textContent !== ph) { S.phase.textContent = ph; S.phase.classList.toggle('on', !!ph); }
-    if (S.scMe.textContent !== String(rs.score[ME])) S.scMe.textContent = rs.score[ME];
-    if (S.scFoe.textContent !== String(rs.score[FOE])) S.scFoe.textContent = rs.score[FOE];
+    var scM = String(Math.max(0, rs.score[ME] - S.pend[ME])), scF = String(Math.max(0, rs.score[FOE] - S.pend[FOE]));
+    if (S.scMe.textContent !== scM) S.scMe.textContent = scM;
+    if (S.scFoe.textContent !== scF) S.scFoe.textContent = scF;
+    var lead = +scM > +scF ? 'me' : +scF > +scM ? 'foe' : '';
+    if (S.lead !== lead) { S.lead = lead; S.scMe.parentNode.classList.toggle('lead', lead === 'me'); S.scFoe.parentNode.classList.toggle('lead', lead === 'foe'); }
+    // the last 10 s of normal time and of overtime: a faint centre tick
+    var tn = rs.phase !== 'count' && !rs.over && left <= 10000 && left > 0 ? Math.ceil(left / 1000) : null;
+    if (tn !== S.lastTick) { S.lastTick = tn; if (tn != null && S.field.tick) S.field.tick(tn); }
     // elixir
     var ex = rs.elix[ME] / X.ELIXIR.regenMs, el = Math.min(X.ELIXIR.max, Math.floor(ex));
     S.elixFill.style.width = (Math.min(X.ELIXIR.max, ex) / X.ELIXIR.max * 100).toFixed(1) + '%';
@@ -230,10 +252,6 @@
       S.pips.dataset.k = pipKey; S.pips.innerHTML = '';
       for (var k = 0; k < X.TOKENS.cap; k++) S.pips.appendChild(h('i' + (k < tk ? '.on' : '')));
     }
-    // banner during the countdown
-    if (rs.phase === 'count') { S.banner.textContent = T('rt.count'); S.banner.classList.add('on'); }
-    else if (S.bannerUntil && now > S.bannerUntil) { S.banner.classList.remove('on'); S.bannerUntil = 0; }
-    else if (!S.bannerUntil && S.banner.classList.contains('on') && !rs.over) { S.banner.textContent = T('rt.fight'); S.bannerUntil = now + 700; }
     S.alarm.classList.toggle('on', now - S.kingAlarmAt < 1600);
     rings();
     coach(now);
@@ -266,16 +284,6 @@
     var txt = k ? T(k) : '';
     if (S.coach.textContent !== txt) { S.coach.textContent = txt; S.coach.classList.toggle('on', !!txt); }
   }
-  function phaseBanner(ph) {
-    if (ph === 'normal') return;
-    S.banner.textContent = ph === 'double' ? T('rt.double') : ph === 'ot' ? T('rt.ot') : T('rt.duel');
-    S.banner.classList.add('on'); S.bannerUntil = performance.now() + 1600;
-  }
-  function bubble(el, text, side) {
-    if (side === FOE && A().settings.rtEnemyEmotes === false) return;
-    el.textContent = text; el.classList.add('on');
-    clearTimeout(el._t); el._t = setTimeout(function () { el.classList.remove('on'); }, 1800);
-  }
   function reject(why) {
     var now = performance.now(); if (now - S.toastAt < 700) return; S.toastAt = now;
     var k = 'rt.reject.' + why;
@@ -292,6 +300,7 @@
     var rs = S.rs, hd = RT().hand(rs, ME), el = RT().elixir(rs, ME);
     var key = hd.cards.join() + '|' + hd.next + '|' + el + '|' + S.selCard + '|' + BC.ui.lang();
     if (!force && key === S.handKey) return;
+    if (S.drag) { S.handKey = null; return; }       // never swap the card buttons under a finger (the drag would lose its pointer)
     S.handKey = key;
     S.hand.innerHTML = '';
     hd.cards.forEach(function (id, k) {
@@ -351,12 +360,14 @@
       S.drag = null;
       if (d.ghost && d.ghost.parentNode) d.ghost.parentNode.removeChild(d.ghost);
       hover(null);
-      if (!d.on) { if (e.type === 'pointerup') pickCard(id); return; }
+      if (!d.on) { if (e.type === 'pointerup') pickCard(id); else renderHand(); return; }
       var sq = e.type === 'pointerup' ? S.view.sqFromPoint(e.clientX, e.clientY) : null;
-      if (sq) playAt(id, sq); else clearSel();
+      if (!sq || !playAt(id, sq)) clearSel();          // a drop off target lets go of the card (tap-tap keeps it lifted)
+      renderHand();
     }
     b.addEventListener('pointerup', up);
     b.addEventListener('pointercancel', up);
+    b.addEventListener('lostpointercapture', function (e) { if (S && S.drag && S.drag.id === id && e.type) up({ type: 'pointercancel', clientX: e.clientX, clientY: e.clientY }); });
     b.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickCard(id); } });
     b.addEventListener('click', function (e) { if (e.detail === 0) pickCard(id); });   // keyboard / assistive click
   }
@@ -442,14 +453,17 @@
   // ---------------------------------------------------------------- the end
   function end(e) {
     if (S.done) return; S.done = true;
-    S.banner.textContent = (e.winner === ME ? '♛ ' : '') + T('rt.reason.' + e.reason);
-    S.banner.classList.add('on', e.winner === ME ? 'win' : 'loss'); S.bannerUntil = 0;
-    var rs = S.rs;
+    var rs = S.rs, fast = A().speed && A().speed() === 'instant', lead = e.reason === 'surrender' ? 0 : e.reason === 'ot' ? 700 : e.reason === 'duel' && e.duel ? 2700 : 1100;   // after the field's King-falls / Time banner
+    setTimeout(function () {
+      if (!S || S.rs !== rs) return;
+      S.banner.textContent = (e.winner === ME ? '♛ ' : '') + T('rt.reason.' + e.reason);
+      S.banner.classList.add('on', e.winner === ME ? 'win' : 'loss');
+    }, fast ? 0 : lead);
     setTimeout(function () {
       if (!S || S.rs !== rs) return;
       if (BC.match && BC.match.finishRT) BC.match.finishRT(rs, S.meta);
       else A().go('results', { state: rs.s, human: ME, win: e.winner === ME, draw: false, stats: { kos: {} }, meta: S.meta, kind: 'quick' }, { replace: true });
-    }, A().speed && A().speed() === 'instant' ? 0 : 1600);
+    }, fast ? 0 : lead + 1600);
   }
 
   // ---------------------------------------------------------------- the deck sheet (hub chip): pick 8 of the 12 cards
@@ -487,5 +501,5 @@
     return sh;
   }
 
-  return { rtui: { screen: screen, stubField: stubField, deckSheet: deckSheet } };
+  return { rtui: { screen: screen, deckSheet: deckSheet, _: { boardField: boardField, EMOTE_KEY: EMOTE_KEY } } };
 });

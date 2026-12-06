@@ -111,9 +111,9 @@
 @keyframes ffThreat{ from{ scale:1; } to{ scale:1.18; } }
 
 /* ---- spells and drops ---- */
-.ff-foot{ position:absolute; z-index:2; pointer-events:none; border-radius:5px; background:rgba(255,201,60,.35); animation:ffFoot .7s ease-out both; }
-.ff-foot.fireball{ background:rgba(255,94,58,.5); } .ff-foot.heal{ background:rgba(47,210,122,.42); } .ff-foot.bind{ background:rgba(110,160,255,.42); }
-.ff-foot.volley{ background:rgba(255,255,255,.4); }
+.ff-foot{ position:absolute; z-index:2; pointer-events:none; border-radius:5px; background:rgba(255,201,60,.42); box-shadow:inset 0 0 0 2px rgba(255,201,60,.9); animation:ffFoot .7s ease-out both; }
+.ff-foot.fireball{ background:rgba(255,94,58,.5); box-shadow:inset 0 0 0 2px rgba(255,94,58,.95); } .ff-foot.heal{ background:rgba(47,210,122,.42); box-shadow:inset 0 0 0 2px rgba(47,210,122,.95); } .ff-foot.bind{ background:rgba(110,160,255,.42); box-shadow:inset 0 0 0 2px rgba(110,160,255,.95); }
+.ff-foot.volley{ background:rgba(255,201,60,.42); }
 @keyframes ffFoot{ 0%{ opacity:0; transform:scale(.7); } 25%{ opacity:1; transform:scale(1.04); } 70%{ opacity:.8; transform:scale(1); } 100%{ opacity:0; } }
 .ff-dust{ position:absolute; left:0; top:0; z-index:2; width:calc(var(--sq, 48px) * .9); height:calc(var(--sq, 48px) * .3); transform:translate(-50%,-50%); border-radius:50%;
   box-shadow:0 0 0 3px rgba(236,230,250,.85); pointer-events:none; animation:ffDust .25s ease-out forwards; }

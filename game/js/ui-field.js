@@ -6,7 +6,7 @@
    (js/ui-rt.js, fire-and-forget; several fights at once, each its own timeline).
 
    API (every call is a no-op without a DOM, so node tests run):
-     attach(view, {mode:'rt'|'classic', lang, reduced, hud, crown(side) → el}) · detach()
+     attach(view, {mode:'rt'|'classic', lang, reduced, hud, crown(side) → el, bottom}) · detach()
      fight(ev, {lateMs, speedK, mode, state}) → Promise   ev = an rtFight event or a raw engine 'combat' event
      cast(ev) → Promise · drop(ev) · float(idOrSq, text, cls) · scoreFly(fromSq, side)
      quip(pieceId, text, {pri, kind}) → bool · banner(key, vars, {pri}) → Promise · countdown(n) → Promise · tick(n)
@@ -200,7 +200,10 @@
     if (F.o && F.o.reduced != null) return !!F.o.reduced;
     try { return !!A().reducedMotion(); } catch (e) { return false; }
   }
-  function bottom() { try { return BC.match && BC.match.bottomSide ? BC.match.bottomSide() : 'p1'; } catch (e) { return 'p1'; } }
+  function bottom() {
+    if (F.o && F.o.bottom) return F.o.bottom;                       // real time: the screen says which side is mine
+    try { return BC.match && BC.match.bottomSide ? BC.match.bottomSide() : 'p1'; } catch (e) { return 'p1'; }
+  }
   function teamOf(side, st) {
     if (side !== 'p1' && side !== 'p2') return 'npc';
     try { return BC.ui.team(side, st || F.V.state); } catch (e) { return side === 'p1' ? 'tk' : 'mr'; }
@@ -855,7 +858,7 @@
 
   // ---------------------------------------------------------------- cards on the board: spells and drops
   var CAST_CUE = { volley: 'spellCast', fireball: 'crit', heal: 'heal', bind: 'shield', charge: 'charge', hunt: 'select', wall: 'shield', super: 'superArm' };
-  /** cast(ev): rtCast {side, card, at, tiles, hits:[{id, sq, effect, dmg, killed, face}]} → Promise (≈ 700 ms) */
+  /** cast(ev): rtCast {side, card, sq (the centre), tiles, hits:[{id, sq, effect, dmg, killed, face}]} → Promise (≈ 700 ms) */
   function cast(ev) {
     if (!dom() || !ev) return Promise.resolve(false);
     var tiles = [], tm = teamOf(ev.side);
@@ -869,7 +872,7 @@
       t.style.animationDelay = (reduced() ? 0 : i * 18) + 'ms';
       F.V.fxLayer.appendChild(t); tiles.push(t);
     });
-    if (ev.card === 'fireball') { var c = anchorOf(ev.at); if (c) sparks(c.x, c.y + S() * 0.5, 10, 'gold'); shakeNow(2, 100); }
+    if (ev.card === 'fireball') { var c = anchorOf(ev.sq != null ? ev.sq : ev.at); if (c) sparks(c.x, c.y + S() * 0.5, 10, 'gold'); shakeNow(2, 100); }
     var hits = ev.hits || [], minis = [];
     hits.forEach(function (x) {
       if (ev.card === 'volley' && x.face != null) {                  // a mini d20 over each target for 300 ms

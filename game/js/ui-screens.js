@@ -770,17 +770,13 @@
     };
     mechNote();
     ui().live(mechD, 'bc:mech', mechNote);
-    // Hybrid Auto: GAME MODE (Classic / Hybrid Auto) above the rules; its pace and battle view only while Hybrid Auto is chosen
+    // GAME MODE (Classic / Auto Battle) above the rules; Auto Battle is the V5 real-time mode (the old hybrid's pace and view rows are gone)
     var playD = h('small.play-d', { 'data-testid': 'set-play-d' });
-    var paceRow = row(T('auto.pace'), ui().seg(A().AUTO_PACES.map(function (v) { return { v: v, label: T('auto.pace.' + v) }; }), A().normPace(S.autoPace),
-      function (v) { A().setAutoPace(v); }, 'set-autopace'), 'wrap auto-pace');
-    var viewRow = row(T('auto.view'), ui().seg(A().AUTO_VIEWS.map(function (v) { return { v: v, label: T('auto.view.' + v) }; }), A().normAutoView(S.autoView),
-      function (v) { A().setAutoView(v); }, 'set-autoview'), 'wrap auto-view');
     var rulesN = h('small.auto-rules', { 'data-testid': 'auto-rules' }, T('auto.rules'));
     var playNote = function () {
       var au = A().normPlay(A().settings.play) === 'auto';
       playD.textContent = T('play.' + A().normPlay(A().settings.play) + '.d');
-      [paceRow, viewRow, rulesN].forEach(function (x) { x.style.display = au ? '' : 'none'; });
+      rulesN.style.display = au ? '' : 'none';
     };
     playNote();
     ui().live(playD, 'bc:play', playNote);
@@ -802,7 +798,7 @@
     return h('div.set-panel',
       row(T('set.volume'), vol),
       h('div.set-play-row', { 'data-testid': 'set-play-row' }, row(T('play.set'), ui().playSeg('set-play'), 'play'), playD, rulesN),
-      paceRow, viewRow, bvRow,
+      bvRow,
       h('div.set-mech-row', row(T('mech.set'), ui().mechSeg('set-mech'), 'mech'), mechD, mechN),   // V2 (docs/V2-mechanics.md): MECHANICS V1 · V2
       row(T('set.view'), view, 'wrap'),
       row(T('bm.set'), ui().boardSeg('set-bm'), 'wrap'),
