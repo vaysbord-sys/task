@@ -446,7 +446,7 @@
   function normMech(v) { return MECHS.indexOf(v) >= 0 ? v : 'v3'; }
   /* the pre-match GAME MODE — Classic (turn by turn, every move by hand), Auto Battle («Автобитва», V5 real time: js/rt.js
      + js/ui-rt.js; both armies act at once, the player plays cards and gives orders) or Siege («Осада», V6: js/siege.js +
-     js/ui-siege.js; deploy a visible reserve with elixir, bring down the towers or the King). Quick vs AI only. */
+     js/ui-siege.js; V7: turns of one deploy from a visible reserve + one move, strike down the King). Quick vs AI only. */
   var PLAYS = ['classic', 'auto', 'siege'];
   var PLAY_ICON = { classic: '♟', auto: '⚡', siege: '♜' };
   function normPlay(v) { return PLAYS.indexOf(v) >= 0 ? v : 'classic'; }
@@ -843,8 +843,8 @@
     go('results', { state: s, human: 'p1', win: won, draw: false, stats: { kos: kos, attacks: 0 }, meta: meta, rankUps: [], tutorial: false,
       unlockedCards: false, lossStreak: progress.lossStreak, kind: 'quick' }, { replace: true });
   };
-  /** V6 «Осада» / Siege (js/siege.js + js/ui-siege.js): King e1 between rook-towers c1 / g1, a visible reserve deployed with
-   *  elixir onto ranks 1–3; real time at the V5b pace. No save, no watchdog; the player is p1 (the bottom). */
+  /** «Осада» / Siege (js/siege.js + js/ui-siege.js, V7): King e1 and two plain rooks a1 / h1, a visible reserve deployed with
+   *  elixir onto ranks 1–3; turn-based (one deploy + one move a turn), elixir in real time. No save, no watchdog; the player is p1. */
   M.startSiege = function (o) {
     o = o || {};
     if (M.state && !M.state.over && !M.prelude) M.save();             // a classic match in progress keeps its save
@@ -859,12 +859,12 @@
     return rs;
   };
   /** the end of a Siege match: progress (a draw counts as a draw), the V6 barracks record, then the one-screen results with the
-   *  Siege block (meta.siege: reason, towers, King ❤, eaten, your stats and the enemy's). opts.toHub (☰ Quit): straight to the hub. */
+   *  Siege block (meta.siege: reason, King ❤, eaten + material, turns, your stats and the enemy's). opts.toHub (☰ Quit): straight to the hub. */
   M.finishSiege = function (rs, meta, opts) {
     var s = rs.s, o = rs.over || {}, won = o.winner === 'p1', draw = !!o.draw || (o.winner == null && !!rs.over);
     var st = (rs.stats && rs.stats.p1) || {}, foe = (rs.stats && rs.stats.p2) || {};
-    meta = Object.assign({}, meta || {}, { siege: { reason: o.reason || 'surrender', towers: o.towers || null, kingHp: o.kingHp || null, eaten: o.eaten || null,
-      eatenValue: o.eatenValue || null, t: o.t != null ? o.t : rs.t, late: !!o.late, stats: st, foe: foe } });
+    meta = Object.assign({}, meta || {}, { siege: { reason: o.reason || 'surrender', kingHp: o.kingHp || null, kingKill: !!o.kingKill, eaten: o.eaten || null,
+      eatenValue: o.eatenValue || null, turns: o.turns != null ? o.turns : null, firstBlood: o.firstBlood || null, t: o.t != null ? o.t : rs.t, late: !!o.late, stats: st, foe: foe } });
     progress.matches++;
     if (won) { progress.wins++; progress.lossStreak = 0; }
     else if (draw) { progress.draws = (progress.draws || 0) + 1; }

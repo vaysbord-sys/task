@@ -22,10 +22,11 @@ test('V6 siege i18n 1: every sg.* / play.siege* key has EN and RU; RU has no Lat
 });
 
 test('V6 siege i18n 2: every deploy reject reason and every end reason has its own line', () => {
-  ['side', 'over', 'count', 'cls', 'none', 'elixir', 'square', 'rank', 'occupied', 'reserved', 'attacked', 'pawnRank', 'queenCap', 'other']
+  ['side', 'over', 'count', 'cls', 'none', 'elixir', 'square', 'rank', 'occupied', 'reserved', 'attacked', 'pawnRank', 'queenCap', 'other', 'turn', 'deployed']
     .forEach(w => assert.ok(D.en['sg.reject.' + w] && D.ru['sg.reject.' + w], 'sg.reject.' + w));
-  ['regicide', 'towers', 'timeTowers', 'timeKing', 'timeEaten', 'ot', 'draw', 'surrender']
+  ['regicide', 'timeKing', 'timeEaten', 'ot', 'draw', 'surrender']
     .forEach(r => assert.ok(D.en['sg.reason.' + r] && D.ru['sg.reason.' + r], 'sg.reason.' + r));
+  ['towers', 'timeTowers'].forEach(r => assert.ok(!D.en['sg.reason.' + r] && !D.ru['sg.reason.' + r], 'V7 retired: sg.reason.' + r));
 });
 
 test('V6 siege i18n 3: every literal key the Siege screen and the results ask for exists in both languages', () => {

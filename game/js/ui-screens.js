@@ -550,21 +550,22 @@
     if (!(s.over && s.over.board)) s.board.forEach(function (p) { if (p && p.cls !== 'K') board[p.side].push({ cls: p.cls, pts: matVal(p.cls) }); });
     return { board: board, score: sc };
   }
-  /** V6 «Осада»: ONE definition of the tallies everywhere on the results — eaten = the enemy pieces a side ate (towers and the
-   *  King excluded: the engine's count, else the captured list without rooks, Siege rooks being towers), towers = the enemy
-   *  towers a side brought down (2 − the enemy's standing towers, else the rooks in its captured list). Pure.
-   *  siegeTally(sgm, s) → {eaten: {p1, p2}, towers: {p1, p2}, list: {p1: [captured, no towers], p2}} */
+  /** V7 «Осада»: ONE definition of the tallies everywhere on the results — the two time tiebreaks: the King's ❤ at the end, then
+   *  the material each side ate (pawn 1, knight 3, bishop 3, rook 5, queen 9; the King never counts). The engine's numbers
+   *  (sgEnd: kingHp, eaten, eatenValue) when there, else the captured lists. Pure.
+   *  siegeTally(sgm, s) → {eaten: {p1, p2} (pieces), value: {p1, p2} (material), kingHp: {p1, p2}, list: {p1: [captured], p2}} */
   function siegeTally(sgm, s) {
     sgm = sgm || {};
-    var D0 = BC.data && BC.data.SIEGE_V6, TOT = (D0 && D0.LINEUP && D0.LINEUP.towers && D0.LINEUP.towers.length) || 2;
-    var out = { eaten: {}, towers: {}, list: {} };
+    var D0 = BC.data && BC.data.SIEGE_V6, M = (D0 && D0.MATERIAL) || null;
+    var out = { eaten: {}, value: {}, kingHp: {}, list: {} };
     ['p1', 'p2'].forEach(function (side) {
-      var foe = side === 'p1' ? 'p2' : 'p1';
       var cap = (s && s.players && s.players[side] && s.players[side].captured) || [];
-      var pieces = cap.filter(function (c) { return c && c.cls !== 'K' && c.cls !== 'R'; }), rooks = cap.filter(function (c) { return c && c.cls === 'R'; });
+      var pieces = cap.filter(function (c) { return c && c.cls !== 'K'; });
       out.list[side] = pieces;
       out.eaten[side] = sgm.eaten && sgm.eaten[side] != null ? sgm.eaten[side] : pieces.length;
-      out.towers[side] = sgm.towers && sgm.towers[foe] != null ? Math.max(0, TOT - sgm.towers[foe]) : Math.min(TOT, rooks.length);
+      out.value[side] = sgm.eatenValue && sgm.eatenValue[side] != null ? sgm.eatenValue[side]
+        : pieces.reduce(function (a, c) { return a + (M && M[c.cls] != null ? M[c.cls] : matVal(c.cls)); }, 0);
+      out.kingHp[side] = sgm.kingHp && sgm.kingHp[side] != null ? sgm.kingHp[side] : null;
     });
     return out;
   }
@@ -619,8 +620,8 @@
       h('b.bd-tot.stroke', { 'data-testid': 'res-total-' + foeSide }, String((m3b || R).score[foeSide].total))));
     return card;
   }
-  /** V6 «Осада»: the score card — per side the enemy pieces it ate (towers excluded), «Съедено N», and «Башни N» (the enemy
-   *  towers it brought down); the same numbers as the block on top (siegeTally) */
+  /** V7 «Осада»: the score card — per side the enemy pieces it ate (chips), «Съедено (очки) 17» (the chips show the pieces) and «❤ короля ❤2»;
+   *  the same numbers as the block on top (siegeTally) */
   function siegeCard(s, meSide, hot, sgm, card) {
     var foeSide = meSide === 'p1' ? 'p2' : 'p1', g = siegeTally(sgm, s);
     card.classList.add('bd-siege');
@@ -632,22 +633,26 @@
       return h('div.bd-col', { 'data-team': ui().team(side, s), 'data-side': side },
         h('div.bd-head.stroke-sm', label),
         chips,
-        h('div.bd-row', h('span', T('sg.res.eaten')), h('b.stroke-sm', { 'data-testid': 'res-sub-' + side }, String(g.eaten[side]))),
-        h('div.bd-row', h('span', T('sg.res.towers')), h('b.stroke-sm', { 'data-testid': 'res-towers-' + side }, String(g.towers[side]))));
+        h('div.bd-row', h('span', T('sg.res.material')), h('b.stroke-sm', { 'data-testid': 'res-sub-' + side, title: T('sg.res.materialN', { n: g.eaten[side] }) }, String(g.value[side]))),
+        g.kingHp[side] != null ? h('div.bd-row', h('span', T('sg.res.kingHp')), h('b.stroke-sm', { 'data-testid': 'res-kinghp-' + side }, '❤' + g.kingHp[side])) : null);
     }
     card.appendChild(h('div.bd-title.stroke-sm', T('m3.tally.title')));
     card.appendChild(h('div.bd-cols', col(meSide, hot ? ui().armyLabel(s.players[meSide].army) : T('match.you')), col(foeSide, ui().armyLabel(s.players[foeSide].army))));
     return card;
   }
-  /** V6 «Осада»: the one-screen results block (testid res-siege) — «Башни 2 : 1 · Король ❤2 : ❤1 · Съедено 9 : 8» (towers =
-   *  enemy towers brought down, eaten = enemy pieces eaten, towers excluded: siegeTally, as the score card) and
-   *  «Высадок 21 · Эликсира потрачено 41 · Приказов 6» (you first, the rival second) */
+  /** V7 «Осада»: the one-screen results block (testid res-siege) — «❤ короля 2 : 1 · Съедено 17 : 14» (you first; the number that
+   *  decided a time win is lit: King ❤ for timeKing, material for timeEaten) and «Высадок 21 · Ходов 26 · Ударов по королю 2» */
   function siegeBlock(g, s) {
+    var tl = siegeTally(g, s), st = g.stats || {};
     var two = function (o, pre) { o = o || {}; return (pre || '') + (o.p1 != null ? o.p1 : 0) + ' : ' + (pre || '') + (o.p2 != null ? o.p2 : 0); };
-    var st = g.stats || {}, tl = siegeTally(g, s);
+    var dec = g.reason === 'timeKing' ? 'king' : g.reason === 'timeEaten' ? 'eaten' : '';
+    var kingPart = tl.kingHp.p1 != null || tl.kingHp.p2 != null ? h('span.res-sg-k' + (dec === 'king' ? '.dec' : ''), { 'data-testid': 'res-sg-king' }, T('sg.res.kingHp') + ' ' + two(tl.kingHp)) : null;
+    var eatPart = h('span.res-sg-e' + (dec === 'eaten' ? '.dec' : ''), { 'data-testid': 'res-sg-eaten' }, T('sg.res.eaten') + ' ' + two(tl.value));
+    var line2 = [T('sg.res.deploys') + ' ' + (st.deploys || 0), T('sg.res.turns') + ' ' + (st.turns || g.turns || 0)];
+    if (st.kingBlows) line2.push(T('sg.res.kingBlows') + ' ' + st.kingBlows);
     return h('div.res-auto.res-siege', { 'data-testid': 'res-siege' },
-      h('div.res-auto-t', T('sg.res.towers') + ' ' + two(tl.towers) + ' · ' + T('sg.res.king') + ' ' + two(g.kingHp, '❤') + ' · ' + T('sg.res.eaten') + ' ' + two(tl.eaten)),
-      h('div.res-auto-k', T('sg.res.deploys') + ' ' + (st.deploys || 0) + ' · ' + T('sg.res.spent') + ' ' + Math.round(st.spent || 0) + ' · ' + T('sg.res.orders') + ' ' + (st.orders || 0)));
+      h('div.res-auto-t', kingPart, kingPart ? ' · ' : '', eatPart),
+      h('div.res-auto-k', line2.join(' · ')));
   }
   var results = {};
   results.mount = function (el, p) {
@@ -751,14 +756,14 @@
     if (sgm && sgm.reason) reason = 'sg.reason.' + sgm.reason;
     var info = h('div.res-info',
       h('div.res-reason', { 'data-testid': 'res-reason' }, T(reason)),
-      !won && !draw && !hot && over.reason === 'regicide' ? h('div.res-coach.stroke-sm', T(sgm ? 'sg.res.guardKing' : 'res.guardKing')) : null,   // V6 Siege: no «!» marks there; the tip names the towers
+      !won && !draw && !hot && over.reason === 'regicide' ? h('div.res-coach.stroke-sm', T(sgm ? 'sg.res.kingTip' : 'res.guardKing')) : null,   // Siege: no «!» marks there; the tip names the royal guard
       won && !hot && A().progress.wins === 2 && !(A().progress.lastSetup || {}).picked ? h('div.res-coach.stroke-sm', T('res.nextNormal')) : null);
     var rtm = r.meta && r.meta.rt && r.meta.rt.stats;
     if (rtm && !hot) info.appendChild(h('div.res-auto.res-rt', { 'data-testid': 'res-rt' },     // V5 real time: the reason, the eaten score and your card play
       h('div.res-auto-t', '♛ ' + T('rt.reason.' + (r.meta.rt.reason || 'time')) + (r.meta.rt.score ? ' · ' + T('rt.score') + ' ' + r.meta.rt.score.p1 + ' : ' + r.meta.rt.score.p2 : '')),
       h('div.res-auto-k', T('rt.res.cards') + ' ' + (rtm.cards || 0) + ' · ' + T('rt.res.orders') + ' ' + (rtm.orders || 0) + ' · ' + T('rt.res.best') + ' ' + (rtm.best || 0) +
         ' · ' + T('rt.res.wasted') + ' ' + Math.round(rtm.wasted || 0))));
-    if (sgm && !hot) info.appendChild(siegeBlock(sgm, s));                // V6 «Осада»: towers, King ❤, eaten; deploys, elixir, orders
+    if (sgm && !hot) info.appendChild(siegeBlock(sgm, s));                // V7 «Осада»: King ❤, material eaten; deploys, turns, King blows
     root.appendChild(info);
     root.appendChild(podium);
     var col = h('div.res-col');
