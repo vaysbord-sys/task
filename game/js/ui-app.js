@@ -447,8 +447,8 @@
   /* the pre-match GAME MODE — Classic (turn by turn, every move by hand), Auto Battle («Автобитва», V5 real time: js/rt.js
      + js/ui-rt.js; both armies act at once, the player plays cards and gives orders) or Siege («Осада», V6: js/siege.js +
      js/ui-siege.js; V7: turns of one deploy from a visible reserve + one move, strike down the King). Quick vs AI only. */
-  var PLAYS = ['classic', 'auto', 'siege'];
-  var PLAY_ICON = { classic: '♟', auto: '⚡', siege: '♜' };
+  var PLAYS = ['classic', 'auto', 'siege', 'treasure'];             // V8 «Сокровища»: js/treasure.js + js/ui-treasure.js (turn-based field)
+  var PLAY_ICON = { classic: '♟', auto: '⚡', siege: '♜', treasure: '💰' };
   function normPlay(v) { return PLAYS.indexOf(v) >= 0 ? v : 'classic'; }
   /* ===== V5:field — where a V3-rule fight plays: on the board (two d20 over the squares, the default) or in the battle window
      (the cinematic, unchanged). Auto Battle always fights on the board. ===== */
@@ -603,7 +603,7 @@
   }
 
   // ================================================================== router
-  var ROUTES = ['hub', 'match', 'results', 'army', 'campaign', 'settings', 'howto', 'tutorial', 'games', 'rt', 'siege'];
+  var ROUTES = ['hub', 'match', 'results', 'army', 'campaign', 'settings', 'howto', 'tutorial', 'games', 'rt', 'siege', 'treasure'];
   var current = null, currentName = null, routeParams = {};
   function parseHash() {
     var h0 = (win().location && win().location.hash || '').replace(/^#\/?/, '').split('?')[0];
@@ -651,9 +651,11 @@
     if (name === 'match' && !M.state) { if (!M.resume()) { name = 'hub'; currentName = 'hub'; appEl.className = 'app route-hub'; } }
     if (name === 'rt' && !(routeParams.rt && routeParams.rt.rs && !routeParams.rt.rs.over)) { name = 'hub'; currentName = 'hub'; appEl.className = 'app route-hub'; }   // V5: a real-time match is never saved
     if (name === 'siege' && !(routeParams.siege && routeParams.siege.rs && !routeParams.siege.rs.over)) { name = 'hub'; currentName = 'hub'; appEl.className = 'app route-hub'; }   // V6: a Siege match is never saved either
+    if (name === 'treasure' && !(routeParams.treasure && routeParams.treasure.rs && !routeParams.treasure.rs.over)) { name = 'hub'; currentName = 'hub'; appEl.className = 'app route-hub'; }   // V8: nor a Treasure match
     var mod = name === 'campaign' ? (BC.uiCampaign && BC.uiCampaign.mount ? BC.uiCampaign : null)
             : name === 'rt' ? (BC.rtui && BC.rtui.screen ? BC.rtui.screen : null)
             : name === 'siege' ? (BC.siegeui && BC.siegeui.screen ? BC.siegeui.screen : null)
+            : name === 'treasure' ? (BC.treasureui && BC.treasureui.screen ? BC.treasureui.screen : null)
             : name === 'games' ? (BC.hub && BC.hub.screen ? BC.hub.screen : null)
             : (BC.screens && BC.screens[name]);
     if (!mod) { mod = BC.screens.hub; currentName = 'hub'; appEl.className = 'app route-hub'; }
@@ -794,6 +796,9 @@
     var siegePlay = kind === 'quick' && !hot && tier === 'v4' && normPlay(settings.play) === 'siege';   // V6 «Осада»: Quick vs AI only (real time)
     if (siegePlay && BC.siege && BC.siegeui) { M.startSiege({ army: army, rival: rival, opponent: opts.opponent && opts.opponent !== 'hotseat' ? opts.opponent : 'veteran', seed: seed }); return; }
     if (siegePlay) console.warn('siege: js/siege.js is not loaded, a Classic match starts instead');
+    var treasurePlay = kind === 'quick' && !hot && tier === 'v4' && normPlay(settings.play) === 'treasure';   // V8 «Сокровища»: Quick vs AI only
+    if (treasurePlay && BC.treasure && BC.treasureui) { M.startTreasure({ army: army, rival: rival, opponent: opts.opponent && opts.opponent !== 'hotseat' ? opts.opponent : 'veteran', seed: seed }); return; }
+    if (treasurePlay) console.warn('treasure: js/treasure.js is not loaded, a Classic match starts instead');
     var first = E().coinFlip(seed);
     // V2 (docs/V2-mechanics.md §6): the Kings' roll decides who moves first, so the player always holds p1 (the bottom)
     var humanSide = hot || first === 0 || mech === 'v2' || mech === 'v3' || mech === 'v4' ? 'p1' : 'p2', aiSide = humanSide === 'p1' ? 'p2' : 'p1';
@@ -882,6 +887,53 @@
     var kos = {}; ['p1', 'p2'].forEach(function (sd) { var mv = (rs.stats && rs.stats[sd] && rs.stats[sd].mvp) || {}; Object.keys(mv).forEach(function (id) { kos[id] = mv[id]; }); });
     go('results', { state: s, human: 'p1', win: won, draw: draw, stats: { kos: kos, attacks: 0 }, meta: meta, rankUps: [], tutorial: false,
       unlockedCards: false, lossStreak: progress.lossStreak, kind: 'quick' }, { replace: true });
+  };
+  /** «Сокровища» / Treasure (js/treasure.js + js/ui-treasure.js, V8): a tall field, three gold islands, carts, cannons and
+   *  squads moved by wings; turn-based, d20 fights. No save; the player is p1 (the bottom). */
+  M.startTreasure = function (o) {
+    o = o || {};
+    if (M.state && !M.state.over && !M.prelude) M.save();             // a classic match in progress keeps its save
+    M._aiToken++; M.unpause && M.unpause();
+    M.state = null; M.prelude = null; M.busy = false; M._playing = false;
+    var lvl = ['rookie', 'veteran', 'warlord'].indexOf(o.opponent) >= 0 ? o.opponent : 'veteran';
+    var rs = BC.treasure.create({ seed: o.seed >>> 0, armies: { p1: o.army, p2: o.rival }, ai: { p1: null, p2: lvl }, human: ['p1'] });
+    var meta = { kind: 'quick', opponent: lvl, army: o.army, rival: o.rival, humanSide: 'p1', treasure: true, startedAt: Date.now() };
+    if (!progress.treasurePlayed) { progress.treasurePlayed = true; saveProgress(); }   // the «НОВОЕ» ribbon goes after the first match
+    go('treasure', { rs: rs, meta: meta });
+    return rs;
+  };
+  /** the end of a Treasure match: progress, the V6 barracks record (squad leaders + the General, §12), then the shared results
+   *  screen with the Treasure block (meta.treasure). opts.toHub (☰ Quit): straight to the hub. */
+  M.finishTreasure = function (rs, meta, opts) {
+    var o = rs.over || {}, won = o.winner === 'p1', draw = !o.winner && !!rs.over;
+    var st = (rs.stats && rs.stats.p1) || {}, foe = (rs.stats && rs.stats.p2) || {};
+    var armies = (rs.cfg && rs.cfg.armies) || { p1: meta && meta.army, p2: meta && meta.rival };
+    var bigIsl = null; (rs.islands || []).forEach(function (i) { if (i.id === 'big') bigIsl = i; });
+    meta = Object.assign({}, meta || {}, { treasure: { reason: o.reason || 'surrender', round: o.round != null ? o.round : rs.round,
+      campHp: o.campHp || { p1: rs.camps && rs.camps.p1 ? rs.camps.p1.hp : null, p2: rs.camps && rs.camps.p2 ? rs.camps.p2.hp : null },
+      castle: o.castle !== undefined ? o.castle : (bigIsl ? bigIsl.owner || null : null),
+      banked: o.banked || { p1: st.goldBanked || 0, p2: foe.goldBanked || 0 }, stats: st, foe: foe, winner: o.winner || null, army: armies.p1 } });
+    progress.matches++;
+    if (won) { progress.wins++; progress.lossStreak = 0; }
+    else if (draw) { progress.draws = (progress.draws || 0) + 1; }
+    else progress.lossStreak = (progress.lossStreak || 0) + 1;
+    saveProgress();
+    if (BC.meta && BC.meta.recordMatch) {
+      try {
+        var heroes = [], hs = st.heroes || {};
+        Object.keys(hs).forEach(function (slot) {
+          var x = hs[slot] || {}, mo = x.moment ? T('tr.moment.' + x.moment) : null;
+          heroes.push({ key: armies.p1 + '.' + slot, captures: x.kills || 0, deaths: x.routed ? 1 : 0, moment: mo && mo.indexOf('tr.moment') !== 0 ? mo : null });
+        });
+        var rec = BC.meta.recordMatch(BC.meta.load(), { game: 'treasure', result: won ? 'win' : draw ? 'draw' : 'loss',
+          difficulty: { rookie: 'easy', veteran: 'normal', warlord: 'hard' }[meta.opponent] || 'normal',
+          opponent: armies.p2 || null, captures: st.kills || 0, heroes: heroes }, Date.now());
+        if (rec.ok) { BC.meta.save(rec.state); meta.v6 = { reward: rec.reward, levelUps: rec.levelUps, unlocks: rec.unlocks }; }
+      } catch (e) { console.warn('v8 meta', e); }
+    }
+    if (opts && opts.toHub) { go('hub', {}, { replace: true }); if (!won && !draw) toast(T('menu.quitDone')); return; }
+    go('results', { state: BC.treasureui && BC.treasureui._ && BC.treasureui._.resultState ? BC.treasureui._.resultState(rs) : null, human: 'p1', win: won, draw: draw,
+      stats: { kos: {}, attacks: 0 }, meta: meta, rankUps: [], tutorial: false, unlockedCards: false, lossStreak: progress.lossStreak, kind: 'quick' }, { replace: true });
   };
   /* V2 (docs/V2-mechanics.md §5–§6): the pre-match prelude — the General's gifts (each human side on its screen, the AI side
      placed by E.autoGifts) and the Kings' roll (cfg.first). The match is begun on a gift-less preview state; nothing moves,
@@ -2010,7 +2062,8 @@
   /** the GAME MODE segment [♟ Classic] [⚡ Auto Battle] [♜ Siege «НОВОЕ»] (hub thumb zone, settings) */
   function playSeg(cls) {
     var el = seg(PLAYS.map(function (v) { return { v: v, node: h('span.play-in', h('b.play-ic', { 'aria-hidden': 'true' }, PLAY_ICON[v] || '♟'), h('span.play-l', T('play.' + v)),
-      v === 'siege' && !progress.siegePlayed ? h('span.play-new.stroke-sm', { 'data-testid': 'play-siege-new' }, T('hub.new')) : null) }; }),
+      v === 'siege' && !progress.siegePlayed ? h('span.play-new.stroke-sm', { 'data-testid': 'play-siege-new' }, T('hub.new')) : null,
+      v === 'treasure' && !progress.treasurePlayed ? h('span.play-new.stroke-sm', { 'data-testid': 'play-treasure-new' }, T('hub.new')) : null) }; }),
       normPlay(settings.play), function (v) { setPlay(v); }, 'play-seg' + (cls ? ' ' + cls : ''));
     el.setAttribute('aria-label', T('play.set')); el.setAttribute('data-testid', 'play-mode');
     Array.prototype.forEach.call(el.children, function (b) { b.setAttribute('title', T('play.' + b.dataset.v + '.d')); b.setAttribute('data-testid', 'play-' + b.dataset.v); });
@@ -2110,7 +2163,7 @@
     if (hasDOM && document.querySelector('.menu-layer:not(.out)')) return null;
     var inMatch = ['match', 'lesson', 'campaign', 'mission'].indexOf(ctx.kind) >= 0 && !!M.state;
     var inRT = ctx.kind === 'rt';                 // V5b: the real-time screen's ☰ (its driver pauses while any sheet is open)
-    if (ctx.kind === 'siege') inRT = true;        // V6 «Осада»: the same panel (Resume + «Выйти из боя»), its own how-to sheet
+    if (ctx.kind === 'siege' || ctx.kind === 'treasure') inRT = true;        // V6 «Осада»: the same panel (Resume + «Выйти из боя»), its own how-to sheet
     if (inMatch) M.pause();
     var s = sheet({ cls: 'menu-layer', panel: false, testid: 'menu-panel', onLang: fill, onClose: function () { if (inMatch) M.unpause(); if (ctx.onClose) ctx.onClose(); } });
     s.body.classList.add('menu-sheet');

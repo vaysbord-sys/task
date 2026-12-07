@@ -47,7 +47,7 @@
    *  (settings.play 'siege', V6) starts on Normal too. */
   function setup() {
     var p = A().progress, s = p.lastSetup || {}, ids = armies();
-    var sg = A().settings.play === 'siege';                       // V6 «Осада»: Normal from the first match, like Auto Battle
+    var sg = A().settings.play === 'siege' || A().settings.play === 'treasure';   // V6 «Осада» / V8 «Сокровища»: Normal from the first match, like Auto Battle
     var auto = !sg && (p.wins || 0) < 2 && A().settings.play !== 'auto' ? 'rookie' : 'veteran';
     var army = ids.indexOf(s.army) >= 0 ? s.army : ids[0];
     var rival = s.rival === 'random' || (ids.indexOf(s.rival) >= 0 && s.rival !== army) ? s.rival : 'random';
@@ -63,7 +63,7 @@
     saveSetup(st);
     var rv = st.rival === 'random' && st.shown && st.shown !== st.army ? st.shown : st.rival;   // V41 N1: the rival you saw
     M().start({ kind: kind || 'quick', opponent: st.opponent, army: st.army, rival: rv });
-    if (A().current() !== 'rt' && A().current() !== 'siege') A().go('match', {}, { replace: false });   // V5: «Автобитва» / V6 «Осада» went to their own real-time screens
+    if (A().current() !== 'rt' && A().current() !== 'siege' && A().current() !== 'treasure') A().go('match', {}, { replace: false });   // V5: «Автобитва» / V6 «Осада» went to their own real-time screens
   }
   function startLesson(id, army) {
     M().start({ kind: 'lesson', lesson: id, army: army || setup().army });
@@ -654,6 +654,32 @@
       h('div.res-auto-t', kingPart, kingPart ? ' · ' : '', eatPart),
       h('div.res-auto-k', line2.join(' · ')));
   }
+  /** V8 «Сокровища»: the one-screen results block (testid res-treasure) — «Принесено золота 12 : 7 · Ставка 5 : 2» (you first),
+   *  «Боёв выиграно 6 · Ходов 14 · Замок: твой», then the progression line (+gold · +XP, a new level, a hero's moment) */
+  function treasureBlock(g, v6) {
+    var st = g.stats || {}, two = function (o) { o = o || {}; return (o.p1 != null ? o.p1 : 0) + ' : ' + (o.p2 != null ? o.p2 : 0); };
+    var dec = { limitCamp: 'camp', camp: 'camp', limitGold: 'gold', limitCastle: 'castle' }[g.reason] || '';
+    var own = g.castle === 'p1' ? T('tr.res.you') : g.castle === 'p2' ? T('tr.res.foe') : T('tr.res.nobody');
+    var line1 = h('div.res-auto-t',
+      h('span.res-tr-g' + (dec === 'gold' ? '.dec' : ''), { 'data-testid': 'res-tr-gold' }, '💰 ' + T('tr.res.banked') + ' ' + two(g.banked)), ' · ',
+      h('span.res-tr-c' + (dec === 'camp' ? '.dec' : ''), { 'data-testid': 'res-tr-camp' }, '❤ ' + T('tr.camp') + ' ' + two(g.campHp)));
+    var line2 = h('div.res-auto-k', T('tr.res.fights') + ' ' + (st.won || 0) + ' · ' + T('tr.res.turns') + ' ' + (g.round || 0) + ' · ',
+      h('span.res-tr-k' + (dec === 'castle' ? '.dec' : ''), { 'data-testid': 'res-tr-castle' }, T('tr.res.castle') + ': ' + own));
+    var prog = null;
+    if (v6 && v6.reward) {
+      var bits = [T('tr.res.reward', { gold: v6.reward.gold || 0, xp: v6.reward.xp || 0 })];
+      if (v6.levelUps && v6.levelUps.length) bits.push(T('tr.res.level', { n: v6.levelUps[v6.levelUps.length - 1] }));
+      prog = h('div.res-auto-k.res-tr-prog', { 'data-testid': 'res-tr-reward' }, bits.join(' · '));
+    }
+    var hero = null, hs = st.heroes || {}, best = null;
+    Object.keys(hs).forEach(function (slot) { var x = hs[slot]; if (x && x.moment && (!best || (x.kills || 0) > (best.x.kills || 0))) best = { slot: slot, x: x }; });
+    if (best) {
+      var nm = best.slot;
+      try { var army = (A().progress.lastSetup || {}).army; var re = BC.data.ROSTER[g.army || army] && BC.data.ROSTER[g.army || army][best.slot]; if (re) nm = ui().TX(re.name); } catch (e) { /* roster */ }
+      hero = h('div.res-auto-k.res-tr-hero', { 'data-testid': 'res-tr-hero' }, '⭐ ' + T('tr.res.hero', { name: nm, line: T('tr.moment.' + best.x.moment) }));
+    }
+    return h('div.res-auto.res-treasure', { 'data-testid': 'res-treasure' }, line1, line2, prog, hero);
+  }
   var results = {};
   results.mount = function (el, p) {
     results._el = el; results._p = p;
@@ -754,6 +780,8 @@
       leader: 'res.reasonLeader', rout: 'res.reasonRout' }[over.reason] || (over.reason ? 'res.king' : 'res.king');
     var sgm = r.meta && r.meta.siege && typeof r.meta.siege === 'object' ? r.meta.siege : null;   // V6 «Осада»: its own reasons
     if (sgm && sgm.reason) reason = 'sg.reason.' + sgm.reason;
+    var trm = r.meta && r.meta.treasure && typeof r.meta.treasure === 'object' ? r.meta.treasure : null;   // V8 «Сокровища»: its own reasons
+    if (trm && trm.reason) reason = 'tr.reason.' + trm.reason;
     var info = h('div.res-info',
       h('div.res-reason', { 'data-testid': 'res-reason' }, T(reason)),
       !won && !draw && !hot && over.reason === 'regicide' ? h('div.res-coach.stroke-sm', T(sgm ? 'sg.res.kingTip' : 'res.guardKing')) : null,   // Siege: no «!» marks there; the tip names the royal guard
@@ -764,6 +792,7 @@
       h('div.res-auto-k', T('rt.res.cards') + ' ' + (rtm.cards || 0) + ' · ' + T('rt.res.orders') + ' ' + (rtm.orders || 0) + ' · ' + T('rt.res.best') + ' ' + (rtm.best || 0) +
         ' · ' + T('rt.res.wasted') + ' ' + Math.round(rtm.wasted || 0))));
     if (sgm && !hot) info.appendChild(siegeBlock(sgm, s));                // V7 «Осада»: King ❤, material eaten; deploys, turns, King blows
+    if (trm && !hot) info.appendChild(treasureBlock(trm, r.meta && r.meta.v6));   // V8 «Сокровища»: gold home, fights, turns, castle, Camp ❤, reward
     root.appendChild(info);
     root.appendChild(podium);
     var col = h('div.res-col');
@@ -945,5 +974,5 @@
 
   return { screens: { hub: hub, tutorial: tutorial, howto: howto, army: army, results: results, settings: settings, match: match,
     howtoCarousel: howtoCarousel, settingsSheet: settingsSheet, lessonDone: lessonDone, chooser: chooser, chFromRoster: chFromRoster, rosterOf: rosterOf,
-    breakdownCard: breakdownCard, scoreOf: scoreOf, siegeTally: siegeTally, siegeBlock: siegeBlock } };
+    breakdownCard: breakdownCard, scoreOf: scoreOf, siegeTally: siegeTally, siegeBlock: siegeBlock, treasureBlock: treasureBlock } };
 });
