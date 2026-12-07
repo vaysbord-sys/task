@@ -645,7 +645,7 @@
         fresh: G.fresh(ds, u), dim: !!(plan && mine && wingSet && !wingSet[u.id] && !(cann && wingSet[cann.id])),
         reload: u.type === 'cannon' && G.canFire(rs, u.id) === 'reload' && mine, angle: u.type === 'cannon' ? (S.aimAngle[u.id] || restAng(u)) : 0 };
       var e = { id: u.id, kind: 'unit', type: u.type, side: u.side, x: u.x, y: u.y, size: size, o: tokenOpts(u, c),
-        state: u.type === 'cannon' ? G.cannonState(ds, u) : null };
+        state: u.type === 'cannon' ? G.cannonState(ds, u) : null, bought: (u.spawnRound | 0) > 0 };
       e.o.label = T('tr.unit.' + (u.type === 'gunner' ? 'gunner' : u.type));
       if (e.state === 'silenced') e.o.wrecked = true;                 // no gunners: the wreck look (a slumped barrel, a flat wheel)
       out.push(e);
@@ -680,14 +680,24 @@
     Object.keys(inFort).forEach(function (key) {
       var f = inFort[key], gt = f.isl.gates[f.list[0].side], n = f.list.length, dy = f.list[0].side === 'p1' ? -14 : 14;
       f.list.sort(function (a, b) { return a.id < b.id ? -1 : 1; });
-      f.list.forEach(function (e, i) { e.x = gt.x + (i - (n - 1) / 2) * Math.min(SP, 160 / Math.max(1, n - 1)); e.y = gt.y + dy; });
+      // r3: a small block at the gate (≤ 3 abreast, a second row toward the own side) instead of one long line that ran off the
+      // mound onto the castle or off the field edge
+      var exf = 10 / (S.sx || S.s), eyf = 10 / S.s, big = 0;
+      f.list.forEach(function (e) { big = Math.max(big, e.size * (e.type === 'foot' ? 0.75 : 1)); });
+      var cols = Math.min(n, 3), cwf = big * 0.8 * exf, rh = big * 0.5 * eyf;
+      f.list.forEach(function (e, i) {
+        var r = Math.floor(i / cols), c = i % cols, inRow = Math.min(cols, n - r * cols), hw = e.size * 0.6 * exf;
+        e.x = clamp(gt.x + (c - (inRow - 1) / 2 + (r % 2 ? 0.3 : 0)) * cwf, hw, 600 - hw);
+        e.y = gt.y + dy + (f.list[0].side === 'p1' ? -1 : 1) * r * rh;
+      });
     });
-    Object.keys(inFort).forEach(function (key) { inFort[key].list.forEach(function (e) { e.inFort = true; }); });
+    Object.keys(inFort).forEach(function (key) { inFort[key].list.forEach(function (e) { e.inFort = inFort[key].isl.id; }); });
     ['p1', 'p2'].forEach(function (sd) {
       var c = ds.camps[sd], sp = ART().campSpot ? ART().campSpot(sd) : c, sz = tokPx('general');
       out.push({ id: sd + ':K', kind: 'general', type: 'general', side: sd, x: sp.x, y: sp.y, size: sz,
         o: { type: 'general', side: sd, army: S.rs.cfg.armies[sd], slot: 'K', size: sz, hp: c.hp, hpMax: (K().HP || {}).camp || 3, label: T('tr.camp') } });
     });
+    homeOut(out);
     crewOut(out);
     spreadOut(out);
     (ds.sacks || []).forEach(function (sk) {
@@ -695,6 +705,25 @@
       out.push({ id: sk.id, kind: 'sack', type: 'sack', side: 'npc', x: sk.x, y: sk.y, size: sz, o: { gold: sk.gold, size: sz } });
     });
     return out;
+  }
+  /* r3 P0: the start reads as clear groups. The engine's back line (cannon, cart, cart, cannon on one row, the riders a short step
+     ahead) is too tight for the full-figure art: the carts overlapped each other and the General, and the enemy riders hid the
+     enemy carts. A figure still standing on its lineup spot is drawn at its HOME spot instead — the carts a step forward between
+     the gun groups, the riders out on the flanks (the centre one behind the line), the infantry one step ahead. Display only
+     (the engine, the AI and the balance keep the lineup); once a figure moves it is drawn where it is. */
+  var HOME = { 'CT-L': [210, 155], 'CT-R': [390, 155], 'H-L': [70, 215], 'H-C': [300, 240], 'H-R': [530, 215],
+    'F-L': [150, 290], 'F-CL': [225, 290], 'F-C': [300, 310], 'F-CR': [375, 290], 'F-R': [450, 290] };
+  function homeOut(out) {
+    var L = K().LINEUP || [], H = (K().FIELD || {}).h || 1000, rows = {};
+    L.forEach(function (r) { rows[r.key] = r; });
+    out.forEach(function (e) {
+      if (e.kind !== 'unit' || e.inFort) return;
+      var key = String(e.id).split(':')[1], r = rows[key], hm = HOME[key];
+      if (!r || !hm) return;
+      var ry = e.side === 'p2' ? H - r.y : r.y;
+      if (Math.abs(e.x - r.x) > 0.5 || Math.abs(e.y - ry) > 0.5) return;
+      e.x = hm[0]; e.y = e.side === 'p2' ? H - hm[1] : hm[1]; e.home = true;
+    });
   }
   /** r2: a gunner standing at its gun is drawn clear of the barrel — one each side, ~0.6 of the gun's width from its centre
       (display only; the engine keeps GUNNER.dx) */
@@ -724,7 +753,7 @@
     var ex = 10 / (S.sx || S.s), ey = 10 / S.s, mov = [], fix = [];
     out.forEach(function (e) {
       if (e.kind === 'sack') return;
-      if (e.kind === 'unit' && (e.type === 'foot' || e.type === 'horse' || e.type === 'cart') && !e.inFort) mov.push(e); else fix.push(e);
+      if (e.kind === 'unit' && (e.type === 'foot' || e.type === 'horse' || e.type === 'cart') && !e.inFort && !e.home) mov.push(e); else fix.push(e);
     });
     if (!mov.length) return;
     mov.sort(function (a, b) { return a.id < b.id ? -1 : 1; });
@@ -736,7 +765,7 @@
       for (var q = 0; q < grp.length; q++) mov.forEach(function (o) { if (!used[o.id] && near(o, grp[q])) { used[o.id] = 1; grp.push(o); } });
       if (grp.length < 2) return;
       var n = grp.length, mx = 0, my = 0, cw = 0;
-      grp.forEach(function (o) { mx += o.x / n; my += o.y / n; cw = Math.max(cw, o.size * 0.6); });
+      grp.forEach(function (o) { mx += o.x / n; my += o.y / n; cw = Math.max(cw, o.size * (o.type === 'foot' ? 0.6 : 0.85)); });   // riders / carts are wider
       var cols = Math.min(n, Math.max(2, Math.ceil(Math.sqrt(n * 2)))), rows = Math.ceil(n / cols);
       grp.forEach(function (o, j) {
         var r = Math.floor(j / cols), c = j % cols, inRow = Math.min(cols, n - r * cols);
@@ -751,7 +780,7 @@
       if (f.kind !== 'unit' || f.type !== 'cannon') return;
       var half = f.size * 0.6 + gp * 0.34, fy = (1000 - f.y) / ey, gTop = fy - Math.max(gp * 0.86, f.size * 0.62), gBot = fy + f.size * 0.12;
       mov.forEach(function (e) {
-        if (e.side !== f.side) return;
+        if (e.side !== f.side || e.type === 'cart') return;   // the carts keep the back line the engine gives them
         var x = e.x / ex, fx = f.x / ex, y = (1000 - e.y) / ey, eTop = y - e.size * 0.86, eBot = y + e.size * 0.1;
         if (eBot < gTop - m20 || eTop > gBot + m20) return;
         var need = half + e.size * 0.3 + m20 - Math.abs(x - fx);
@@ -771,17 +800,84 @@
         });
         mov.forEach(function (o, j) {
           if (j <= i) return;
-          var dx = (e.x - o.x) / ex, dy = (e.y - o.y) / ey, need = Math.max(e.size, o.size) * 0.5, d = Math.sqrt(dx * dx + dy * dy);
+          // a cart's art is ~1.3 × its box wide: two carts (or a cart and a figure) keep their full widths apart, side by side
+          var cw2 = e.type === 'cart' && o.type === 'cart' ? 1.25 : e.type === 'cart' || o.type === 'cart' ? 0.8 : 0.5;
+          var dx = (e.x - o.x) / ex, dy = (e.y - o.y) / ey, need = Math.max(e.size, o.size) * cw2, d = Math.sqrt(dx * dx + dy * dy);
+          if (cw2 > 0.5 && Math.abs(dy) > Math.max(e.size, o.size) * 0.55) return;   // in different rows: depth already separates them
           if (d >= need) return;
           if (d < 0.5) { dx = 1; dy = 0; d = 1; }
           var k = (need - d) / d / 2; e.x += dx * k * ex; e.y += dy * k * ey; o.x -= dx * k * ex; o.y -= dy * k * ey;
         });
       });
       mov.forEach(function (e) {
-        e.x = clamp(e.x, e.size * 0.36 * ex, 600 - e.size * 0.36 * ex);
+        var hw0 = e.size * ((VBOX[e.type] || VBOX.foot)[0] * 0.5 + 0.04) * ex;   // the drawn half width (a cart's ox stays on the field)
+        e.x = clamp(e.x, hw0, 600 - hw0);
         e.y = clamp(e.y, e.size * 0.12 * ey, 1000 - e.size * 0.82 * ey);
       });
     }
+    // the figures drawn at a fort's gate line take part too (a cart and riders parked in a fort no longer stack on one spot)
+    freeSpots(mov.concat(fix.filter(function (f) { return f.kind === 'unit' && f.inFort && f.type !== 'cannon' && f.type !== 'gunner'; })),
+      fix.filter(function (f) { return !(f.kind === 'unit' && f.inFort); }), ex, ey, (S.ds && S.ds.islands) || []);
+  }
+  /* the drawn box of a figure in stage px around its unit point (measured on the art8 cutouts: head ~0.88 × size above it, feet
+     ~0.5 below; carts are ~1.3 × wide) */
+  var VBOX = { foot: [1, -0.88, 0.5], gunner: [1, -0.88, 0.5], guard: [1, -0.88, 0.5], horse: [1.1, -0.89, 0.49], cart: [1.32, -0.89, 0.49],
+    cannon: [1, -0.88, 0.49], general: [1, -0.88, 0.49] };
+  function vbox(e, ex, ey) {
+    var f = VBOX[e.type] || VBOX.foot, x = e.x / ex, y = (1000 - e.y) / ey, w = e.size * f[0] / 2;
+    return { l: x - w, r: x + w, t: y + e.size * f[1], b: y + e.size * f[2] };
+  }
+  function boxHit(a, b) { return Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)) * Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t)); }
+  /** r3 P0: a figure that still sits mostly on another one after the formation pass — a freshly bought figure on the carts or
+      the General, a rider parked on a gun — steps to the nearest spot (rings of ~½ figure) where it covers the least, inside
+      the field. Display only; deterministic. */
+  function freeSpots(mov, fix, ex, ey, isl) {
+    var all = mov.concat(fix.filter(function (f) { return f.kind === 'unit' || f.kind === 'general' || f.kind === 'gate'; }));
+    var cover = function (e, b) {
+      var worst = 0;
+      all.forEach(function (o) {
+        if (o === e) return;
+        // what matters is the face / torso of whoever is drawn behind (the higher foot line): its top half
+        var q = vbox(o, ex, ey), back = b.b <= q.b ? b : q, front = back === b ? q : b;
+        var R = { l: back.l, r: back.r, t: back.t, b: back.t + (back.b - back.t) * 0.5 };
+        var x = boxHit(R, front) / ((R.r - R.l) * (R.b - R.t));
+        // a bought figure must stand clear, not merely show its face: the whole box counts
+        if (e.bought) x = Math.max(x, boxHit(b, q) / Math.min((b.r - b.l) * (b.b - b.t), (q.r - q.l) * (q.b - q.t)));
+        if (o.type === e.type && o.kind === e.kind) x *= 0.5;      // formation mates may stand shoulder to shoulder
+        if (x > worst) worst = x;
+      });
+      return worst;
+    };
+    // a figure never steps onto a fort's building; outside its own fort it keeps off the mound as well
+    isl = isl || [];
+    function islandCost(e, x, y) {
+      var c = 0;
+      isl.forEach(function (I) {
+        var d = Math.sqrt((x - I.x) * (x - I.x) + (y - I.y) * (y - I.y));
+        if (d < I.r * 0.55) c += 1;
+        else if (e.inFort === I.id) { if (d > I.r * 1.2) c += 0.6; }      // a fort's own men stay by its gate
+        else if (d < I.r * 1.25) c += 0.6;                                // nobody else stands on a mound
+      });
+      return c;
+    }
+    // the same rule while fresh and after (no jump next turn); the order is the stable id order of mov
+    mov.forEach(function (e) {
+      var b0 = vbox(e, ex, ey), c0 = cover(e, b0) + islandCost(e, e.x, e.y), lim = e.bought ? 0.15 : e.inFort ? 0.35 : 0.4;   // a bought figure: a free spot; others: true pile-ups only
+      if (c0 <= lim) return;
+      var best = { c: c0, x: e.x, y: e.y }, st = e.size * 0.5, x0 = e.x, y0 = e.y;
+      for (var ring = 1; ring <= 5 && best.c > lim; ring++) {
+        var n = ring * 8;
+        for (var k = 0; k < n; k++) {
+          var a = k / n * Math.PI * 2, nx = x0 + Math.cos(a) * ring * st * ex, ny = y0 + Math.sin(a) * ring * st * 0.8 * ey;
+          var hw = e.size * ((VBOX[e.type] || VBOX.foot)[0] * 0.5 + 0.06) * ex;
+          nx = clamp(nx, hw, 600 - hw); ny = clamp(ny, e.size * 0.3 * ey, 1000 - e.size * 0.6 * ey);
+          e.x = nx; e.y = ny;
+          var c = cover(e, vbox(e, ex, ey)) + ring * 0.02 + islandCost(e, nx, ny);
+          if (c < best.c) best = { c: c, x: nx, y: ny };
+        }
+      }
+      e.x = best.x; e.y = best.y;
+    });
   }
   function svgFor(e) {
     var a = ART();
@@ -1094,7 +1190,24 @@
     if (hitF(y)) y = Math.min(y, fy0 - hh - 8);
     if (y < M) { y = foot + 8; if (hitF(y)) y = Math.max(y, fy1 + 8); }
     y = clamp(y, M, S.sh - hh - M);
-    el.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)';
+    // r3: never over a face — of the target or of anyone else (a move pill over a gate guard): when the first spot covers a
+    // figure's head, try beside it (left / right) and under the feet, and keep the spot that hides the least
+    var faces = [];
+    Object.keys(S.dom).forEach(function (id) { var q = S.dom[id]; if (!q || !q.size || q.e && q.e.kind === 'sack') return;
+      faces.push({ l: q.cx - q.size * 0.32, r: q.cx + q.size * 0.32, t: q.cy - q.size * 0.9, b: q.cy - q.size * 0.4 }); });
+    var cost = function (xx, yy) {
+      var c = 0; faces.forEach(function (f) { c += Math.max(0, Math.min(xx + w, f.r) - Math.max(xx, f.l)) * Math.max(0, Math.min(yy + hh, f.b) - Math.max(yy, f.t)); });
+      if (xx < fx1 && xx + w > fx0 && yy < fy1 && yy + hh > fy0) c += w * hh;                                 // under the finger
+      return c;
+    };
+    var best = { x: x, y: y, c: cost(x, y) };
+    if (best.c > 0) {
+      [[ax - w - 30, y], [ax + 30, y], [x, y - hh - 10], [ax - w - 30, P.y - hh / 2], [ax + 30, P.y - hh / 2], [x, foot + 8]].forEach(function (c2) {
+        var cx = clamp(c2[0], M, S.sw - w - M), cy = clamp(c2[1], M, S.sh - hh - M), cc = cost(cx, cy) + 1;
+        if (cc < best.c) best = { x: cx, y: cy, c: cc };
+      });
+    }
+    el.style.transform = 'translate(' + Math.round(best.x) + 'px,' + Math.round(best.y) + 'px)';
   }
   function showPlateText(P, text) {
     var el = S.plate; el.innerHTML = ''; el.appendChild(h('div.tr-plate-t', text)); el.className = 'tr-plate on'; placePlate(P);
@@ -1670,7 +1783,8 @@
         if (si) { ['p1', 'p2'].forEach(function (sd) { if (si.guards[sd] > 0 && S.dom['gate:' + si.id + ':' + sd]) gid = 'gate:' + si.id + ':' + sd; }); }
         var sq = quipFor(e, { gateId: gid }); if (sq) say(sq, 'npc');
         if (si) { var gs = gid ? si.gates[gid.split(':')[2]] : si; fxFrag(ART().flag({ at: { x: gs.x, y: gs.y }, white: true }), 1600); }
-        if (e.guards > 0 && si) floatText(px(si.x, si.y).x, px(si.x, si.y).y - 30, T('tr.guardsGo'), 'npc');
+        // r3: the notice goes to the message lane under the top bar — never a second text over the field beside the guard's bubble
+        if (e.guards > 0 && si) toast(T('tr.guardsGo'));
         return wait(380);
       }
       case 'load': {
@@ -2139,7 +2253,7 @@
   }
 
   return { treasureui: { screen: screen, howto: howto, buySheet: function (t) { return buySheet(t); }, _: { fit: fit, toStage: toStage, fromStage: fromStage, aimMap: aimMap,
-    snapTarget: snapTarget, scales: scales, liveP: liveP, nearestWing: nearestWing, wingIds: wingIds, typeCounts: typeCounts, inContact: inContact, tokenOpts: tokenOpts, hpMax: hpMax,
+    snapTarget: snapTarget, homeOut: homeOut, freeSpots: freeSpots, vbox: vbox, HOME: HOME, scales: scales, liveP: liveP, nearestWing: nearestWing, wingIds: wingIds, typeCounts: typeCounts, inContact: inContact, tokenOpts: tokenOpts, hpMax: hpMax,
     fightView: fightView, quipFor: quipFor, shopRows: shopRows, resultState: resultState, densify: densify, clsOfSlot: clsOfSlot, dispId: dispId, icon: icon,
     TYPES: TYPES, SHOP: SHOP, WINGS: WINGS, UIK: UIK, howtoNode: howtoNode, HOWTO: HOWTO,
     S: function () { return S; }, renderAll: function (f) { if (S) { renderAll(f); renderCmd(); } }, act: function (inp) { return act(inp); }, endTurn: function () { endTurn(); }, skip: function () { skip(); },

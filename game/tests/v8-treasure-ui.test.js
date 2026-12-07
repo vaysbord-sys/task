@@ -213,3 +213,51 @@ test('V8 UI 11: wiring — index.html loads the art + screen scripts and both CS
   assert.ok(/\.tr-duel/.test(css), 'the duel moment is styled');
   assert.ok(!/(Clash Royale|Royale|Supercell)/i.test(js + css), 'no commercial game names');
 });
+
+test('V8 UI r3: the start lineup is drawn at its home spots (display only) and a figure off its lineup spot is drawn where it is', () => {
+  const rs = mk(7), out = rs.units.map(u => ({ id: u.id, kind: 'unit', type: u.type, side: u.side, x: u.x, y: u.y, size: 60 }));
+  X.homeOut(out);
+  const at = id => out.find(e => e.id === id);
+  // the carts step forward between the gun groups; the riders go out to the flanks; p2 is the mirror
+  assert.deepEqual([at('p1:CT-L').x, at('p1:CT-L').y], X.HOME['CT-L']);
+  assert.deepEqual([at('p2:CT-R').x, at('p2:CT-R').y], [X.HOME['CT-R'][0], 1000 - X.HOME['CT-R'][1]]);
+  assert.ok(at('p1:H-L').x < 90 && at('p1:H-R').x > 510, 'outer riders on the flanks, clear of the carts');
+  // the two carts no longer overlap each other: centres at least 1.3 cart widths apart in stage terms (ex ~ 1.6 units per px)
+  assert.ok(Math.abs(at('p1:CT-R').x - at('p1:CT-L').x) >= 170);
+  // cannons and gunners keep the engine spot; the engine state is untouched
+  assert.equal(at('p1:CN-L').x, 80); assert.equal(at('p1:CN-L').y, 85);
+  assert.equal(TR.unit(rs, 'p1:CT-L').x, 225, 'engine lineup unchanged');
+  // a moved figure is drawn where it stands
+  const moved = [{ id: 'p1:CT-L', kind: 'unit', type: 'cart', side: 'p1', x: 260, y: 300, size: 60 }];
+  X.homeOut(moved); assert.deepEqual([moved[0].x, moved[0].y], [260, 300]);
+  assert.ok(!moved[0].home);
+});
+
+test('V8 UI r3: no pile-ups — a bought figure on the carts / General steps to a free spot, off the forts; a clean row stays put', () => {
+  const ex = 1.6, ey = 1.5, isl = K.ISLANDS.map(r => ({ id: r.id, x: r.x, y: r.y, r: r.r }));
+  const cart = { id: 'p1:CT-L', kind: 'unit', type: 'cart', side: 'p1', x: 260, y: 120, size: 80 };
+  const gen = { id: 'p1:K', kind: 'general', type: 'general', side: 'p1', x: 300, y: 38, size: 64 };
+  const buy = { id: 'p1:H20', kind: 'unit', type: 'horse', side: 'p1', x: 262, y: 118, size: 70, bought: true };
+  // how much of the face / torso (top half of the box) of whoever stands behind is hidden by the other one
+  const cover = (a, b) => { const p = X.vbox(a, ex, ey), q = X.vbox(b, ex, ey), bk = p.b <= q.b ? p : q, fr = bk === p ? q : p;
+    const R = { l: bk.l, r: bk.r, t: bk.t, b: bk.t + (bk.b - bk.t) / 2 };
+    return Math.max(0, Math.min(R.r, fr.r) - Math.max(R.l, fr.l)) * Math.max(0, Math.min(R.b, fr.b) - Math.max(R.t, fr.t)) / ((R.r - R.l) * (R.b - R.t)); };
+  assert.ok(cover(buy, cart) > 0.8, 'spawned on top of the cart');
+  X.freeSpots([cart, buy], [gen], ex, ey, isl);
+  assert.ok(cover(buy, cart) <= 0.2, 'stepped clear of the cart: ' + cover(buy, cart).toFixed(2));
+  assert.ok(cover(buy, gen) <= 0.2, 'and of the General');
+  assert.ok(buy.x > 20 && buy.x < 580 && buy.y > 0 && buy.y < 1000, 'inside the field');
+  isl.forEach(I => assert.ok(Math.hypot(buy.x - I.x, buy.y - I.y) > I.r, 'not on a fort mound'));
+  // a row of infantry shoulder to shoulder (formation mates) is left alone
+  const row = [0, 1, 2, 3].map(i => ({ id: 'p1:F' + i, kind: 'unit', type: 'foot', side: 'p1', x: 150 + i * 60, y: 240, size: 54 }));
+  const before = row.map(e => e.x + ',' + e.y).join(' ');
+  X.freeSpots(row, [], ex, ey, isl);
+  assert.equal(row.map(e => e.x + ',' + e.y).join(' '), before);
+});
+
+test('V8 UI r3: one text layer at a time — the guards\' surrender notice goes to the lane; the odds pill avoids faces', () => {
+  const js = read('js/ui-treasure.js');
+  assert.ok(/toast\(T\('tr\.guardsGo'\)\)/.test(js), 'surrender notice in the message lane');
+  assert.ok(!/floatText\([^;]*tr\.guardsGo/.test(js), 'no floating surrender text beside the bubble');
+  assert.ok(/never over a face/.test(js) && /var faces = \[\]/.test(js), 'the pill tries spots beside / under when it would hide a head');
+});
