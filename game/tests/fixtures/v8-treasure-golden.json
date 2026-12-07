@@ -4,183 +4,183 @@
  "rows": [
   {
    "seed": 101,
-   "hash": "299dcf4f",
-   "rounds": 17,
+   "hash": "55312563",
+   "rounds": 15,
    "reason": "camp",
    "winner": "p2",
-   "fights": 28,
-   "inputs": 260
+   "fights": 24,
+   "inputs": 279
   },
   {
    "seed": 138,
-   "hash": "e6c6897d",
-   "rounds": 18,
-   "reason": "limitCamp",
+   "hash": "c9718609",
+   "rounds": 17,
+   "reason": "camp",
    "winner": "p2",
-   "fights": 30,
-   "inputs": 257
+   "fights": 27,
+   "inputs": 327
   },
   {
    "seed": 175,
-   "hash": "bbb1164d",
+   "hash": "1c93659d",
    "rounds": 17,
-   "reason": "limitCamp",
+   "reason": "limitCastle",
    "winner": "p2",
-   "fights": 27,
-   "inputs": 230
+   "fights": 25,
+   "inputs": 279
   },
   {
    "seed": 212,
-   "hash": "113b9eed",
-   "rounds": 15,
+   "hash": "2dc3ed8e",
+   "rounds": 11,
    "reason": "camp",
-   "winner": "p2",
-   "fights": 28,
-   "inputs": 229
+   "winner": "p1",
+   "fights": 15,
+   "inputs": 186
   },
   {
    "seed": 249,
-   "hash": "b708cadf",
-   "rounds": 18,
+   "hash": "8831a310",
+   "rounds": 17,
    "reason": "limitCastle",
    "winner": "p2",
-   "fights": 31,
-   "inputs": 268
+   "fights": 26,
+   "inputs": 316
   },
   {
    "seed": 286,
-   "hash": "d65474d4",
-   "rounds": 17,
-   "reason": "limitCamp",
-   "winner": "p2",
-   "fights": 27,
-   "inputs": 258
+   "hash": "152072ee",
+   "rounds": 11,
+   "reason": "camp",
+   "winner": "p1",
+   "fights": 15,
+   "inputs": 176
   },
   {
    "seed": 323,
-   "hash": "e2b81eb4",
-   "rounds": 17,
+   "hash": "8de74420",
+   "rounds": 11,
    "reason": "camp",
    "winner": "p2",
-   "fights": 25,
-   "inputs": 254
+   "fights": 23,
+   "inputs": 202
   },
   {
    "seed": 360,
-   "hash": "35c52fcd",
-   "rounds": 17,
-   "reason": "limitCamp",
-   "winner": "p2",
-   "fights": 31,
-   "inputs": 245
+   "hash": "df495d2a",
+   "rounds": 12,
+   "reason": "camp",
+   "winner": "p1",
+   "fights": 22,
+   "inputs": 195
   },
   {
    "seed": 397,
-   "hash": "d08d6324",
-   "rounds": 15,
-   "reason": "camp",
-   "winner": "p1",
-   "fights": 25,
-   "inputs": 229
-  },
-  {
-   "seed": 434,
-   "hash": "8184d081",
-   "rounds": 15,
-   "reason": "camp",
-   "winner": "p2",
-   "fights": 21,
-   "inputs": 218
-  },
-  {
-   "seed": 471,
-   "hash": "87cd5e1a",
-   "rounds": 17,
-   "reason": "limitCamp",
-   "winner": "p1",
-   "fights": 25,
-   "inputs": 249
-  },
-  {
-   "seed": 508,
-   "hash": "b6cdf25f",
-   "rounds": 17,
-   "reason": "limitCamp",
-   "winner": "p2",
-   "fights": 24,
-   "inputs": 260
-  },
-  {
-   "seed": 545,
-   "hash": "aa8b7f1a",
-   "rounds": 16,
-   "reason": "camp",
-   "winner": "p1",
-   "fights": 26,
-   "inputs": 206
-  },
-  {
-   "seed": 582,
-   "hash": "f31d49e4",
-   "rounds": 17,
-   "reason": "limitCamp",
-   "winner": "p2",
-   "fights": 37,
-   "inputs": 267
-  },
-  {
-   "seed": 619,
-   "hash": "a033680c",
-   "rounds": 14,
+   "hash": "46993b50",
+   "rounds": 10,
    "reason": "camp",
    "winner": "p1",
    "fights": 16,
-   "inputs": 208
+   "inputs": 170
   },
   {
-   "seed": 656,
-   "hash": "c3431fcc",
-   "rounds": 17,
-   "reason": "camp",
-   "winner": "p1",
-   "fights": 28,
-   "inputs": 240
-  },
-  {
-   "seed": 693,
-   "hash": "94afd9ee",
-   "rounds": 17,
-   "reason": "camp",
-   "winner": "p1",
-   "fights": 28,
-   "inputs": 261
-  },
-  {
-   "seed": 730,
-   "hash": "5739d18b",
+   "seed": 434,
+   "hash": "e340d904",
    "rounds": 17,
    "reason": "limitCamp",
    "winner": "p1",
-   "fights": 25,
-   "inputs": 246
+   "fights": 28,
+   "inputs": 286
   },
   {
-   "seed": 767,
-   "hash": "ba71a331",
-   "rounds": 14,
+   "seed": 471,
+   "hash": "96fd85f1",
+   "rounds": 12,
    "reason": "camp",
-   "winner": "p1",
-   "fights": 25,
+   "winner": "p2",
+   "fights": 16,
    "inputs": 206
   },
   {
-   "seed": 804,
-   "hash": "87d8cad1",
-   "rounds": 15,
+   "seed": 508,
+   "hash": "a02181f7",
+   "rounds": 12,
+   "reason": "camp",
+   "winner": "p2",
+   "fights": 24,
+   "inputs": 223
+  },
+  {
+   "seed": 545,
+   "hash": "568a355a",
+   "rounds": 14,
    "reason": "camp",
    "winner": "p1",
+   "fights": 21,
+   "inputs": 243
+  },
+  {
+   "seed": 582,
+   "hash": "4216fe81",
+   "rounds": 17,
+   "reason": "limitCamp",
+   "winner": "p1",
    "fights": 26,
-   "inputs": 224
+   "inputs": 271
+  },
+  {
+   "seed": 619,
+   "hash": "d8453cf3",
+   "rounds": 17,
+   "reason": "limitCastle",
+   "winner": "p2",
+   "fights": 19,
+   "inputs": 281
+  },
+  {
+   "seed": 656,
+   "hash": "8019f4aa",
+   "rounds": 14,
+   "reason": "camp",
+   "winner": "p2",
+   "fights": 20,
+   "inputs": 258
+  },
+  {
+   "seed": 693,
+   "hash": "311e7780",
+   "rounds": 14,
+   "reason": "camp",
+   "winner": "p2",
+   "fights": 25,
+   "inputs": 259
+  },
+  {
+   "seed": 730,
+   "hash": "4d744a1e",
+   "rounds": 14,
+   "reason": "camp",
+   "winner": "p1",
+   "fights": 22,
+   "inputs": 233
+  },
+  {
+   "seed": 767,
+   "hash": "3d93effd",
+   "rounds": 14,
+   "reason": "camp",
+   "winner": "p2",
+   "fights": 29,
+   "inputs": 252
+  },
+  {
+   "seed": 804,
+   "hash": "91fc274d",
+   "rounds": 10,
+   "reason": "camp",
+   "winner": "p2",
+   "fights": 17,
+   "inputs": 196
   }
  ]
 }

@@ -19,6 +19,9 @@ test('veteran mirror (40 seeds): finishes, no rejects, decisive, rounds and endi
   assert.ok(r.cannonShare >= 5 && r.cannonShare <= 40, 'cannon share ' + r.cannonShare);
   assert.ok(r.castle >= 80, 'castle ' + r.castle);
   assert.ok(r.aiMs.max < 100, 'AI ms ' + r.aiMs.max);
+  assert.ok(r.bounty.p1 >= 3 && r.bounty.p2 >= 3, 'kill bounty ' + JSON.stringify(r.bounty));
+  assert.ok(r.elixirBuys.p1 <= r.goldBuys.p1 && r.elixirBuys.p2 <= r.goldBuys.p2, 'elixir buys are the rarer ones');
+  assert.ok(r.figuresOnField.max <= 52, 'figures ' + r.figuresOnField.max);
 });
 
 test('levels are ordered (30 seeds a seat): warlord and veteran beat the rookie', () => {
