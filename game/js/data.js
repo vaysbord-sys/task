@@ -282,46 +282,56 @@
     for (let k = 0; k < pawns.length; k++) { out.p1.push({ sq: pawns[k] + '2', cls: 'P' }); out.p2.push({ sq: pawns[k] + '7', cls: 'P' }); }
     return out;
   }
-  // ===================== V6 «Осада» / Siege (js/siege.js, js/ai-siege.js; contract scratchpad v6/SIEGE-contract.md §3.1) =====================
-  /** SIEGE_V6: the Siege knobs. Tempo is NOT duplicated here: readiness, the fight lock, drops, stagger, King grace, orders and the
-   *  bishop range come from RT_V5 (the calm V5b pace). T = tuned by tools/siege-sim.js; the rest is fixed by the design.
-   *  One action at a time (owner, 2026-12-06): BEAT is the global beat queue — slots alternate sides, one move / fight / tower
-   *  shot per slot (cue → action → gap). Not frozen: tests mutate a knob and restore it. */
+  // ===================== V6 «Осада» / Siege (js/siege.js, js/ai-siege.js; contract scratchpad v7/ENGINE-CONTRACT.md) =====================
+  /** SIEGE_V6: the Siege knobs. Tempo is NOT duplicated here: the fight lock, drops, stagger, King grace, orders and the bishop
+   *  range come from RT_V5 (the calm V5b pace). T = tuned by tools/siege-sim.js; the rest is fixed by the design.
+   *  V7 (owner, 2026-12-07): the towers are plain rooks on a1 / h1 (a8 / h8); a TURN = an optional deploy of one reserve unit +
+   *  ONE move / attack (BEAT: cue → action → gap), sides alternate; every automatic move follows chess logic (CHESS: values,
+   *  the static exchange evaluation). Win: the enemy King killed; at the clock more King HP, then more material eaten (by
+   *  value), then overtime (the first side ahead on King HP / material wins), then a draw. Not frozen: tests mutate a knob. */
   const SIEGE_V6 = {
     CLOCK:   { countMs: 1500, ms: 240000 /*T 180000–240000*/, rushAt: 195000 /* = ms − 45000 */, otMs: 60000 },
-    LINEUP:  { K: 'e', towers: ['c', 'g'] },
-    // a tower strikes the 8 squares around it (wall defence) and ≤ range on its rook lines, +atk; it never ranks up or promotes
-    TOWER:   { hp: 2 /*T 2–4; 2 since the ring went to 2*/, blow: 1, range: 3, ring: 2 /*off-line reach (Chebyshev), wall defence*/, atk: 1 /*T 1–2*/, def: 0 /*T 0–1*/, everyMs: 6000 /*T 5000–9000, a reload*/, firstMs: 0, fallElixir: 3 },
+    LINEUP:  { K: 'e', R: ['a', 'h'] },
     BEAT:    { first: 'p1', cueMs: 300 /*T 200–400*/, moveMs: 1200 /*T 1000–1400*/, moveStepMs: 0 /*T 0–200*/, moveMaxMs: 1800,
-               settleMs: 600 /*T 400–800*/, gapMs: 400 /*T 300–600*/, waitMs: 3000 /*T 2000–4000*/, shotBonus: 1.5 /*T: ranks a shot inside BC.ai.siege.beat(); since 2026-12-07 a ready shot with a target takes its side's slot first*/,
-               aiDeployInFight: false, firstMs: 0 },
-    KING:    { keepDef: 1 /*T 1–2: 1 since the towers hold a 5×5 zone*/, guard: false /*T: off — the V5 royal guard line made the King near-unbreakable (63 % on time)*/ },
-    RESERVE: { P: 8, N: 2, B: 2, Q: 1 },
-    COST:    { P: 1, N: 3, B: 3, Q: 6 },
+               settleMs: 600 /*T 400–800*/, gapMs: 400 /*T 300–600*/, firstMs: 0 },
+    // a turn: Manual waits for the human (turnIdle after idleHintMs, again every idleEveryMs; passed after maxMs); Auto pilot and the
+    // AI think `deploy` ms before the optional deploy and `move` ms before the move (× rushK in the rush; + jitterMs × 0..4, seeded);
+    // a human on Auto gets humanDeployMs to deploy by hand before the pilot deploys for them
+    // truce: the first `truce` turns of the match (both sides counted) allow no attack — the rooks face each other on open files at
+    // the start, so without it the side that moves first simply takes a rook; in the truce each side can cover or move its rooks
+    TURN:    { idleHintMs: 5000, idleEveryMs: 7000, maxMs: 20000, humanDeployMs: 1200, jitterMs: 100, truce: 2 /*T*/,
+               think: { rookie: { deploy: 900, move: 900 }, auto: { deploy: 700, move: 600 }, veteran: { deploy: 700, move: 700 }, warlord: { deploy: 600, move: 600 } } },
+    // guard: the V5 royal guard (+1 defence per own piece next to the King, ≤ 3) in Siege; graceMs: the King's shield after a landed
+    // blow (RT_V5.KING.graceMs elsewhere; overtime keeps the short V5 one)
+    KING:    { guard: true /*T: on since V7 — the King is the target now*/, graceMs: 18000 /*T 10000–20000*/ },
+    RESERVE: { P: 8, N: 2, B: 2, R: 0 /* the two rooks start on the board and return here when they fall */, Q: 1 },
+    COST:    { P: 1, N: 3, B: 3, R: 5, Q: 6 },
     RETURN:  { ms: 10000, up: 1, maxUp: 2 },
     DEPLOY:  { ranks: 3, pawnRank1: true },
     ELIXIR:  { start: 5, max: 10, regenMs: 4300 /*T 4000–5000*/, fastK: 2 },
     CATCHUP: { gap: 5, k: 1.25 },
-    MATERIAL:{ P: 1, N: 3, B: 3, Q: 9, R: 5 },
+    MATERIAL:{ P: 1, N: 3, B: 3, R: 5, Q: 9 },
+    // chess logic of every automatic move (ai-siege.js): piece values (the King never trades), how often a level notices a hanging
+    // piece of its own (seeded per turn), the weight of the exchange balance on a capture, the bonus of a free capture, the bonus
+    // of a safe square that keeps pressure, how much a capture of a King's attacker may lose
+    CHESS:   { value: { P: 1, N: 3, B: 3, R: 5, Q: 9, K: 100 }, notice: { rookie: 0.55 /*T*/, auto: 1, veteran: 1, warlord: 1 },
+               seeW: 1.2 /*T*/, freeW: 0.8 /*T*/, pressW: 0.25 /*T*/, kingCapMin: -2 /*T*/ },
     AI: {
-      // rushK scales think / react in the double-elixir rush and overtime; a bar ≥ max − capAt re-thinks within capThinkMs and
-      // deploys within capReactMs (the AI spends instead of capping). Rookie stays the slowest.
-      rookie:  { thinkMs: 3600, reactMs: 3600, keep: 0, noise: 0.6 /*T*/, top: 4 /*T*/, rushK: 0.6 /*T*/, capAt: 1, capThinkMs: 1200 /*T*/, capReactMs: 1500 /*T*/,
-                 pawnLine: 3 /*T: Rookie walls up more*/, towerFear: 0 /*T*/ },
-      veteran: { thinkMs: 2000, reactMs: 2600, keep: 2 /*T*/, noise: 0.3 /*T*/, top: 2 /*T*/, rushK: 0.6 /*T*/, capAt: 1, capThinkMs: 1000 /*T*/, capReactMs: 1300 /*T*/ },
-      warlord: { thinkMs: 1200, reactMs: 1200, keep: 0 /*T*/, noise: 0, top: 1, rushK: 0.5 /*T*/, capAt: 1, capThinkMs: 600 /*T*/, capReactMs: 800 /*T*/, towerFear: 0.2 /*T: respects the towers (their reach is wide now)*/ }
+      rookie:  { keep: 0, noise: 0.6 /*T*/, top: 4 /*T*/, rushK: 0.6 /*T*/, pawnLine: 3 /*T: Rookie walls up more*/, skipDeploy: 0.45 /*T: share of turns it does not deploy*/ },
+      veteran: { keep: 2 /*T*/, noise: 0.3 /*T*/, top: 3 /*T*/, rushK: 0.6 /*T*/, skipDeploy: 0.3 /*T*/ },
+      warlord: { keep: 0 /*T*/, noise: 0, top: 1, rushK: 0.5 /*T*/, skipDeploy: 0 }
     },
-    BRAIN: { towerW: 8 /*T*/, towerLowW: 1.5 /*T*/, kingW: 6, laneRisk: 0 /*T: extra fear of a tower lane*/, towerFear: 0 /*T 0–1: how much a tower's reach counts in a move's risk*/,
-      pawnLine: 1 /*T: own pawns up before a non-urgent pawn deploy is skipped below 8 elixir*/, flankW: 0.4 /*T*/, keepDistB: 0.4 /*T*/, huntQ: 0.6 /*T*/, min: 0.15, appr: 0.5 /*T*/, defNow: 6, defNext: 3.2 /*T*/, guardMin: 2 /*T*/, guardW: 2.5 /*T*/,
+    BRAIN: { kingW: 6, pawnLine: 1 /*T: own pawns up before a non-urgent pawn deploy is skipped below 8 elixir*/, flankW: 0.4 /*T*/, keepDistB: 0.4 /*T*/, huntQ: 0.6 /*T*/,
+      min: 0.15, appr: 0.5 /*T*/, defNow: 6, defNext: 3.2 /*T*/, guardMin: 2 /*T*/, guardW: 3.5 /*T*/, kingStrikeW: 0.6 /*T: a quiet move from which the piece strikes the enemy King*/,
       atkW: 1 /*T: weight of a blow on a piece*/, strikeW: 1.2 /*T*/, rescueW: 2 /*T*/, skill: { rookie: 0, auto: 0.5, veteran: 0.5, warlord: 1 } /*T*/,
-      press: { rookie: 0, auto: 0, veteran: 0.7, warlord: 1 } /*T: share of beats a level takes the value-first strike (King > tower > piece)*/, pressMin: 0 /*T*/ },
+      press: { rookie: 0, auto: 0, veteran: 0.7, warlord: 1 } /*T: share of turns a level strikes the enemy King first when it can*/ },
     HOOKS: { formations: false, generals: false, triangle: false, techLevels: false }
   };
-  /** the Siege start as cfg.setup: King on LINEUP.K, rook-towers (tower:true) on LINEUP.towers, rank 1 / rank 8, nothing else */
+  /** the Siege start as cfg.setup: King on LINEUP.K and two plain rooks on LINEUP.R, rank 1 / rank 8, nothing else */
   function siegeLineup() {
     const L = SIEGE_V6.LINEUP, out = { p1: [], p2: [] };
     out.p1.push({ sq: L.K + '1', cls: 'K' }); out.p2.push({ sq: L.K + '8', cls: 'K' });
-    L.towers.forEach(function (f) { out.p1.push({ sq: f + '1', cls: 'R', tower: true }); out.p2.push({ sq: f + '8', cls: 'R', tower: true }); });
+    L.R.forEach(function (f) { out.p1.push({ sq: f + '1', cls: 'R' }); out.p2.push({ sq: f + '8', cls: 'R' }); });
     return out;
   }
   /** V2 class skills (§7): once per match per side per class. passive = applied by the engine on defence. */

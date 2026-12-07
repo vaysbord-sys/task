@@ -217,7 +217,7 @@
     if (x.mirror) p.mirror = true;
     if (v2(s)) initV2(p, x);
     if (m3(s)) initM3Piece(p, x);
-    if (x.tower) { p.tower = true; const th = (D.SIEGE_V6 && D.SIEGE_V6.TOWER.hp) || 4; p.maxHp = th; p.hp = x.hp != null ? x.hp : th; }   // V6 Siege: a rook-tower
+    if (x.tower) { p.tower = true; const th = (D.SIEGE_V6 && D.SIEGE_V6.TOWER && D.SIEGE_V6.TOWER.hp) || 4; p.maxHp = th; p.hp = x.hp != null ? x.hp : th; }   // V6 Siege: a rook-tower
     return p;
   }
   /** V2 piece state (docs/V2-mechanics.md §3–§5): xp (float), rank (earned), sword/shield gifts, armour pips, grit,
@@ -514,7 +514,7 @@
       const m = activeEffect(s, 'slideLimit', function (e) { return e.owner === opp && (!e.data.cls || e.data.cls.indexOf(p.cls) >= 0); });
       if (m) limit = m.data.v;
     }
-    if (p.tower) { canMove = false; limit = Math.min(limit, (D.SIEGE_V6 && D.SIEGE_V6.TOWER.range) || 3); }   // V6 Siege: a tower never moves, strikes ≤ 3 on its lines
+    if (p.tower) { canMove = false; limit = Math.min(limit, (D.SIEGE_V6 && D.SIEGE_V6.TOWER && D.SIEGE_V6.TOWER.range) || 3); }   // V6 Siege: a tower never moves, strikes ≤ 3 on its lines
     function tgt(t, k, ranged) {
       const q = b[t];
       if (!q) { if (canMove && !TW[t]) res.push({ to: t, type: 'move' }); return false; }
@@ -579,7 +579,7 @@
         }
       }
       if (p.tower) {                                              // V6 Siege: wall defence — a tower also strikes every off-line square within TOWER.ring (no line of sight: archers on the walls)
-        const R = (D.SIEGE_V6 && D.SIEGE_V6.TOWER.ring) || 1;
+        const R = (D.SIEGE_V6 && D.SIEGE_V6.TOWER && D.SIEGE_V6.TOWER.ring) || 1;
         for (let dr = -R; dr <= R; dr++) for (let dc = -R; dc <= R; dc++) {
           if (!dc || !dr) continue;                               // the rook lines above cover the orthogonals
           const cc = c + dc, rr = r + dr;
@@ -2555,7 +2555,7 @@
   const M3_ZONE = { storm: 1, fog: 2, tsunami: 4 };   // round 4: no Downpour (rain) and no Earthquake          // cell flags: 1 mired · 2 fog · 4 water · 8 telegraph · 16 crack
   function m3Val(p) { return (CM.VALUE[p.cls] || 0) + CM.RANK_VAL * ((p.m3 && p.m3.rank) || 0); }
   function m3MaxHp(p) {
-    if (p.tower) return (D.SIEGE_V6 && D.SIEGE_V6.TOWER.hp) || 4;     // V6 Siege: a tower keeps its own HP, never a Legend's
+    if (p.tower) return (D.SIEGE_V6 && D.SIEGE_V6.TOWER && D.SIEGE_V6.TOWER.hp) || 4;     // V6 Siege: a tower keeps its own HP, never a Legend's
     return p.cls === 'K' ? CM.KING.hp : ((p.m3 && p.m3.rank >= 4) ? CM.LEGEND_HP : CM.HP);
   }
   /** round 4 (owner): a piece wounded by a blow or a spell sits out its side's next turn (💫 dazed); the King never does.
@@ -3058,7 +3058,7 @@
     if (o.band === 'backfire' && (m.volley || m.sup || (oc.att && oc.att.tower))) o.band = 'miss';
     if (o.band === 'miss') return o;
     if (o.band === 'backfire') { o.dmgAtt = 1; return o; }
-    if (oc.def.tower) o.dmgDef = (D.SIEGE_V6 && D.SIEGE_V6.TOWER.blow) || 1;     // V6 Siege: a tower loses 1 per landed blow
+    if (oc.def.tower) o.dmgDef = (D.SIEGE_V6 && D.SIEGE_V6.TOWER && D.SIEGE_V6.TOWER.blow) || 1;     // V6 Siege: a tower loses 1 per landed blow
     else if (oc.def.cls === 'K' && !CM.KING.like) o.dmgDef = m.heavy ? Math.max(CM.KING.heavyBlow, m.kb || 0) : (m.kb || CM.KING.blow);
     else if (o.band === 'crit' || m.heavy) o.destroy = true;
     else o.dmgDef = 1;
