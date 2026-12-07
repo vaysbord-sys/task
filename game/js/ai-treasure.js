@@ -6,8 +6,10 @@
  *   threat(rs, side, point), risk(rs, side, point, ownF, terrain)   shared tools (enemy power that can join at a point next turn,
  *                                     the enemy's win chance there)
  *   evalAttack(rs, id, target, level) → { pv, ev, ok }   one attack scored with the exact odds (BC.treasure.preview)
- * Turn order: buys (gold first, then elixir when it is worth it) → re-crew a cannon that lost a gunner → cannon shots (gunners
- * are targets: killing both silences a cannon) → attacks → moves.
+ * Turn order: buys (elixir first when it is worth it, then gold) → re-crew a cannon that lost a gunner → cannon shots (the gun
+ * and each gunner are targets: both gunners down silences a cannon, HP.cannon hits on the gun wreck it) → attacks → moves.
+ * Cannon crew states (BC.treasure.cannonState): the AI never orders a cannon to move (an anchored or silenced one could not),
+ * values a silenced gun low and a last gunner high.
  * Jobs per mobile unit, greedy by utility: STRIKE (an attack that passes the level's rule), HAUL (carriers keep their home order),
  * DEFEND (enemies near the own Camp), INTERCEPT (an enemy carrier / sack within 2 turns), RAID (stage beside an island gate, then
  * strike with everyone in join range), ASSAULT (stage at the enemy Camp), HOLD big (warlord, late), SCREEN (warlord: a horse squad
@@ -36,14 +38,16 @@
 
   /** brain weights (tuned with tools/treasure-sim.js); BRAIN in the knobs overrides them */
   var W0 = {
-    stage: 105, lateral: 40, vOwn: 1.15, vFoot: 1, vRider: 1.5, vCrew: 1.2, cannonWin: 9, goldWin: 0.9, castle: 6, islandMin: 1,
+    stage: 105, lateral: 40, vOwn: 1.15, vFoot: 1, vRider: 1.5, vCrew: 1.2, goldWin: 0.9, castle: 6, islandMin: 1,
     campHit: 3.5, campLow: 1, defendR: 110, assaultValue: 1.3, interceptTurns: 1, minEv: 0.5, holdBig: 1, screenR: 260,
     assaultRound: { rookie: 99, veteran: 15, warlord: 14 }, gateWin: { rookie: 0, veteran: 0.5, warlord: 0.48 },
     reserveDefend: 0, raidPower: 6, goldDone: 8, stageCamp: 75, rallyBack: 240, rallyR: 70, stormPower: 0, holdWin: 0.72,
-    cannonUntil: 0, shotMin: 0.85, footShot: 0.5, cartShot: 1, horseShot: 1, gateShot: 1.5, gateKeep: 1, cartGold: 6, defendRW: 160, reserveDefendW: 1,
-    gunnerShot: 1.2, silence: 2, elixirKeep: 0, recrewTurns: 2,
+    cannonUntil: 0, shotMin: 0.85, footShot: 0.5, cartShot: 1, horseShot: 1, gateShot: 1.5, gateKeep: 1, cartGold: 6, defendRW: 340, reserveDefendW: 1,
+    gunnerShot: 1.2, silence: 2, elixirKeep: { veteran: 4 }, recrewTurns: 2, cannonHit: 3, cannonShot: 1.4, bold: { warlord: 0.12 }, boldCamp: { veteran: 0.05, warlord: 0.15 },
     campWin: { rookie: 0, veteran: 0.5, warlord: 0.48 }, despWin: 0.25, despRounds: 4, castleLate: 4, castleLateV: 12
   };
+  /** a weight that may be given per level ({ rookie, veteran, warlord }) or as one number */
+  function lv(v, level) { return v && typeof v === 'object' ? (v[level] || 0) : (v || 0); }
   function W() { var o = {}, b = AI().BRAIN || {}; for (var k in W0) o[k] = b[k] !== undefined ? b[k] : W0[k]; return o; }
 
   // ---------------------------------------------------------------- shared tools
@@ -66,7 +70,7 @@
   function islandValue(isl, w) { return Math.max(w.islandMin, isl.gold + (isl.id === 'big' ? w.castle : 0)); }
 
   /** one attack scored with the exact odds; rookie counts only the target (ignores the defender's helpers) */
-  function evalAttack(rs, id, target, level) {
+  function evalAttack(rs, id, target, level, bold) {
     level = lvl(level);
     var w = W(), pv = TR().preview(rs, id, target);
     if (!pv) return null;
@@ -80,8 +84,8 @@
       return { pv: pv, ev: wv, ok: pv.reachable && wv > W().minEv };
     }
     if (T.kind === 'unit') {
-      vDef = T.u.type === 'cannon' ? 0.5 : vPerHit(T.u, w);
-      if (T.u.type === 'cannon') winB += w.cannonWin;
+      // a gun: every hit on its own HP counts (HP.cannon hits wreck it), more while it can still fire
+      vDef = T.u.type === 'cannon' ? w.cannonHit * (TR().cannonState(rs, T.u) === 'silenced' ? 0.4 : 1) : vPerHit(T.u, w);
       if (T.u.gold > 0) winB += T.u.gold * w.goldWin;
       if (T.u.type === 'cart') winB += T.u.hp <= 2 ? 2 : 0.5;
       if (lastGunner(rs, T.u)) winB += w.silence;
@@ -102,6 +106,8 @@
       var p = AI().attackP[level];
       var gp = T.kind !== 'unit' ? w.gateWin[level] : p;
       if (T.kind === 'camp') gp = w.campWin[level];
+      // assault posture: the clock runs, so fights on the way to the Camp (and the Camp itself) are taken at slimmer odds
+      if (bold) gp -= lv(T.kind === 'camp' ? w.boldCamp : T.kind === 'unit' ? w.bold : 0, level);
       // desperate: late, and the limit tie-break would go to the enemy → gamble on the Camp and the castle
       if (T.kind !== 'unit' && desperate(rs, side)) gp = Math.min(gp, w.despWin);
       ok = pv.win >= gp || pv.hitsDef >= pv.hitsAtt + 0.3;
@@ -241,8 +247,9 @@
     // can, keeping elixirKeep in reserve
     var e = 0;
     while (e++ < 3) {
-      var ep = danger ? 'foot' : rs.elixir[side] - w.elixirKeep >= PE.horse ? 'horse' : null;
-      if (!ep || rs.elixir[side] - w.elixirKeep < PE[ep]) break;
+      var keep = lv(w.elixirKeep, level);
+      var ep = danger ? 'foot' : rs.elixir[side] - keep >= PE.horse ? 'horse' : null;
+      if (!ep || rs.elixir[side] - keep < PE[ep]) break;
       if (!push({ kind: 'buy', unit: ep, pay: 'elixir' })) break;
     }
     var g2 = 0;
@@ -292,7 +299,7 @@
     attackers(rs, side).forEach(function (u) {
       candTargets(rs, side, u).forEach(function (t) {
         if (pos && pos.assault && !assaultTarget(rs, side, u, t)) return;
-        var e = evalAttack(rs, u.id, t, level);
+        var e = evalAttack(rs, u.id, t, level, pos && pos.assault);
         if (e && e.ok && e.ev > w.minEv) list.push({ id: u.id, target: t, ev: jitter(e.ev) });
       });
     });
@@ -302,7 +309,7 @@
     for (var i = 0; i < list.length && chosen.length < 6; i++) {
       var c = list[i];
       if (used[c.id]) continue;
-      var e2 = evalAttack(scratch, c.id, c.target, level);
+      var e2 = evalAttack(scratch, c.id, c.target, level, pos && pos.assault);
       if (!e2 || !e2.ok || e2.ev <= w.minEv) continue;
       var r = TR().apply(scratch, { kind: 'attack', id: c.id, target: c.target, side: side });
       if (!r.ok) continue;
@@ -340,7 +347,7 @@
   // ---------------------------------------------------------------- cannon shots
   function hitsLeft(rs, side, t) {
     var u = TR().unit(rs, t);
-    if (u) return u.type === 'cannon' && TR().crewed(rs, u) ? TR().gunnersOf(rs, u).length : u.hp;
+    if (u) return u.hp;
     if (t.indexOf('gate:') === 0) {
       var isl = TR().island(rs, t.slice(5));
       if (isl.owner === 'npc') return isl.guards[side];
@@ -375,7 +382,8 @@
         else {
           var u = TR().unit(rs, t.target);
           if (u) {
-            v = u.type === 'cart' ? w.cartShot : u.type === 'horse' ? w.horseShot : u.type === 'cannon' ? 1.5 :
+            v = u.type === 'cart' ? w.cartShot : u.type === 'horse' ? w.horseShot :
+              u.type === 'cannon' ? (TR().cannonState(rs, u) === 'silenced' ? 0.3 : w.cannonShot * (u.hp <= 1 ? 2 : 1)) :
               u.type === 'gunner' ? w.gunnerShot + (lastGunner(rs, u) ? w.silence : 0) : w.footShot;
             if (u.gold > 0) v += u.gold * 0.5;
             if (focus[t.target] && rem[t.target] > 1) v += 2;
@@ -424,7 +432,7 @@
     var camp = rs.camps[side], foeCamp = rs.camps[foe];
     var foeCarriers = rs.units.filter(function (u) { return u.side === foe && u.gold > 0; });
     var assault = pos.assault;
-    function take(u, to) { if (assign[u.id]) return false; assign[u.id] = { to: to }; return true; }
+    function take(u, to, tag) { if (assign[u.id]) return false; assign[u.id] = { to: to, tag: tag || 'hold' }; return true; }
     function nearest(list, p, n, filter) {
       return list.filter(function (u) { return !assign[u.id] && (!filter || filter(u)); }).sort(function (a, b) { return dist(a, p) - dist(b, p) || a.uid - b.uid; }).slice(0, n);
     }

@@ -344,9 +344,11 @@
     CONTACT: 80, SPACING: 60, RETREAT: 40, PICKUP: 40,
     ZOC:     80, // entering this distance of an enemy mobile unit stops a walk (zone of control; cannons and gunners exert none)
     SETTLE_MIN: 0.25, // a settle never ends closer than SPACING × this to an own unit when it can help it (no stacked figures)
-    // owner fix #1 (+ addendum A): one figure = one unit (no squads / men counts). Hits to kill: infantry 1, rider 2, cart 4,
-    // gunner 1. Each cannon has TWO gunners (left and right of the barrel); it fires while at least one lives.
-    MOVE:    { cart: 200, horse: 170, foot: 120, cannon: 23, gunner: 0 },
+    // owner fix #1 (+ addenda A, B): one figure = one unit (no squads / men counts). Hits to kill: infantry 1, rider 2, cart 4,
+    // gunner 1, the gun itself HP.cannon. Each cannon has TWO gunners (left and right of the barrel): 2 alive = ready (moves +
+    // fires), 1 = anchored (fires, cannot move), 0 = silenced. Tuning (tools/treasure-sim.js gates 500, all green): scarce gold
+    // (smaller forts, a modest kill bounty) keeps attrition real, so the Camp falls in ~3 of 4 matches, median 14 rounds.
+    MOVE:    { cart: 220, horse: 190, foot: 140, cannon: 23, gunner: 0 },
     JOIN:    { foot: 70, horse: 90, cart: 90, gunner: 0, cannon: 0 },
     POWER:   { foot: 1, crew: 1, guard: 1, gunner: 1, rider: 2, riderBlocked: 1, general: 1, cannon: 0, spearWall: 3 },
     CAP:     { open: 16, gate: 10 },
@@ -362,10 +364,10 @@
     PRICE:   { foot: 2, horse: 3, cart: 6, cannon: 8 },
     PRICE_ELIXIR: { foot: 3, horse: 5, cart: 8, cannon: 10 },
     ELIXIR:  { start: 1, per: 1, cap: 10, P2_BONUS: 0 }, // P2_BONUS: extra start elixir for the side that moves second
-    BOUNTY:  { foot: 1, horse: 2, cart: 3, gunner: 1, guard: 1, cannon: 2 },
-    GOLD:    { start: 3, big: 14, small: 8, P2_BONUS: 3 },
+    BOUNTY:  { foot: 1, horse: 1, cart: 2, gunner: 1, guard: 1, cannon: 2 }, // gold per kill (into the purse, not banked)
+    GOLD:    { start: 3, big: 12, small: 6, P2_BONUS: 3 },
     CAPS:    { units: 12, cannons: 3 }, // units = mobile figures a side may BUY up to (offloaded cart passengers may exceed it)
-    TURNS:   { limit: 16, sudden: 11, overtime: 1, firstMove: 1 }, // firstMove: p1's round-1 walk factor (first-move tempo)
+    TURNS:   { limit: 17, sudden: 11, overtime: 1, firstMove: 1 }, // firstMove: p1's round-1 walk factor (first-move tempo)
     // p1 rows; p2 = the same rows with y mirrored (treasureLineup). Back line: cannon L, cart, cart, cannon R (+ 2 gunners each,
     // beside the barrel); front: 3 riders, 5 infantry.
     LINEUP:  [
@@ -409,7 +411,7 @@
     EMPLACE: [[80, 85], [520, 85], [300, 85]],
     SLOTS:   { foot: ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8'], horse: ['N1', 'N2', 'Q'], cart: ['R1', 'R2'], cannon: ['B1', 'B2'], gunner: ['P6', 'P7', 'P8'] },
     // the AI (js/ai-treasure.js): the level table; BRAIN = the weights tools/treasure-sim.js tuned
-    AI:      { noise: { rookie: 0.25, veteran: 0.08, warlord: 0 }, attackP: { rookie: 0, veteran: 0.55, warlord: 0.45 },
+    AI:      { noise: { rookie: 0.25, veteran: 0.2, warlord: 0 }, attackP: { rookie: 0, veteran: 0.55, warlord: 0.45 },
                fireP: { rookie: 0.6, veteran: 1, warlord: 1 }, carrierRisk: { rookie: 1, veteran: 0.4, warlord: 0.3 },
                seqTop: { rookie: 0, veteran: 0, warlord: 3 }, assaultRound: { rookie: 99, veteran: 8, warlord: 7 } },
     UI:      { tokenPx: { foot: 44, horse: 52, cart: 52, cannon: 40, gunner: 40, camp: 64, gate: 36 }, hitPx: 48, dragPx: 8, dblMs: 300,

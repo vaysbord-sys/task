@@ -2,6 +2,7 @@
 /* V8 «Сокровища» / Treasure — the brains (js/ai-treasure.js): every level plays whole matches with no rejected input and ends
    each turn with endTurn; plans are deterministic and never peek at the dice (a different diceSeed gives the same plan);
    the rookie ignores the defender's helpers, the veteran does not; the warlord sequences its top attacks for the best total;
+   cannon crew states: the AI never orders an anchored or silenced cannon to move, shoots a last gunner / a wounded gun first;
    the time budget. */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -50,7 +51,7 @@ test('the rookie ignores the defender\'s helpers; the veteran counts them', () =
   assert.ok(pv.joinD.length >= 2, 'the target has helpers');
   const rk = AIT.evalAttack(rs, 'p1:F-L', 'p2:F-R', 'rookie');
   const vt = AIT.evalAttack(rs, 'p1:F-L', 'p2:F-R', 'veteran');
-  assert.equal(rk.ok, true, 'rookie: own force 4 ≥ the target\'s own 4');
+  assert.equal(rk.ok, true, 'rookie: own force 1 ≥ the target\'s own 1');
   assert.equal(vt.ok, false, 'veteran: the odds with helpers are bad');
 });
 
@@ -76,6 +77,34 @@ test('the warlord sequences its top attacks: the chosen order has the best total
     }
   }
   assert.ok(checked >= 1, 'found a turn with several strikes');
+});
+
+test('cannon crew states: no move order to an anchored / silenced cannon in whole matches; a last gunner is a prime target', () => {
+  [3, 21].forEach(seed => {
+    const rs = TR.create({ seed, ai: { p1: 'warlord', p2: 'veteran' }, human: [] });
+    for (let t = 0; t < 60 && !rs.over; t++) {
+      const s = rs.side, plan = AIT.plan(rs, s, s === 'p1' ? 'warlord' : 'veteran');
+      plan.forEach(i => {
+        if (rs.over) return;
+        if (i.kind === 'order') i.ids.forEach(id => {
+          const u = TR.unit(rs, id), c = u && u.type === 'gunner' ? TR.unit(rs, u.cannon) : u;
+          if (c && c.type === 'cannon') assert.equal(TR.cannonState(rs, c), 'ready', 'ordered a cannon that cannot move');
+        });
+        assert.ok(TR.apply(rs, i).ok);
+      });
+    }
+  });
+  // an enemy cannon down to its last gunner, beside a full-crew one: the veteran shoots the last gunner
+  const rs = fresh(7);
+  only(rs, ['p1:CN-L', 'p1:G-L1', 'p1:G-L2', 'p2:CN-L', 'p2:G-L2', 'p2:CN-R', 'p2:G-R1', 'p2:G-R2', 'p2:F-C']);
+  TR.unit(rs, 'p2:CN-L').gunners[0] = null;
+  put(rs, 'p2:F-C', 590, 990);
+  const move = (id, x, y) => { const c = TR.unit(rs, id); c.x = x; c.y = y; (c.gunners || []).forEach((g, i) => { const u = g && TR.unit(rs, g); if (u) { const sp = TR.gunnerSpot(c, i); u.x = sp.x; u.y = sp.y; } }); };
+  move('p1:CN-L', 300, 300); move('p2:CN-L', 220, 650); move('p2:CN-R', 380, 650);
+  assert.equal(TR.cannonState(rs, 'p2:CN-L'), 'anchored');
+  const shot = AIT.plan(rs, 'p1', 'veteran').find(i => i.kind === 'fire');
+  assert.ok(shot);
+  assert.equal(shot.target, 'p2:G-L2');
 });
 
 test('time budget: a plan takes well under 100 ms', () => {

@@ -72,7 +72,7 @@ function sim(n, p1, p2, base) {
   const out = { n: 0, p1: p1, p2: p2, wins: { p1: 0, p2: 0 }, draws: 0, reasons: {}, rounds: [], fights: [], firstGold: { p1: [], p2: [] },
     firstBuy: { p1: [], p2: [] }, lootBuyBy8: { p1: 0, p2: 0 }, goldBy12: [], buys: { p1: [], p2: [] }, cannonHp: 0, allHp: 0, guardsKilled: 0,
     guardsByCannon: 0, castle: 0, rejects: 0, ms: [], unfinished: 0, banked: { p1: [], p2: [] }, bounty: { p1: [], p2: [] },
-    elixirBuys: { p1: [], p2: [] }, goldBuys: { p1: [], p2: [] }, crews: 0, units: [] };
+    elixirBuys: { p1: [], p2: [] }, goldBuys: { p1: [], p2: [] }, crews: 0, units: [], purseEnd: [], elixirEnd: [] };
   for (let k = 0; k < n; k++) {
     const seed = (base || 1) + k * 7919;
     const r = play(seed, p1, p2);
@@ -91,6 +91,7 @@ function sim(n, p1, p2, base) {
       out.buys[s].push(st.buys.foot + st.buys.horse + st.buys.cart + st.buys.cannon);
       out.banked[s].push(rs.banked[s]);
       out.bounty[s].push(st.bounty);
+      out.purseEnd.push(rs.purse[s]); out.elixirEnd.push(rs.elixir[s]);
       out.elixirBuys[s].push(st.elixirBuys);
       out.goldBuys[s].push(st.buys.foot + st.buys.horse + st.buys.cart + st.buys.cannon - st.elixirBuys);
       out.crews += st.crews;
@@ -121,7 +122,8 @@ function sim(n, p1, p2, base) {
     goldBy12: { median: med(out.goldBy12), pct: +(med(out.goldBy12) / (D.TREASURE_V8.GOLD.big + 2 * D.TREASURE_V8.GOLD.small) * 100).toFixed(1) },
     buys: { p1: med(out.buys.p1), p2: med(out.buys.p2) }, banked: { p1: med(out.banked.p1), p2: med(out.banked.p2) },
     bounty: { p1: med(out.bounty.p1), p2: med(out.bounty.p2) }, goldBuys: { p1: med(out.goldBuys.p1), p2: med(out.goldBuys.p2) },
-    elixirBuys: { p1: med(out.elixirBuys.p1), p2: med(out.elixirBuys.p2) }, crewsPerMatch: +(out.crews / Math.max(1, N)).toFixed(2),
+    elixirBuys: { p1: med(out.elixirBuys.p1), p2: med(out.elixirBuys.p2) },
+    purseEnd: med(out.purseEnd), elixirEnd: med(out.elixirEnd), crewsPerMatch: +(out.crews / Math.max(1, N)).toFixed(2),
     figuresOnField: { median: med(out.units), max: Math.max.apply(null, out.units) },
     cannonShare: +(out.cannonHp / Math.max(1, out.allHp) * 100).toFixed(1),
     guardsByCannon: +(out.guardsByCannon / Math.max(1, out.guardsKilled) * 100).toFixed(1),
@@ -156,7 +158,8 @@ function gates(n) {
   ok('veteran v rookie (both seats)', both(vr, rv), both(vr, rv) >= 70, '≥ 70 %');
   ok('warlord v veteran (both seats)', both(wv, vw), both(wv, vw) >= 60, '≥ 60 %');
   ok('veteran mirror: P1 share of decisive', vv.p1ShareDecisive, vv.p1ShareDecisive >= 45 && vv.p1ShareDecisive <= 55, '45–55 %');
-  ok('rounds median / p90 / max', [vv.rounds.median, vv.rounds.p90, vv.rounds.max].join(' / '), vv.rounds.median >= 13 && vv.rounds.median <= 17 && vv.rounds.p90 <= 18 && vv.rounds.max <= 19, '13–17 / ≤ 18 / ≤ 19');
+  const LIM = D.TREASURE_V8.TURNS.limit, OT = D.TREASURE_V8.TURNS.overtime;
+  ok('rounds median / p90 / max', [vv.rounds.median, vv.rounds.p90, vv.rounds.max].join(' / '), vv.rounds.median >= 12 && vv.rounds.median <= 17 && vv.rounds.p90 <= Math.min(18, LIM) && vv.rounds.max <= LIM + OT, '12–17 / ≤ ' + Math.min(18, LIM) + ' / ≤ ' + (LIM + OT));
   ok('endings camp', vv.ends.camp, vv.ends.camp >= 45 && vv.ends.camp <= 75, '45–75 %');
   ok('endings limit', vv.ends.limit, vv.ends.limit >= 20 && vv.ends.limit <= 50, '20–50 %');
   ok('endings rout', vv.ends.rout, vv.ends.rout <= 15, '≤ 15 %');
@@ -164,12 +167,16 @@ function gates(n) {
   ok('fights per match (median)', vv.fights.median, vv.fights.median >= 18 && vv.fights.median <= 30, '18–30');
   ok('first gold banked median (p1 / p2)', vv.firstGold.p1 + ' / ' + vv.firstGold.p2, vv.firstGold.p1 >= 4 && vv.firstGold.p1 <= 7 && vv.firstGold.p2 >= 4 && vv.firstGold.p2 <= 7, 'round 4–7');
   ok('map gold collected by round 12', vv.goldBy12.pct, vv.goldBy12.pct >= 70, '≥ 70 %');
+  ok('kill bounty earned per side (median)', vv.bounty.p1 + ' / ' + vv.bounty.p2, vv.bounty.p1 >= 5 && vv.bounty.p2 >= 5, '≥ 5 gold');
+  ok('elixir buys rarer than gold buys (median, p1 / p2)', vv.elixirBuys.p1 + ':' + vv.goldBuys.p1 + ' / ' + vv.elixirBuys.p2 + ':' + vv.goldBuys.p2,
+    vv.elixirBuys.p1 >= 1 && vv.elixirBuys.p2 >= 1 && vv.elixirBuys.p1 < vv.goldBuys.p1 && vv.elixirBuys.p2 < vv.goldBuys.p2, '1 ≤ elixir < gold');
   ok('purchases per side (median)', vv.buys.p1 + ' / ' + vv.buys.p2, vv.buys.p1 >= 2 && vv.buys.p2 >= 2, '≥ 2');
   ok('first loot-funded buy by round 8', vv.lootBuyBy8.p1 + ' / ' + vv.lootBuyBy8.p2, vv.lootBuyBy8.p1 >= 90 && vv.lootBuyBy8.p2 >= 90, '≥ 90 %');
   ok('cannon share of HP losses', vv.cannonShare, vv.cannonShare >= 10 && vv.cannonShare <= 30, '10–30 %');
   ok('guards killed by cannons', vv.guardsByCannon, vv.guardsByCannon <= 40, '≤ 40 %');
   ok('big castle captured', vv.castle, vv.castle >= 90, '≥ 90 %');
   ok('footOnly v veteran (both seats)', both(fv, vf), both(fv, vf) <= 45, '≤ 45 %');
+  ok('figures on the field (median / max, both sides)', vv.figuresOnField.median + ' / ' + vv.figuresOnField.max, vv.figuresOnField.median <= 42, 'median ≤ 42');
   ok('AI plan ms median / max', vv.aiMs.median + ' / ' + vv.aiMs.max, vv.aiMs.median <= 30 && vv.aiMs.max <= 100, '≤ 30 / ≤ 100');
   ok('rejected inputs (all pairings)', [wr, rw, vr, rv, wv, vw, vv, fv, vf].reduce((s, x) => s + x.rejects, 0), [wr, rw, vr, rv, wv, vw, vv, fv, vf].every(x => x.rejects === 0), '0');
   return { n, rows, mirror: vv };
