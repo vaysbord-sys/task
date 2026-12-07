@@ -1057,8 +1057,13 @@
     // ===== /V3 "Brawl" =====
     // ===== V5 on-board fights (js/ui-field.js): composed from existing prims, no new samples =====
     dust: { v: function () { return [['land', 0, 0.9, 0.85], ['whoosh', 0.02, 0.35, 0.7]]; }, h: 'land' },
-    banner: { v: function () { return [['stamp', 0, 0.9, 1], ['taikoDon', 0.03, 0.45, 1]]; } }
+    banner: { v: function () { return [['stamp', 0, 0.9, 1], ['taikoDon', 0.03, 0.45, 1]]; } },
     // ===== /V5 on-board fights =====
+    // ===== V8 Treasure (js/ui-treasure.js): cannon shot, a miss in the grass, the shop till — existing prims only =====
+    cannon: { v: function () { return [['taikoBig', 0, 1, 0.7], ['whoosh', 0.02, 0.5, 0.6], ['impactPunch', 0.12, 0.6, 0.8]]; }, h: [30, 40, 60] },
+    cannonMiss: { v: function () { return [['taikoBig', 0, 0.8, 0.7], ['whoosh', 0.02, 0.4, 0.5], ['land', 0.16, 0.9, 0.8]]; }, h: [20, 40, 20] },
+    buy: { v: function () { return [['crown', 0, 0.8, 1.2], ['wood', 0.05, 0.5, 1]]; } }
+    // ===== /V8 Treasure =====
   };
   /* V5 on-board fights: one throttle for a busy board (several fights at once). ok(cue, now) → true when the cue may play:
      the same cue ≥ 60 ms apart · ≤ 6 cues per 250 ms · dice cues ≤ 1 per 300 ms · a result cue below one that just played

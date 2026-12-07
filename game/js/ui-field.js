@@ -111,7 +111,7 @@
       sideways ±0.3 sq, then stacks 26 px (up; down on the top row). o = {sq, size, W} → [{x, y}] */
   function placeDice(rects, active, o) {
     o = o || {};
-    var sq = o.sq || 48, size = o.size || Math.round(sq * 0.62), W = o.W || sq * 8, out = [], taken = (active || []).slice();
+    var sq = o.sq || 48, size = o.size || Math.round(sq * 0.62), W = o.W || sq * 8, H = o.H || W, out = [], taken = (active || []).slice();
     function hits(p) { for (var i = 0; i < taken.length; i++) if (Math.abs(taken[i].x - p.x) < size && Math.abs(taken[i].y - p.y) < size) return true; return false; }
     (rects || []).forEach(function (r) {
       var dir = r.top ? 1 : -1, cands = [{ x: r.x, y: r.y }, { x: r.x - sq * 0.3, y: r.y }, { x: r.x + sq * 0.3, y: r.y }];
@@ -120,7 +120,7 @@
       for (var j = 0; j < cands.length && !pick; j++) {
         var cy = cands[j].y;
         if (cy < size / 2) cy = r.y + (r.y - cy);                 // a stack that would leave the board's top edge goes down instead
-        var c = { x: Math.max(size / 2, Math.min(W - size / 2, cands[j].x)), y: Math.min(W - size / 2, cy) };
+        var c = { x: Math.max(size / 2, Math.min(W - size / 2, cands[j].x)), y: Math.min(H - size / 2, cy) };
         if (!hits(c)) pick = c;
       }
       if (!pick) pick = { x: r.x, y: r.y };
@@ -201,14 +201,14 @@
   function talkPlace(c, bw, bh, W, o) {
     o = o || {};
     var s = c.s || W / 8, pad = o.pad != null ? o.pad : TALK.pad, far = o.far || TALK.far, tail = 6, step = Math.max(4, Math.round(s * 0.2));
-    var hard = (o.heads || []).concat(o.busy || []), best = null;
+    var hard = (o.heads || []).concat(o.busy || []), best = null, H = o.H || W;   // V8: a tall field passes its height
     function free(q) {
       for (var i = 0; i < hard.length; i++) { var b = hard[i]; if (q.left < b.left + b.w + pad && q.left + q.w > b.left - pad && q.top < b.top + b.h + pad && q.top + q.h > b.top - pad) return false; }
       return true;
     }
     function tryQ(left, top, kind, extra) {
-      var L = Math.max(2, Math.min(W - bw - 2, left));
-      if (Math.abs(L - left) > bw * 0.5 || top < 2 || top + bh > W - 2) return;
+      var E = o.edge || 2, L = Math.max(E, Math.min(W - bw - E, left));   // o.edge: a mode's own inset from the board edge
+      if (Math.abs(L - left) > bw * 0.5 || top < E || top + bh > H - E) return;
       var q = { left: L, top: top, w: bw, h: bh };
       if (!free(q)) return;
       var ay = kind === 'below' ? c.bottom : c.top, nx = Math.max(L, Math.min(L + bw, c.x)), ny = Math.max(top, Math.min(top + bh, ay));
@@ -400,6 +400,7 @@
   var DIE_K = 0.72;                                                  // a die is 0.72 of a square (css/field.css .ff-die)
   function S() { return F.V.sq || 48; }
   function W() { return (F.V.sq || 48) * (F.V.N || 8); }
+  function Hgt() { return F.V.H || W(); }                             // V8: a non-square field (Treasure) sets V.H; boards are square
   function anchorOf(k) { return F.V.anchor ? F.V.anchor(k) : null; }
   /** the wanted die centre over a square: above the head (0.45 sq over the square's top), under the feet on the top row */
   function dieSpot(a, big) {
@@ -660,8 +661,8 @@
     for (var mw = parseFloat(el.style.maxWidth); tx.scrollHeight > tx.clientHeight + 1 && mw < Math.min(200, W() * 0.62); ) { mw += 12; el.style.maxWidth = Math.round(mw) + 'px'; }
     if (tx.scrollHeight > tx.clientHeight + 1) { rm(el); return false; }
     var bw = el.offsetWidth || 100, bh = el.offsetHeight || 28, Wd = W();
-    var pl = talkPlace(sp, bw, bh, Wd, { heads: R.heads, busy: R.busy });
-    if (!pl && o.talk && pri >= 4) pl = talkPlace(sp, bw, bh, Wd, { heads: R.heads, busy: R.busy, far: TALK.farKing });   // a King blow: farther, still clear
+    var pl = talkPlace(sp, bw, bh, Wd, { heads: R.heads, busy: R.busy, H: Hgt(), edge: o.edge });
+    if (!pl && o.talk && pri >= 4) pl = talkPlace(sp, bw, bh, Wd, { heads: R.heads, busy: R.busy, far: TALK.farKing, H: Hgt(), edge: o.edge });   // a King blow: farther, still clear
     if (!pl) { rm(el); return false; }                             // V7: nowhere free → quiet (an emote too: never over a face or a bubble)
     var left = pl.left, top = pl.top;
     if (pl.below) el.classList.add('below'); if (pl.side) el.classList.add('side');
@@ -669,7 +670,7 @@
     el.style.setProperty('--tx', Math.round(Math.max(10, Math.min(bw - 10, sp.x - left))) + 'px');
     el.style.visibility = '';
     var life = o.ms || (o.talk ? TALK.lineMs : Math.min(2000, 1600 + 20 * String(text).length));
-    var b = { el: el, pieceId: pieceId, pri: pri, emote: !!o.emote, talk: !!o.talk, until: t + life, rect: { x: left, y: top, w: bw, h: bh } };
+    var b = { el: el, pieceId: pieceId, pri: pri, emote: !!o.emote, talk: !!o.talk, until: t + life, rect: { x: left, y: top, w: bw, h: bh }, edge: o.edge };
     el.addEventListener('pointerdown', function (e) { e.stopPropagation(); dropBubble(b); });
     b.t = setTimeout(function () { dropBubble(b); }, life);
     F.bubbles.push(b);
@@ -714,7 +715,7 @@
   function moveBubble(b) {
     if ((b.moves = (b.moves || 0) + 1) > 4 || !b.el) return false;
     var R = talkRects({ self: b.el }), sp = speakerBox(b.pieceId, R); if (!sp) return false;
-    var pl = talkPlace(sp, b.rect.w, b.rect.h, W(), { heads: R.heads, busy: R.busy }); if (!pl) return false;
+    var pl = talkPlace(sp, b.rect.w, b.rect.h, W(), { heads: R.heads, busy: R.busy, H: Hgt(), edge: b.edge }); if (!pl) return false;
     b.el.classList.toggle('below', !!pl.below); b.el.classList.toggle('side', !!pl.side);
     b.el.style.left = Math.round(pl.left) + 'px'; b.el.style.top = Math.round(pl.top) + 'px';
     b.el.style.setProperty('--tx', Math.round(Math.max(10, Math.min(b.rect.w - 10, sp.x - pl.left))) + 'px');
@@ -896,7 +897,7 @@
     if (f.npc && attSide !== 'p1' && attSide !== 'p2') attSide = 'npc';
     var tmA = teamOf(sideOfPiece(f.attId, attSide)), tmD = teamOf(defSide);
     var big = f.kingFight;
-    var spots = placeDice([dieSpot(aA, big), dieSpot(aD, big)], liveDice(), { sq: S(), size: Math.round(S() * DIE_K * (big ? 1.28 : 1)), W: W() });
+    var spots = placeDice([dieSpot(aA, big), dieSpot(aD, big)], liveDice(), { sq: S(), size: Math.round(S() * DIE_K * (big ? 1.28 : 1)), W: W(), H: Hgt() });
     f.spots = spots;
     clearBubblesOver(spots, big);                                    // a fight is never covered: a bubble in its way steps out
     var dA = dieEl(tmA, big, 'att'), dD = dieEl(tmD, big, 'def');
@@ -1103,11 +1104,11 @@
       o = {W (board px), s (square px), heads: [rect], bodies: [rect], dice: [rect], avoid: [rect]}; rect = {left, top, w, h} */
   function platePlace(P, o) {
     o = o || {};
-    var W = o.W || 384, s = o.s || W / 8, g = PLATE.gap, step = Math.max(3, Math.round(s * 0.12));
+    var W = o.W || 384, H = o.H || W, s = o.s || W / 8, g = PLATE.gap, step = Math.max(3, Math.round(s * 0.12));
     var pad = o.pad != null ? o.pad : 2;                                             // sub-pixel safety: the DOM rounds, a plate never just touches
     function grow(r) { return { left: r.left - pad, top: r.top - pad, w: r.w + 2 * pad, h: r.h + 2 * pad }; }
     var raw0 = (o.heads || []).concat(o.dice || []).concat(o.avoid || []), bodies = o.bodies || [];
-    function clamp(q) { q.left = Math.round(Math.max(2, Math.min(W - q.w - 2, q.left))); q.top = Math.round(Math.max(1, Math.min(W - q.h - 1, q.top))); return q; }
+    function clamp(q) { q.left = Math.round(Math.max(2, Math.min(W - q.w - 2, q.left))); q.top = Math.round(Math.max(1, Math.min(H - q.h - 1, q.top))); return q; }
     function cands(F, z) {
       var out = [], cx = F.left + F.w / 2, cy = F.top + F.h / 2, k, j;
       var dxs = [0, -0.25 * z.w, 0.25 * z.w, -0.5 * z.w, 0.5 * z.w, -0.5 * s, 0.5 * s, -s, s];
@@ -1213,7 +1214,7 @@
       var mx = vx / vl * m, my = vy / vl * m;
       P2[win].avoid = [{ left: Math.min(lf.left, lf.left + mx) - (dead ? s * 0.3 : 0), top: Math.min(lf.top, lf.top + my), w: lf.w + Math.abs(mx) + (dead ? s * 0.6 : 0), h: lf.h + Math.abs(my) }];
     }
-    var pos = platePlace(P2, { W: Wd, s: s, heads: heads, bodies: bodies, dice: dice, avoid: avoid });
+    var pos = platePlace(P2, { W: Wd, H: Hgt(), s: s, heads: heads, bodies: bodies, dice: dice, avoid: avoid });
     els.forEach(function (el, i) {
       if (!el || !pos[i]) return;
       el.style.left = pos[i].left + 'px'; el.style.top = pos[i].top + 'px';
@@ -1540,7 +1541,7 @@
     if (!aA || !aD) return Promise.resolve(false);
     F.fights.push(f);
     var tmA = teamOf(ev.side), tmD = teamOf(sideOfPiece(ev.defId, ev.side === 'p1' ? 'p2' : 'p1'));
-    var spots = placeDice([dieSpot(aA), dieSpot(aD)], liveDice(), { sq: S(), size: Math.round(S() * DIE_K), W: W() }); f.spots = spots;
+    var spots = placeDice([dieSpot(aA), dieSpot(aD)], liveDice(), { sq: S(), size: Math.round(S() * DIE_K), W: W(), H: Hgt() }); f.spots = spots;
     var dA = dieEl(tmA, false, 'att'), dD = dieEl(tmD, false, 'def');
     putAt(dA, spots[0].x, spots[0].y); putAt(dD, spots[1].x, spots[1].y);
     F.V.fxLayer.appendChild(dA); F.V.fxLayer.appendChild(dD); f.els.push(dA, dD);
@@ -1581,7 +1582,7 @@
     if (!a1 || !a2) return Promise.resolve(false);
     banner('duel');
     var last = du.rolls[du.rolls.length - 1], b = du.bonus || { p1: 0, p2: 0 };
-    var spots = placeDice([dieSpot(a1, true), dieSpot(a2, true)], [], { sq: S(), size: Math.round(S() * 0.8), W: W() });
+    var spots = placeDice([dieSpot(a1, true), dieSpot(a2, true)], [], { sq: S(), size: Math.round(S() * 0.8), W: W(), H: Hgt() });
     var d1 = dieEl(teamOf('p1', st), true, 'att'), d2 = dieEl(teamOf('p2', st), true, 'def'), els = [d1, d2];
     putAt(d1, spots[0].x, spots[0].y); putAt(d2, spots[1].x, spots[1].y);
     F.V.fxLayer.appendChild(d1); F.V.fxLayer.appendChild(d2);

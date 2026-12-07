@@ -262,7 +262,7 @@
     inject();
     opts = opts || {};
     var size = opts.size || 84, edge = size * 0.62, h = edge * Math.sqrt(3) / 2;
-    var rgb = teamRgb(opts.team);
+    var rgb = hexRgb(opts.color) || teamRgb(opts.team);   // opts.color (#rrggbb) overrides the team colour (V8 duel: blue / red by side)
     var el = document.createElement('div'); el.className = 'd20'; el.style.width = el.style.height = size + 'px';
     el.setAttribute('data-testid', opts.testid || 'd20');
     var fs = Math.round(size * 0.2), st = Math.max(2, Math.round(size / 28));

@@ -1,0 +1,131 @@
+'use strict';
+/* V8 «Сокровища» / Treasure — the economy (js/treasure.js): two currencies. Gold: looting (a unit inside an owned fort loads up to
+   its capacity, heads home and unloads in the home band: purse and banked; a cart loops back to a fort that still has gold) and
+   the kill bounty. Elixir: a slow passive trickle at the start of every own turn, capped. Both buy units: buy { unit, pay:
+   'gold' | 'elixir' }; prices keep the order cannon > cart > rider > infantry and elixir prices are dearer; a bought unit is one
+   figure (a cannon comes with its two gunners), fresh at home; the unit cap. Carrying units can't attack; a killed carrier drops
+   a sack that the other side can pick up. */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { TR, X, fresh, only, put, ok, why, pass } = require('./v8-treasure-helpers.js');
+
+test('capacity: infantry 1, a rider 2, a cart 6; gunners and cannons carry nothing', () => {
+  const rs = fresh(1);
+  assert.equal(TR.capacity(TR.unit(rs, 'p1:F-L')), X.CARRY.foot);
+  assert.equal(TR.capacity(TR.unit(rs, 'p1:H-L')), X.CARRY.rider);
+  assert.equal(TR.capacity(TR.unit(rs, 'p1:CT-L')), X.CARRY.cart);
+  assert.equal(TR.capacity(TR.unit(rs, 'p1:G-L1')), 0);
+  assert.equal(TR.capacity(TR.unit(rs, 'p1:CN-L')), 0);
+});
+
+test('load → home → unload → loop: the full gold loop of a cart', () => {
+  const rs = fresh(2);
+  only(rs, ['p1:CT-L', 'p2:CN-L']);
+  const isl = TR.island(rs, 'w'); isl.owner = 'p1';
+  put(rs, 'p1:CT-L', isl.x, isl.y);
+  let ev = ok(rs, { kind: 'endTurn' });
+  const ld = ev.find(e => e.t === 'load');
+  assert.ok(ld); assert.equal(ld.gold, Math.min(X.CARRY.cart, X.GOLD.small)); assert.equal(isl.gold, X.GOLD.small - ld.gold);
+  const c = TR.unit(rs, 'p1:CT-L');
+  assert.equal(c.order.kind, 'home'); assert.equal(c.order.from, 'w');
+  assert.equal(TR.carrying(c), true);
+  ok(rs, { kind: 'endTurn' });
+  assert.equal(why(rs, { kind: 'attack', id: 'p1:CT-L', target: 'gate:big' }), 'carrying');
+  let unloaded = null;
+  for (let i = 0; i < 8 && !unloaded; i++) { ev = pass(rs); unloaded = ev.find(e => e.t === 'unload'); }
+  assert.ok(unloaded, 'unloaded at home');
+  assert.equal(rs.banked.p1, ld.gold);
+  assert.equal(rs.purse.p1, X.GOLD.start + ld.gold);
+  assert.ok(rs.stats.p1.firstGoldRound != null);
+  if (isl.gold > 0) assert.equal(c.order && c.order.kind, 'loop', 'the cart loops back to the fort that still has gold');
+});
+
+test('a killed carrier drops a sack; the other side picks it up', () => {
+  let done = null;
+  for (let s = 1; s < 80 && !done; s++) {
+    const r = fresh(s);
+    only(r, ['p1:F-L', 'p2:F-R', 'p2:CN-L', 'p2:G-L1', 'p2:G-L2']);
+    put(r, 'p1:F-L', 180, 500); TR.unit(r, 'p1:F-L').gold = 1;
+    const c = TR.unit(r, 'p2:CN-L'); c.x = 180; c.y = 700;
+    c.gunners.forEach((g, i) => { const u = TR.unit(r, g), sp = TR.gunnerSpot(c, i); u.x = sp.x; u.y = sp.y; });
+    put(r, 'p2:F-R', 180, 620);
+    ok(r, { kind: 'endTurn' });
+    const ev = ok(r, { kind: 'fire', cannon: 'p2:CN-L', target: 'p1:F-L' });
+    if (ev.find(e => e.t === 'drop')) done = r;
+  }
+  assert.ok(done);
+  assert.equal(done.sacks.length, 1); assert.equal(done.sacks[0].gold, 1);
+  ok(done, { kind: 'order', ids: ['p2:F-R'], to: { x: 180, y: 500 } });
+  const ev = ok(done, { kind: 'endTurn' });
+  assert.ok(ev.find(e => e.t === 'pickup'), 'picked up');
+  assert.equal(done.sacks.length, 0);
+  assert.equal(TR.unit(done, 'p2:F-R').gold, 1);
+});
+
+test('elixir: +ELIXIR.per at the start of every own turn, capped at ELIXIR.cap; turnStart carries both currencies', () => {
+  const rs = fresh(3);
+  const e0 = rs.elixir.p2;
+  const ev = ok(rs, { kind: 'endTurn' });
+  assert.equal(rs.elixir.p2, Math.min(X.ELIXIR.cap, e0 + X.ELIXIR.per));
+  const ts = ev.find(e => e.t === 'turnStart');
+  assert.equal(ts.side, 'p2'); assert.equal(ts.elixir, rs.elixir.p2); assert.equal(ts.gold, rs.purse.p2);
+  assert.ok(ev.some(e => e.t === 'elixir' && e.side === 'p2' && e.gain === X.ELIXIR.per));
+  assert.equal(rs.elixir.p1, X.ELIXIR.start, 'only the side whose turn starts gains');
+  for (let i = 0; i < X.ELIXIR.cap + 1 && !rs.over; i++) pass(rs);
+  assert.equal(rs.elixir.p1, X.ELIXIR.cap); assert.equal(rs.elixir.p2, X.ELIXIR.cap);
+  assert.ok(X.ELIXIR.per <= 1 && X.ELIXIR.cap <= 10, 'a slow trickle');
+});
+
+test('buying with gold or elixir: the price in that currency, one figure, fresh at home, events', () => {
+  const rs = fresh(4);
+  rs.units = rs.units.filter(u => ['p1:F-L', 'p1:F-R'].indexOf(u.id) < 0); // room under the unit cap
+  rs.purse.p1 = 30; rs.elixir.p1 = 10;
+  let ev = ok(rs, { kind: 'buy', unit: 'horse' });
+  let b = ev.find(e => e.t === 'buy');
+  assert.equal(b.pay, 'gold'); assert.equal(b.cost, X.PRICE.horse);
+  assert.equal(rs.purse.p1, 30 - X.PRICE.horse); assert.equal(b.purse, rs.purse.p1); assert.equal(b.elixir, rs.elixir.p1);
+  const u = TR.unit(rs, b.id);
+  assert.ok(/^p1:H\d+$/.test(u.id)); assert.equal(u.hp, X.HP.rider); assert.equal(TR.men(u), 1);
+  assert.equal(u.spawnRound, rs.round); assert.ok(TR.inBand('p1', u)); assert.equal(TR.fresh(rs, u), true);
+  assert.equal(u.art.slice(0, 3), 'jp-'); assert.equal(u.mount, 'horse');
+  ev = ok(rs, { kind: 'buy', unit: 'foot', pay: 'elixir' });
+  b = ev.find(e => e.t === 'buy');
+  assert.equal(b.pay, 'elixir'); assert.equal(b.cost, X.PRICE_ELIXIR.foot);
+  assert.equal(rs.elixir.p1, 10 - X.PRICE_ELIXIR.foot); assert.equal(rs.purse.p1, 30 - X.PRICE.horse);
+  assert.equal(TR.unit(rs, b.id).hp, 1);
+  ev = ok(rs, { kind: 'buy', unit: 'cart' });
+  const c = TR.unit(rs, ev.find(e => e.t === 'buy').id);
+  assert.ok(/^p1:CT\d+$/.test(c.id)); assert.equal(c.hp, X.HP.cart); assert.equal(c.passengers.length, X.PASSENGERS);
+  ev = ok(rs, { kind: 'buy', unit: 'cannon' });
+  b = ev.find(e => e.t === 'buy');
+  const cn = TR.unit(rs, b.id);
+  assert.equal(b.gunners.length, 2); assert.deepEqual(cn.gunners, b.gunners);
+  b.gunners.forEach(g => { assert.equal(TR.unit(rs, g).type, 'gunner'); assert.equal(TR.unit(rs, g).cannon, cn.id); });
+  assert.equal(TR.cannonState(rs, cn), 'ready');
+  const st = rs.stats.p1;
+  assert.equal(st.buys.cart, 1); assert.equal(st.buys.foot, 1); assert.equal(st.elixirBuys, 1); assert.equal(st.elixirSpent, X.PRICE_ELIXIR.foot);
+  assert.equal(st.spent, X.PRICE.horse + X.PRICE.cart + X.PRICE.cannon);
+  assert.equal(st.firstLootBuyRound, 1, 'spent more than the start purse');
+});
+
+test('prices: cannon > cart > rider > infantry in both currencies; elixir dearer; bounty values', () => {
+  const order = P => P.cannon > P.cart && P.cart > P.horse && P.horse > P.foot && P.foot >= 1;
+  assert.ok(order(X.PRICE)); assert.ok(order(X.PRICE_ELIXIR));
+  TR.TYPES.forEach(t => assert.ok(X.PRICE_ELIXIR[t] > X.PRICE[t], t));
+  ['foot', 'horse', 'cart', 'gunner', 'guard', 'cannon'].forEach(k => assert.ok(X.BOUNTY[k] >= 1, 'bounty ' + k));
+  assert.ok(X.BOUNTY.cart >= X.BOUNTY.foot && X.BOUNTY.cannon >= X.BOUNTY.gunner);
+  assert.equal(TR.priceOf('cart', 'gold'), X.PRICE.cart); assert.equal(TR.priceOf('cart', 'elixir'), X.PRICE_ELIXIR.cart);
+  assert.equal(TR.priceOf('cart'), X.PRICE.cart);
+});
+
+test('caps: units (mobile figures a side may buy up to) and cannons', () => {
+  const rs = fresh(5);
+  rs.purse.p1 = 200;
+  while (!why(rs, { kind: 'buy', unit: 'foot' })) ok(rs, { kind: 'buy', unit: 'foot' });
+  assert.equal(why(rs, { kind: 'buy', unit: 'foot' }), 'cap');
+  assert.equal(why(rs, { kind: 'buy', unit: 'horse', pay: 'elixir' }), rs.elixir.p1 < X.PRICE_ELIXIR.horse ? 'elixir' : 'cap');
+  assert.equal(TR.unitsOf(rs, 'p1').filter(TR.mobile).length, X.CAPS.units);
+  while (!why(rs, { kind: 'buy', unit: 'cannon' })) ok(rs, { kind: 'buy', unit: 'cannon' });
+  assert.equal(why(rs, { kind: 'buy', unit: 'cannon' }), 'cannonCap');
+  assert.equal(TR.unitsOf(rs, 'p1').filter(u => u.type === 'cannon').length, X.CAPS.cannons);
+});

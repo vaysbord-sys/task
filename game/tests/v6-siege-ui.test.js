@@ -41,7 +41,9 @@ test('V6 siege UI 1: the size table fits with no scroll (phones: board side to s
 
 test('V6 siege UI 2: the mode segment has three options, Siege third with its «НОВОЕ» ribbon; ≤ 2 taps from the hub', () => {
   const UA = fresh('js/ui-app.js', Object.assign({}, BASE));
-  assert.deepEqual(UA.app.PLAYS, ['classic', 'auto', 'siege']);
+  // Siege stays third; the V8 Treasure mode (in progress) is the fourth option
+  assert.deepEqual(UA.app.PLAYS.slice(0, 3), ['classic', 'auto', 'siege']);
+  assert.ok(UA.app.PLAYS.length <= 4 && (UA.app.PLAYS.length === 3 || UA.app.PLAYS[3] === 'treasure'));
   assert.equal(UA.app.normPlay('siege'), 'siege');
   const src = read('js/ui-app.js');
   assert.match(src, /'data-testid', 'play-' \+ b\.dataset\.v/, 'every option has data-testid play-<mode> (play-siege)');
@@ -69,7 +71,7 @@ test('V6 siege UI 3: #/siege is a route, and mounting it without a live match go
 
 test('V6 siege UI 4: ☰ in Siege is the real-time panel: Resume + «Выйти из боя», its own how-to sheet', () => {
   const src = read('js/ui-app.js');
-  assert.match(src, /if \(ctx\.kind === 'siege'\) inRT = true;/);
+  assert.match(src, /if \(ctx\.kind === 'siege'( \|\| ctx\.kind === 'treasure')?\) inRT = true;/);
   const blk = src.slice(src.indexOf('if (inRT) {'), src.indexOf('} else if (inMatch) {'));
   assert.match(blk, /quitBtn\(s, ctx\.onQuit\)/, 'the real-time block has the Quit button');
   assert.match(blk, /'data-testid': 'resume'/);

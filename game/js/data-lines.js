@@ -685,8 +685,70 @@
       } }
   };
 
+  // ---------------------------------------------------------------------------------------------------------------
+  // V8 «Сокровища» / Treasure: event lines (contract §13). [EN, RU] × 3 per event; RU ≤ 42, EN ≤ 46, RU has no Latin.
+  // The irony doubles as a rule reminder (a miss at 80 %, a win at long odds, the spear wall, the far guards leaving).
+  // ---------------------------------------------------------------------------------------------------------------
+  var TR_EVENTS = ['missHigh', 'winLow', 'nat20', 'nat1', 'cannonWreck', 'silenced', 'anchored', 'cartWreck', 'guardsSurrender', 'spearWall', 'sackDrop',
+    'sackPick', 'castleTaken', 'walls', 'firstGold', 'campHit'];
+  var TREASURE = {
+    missHigh: [['Eighty percent. He trusted the other twenty.', 'Восемьдесят процентов. Поверил двадцати.'],
+      ['The ball had other plans.', 'У ядра были свои планы.'],
+      ['Aim was perfect. The ball disagreed.', 'Прицел был идеален. Ядро не согласилось.']],
+    winLow: [['Three to one. I counted twice.', 'Трое на одного. Я пересчитал дважды.'],
+      ['Nobody told me the odds.', 'Шансы мне никто не сказал.'],
+      ['Arithmetic is overrated.', 'Арифметика переоценена.']],
+    nat20: [['The dice love me today.', 'Кубик сегодня меня любит.'],
+      ['Twenty! Somebody write that down.', 'Двадцать! Кто-нибудь, запишите.'],
+      ['Fate owed me one.', 'Судьба была мне должна.']],
+    nat1: [['Never speak of this.', 'Об этом ни слова.'],
+      ['My sandal came off. Honest.', 'У меня слетела сандалия. Честно.'],
+      ['One. The loneliest number.', 'Единица. Самое одинокое число.']],
+    cannonWreck: [['That cannon owed us money anyway.', 'Эта пушка и так была нам должна.'],
+      ['Scrap metal. Lovely scrap metal.', 'Металлолом. Чудесный металлолом.'],
+      ['No more booms from that one.', 'Эта больше не бабахнет.']],
+    silenced: [['Nobody home at the cannon.', 'У пушки никого. Тишина.'],
+      ['The gun is quiet. Suspiciously.', 'Пушка молчит. Подозрительно.'],
+      ['A cannon with no crew is a bench.', 'Пушка без расчёта — это скамейка.']],
+    anchored: [['Alone at the gun. I fire, I don\'t push.', 'Я один. Стреляю, но не толкаю.'],
+      ['Half a crew. Full attitude.', 'Полрасчёта. Полный характер.'],
+      ['This gun stays here. So do I.', 'Пушка стоит тут. И я тоже.']],
+    cartWreck: [['Walk. The oxen insist.', 'Пешком. Волы настаивают.'],
+      ['The cart retires. We don\'t.', 'Повозка всё. Мы — нет.'],
+      ['Nobody insured the wheels.', 'Колёса никто не страховал.']],
+    guardsSurrender: [['We were paid until noon.', 'Нам платили до полудня.'],
+      ['Not our gold, not our war.', 'Не наше золото, не наша война.'],
+      ['We\'ll be at the tavern.', 'Мы будем в трактире.']],
+    spearWall: [['Horses hate pointy things. So do I.', 'Кони не любят острое. Я тоже.'],
+      ['Charge the hedgehog, they said.', 'Атакуй ежа, говорили они.'],
+      ['Spears up. Horses, think again.', 'Копья вверх. Кони, подумайте ещё.']],
+    sackDrop: [['Gold on the grass. Finders keepers.', 'Золото в траве. Кто нашёл — того.'],
+      ['That sack had a long day.', 'У мешка был тяжёлый день.'],
+      ['Somebody dropped a purse?', 'Кто-то обронил кошелёк?']],
+    sackPick: [['Lost and found. Mostly found.', 'Бюро находок. В основном находок.'],
+      ['Shiny. Mine now.', 'Блестит. Теперь моё.'],
+      ['Free gold. The best kind of gold.', 'Даровое золото — лучшее золото.']],
+    castleTaken: [['Nice castle. We\'ll keep it.', 'Хороший замок. Оставим себе.'],
+      ['Wipe your feet. It\'s ours now.', 'Вытирайте ноги. Замок теперь наш.'],
+      ['New house, new rules.', 'Новый дом — новые порядки.']],
+    walls: [['The walls are just a suggestion now.', 'Стены теперь — просто совет.'],
+      ['Who built these walls? Refund, please.', 'Кто строил эти стены? Верните деньги.'],
+      ['Cracks everywhere. Morale too.', 'Трещины везде. В боевом духе тоже.']],
+    firstGold: [['First gold home. Mother would be proud.', 'Первое золото дома. Мама бы гордилась.'],
+      ['The treasury has treasure!', 'В казне завелась казна!'],
+      ['Unloaded. Now spend it wisely.', 'Выгрузили. Теперь потратим с умом.']],
+    campHit: [['Somebody knocked. Loudly.', 'Кто-то постучал. Громко.'],
+      ['That was the good wall.', 'Это была хорошая стена.'],
+      ['Mind the furniture!', 'Осторожнее, тут мебель!']]
+  };
+
   // ------------------------------------------------- helpers ---------------------------------------------------------
   function pair(p) { return { en: p[0], ru: p[1] }; }
+  /** V8 Treasure: one event line as a string (event ∈ TR_EVENTS; seed picks the option); '' for an unknown event */
+  function trSay(event, seed, lang) {
+    var set = TREASURE[event] || [];
+    return set.length ? txt(pair(set[hash(seed) % set.length]), lang) : '';
+  }
   function norm(set) { var o = {}; Object.keys(set).forEach(function (k) { o[k] = set[k].map(pair); }); return o; }
   /** FNV-1a over the seed's string form → stable non-negative int (same seed, same line, every run) */
   function hash(seed) {
@@ -728,5 +790,6 @@
 
   return { lines: { KINDS: KINDS, EVENTS: EVENTS, LIMITS: LIMITS, HERO: HERO, CLASS: CLASS, GENERAL: GENERAL,
                     hero: hero, hasHero: hasHero, pick: pick, general: general, say: say, hash: hash,
-                    TALK: TALK, TALK_KINDS: TALK_KINDS, TALK_MAX: TALK_MAX, talk: talk } };
+                    TALK: TALK, TALK_KINDS: TALK_KINDS, TALK_MAX: TALK_MAX, talk: talk,
+                    TREASURE: TREASURE, TR_EVENTS: TR_EVENTS, trSay: trSay } };
 });
