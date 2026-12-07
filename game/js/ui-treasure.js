@@ -153,7 +153,9 @@
     var o = { type: t, side: u.side, army: u.army, slot: u.slot, size: c.size || UI0.tokenPx[u.type] || 44, hp: u.hp, hpMax: c.hpMax || hpMax(u.type), gold: u.gold || 0 };
     if (u.art && (t === 'foot' || t === 'horse')) o.art = 'assets/cut/' + u.art + '.webp';
     if (t === 'cart') { o.crew = (u.passengers || []).slice(0, 4); o.men = o.crew.length || 4; }
-    if (t === 'cannon') { o.gunner = false; if (c.reload) o.reload = true; if (c.angle) o.angle = Math.round(c.angle); }
+    // OWNER-FIX-2 ADDENDUM 12/13: a cannon faces INWARD — toward the centre/castle. Left flank (x<300) points right, right flank
+    // points left, so the two guns face each other. Elevation still follows the aim angle.
+    if (t === 'cannon') { o.gunner = false; o.dir = (u.x < ((K().FIELD || {}).w || 600) / 2) ? 1 : -1; if (c.reload) o.reload = true; if (c.angle) o.angle = Math.round(c.angle); }
     if (c.sel) o.sel = true;
     if (c.free) o.free = true;
     if (c.fresh) o.fresh = true;
@@ -779,8 +781,14 @@
      enemy carts. A figure still standing on its lineup spot is drawn at its HOME spot instead — the carts a step forward between
      the gun groups, the riders out on the flanks (the centre one behind the line), the infantry one step ahead. Display only
      (the engine, the AI and the balance keep the lineup); once a figure moves it is drawn where it is. */
-  var HOME = { 'CT-L': [210, 155], 'CT-R': [390, 155], 'H-L': [70, 215], 'H-C': [300, 240], 'H-R': [530, 215],
-    'F-L': [150, 290], 'F-CL': [225, 290], 'F-C': [300, 310], 'F-CR': [375, 290], 'F-R': [450, 290] };
+  // OWNER-FIX-2 ADDENDUM 11/13: chess-like formation — three straight rows near the own edge, even gaps, tight. Back rank =
+  // cavalry, middle = archers, front (toward centre) = infantry in the centre + a cannon on each flank; each gunner stands
+  // one step BEHIND its flank cannon. Display-only (the engine keeps its lineup); p2 mirrors in y.
+  var HOME = {
+    'H-L': [150, 130], 'H-C': [300, 130], 'H-R': [450, 130],
+    'A-L': [210, 215], 'A-R': [390, 215],
+    'CN-L': [70, 300], 'F-L': [165, 300], 'F-CL': [232, 300], 'F-C': [300, 300], 'F-CR': [368, 300], 'F-R': [435, 300], 'CN-R': [530, 300],
+    'G-L': [70, 248], 'G-R': [530, 248] };
   function homeOut(out) {
     var L = K().LINEUP || [], H = (K().FIELD || {}).h || 1000, rows = {};
     L.forEach(function (r) { rows[r.key] = r; });
@@ -799,19 +807,20 @@
     var byId = {}, ex = 10 / (S.sx || S.s), gp = tokPx('gunner'), at = [];
     out.forEach(function (e) { if (e.kind === 'unit') byId[e.id] = e; });
     out.forEach(function (e) {
-      if (e.kind !== 'unit' || e.type !== 'gunner') return;
+      if (e.kind !== 'unit' || e.type !== 'gunner' || e.home) return;   // start gunners are placed BEHIND the gun by HOME
       var u = TR().unit(S.ds, e.id), c = u && byId[u.cannon];
-      if (!c || dist(e, c) > 70) return;
-      at.push({ e: e, c: c, k: e.x < c.x ? -1 : e.x > c.x ? 1 : (/1$/.test(e.id) ? -1 : 1) });
+      if (!c || dist(e, c) > 90) return;
+      at.push({ e: e, c: c });
     });
-    // the whole group (gun + both gunners) stays on the field: a gun by the edge is drawn a little inward
-    var done = {};
+    // the whole group (gun + its gunner) stays on the field: a gun by the edge is drawn a little inward
+    var done = {}, ey = 10 / S.s;
     at.forEach(function (g) {
       if (done[g.c.id]) return; done[g.c.id] = 1;
-      var half = (g.c.size * 0.6 + gp * 0.34 + 4) * ex;
+      var half = (g.c.size * 0.6 + 4) * ex;
       g.c.x = clamp(g.c.x, half, 600 - half);
     });
-    at.forEach(function (g) { g.e.x = g.c.x + g.k * g.c.size * 0.6 * ex; g.e.y = g.c.y - 2; });
+    // OWNER-FIX-2 ADDENDUM 13: the gunner stands BEHIND the cannon (toward its own edge), not beside it
+    at.forEach(function (g) { var back = g.c.side === 'p1' ? -1 : 1; g.e.x = g.c.x; g.e.y = g.c.y + back * g.c.size * 0.5 * ey; });
   }
   /** r2 P0: no pile-ups. Movable figures (infantry, riders, carts) that end in the same or a nearby spot — a group move, a buy
       at the Camp — are fanned into a small staggered formation (cells ≈ 0.6 of a figure, alternate rows shifted by half a cell)

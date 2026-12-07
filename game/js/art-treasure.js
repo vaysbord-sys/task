@@ -197,14 +197,20 @@
       '<path d="M' + f(x) + ' ' + f(top + 1) + 'h' + f(d * cw) + 'v' + f(2.8 * k) + 'h' + f(-d * cw) + 'Z" fill="' + p.hi + '" opacity=".85"/></g>' +
       '<circle cx="' + f(x) + '" cy="' + f(top - 0.4 * k) + '" r="' + f(1.8 * k) + '" fill="' + GOLD.c + '"/></g>';
   }
-  /* OWNER-FIX-2 ADDENDUM 6: a small team flag that sits directly ABOVE the head — the pole rises from behind the back but is
-     HIDDEN by the body, so NOTHING of the staff shows; only the little coloured cloth floats over the head (blue = you, red =
-     enemy). Centred on cx, its bottom at by. Not over the face (the caller places it above the helmet top). */
+  /* OWNER-FIX-2 ADDENDUM 9/13: sashimono — a VISIBLE thin flagpole that rises from behind the back, with a small team flag at
+     the TOP, over the head (blue = you, red = enemy). As in the first iteration / «правки 2». The caller passes `by` = the
+     helmet-top y; the staff foot drops into the upper back and the flag sits above the head. A touch to the side so the staff
+     runs beside the head, not across the face. */
   function headFlag(cx, by, side, k) {
-    k = k || 1; var p = pal(side), w = 13 * k, h = 8 * k, x0 = cx - w / 2, ty = by - h;
-    return '<g class="tr8-headflag tr8-' + sideOf(side) + '"><g class="tr8-pennant-cloth">' +
-      '<path d="M' + f(x0) + ' ' + f(ty) + 'q' + f(w * 0.5) + ' ' + f(-h * 0.32) + ' ' + f(w) + ' 0l' + f(-w * 0.16) + ' ' + f(h * 0.5) + 'l' + f(w * 0.16) + ' ' + f(h * 0.5) + 'q' + f(-w * 0.5) + ' ' + f(h * 0.32) + ' ' + f(-w) + ' 0Z" fill="' + p.c + '" class="tr8-team-fill"/>' +
-      '<path d="M' + f(x0) + ' ' + f(ty) + 'q' + f(w * 0.5) + ' ' + f(-h * 0.32) + ' ' + f(w) + ' 0l' + f(-w * 0.07) + ' ' + f(h * 0.3) + 'q' + f(-w * 0.5) + ' ' + f(h * 0.2) + ' ' + f(-w * 0.86) + ' 0Z" fill="' + p.hi + '" opacity=".8"/></g></g>';
+    k = k || 1; var p = pal(side), sd = sideOf(side), dir = sd === 'p2' ? 1 : -1;
+    var px = cx + dir * 3.5 * k, topY = by - 12 * k, footY = by + 22 * k;
+    var cw = 12 * k, ch = 9 * k, notch = 3 * k;
+    return '<g class="tr8-headflag tr8-' + sd + '">' +
+      '<path d="M' + f(px) + ' ' + f(footY) + 'V' + f(topY) + '" stroke="' + T.pole + '" stroke-width="' + f(1.8 * k) + '" stroke-linecap="round"/>' +
+      '<circle cx="' + f(px) + '" cy="' + f(topY - 0.8 * k) + '" r="' + f(1.9 * k) + '" fill="' + GOLD.c + '"/>' +
+      '<g class="tr8-pennant-cloth">' +
+      '<path d="M' + f(px) + ' ' + f(topY + 0.6 * k) + 'h' + f(dir * cw) + 'v' + f(ch) + 'l' + f(-dir * notch) + ' ' + f(-ch * 0.32) + 'l' + f(-dir * (cw - notch)) + ' ' + f(ch * 0.32) + 'Z" fill="' + p.c + '" class="tr8-team-fill"/>' +
+      '<path d="M' + f(px) + ' ' + f(topY + 0.6 * k) + 'h' + f(dir * cw) + 'v' + f(2.8 * k) + 'h' + f(-dir * cw) + 'Z" fill="' + p.hi + '" opacity=".85"/></g></g>';
   }
   /* rank chevrons (OWNER-FIX-2 #9, same idea as the earlier modes' meta chevrons): n small stacked ‹ marks, gold on a dark
      tab, pinned low under the feet. Minimal. */
@@ -692,7 +698,7 @@
       if (crewed) body = figImg(unitArt(o), 32 - cdir * 20, GY, 40, cdir < 0).s + body;
       rxS = 24; sx = 32; flagBy = GY - 42;
     }
-    if (flagBy != null && side !== 'npc') body += headFlag(sx, flagBy, side, type === 'horse' ? 1 : 0.92);
+    if (flagBy != null && side !== 'npc') body = headFlag(sx, flagBy, side, type === 'horse' ? 1 : 0.92) + body;
     shadow = '<ellipse class="tr8-shd" cx="' + f(sx) + '" cy="' + f(GY) + '" rx="' + f(rxS) + '" ry="' + f(Math.max(4.2, rxS * 0.3)) + '" fill="url(#' + sh + ')"/>';
     var glow = '<ellipse class="tr8-glow" cx="' + f(sx) + '" cy="' + f(GY) + '" rx="' + f(rxS + 9) + '" ry="' + f(rxS * 0.36 + 4) + '" fill="url(#' + gl + ')" opacity="' + (o.sel ? 1 : 0) + '"/>';
     var marks = '';
@@ -986,7 +992,9 @@
       '<linearGradient id="' + bid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + GOLD.hi + '"/><stop offset=".5" stop-color="' + GOLD.c + '"/><stop offset="1" stop-color="' + GOLD.lo + '"/></linearGradient>' +
       '<clipPath id="' + cid + '"><path d="M0 ' + rr + 'Q0 0 ' + rr + ' 0H' + f(w - rr) + 'Q' + w + ' 0 ' + w + ' ' + rr + 'V' + topH + 'H0Z"/></clipPath></defs>';
     var slot = o.slot || (type === 'horse' ? 'N1' : type === 'cannon' ? 'B1' : 'P1');
-    var fh = topH * 1.34, fw = fh, fx = (w - fw) / 2, fy = topH - 7 - fh * (GY / 64);
+    // OWNER-FIX-2 ADDENDUM 10/13: WAIST-UP crop — the head sits just inside the top, the legs are cropped at the gold band, so
+    // the face + upper body always show (never a cropped head). Anchored by the head (≈ y −10 in the 64-box), not the feet.
+    var fh = topH * 1.46, fw = fh, fx = (w - fw) / 2, fy = topH * 0.30;
     var figSvg = figure({ type: type, side: o.side, army: o.army, slot: slot, art: o.art, gunner: true, w: fw, h: fh });
     var s = defs + '<g clip-path="url(#' + cid + ')"><rect width="' + f(w) + '" height="' + f(topH) + '" fill="url(#' + gid + ')"/>' +
       '<ellipse cx="' + f(w / 2) + '" cy="-' + f(topH * 0.1) + '" rx="' + f(w * 0.6) + '" ry="' + f(topH * 0.5) + '" fill="#FFFFFF" opacity=".06"/>' +
