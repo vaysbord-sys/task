@@ -215,23 +215,36 @@ test('V8 UI 11: wiring — index.html loads the art + screen scripts and both CS
   assert.ok(!/(Clash Royale|Royale|Supercell)/i.test(js + css), 'no commercial game names');
 });
 
-test('V8 UI r3: the start lineup is drawn at its home spots (display only) and a figure off its lineup spot is drawn where it is', () => {
-  const rs = mk(7), out = rs.units.map(u => ({ id: u.id, kind: 'unit', type: u.type, side: u.side, x: u.x, y: u.y, size: 60 }));
+test('V8 UI r3 / ADDENDUM 17: the start lineup IS the engine formation, drawn on the General line, marked home, no shields; a moved figure is drawn where it is', () => {
+  const rs = mk(7), unitsOut = () => rs.units.map(u => ({ id: u.id, kind: 'unit', type: u.type, side: u.side, x: u.x, y: u.y, size: 60, o: { defend: true } }));
+  // no remap table any more: x always stays the engine x; without the Generals' drawn spots y stays the engine y too
+  assert.deepEqual(X.HOME, {});
+  let out = unitsOut(); X.homeOut(out);
+  out.forEach(e => { const u = TR.unit(rs, e.id); assert.equal(e.x, u.x); assert.equal(e.y, u.y); assert.ok(e.home, e.id + ' home'); assert.equal(e.o.defend, false, 'no shield at the start'); });
+  // with the Generals drawn a step off their Camps (the art's campSpot), the whole start formation takes the same step:
+  // row 1 (the riders) is ONE line with the General, the tile pitch between the rows stays 50
+  out = unitsOut().concat([{ id: 'p1:K', kind: 'general', side: 'p1', x: 300, y: 38 }, { id: 'p2:K', kind: 'general', side: 'p2', x: 300, y: 920 }]);
   X.homeOut(out);
   const at = id => out.find(e => e.id === id);
-  // the riders go out to the flanks, the infantry step forward to their home row; p2 is the mirror
-  assert.deepEqual([at('p1:H-L').x, at('p1:H-L').y], X.HOME['H-L']);
-  assert.deepEqual([at('p2:H-R').x, at('p2:H-R').y], [X.HOME['H-R'][0], 1000 - X.HOME['H-R'][1]]);
-  assert.ok(at('p1:H-L').x < 90 && at('p1:H-R').x > 510, 'outer riders on the flanks');
-  assert.deepEqual([at('p1:F-C').x, at('p1:F-C').y], X.HOME['F-C'], 'centre infantry steps forward');
-  // cannons, gunners and archers keep their engine spot (no home remap); the engine state is untouched
-  assert.equal(at('p1:CN-L').x, 80); assert.equal(at('p1:CN-L').y, 85);
-  assert.equal(at('p1:A-L').x, 210); assert.equal(at('p1:A-L').y, 120);
-  assert.equal(TR.unit(rs, 'p1:F-C').x, 300); assert.equal(TR.unit(rs, 'p1:F-C').y, 250, 'engine lineup unchanged');
-  // a moved figure is drawn where it stands
-  const moved = [{ id: 'p1:F-C', kind: 'unit', type: 'foot', side: 'p1', x: 260, y: 400, size: 60 }];
+  ['H-L', 'H-C', 'H-R'].forEach(k => { assert.equal(at('p1:' + k).y, 38); assert.equal(at('p2:' + k).y, 920); });
+  assert.equal(at('p1:A-CL').y - at('p1:H-L').y, 50); assert.equal(at('p1:F-C').y - at('p1:A-CL').y, 50);
+  assert.equal(at('p2:H-L').y - at('p2:A-CL').y, 50); assert.equal(at('p2:A-CL').y - at('p2:F-C').y, 50);
+  assert.equal(at('p1:G-L').x, at('p1:CN-L').x, 'the gunner is drawn straight behind its gun');
+  assert.equal(at('p1:CN-L').y - at('p1:G-L').y, 50);
+  // the engine state is untouched
+  assert.equal(TR.unit(rs, 'p1:F-C').x, 300); assert.equal(TR.unit(rs, 'p1:F-C').y, 125, 'engine lineup unchanged');
+  // a moved figure is drawn where it stands (no step, not home, keeps its shield)
+  const moved = [{ id: 'p1:F-C', kind: 'unit', type: 'foot', side: 'p1', x: 260, y: 400, size: 60, o: { defend: true } }, { id: 'p1:K', kind: 'general', side: 'p1', x: 300, y: 38 }];
   X.homeOut(moved); assert.deepEqual([moved[0].x, moved[0].y], [260, 400]);
-  assert.ok(!moved[0].home);
+  assert.ok(!moved[0].home); assert.equal(moved[0].o.defend, true);
+});
+
+test('V8 UI ADDENDUM 17: token sizes, archers as tall as the infantry, riders a little smaller than before', () => {
+  const src = read('js/ui-treasure.js'), m = /tokenPx: \{([^}]*)\}/.exec(src), px = {};
+  m[1].split(',').forEach(kv => { const p = kv.split(':'); px[p[0].trim()] = +p[1]; });
+  // the archer cutout is drawn at 56 / 58 of the foot height inside its token (art-treasure tokenInner), so 56 vs 54 = same height
+  assert.ok(Math.abs(px.archer * 56 - px.foot * 58) <= 58, 'archer drawn as tall as the infantry ' + px.archer + ' / ' + px.foot);
+  assert.ok(px.horse >= 56 && px.horse <= 64, 'rider ~60 ' + px.horse);
 });
 
 test('V8 UI r3: no pile-ups — a bought figure on the carts / General steps to a free spot, off the forts; a clean row stays put', () => {

@@ -88,12 +88,12 @@ function sim(n, p1, p2, base) {
       out.firstGold[s].push(st.firstGoldRound == null ? 99 : st.firstGoldRound);
       out.firstBuy[s].push(st.firstBuyRound == null ? 99 : st.firstBuyRound);
       if (st.firstLootBuyRound != null && st.firstLootBuyRound <= 8) out.lootBuyBy8[s]++;
-      out.buys[s].push(st.buys.foot + st.buys.horse + st.buys.cart + st.buys.cannon);
+      out.buys[s].push(st.buys.foot + st.buys.horse + (st.buys.archer || 0) + (st.buys.cart || 0) + st.buys.cannon);
       out.banked[s].push(rs.banked[s]);
       out.bounty[s].push(st.bounty);
       out.purseEnd.push(rs.purse[s]); out.elixirEnd.push(rs.elixir[s]);
       out.elixirBuys[s].push(st.elixirBuys);
-      out.goldBuys[s].push(st.buys.foot + st.buys.horse + st.buys.cart + st.buys.cannon - st.elixirBuys);
+      out.goldBuys[s].push(st.buys.foot + st.buys.horse + (st.buys.archer || 0) + (st.buys.cart || 0) + st.buys.cannon - st.elixirBuys);
       out.crews += st.crews;
       out.guardsKilled += st.guardsKilled; out.guardsByCannon += st.guardsByCannon;
       out.cannonHp += st.dmgCannon; out.allHp += st.dmgCannon + st.dmgFight;

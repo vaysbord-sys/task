@@ -127,7 +127,8 @@
     var n = gunnersOf(rs, c).length;
     return n >= K().GUNNER.per ? 'ready' : n > 0 ? 'anchored' : 'silenced';
   }
-  /** where gunner i (0 = left, 1 = right of the barrel) of cannon c stands */
+  /** where gunner i of cannon c stands: GUNNER.dx across (i 0 left, 1 right; 0 = in line) and GUNNER.dy toward the own edge
+   *  (ADDENDUM 17: dx 0, dy −50 — one tile row straight behind the gun) */
   function gunnerSpot(c, i) {
     var G = K().GUNNER, H = K().FIELD.h;
     var dy = c.side === 'p2' ? -G.dy : G.dy;
@@ -915,7 +916,7 @@
     rs.units.forEach(function (u) { if (u.side === side) used[u.slot] = 1; });
     var L = K().SLOTS[type];
     for (var i = 0; i < L.length; i++) if (!used[L[i]]) return L[i];
-    var all = ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'N1', 'N2', 'B1', 'B2', 'R1', 'R2', 'Q'];
+    var all = ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'N1', 'N2', 'B1', 'B2', 'R1', 'R2', 'R3', 'R4', 'Q'];
     for (var j = 0; j < all.length; j++) if (!used[all[j]]) return all[j];
     return L[0];
   }

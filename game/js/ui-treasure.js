@@ -37,7 +37,7 @@
   function ART() { return BC.art8; }
   function h() { return BC.ui.h.apply(null, arguments); }
   function K() { return (BC.data && BC.data.TREASURE_V8) || {}; }
-  var UI0 = { tokenPx: { foot: 54, horse: 68, cart: 78, cannon: 74, gunner: 52, general: 64, gate: 56, sack: 34, wreck: 70 }, hitPx: 48, dragPx: 8, dblMs: 320,
+  var UI0 = { tokenPx: { foot: 54, archer: 56, horse: 60, cart: 78, cannon: 74, gunner: 52, general: 64, gate: 56, sack: 34, wreck: 70 }, hitPx: 48, dragPx: 8, dblMs: 320,
     holdMs: 220, pull: [20, 110], aimRange: [100, 666], aimDeg: 70, snap: 50, marchMs: 1100, aiMaxMs: 2600, idleHintMs: 6000, idleEveryMs: 9000,
     fightMs: 2300, buyHoldMs: 450, bubblesPerSideTurn: 1 };
   /** the UI knobs: UI0, with TREASURE_V8.UI timing values on top (token sizes stay the full-figure ones of BC.art8.SIZE) */
@@ -776,29 +776,35 @@
     });
     return out;
   }
-  /* r3 P0: the start reads as clear groups. The engine's back line (cannon, cart, cart, cannon on one row, the riders a short step
-     ahead) is too tight for the full-figure art: the carts overlapped each other and the General, and the enemy riders hid the
-     enemy carts. A figure still standing on its lineup spot is drawn at its HOME spot instead — the carts a step forward between
-     the gun groups, the riders out on the flanks (the centre one behind the line), the infantry one step ahead. Display only
-     (the engine, the AI and the balance keep the lineup); once a figure moves it is drawn where it is. */
-  // OWNER-FIX-2 ADDENDUM 11/13: chess-like formation — three straight rows near the own edge, even gaps, tight. Back rank =
-  // cavalry, middle = archers, front (toward centre) = infantry in the centre + a cannon on each flank; each gunner stands
-  // one step BEHIND its flank cannon. Display-only (the engine keeps its lineup); p2 mirrors in y.
-  var HOME = {
-    'H-L': [150, 130], 'H-C': [300, 130], 'H-R': [450, 130],
-    'A-L': [210, 215], 'A-R': [390, 215],
-    'CN-L': [70, 300], 'F-L': [165, 300], 'F-CL': [232, 300], 'F-C': [300, 300], 'F-CR': [368, 300], 'F-R': [435, 300], 'CN-R': [530, 300],
-    'G-L': [70, 248], 'G-R': [530, 248] };
+  /* OWNER-FIX-2 ADDENDUM 17: the start formation is the ENGINE lineup itself (TREASURE_V8.LINEUP): a chess formation on the
+     50 x 50 tile rows - row 1 the General + the 3 riders, row 2 the 4 archers + each gunner behind its gun, row 3 the 5
+     infantry + a cannon on each flank. No remap of positions any more (the old HOME table is gone). What homeOut still does
+     for a figure standing on its lineup spot:
+       - it is drawn on the General's line: the art draws each General a fixed step off its engine Camp (campSpot - the enemy
+         one a step lower so the heads stay on the field), and the whole start formation takes the same step, so row 1 reads
+         as ONE line with the General and every row keeps the tile pitch;
+       - it is marked `home`, so the pile-up passes (crewOut / spreadOut / freeSpots) leave the formation exactly as it is;
+       - no defending shield: the whole start formation stands next to its own Camp, and a shield on every figure is clutter.
+     Sizes (UI0.tokenPx): the archer is drawn as tall as the infantry (its cutout is drawn at 56 / 58 of the foot height inside
+     the token, so its token is 56 vs 54), the rider a little smaller (60). Display only; once a figure moves it is drawn where the engine has it. */
+  var HOME = {};
   function homeOut(out) {
-    var L = K().LINEUP || [], H = (K().FIELD || {}).h || 1000, rows = {};
+    var L = K().LINEUP || [], H = (K().FIELD || {}).h || 1000, C = K().CAMP || { x: 300, y: 25 }, rows = {}, dy = { p1: 0, p2: 0 };
     L.forEach(function (r) { rows[r.key] = r; });
+    ['p1', 'p2'].forEach(function (sd) {
+      var g = null;
+      out.forEach(function (e) { if (e.kind === 'general' && e.side === sd) g = e; });
+      if (!g) { try { g = ART().campSpot(sd); } catch (e) { g = null; } }
+      if (g) dy[sd] = g.y - (sd === 'p2' ? H - C.y : C.y);
+    });
     out.forEach(function (e) {
       if (e.kind !== 'unit' || e.inFort) return;
-      var key = String(e.id).split(':')[1], r = rows[key], hm = HOME[key];
-      if (!r || !hm) return;
+      var key = String(e.id).split(':')[1], r = rows[key];
+      if (!r) return;
       var ry = e.side === 'p2' ? H - r.y : r.y;
       if (Math.abs(e.x - r.x) > 0.5 || Math.abs(e.y - ry) > 0.5) return;
-      e.x = hm[0]; e.y = e.side === 'p2' ? H - hm[1] : hm[1]; e.home = true;
+      e.y = ry + (dy[e.side] || 0); e.home = true;
+      if (e.o) e.o.defend = false;
     });
   }
   /** r2: a gunner standing at its gun is drawn clear of the barrel — one each side, ~0.6 of the gun's width from its centre
@@ -807,7 +813,7 @@
     var byId = {}, ex = 10 / (S.sx || S.s), gp = tokPx('gunner'), at = [];
     out.forEach(function (e) { if (e.kind === 'unit') byId[e.id] = e; });
     out.forEach(function (e) {
-      if (e.kind !== 'unit' || e.type !== 'gunner' || e.home) return;   // start gunners are placed BEHIND the gun by HOME
+      if (e.kind !== 'unit' || e.type !== 'gunner' || e.home) return;   // start gunners already stand BEHIND the gun (the lineup)
       var u = TR().unit(S.ds, e.id), c = u && byId[u.cannon];
       if (!c || dist(e, c) > 90) return;
       at.push({ e: e, c: c });

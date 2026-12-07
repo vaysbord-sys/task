@@ -8,38 +8,54 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { TR, X, fresh, only, put, ok, why, pass } = require('./v8-treasure-helpers.js');
 
-test('lineup (BASH BATTLE): one figure = one unit — 2 cannons (1 gunner each), 2 archers, 3 riders, 5 infantry a side; p2 mirrored', () => {
+test('lineup (BASH BATTLE): one figure = one unit — 2 cannons (1 gunner each), 4 archers, 3 riders, 5 infantry a side; p2 mirrored', () => {
   const rs = fresh(1);
   for (const s of ['p1', 'p2']) {
     const us = TR.unitsOf(rs, s);
     const by = t => us.filter(u => u.type === t);
-    assert.equal(us.length, 14);
+    assert.equal(us.length, 16);
     assert.equal(by('cannon').length, 2);
     assert.equal(by('gunner').length, 2);
     assert.equal(by('cart').length, 0, 'no carts');
-    assert.equal(by('archer').length, 2);
+    assert.equal(by('archer').length, 4);
     assert.equal(by('horse').length, 3);
     assert.equal(by('foot').length, 5);
+    assert.equal(us.filter(TR.mobile).length, 12);
+    assert.ok(us.filter(TR.mobile).length < X.CAPS.units, 'room under the unit cap to buy');
     by('foot').forEach(u => { assert.equal(u.hp, X.HP.foot); assert.equal(u.hp, 1); assert.equal(TR.men(u), 1); });
     by('archer').forEach(u => { assert.equal(u.hp, X.HP.archer); assert.equal(u.hp, 1); assert.equal(TR.men(u), 1); });
     by('horse').forEach(u => { assert.equal(u.hp, X.HP.rider); assert.equal(u.hp, 2); assert.equal(TR.men(u), 1); });
     by('gunner').forEach(u => { assert.equal(u.hp, 1); assert.ok(TR.unit(rs, u.cannon).gunners.indexOf(u.id) >= 0); });
+    const sgn = s === 'p1' ? 1 : -1, back = s === 'p1' ? 0 : X.FIELD.h;
     by('cannon').forEach(c => {
       assert.equal(c.hp, X.HP.cannon);
       assert.equal(c.gunners.length, 1, 'one gunner per cannon');
       assert.equal(TR.cannonState(rs, c), 'ready');
       const g = TR.unit(rs, c.gunners[0]);
-      assert.equal(g.y, c.y, 'the gunner stands beside the barrel');
+      assert.equal(g.x, c.x, 'the gunner stands straight behind its gun');
+      assert.equal(sgn * (c.y - g.y), 50, 'one tile row behind (toward the own edge)');
+      assert.deepEqual(TR.gunnerSpot(c, 0), { x: g.x, y: g.y });
     });
-    // the back line, left to right: cannon, archer, archer, cannon
-    const back = us.filter(u => u.type === 'cannon' || u.type === 'archer').sort((a, b) => a.x - b.x).map(u => u.type);
-    assert.deepEqual(back, ['cannon', 'archer', 'archer', 'cannon']);
-    // the compact block ends well before the central castle row (gate y = 410): everything low on the own side
-    const sgn = s === 'p1' ? 1 : -1, gateY = s === 'p1' ? 410 : X.FIELD.h - 410;
-    us.forEach(u => assert.ok(sgn * (gateY - u.y) > 0, u.id + ' is below the castle row'));
-    // the front line (riders / infantry) stands ahead of the back line (cannons / archers)
-    const backY = by('archer')[0].y;
-    by('horse').concat(by('foot')).forEach(u => assert.ok(sgn * (u.y - backY) > 0));
+    // ADDENDUM 17: a chess formation on the 50 x 50 tile rows, counted from the own edge (tile-row centres 25 / 75 / 125)
+    const row = n => us.filter(u => u.y === back + sgn * (n * 50 - 25)).sort((a, b) => a.x - b.x);
+    assert.equal(row(1).length + row(2).length + row(3).length, 16, 'every figure stands on a tile-row centre of rows 1–3');
+    // row 1: the 3 riders, on the General's line (the Camp at the centre of that row)
+    assert.deepEqual(row(1).map(u => u.type), ['horse', 'horse', 'horse']);
+    assert.equal(rs.camps[s].y, back + sgn * 25); assert.equal(rs.camps[s].x, 300);
+    const r1 = row(1).map(u => u.x).concat([rs.camps[s].x]).sort((a, b) => a - b);
+    r1.slice(1).forEach((x, i) => assert.equal(x - r1[i], 100, 'row 1: even gaps (riders + General)'));
+    // row 2: the 4 archers between the 2 gunners, even gaps
+    assert.deepEqual(row(2).map(u => u.type), ['gunner', 'archer', 'archer', 'archer', 'archer', 'gunner']);
+    row(2).slice(1).forEach((u, i) => assert.equal(u.x - row(2)[i].x, 92, 'row 2: even gaps'));
+    // row 3: the 5 infantry in the centre, a cannon on each flank; infantry evenly spaced and centred
+    assert.deepEqual(row(3).map(u => u.type), ['cannon', 'foot', 'foot', 'foot', 'foot', 'foot', 'cannon']);
+    const f3 = by('foot').sort((a, b) => a.x - b.x);
+    f3.slice(1).forEach((u, i) => assert.equal(u.x - f3[i].x, 70, 'row 3: even infantry gaps'));
+    assert.equal(f3[2].x, 300, 'infantry centred');
+    // the whole army stands in the first 3 tile rows (the rest of the field is open to march up)
+    us.forEach(u => assert.ok(sgn * (u.y - back) <= 150, u.id + ' within 3 rows of the own edge'));
+    // left / right symmetric except the riders (3 riders + the General cannot be)
+    us.filter(u => u.type !== 'horse').forEach(u => assert.ok(us.some(o => o.type === u.type && o.y === u.y && o.x === 600 - u.x), u.id + ' has a mirror twin'));
   }
   X.LINEUP.forEach(row => {
     const a = TR.unit(rs, 'p1:' + row.key), b = TR.unit(rs, 'p2:' + row.key);
@@ -350,7 +366,7 @@ test('queries: shop (both currencies), targetsFor, pseudo, shim, result, value, 
   assert.ok(ts.some(t => t.target === 'camp:p2' && t.reachable === false));
   assert.equal(TR.pseudo(rs, 'p1:K').general, true);
   assert.equal(TR.pseudo(rs, 'gate:big:p1').guards, 0, 'castles are unguarded');
-  assert.equal(TR.shim(rs).board.length, 30); // 14 units a side + 2 camps
+  assert.equal(TR.shim(rs).board.length, 34); // 16 units a side + 2 camps
   assert.equal(TR.result(rs), null);
   assert.equal(TR.value(rs, 'p1'), TR.value(rs, 'p2'));
   assert.deepEqual(TR.CANNON_STATES, ['ready', 'silenced']);

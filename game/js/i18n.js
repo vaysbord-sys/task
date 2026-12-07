@@ -1594,7 +1594,7 @@
     ['tr.reject.carrying', 'Carriers don\'t attack', 'Носильщики не атакуют'],
     ['tr.reject.acted', 'Already fought this turn', 'Уже бился в этот ход'],
     ['tr.reject.gold', 'Not enough gold', 'Не хватает золота'],
-    ['tr.reject.cap', 'Twelve troops at most', 'Не больше двенадцати бойцов'],
+    ['tr.reject.cap', 'Fourteen troops at most', 'Не больше четырнадцати бойцов'],
     ['tr.reject.cannonCap', 'Three cannons at most', 'Не больше трёх пушек'],
     ['tr.reject.full', 'No room at the base', 'На базе нет места'],
     ['tr.reject.input', 'Not now', 'Сейчас нельзя'],
