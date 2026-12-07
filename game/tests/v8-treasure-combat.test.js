@@ -82,26 +82,26 @@ test('riders: 2 hits, one figure; power 2 in the open; the spear wall (≥ 3 foo
   assert.equal(pv.spear, false); assert.equal(pv.aF, 2); assert.equal(pv.dF, 1);
 });
 
-test('gates: guards fight as a stack, riders count 1, the gate cap, terrain big +4 / small +2', () => {
+test('gates: an enemy-held fort is defended by its holders, the gate cap, terrain big +4 / small +2', () => {
   const rs = fresh(2);
-  only(rs, ['p1:H-L', 'p1:F-L']);
-  const g = TR.island(rs, 'big').gates.p1;
-  put(rs, 'p1:H-L', g.x, g.y - 60); put(rs, 'p1:F-L', 30, 30);
+  only(rs, ['p1:H-L', 'p2:F-L', 'p2:F-R']);
+  const big = TR.island(rs, 'big'); big.owner = 'p2';
+  put(rs, 'p2:F-L', big.x, big.y); put(rs, 'p2:F-R', big.x + 20, big.y); // two foot hold the castle
+  const g = big.gates.p1;
+  put(rs, 'p1:H-L', g.x, g.y - 60);
   let pv = TR.preview(rs, 'p1:H-L', 'gate:big');
-  assert.equal(pv.aF, 1); assert.equal(pv.dF, 2); assert.equal(pv.terrain, X.TERRAIN.big); assert.equal(pv.gate, true);
-  const w = TR.island(rs, 'w').gates.p1;
-  put(rs, 'p1:H-L', w.x, w.y - 60);
+  assert.equal(pv.aF, 1); assert.ok(pv.dF >= 2); assert.equal(pv.terrain, X.TERRAIN.big); assert.equal(pv.gate, true);
+  const w = TR.island(rs, 'w'); w.owner = 'p2'; put(rs, 'p2:F-L', w.x, w.y);
+  put(rs, 'p1:H-L', w.gates.p1.x, w.gates.p1.y - 60);
   pv = TR.preview(rs, 'p1:H-L', 'gate:w');
-  assert.equal(pv.dF, 1); assert.equal(pv.terrain, X.TERRAIN.small);
+  assert.equal(pv.terrain, X.TERRAIN.small);
   // the cap: a crowd at a gate counts at most CAP.gate
   const r2 = fresh(3);
-  r2.purse.p1 = 99;
+  const b2 = TR.island(r2, 'big'); b2.owner = 'p2'; put(r2, 'p2:F-L', b2.x, b2.y); put(r2, 'p2:F-R', b2.x + 20, b2.y);
   r2.units.filter(u => u.side === 'p1' && TR.mobile(u)).forEach((u, i) => { u.x = 240 + (i % 5) * 30; u.y = 340 + Math.floor(i / 5) * 20; });
-  const cart = TR.unit(r2, 'p1:CT-L');
-  const p2 = TR.preview(r2, 'p1:CT-L', 'gate:big');
-  assert.ok(p2.joinA.length >= 5);
+  const p2 = TR.preview(r2, 'p1:F-L', 'gate:big');
+  assert.ok(p2.joinA.length >= 4);
   assert.ok(p2.aF <= X.CAP.gate);
-  assert.ok(cart);
 });
 
 test('the Camp: the General + helpers, riders count 1, camp terrain until SUDDEN, then campLate', () => {
@@ -133,9 +133,9 @@ test('joiners: once per turn (the attacker acts, a defender helps once), greedy 
   assert.ok(pv0.joinA.indexOf('p1:F-C') >= 0, 'the first command takes the shared helper');
 });
 
-test('kill bounty: the winner of a melee earns BOUNTY per kill; guards killed pay too; kills by NPC guards pay no one', () => {
+test('kill bounty: the winner of a melee earns BOUNTY per kill into the purse, not the banked loot', () => {
   const v = firstSeed(1, 120, s => {
-    const rs = fresh(s);
+    const rs = fresh(s); rs.manual = false;
     only(rs, ['p1:F-L', 'p1:F-CL', 'p1:F-C', 'p2:F-R']);
     put(rs, 'p1:F-L', 300, 400); put(rs, 'p1:F-CL', 360, 380); put(rs, 'p1:F-C', 240, 380); put(rs, 'p2:F-R', 300, 460);
     const p0 = rs.purse.p1;
@@ -148,67 +148,27 @@ test('kill bounty: the winner of a melee earns BOUNTY per kill; guards killed pa
   assert.equal(b.side, 'p1'); assert.equal(b.kind, 'foot'); assert.equal(b.gold, X.BOUNTY.foot);
   assert.equal(v.rs.stats.p1.bounty, X.BOUNTY.foot);
   assert.equal(v.rs.banked.p1, 0, 'a bounty goes to the purse, not the banked loot');
-  const g = firstSeed(1, 120, s => {
-    const rs = fresh(s);
-    only(rs, ['p1:H-L', 'p1:F-L', 'p1:F-CL']);
-    const isl = TR.island(rs, 'w');
-    put(rs, 'p1:H-L', isl.gates.p1.x, isl.gates.p1.y - 60); put(rs, 'p1:F-L', isl.gates.p1.x + 40, isl.gates.p1.y - 70); put(rs, 'p1:F-CL', 30, 30);
-    const ev = ok(rs, { kind: 'attack', id: 'p1:H-L', target: 'gate:w' }).concat(ok(rs, { kind: 'endTurn' }));
-    const f = ev.find(e => e.t === 'fight');
-    return f && f.winner === 'att' ? ev : null;
-  });
-  const gb = g.filter(e => e.t === 'bounty');
-  assert.ok(gb.length && gb.every(e => e.kind === 'guard' && e.side === 'p1'));
-  const lost = firstSeed(1, 120, s => {
-    const rs = fresh(s);
-    only(rs, ['p1:F-L', 'p2:F-R']);
-    const isl = TR.island(rs, 'big');
-    put(rs, 'p1:F-L', isl.gates.p1.x, isl.gates.p1.y - 60); put(rs, 'p2:F-R', 30, 970);
-    const ev = ok(rs, { kind: 'attack', id: 'p1:F-L', target: 'gate:big' }).concat(ok(rs, { kind: 'endTurn' }));
-    return ev.some(e => e.t === 'casualty' && e.id === 'p1:F-L' && e.killed) ? ev : null;
-  });
-  assert.ok(lost);
-  assert.ok(!lost.some(e => e.t === 'bounty'), 'no one is paid for a unit the guards killed');
 });
 
-test('a cart destroyed in melee offloads its 4 passengers as infantry', () => {
-  const v = firstSeed(1, 200, s => {
-    const rs = fresh(s);
-    only(rs, ['p1:H-L', 'p1:H-C', 'p1:H-R', 'p1:F-L', 'p2:CT-L']);
-    put(rs, 'p2:CT-L', 300, 460); TR.unit(rs, 'p2:CT-L').hp = 1;
-    put(rs, 'p1:H-L', 300, 400); put(rs, 'p1:H-C', 240, 390); put(rs, 'p1:H-R', 360, 390); put(rs, 'p1:F-L', 300, 340);
-    const ev = ok(rs, { kind: 'attack', id: 'p1:H-L', target: 'p2:CT-L' }).concat(ok(rs, { kind: 'endTurn' }));
-    return ev.find(e => e.t === 'wreck') ? { rs, ev } : null;
-  });
-  assert.ok(v);
-  const w = v.ev.find(e => e.t === 'wreck');
-  assert.equal(w.crew.length, X.PASSENGERS);
-  w.crew.forEach(id => { const u = TR.unit(v.rs, id); assert.equal(u.type, 'foot'); assert.equal(u.side, 'p2'); });
-  assert.ok(v.ev.some(e => e.t === 'bounty' && e.kind === 'cart' && e.side === 'p1'));
-  assert.equal(v.ev.find(e => e.t === 'fight').wrecked, true);
-});
-
-test('a gate win: enter, capture, the far guards surrender', () => {
-  const v = firstSeed(1, 80, s => {
-    const rs = fresh(s);
-    only(rs, ['p1:H-L', 'p1:F-L', 'p2:CN-L']);
-    const isl = TR.island(rs, 'w'); isl.guards.p1 = 1;
-    put(rs, 'p1:H-L', isl.gates.p1.x, isl.gates.p1.y - 60);
+test('a gate win over an enemy holder: enter and capture the fort', () => {
+  const v = firstSeed(1, 120, s => {
+    const rs = fresh(s); rs.manual = false;
+    only(rs, ['p1:H-L', 'p1:F-L', 'p2:F-R']);
+    const isl = TR.island(rs, 'w'); isl.owner = 'p2'; put(rs, 'p2:F-R', isl.x, isl.y); // one foot holds the small fort
+    put(rs, 'p1:H-L', isl.gates.p1.x, isl.gates.p1.y - 60); put(rs, 'p1:F-L', isl.gates.p1.x + 40, isl.gates.p1.y - 70);
     const ev = ok(rs, { kind: 'attack', id: 'p1:H-L', target: 'gate:w' }).concat(ok(rs, { kind: 'endTurn' }));
     return ev.find(e => e.t === 'capture') ? { rs, ev } : null;
   });
   assert.ok(v);
   const isl = TR.island(v.rs, 'w');
   assert.equal(isl.owner, 'p1');
-  assert.equal(isl.guards.p2, 0);
   assert.ok(v.ev.some(e => e.t === 'enter'));
-  assert.ok(v.ev.some(e => e.t === 'surrender'));
 });
 
-test('walk-in: a fort with no guards left is entered and captured without a fight', () => {
+test('walk-in: an unguarded fort is entered and captured without a fight', () => {
   const rs = fresh(5);
   only(rs, ['p1:H-L', 'p2:CN-L']);
-  const isl = TR.island(rs, 'w'); isl.guards.p1 = 0;
+  const isl = TR.island(rs, 'w');
   put(rs, 'p1:H-L', isl.gates.p1.x, isl.gates.p1.y - 60);
   const pv = TR.preview(rs, 'p1:H-L', 'gate:w');
   assert.equal(pv.walkIn, true); assert.equal(pv.win, 1);

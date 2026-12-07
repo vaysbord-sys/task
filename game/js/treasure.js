@@ -44,17 +44,17 @@
 
   var SIDES = ['p1', 'p2'];
   var WINGS = ['L', 'C', 'R'];
-  var TYPES = ['cart', 'horse', 'foot', 'cannon'];            // buyable (a bought cannon comes with its two gunners)
-  var KINDS = ['cart', 'horse', 'foot', 'cannon', 'gunner'];  // every unit type on the field
+  var TYPES = ['horse', 'foot', 'archer', 'cannon'];            // buyable (a bought cannon comes with its single gunner)
+  var KINDS = ['horse', 'foot', 'archer', 'cannon', 'gunner'];  // every unit type on the field (BASH BATTLE: no carts)
   var PAYS = ['gold', 'elixir'];
   var WHYS = ['turn', 'over', 'unit', 'fresh', 'fired', 'carrying', 'acted', 'target', 'reload', 'moved', 'range', 'gold', 'elixir',
-    'cap', 'cannonCap', 'crew', 'anchored', 'input'];
+    'cap', 'cannonCap', 'crew', 'anchored', 'budget', 'input'];
   var REASONS = ['camp', 'rout', 'limitCamp', 'limitCastle', 'limitGold', 'limitValue', 'draw', 'surrender'];
   var EVENTS = ['turnStart', 'turnEnd', 'order', 'move', 'zoc', 'buy', 'fire', 'damage', 'fight', 'casualty', 'retreat', 'enter',
     'capture', 'surrender', 'wreck', 'load', 'unload', 'drop', 'pickup', 'campHit', 'walls', 'drums', 'overtime',
     'routed', 'over', 'reject', 'bounty', 'elixir', 'crew', 'anchored', 'silenced', 'cannonWreck'];
-  var CANNON_STATES = ['ready', 'anchored', 'silenced'];
-  var LETTER = { foot: 'F', horse: 'H', cart: 'CT', cannon: 'CN', gunner: 'G' };
+  var CANNON_STATES = ['ready', 'silenced'];                    // one gunner per cannon: ready (gunner alive) or silenced
+  var LETTER = { foot: 'F', horse: 'H', archer: 'A', cannon: 'CN', gunner: 'G' };
 
   function other(s) { return s === 'p1' ? 'p2' : 'p1'; }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -76,20 +76,40 @@
   function capacity(u) {
     var C = K().CARRY;
     if (u.type === 'foot') return C.foot * u.hp;
+    if (u.type === 'archer') return (C.archer || 0) * u.hp;
     if (u.type === 'horse') return C.rider * men(u);
     if (u.type === 'cart') return C.cart;
     return 0;
   }
-  function footMen(u) { return u.type === 'foot' || u.type === 'cart' || u.type === 'gunner' ? u.hp : 0; }
-  /** fight power of a unit: rider 2 in the open (open = true), else 1; foot / gunner 1; a cart POWER.cart (its passengers fight
-   *  cramped from the cart box); cannons 0 */
+  function footMen(u) { return u.type === 'foot' || u.type === 'archer' || u.type === 'cart' || u.type === 'gunner' ? u.hp : 0; }
+  /** fight power of a unit: rider 2 in the open (open = true), else 1; foot / archer / gunner 1; cannons 0 */
   function power(u, open) {
     var P = K().POWER;
     if (u.type === 'foot') return P.foot * u.hp;
+    if (u.type === 'archer') return (P.archer != null ? P.archer : 1) * u.hp;
     if (u.type === 'gunner') return P.gunner * u.hp;
     if (u.type === 'cart') return u.hp > 0 ? (P.cart != null ? P.cart : P.crew * u.hp) : 0;
     if (u.type === 'horse') return men(u) * (open ? P.rider : P.riderBlocked);
     return 0;
+  }
+  /** is this a ranged weapon unit (cannon or archer)? */
+  function weapon(u) { return u && (u.type === 'cannon' || u.type === 'archer'); }
+  function weaponKnob(u) { return u.type === 'archer' ? K().ARCHER : K().CANNON; }
+  /** the hp a fresh unit of this type starts with (for the wounded flag) */
+  function startHp(type) { var H = K().HP; return type === 'horse' ? H.rider : type === 'cannon' ? H.cannon : H[type] != null ? H[type] : 1; }
+  /** rank from wins, reusing the earlier modes' chevron thresholds (COMBAT_V2.rankXp: total wins for rank r = floor((r+1)²/4)):
+   *  0 wins → 0, 1 → 1, 2 → 2, 4 → 3, 6 → 4, 9 → 5 …  (chevrons = the returned rank, capped at 5) */
+  function rankXp(r) { var C = BC.data && BC.data.COMBAT_V2; return C && C.rankXp ? C.rankXp(r) : Math.floor((r + 1) * (r + 1) / 4); }
+  function rankOf(wins) { var r = 0; wins = wins | 0; while (r < 5 && rankXp(r + 1) <= wins) r++; return r; }
+  /** wounded = below full hp (a hit taken but still standing); only riders / cannons are ever wounded (1-hit units die) */
+  function wounded(u) { return u.hp > 0 && u.hp < startHp(u.type); }
+  /** defending (shield): garrisoning an owned castle, or holding near the own Camp with no attack order */
+  function defending(rs, u) {
+    if (!mobile(u) || carrying(u)) return false;
+    var isl = islandAt(rs, u);
+    if (isl && isl.owner === u.side) return true;
+    var atk = u.order && u.order.kind === 'attack';
+    return !atk && dist(u, rs.camps[u.side]) <= (K().DEFEND_R || 150);
   }
   /** the living gunners of a cannon (left first) */
   function gunnersOf(rs, c) {
@@ -172,11 +192,11 @@
   }
   function blankStats() {
     return { fights: 0, won: 0, lost: 0, clashes: 0, kills: 0, losses: 0, shots: 0, hits: 0, cannonKills: 0, guardsKilled: 0,
-      guardsByCannon: 0, goldBanked: 0, firstGoldRound: null, buys: { foot: 0, horse: 0, cart: 0, cannon: 0 }, firstBuyRound: null,
+      guardsByCannon: 0, goldBanked: 0, firstGoldRound: null, buys: { foot: 0, horse: 0, archer: 0, cannon: 0 }, firstBuyRound: null,
       captures: { island: 0 }, cannonsWrecked: 0, campHits: 0, heroes: {},
       // extras for the sim / results: damage dealt by cannon vs by melee (hp, guards, camp), gold spent, first loot-funded buy,
       // kill bounty earned, elixir buys, re-crews
-      dmgCannon: 0, dmgFight: 0, spent: 0, firstLootBuyRound: null, bounty: 0, elixirSpent: 0, elixirBuys: 0, crews: 0 };
+      dmgCannon: 0, dmgArcher: 0, dmgFight: 0, spent: 0, firstLootBuyRound: null, bounty: 0, elixirSpent: 0, elixirBuys: 0, crews: 0 };
   }
   // ---------------------------------------------------------------- art keys (the UI draws one cutout per unit)
   function culture(army) { var X = K(); return (X.CULTURE && X.CULTURE[army]) || 'jp'; }
@@ -191,6 +211,7 @@
   function dressUnit(rs, u) {
     var A = artSet(rs, u.side);
     if (u.type === 'foot') u.art = artPick(rs, u.side, 'foot');
+    else if (u.type === 'archer') u.art = artPick(rs, u.side, 'archer');
     else if (u.type === 'gunner') u.art = artPick(rs, u.side, 'gunner');
     else if (u.type === 'horse') { u.art = artPick(rs, u.side, 'rider'); u.mount = A.mount; }
     else if (u.type === 'cannon') u.art = A.cannon;
@@ -206,7 +227,7 @@
   }
   function mkUnit(rs, row, side, uid) {
     var u = { id: row.id || (side + ':' + row.key), uid: uid, side: side, type: row.type, wing: row.wing, army: rs.cfg.armies[side],
-      slot: row.slot, x: row.x, y: row.y, hp: row.hp, gold: 0, art: row.art || null,
+      slot: row.slot, x: row.x, y: row.y, hp: row.hp, gold: 0, art: row.art || null, wins: row.wins || 0,
       order: null, acted: false, helped: false, firedRound: -9, movedRound: -9, spawnRound: row.spawnRound || 0 };
     if (row.type === 'cannon') u.gunners = (row.gunners || []).slice();
     if (row.type === 'gunner') u.cannon = row.cannon || null;
@@ -224,6 +245,9 @@
     var H = X.FIELD.h, campHp = X.HP.camp;
     var rs = {
       v: 8, cfg: c, diceSeed: RNG().hash32(seed, 1, 0), aiSeed: RNG().hash32(seed, 2, 0), k: 0, round: 1, side: 'p1', ply: 0,
+      // BASH BATTLE manual action budget: manual = true enforces TURNS move caps (BUDGET.move). acts/actIds track this turn's
+      // distinct moved units by type (reset each startTurn). Set manual = false to bypass (isolated rule tests).
+      manual: cfg.manual !== false, acts: { horse: 0, foot: 0, archer: 0 }, actIds: {},
       phase: 'plan', purse: { p1: X.GOLD.start, p2: X.GOLD.start + (X.GOLD.P2_BONUS || 0) }, banked: { p1: 0, p2: 0 },
       elixir: { p1: X.ELIXIR.start, p2: X.ELIXIR.start + (X.ELIXIR.P2_BONUS || 0) }, artN: { p1: {}, p2: {} },
       camps: { p1: { x: X.CAMP.x, y: X.CAMP.y, hp: campHp, general: 'p1:K' }, p2: { x: X.CAMP.x, y: H - X.CAMP.y, hp: campHp, general: 'p2:K' } },
@@ -478,31 +502,35 @@
   }
   function fireWhy(rs, side, cid, target) {
     var c = unit(rs, cid);
-    if (!c || c.side !== side || c.type !== 'cannon') return 'unit';
+    if (!c || c.side !== side || !weapon(c)) return 'unit';
     if (fresh(rs, c)) return 'fresh';
-    if (!crewed(rs, c)) return 'crew';
-    if (rs.round - c.firedRound < K().CANNON.reload) return 'reload';
-    if (c.movedRound === rs.round) return 'moved';
+    if (c.type === 'cannon') {
+      if (!crewed(rs, c)) return 'crew';
+      if (c.movedRound === rs.round) return 'moved'; // a cannon fires OR moves (an archer may do both)
+    }
+    if (rs.round - c.firedRound < weaponKnob(c).reload) return 'reload';
     var T = parseTarget(rs, target);
-    if (!fireTargetOk(rs, side, T)) return 'target';
+    if (!fireTargetOk(rs, side, T, c)) return 'target';
     var so = shotOdds(rs, cid, target);
     if (!so.inRange) return 'range';
     return null;
   }
-  function fireTargetOk(rs, side, T) {
+  function fireTargetOk(rs, side, T, weap) {
     if (!attackTargetOk(rs, side, T)) return false;
     if (T.kind === 'gate') {
+      if (weap && weap.type === 'archer') return false; // archers strike units only, never gates / camp
       var isl = T.island;
       if (isl.owner === 'npc') return isl.guards[side] > 0;
       return holders(rs, isl, isl.owner).length > 0;
     }
+    if (T.kind === 'camp') return !(weap && weap.type === 'archer');
     return true;
   }
   /** the price of a unit in a currency (pay 'gold' — the default — or 'elixir') */
   function priceOf(type, pay) { var X = K(); return pay === 'elixir' ? X.PRICE_ELIXIR[type] : X.PRICE[type]; }
   function buyWhy(rs, side, type, pay) {
     var X = K();
-    if (!X.PRICE[type] || (pay != null && PAYS.indexOf(pay) < 0)) return 'input';
+    if (TYPES.indexOf(type) < 0 || !X.PRICE[type] || (pay != null && PAYS.indexOf(pay) < 0)) return 'input';
     if (pay === 'elixir') { if (rs.elixir[side] < X.PRICE_ELIXIR[type]) return 'elixir'; }
     else if (rs.purse[side] < X.PRICE[type]) return 'gold';
     var mine = unitsOf(rs, side);
@@ -527,13 +555,70 @@
     if (dist(u, c) > K().CONTACT) return 'range';
     return null;
   }
+  // ---------------------------------------------------------------- BASH BATTLE manual action budget
+  function moveCap(type) { var B = K().BUDGET; return B && B.move && B.move[type] != null ? B.move[type] : 0; }
+  /** the units a move / attack order would (re)locate this turn (the mobile ones, or the cannons of an all-cannon order) */
+  function movedBy(rs, side, ids, target) {
+    var us = orderUnits(rs, side, ids) || [];
+    var allCannon = us.length && us.every(function (u) { return u.type === 'cannon'; });
+    return allCannon ? us : us.filter(mobile);
+  }
+  /** would relocating `units` now exceed the per-turn move budget (manual mode only)? → 'budget' | null */
+  function budgetWhy(rs, units) {
+    if (!rs.manual) return null;
+    var need = {};
+    for (var i = 0; i < units.length; i++) {
+      var u = units[i];
+      if (rs.actIds && rs.actIds[u.uid]) continue;           // already moved this turn → re-ordering is free
+      need[u.type] = (need[u.type] || 0) + 1;
+      if (((rs.acts && rs.acts[u.type]) || 0) + need[u.type] > moveCap(u.type)) return 'budget';
+    }
+    return null;
+  }
+  /** spend the move budget for each of `units` not yet counted this turn */
+  function markMoved(rs, units) {
+    if (!rs.acts) { rs.acts = { horse: 0, foot: 0, archer: 0 }; rs.actIds = {}; }
+    units.forEach(function (u) {
+      if (rs.actIds[u.uid]) return;
+      rs.actIds[u.uid] = u.type;
+      rs.acts[u.type] = (rs.acts[u.type] || 0) + 1;
+    });
+  }
+  /** free the move budget a unit held (on 'stop') */
+  function unmark(rs, u) {
+    if (!rs.actIds || !rs.actIds[u.uid]) return;
+    var t = rs.actIds[u.uid]; delete rs.actIds[u.uid];
+    if (rs.acts && rs.acts[t] > 0) rs.acts[t]--;
+  }
+  /** the turn's budget for the UI: { move: { horse:{cap,used,left}, … }, fire: { cannon, archer } } */
+  function budget(rs, side) {
+    side = side || rs.side;
+    var B = K().BUDGET, mv = {}, you = side === rs.side;
+    Object.keys(B.move).forEach(function (t) {
+      var used = you ? ((rs.acts && rs.acts[t]) || 0) : 0;
+      mv[t] = { cap: B.move[t], used: used, left: Math.max(0, B.move[t] - used) };
+    });
+    return { manual: !!rs.manual, side: side, move: mv, fire: { cannon: B.fire.cannon, archer: B.fire.archer } };
+  }
+  /** can this unit still be (re)ordered to move / attack this turn under the budget? */
+  function canAct(rs, id) {
+    var u = unit(rs, id); if (!u || u.side !== rs.side || rs.over) return false;
+    if (!mobile(u)) return false;
+    if (!rs.manual || (rs.actIds && rs.actIds[u.uid])) return true;
+    return ((rs.acts && rs.acts[u.type]) || 0) < moveCap(u.type);
+  }
+
   function check(rs, input) {
     if (!input || typeof input !== 'object') return 'input';
     var side = inputSide(rs, input);
     if (rs.over) return 'over';
     if (side !== rs.side) return 'turn';
     switch (input.kind) {
-      case 'order': return orderWhy(rs, side, input.ids, input.target);
+      case 'order': {
+        var ow = orderWhy(rs, side, input.ids, input.target);
+        if (ow) return ow;
+        return budgetWhy(rs, movedBy(rs, side, input.ids, input.target));
+      }
       case 'attack': {
         var u = unit(rs, input.id);
         if (!u || u.side !== side) return 'unit';
@@ -542,7 +627,7 @@
         if (carrying(u)) return 'carrying';
         if (u.acted) return 'acted';
         if (!attackTargetOk(rs, side, parseTarget(rs, input.target))) return 'target';
-        return null;
+        return budgetWhy(rs, [u]);
       }
       case 'stop': {
         if (!Array.isArray(input.ids) || !input.ids.length) return 'unit';
@@ -568,7 +653,7 @@
     switch (input.kind) {
       case 'order': doOrder(rs, side, input.ids, input.to, input.target, out); break;
       case 'attack': doOrder(rs, side, [input.id], null, input.target, out); break;
-      case 'stop': input.ids.forEach(function (id) { var u = unit(rs, id); u.order = null; ev(rs, out, { t: 'order', id: id, order: null }); }); break;
+      case 'stop': input.ids.forEach(function (id) { var u = unit(rs, id); u.order = null; unmark(rs, u); ev(rs, out, { t: 'order', id: id, order: null }); }); break;
       case 'fire': doFire(rs, side, input.cannon, input.target, out); break;
       case 'buy': doBuy(rs, side, input.unit, input.wing, input.pay === 'elixir' ? 'elixir' : 'gold', out); break;
       case 'crew': doCrew(rs, side, input.cannon, input.id, out); break;
@@ -621,6 +706,7 @@
     ids = us.map(function (u) { return u.id; });
     var allCannon = us.every(function (u) { return u.type === 'cannon'; });
     var act = allCannon ? us : us.filter(mobile);
+    markMoved(rs, act);
     if (target == null) {
       formation(rs, ids, to).forEach(function (f) {
         var u = unit(rs, f.id);
@@ -644,25 +730,30 @@
 
   // ---------------------------------------------------------------- cannon
   function shotOdds(rs, cid, target) {
-    var X = K().CANNON, c = unit(rs, cid);
+    var c = unit(rs, cid);
     var T = typeof target === 'string' ? parseTarget(rs, target) : target;
     if (!c || !T) return { d: 0, base: 0, mods: 0, p: 0, inRange: false };
+    var X = weaponKnob(c), isArcher = c.type === 'archer';
     var side = c.side, tp = targetPoint(rs, side, T), d = dist(c, tp);
-    var base = Math.min(X.max, Math.floor((12000 - X.k * d) / 100)), mods = 0;
+    var base0 = X.base0 != null ? X.base0 : 12000;
+    var base = Math.min(X.max, Math.floor((base0 - X.k * d) / 100)), mods = 0;
     var cover = false;
-    if (T.kind === 'gate') cover = true;
-    else if (T.kind === 'unit' && islandAt(rs, T.unit)) cover = true;
-    if (cover) mods += X.cover;
-    if (T.kind === 'unit' && T.unit.type === 'cart') mods += X.cart;
-    if (T.kind === 'gate' && T.island.owner === 'npc') mods += X.guard || 0;
-    return { d: d, base: base, mods: mods, p: clamp(base + mods, X.min, X.cap), inRange: d <= X.range, cover: cover, cart: T.kind === 'unit' && T.unit.type === 'cart' };
+    // archer: a plain ranged strike — no cover / cart / guard maths
+    if (!isArcher) {
+      if (T.kind === 'gate') cover = true;
+      else if (T.kind === 'unit' && islandAt(rs, T.unit)) cover = true;
+      if (cover) mods += X.cover;
+      if (T.kind === 'unit' && T.unit.type === 'cart') mods += X.cart;
+      if (T.kind === 'gate' && T.island.owner === 'npc') mods += X.guard || 0;
+    }
+    return { d: d, base: base, mods: mods, p: clamp(base + mods, X.min, X.cap), inRange: d <= X.range, cover: cover, cart: !isArcher && T.kind === 'unit' && T.unit.type === 'cart' };
   }
   function fireTargets(rs, cid) {
     var c = unit(rs, cid); if (!c) return [];
     var side = c.side, out = [];
     function add(t) {
       var T = parseTarget(rs, t);
-      if (!fireTargetOk(rs, side, T)) return;
+      if (!fireTargetOk(rs, side, T, c)) return;
       var so = shotOdds(rs, cid, T);
       if (!so.inRange) return;
       var p = targetPoint(rs, side, T);
@@ -670,33 +761,34 @@
     }
     // every enemy figure: the gun itself (its own HP) and each gunner are separate targets
     rs.units.forEach(function (u) { if (u.side !== side) add(u.id); });
-    rs.islands.forEach(function (isl) { add('gate:' + isl.id); });
+    rs.islands.forEach(function (isl) { add('gate:' + isl.id); });  // skipped for archers by fireTargetOk
     add('camp:' + other(side));
     return out;
   }
   function canFire(rs, cid) {
     var c = unit(rs, cid);
-    if (!c || c.type !== 'cannon') return 'unit';
+    if (!c || !weapon(c)) return 'unit';
     if (rs.over) return 'over';
     if (c.side !== rs.side) return 'turn';
     if (fresh(rs, c)) return 'fresh';
-    if (!crewed(rs, c)) return 'crew';
-    if (rs.round - c.firedRound < K().CANNON.reload) return 'reload';
+    if (c.type === 'cannon' && !crewed(rs, c)) return 'crew';
+    if (rs.round - c.firedRound < weaponKnob(c).reload) return 'reload';
     return null;
   }
   function doFire(rs, side, cid, target, out) {
     var c = unit(rs, cid), T = parseTarget(rs, target), so = shotOdds(rs, cid, T);
+    var by = c.type === 'archer' ? 'archer' : 'cannon';
     var r = RNG().hash32((rs.diceSeed ^ 0xCA77) >>> 0, rs.ply, rs.k++) % 100, hit = r < so.p;
     c.firedRound = rs.round; c.order = null;
     var st = rs.stats[side];
     st.shots++;
-    ev(rs, out, { t: 'fire', cannon: cid, target: target, d: Math.round(so.d), p: so.p, roll: r, hit: hit });
+    ev(rs, out, { t: 'fire', cannon: cid, weapon: by, target: target, d: Math.round(so.d), p: so.p, roll: r, hit: hit });
     if (!hit) return;
     st.hits++;
-    st.dmgCannon++;
+    if (by === 'archer') st.dmgArcher++; else st.dmgCannon++;
     if (T.kind === 'camp') {
       var cp = rs.camps[T.side]; cp.hp = Math.max(0, cp.hp - 1); st.campHits++;
-      ev(rs, out, { t: 'damage', target: target, by: 'cannon', hits: 1, hp: cp.hp, killed: cp.hp <= 0 });
+      ev(rs, out, { t: 'damage', target: target, by: by, hits: 1, hp: cp.hp, killed: cp.hp <= 0 });
       ev(rs, out, { t: 'campHit', side: T.side, hp: cp.hp, by: cid });
       if (cp.hp <= 0) finish(rs, side, 'camp', out);
       return;
@@ -706,7 +798,7 @@
       if (isl.owner === 'npc') {
         isl.guards[side] = Math.max(0, isl.guards[side] - 1); st.guardsKilled++; st.guardsByCannon++; st.kills++; st.cannonKills++;
         hero(rs, side, c.slot).kills++;
-        ev(rs, out, { t: 'damage', target: target, by: 'cannon', hits: 1, hp: isl.guards[side], killed: isl.guards[side] <= 0 });
+        ev(rs, out, { t: 'damage', target: target, by: by, hits: 1, hp: isl.guards[side], killed: isl.guards[side] <= 0 });
         bounty(rs, side, 'guard', 1, target, out);
         return;
       }
@@ -717,7 +809,7 @@
     u.hp = Math.max(0, u.hp - 1);
     var lost = u.type === 'cart' || u.type === 'cannon' ? (u.hp <= 0 ? 1 : 0) : before - men(u);
     st.kills += lost; st.cannonKills += lost; rs.stats[u.side].losses += lost; hero(rs, side, c.slot).kills += lost;
-    ev(rs, out, { t: 'damage', target: u.id, by: 'cannon', hits: 1, hp: u.hp, killed: u.hp <= 0 });
+    ev(rs, out, { t: 'damage', target: u.id, by: by, hits: 1, hp: u.hp, killed: u.hp <= 0 });
     if (u.hp <= 0) killUnit(rs, u, side, cid, out);
   }
   /** a unit at 0 hp leaves the field: the killer's bounty, then a cart offloads its passengers, a cannon is wrecked (its gunners
@@ -854,7 +946,7 @@
     var p = type === 'cannon' ? spawnPoint(rs, side, X.EMPLACE.concat(X.SPAWN)) : spawnPoint(rs, side, X.SPAWN);
     var w = WINGS.indexOf(wing) >= 0 ? wing : fewestWing(rs, side);
     var uid = rs.nextUid++;
-    var hp = type === 'foot' ? X.HP.foot : type === 'horse' ? X.HP.rider : type === 'cart' ? X.HP.cart : X.HP.cannon;
+    var hp = type === 'foot' ? X.HP.foot : type === 'archer' ? X.HP.archer : type === 'horse' ? X.HP.rider : type === 'cart' ? X.HP.cart : X.HP.cannon;
     var u = dressUnit(rs, mkUnit(rs, { id: side + ':' + LETTER[type] + uid, type: type, wing: w, slot: freeSlot(rs, side, type), x: p.x, y: p.y,
       hp: hp, spawnRound: rs.round }, side, uid));
     rs.units.push(u);
@@ -956,6 +1048,11 @@
     }
     return { acted: acted, helped: helped };
   }
+  /** cavalry > infantry: a rider leading a charge in the open whose main defender is foot / archer adds RIDER_VS_FOOT to its d20 */
+  function riderEdge(att, P, open) {
+    if (!att || att.type !== 'horse' || !open || P.mainKind !== 'unit' || !P.main) return 0;
+    return (P.main.type === 'foot' || P.main.type === 'archer') ? (K().RIDER_VS_FOOT || 0) : 0;
+  }
   function preview(rs, attackerId, target) {
     var att = unit(rs, attackerId), T = parseTarget(rs, target);
     if (!att || !T || !mobile(att) || !attackTargetOk(rs, att.side, T)) return null;
@@ -963,10 +1060,10 @@
     var P = participants(rs, att, T, g.acted, g.helped);
     var tp = P.tp, w = simWalk(rs, att, tp, { tp: tp, targetId: target });
     var L = pathLen(pathFrom(rs, att, tp)) - K().CONTACT;
-    if (P.walkIn) return { walkIn: true, aF: 0, dF: 0, aB: 0, dB: 0, terrain: 0, spear: false, joinA: [], joinD: [], win: 1, clash: 0, lose: 0, hitsDef: 0, hitsAtt: 0, reachable: w.stop === 'arrive', turns: turnsFor(att, L) };
-    var f = forces(rs, att, T, P);
-    var o = odds(f.bA, f.bD + P.terrain);
-    return { aF: f.Fa, dF: f.Fd, aB: f.bA, dB: f.bD, terrain: P.terrain, spear: f.spear, joinA: P.joinA.map(function (u) { return u.id; }),
+    if (P.walkIn) return { walkIn: true, aF: 0, dF: 0, aB: 0, dB: 0, terrain: 0, spear: false, riderBonus: 0, joinA: [], joinD: [], win: 1, clash: 0, lose: 0, hitsDef: 0, hitsAtt: 0, reachable: w.stop === 'arrive', turns: turnsFor(att, L) };
+    var f = forces(rs, att, T, P), rvf = riderEdge(att, P, f.open), aB = f.bA + rvf;
+    var o = odds(aB, f.bD + P.terrain);
+    return { aF: f.Fa, dF: f.Fd, aB: aB, dB: f.bD, terrain: P.terrain, spear: f.spear, riderBonus: rvf, joinA: P.joinA.map(function (u) { return u.id; }),
       joinD: P.joinD.map(function (u) { return u.id; }), win: o.win, clash: o.clash, lose: o.lose, hitsDef: o.hitsDef, hitsAtt: o.hitsAtt,
       reachable: w.stop === 'arrive', turns: turnsFor(att, L), gate: P.gate, walkIn: false };
   }
@@ -1069,11 +1166,12 @@
       return;
     }
     var f = forces(rs, att, T, P);
+    var rvf = riderEdge(att, P, f.open), aB = f.bA + rvf;
     P.joinA.forEach(function (u) { u.acted = true; });
     P.joinD.forEach(function (u) { u.helped = true; });
-    var bDt = f.bD + P.terrain, pw = odds(f.bA, bDt).win;
+    var bDt = f.bD + P.terrain, pw = odds(aB, bDt).win;
     var a = RNG().d20(rs.diceSeed, rs.ply, rs.k++), d = RNG().d20(rs.diceSeed, rs.ply, rs.k++);
-    var res = resOf(a, d, f.bA, bDt);
+    var res = resOf(a, d, aB, bDt);
     var winner = res > 0 ? 'att' : res < 0 ? 'def' : null, m = Math.abs(res);
     var hitsDef, hitsAtt;
     if (!winner) { hitsDef = 1; hitsAtt = 1; }
@@ -1095,18 +1193,18 @@
     else dRows.push(row(P.main, power(P.main, false)));
     P.joinD.forEach(function (u) { dRows.push(row(u, power(u, false))); });
     var sides = {
-      att: { side: side, main: att.id, units: aRows, raw: f.rawA, F: f.Fa, cap: f.cap, bonus: f.bA, terrain: 0, roll: a, total: a + f.bA },
+      att: { side: side, main: att.id, units: aRows, raw: f.rawA, F: f.Fa, cap: f.cap, bonus: f.bA, riderBonus: rvf, terrain: 0, roll: a, total: a + aB },
       def: { side: defSide, main: defId, units: dRows, raw: f.rawD, F: f.Fd, cap: f.cap, bonus: f.bD, terrain: P.terrain, roll: d, total: d + bDt }
     };
     var fe = ev(rs, out, { t: 'fight', id: fid, att: att.id, def: defId, attSide: side, defSide: defSide, target: target,
       joinA: P.joinA.map(function (u) { return u.id; }), joinD: P.joinD.map(function (u) { return u.id; }), Fa: f.Fa, Fd: f.Fd, bA: f.bA,
-      bD: f.bD, terrain: P.terrain, spear: f.spear, faces: [a, d], totals: { att: a + f.bA, def: d + bDt }, res: res, winner: winner, m: m,
+      bD: f.bD, riderBonus: rvf, terrain: P.terrain, spear: f.spear, faces: [a, d], totals: { att: a + aB, def: d + bDt }, res: res, winner: winner, m: m,
       result: winner || 'clash', hitsAtt: hitsAtt, hitsDef: hitsDef, p: pw, men: totalMen, sides: sides,
       big: rs.fightN === 1 || (T.kind === 'gate' && T.island.id === 'big') || T.kind === 'camp' || totalMen >= 8,
       killedAtt: [], killedDef: [], defWiped: false, wrecked: false });
     stA.fights++; hero(rs, side, att.slot).fights++;
     if (defSide !== 'npc') rs.stats[P.foe].fights++;
-    if (winner === 'att') { stA.won++; hero(rs, side, att.slot).won++; if (defSide !== 'npc') rs.stats[P.foe].lost++; if (pw <= 0.3) moment(rs, side, att.slot, 'underdog'); }
+    if (winner === 'att') { stA.won++; hero(rs, side, att.slot).won++; att.wins = (att.wins || 0) + 1; if (defSide !== 'npc') rs.stats[P.foe].lost++; if (pw <= 0.3) moment(rs, side, att.slot, 'underdog'); }
     else if (winner === 'def') { stA.lost++; if (defSide !== 'npc') rs.stats[P.foe].won++; }
     else { stA.clashes++; if (defSide !== 'npc') rs.stats[P.foe].clashes++; }
     if (a === 20) moment(rs, side, att.slot, 'nat20');
@@ -1264,6 +1362,7 @@
   }
   function startTurn(rs, prev, out) {
     var X = K(), s = rs.side;
+    rs.acts = { horse: 0, foot: 0, archer: 0 }; rs.actIds = {};   // reset the manual action budget for the new side's turn
     rs.units.forEach(function (u) { if (u.side === s) u.acted = false; if (u.side === prev) u.helped = false; });
     // elixir: a slow passive trickle at the start of every own turn, capped
     var E = X.ELIXIR, e0 = rs.elixir[s];
@@ -1330,8 +1429,9 @@
     }
     var u = unit(rs, id); if (!u) return null;
     return { id: u.id, side: u.side, army: u.army, cls: u.slot[0], rid: u.army + '.' + u.slot, slot: u.slot, type: u.type, wing: u.wing,
-      men: men(u), hp: u.hp, gold: u.gold, art: u.art || null, mount: u.mount || null, passengers: u.passengers ? u.passengers.slice() : null,
-      gunners: u.gunners ? u.gunners.slice() : null, cannon: u.cannon || null, state: cannonState(rs, u) };
+      men: men(u), hp: u.hp, maxHp: startHp(u.type), gold: u.gold, art: u.art || null, mount: u.mount || null, passengers: u.passengers ? u.passengers.slice() : null,
+      gunners: u.gunners ? u.gunners.slice() : null, cannon: u.cannon || null, state: cannonState(rs, u),
+      wins: u.wins || 0, rank: rankOf(u.wins), wounded: wounded(u), defending: defending(rs, u) };
   }
   function shim(rs) {
     var board = rs.units.map(function (u) { return pseudo(rs, u.id); });
@@ -1363,6 +1463,9 @@
     gunnersOf: function (rs, c) { return gunnersOf(rs, typeof c === 'string' ? unit(rs, c) : c); },
     gunnerSpot: gunnerSpot, crewable: crewable, cannonState: function (rs, c) { return cannonState(rs, typeof c === 'string' ? unit(rs, c) : c); },
     CANNON_STATES: CANNON_STATES, priceOf: priceOf, culture: culture, KINDS: KINDS, PAYS: PAYS,
+    budget: budget, canAct: canAct, weapon: function (u) { return weapon(typeof u === 'string' ? null : u); },
+    rankOf: rankOf, wounded: function (rs, u) { return wounded(typeof u === 'string' ? unit(rs, u) : u); },
+    defending: function (rs, u) { return defending(rs, typeof u === 'string' ? unit(rs, u) : u); },
     value: value, unitValue: unitValue, threat: threat, targetPoint: targetPoint, pseudo: pseudo, shim: shim, result: result, hash: hash,
     replay: replay, bonus: bonus, odds: odds, clone: clone, dist: dist, inBand: inBand, islandAt: islandAt, mobile: mobile, carrying: carrying,
     fresh: function (rs, u) { return fresh(rs, typeof u === 'string' ? unit(rs, u) : u); }, turnsFor: turnsFor, pathLen: pathLen,

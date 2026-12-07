@@ -79,7 +79,7 @@ test('the warlord sequences its top attacks: the chosen order has the best total
   assert.ok(checked >= 1, 'found a turn with several strikes');
 });
 
-test('cannon crew states: no move order to an anchored / silenced cannon in whole matches; a last gunner is a prime target', () => {
+test('cannon crew states: the manual AI never orders a cannon to move; the gunner is a prime shot (silences the gun)', () => {
   [3, 21].forEach(seed => {
     const rs = TR.create({ seed, ai: { p1: 'warlord', p2: 'veteran' }, human: [] });
     for (let t = 0; t < 60 && !rs.over; t++) {
@@ -88,23 +88,22 @@ test('cannon crew states: no move order to an anchored / silenced cannon in whol
         if (rs.over) return;
         if (i.kind === 'order') i.ids.forEach(id => {
           const u = TR.unit(rs, id), c = u && u.type === 'gunner' ? TR.unit(rs, u.cannon) : u;
-          if (c && c.type === 'cannon') assert.equal(TR.cannonState(rs, c), 'ready', 'ordered a cannon that cannot move');
+          assert.notEqual(c && c.type, 'cannon', 'the manual AI never orders a cannon to move');
         });
         assert.ok(TR.apply(rs, i).ok);
       });
     }
   });
-  // an enemy cannon down to its last gunner, beside a full-crew one: the veteran shoots the last gunner
+  // an enemy cannon with its (single, so last) gunner in range: the veteran shoots the gunner to silence the gun
   const rs = fresh(7);
-  only(rs, ['p1:CN-L', 'p1:G-L1', 'p1:G-L2', 'p2:CN-L', 'p2:G-L2', 'p2:CN-R', 'p2:G-R1', 'p2:G-R2', 'p2:F-C']);
-  TR.unit(rs, 'p2:CN-L').gunners[0] = null;
+  only(rs, ['p1:CN-L', 'p1:G-L', 'p2:CN-L', 'p2:G-L', 'p2:F-C']);
   put(rs, 'p2:F-C', 590, 990);
   const move = (id, x, y) => { const c = TR.unit(rs, id); c.x = x; c.y = y; (c.gunners || []).forEach((g, i) => { const u = g && TR.unit(rs, g); if (u) { const sp = TR.gunnerSpot(c, i); u.x = sp.x; u.y = sp.y; } }); };
-  move('p1:CN-L', 300, 300); move('p2:CN-L', 220, 650); move('p2:CN-R', 380, 650);
-  assert.equal(TR.cannonState(rs, 'p2:CN-L'), 'anchored');
+  move('p1:CN-L', 300, 400); move('p2:CN-L', 300, 650);
+  assert.equal(TR.cannonState(rs, 'p2:CN-L'), 'ready');
   const shot = AIT.plan(rs, 'p1', 'veteran').find(i => i.kind === 'fire');
   assert.ok(shot);
-  assert.equal(shot.target, 'p2:G-L2');
+  assert.equal(shot.target, 'p2:G-L', 'shoots the gunner to silence the gun');
 });
 
 test('time budget: a plan takes well under 100 ms', () => {

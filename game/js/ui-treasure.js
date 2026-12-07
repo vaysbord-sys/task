@@ -139,7 +139,7 @@
   }
   /** typeCounts(rs, side, wing) → {all, cart, horse, foot, cannon}: the figures of a wing per type (the filter row) */
   function typeCounts(rs, side, wing) {
-    var G = TR(), c = { all: 0, cart: 0, horse: 0, foot: 0, cannon: 0 };
+    var G = TR(), c = { all: 0, cart: 0, horse: 0, foot: 0, archer: 0, cannon: 0 };
     (G.wingUnits(rs, side, wing, null) || []).forEach(function (id) { var u = G.unit(rs, id); if (!u || u.type === 'gunner') return; if (c[u.type] != null) c[u.type]++; if (u.type !== 'cannon') c.all++; });
     return c;
   }

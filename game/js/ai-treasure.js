@@ -44,6 +44,7 @@
     reserveDefend: 0, raidPower: 6, goldDone: 8, stageCamp: 75, rallyBack: 240, rallyR: 70, stormPower: 0, holdWin: 0.72,
     cannonUntil: 0, shotMin: 0.85, footShot: 0.5, cartShot: 1, horseShot: 1, gateShot: 1.5, gateKeep: 1, cartGold: 6, defendRW: 340, reserveDefendW: 1,
     gunnerShot: 1.2, silence: 2, elixirKeep: { veteran: 4 }, recrewTurns: 2, cannonHit: 3, cannonShot: 1.4, bold: { warlord: 0.12 }, boldCamp: { veteran: 0.05, warlord: 0.15 },
+    archerKeep: 2, archerShot: 0.8,
     campWin: { rookie: 0, veteran: 0.5, warlord: 0.48 }, despWin: 0.25, despRounds: 4, castleLate: 4, castleLateV: 12
   };
   /** a weight that may be given per level ({ rookie, veteran, warlord }) or as one number */
@@ -239,9 +240,9 @@
     }
     var mine = TR().unitsOf(rs, side), theirs = TR().unitsOf(rs, foe);
     var riders = 0; theirs.forEach(function (u) { if (u.type === 'horse') riders += TR().men(u); });
-    var foeCarry = theirs.some(function (u) { return u.type === 'cart' && u.gold > 0; });
+    var foeCarry = theirs.some(function (u) { return u.gold > 0; });
     var cannons = mine.filter(function (u) { return u.type === 'cannon'; }).length;
-    var gold = mapGold(rs, side);
+    var archers = function () { return TR().unitsOf(rs, side).filter(function (u) { return u.type === 'archer'; }).length; };
     var danger = theirs.some(function (u) { return TR().mobile(u) && dist(u, rs.camps[side]) < (level === 'warlord' ? w.defendRW : w.defendR) + 50; });
     // elixir first (it only trickles in, and the unit cap would waste it): a rider (a footman when the Camp is in danger) once it
     // can, keeping elixirKeep in reserve
@@ -257,10 +258,9 @@
       var pick;
       if (danger) pick = 'foot';
       else if (riders > 5 && mine.filter(function (u) { return u.type === 'foot'; }).length < 4) pick = 'foot';
-      else if (foeCarry && purse() >= P.horse) pick = 'horse';
+      else if (archers() < w.archerKeep && purse() >= P.archer) pick = 'archer'; // keep a couple of archers for ranged support
+      else if (foeCarry && purse() >= P.horse) pick = 'horse';                   // a rider to chase an enemy carrier
       else if (purse() >= P.cannon && cannons < 3 && rs.round <= w.cannonUntil) pick = 'cannon';
-      else if (gold >= w.cartGold && purse() >= P.cart) pick = 'cart';
-      else if (gold >= w.cartGold && level === 'warlord' && rs.round < 8 && purse() < P.cart) break; // save up for a cart
       else if (purse() >= P.horse) pick = 'horse';
       else pick = 'foot';
       if (!push({ kind: 'buy', unit: pick, pay: 'gold' })) {
@@ -357,7 +357,7 @@
   }
   function shots(rs, side, level, strikes, rnd) {
     var A = AI(), w = W(), out = [], rem = {}, held = [], shotUnits = {};
-    var cannons = rs.units.filter(function (u) { return u.side === side && u.type === 'cannon' && !TR().canFire(rs, u.id); });
+    var cannons = rs.units.filter(function (u) { return u.side === side && (u.type === 'cannon' || u.type === 'archer') && !TR().canFire(rs, u.id); });
     var focus = {};
     if (level === 'warlord') strikes.forEach(function (s) { focus[s.target] = 1; });
     var raid = {};

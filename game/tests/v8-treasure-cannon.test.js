@@ -23,45 +23,58 @@ test('the owner curve: 80 / 60 / 40 at 333 / 500 / 666, cap 80 closer, out of ra
   assert.equal(range(700).inRange, false);
 });
 
-test('mods: cover −15 (a gate, or a unit inside a fort), cart +10, clamp 10–90', () => {
+test('mods: cover −15 (a gate, or a unit inside a fort), clamp 10–90', () => {
   const rs = fresh(2);
-  only(rs, ['p1:CN-L', 'p1:G-L1', 'p1:G-L2', 'p2:CT-L', 'p2:F-C']);
+  only(rs, ['p1:CN-L', 'p1:G-L', 'p2:F-C']);
   put(rs, 'p1:CN-L', 300, 300);
-  put(rs, 'p2:CT-L', 300, 400);
-  let so = TR.shotOdds(rs, 'p1:CN-L', 'p2:CT-L');
-  assert.equal(so.cart, true); assert.equal(so.p, X.CANNON.cap); // 80 + 10 = 90 → cap 90
-  put(rs, 'p2:CT-L', 300, 300 + 500);
-  so = TR.shotOdds(rs, 'p1:CN-L', 'p2:CT-L');
-  assert.equal(so.p, 70);
+  put(rs, 'p2:F-C', 300, 400); // 100 steps away, in the open: base 80, no mods
+  let so = TR.shotOdds(rs, 'p1:CN-L', 'p2:F-C');
+  assert.equal(so.cover, false); assert.equal(so.mods, 0); assert.equal(so.p, 80);
   const big = TR.island(rs, 'big');
   so = TR.shotOdds(rs, 'p1:CN-L', 'gate:big');
   assert.equal(so.cover, true); assert.equal(so.mods, X.CANNON.cover + (X.CANNON.guard || 0));
   assert.equal(so.p, Math.max(X.CANNON.min, Math.min(X.CANNON.cap, so.base + so.mods)));
   big.owner = 'p2'; put(rs, 'p2:F-C', big.x, big.y);
   so = TR.shotOdds(rs, 'p1:CN-L', 'p2:F-C');
-  assert.equal(so.cover, true);
+  assert.equal(so.cover, true); // a unit standing inside a fort is under cover
 });
 
-test('the start: the flank cannons reach their small forts (62 %), nothing reaches the enemy line', () => {
+test('archer ranged strike: weaker and shorter than the cannon, no cover maths, units only', () => {
+  const rs = fresh(2);
+  only(rs, ['p1:A-L', 'p2:F-C']);
+  put(rs, 'p1:A-L', 300, 300); put(rs, 'p2:F-C', 300, 300 + 180);
+  const a = TR.shotOdds(rs, 'p1:A-L', 'p2:F-C');
+  assert.ok(a.inRange); assert.ok(a.p >= X.ARCHER.min && a.p <= X.ARCHER.cap);
+  assert.ok(a.p < 80, 'weaker than the cannon curve'); assert.equal(a.cover, false);
+  put(rs, 'p2:F-C', 300, 300 + X.ARCHER.range + 20);
+  assert.equal(TR.shotOdds(rs, 'p1:A-L', 'p2:F-C').inRange, false, 'shorter range than the cannon');
+  // an archer shoots units, never gates or the camp
+  assert.equal(TR.canFire(rs, 'p1:A-L'), null);
+  assert.equal(why(rs, { kind: 'fire', cannon: 'p1:A-L', target: 'gate:big' }), 'target');
+});
+
+test('the start: the castles are unguarded, so a cannon targets enemy figures (not the empty gates)', () => {
   const rs = fresh(3);
-  const w = TR.shotOdds(rs, 'p1:CN-L', 'gate:w'), e = TR.shotOdds(rs, 'p1:CN-R', 'gate:e');
-  assert.ok(w.inRange); assert.equal(w.p, 62); assert.equal(e.p, 62);
+  // geometry still computes to the gate, but with no guards the gate is not a fire target
+  const w = TR.shotOdds(rs, 'p1:CN-L', 'gate:w');
+  assert.ok(w.inRange);
   const ts = TR.fireTargets(rs, 'p1:CN-L').map(t => t.target);
-  assert.ok(ts.indexOf('gate:w') >= 0);
-  assert.ok(!ts.some(t => t.indexOf('p2:') === 0));
+  assert.equal(ts.indexOf('gate:w'), -1, 'an unguarded gate is not a target');
+  ts.forEach(t => assert.ok(t.indexOf('p2:') === 0, 'only enemy figures are fire targets: ' + t));
 });
 
-test('fire targets: the gun and each of its gunners are separate targets', () => {
+test('fire targets: the gun and its gunner are separate targets', () => {
   const rs = fresh(4);
   put(rs, 'p1:CN-L', 80, 400);
   rs.units.filter(u => u.side === 'p2' && (u.cannon === 'p2:CN-L' || u.id === 'p2:CN-L')).forEach(u => { u.y = u.y - 300; });
   const ts = TR.fireTargets(rs, 'p1:CN-L').map(t => t.target);
-  ['p2:CN-L', 'p2:G-L1', 'p2:G-L2'].forEach(t => assert.ok(ts.indexOf(t) >= 0, t));
+  ['p2:CN-L', 'p2:G-L'].forEach(t => assert.ok(ts.indexOf(t) >= 0, t));
 });
 
 test('reload: a cannon fires every other own turn; a fired cannon cannot move', () => {
   const rs = fresh(4);
-  ok(rs, { kind: 'fire', cannon: 'p1:CN-L', target: 'gate:w' });
+  put(rs, 'p2:F-C', 80, 400); // an enemy footman within the left cannon's range
+  ok(rs, { kind: 'fire', cannon: 'p1:CN-L', target: 'p2:F-C' });
   assert.equal(TR.canFire(rs, 'p1:CN-L'), 'reload');
   assert.equal(why(rs, { kind: 'order', ids: ['p1:CN-L'], to: { x: 80, y: 150 } }), 'fired');
   pass(rs);
@@ -87,33 +100,24 @@ function closeGuns(rs) {
   c.y = 600; c.gunners.forEach((g, i) => { const u = TR.unit(rs, g), sp = TR.gunnerSpot(c, i); u.x = sp.x; u.y = sp.y; });
 }
 
-test('crew states: 2 gunners ready → 1 anchored (fires, cannot move) → 0 silenced (no fire, no move)', () => {
-  // the first gunner falls to a shot: anchored
-  const a = hitWith(closeGuns, 'p1:CN-L', 'p2:G-L1');
-  assert.ok(a);
-  const c = TR.unit(a.rs, 'p2:CN-L');
-  assert.equal(TR.unit(a.rs, 'p2:G-L1'), null);
-  assert.ok(a.ev.some(e => e.t === 'anchored' && e.cannon === 'p2:CN-L' && e.gunners === 1));
-  assert.ok(a.ev.some(e => e.t === 'bounty' && e.kind === 'gunner' && e.side === 'p1'));
-  assert.equal(TR.cannonState(a.rs, c), 'anchored');
-  assert.equal(TR.crewed(a.rs, c), true);
-  ok(a.rs, { kind: 'endTurn' });
-  assert.equal(why(a.rs, { kind: 'order', ids: ['p2:CN-L'], to: { x: 80, y: 700 } }), 'anchored');
-  assert.equal(TR.canFire(a.rs, 'p2:CN-L'), null, 'an anchored cannon still fires');
-  // a standing move order is dropped when the crew falls
-  const b = hitWith(rs => { closeGuns(rs); TR.unit(rs, 'p2:CN-L').order = { kind: 'move', to: { x: 80, y: 700 } }; }, 'p1:CN-L', 'p2:G-L2');
+test('one gunner per cannon: the gunner falls to a shot → silenced (no anchored middle state)', () => {
+  const s = hitWith(closeGuns, 'p1:CN-L', 'p2:G-L');
+  assert.ok(s);
+  const c = TR.unit(s.rs, 'p2:CN-L');
+  assert.equal(TR.unit(s.rs, 'p2:G-L'), null);
+  assert.ok(s.ev.some(e => e.t === 'silenced' && e.cannon === 'p2:CN-L' && e.gunners === 0));
+  assert.ok(s.ev.some(e => e.t === 'bounty' && e.kind === 'gunner' && e.side === 'p1'));
+  assert.equal(TR.cannonState(s.rs, c), 'silenced');
+  assert.equal(TR.crewed(s.rs, c), false);
+  // a standing move order is dropped when the gunner falls
+  const b = hitWith(rs => { closeGuns(rs); TR.unit(rs, 'p2:CN-L').order = { kind: 'move', to: { x: 80, y: 700 } }; }, 'p1:CN-L', 'p2:G-L');
   assert.equal(TR.unit(b.rs, 'p2:CN-L').order, null);
-  // the second gunner falls: silenced
-  const s = hitWith(rs => { closeGuns(rs); rs.units = rs.units.filter(u => u.id !== 'p2:G-L1'); TR.unit(rs, 'p2:CN-L').gunners[0] = null; }, 'p1:CN-L', 'p2:G-L2');
-  assert.ok(s.ev.some(e => e.t === 'silenced' && e.cannon === 'p2:CN-L'));
-  assert.equal(TR.cannonState(s.rs, 'p2:CN-L'), 'silenced');
   ok(s.rs, { kind: 'endTurn' });
-  assert.equal(TR.canFire(s.rs, 'p2:CN-L'), 'crew');
+  assert.equal(TR.canFire(s.rs, 'p2:CN-L'), 'crew', 'a silenced cannon cannot fire');
   assert.equal(why(s.rs, { kind: 'fire', cannon: 'p2:CN-L', target: 'p1:CN-L' }), 'crew');
-  assert.equal(why(s.rs, { kind: 'order', ids: ['p2:CN-L'], to: { x: 80, y: 700 } }), 'crew');
 });
 
-test('the gun itself: HP.cannon hits (shots count) wreck it; its surviving gunners walk on as infantry', () => {
+test('the gun itself: HP.cannon hits (shots count) wreck it; its surviving gunner walks on as infantry', () => {
   const one = hitWith(closeGuns, 'p1:CN-L', 'p2:CN-L');
   assert.ok(one);
   assert.equal(TR.unit(one.rs, 'p2:CN-L').hp, X.HP.cannon - 1);
@@ -121,20 +125,20 @@ test('the gun itself: HP.cannon hits (shots count) wreck it; its surviving gunne
   const v = hitWith(rs => { closeGuns(rs); TR.unit(rs, 'p2:CN-L').hp = 1; }, 'p1:CN-L', 'p2:CN-L');
   assert.equal(TR.unit(v.rs, 'p2:CN-L'), null);
   const w = v.ev.find(e => e.t === 'cannonWreck');
-  assert.ok(w); assert.equal(w.cannon, 'p2:CN-L'); assert.deepEqual(w.freed, ['p2:G-L1', 'p2:G-L2']);
+  assert.ok(w); assert.equal(w.cannon, 'p2:CN-L'); assert.deepEqual(w.freed, ['p2:G-L']);
   w.freed.forEach(id => { const u = TR.unit(v.rs, id); assert.equal(u.type, 'foot'); assert.equal(u.cannon, null); assert.equal(TR.mobile(u), true); });
   assert.ok(v.ev.some(e => e.t === 'bounty' && e.kind === 'cannon' && e.gold === X.BOUNTY.cannon));
   assert.equal(v.rs.stats.p1.cannonsWrecked, 1);
 });
 
-test('melee on a gun: the gun takes the hits first, its gunners defend it (and take the overflow)', () => {
+test('melee on a gun: the gun takes the hits first, its gunner defends it (and takes the overflow)', () => {
   const v = firstSeed(1, 120, s => {
-    const rs = fresh(s);
-    only(rs, ['p1:H-L', 'p1:H-C', 'p1:H-R', 'p2:CN-L', 'p2:G-L1', 'p2:G-L2']);
+    const rs = fresh(s); rs.manual = false; // let several riders mass on the gun for the test
+    only(rs, ['p1:H-L', 'p1:H-C', 'p1:H-R', 'p2:CN-L', 'p2:G-L']);
     closeGuns(rs);
     put(rs, 'p1:H-L', 80, 540); put(rs, 'p1:H-C', 140, 520); put(rs, 'p1:H-R', 20, 520);
     const pv = TR.preview(rs, 'p1:H-L', 'p2:CN-L');
-    assert.deepEqual(pv.joinD.slice().sort(), ['p2:G-L1', 'p2:G-L2']);
+    assert.deepEqual(pv.joinD.slice().sort(), ['p2:G-L']);
     const ev = ok(rs, { kind: 'attack', id: 'p1:H-L', target: 'p2:CN-L' }).concat(ok(rs, { kind: 'endTurn' }));
     const f = ev.find(e => e.t === 'fight');
     return f && f.winner === 'att' && f.hitsDef >= 2 ? { rs, ev, f } : null;
@@ -147,9 +151,9 @@ test('melee on a gun: the gun takes the hits first, its gunners defend it (and t
   assert.ok(!v.ev.some(e => e.t === 'cannonTaken'), 'no captures: a gun is wrecked, not taken');
 });
 
-test('re-crew: an own foot unit next to a cannon that lost a gunner takes the free place', () => {
+test('re-crew: an own foot unit next to a cannon that lost its gunner takes the free place', () => {
   const rs = fresh(6);
-  rs.units = rs.units.filter(u => u.id !== 'p1:G-L1');
+  rs.units = rs.units.filter(u => u.id !== 'p1:G-L');
   const c = TR.unit(rs, 'p1:CN-L'); c.gunners[0] = null;
   put(rs, 'p1:F-L', 80, 140);
   assert.deepEqual(TR.crewable(rs, 'p1:CN-L'), ['p1:F-L']);
@@ -162,36 +166,33 @@ test('re-crew: an own foot unit next to a cannon that lost a gunner takes the fr
   assert.deepEqual(TR.gunnerSpot(c, 0), { x: u.x, y: u.y });
 });
 
-test('a cart destroyed by fire: its 4 passengers are offloaded as infantry (their faces), its gold drops as a sack', () => {
-  const v = hitWith(rs => { put(rs, 'p2:CT-L', 300, 500); TR.unit(rs, 'p2:CT-L').hp = 1; TR.unit(rs, 'p2:CT-L').gold = 4; put(rs, 'p1:CN-L', 300, 300); }, 'p1:CN-L', 'p2:CT-L');
-  assert.ok(v);
-  assert.equal(TR.unit(v.rs, 'p2:CT-L'), null);
-  const w = v.ev.find(e => e.t === 'wreck');
-  assert.ok(w && w.sack);
-  assert.equal(w.crew.length, X.PASSENGERS);
-  const pas = fresh(1).units.find(u => u.id === 'p2:CT-L').passengers;
-  w.crew.forEach((id, i) => {
-    const u = TR.unit(v.rs, id);
-    assert.equal(u.type, 'foot'); assert.equal(u.hp, 1); assert.equal(u.art, pas[i]);
-    assert.ok(/^p2:F\d+$/.test(u.id));
-  });
-  assert.equal(v.rs.sacks[0].gold, 4);
-  assert.ok(v.ev.some(e => e.t === 'bounty' && e.kind === 'cart'));
+test('cavalry > infantry: a rider charging foot in the open adds RIDER_VS_FOOT to its d20 total', () => {
+  const rs = fresh(6); rs.manual = false;
+  only(rs, ['p1:H-L', 'p2:F-C']);
+  put(rs, 'p1:H-L', 300, 460); put(rs, 'p2:F-C', 300, 500);
+  const pv = TR.preview(rs, 'p1:H-L', 'p2:F-C');
+  assert.equal(pv.riderBonus, X.RIDER_VS_FOOT);
+  const ev = ok(rs, { kind: 'attack', id: 'p1:H-L', target: 'p2:F-C' }).concat(ok(rs, { kind: 'endTurn' }));
+  const f = ev.find(e => e.t === 'fight');
+  assert.ok(f); assert.equal(f.riderBonus, X.RIDER_VS_FOOT);
+  assert.equal(f.totals.att, f.faces[0] + f.bA + X.RIDER_VS_FOOT);
+  // no edge vs a non-foot defender
+  const rs2 = fresh(6); rs2.manual = false; only(rs2, ['p1:H-L', 'p2:H-C']);
+  put(rs2, 'p1:H-L', 300, 460); put(rs2, 'p2:H-C', 300, 500);
+  assert.equal(TR.preview(rs2, 'p1:H-L', 'p2:H-C').riderBonus, 0);
 });
 
-test('the Camp loses 1 to a hit; a guard stack loses 1 (and pays the guard bounty)', () => {
+test('the Camp loses 1 to a cannon hit', () => {
   const c = hitWith(rs => { put(rs, 'p1:CN-L', 300, 800); }, 'p1:CN-L', 'camp:p2');
+  assert.ok(c);
   assert.equal(c.rs.camps.p2.hp, X.HP.camp - 1);
-  const g = hitWith(() => {}, 'p1:CN-L', 'gate:w');
-  assert.equal(TR.island(g.rs, 'w').guards.p1, 0);
-  assert.equal(TR.island(g.rs, 'w').guards.p2, 1);
-  assert.equal(g.rs.stats.p1.guardsByCannon, 1);
-  assert.ok(g.ev.some(e => e.t === 'bounty' && e.kind === 'guard' && e.gold === X.BOUNTY.guard));
+  assert.ok(c.ev.some(e => e.t === 'campHit' && e.side === 'p2'));
 });
 
 test('rolls: the shot roll comes from the dice seed and ply, not from Math.random', () => {
   const a = fresh(9), b = fresh(9);
-  const ea = ok(a, { kind: 'fire', cannon: 'p1:CN-L', target: 'gate:w' }).find(e => e.t === 'fire');
-  const eb = ok(b, { kind: 'fire', cannon: 'p1:CN-L', target: 'gate:w' }).find(e => e.t === 'fire');
+  put(a, 'p2:F-C', 80, 400); put(b, 'p2:F-C', 80, 400);
+  const ea = ok(a, { kind: 'fire', cannon: 'p1:CN-L', target: 'p2:F-C' }).find(e => e.t === 'fire');
+  const eb = ok(b, { kind: 'fire', cannon: 'p1:CN-L', target: 'p2:F-C' }).find(e => e.t === 'fire');
   assert.deepEqual(ea, eb);
 });

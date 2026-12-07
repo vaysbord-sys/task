@@ -84,7 +84,8 @@ test('V8 UI 4: wing selection — no gunners, cannons only with the cannon filte
   const cn = X.wingIds(rs, 'p1', 'L', 'cannon');
   assert.deepEqual(cn.ids.map(id => TR.unit(rs, id).type), ['cannon'], 'the cannon filter takes the crewed cannon');
   const tc = X.typeCounts(rs, 'p1', 'L');
-  assert.equal(tc.cannon, 1); assert.equal(tc.all, tc.cart + tc.horse + tc.foot);
+  assert.equal(tc.cannon, 1); assert.equal(tc.all, tc.cart + tc.horse + tc.foot + tc.archer);
+  assert.equal(tc.archer, 1, 'the left wing has one archer');
   // a gold carrier stays out of a march
   const h = rs.units.find(u => u.side === 'p1' && u.type === 'horse' && u.wing === 'C');
   h.gold = 3;
@@ -99,14 +100,14 @@ test('V8 UI 4: wing selection — no gunners, cannons only with the cannon filte
   assert.ok(!plain.ids.includes(f.id) && plain.contact >= 1); assert.ok(att.ids.includes(f.id));
 });
 
-test('V8 UI 5: token options — gunners as infantry with their art, a cart with its 4 faces, a cannon without a built-in gunner', () => {
+test('V8 UI 5: token options — gunners as infantry with their art, an archer as itself, a cannon without a built-in gunner', () => {
   const rs = mk(5);
-  const g = rs.units.find(u => u.type === 'gunner'), c = rs.units.find(u => u.type === 'cannon'), ct = rs.units.find(u => u.type === 'cart');
+  const g = rs.units.find(u => u.type === 'gunner'), c = rs.units.find(u => u.type === 'cannon'), a = rs.units.find(u => u.type === 'archer');
   const og = X.tokenOpts(g); assert.equal(og.type, 'foot'); assert.equal(og.hpMax, K.HP.gunner || 1);
   if (g.art) assert.ok(/assets\/cut\//.test(og.art));
   const oc = X.tokenOpts(c, { angle: 12.4 }); assert.equal(oc.gunner, false); assert.equal(oc.angle, 12); assert.equal(oc.hpMax, X.hpMax('cannon'));
-  const ot = X.tokenOpts(ct); assert.equal(ot.type, 'cart'); assert.equal(ot.crew.length, 4); assert.equal(ot.men, 4);
-  assert.equal(X.hpMax('horse'), K.HP.rider || 2); assert.equal(X.hpMax('cart'), K.HP.cart || 4);
+  const oa = X.tokenOpts(a); assert.equal(oa.type, 'archer'); assert.equal(oa.hpMax, X.hpMax('archer'));
+  assert.equal(X.hpMax('horse'), K.HP.rider || 2);
   const svg = BASE.art8 ? BASE.art8.token(og) : null; void svg;
 });
 
@@ -114,7 +115,7 @@ test('V8 UI 6: shop rows — a tap pays gold when it can, elixir when gold is sh
   const rs = mk(5);
   rs.purse.p1 = 10; rs.elixir.p1 = 0;
   let r = X.shopRows(rs, 'p1');
-  assert.deepEqual(r.map(x => x.unit).sort(), ['cannon', 'cart', 'foot', 'horse']);
+  assert.deepEqual(r.map(x => x.unit).sort(), ['archer', 'cannon', 'foot', 'horse']);
   assert.equal(r.find(x => x.unit === 'foot').pay, 'gold');
   rs.purse.p1 = 0; rs.elixir.p1 = K.PRICE_ELIXIR.horse;
   r = X.shopRows(rs, 'p1');
@@ -218,18 +219,18 @@ test('V8 UI r3: the start lineup is drawn at its home spots (display only) and a
   const rs = mk(7), out = rs.units.map(u => ({ id: u.id, kind: 'unit', type: u.type, side: u.side, x: u.x, y: u.y, size: 60 }));
   X.homeOut(out);
   const at = id => out.find(e => e.id === id);
-  // the carts step forward between the gun groups; the riders go out to the flanks; p2 is the mirror
-  assert.deepEqual([at('p1:CT-L').x, at('p1:CT-L').y], X.HOME['CT-L']);
-  assert.deepEqual([at('p2:CT-R').x, at('p2:CT-R').y], [X.HOME['CT-R'][0], 1000 - X.HOME['CT-R'][1]]);
-  assert.ok(at('p1:H-L').x < 90 && at('p1:H-R').x > 510, 'outer riders on the flanks, clear of the carts');
-  // the two carts no longer overlap each other: centres at least 1.3 cart widths apart in stage terms (ex ~ 1.6 units per px)
-  assert.ok(Math.abs(at('p1:CT-R').x - at('p1:CT-L').x) >= 170);
-  // cannons and gunners keep the engine spot; the engine state is untouched
+  // the riders go out to the flanks, the infantry step forward to their home row; p2 is the mirror
+  assert.deepEqual([at('p1:H-L').x, at('p1:H-L').y], X.HOME['H-L']);
+  assert.deepEqual([at('p2:H-R').x, at('p2:H-R').y], [X.HOME['H-R'][0], 1000 - X.HOME['H-R'][1]]);
+  assert.ok(at('p1:H-L').x < 90 && at('p1:H-R').x > 510, 'outer riders on the flanks');
+  assert.deepEqual([at('p1:F-C').x, at('p1:F-C').y], X.HOME['F-C'], 'centre infantry steps forward');
+  // cannons, gunners and archers keep their engine spot (no home remap); the engine state is untouched
   assert.equal(at('p1:CN-L').x, 80); assert.equal(at('p1:CN-L').y, 85);
-  assert.equal(TR.unit(rs, 'p1:CT-L').x, 225, 'engine lineup unchanged');
+  assert.equal(at('p1:A-L').x, 210); assert.equal(at('p1:A-L').y, 120);
+  assert.equal(TR.unit(rs, 'p1:F-C').x, 300); assert.equal(TR.unit(rs, 'p1:F-C').y, 250, 'engine lineup unchanged');
   // a moved figure is drawn where it stands
-  const moved = [{ id: 'p1:CT-L', kind: 'unit', type: 'cart', side: 'p1', x: 260, y: 300, size: 60 }];
-  X.homeOut(moved); assert.deepEqual([moved[0].x, moved[0].y], [260, 300]);
+  const moved = [{ id: 'p1:F-C', kind: 'unit', type: 'foot', side: 'p1', x: 260, y: 400, size: 60 }];
+  X.homeOut(moved); assert.deepEqual([moved[0].x, moved[0].y], [260, 400]);
   assert.ok(!moved[0].home);
 });
 
