@@ -37,7 +37,7 @@ const mk = (seed) => TR.create({ seed: seed || 5, armies: { p1: 'tokugawa', p2: 
 test('V8 UI 1: fit — phone keeps the field tall with a compact top bar and a thumb-zone command bar; desktop puts a side panel', () => {
   const ph = X.fit(390, 844);
   assert.equal(ph.desk, false); assert.equal(ph.low, false);
-  assert.ok(ph.top <= 52 && ph.cmd <= 140, 'compact bars');
+  assert.ok(ph.top <= 60 && ph.cmd <= 150, 'compact bars (the General widgets up top, the wallet strip + one widget row below)');
   assert.ok(ph.stageH >= 0.75 * 844 - ph.top, 'the field covers most of the phone');
   assert.ok(ph.stageW <= 390, 'no horizontal overflow');
   const lo = X.fit(360, 640);
@@ -289,14 +289,13 @@ test('V8 BASH BATTLE: one manual mode — renamed, wing toggle gone, action-budg
   assert.equal(EN['play.treasure'], 'BASH BATTLE');
   assert.equal(RU['play.treasure'], 'BASH BATTLE');
   assert.ok(/BASH BATTLE/.test(EN['tr.howto.title']) && /BASH BATTLE/.test(RU['tr.howto.title']), 'how-to title carries the brand');
-  // the wing segmented control is no longer appended to the command bar (row2 holds the budget strip + End turn)
-  assert.ok(/S\.row2 = h\('div\.tr-row2', S\.budgetEl, S\.endB\)/.test(js), 'row2 = budget strip + End turn (no wing segment)');
-  assert.ok(!/row2 = h\('div\.tr-row2', S\.wingRow/.test(js), 'the wing row is not in the command bar any more');
-  // the manual action-budget strip
-  assert.ok(/function buildBudget\(/.test(js) && /function renderBudget\(/.test(js), 'budget strip is built and rendered');
-  assert.ok(/'tr-budget'/.test(js), 'the strip has a test id');
-  assert.ok(/TR\(\)\.budget\(rs, ME\)/.test(js), 'the strip reads the engine budget');
-  assert.ok(/\.tr-budget\{/.test(css) && /\.tr-bud-chip\{/.test(css), 'the budget strip is styled');
+  // the wing segmented control is not in the command bar (HUD r4: End turn is the 5th widget of the buy row)
+  assert.ok(/S\.shopRow\.appendChild\(S\.endB\)/.test(js), 'End turn = the far-right widget of the one widget row');
+  assert.ok(!/S\.wingRow/.test(js) && !/S\.row2 = /.test(js), 'no wing row / second row in the command bar');
+  // ADDENDUM 17: the action-budget chip strip is gone — the budget reads on the board (spent figures dimmed)
+  assert.ok(!/'tr-budget'/.test(js) && !/function buildBudget\(/.test(js) && !/\.tr-budget\{/.test(css), 'no budget chip strip');
+  assert.ok(/G\.canAct\(rs, u\.id\)/.test(js) && /G\.canFire\(rs, u\.id\)/.test(js), 'the board state reads the engine budget (canAct / canFire)');
+  assert.ok(/classList\.toggle\('spent'/.test(js) && /\.tr-u\.spent \.tr-u-art\{/.test(css), 'spent figures are dimmed on the board');
   // the shop offers the four BASH BATTLE unit types (cannon, archer, rider, infantry) and no cart
   assert.ok(/var SHOP = \['cannon', 'archer', 'horse', 'foot'\]/.test(js), 'shop types are cannon/archer/horse/foot');
   // price-split buy tiles use the art buyTile
@@ -308,4 +307,41 @@ test('V8 BASH BATTLE: one manual mode — renamed, wing toggle gone, action-budg
   // character card from the top, tap anywhere to close
   assert.ok(/tr-cc-top/.test(js) && /\.cc-layer\.tr-cc-top/.test(css), 'card slides in from the top');
   assert.ok(/addEventListener\('pointerdown', tapClose/.test(js), 'a single tap anywhere closes the card');
+});
+
+test('V8 HUD r4: the per-turn action budget reads on the board — ready figures stay bright, spent ones dim (readyNow)', () => {
+  const rs = mk(7);
+  assert.equal(rs.side, 'p1');
+  const mine = rs.units.filter(u => u.side === 'p1');
+  mine.filter(u => u.type === 'foot' || u.type === 'horse' || u.type === 'archer' || u.type === 'cannon')
+    .forEach(u => assert.ok(X.readyNow(rs, u), u.id + ' can act at the start of the turn'));
+  const foot = mine.filter(u => u.type === 'foot'), cap = K.BUDGET.move.foot;
+  assert.ok(foot.length > cap, 'more footmen than the foot budget');
+  for (let i = 0; i < cap; i++) { const r = TR.apply(rs, { kind: 'order', ids: [foot[i].id], to: { x: foot[i].x, y: foot[i].y + 60 } }); assert.ok(r.ok, 'order ' + r.why); }
+  foot.forEach(u => assert.equal(X.readyNow(rs, u), false, u.id + ' is spent (ordered, or the foot moves are used up)'));
+  const horse = mine.find(u => u.type === 'horse');
+  assert.ok(X.readyNow(rs, horse), 'other types keep their own budget');
+  const g = mine.find(u => u.type === 'gunner');
+  if (g) assert.equal(X.readyNow(rs, g), X.readyNow(rs, TR.unit(rs, g.cannon)), 'a gunner follows its gun');
+});
+
+test('V8 HUD r4: top = ☰ + two General widgets (face, kills, Camp, elixir droplets) + the round; bottom = wallet strip + one widget row', () => {
+  const js = read('js/ui-treasure.js'), css = read('css/treasure.css');
+  // top: the General widgets with their face portraits and the engine kill counts; no gold / elixir pills up top any more
+  assert.ok(/ART\(\)\.portrait\(/.test(js) && /'tr-gen-' \+ sd/.test(js) && /'tr-kills-' \+ sd/.test(js), 'General widgets with face + kills');
+  assert.ok(/\.kills\) \|\| 0/.test(js) && /S\.ds\.stats \|\| rs\.stats/.test(js), 'kills read from the stats');
+  assert.ok(!/tr-gold-top/.test(js) && !/S\.goldTop/.test(js), 'gold is not on top');
+  assert.ok(/dropsSvg\(/.test(js) && /'tr-elixir-top'/.test(js), 'elixir droplets up top');
+  const d = X.dropsSvg(3, 10);
+  assert.equal((d.match(/0\.6Z"/g) || []).length, 10, 'ten droplets');
+  assert.equal((d.match(/#D46CFF/g) || []).length, 3, 'three filled');
+  // the Generals' quips hang under their widgets
+  assert.ok(/function genSay\(/.test(js) && /genSay\(gen, gt\)/.test(js) && /genSay\(FOE, t/.test(js), 'General quips anchored to the widgets');
+  assert.ok(/\.tr-gsay\{/.test(css) && /\.tr-gen\{/.test(css), 'widgets + bubbles styled');
+  // the message lane floats over the field, not over the top bar
+  assert.ok(/\.tr8 > \.tr-coach, \.tr8 > \.tr-banner\{ top:calc\(var\(--tr-top, 58px\) \+ \(100% - var\(--tr-top, 58px\) - var\(--tr-cmd, 148px\)\)/.test(css), 'lane below the HUD');
+  // bottom: the wallet strip (gold + elixir, opens the buy sheet) and the tiles drawn at their measured size
+  assert.ok(/'tr-wallet'/.test(js) && /\.tr-wallet\{/.test(css), 'wallet strip');
+  assert.ok(/function measureTiles\(/.test(js) && /S\.tileWH\.w/.test(js), 'buy tiles drawn at the real widget size');
+  assert.ok(/grid-template-columns:repeat\(4, minmax\(0, 1fr\)\) minmax\(0, 1\.22fr\)/.test(css), '4 buy widgets + a wider End turn in one row');
 });

@@ -1602,11 +1602,13 @@
     ['tr.unit.archer', 'Archer', 'Лучник'],
     ['tr.info.archer', 'Ranged, weaker than a cannon', 'Стрелок, слабее пушки'],
     ['tr.type.archer', 'Archers', 'Лучники'],
-    // BASH BATTLE manual action budget (the per-turn strip)
-    ['tr.budget.move', 'Moves', 'Ходы'],
-    ['tr.budget.fire', 'Shots', 'Выстрелы'],
-    ['tr.budget.left', '{n} left', 'ещё {n}'],
-    ['tr.budget.done', 'all used', 'всё израсходовано'],
+    // BASH BATTLE HUD r4: the two General widgets up top, the short turn label, the wallet strip
+    ['tr.gen.me', 'Your General', 'Твой полководец'],
+    ['tr.gen.foe', 'Enemy General', 'Вражеский полководец'],
+    ['tr.kills', 'Enemies defeated: {n}', 'Побеждено врагов: {n}'],
+    ['tr.elixirFoe', 'Enemy elixir {n}/{cap}', 'Эликсир врага {n}/{cap}'],
+    ['tr.yourTurnS', 'your turn', 'твой ход'],
+    ['tr.foeTurnS', 'enemy turn', 'ход врага'],
     ['tr.coach.pick', 'Tap a soldier, drag to move or onto a foe', 'Нажми бойца, веди его или прямо на врага'],
     ['tr.reason.camp', 'The Camp has fallen', 'Ставка пала'],
     ['tr.reason.rout', 'The army is routed', 'Войско разбито'],
