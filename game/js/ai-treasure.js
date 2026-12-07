@@ -6,6 +6,8 @@
  *   threat(rs, side, point), risk(rs, side, point, ownF, terrain)   shared tools (enemy power that can join at a point next turn,
  *                                     the enemy's win chance there)
  *   evalAttack(rs, id, target, level) → { pv, ev, ok }   one attack scored with the exact odds (BC.treasure.preview)
+ * Turn order: buys (gold first, then elixir when it is worth it) → re-crew a cannon that lost a gunner → cannon shots (gunners
+ * are targets: killing both silences a cannon) → attacks → moves.
  * Jobs per mobile unit, greedy by utility: STRIKE (an attack that passes the level's rule), HAUL (carriers keep their home order),
  * DEFEND (enemies near the own Camp), INTERCEPT (an enemy carrier / sack within 2 turns), RAID (stage beside an island gate, then
  * strike with everyone in join range), ASSAULT (stage at the enemy Camp), HOLD big (warlord, late), SCREEN (warlord: a horse squad
@@ -35,10 +37,12 @@
   /** brain weights (tuned with tools/treasure-sim.js); BRAIN in the knobs overrides them */
   var W0 = {
     stage: 105, lateral: 40, vOwn: 1.15, vFoot: 1, vRider: 1.5, vCrew: 1.2, cannonWin: 9, goldWin: 0.9, castle: 6, islandMin: 1,
-    campHit: 3.5, campLow: 1, defendR: 200, assaultValue: 1.3, interceptTurns: 2, minEv: 0.5, holdBig: 1, screenR: 260,
+    campHit: 3.5, campLow: 1, defendR: 110, assaultValue: 1.3, interceptTurns: 1, minEv: 0.5, holdBig: 1, screenR: 260,
     assaultRound: { rookie: 99, veteran: 15, warlord: 14 }, gateWin: { rookie: 0, veteran: 0.5, warlord: 0.48 },
     reserveDefend: 0, raidPower: 6, goldDone: 8, stageCamp: 75, rallyBack: 240, rallyR: 70, stormPower: 0, holdWin: 0.72,
-    cannonUntil: 0, shotMin: 0.85, footShot: 0.5, cartShot: 1, horseShot: 1, gateShot: 1.5, gateKeep: 1, cartGold: 6, defendRW: 260, reserveDefendW: 1
+    cannonUntil: 0, shotMin: 0.85, footShot: 0.5, cartShot: 1, horseShot: 1, gateShot: 1.5, gateKeep: 1, cartGold: 6, defendRW: 160, reserveDefendW: 1,
+    gunnerShot: 1.2, silence: 2, elixirKeep: 0, recrewTurns: 2,
+    campWin: { rookie: 0, veteran: 0.5, warlord: 0.48 }, despWin: 0.25, despRounds: 4, castleLate: 4, castleLateV: 12
   };
   function W() { var o = {}, b = AI().BRAIN || {}; for (var k in W0) o[k] = b[k] !== undefined ? b[k] : W0[k]; return o; }
 
@@ -57,6 +61,8 @@
     return g;
   }
   function vPerHit(u, w) { return u.type === 'horse' ? w.vRider : u.type === 'cart' ? w.vCrew : w.vFoot; }
+  /** is this gunner the last one of its cannon (its death silences the gun)? */
+  function lastGunner(rs, g) { return g && g.type === 'gunner' && TR().gunnersOf(rs, g.cannon).length <= 1; }
   function islandValue(isl, w) { return Math.max(w.islandMin, isl.gold + (isl.id === 'big' ? w.castle : 0)); }
 
   /** one attack scored with the exact odds; rookie counts only the target (ignores the defender's helpers) */
@@ -78,6 +84,7 @@
       if (T.u.type === 'cannon') winB += w.cannonWin;
       if (T.u.gold > 0) winB += T.u.gold * w.goldWin;
       if (T.u.type === 'cart') winB += T.u.hp <= 2 ? 2 : 0.5;
+      if (lastGunner(rs, T.u)) winB += w.silence;
     } else if (T.kind === 'gate') {
       var isl = T.isl, g = isl.owner === 'npc' ? isl.guards[side] : Math.max(1, pv.dF);
       vDef = islandValue(isl, w) / Math.max(1, g) * 0.6 + 0.4;
@@ -94,11 +101,26 @@
     } else {
       var p = AI().attackP[level];
       var gp = T.kind !== 'unit' ? w.gateWin[level] : p;
+      if (T.kind === 'camp') gp = w.campWin[level];
+      // desperate: late, and the limit tie-break would go to the enemy → gamble on the Camp and the castle
+      if (T.kind !== 'unit' && desperate(rs, side)) gp = Math.min(gp, w.despWin);
       ok = pv.win >= gp || pv.hitsDef >= pv.hitsAtt + 0.3;
       if (T.kind !== 'unit' && pv.win < gp - 0.12) ok = false;
     }
     return { pv: pv, ev: ev, ok: ok && pv.reachable };
   }
+  /** who wins if the match ended now (the limit chain: Camp HP, castle, banked gold, army value): +1 side, −1 foe, 0 even */
+  function limitLead(rs, side) {
+    var foe = other(side), c = rs.camps[side].hp - rs.camps[foe].hp;
+    if (c) return c > 0 ? 1 : -1;
+    var big = TR().island(rs, 'big');
+    if (big && big.owner !== 'npc') return big.owner === side ? 1 : -1;
+    var g = rs.banked[side] - rs.banked[foe];
+    if (g) return g > 0 ? 1 : -1;
+    var v = TR().value(rs, side) - TR().value(rs, foe);
+    return v > 0 ? 1 : v < 0 ? -1 : 0;
+  }
+  function desperate(rs, side) { return rs.round >= K().TURNS.limit - W().despRounds && limitLead(rs, side) < 0; }
 
   /** the side's posture this turn: loot (islands still hold gold) or assault (go for the enemy Camp) */
   function posture(rs, side, level) {
@@ -106,8 +128,9 @@
     var myVal = TR().value(rs, side), foeVal = TR().value(rs, foe);
     var loot = 0; rs.islands.forEach(function (isl) { loot += isl.gold; }); rs.sacks.forEach(function (sk) { loot += sk.gold; });
     var assaultR = (A.assaultRound && A.assaultRound[level]) || w.assaultRound[level];
-    var assault = level !== 'rookie' && (rs.round >= assaultR || loot <= w.goldDone || (rs.round >= 6 && myVal >= w.assaultValue * foeVal));
-    return { assault: assault, loot: loot, myVal: myVal, foeVal: foeVal };
+    var desp = level !== 'rookie' && desperate(rs, side);
+    var assault = level !== 'rookie' && (desp || rs.round >= assaultR || loot <= w.goldDone || (rs.round >= 6 && myVal >= w.assaultValue * foeVal));
+    return { assault: assault, desperate: desp, loot: loot, myVal: myVal, foeVal: foeVal };
   }
 
   // ---------------------------------------------------------------- the plan
@@ -129,8 +152,9 @@
       out.push(inp);
       return true;
     }
-    // 1. buys
+    // 1. buys, then re-crew a cannon that lost a gunner
     buys(sim, side, level, push, rnd);
+    if (level !== 'rookie' || rnd() < 0.5) recrew(sim, side, push);
     // 2. strikes are chosen first (the warlord's shots focus on them), emitted after the shots
     var pos = posture(sim, side, level);
     var strikes = chooseStrikes(sim, side, level, jitter, pos);
@@ -178,18 +202,32 @@
     return keep.map(function (u) { return u.id; });
   }
 
+  /** a foot unit standing next to an own cannon that misses a gunner steps in */
+  function recrew(rs, side, push) {
+    rs.units.forEach(function (c) {
+      if (c.side !== side || c.type !== 'cannon') return;
+      var ids = TR().crewable(rs, c.id);
+      if (ids.length) push({ kind: 'crew', cannon: c.id, id: ids[0] });
+    });
+  }
+
   // ---------------------------------------------------------------- buying
   function buys(rs, side, level, push, rnd) {
-    var X = K(), P = X.PRICE, foe = other(side), w = W();
+    var X = K(), P = X.PRICE, PE = X.PRICE_ELIXIR, foe = other(side), w = W();
     var purse = function () { return rs.purse[side]; };
     if (level === 'rookie') {
-      // a random affordable unit, now and then
+      // a random affordable unit, now and then (gold or elixir)
       var guard = 0;
-      while (purse() >= P.foot && guard++ < 6) {
+      while (guard++ < 6) {
         if (rnd() < 0.35) break;
-        var aff = TR().TYPES.filter(function (t) { return P[t] <= purse() && !TR().canBuy(rs, side, t); });
+        var aff = [];
+        TR().TYPES.forEach(function (t) {
+          if (!TR().canBuy(rs, side, t, 'gold')) aff.push({ unit: t, pay: 'gold' });
+          if (!TR().canBuy(rs, side, t, 'elixir')) aff.push({ unit: t, pay: 'elixir' });
+        });
         if (!aff.length) break;
-        push({ kind: 'buy', unit: aff[Math.floor(rnd() * aff.length)] });
+        var pk = aff[Math.floor(rnd() * aff.length)];
+        push({ kind: 'buy', unit: pk.unit, pay: pk.pay });
       }
       return;
     }
@@ -199,6 +237,14 @@
     var cannons = mine.filter(function (u) { return u.type === 'cannon'; }).length;
     var gold = mapGold(rs, side);
     var danger = theirs.some(function (u) { return TR().mobile(u) && dist(u, rs.camps[side]) < (level === 'warlord' ? w.defendRW : w.defendR) + 50; });
+    // elixir first (it only trickles in, and the unit cap would waste it): a rider (a footman when the Camp is in danger) once it
+    // can, keeping elixirKeep in reserve
+    var e = 0;
+    while (e++ < 3) {
+      var ep = danger ? 'foot' : rs.elixir[side] - w.elixirKeep >= PE.horse ? 'horse' : null;
+      if (!ep || rs.elixir[side] - w.elixirKeep < PE[ep]) break;
+      if (!push({ kind: 'buy', unit: ep, pay: 'elixir' })) break;
+    }
     var g2 = 0;
     while (purse() >= P.foot && g2++ < 12) {
       var pick;
@@ -210,8 +256,8 @@
       else if (gold >= w.cartGold && level === 'warlord' && rs.round < 8 && purse() < P.cart) break; // save up for a cart
       else if (purse() >= P.horse) pick = 'horse';
       else pick = 'foot';
-      if (!push({ kind: 'buy', unit: pick })) {
-        if (pick !== 'foot' && push({ kind: 'buy', unit: 'foot' })) continue;
+      if (!push({ kind: 'buy', unit: pick, pay: 'gold' })) {
+        if (pick !== 'foot' && push({ kind: 'buy', unit: 'foot', pay: 'gold' })) continue;
         break;
       }
       if (pick === 'cannon') cannons++;
@@ -294,7 +340,7 @@
   // ---------------------------------------------------------------- cannon shots
   function hitsLeft(rs, side, t) {
     var u = TR().unit(rs, t);
-    if (u) return u.type === 'cart' ? u.hull : u.hp;
+    if (u) return u.type === 'cannon' && TR().crewed(rs, u) ? TR().gunnersOf(rs, u).length : u.hp;
     if (t.indexOf('gate:') === 0) {
       var isl = TR().island(rs, t.slice(5));
       if (isl.owner === 'npc') return isl.guards[side];
@@ -329,7 +375,8 @@
         else {
           var u = TR().unit(rs, t.target);
           if (u) {
-            v = u.type === 'cart' ? w.cartShot : u.type === 'horse' ? w.horseShot : u.type === 'cannon' ? 1.5 : w.footShot;
+            v = u.type === 'cart' ? w.cartShot : u.type === 'horse' ? w.horseShot : u.type === 'cannon' ? 1.5 :
+              u.type === 'gunner' ? w.gunnerShot + (lastGunner(rs, u) ? w.silence : 0) : w.footShot;
             if (u.gold > 0) v += u.gold * 0.5;
             if (focus[t.target] && rem[t.target] > 1) v += 2;
           } else if (t.target.indexOf('gate:') === 0) v = raid[t.target.slice(5)] ? w.gateShot : 1;
@@ -389,18 +436,27 @@
       var ds = nearest(idle, camp, 8), got = 0, picked = [];
       for (var i = 0; i < ds.length && got < invF + (level === 'warlord' ? w.reserveDefendW : w.reserveDefend); i++) { picked.push(ds[i]); got += TR().power(ds[i], false); }
       var sl = arcSlots(rs, foe, camp, picked.length, 70); // the arc opens toward the enemy
-      picked.sort(function (a, b) { return a.x - b.x; }).forEach(function (u, j) { take(u, sl[j]); });
+      picked.sort(function (a, b) { return a.x - b.x; }).forEach(function (u, j) { take(u, sl[j], 'defend'); });
     }
     // INTERCEPT enemy carriers and sacks within 2 turns (horses first)
     foeCarriers.concat(rs.sacks.map(function (s) { return { id: s.id, x: s.x, y: s.y, sack: true }; })).forEach(function (c) {
       var target = c.sack ? c : predict(rs, c);
       nearest(idle, target, c.sack ? 1 : 2, function (u) { return dist(u, target) - X.CONTACT <= X.MOVE[u.type] * w.interceptTurns; })
-        .forEach(function (h) { take(h, pt(target.x, target.y)); });
+        .forEach(function (h) { take(h, pt(target.x, target.y), 'intercept'); });
     });
-    // HOLD big late (warlord)
+    // RECREW: a cannon that lost a gunner calls the nearest foot unit to the free place beside the barrel
+    rs.units.forEach(function (c) {
+      if (c.side !== side || c.type !== 'cannon' || TR().gunnersOf(rs, c).length >= X.GUNNER.per) return;
+      if (TR().crewable(rs, c.id).length) return;
+      var gi = 0; while (gi < (c.gunners || []).length && c.gunners[gi] && TR().unit(rs, c.gunners[gi])) gi++;
+      var spot = TR().gunnerSpot(c, Math.min(gi, X.GUNNER.per - 1));
+      nearest(idle, c, 1, function (u) { return u.type === 'foot' && dist(u, c) - X.CONTACT <= X.MOVE.foot * w.recrewTurns; })
+        .forEach(function (u) { take(u, pt(spot.x, c.y + (side === 'p1' ? 40 : -40)), 'recrew'); });
+    });
+    // HOLD big late (veteran and warlord): the castle decides the limit
     var big = TR().island(rs, 'big');
-    if (level === 'warlord' && big.owner === side && rs.round >= X.TURNS.limit - 3) {
-      nearest(idle, big, w.holdBig).forEach(function (u) { take(u, pt(big.yards[side].x, big.yards[side].y)); });
+    if (level !== 'rookie' && big.owner === side && rs.round >= X.TURNS.limit - 3) {
+      nearest(idle, big, level === 'warlord' ? w.holdBig + 1 : w.holdBig).forEach(function (u) { take(u, pt(big.yards[side].x, big.yards[side].y)); });
     }
     // SCREEN (warlord): a horse squad between our carrier and the nearest enemy
     if (level === 'warlord') {
@@ -415,7 +471,7 @@
     rs.islands.forEach(function (isl) {
       if (isl.owner !== side || isl.gold <= 0) return;
       if (rs.units.some(function (u) { return u.side === side && TR().mobile(u) && TR().islandAt(rs, u) === isl && !TR().carrying(u); })) return;
-      nearest(idle, isl, 1, function (u) { return u.type !== 'foot' || dist(u, isl) < 200; }).forEach(function (u) { take(u, pt(isl.yards[side].x, isl.yards[side].y)); });
+      nearest(idle, isl, 1, function (u) { return u.type !== 'foot' || dist(u, isl) < 200; }).forEach(function (u) { take(u, pt(isl.yards[side].x, isl.yards[side].y), 'load'); });
     });
     // RAID / ASSAULT / HOLD: the rest goes to objectives by value over turns (the wing's own island first)
     var objectives = [];
@@ -434,6 +490,8 @@
       if (storm) objectives.push({ kind: 'camp', id: 'camp', tp: foeCamp, v: 14 + (X.HP.camp - foeCamp.hp) * 2 });
       else objectives.push({ kind: 'rally', id: 'rally', tp: pt(foeCamp.x, rallyY), v: 14 });
     }
+    // late, an enemy-held castle is worth retaking before the limit (it decides the tie-break)
+    if (assault && level !== 'rookie' && big.owner !== side && rs.round >= X.TURNS.limit - w.castleLate) objectives.push({ kind: 'gate', id: 'big', tp: big.gates[side], v: w.castleLateV });
     if (!objectives.length) objectives.push({ kind: 'hold', id: 'big', tp: big.gates[side], v: 3 });
     var groups = {};
     idle.filter(function (u) { return !assign[u.id]; }).forEach(function (u) {
@@ -451,7 +509,7 @@
     Object.keys(groups).sort().forEach(function (key) {
       var g = groups[key], o = g.o;
       // a stable spot per unit (lateral by uid) so the group does not reshuffle every turn
-      g.us.forEach(function (u) { take(u, slotFor(rs, side, o.tp, u, o.kind === 'camp' ? w.stageCamp : o.kind === 'rally' ? 0 : w.stage)); });
+      g.us.forEach(function (u) { take(u, slotFor(rs, side, o.tp, u, o.kind === 'camp' ? w.stageCamp : o.kind === 'rally' ? 0 : w.stage), 'obj:' + o.kind); });
     });
     // emit orders (skip when the unit already has the same move order or already stands there)
     Object.keys(assign).sort(function (a, b) { return TR().unit(rs, a).uid - TR().unit(rs, b).uid; }).forEach(function (id) {
@@ -477,7 +535,7 @@
     return r.to;
   }
 
-  var API = { plan: plan, posture: posture, threat: threat, risk: risk, evalAttack: evalAttack, mapGold: mapGold, LEVELS: LEVELS, W0: W0, W: W,
+  var API = { plan: plan, posture: posture, threat: threat, risk: risk, evalAttack: evalAttack, mapGold: mapGold, limitLead: limitLead, LEVELS: LEVELS, W0: W0, W: W,
     _: { chooseStrikes: chooseStrikes, sequence: sequence, shots: shots, buys: buys, permute: permute, predict: predict, holdSet: holdSet, moves: moves } };
   if (BC.ai) BC.ai.treasure = API;
   return { aitreasure: API };

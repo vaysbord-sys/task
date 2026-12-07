@@ -342,35 +342,61 @@
   const TREASURE_V8 = {
     FIELD:   { w: 600, h: 1000, band: 160, sample: 5 },
     CONTACT: 80, SPACING: 60, RETREAT: 40, PICKUP: 40,
-    SETTLE_MIN: 0.25, // a settle never ends closer than SPACING × this to an own squad when it can help it (no stacked tokens)
-    MOVE:    { cart: 170 /*T 140–170*/, horse: 120 /*T 100–120*/, foot: 80 /*T 60–80*/, cannon: 23 },
-    JOIN:    { foot: 70, horse: 90, cart: 90 },
-    POWER:   { foot: 1, crew: 1, guard: 1, rider: 2, riderBlocked: 1, general: 2, cannon: 0, spearWall: 3 },
+    ZOC:     80, // entering this distance of an enemy mobile unit stops a walk (zone of control; cannons and gunners exert none)
+    SETTLE_MIN: 0.25, // a settle never ends closer than SPACING × this to an own unit when it can help it (no stacked figures)
+    // owner fix #1 (+ addendum A): one figure = one unit (no squads / men counts). Hits to kill: infantry 1, rider 2, cart 4,
+    // gunner 1. Each cannon has TWO gunners (left and right of the barrel); it fires while at least one lives.
+    MOVE:    { cart: 200, horse: 170, foot: 120, cannon: 23, gunner: 0 },
+    JOIN:    { foot: 70, horse: 90, cart: 90, gunner: 0, cannon: 0 },
+    POWER:   { foot: 1, crew: 1, guard: 1, gunner: 1, rider: 2, riderBlocked: 1, general: 1, cannon: 0, spearWall: 3 },
     CAP:     { open: 16, gate: 10 },
     BONUS:   [0, 0, 5, 8, 10, 12, 13, 14, 15, 16, 17, 17, 18, 19, 19, 20, 20],
-    TERRAIN: { big: 4, small: 2, camp: 4, campLate: 0 },
+    TERRAIN: { big: 4, small: 2, camp: 2, campLate: 0 },
     HITS:    { div: 5, max: 4, narrow: 2 },
-    HP:      { foot: 1, rider: 2, hull: 4, cannon: 2, camp: 5 /*T 5–8*/ },
-    CANNON:  { range: 666, max: 80, k: 12, cover: -15, cart: 10, min: 10, cap: 90, reload: 2 },
+    HP:      { foot: 1, rider: 2, cart: 4, gunner: 1, cannon: 2, camp: 3 },
+    CANNON:  { range: 666, max: 80, k: 12, cover: -15, cart: 10, min: 10, cap: 90, reload: 2, guard: 0 },
+    GUNNER:  { dx: 34, dy: 0, per: 2 }, // gunners[0] stands at x − dx (left of the barrel), gunners[1] at x + dx (right)
     CARRY:   { foot: 1, rider: 2, cart: 6 },
-    PRICE:   { foot: 1, horse: 2 /*T 2–3*/, cart: 7 /*T 6–8*/, cannon: 9 /*T 8–10*/ },
-    GOLD:    { start: 3 /*T 2–4*/, big: 14 /*T 12–16*/, small: 8 /*T 6–10*/, P2_BONUS: 1 /*T 0–2: only if the mirror sim shows P1 > 55 %*/ },
-    CAPS:    { squads: 10, cannons: 4, foot: 6, riders: 4, crew: 4 },
-    TURNS:   { limit: 17 /*T 16–20*/, sudden: 12 /*T 12–15*/, overtime: 1 },
-    // p1 rows (§2.1); p2 = the same rows with y mirrored (treasureLineup)
+    PASSENGERS: 4,        // infantry riding in a cart; offloaded as 4 foot units when the cart is destroyed
+    // two currencies: gold (looting + kill bounty) and elixir (a slow passive trickle). Order cannon > cart > rider > infantry.
+    PRICE:   { foot: 2, horse: 3, cart: 6, cannon: 8 },
+    PRICE_ELIXIR: { foot: 3, horse: 5, cart: 8, cannon: 10 },
+    ELIXIR:  { start: 1, per: 1, cap: 10, P2_BONUS: 0 }, // P2_BONUS: extra start elixir for the side that moves second
+    BOUNTY:  { foot: 1, horse: 2, cart: 3, gunner: 1, guard: 1, cannon: 2 },
+    GOLD:    { start: 3, big: 14, small: 8, P2_BONUS: 3 },
+    CAPS:    { units: 12, cannons: 3 }, // units = mobile figures a side may BUY up to (offloaded cart passengers may exceed it)
+    TURNS:   { limit: 16, sudden: 11, overtime: 1, firstMove: 1 }, // firstMove: p1's round-1 walk factor (first-move tempo)
+    // p1 rows; p2 = the same rows with y mirrored (treasureLineup). Back line: cannon L, cart, cart, cannon R (+ 2 gunners each,
+    // beside the barrel); front: 3 riders, 5 infantry.
     LINEUP:  [
-      { key: 'CN-L', type: 'cannon', wing: 'L', slot: 'B1', x: 80,  y: 85,  hp: 2 },
-      { key: 'CT-L', type: 'cart',   wing: 'L', slot: 'R1', x: 190, y: 85,  hp: 4, hull: 4 },
-      { key: 'CN-C', type: 'cannon', wing: 'C', slot: 'P8', x: 300, y: 85,  hp: 2 },
-      { key: 'CT-R', type: 'cart',   wing: 'R', slot: 'R2', x: 410, y: 85,  hp: 4, hull: 4 },
-      { key: 'CN-R', type: 'cannon', wing: 'R', slot: 'B2', x: 520, y: 85,  hp: 2 },
-      { key: 'H-L',  type: 'horse',  wing: 'L', slot: 'N1', x: 80,  y: 170, hp: 6 },
-      { key: 'F-L',  type: 'foot',   wing: 'L', slot: 'P1', x: 190, y: 170, hp: 4 },
-      { key: 'H-C',  type: 'horse',  wing: 'C', slot: 'Q',  x: 300, y: 170, hp: 4 },
-      { key: 'F-R',  type: 'foot',   wing: 'R', slot: 'P3', x: 410, y: 170, hp: 4 },
-      { key: 'H-R',  type: 'horse',  wing: 'R', slot: 'N2', x: 520, y: 170, hp: 6 },
-      { key: 'F-C',  type: 'foot',   wing: 'C', slot: 'P2', x: 300, y: 240, hp: 4 }
+      { key: 'CN-L', type: 'cannon', wing: 'L', slot: 'B1', x: 80,  y: 85,  hp: 2, gunners: ['G-L1', 'G-L2'] },
+      { key: 'G-L1', type: 'gunner', wing: 'L', slot: 'P6', x: 46,  y: 85,  hp: 1, cannon: 'CN-L' },
+      { key: 'G-L2', type: 'gunner', wing: 'L', slot: 'P7', x: 114, y: 85,  hp: 1, cannon: 'CN-L' },
+      { key: 'CT-L', type: 'cart',   wing: 'L', slot: 'R1', x: 225, y: 85,  hp: 4 },
+      { key: 'CT-R', type: 'cart',   wing: 'R', slot: 'R2', x: 375, y: 85,  hp: 4 },
+      { key: 'CN-R', type: 'cannon', wing: 'R', slot: 'B2', x: 520, y: 85,  hp: 2, gunners: ['G-R1', 'G-R2'] },
+      { key: 'G-R1', type: 'gunner', wing: 'R', slot: 'P8', x: 486, y: 85,  hp: 1, cannon: 'CN-R' },
+      { key: 'G-R2', type: 'gunner', wing: 'R', slot: 'P6', x: 554, y: 85,  hp: 1, cannon: 'CN-R' },
+      { key: 'H-L',  type: 'horse',  wing: 'L', slot: 'N1', x: 90,  y: 170, hp: 2 },
+      { key: 'H-C',  type: 'horse',  wing: 'C', slot: 'Q',  x: 300, y: 170, hp: 2 },
+      { key: 'H-R',  type: 'horse',  wing: 'R', slot: 'N2', x: 510, y: 170, hp: 2 },
+      { key: 'F-L',  type: 'foot',   wing: 'L', slot: 'P1', x: 120, y: 240, hp: 1 },
+      { key: 'F-CL', type: 'foot',   wing: 'L', slot: 'P2', x: 210, y: 240, hp: 1 },
+      { key: 'F-C',  type: 'foot',   wing: 'C', slot: 'P3', x: 300, y: 240, hp: 1 },
+      { key: 'F-CR', type: 'foot',   wing: 'R', slot: 'P4', x: 390, y: 240, hp: 1 },
+      { key: 'F-R',  type: 'foot',   wing: 'R', slot: 'P5', x: 480, y: 240, hp: 1 }
     ],
+    // art keys (assets/cut/<key>.webp) per culture; armies map to a culture. Riders: JP horse riders, IN elephant riders.
+    // cart / cannon art = the draft animal / the gun (drawn by the UI); a cart lists 4 different infantry faces (passengers).
+    CULTURE: { tokugawa: 'jp', maurya: 'in', china: 'cn' },
+    ART: {
+      jp: { foot: ['jp-ashigaru', 'jp-young-samurai', 'jp-archer', 'jp-dark-samurai', 'jp-ronin-kenshin'], rider: ['jp-rider', 'jp-cavalry-shingen'],
+            gunner: ['jp-ashigaru', 'jp-archer'], cart: 'cart-ox', cannon: 'cannon', mount: 'horse' },
+      in: { foot: ['in-warrior', 'in-spear-maiden', 'in-archer', 'in-mace-warrior', 'in-brute'], rider: ['in-elephant-rider'],
+            gunner: ['in-warrior', 'in-archer'], cart: 'cart-elephant', cannon: 'cannon', mount: 'elephant' },
+      cn: { foot: ['china-pawn', 'china-bishop', 'china-rook', 'china-queen', 'china-pawn'], rider: ['china-knight'],
+            gunner: ['china-pawn', 'china-pawn'], cart: 'cart-ox', cannon: 'cannon', mount: 'horse' }
+    },
     // shared islands, p1-facing values; gates / yards / guards are keyed by the side they face (p2 = mirrored y); gold and the
     // terrain bonus come from GOLD.big / GOLD.small and TERRAIN.big / TERRAIN.small so the sim can tune them
     ISLANDS: [
@@ -379,14 +405,14 @@
       { id: 'e',   x: 510, y: 500, r: 55, size: 'small', guards: 2, gate: [510, 435], yard: [510, 455], flank: [[420, 500], [585, 500]] }
     ],
     CAMP:    { x: 300, y: 25 },
-    SPAWN:   [[140, 130], [240, 130], [360, 130], [460, 130], [140, 40], [460, 40], [30, 130], [570, 130]],
-    EMPLACE: [[80, 85], [300, 85], [520, 85]],
-    SLOTS:   { foot: ['P4', 'P5', 'P6', 'P7', 'P1', 'P2', 'P3'], horse: ['N1', 'N2', 'Q', 'P4', 'P5'], cart: ['R1', 'R2', 'P6', 'P7'], cannon: ['B1', 'B2', 'P8', 'P5'] },
-    // the AI (js/ai-treasure.js): the contract's level table; BRAIN = the weights tools/treasure-sim.js tuned
-    AI:      { noise: { rookie: 0.25, veteran: 0.08, warlord: 0 }, attackP: { rookie: 0, veteran: 0.55, warlord: 0.52 },
+    SPAWN:   [[150, 130], [450, 130], [250, 130], [350, 130], [150, 40], [450, 40], [30, 130], [570, 130], [300, 110]],
+    EMPLACE: [[80, 85], [520, 85], [300, 85]],
+    SLOTS:   { foot: ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8'], horse: ['N1', 'N2', 'Q'], cart: ['R1', 'R2'], cannon: ['B1', 'B2'], gunner: ['P6', 'P7', 'P8'] },
+    // the AI (js/ai-treasure.js): the level table; BRAIN = the weights tools/treasure-sim.js tuned
+    AI:      { noise: { rookie: 0.25, veteran: 0.08, warlord: 0 }, attackP: { rookie: 0, veteran: 0.55, warlord: 0.45 },
                fireP: { rookie: 0.6, veteran: 1, warlord: 1 }, carrierRisk: { rookie: 1, veteran: 0.4, warlord: 0.3 },
-               seqTop: { rookie: 0, veteran: 0, warlord: 3 }, assaultRound: { rookie: 99, veteran: 15, warlord: 14 } },
-    UI:      { tokenPx: { foot: 44, horse: 52, cart: 52, cannon: 40, camp: 64, gate: 36 }, hitPx: 48, dragPx: 8, dblMs: 300,
+               seqTop: { rookie: 0, veteran: 0, warlord: 3 }, assaultRound: { rookie: 99, veteran: 8, warlord: 7 } },
+    UI:      { tokenPx: { foot: 44, horse: 52, cart: 52, cannon: 40, gunner: 40, camp: 64, gate: 36 }, hitPx: 48, dragPx: 8, dblMs: 300,
                holdMs: 200, pull: [20, 110], aimRange: [100, 666], aimDeg: 70, snap: 50, marchMs: 1200, aiMaxMs: 2500,
                idleHintMs: 5000, idleEveryMs: 7000, ghostTurns: 1, bubblesPerSideTurn: 1 }
   };
@@ -395,6 +421,8 @@
     return TREASURE_V8.LINEUP.map(function (r) {
       const o = Object.assign({}, r);
       o.id = side + ':' + r.key; o.side = side;
+      if (r.gunners) o.gunners = r.gunners.map(function (g) { return side + ':' + g; });
+      if (r.cannon) o.cannon = side + ':' + r.cannon;
       if (side === 'p2') o.y = TREASURE_V8.FIELD.h - r.y;
       return o;
     });

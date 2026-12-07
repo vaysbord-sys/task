@@ -23,10 +23,13 @@ const now = () => { const t = process.hrtime(); return t[0] * 1000 + t[1] / 1e6;
 function policy(name) {
   if (name === 'footOnly') {
     return function (rs, side) {
-      const ins = AIT.plan(rs, side, 'veteran').filter(i => i.kind !== 'buy');
+      // the veteran's plan without its buys; every gold and elixir goes on footmen (bought first, as the veteran would)
       const out = [], sim = TR.clone(rs);
-      let purse = sim.purse[side];
-      while (purse >= D.TREASURE_V8.PRICE.foot && !TR.check(sim, { kind: 'buy', unit: 'foot', side })) { TR.apply(sim, { kind: 'buy', unit: 'foot', side }); out.push({ kind: 'buy', unit: 'foot', side }); purse = sim.purse[side]; }
+      ['gold', 'elixir'].forEach(pay => {
+        const b = { kind: 'buy', unit: 'foot', pay, side };
+        while (!TR.check(sim, b)) { TR.apply(sim, b); out.push(Object.assign({}, b)); }
+      });
+      const ins = AIT.plan(sim, side, 'veteran').filter(i => i.kind !== 'buy');
       return out.concat(ins);
     };
   }
@@ -39,7 +42,8 @@ function play(seed, p1, p2, o) {
   const cfg = { seed, armies: { p1: 'tokugawa', p2: 'maurya' }, ai: { p1: p1, p2: p2 }, human: [] };
   const rs = TR.create(cfg);
   const pol = { p1: policy(p1), p2: policy(p2) };
-  let rejects = 0, fights = 0, guard = 0, goldBy12 = null;
+  const mapGold0 = rs.islands.reduce((s, i) => s + i.gold, 0);
+  let rejects = 0, fights = 0, guard = 0, goldBy12 = null, maxUnits = 0;
   const ms = [];
   const hpLoss = { cannon: 0, fight: 0 };
   while (!rs.over && guard++ < 200) {
@@ -57,16 +61,18 @@ function play(seed, p1, p2, o) {
         if (e.t === 'casualty') hpLoss.fight += e.hits;
       }
     }
-    if (rs.round === 13 && goldBy12 == null) goldBy12 = 30 - rs.islands.reduce((s, i) => s + i.gold, 0);
+    maxUnits = Math.max(maxUnits, rs.units.length);
+    if (rs.round === 13 && goldBy12 == null) goldBy12 = mapGold0 - rs.islands.reduce((s, i) => s + i.gold, 0);
   }
-  if (goldBy12 == null) goldBy12 = 30 - rs.islands.reduce((s, i) => s + i.gold, 0);
-  return { rs, rejects, ms, fights, hpLoss, goldBy12, cfg };
+  if (goldBy12 == null) goldBy12 = mapGold0 - rs.islands.reduce((s, i) => s + i.gold, 0);
+  return { rs, rejects, ms, fights, hpLoss, goldBy12, cfg, maxUnits };
 }
 
 function sim(n, p1, p2, base) {
   const out = { n: 0, p1: p1, p2: p2, wins: { p1: 0, p2: 0 }, draws: 0, reasons: {}, rounds: [], fights: [], firstGold: { p1: [], p2: [] },
     firstBuy: { p1: [], p2: [] }, lootBuyBy8: { p1: 0, p2: 0 }, goldBy12: [], buys: { p1: [], p2: [] }, cannonHp: 0, allHp: 0, guardsKilled: 0,
-    guardsByCannon: 0, castle: 0, rejects: 0, ms: [], unfinished: 0, banked: { p1: [], p2: [] } };
+    guardsByCannon: 0, castle: 0, rejects: 0, ms: [], unfinished: 0, banked: { p1: [], p2: [] }, bounty: { p1: [], p2: [] },
+    elixirBuys: { p1: [], p2: [] }, goldBuys: { p1: [], p2: [] }, crews: 0, units: [] };
   for (let k = 0; k < n; k++) {
     const seed = (base || 1) + k * 7919;
     const r = play(seed, p1, p2);
@@ -84,11 +90,16 @@ function sim(n, p1, p2, base) {
       if (st.firstLootBuyRound != null && st.firstLootBuyRound <= 8) out.lootBuyBy8[s]++;
       out.buys[s].push(st.buys.foot + st.buys.horse + st.buys.cart + st.buys.cannon);
       out.banked[s].push(rs.banked[s]);
+      out.bounty[s].push(st.bounty);
+      out.elixirBuys[s].push(st.elixirBuys);
+      out.goldBuys[s].push(st.buys.foot + st.buys.horse + st.buys.cart + st.buys.cannon - st.elixirBuys);
+      out.crews += st.crews;
       out.guardsKilled += st.guardsKilled; out.guardsByCannon += st.guardsByCannon;
       out.cannonHp += st.dmgCannon; out.allHp += st.dmgCannon + st.dmgFight;
     });
     if (rs.stats.p1.captures.island + rs.stats.p2.captures.island > 0 && (rs.islands.find(i => i.id === 'big').owner !== 'npc' || rs.castleChangedAt != null)) out.castle++;
     out.goldBy12.push(r.goldBy12);
+    out.units.push(r.maxUnits);
     out.rejects += r.rejects;
     out.ms = out.ms.concat(r.ms);
   }
@@ -109,6 +120,9 @@ function sim(n, p1, p2, base) {
     lootBuyBy8: { p1: +(out.lootBuyBy8.p1 / N * 100).toFixed(1), p2: +(out.lootBuyBy8.p2 / N * 100).toFixed(1) },
     goldBy12: { median: med(out.goldBy12), pct: +(med(out.goldBy12) / (D.TREASURE_V8.GOLD.big + 2 * D.TREASURE_V8.GOLD.small) * 100).toFixed(1) },
     buys: { p1: med(out.buys.p1), p2: med(out.buys.p2) }, banked: { p1: med(out.banked.p1), p2: med(out.banked.p2) },
+    bounty: { p1: med(out.bounty.p1), p2: med(out.bounty.p2) }, goldBuys: { p1: med(out.goldBuys.p1), p2: med(out.goldBuys.p2) },
+    elixirBuys: { p1: med(out.elixirBuys.p1), p2: med(out.elixirBuys.p2) }, crewsPerMatch: +(out.crews / Math.max(1, N)).toFixed(2),
+    figuresOnField: { median: med(out.units), max: Math.max.apply(null, out.units) },
     cannonShare: +(out.cannonHp / Math.max(1, out.allHp) * 100).toFixed(1),
     guardsByCannon: +(out.guardsByCannon / Math.max(1, out.guardsKilled) * 100).toFixed(1),
     castle: +(out.castle / N * 100).toFixed(1), rejects: out.rejects, unfinished: out.unfinished,
