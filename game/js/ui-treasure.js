@@ -1825,7 +1825,7 @@
         var wc = G.unit(ds, e.cart), at = e.at || (wc ? { x: wc.x, y: wc.y } : null);
         if (wc) removeUnit(e.cart, true);
         (e.crew || (e.crewId ? [e.crewId] : [])).forEach(function (id) { syncUnitFromRs(id); S.popIds[id] = 1; });
-        if (at) { var wp = px(at.x, at.y); floatText(wp.x, wp.y - 34, T('tr.wreck'), e.side === ME ? 'foe' : 'gold'); }
+        if (at) toast(T('tr.wreck'));                                // the lane, not over the offloaded crew's faces
         renderTokens();
         var wq = quipFor(e); if (wq) say(wq);
         sound('hit');
@@ -1837,7 +1837,7 @@
         if (cat && cw) S.wrecks.push({ id: 'wreck:' + e.cannon, x: cat.x, y: cat.y, side: cw.side, angle: S.aimAngle[e.cannon] || restAng(cw) });
         (e.freed || []).forEach(function (id) { syncUnitFromRs(id); });
         renderTokens();
-        if (cat) { var cp = px(cat.x, cat.y); fxFrag(ART().impact({ at: cat, kind: 'hit' }), 900); floatText(cp.x, cp.y - 34, T('tr.cannonWreck'), e.side === ME ? 'foe' : 'gold'); }
+        if (cat) { fxFrag(ART().impact({ at: cat, kind: 'hit' }), 900); toast(T('tr.cannonWreck')); }
         var cq = quipFor(e, { speaker: (e.freed || [])[0] || nearestUnit(cat || { x: 300, y: 500 }, 200, e.side === ME ? FOE : ME) }); if (cq) say(cq);
         sound('hit');
         return wait(380);
@@ -1936,6 +1936,8 @@
     var cols = [{ side: e.attSide, id: e.att, face: e.faces[0], b: fv.mods.att, tot: e.totals.att },
                 { side: e.defSide, id: e.def, face: e.faces[1], b: fv.mods.def, tot: e.totals.def }];
     if (e.defSide === ME) cols.reverse();                       // your fighter is always on the left
+    // one text layer: a bubble said a moment ago never shows through (or beside) the panel
+    if (BC.field && BC.field.hush) { try { BC.field.hush(); } catch (x) { /* field */ } }
     var el = h('div.tr-duel', { 'data-testid': 'tr-duel', role: 'status' });
     var row = h('div.tr-duel-row'), dice = [], sums = [];
     cols.forEach(function (c, i) {

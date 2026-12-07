@@ -270,3 +270,13 @@ test('V8 UI r3: the attack odds pill is compact — "You N vs M" stays together 
   assert.ok(/\.tr-plate\.atk \.tr-plate-s\{[^}]*flex-wrap:wrap/.test(css), 'tags wrap to a second line');
   assert.ok(/\.tr-vsg\{[^}]*white-space:nowrap/.test(css), 'the count never splits across lines');
 });
+
+test('V8 UI r3: the duel panel hushes live bubbles; wreck notices go to the lane, not over the crew', () => {
+  const js = read('js/ui-treasure.js'), fld = read('js/ui-field.js');
+  assert.ok(/function hush\(\) \{ F\.bubbles\.slice\(\)\.forEach\(function \(b\) \{ dropBubble\(b, true\); \}\); \}/.test(fld), 'field exposes hush (drops at once)');
+  assert.ok(/hush: hush/.test(fld), 'hush exported');
+  const duel = js.slice(js.indexOf('function duel(e, fv)'), js.indexOf("var row = h('div.tr-duel-row')"));
+  assert.ok(/BC\.field\.hush\(\)/.test(duel), 'the duel hushes bubbles before it opens');
+  assert.ok(/toast\(T\('tr\.wreck'\)\)/.test(js) && /toast\(T\('tr\.cannonWreck'\)\)/.test(js), 'wreck notices in the message lane');
+  assert.ok(!/floatText\([^;]*tr\.(wreck|cannonWreck)/.test(js), 'no wreck label floating over the offloaded crew');
+});

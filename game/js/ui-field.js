@@ -1627,6 +1627,8 @@
     });
     return n;
   }
+  /** hush(): every live bubble goes this frame (a panel such as the Treasure duel opens over the field) */
+  function hush() { F.bubbles.slice().forEach(function (b) { dropBubble(b, true); }); }
   function clear() {
     F.fights.slice().forEach(function (f) { if (f.sched) f.sched.kill(); release(f, false); });
     F.fights = []; F.holds = [];
@@ -1654,7 +1656,7 @@
   return { field: {
     attach: attach, detach: detach, attached: attached, fight: fight, cast: cast, drop: drop, float: float, scoreFly: scoreFly,
     quip: quip, banner: banner, countdown: countdown, tick: tick, emote: emote, kingHit: kingHit, threat: threat, shake: shake, streak: streak,
-    recruit: recruit, duel: duel, busyIds: busyIds, clear: clear, plateDodge: plateDodge, talkDeploy: talkDeploy, EMOTES: EMO,
+    recruit: recruit, duel: duel, busyIds: busyIds, clear: clear, hush: hush, plateDodge: plateDodge, talkDeploy: talkDeploy, EMOTES: EMO,
     _: { F: function () { return F; }, timeline: timeline, placeDice: placeDice, quipGate: quipGate, bannerQueue: bannerQueue, shakeGate: shakeGate, soundGate: soundGate,
       norm: norm, quipPri: quipPri, bubblePlace: bubblePlace, rectsHit: rectsHit, streakRate: streakRate, BANNER_PRI: BANNER_PRI, QUIP: QUIP, lockMs: lockMs, RT_T: RT_T, CLASSIC_T: CLASSIC_T, RT_BASE: RT_BASE, SPIN_MS: SPIN_MS, DUEL_T: DUEL_T, THREAT_MS: THREAT_MS, laneSquares: laneSquares, isCompact: isCompact, POOL_MAX: POOL_MAX,
       platePlace: platePlace, figRects: figRects, plateRawText: plateRawText, PLATE: PLATE,
