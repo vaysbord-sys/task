@@ -53,8 +53,11 @@
 .sg.picking .sg-own{ background:linear-gradient(180deg, rgba(63,224,207,.16), rgba(63,224,207,.24)); }
 .sg-ranges{ position:absolute; inset:0; pointer-events:none; }
 .sg-range{ position:absolute; box-sizing:border-box; pointer-events:none; animation:sg-range .7s ease-in-out infinite alternate; }
-.sg-range.mine{ background:color-mix(in srgb, var(--tk-hi) 22%, transparent); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--tk-hi) 60%, transparent); }
+.sg-range.mine{ background:color-mix(in srgb, var(--tk) 30%, transparent); box-shadow:inset 0 0 0 2px color-mix(in srgb, var(--tk) 80%, transparent); }
 .sg-range.theirs{ background:color-mix(in srgb, #FF3D5A 22%, transparent); box-shadow:inset 0 0 0 1px rgba(255,61,90,.6); }
+.sg-range.ring{ border-radius:5px; }
+.sg-range.ring.mine{ background:color-mix(in srgb, var(--tk) 20%, transparent); box-shadow:inset 0 0 0 2px color-mix(in srgb, var(--tk) 65%, transparent); }
+.sg-range.ring.theirs{ background:color-mix(in srgb, #FF3D5A 13%, transparent); box-shadow:inset 0 0 0 2px rgba(255,61,90,.45); }
 @keyframes sg-range{ from{ opacity:.45; } to{ opacity:1; } }
 .sg .board .sq.t-hint::after{ background:rgba(63,224,207,.42); box-shadow:inset 0 0 0 2px rgba(63,224,207,.9); }
 .board .sq.sg-hover{ box-shadow:inset 0 0 0 3px var(--orange); }
@@ -165,6 +168,7 @@
 .sg-elix-cu{ background:#1E7F57; color:#C9FFE4; }
 .sg-elix.fast .sg-elix-x2, .sg-elix.cu .sg-elix-cu{ display:block; }
 .sg-elix-float{ position:absolute; left:18px; top:-6px; font:900 18px/1 var(--f-display); color:var(--spirit-hi, #CBB8FF); pointer-events:none; animation:sg-float 1.4s ease-out forwards; }
+.sg-elix-float.full{ font-size:14px; white-space:nowrap; color:#FFE58A; }
 @keyframes sg-float{ 0%{ opacity:0; transform:translateY(8px) scale(.7); } 15%{ opacity:1; transform:translateY(0) scale(1.15); } 100%{ opacity:0; transform:translateY(-26px) scale(1); } }
 .sg.sg-s .sg-elix-n{ width:26px; height:26px; font-size:14px; line-height:26px; }
 .sg.sg-s .sg-clock{ font-size:22px; } .sg.sg-s .sg-sc-n{ font-size:20px; } .sg.sg-s .sg-sc-tw{ font-size:15px; } .sg.sg-s .sg-coach{ font-size:12px; }
@@ -199,6 +203,9 @@
 .sg-mini i.own.dk{ background:#2C6A73; } .sg-mini i.own.lt{ background:#3F8C8F; }
 .sg-mini i.tw{ color:var(--tk-hi); }
 .sg-mini-cap{ font:800 12px/1 var(--f-ui); color:#7FE7DA; }
+.sg-mini i.rg, .sg-mini i.rl{ box-shadow:inset 0 0 0 2px rgba(255,201,60,.75); background-image:linear-gradient(rgba(255,201,60,.22), rgba(255,201,60,.22)); }
+.sg-mini i.rl{ box-shadow:inset 0 0 0 2px rgba(255,201,60,.95); }
+.sg-mini-cap.rg{ color:#FFD66B; }
 .sg-howto-l{ margin:0; padding-left:20px; text-align:left; display:flex; flex-direction:column; gap:6px; font:700 14px/1.35 var(--f-ui); color:var(--text-2); max-width:360px; }
 @media (max-height:700px){ .sg-howto-l{ font-size:13px; gap:4px; } .sg-mini{ grid-template-columns:repeat(8, 22px); grid-auto-rows:22px; } .sg-mini i{ font-size:16px; } }
 
@@ -221,6 +228,14 @@
 .ff-plate.strong{ --pl-rim:rgba(185,166,255,.85); }
 .ff-plate.legendary{ --pl-rim:var(--gold, #FFC93C); background:linear-gradient(180deg, rgba(74,40,10,.95), rgba(28,10,4,.95)); box-shadow:0 2px 0 rgba(10,2,30,.6), inset 0 0 0 2px var(--gold, #FFC93C), 0 0 12px rgba(255,201,60,.55); }
 .ff-plate.legendary .ff-plate-p{ color:var(--gold, #FFC93C); }
+/* the compact one-line form «Название · 16» (a crowded board: js/ui-field.js platePlace finds no room for the full plate) */
+.ff-plate-v{ display:none; }
+.ff-plate.compact{ flex-direction:row; align-items:baseline; gap:0; padding:2px 6px 3px; border-radius:7px; white-space:nowrap; }
+.ff-plate.compact .ff-plate-n{ display:block; min-width:0; flex:0 1 auto; white-space:nowrap; text-overflow:ellipsis; -webkit-line-clamp:unset; font-size:clamp(9px, calc(var(--sq, 44px) * .2), 13px); }
+.ff-plate.compact .ff-plate-sep{ display:inline; flex:0 0 auto; white-space:pre; font:800 clamp(9px, calc(var(--sq, 44px) * .2), 13px)/1.1 var(--f-ui); color:#E9E3FF; }
+.ff-plate.compact .ff-plate-p{ display:none; }
+.ff-plate.compact .ff-plate-v{ display:inline; flex:0 0 auto; font:900 clamp(9px, calc(var(--sq, 44px) * .2), 13px)/1.1 var(--f-ui); color:#E9E3FF; }
+.ff-plate.compact.legendary .ff-plate-v{ color:var(--gold, #FFC93C); }
 .ff-die.sm{ width:calc(var(--sq, 48px) * .46); height:calc(var(--sq, 48px) * .46); }
 .ff-die.sm .ff-total{ font-size:15px; }
 .ff-die.sm.landed .ff-face{ font-size:12px; }

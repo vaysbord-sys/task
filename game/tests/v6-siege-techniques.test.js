@@ -77,3 +77,38 @@ test('V6 techniques 5: unknown armies and classes fall back; variants are stable
   assert.equal(seen.size, 2, 'both variants show up over many fights');
   assert.equal(TQ.plate('tokugawa', 'R', 12, 'en', { level: 3 }).text, TQ.plate('tokugawa', 'R', 12, 'en').text, 'level: a hook, ignored for now');
 });
+
+test('V6 techniques 6: per-faction exclusions — no army shows a technique of its own enemy (Sanada never for Tokugawa)', () => {
+  assert.ok(TQ.EXCLUDE.tokugawa.includes("Sanada's charge"), 'Sanada is excluded for Tokugawa');
+  // every exclusion names a real cell of that army's culture table
+  Object.keys(TQ.EXCLUDE).forEach(army => TQ.EXCLUDE[army].forEach(en => {
+    let found = false;
+    cells((x, cu) => { if (x.en === en && cu === TQ.cultureOf(army)) found = true; });
+    assert.ok(found, army + ': «' + en + '» is a cell of its culture table');
+  }));
+  // the faction cells follow the table's rules (EN + RU, status, RU without Latin, no CJK, short)
+  Object.keys(TQ.FACTION).forEach(army => Object.keys(TQ.FACTION[army]).forEach(cls => Object.keys(TQ.FACTION[army][cls]).forEach(tier => {
+    const x = TQ.FACTION[army][cls][tier], id = army + '.' + cls + '.' + tier;
+    assert.ok(TQ.CLASSES.includes(cls) && ['common', 'strong', 'legendary'].includes(tier), id);
+    assert.ok(x.en.length >= 3 && x.ru.length >= 3 && ['И', 'П', 'Л'].includes(x.st), id);
+    assert.doesNotMatch(x.ru, /[A-Za-z]/, id); assert.doesNotMatch(x.ru + x.en, CJK, id);
+    assert.ok(x.en.length <= 32 && x.ru.length <= 32, id);
+    assert.ok(!TQ.excluded(army, x), id + ' is not itself excluded');
+  })));
+  // over every class, band and many seeds, no plate of an army names an excluded technique (EN or RU)
+  ['tokugawa', 'maurya', 'china'].forEach(army => {
+    const bad = new Set();
+    (TQ.EXCLUDE[army] || []).forEach(en => cells((x) => { if (x.en === en) { bad.add(x.en); bad.add(x.ru); } }));
+    TQ.CLASSES.forEach(cls => [1, 5, 9, 10, 13, 16, 17, 20, 26].forEach(n => ['en', 'ru'].forEach(lg => {
+      for (let s = 0; s < 12; s++) {
+        const q = TQ.plate(army, cls, n, lg, { seed: 'f' + s });
+        assert.ok(!bad.has(q.name), army + ' ' + cls + n + ' shows «' + q.name + '»');
+        assert.ok(q.name.length > 0);
+      }
+    })));
+  });
+  assert.equal(TQ.plate('tokugawa', 'Q', 20, 'ru').name, 'Перебежчик при Сэкигахаре');
+  assert.equal(TQ.plate('maurya', 'Q', 20, 'ru').name, 'Ловушка «колесо»', 'other armies keep their culture cells');
+  assert.notEqual(TQ.plate('china', 'N', 12, 'en').name, 'Tiger and Leopard riders');
+  assert.equal(TQ.lookup('no-such-army', 'Q', 'legendary').en, "Sanada's charge", 'an army with no exclusions keeps the culture cell');
+});
