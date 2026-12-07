@@ -188,10 +188,10 @@ test('V6 UI fixes 5: coach tips ‚Äî enemy next to your tower, your tower at 1 ‚ù
   assert.match(src, /if \(fight \|\| now - S\.tipCheck < TIP\.every\) return '';/, 'no tip starts during a fight');
 });
 
-test('V6 UI fixes 6: the tower range hint = the 8 squares around + the rook lines; the how-to says both', () => {
+test('V6 UI fixes 6: the tower range hint = every off-line square within 2 + the rook lines; the how-to says both', () => {
   const rs = SG.create({ seed: 2 }), s = rs.s;
   const L = SUI._.towerLines(s, 'c1', 'p1', 3);
-  assert.deepEqual(L.ring.slice().sort(), ['b1', 'b2', 'd1', 'd2', 'c2'].filter(q => !L.sqs.includes(q)).sort(), 'the ring squares not on a line');
+  assert.deepEqual(L.ring.slice().sort(), ['a2', 'a3', 'b2', 'b3', 'd2', 'd3', 'e2', 'e3'], 'the ring squares not on a line (radius 2)');
   ['b2', 'd2'].forEach(q => assert.ok(L.ring.includes(q), q + ' (diagonal) is in the ring'));
   ['c2', 'c3', 'c4', 'b1', 'a1', 'd1'].forEach(q => assert.ok(L.sqs.includes(q), q + ' on a rook line'));
   assert.ok(!L.sqs.includes('e1') || true);

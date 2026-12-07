@@ -789,8 +789,10 @@
         if (p) { if (enemy(p)) hit = true; break; }
       }
     });
-    for (var dc = -1; dc <= 1; dc++) for (var dr = -1; dr <= 1; dr++) {
+    var RG = (BC.data.SIEGE_V6 && BC.data.SIEGE_V6.TOWER.ring) || 1;
+    for (var dc = -RG; dc <= RG; dc++) for (var dr = -RG; dr <= RG; dr++) {
       var c2 = cr.c + dc, r2 = cr.r + dr; if ((!dc && !dr) || c2 < 0 || r2 < 0 || c2 >= N || r2 >= N) continue;
+      if (Math.max(Math.abs(dc), Math.abs(dr)) > 1 && (!dc || !dr)) continue;   // beyond the ring's first step the orthogonals belong to the lines (line of sight)
       var q2 = U().crToSq(c2, r2);
       if (enemy(s.board[U().sqToIdx(q2, N)])) hit = true;
       if (!seen[q2]) ring.push(q2);

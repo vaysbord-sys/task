@@ -50,6 +50,7 @@
   function val(p) { return p.tower ? 5 : (D().COMBAT_M3.VALUE[p.cls] || 0) + 0.5 * ((p.m3 && p.m3.rank) || 0); }
   function br() { return (R().BISHOP && R().BISHOP.range) || 3; }
   function trange() { return X().TOWER.range || 3; }
+  function tring() { return X().TOWER.ring || 1; }
   function rnd(rs, side, k) { return BC.rng.hash32((rs.cfg.seed ^ 0x5347) >>> 0, (rs.tick * 64 + k) >>> 0, side === 'p1' ? 1 : 2) / 4294967296; }
   function myElixir(rs, side) { var K = X().ELIXIR; return Math.min(K.max, Math.floor(rs.elix[side] / K.regenMs)); }
   function ownRow(N, side, i) { var r = Math.floor(i / N); return side === 'p1' ? r : N - 1 - r; }
@@ -63,7 +64,7 @@
     var add = function (cc, rr) { if (cc >= 0 && rr >= 0 && cc < N && rr < N) fn(rr * N + cc); };
     if (p.cls === 'P') { var dir = p.side === 'p1' ? 1 : -1; add(c - 1, r + dir); add(c + 1, r + dir); return; }
     if (p.cls === 'N') { KN.forEach(function (d) { add(c + d[0], r + d[1]); }); return; }
-    if (p.tower) DG.forEach(function (d) { add(c + d[0], r + d[1]); });    // a tower's wall defence: the 4 diagonal neighbours too
+    if (p.tower) { var RG = tring(); for (var dr = -RG; dr <= RG; dr++) for (var dc = -RG; dc <= RG; dc++) if (dc && dr) add(c + dc, r + dr); }   // a tower's wall defence: every off-line square within TOWER.ring
     var dirs = p.cls === 'B' ? DG : (p.cls === 'R' ? OR : K8), lim = p.tower ? trange() : (p.cls === 'B' ? br() : N);
     for (var d = 0; d < dirs.length; d++) for (var k = 1; k <= lim; k++) {
       var cc = c + dirs[d][0] * k, rr = r + dirs[d][1] * k;
@@ -100,7 +101,7 @@
     var diag = Math.abs(dc) === Math.abs(dr), orth = dc === 0 || dr === 0;
     if (cls === 'B' && (!diag || ad > br())) return false;
     if (cls === 'R' && !orth) return false;
-    if (cls === 'T' && diag && ad === 1) return true;                   // a tower strikes all 8 squares around it
+    if (cls === 'T' && !orth && ad <= tring()) return true;              // a tower strikes every off-line square within TOWER.ring (no line of sight)
     if (cls === 'T' && (!orth || ad > trange())) return false;
     if (cls === 'Q' && !diag && !orth) return false;
     var sc = Math.sign(dc), sr = Math.sign(dr);

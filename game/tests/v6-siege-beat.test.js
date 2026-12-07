@@ -186,7 +186,7 @@ test('a move\'s destination is reserved for deploys during its cue', () => {
 
 test('the clock can cut a cue (beatEnd cut, holdMs 0); an end during an act phase reports holdMs = endAt − t', () => {
   let cut = 0, held = 0;
-  for (let seed = 1; seed <= 60 && (!cut || !held); seed++) {
+  for (let seed = 1; seed <= 300 && (!cut || !held); seed++) {
     const r = SG.run({ seed, ai: { p1: null, p2: 'veteran' }, human: ['p1'] }, { p1: 'realistic' });
     const end = r.events.find(e => e.t === 'sgEnd'), ev = r.events;
     const lastStart = ev.filter(e => e.t === 'beatStart').pop();

@@ -578,11 +578,15 @@
           if (tgt(t, k, false)) break;
         }
       }
-      if (p.tower) for (let d = 0; d < 4; d++) {                 // V6 Siege: wall defence — a tower also strikes the 4 diagonal neighbours
-        const cc = c + DIAG[d][0], rr = r + DIAG[d][1];
-        if (cc < 0 || rr < 0 || cc >= N || rr >= N) continue;
-        const t = rr * N + cc;
-        if (!TW[t]) tgt(t, 1, false);
+      if (p.tower) {                                              // V6 Siege: wall defence — a tower also strikes every off-line square within TOWER.ring (no line of sight: archers on the walls)
+        const R = (D.SIEGE_V6 && D.SIEGE_V6.TOWER.ring) || 1;
+        for (let dr = -R; dr <= R; dr++) for (let dc = -R; dc <= R; dc++) {
+          if (!dc || !dr) continue;                               // the rook lines above cover the orthogonals
+          const cc = c + dc, rr = r + dr;
+          if (cc < 0 || rr < 0 || cc >= N || rr >= N) continue;
+          const t = rr * N + cc;
+          if (!TW[t]) tgt(t, 1, false);
+        }
       }
       if (p.cls === 'B' && hasSkill(p, 'longShaft') && canAttack && !adjOnly) {
         const maxD = p.lvl >= 5 ? 3 : 2;

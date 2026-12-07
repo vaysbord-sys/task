@@ -291,11 +291,11 @@
     CLOCK:   { countMs: 1500, ms: 240000 /*T 180000–240000*/, rushAt: 195000 /* = ms − 45000 */, otMs: 60000 },
     LINEUP:  { K: 'e', towers: ['c', 'g'] },
     // a tower strikes the 8 squares around it (wall defence) and ≤ range on its rook lines, +atk; it never ranks up or promotes
-    TOWER:   { hp: 3 /*T 3–4*/, blow: 1, range: 3, atk: 2, def: 0 /*T 0–1*/, everyMs: 5000 /*T 5000–9000, a reload*/, firstMs: 0, fallElixir: 3 },
+    TOWER:   { hp: 2 /*T 2–4; 2 since the ring went to 2*/, blow: 1, range: 3, ring: 2 /*off-line reach (Chebyshev), wall defence*/, atk: 1 /*T 1–2*/, def: 0 /*T 0–1*/, everyMs: 6000 /*T 5000–9000, a reload*/, firstMs: 0, fallElixir: 3 },
     BEAT:    { first: 'p1', cueMs: 300 /*T 200–400*/, moveMs: 1200 /*T 1000–1400*/, moveStepMs: 0 /*T 0–200*/, moveMaxMs: 1800,
                settleMs: 600 /*T 400–800*/, gapMs: 400 /*T 300–600*/, waitMs: 3000 /*T 2000–4000*/, shotBonus: 1.5 /*T: ranks a shot inside BC.ai.siege.beat(); since 2026-12-07 a ready shot with a target takes its side's slot first*/,
                aiDeployInFight: false, firstMs: 0 },
-    KING:    { keepDef: 2, guard: false /*T: off — the V5 royal guard line made the King near-unbreakable (63 % on time)*/ },
+    KING:    { keepDef: 1 /*T 1–2: 1 since the towers hold a 5×5 zone*/, guard: false /*T: off — the V5 royal guard line made the King near-unbreakable (63 % on time)*/ },
     RESERVE: { P: 8, N: 2, B: 2, Q: 1 },
     COST:    { P: 1, N: 3, B: 3, Q: 6 },
     RETURN:  { ms: 10000, up: 1, maxUp: 2 },
@@ -308,8 +308,8 @@
       // deploys within capReactMs (the AI spends instead of capping). Rookie stays the slowest.
       rookie:  { thinkMs: 3600, reactMs: 3600, keep: 0, noise: 0.6 /*T*/, top: 4 /*T*/, rushK: 0.6 /*T*/, capAt: 1, capThinkMs: 1200 /*T*/, capReactMs: 1500 /*T*/,
                  pawnLine: 3 /*T: Rookie walls up more*/, towerFear: 0 /*T*/ },
-      veteran: { thinkMs: 2000, reactMs: 2600, keep: 2 /*T*/, noise: 0.12, top: 1, rushK: 0.6 /*T*/, capAt: 1, capThinkMs: 1000 /*T*/, capReactMs: 1300 /*T*/ },
-      warlord: { thinkMs: 1200, reactMs: 1200, keep: 0 /*T*/, noise: 0, top: 1, rushK: 0.5 /*T*/, capAt: 1, capThinkMs: 600 /*T*/, capReactMs: 800 /*T*/, towerFear: 0.6 /*T: respects the towers*/ }
+      veteran: { thinkMs: 2000, reactMs: 2600, keep: 2 /*T*/, noise: 0.3 /*T*/, top: 2 /*T*/, rushK: 0.6 /*T*/, capAt: 1, capThinkMs: 1000 /*T*/, capReactMs: 1300 /*T*/ },
+      warlord: { thinkMs: 1200, reactMs: 1200, keep: 0 /*T*/, noise: 0, top: 1, rushK: 0.5 /*T*/, capAt: 1, capThinkMs: 600 /*T*/, capReactMs: 800 /*T*/, towerFear: 0.2 /*T: respects the towers (their reach is wide now)*/ }
     },
     BRAIN: { towerW: 8 /*T*/, towerLowW: 1.5 /*T*/, kingW: 6, laneRisk: 0 /*T: extra fear of a tower lane*/, towerFear: 0 /*T 0–1: how much a tower's reach counts in a move's risk*/,
       pawnLine: 1 /*T: own pawns up before a non-urgent pawn deploy is skipped below 8 elixir*/, flankW: 0.4 /*T*/, keepDistB: 0.4 /*T*/, huntQ: 0.6 /*T*/, min: 0.15, appr: 0.5 /*T*/, defNow: 6, defNext: 3.2 /*T*/, guardMin: 2 /*T*/, guardW: 2.5 /*T*/,

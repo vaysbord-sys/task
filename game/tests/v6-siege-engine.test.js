@@ -1,7 +1,7 @@
 'use strict';
 /* V6 «Осада» / Siege — the engine hooks (js/engine.js under cfg.rt.siege): the lineup (King + 2 towers a side), towers never
    move and shoot up to 3 squares with +2 (sgTower), a tower loses exactly 1 per landed blow and a backfire on a tower shot is a
-   miss, the King's keep +2 while a tower stands, exact odds agree with the rolled outcomes, a pawn may land on rank 1 in Siege
+   miss, the King's keep (KING.keepDef) while a tower stands, exact odds agree with the rolled outcomes, a pawn may land on rank 1 in Siege
    only, and a V5 state carries no tower field at all. */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -41,7 +41,7 @@ test('lineup: King e1/e8 and towers c/g on the back ranks (6 pieces), towers car
   assert.equal(s.cfg.rt.siege, true); assert.equal(s.cfg.rt.v, 6);
 });
 
-test('towers never move: targets are attacks only — the 8 squares around and ≤ 3 squares on the rook lines, lines are blocked', () => {
+test('towers never move: targets are attacks only — every off-line square within 2 and ≤ 3 squares on the rook lines, lines are blocked', () => {
   // p2 pawns at c3 (2 away), c4 (behind c3), a1 (2 away on the rank); p2 knight at c6 out of range on an open file
   let rs = withSetup({ p2: [{ sq: 'c3', cls: 'P' }, { sq: 'c4', cls: 'P' }, { sq: 'a1', cls: 'P' }] }), s = rs.s;
   let tg = E.rt.targets(s, I(s, 'c1'));
@@ -53,13 +53,14 @@ test('towers never move: targets are attacks only — the 8 squares around and �
   assert.deepEqual(E.rt.targets(s, I(s, 'c1')), []);
   rs = withSetup({ p2: [{ sq: 'c4', cls: 'P' }] }); s = rs.s;
   assert.deepEqual(E.rt.targets(s, I(s, 'c1')).map(m => m.to), ['c4']);
-  // wall defence: the 4 diagonal neighbours too (b2, d2), never 2 squares away on a diagonal (a3, e3) or a knight square (d3)
-  rs = withSetup({ p2: [{ sq: 'b2', cls: 'N' }, { sq: 'd2', cls: 'P' }, { sq: 'a3', cls: 'P' }, { sq: 'e3', cls: 'B' }, { sq: 'd3', cls: 'N' }] }); s = rs.s;
-  assert.deepEqual(E.rt.targets(s, I(s, 'c1')).map(m => m.to).sort(), ['b2', 'd2']);
+  // wall defence (TOWER.ring 2): every off-line square within 2 — diagonal neighbours (b2, d2), 2 away on a diagonal (a3, e3),
+  // knight squares (d3) — with no line of sight; never 3 away (f2, e4)
+  rs = withSetup({ p2: [{ sq: 'b2', cls: 'N' }, { sq: 'd2', cls: 'P' }, { sq: 'a3', cls: 'P' }, { sq: 'e3', cls: 'B' }, { sq: 'd3', cls: 'N' }, { sq: 'f2', cls: 'P' }, { sq: 'e4', cls: 'N' }] }); s = rs.s;
+  assert.deepEqual(E.rt.targets(s, I(s, 'c1')).map(m => m.to).sort(), ['a3', 'b2', 'd2', 'd3', 'e3']);
   assert.ok(E.rt.targets(s, I(s, 'c1')).every(m => m.type === 'attack'));
-  // the Siege attack map (deploy rule, brains) agrees: c1 covers b2 / d2 and the c-file, not d3
+  // the Siege attack map (deploy rule, brains) agrees: c1 covers b2 / d2 / d3 / e3 and the c-file, not e4
   const M = SG.attacked(rs, 'p1');
-  assert.equal(M[I(s, 'b2')], 1); assert.equal(M[I(s, 'd2')], 1); assert.equal(M[I(s, 'c2')], 1); assert.equal(M[I(s, 'd3')], 0);
+  assert.equal(M[I(s, 'b2')], 1); assert.equal(M[I(s, 'd2')], 1); assert.equal(M[I(s, 'c2')], 1); assert.equal(M[I(s, 'd3')], 1); assert.equal(M[I(s, 'e3')], 1); assert.equal(M[I(s, 'e4')], 0);
   // a V5 rook (no tower) never gets the diagonal step
   rs = withSetup({ p2: [{ sq: 'b2', cls: 'N' }] }); s = rs.s;
   const r1 = at(s, 'c1'); r1.tower = false;
@@ -69,7 +70,7 @@ test('towers never move: targets are attacks only — the 8 squares around and �
   ['c1', 'g1', 'c8', 'g8'].forEach(sq => assert.deepEqual(E.rt.targets(s, I(s, sq)), []));
 });
 
-test('a tower shot carries the sgTower +2 line, is ranged, and the tower stays on its square after a K.O.; a backfire is a miss', () => {
+test('a tower shot carries the sgTower line (TOWER.atk), is ranged, and the tower stays on its square after a K.O.; a backfire is a miss', () => {
   let kos = 0;
   for (let seed = 1; seed <= 60; seed++) {
     const rs = withSetup({ p2: [{ sq: 'c3', cls: 'P' }] }, seed);
@@ -107,7 +108,7 @@ test('a tower defender loses exactly 1 HP per landed blow (any band), never more
   assert.ok(fell > 0);
 });
 
-test('keep: the King defends +2 (sgKeep) while its side has a tower, and loses it with none', () => {
+test('keep: the King defends KING.keepDef (sgKeep) while its side has a tower, and loses it with none', () => {
   let rs = withSetup({ p2: [{ sq: 'd2', cls: 'P' }] }, 4);
   let od = E.odds(rs.s, 'd2', 'e1', {});
   assert.ok(od.def.lines.some(l => l.kind === 'sgKeep' && l.value === D.SIEGE_V6.KING.keepDef), 'keep line with towers up');
@@ -204,7 +205,7 @@ test('full runs with veteran towers (3 wins each at the start): a tower stays a 
         if (e.t === 'rtPromo') assert.ok(!/-(c|g)[18]$/.test(e.id), 'tower promoted ' + e.id);
         if (e.t === 'beatStart' && e.kind === 'shot') {
           const a = I(rs.s, e.from), b = I(rs.s, e.to), dc = Math.abs(a % 8 - b % 8), dr = Math.abs((a >> 3) - (b >> 3));
-          assert.ok((dc === 0 || dr === 0) ? Math.max(dc, dr) <= 3 : (dc === 1 && dr === 1), 'shot ' + e.from + '→' + e.to);
+          assert.ok((dc === 0 || dr === 0) ? Math.max(dc, dr) <= 3 : Math.max(dc, dr) <= 2, 'shot ' + e.from + '→' + e.to);
         }
       });
     } });

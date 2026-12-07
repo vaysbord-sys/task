@@ -1421,8 +1421,8 @@
     ['sg.score', 'Towers standing · pieces eaten', 'Башни · съедено фигур'],
     ['sg.king', 'King', 'Король'],
     ['sg.tower', 'Tower', 'Башня'],
-    ['sg.keep', 'Keep: defence +2 while a tower stands', 'Крепость: защита +2, пока стоит башня'],
-    ['sg.res.guardKing', 'Guard your King: while a tower stands he defends +2', 'Береги короля: пока стоит башня, у него защита +2'],
+    ['sg.keep', 'Keep: defence +1 while a tower stands', 'Крепость: защита +1, пока стоит башня'],
+    ['sg.res.guardKing', 'Guard your King: while a tower stands he defends +1', 'Береги короля: пока стоит башня, у него защита +1'],
     ['sg.rush', '×2 elixir', '×2 эликсир'],
     ['sg.ot', 'Overtime', 'Овертайм'],
     ['sg.catchUp', 'Behind: elixir +25%', 'Отстаёшь: эликсир +25%'],
@@ -1486,10 +1486,10 @@
     ['sg.howto.title', 'How to play Siege', 'Как играть в Осаду'],
     ['sg.howto.1', 'Your reserve is under the board: tap a piece, then a lit square on your first 3 ranks. Landing costs elixir.', 'Резерв под доской: нажми фигуру, потом светлую клетку на своих трёх рядах. Высадка стоит эликсир.'],
     ['sg.howto.2', 'Sides take turns, one action at a time. Pieces fight on their own (Auto); tap a piece, then a square, to give an order.', 'Ходят по очереди, по одному действию. Фигуры бьются сами (Авто); нажми фигуру, потом клетку — это приказ.'],
-    ['sg.howto.3', 'Your two towers strike every enemy on the 8 squares around them and along their lines, 3 squares. While one stands, your King defends +2.', 'Две твои башни бьют всех врагов на 8 клетках вокруг и вдоль своих линий на 3 клетки. Пока стоит хоть одна, король защищён +2.'],
+    ['sg.howto.3', 'Your two towers strike every enemy within 2 squares around them and along their lines, 3 squares. While one stands, your King defends +1.', 'Две твои башни бьют всех врагов в радиусе 2 клеток вокруг и вдоль своих линий на 3 клетки. Пока стоит хоть одна, король защищён +1.'],
     ['sg.howto.4', 'Win: strike down the King or both towers. When time runs out, towers decide, then the King\'s ❤, then pieces eaten.', 'Победа: срази короля или обе башни. Когда время выйдет, решают башни, потом ❤ короля, потом съеденные фигуры.'],
     ['sg.howto.d1', 'your 3 ranks', 'твои 3 ряда'],
-    ['sg.howto.d2', 'a tower strikes: all around + its lines', 'удар башни: вокруг + по линиям'],
+    ['sg.howto.d2', 'a tower strikes: 2 squares around + its lines', 'удар башни: 2 клетки вокруг + по линиям'],
     ['sg.howto.ok', 'To battle!', 'В бой!']
   ]);
   // ===== /V6 siege =====

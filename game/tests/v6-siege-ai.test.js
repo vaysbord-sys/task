@@ -72,25 +72,26 @@ test('no peek: the brains read public info only (a proxy throws on the other sid
 
 test('defend: an enemy piece striking an own tower → an urgent defender that can strike it, deployed within reactMs / 2', () => {
   for (const lvl of LEVELS) {
-    // a p1 knight on e7 strikes both p2 towers (c8, g8); p1 is Manual and never orders it
-    const rs = withSetup({ p1: [{ sq: 'e7', cls: 'N' }] }, { seed: 5, ai: { p1: null, p2: lvl }, human: ['p1'], pilot: { p1: false } });
+    // a p1 bishop on f5 strikes the p2 tower on c8 from outside its reach (every knight square of a tower is inside its ring);
+    // p1 is Manual and never orders it
+    const rs = withSetup({ p1: [{ sq: 'f5', cls: 'B' }] }, { seed: 5, ai: { p1: null, p2: lvl }, human: ['p1'], pilot: { p1: false } });
     const L = X.AI[lvl];
     let dep = null;
     while (!dep && rs.t < 10000) { const ev = tick(rs); dep = ev.find(e => e.t === 'sgDeploy' && e.side === 'p2'); }
     assert.ok(dep, lvl + ' deployed');
     assert.ok(dep.at <= Math.round(L.reactMs / 2), lvl + ' at ' + dep.at);
-    const s = rs.s, kn = s.board.findIndex(p => p && p.id && p.side === 'p1' && p.cls === 'N');
+    const s = rs.s, kn = s.board.findIndex(p => p && p.id && p.side === 'p1' && p.cls === 'B');
     assert.ok(kn >= 0);
-    assert.ok(A.strikesFrom(s, dep.cls, 'p2', I(s, dep.sq), kn), lvl + ' ' + dep.cls + '@' + dep.sq + ' strikes the knight');
+    assert.ok(A.strikesFrom(s, dep.cls, 'p2', I(s, dep.sq), kn), lvl + ' ' + dep.cls + '@' + dep.sq + ' strikes the bishop');
   }
 });
 
-test('a weakened enemy tower (≤ 2 HP) draws deploys to its half (files a–d vs e–h) in ≥ 70 % of picks', () => {
+test('a weakened enemy tower (1 HP) draws deploys to its half (files a–d vs e–h) in ≥ 70 % of picks', () => {
   let same = 0, n = 0;
   for (const lvl of ['veteran', 'warlord']) {
     for (let seed = 1; seed <= 20; seed++) {
       for (const [sq, half] of [['c1', 'ad'], ['g1', 'eh']]) {
-        const rs = withSetup({ hp: { [sq]: 2 } }, { seed, ai: { p1: null, p2: lvl }, human: ['p1'] });
+        const rs = withSetup({ hp: { [sq]: 1 } }, { seed, ai: { p1: null, p2: lvl }, human: ['p1'] });
         while (rs.phase === 'count') tick(rs);
         rs.elix.p2 = (6 + (seed % 4)) * X.ELIXIR.regenMs;
         const p = A.deploy(rs, 'p2', lvl);
