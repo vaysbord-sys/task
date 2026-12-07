@@ -1,0 +1,116 @@
+/* treasure-art.css — V8 «Сокровища» art (js/art-treasure.js, BC.art8): theme variables, token states, one-shot FX.
+   Layout of the Treasure screen itself lives in css/treasure.css (UI). Everything here is scoped to .tr8-* classes and only
+   animates transform / opacity (cheap on phones). Themes:
+     day (default) — bright soft grass;
+     dusk — .tr8-dusk on any ancestor or the svg, [data-theme="dark"] on an ancestor, or .tr8-theme-auto + a dark OS theme.
+   The SVG carries fallback presentation colours, so the art reads even without this file. */
+
+.tr8-svg{ display:block; overflow:visible; -webkit-user-select:none; user-select:none; }
+.tr8-field-svg, .tr8-overlay{ position:absolute; inset:0; width:100%; height:100%; }
+.tr8-overlay{ pointer-events:none; }
+.tr8-field-bg{ /* put on the field root behind the svg: letterbox strips match the grass */
+  background:
+    radial-gradient(120% 70% at 50% 50%, transparent 55%, rgba(20,36,14,.28) 100%),
+    linear-gradient(180deg, #8FC46D 0%, #A3D27C 50%, #8FC46D 100%);
+}
+
+/* ---- team colours (override per army if wanted: .tr8-p1{ --tr8-team:#… }) */
+.tr8-p1{ --tr8-team:#3A7BEA; --tr8-team-hi:#A9CBFF; --tr8-team-lo:#1D4A9E; }
+.tr8-p2{ --tr8-team:#E0473F; --tr8-team-hi:#FFB0A6; --tr8-team-lo:#9E221C; }
+.tr8-npc{ --tr8-team:#EDE3C8; --tr8-team-hi:#FFFBEF; --tr8-team-lo:#9C8F6E; }
+.tr8-p1 .tr8-team-fill, .tr8-p2 .tr8-team-fill, .tr8-npc .tr8-team-fill{ fill:var(--tr8-team); }
+.tr8-p1 .tr8-team-stroke, .tr8-p2 .tr8-team-stroke, .tr8-npc .tr8-team-stroke{ stroke:var(--tr8-team); }
+.tr8-p1 .tr8-team-lo, .tr8-p2 .tr8-team-lo, .tr8-npc .tr8-team-lo{ fill:var(--tr8-team-lo); }
+
+/* ---- dusk theme (consistent with the app's deep-purple chrome: cooler, darker grass, warm gold kept) */
+.tr8-dusk .tr8-g0, [data-theme="dark"] .tr8-g0{ stop-color:#3F6E3C; }
+.tr8-dusk .tr8-g1, [data-theme="dark"] .tr8-g1{ stop-color:#4D7F47; }
+.tr8-dusk .tr8-tuft, [data-theme="dark"] .tr8-tuft{ stroke:#2E5229; }
+.tr8-dusk .tr8-stripe, [data-theme="dark"] .tr8-stripe{ opacity:.03; }
+.tr8-dusk .tr8-vig, [data-theme="dark"] .tr8-vig{ stop-color:#0F0424; stop-opacity:.5; }
+.tr8-dusk .tr8-plateau, [data-theme="dark"] .tr8-plateau{ fill:#6F9150; }
+.tr8-dusk .tr8-cliff, [data-theme="dark"] .tr8-cliff{ fill:#4A6233; }
+.tr8-dusk .tr8-bank, [data-theme="dark"] .tr8-bank{ fill:#9D9070; }
+.tr8-dusk .tr8-water, [data-theme="dark"] .tr8-water{ fill:#3E89AE; }
+.tr8-dusk .tr8-yard, [data-theme="dark"] .tr8-yard{ fill:#AFA483; }
+.tr8-dusk .tr8-bush, [data-theme="dark"] .tr8-bush{ fill:#3D6A36; }
+.tr8-dusk .tr8-bush2, [data-theme="dark"] .tr8-bush2{ fill:#47783E; }
+.tr8-dusk .tr8-rock, [data-theme="dark"] .tr8-rock{ fill:#9A958A; }
+.tr8-dusk .tr8-grid, [data-theme="dark"] .tr8-grid{ stroke-opacity:.06; }
+.tr8-dusk.tr8-field-bg, [data-theme="dark"] .tr8-field-bg{
+  background:radial-gradient(120% 70% at 50% 50%, transparent 55%, rgba(15,4,36,.45) 100%), linear-gradient(180deg, #3F6E3C 0%, #4D7F47 50%, #3F6E3C 100%); }
+@media (prefers-color-scheme: dark){
+  .tr8-theme-auto .tr8-g0{ stop-color:#3F6E3C; } .tr8-theme-auto .tr8-g1{ stop-color:#4D7F47; }
+  .tr8-theme-auto .tr8-tuft{ stroke:#2E5229; } .tr8-theme-auto .tr8-vig{ stop-color:#0F0424; stop-opacity:.5; }
+  .tr8-theme-auto .tr8-plateau{ fill:#6F9150; } .tr8-theme-auto .tr8-cliff{ fill:#4A6233; } .tr8-theme-auto .tr8-bank{ fill:#9D9070; }
+  .tr8-theme-auto .tr8-water{ fill:#3E89AE; } .tr8-theme-auto .tr8-yard{ fill:#AFA483; }
+  .tr8-theme-auto .tr8-bush{ fill:#3D6A36; } .tr8-theme-auto .tr8-bush2{ fill:#47783E; }
+}
+
+/* ---- tokens (the UI wraps each in a ≥ 48 px hit box; the svg itself ignores pointers) */
+.tr8-tok{ pointer-events:none; transition:transform var(--t-s,160ms) var(--ease-out,ease-out), opacity var(--t-s,160ms); transform-origin:50% 60%; }
+.tr8-tok .tr8-tok-in{ transition:transform var(--t-s,160ms) var(--ease-out,ease-out); transform-box:fill-box; transform-origin:50% 100%; }
+.tr8-tok.is-sel .tr8-tok-in{ transform:translateY(-3px) scale(1.06); }
+.tr8-tok.is-sel .tr8-shadow{ opacity:.18; }
+.tr8-tok.is-dim{ opacity:.45; }
+.tr8-tok.is-fresh .tr8-tok-in{ opacity:.72; }
+.tr8-sel-ring{ transform-box:fill-box; transform-origin:center; animation:tr8-pulse 1.2s ease-in-out infinite; }
+.tr8-free-ring{ transform-box:fill-box; transform-origin:center; animation:tr8-spin 6s linear infinite; }
+.tr8-fresh-mark{ animation:tr8-twinkle 1.4s ease-in-out infinite; transform-box:fill-box; transform-origin:center; }
+.tr8-tok.is-carrying .tr8-coin{ animation:tr8-bob 1.6s ease-in-out infinite; transform-box:fill-box; transform-origin:center; }
+.tr8-wrecked-body{ opacity:.82; }
+
+.tr8-smoke{ animation:tr8-smoke 1.8s ease-out infinite; transform-box:fill-box; transform-origin:50% 100%; }
+.tr8-flag-cloth{ animation:tr8-wave 1.6s ease-in-out infinite; transform-box:fill-box; transform-origin:0% 50%; }
+.tr8-ripple{ animation:tr8-spin 40s linear infinite; transform-box:fill-box; transform-origin:center; }
+
+.tr8-ring{ pointer-events:none; }
+.tr8-ring--select circle:last-child, .tr8-ring--join circle:last-child{ transform-box:fill-box; transform-origin:center; animation:tr8-pulse 1.2s ease-in-out infinite; }
+.tr8-ring--free circle:last-child, .tr8-ring--target circle:nth-child(2){ transform-box:fill-box; transform-origin:center; animation:tr8-spin 6s linear infinite; }
+
+/* ---- aim / path */
+.tr8-aim .tr8-aim-arrow{ transition:opacity var(--t-xs,90ms); }
+.tr8-reticle .tr8-spread{ transform-box:fill-box; transform-origin:center; animation:tr8-spin 8s linear infinite; }
+.tr8-reticle.is-locked .tr8-ret-cross{ transform-box:fill-box; transform-origin:center; animation:tr8-lock 260ms var(--ease-spring,cubic-bezier(.34,1.56,.64,1)) 1; }
+.tr8-path.is-attack .tr8-path-solid{ stroke-dasharray:18 8; animation:tr8-march .6s linear infinite; }
+.tr8-path-dots{ animation:tr8-march 1.2s linear infinite; }
+.tr8-path.is-ghost{ opacity:.7; animation:tr8-fade 2.4s ease-out 1 forwards; }
+.tr8-swords, .tr8-sackmark{ transform-box:fill-box; transform-origin:center; }
+
+/* ---- one-shot FX (≈ 600 ms; the UI removes the node on animationend) */
+.tr8-fx .tr8-fx-in{ transform-box:fill-box; transform-origin:center; }
+.tr8-fx-hit .tr8-fx-in{ animation:tr8-burst 600ms var(--ease-out,ease-out) 1 forwards; }
+.tr8-fx-miss .tr8-fx-in{ animation:tr8-thud 700ms ease-out 1 forwards; }
+.tr8-fx-splash .tr8-fx-in{ animation:tr8-splash 650ms ease-out 1 forwards; transform-origin:50% 100%; }
+.tr8-fx-smoke .tr8-fx-in{ animation:tr8-puff 700ms ease-out 1 forwards; }
+.tr8-flagplant .tr8-big-flag{ transform-box:fill-box; transform-origin:50% 100%; animation:tr8-plant 420ms var(--ease-spring,cubic-bezier(.34,1.56,.64,1)) 1 both; }
+.tr8-flagplant .tr8-burst{ transform-box:fill-box; transform-origin:center; animation:tr8-ringout 800ms ease-out 1 forwards; }
+.tr8-stamp{ transform-origin:50% 50%; animation:tr8-stamp 380ms var(--ease-stamp,cubic-bezier(.17,.89,.32,1.49)) 1 both; }
+.tr8-coinfly{ animation:tr8-rise 900ms var(--ease-out,ease-out) 1 forwards; }
+.tr8-banner{ animation:tr8-drop 420ms var(--ease-spring,cubic-bezier(.34,1.56,.64,1)) 1 both; }
+.tr8-camp.is-cracked .tr8-cracks{ animation:tr8-shake 500ms ease-out 1; transform-box:fill-box; transform-origin:center; }
+
+@keyframes tr8-pulse{ 0%,100%{ opacity:1; transform:scale(1); } 50%{ opacity:.55; transform:scale(1.05); } }
+@keyframes tr8-spin{ to{ transform:rotate(360deg); } }
+@keyframes tr8-twinkle{ 0%,100%{ opacity:.25; transform:scale(.7); } 50%{ opacity:1; transform:scale(1); } }
+@keyframes tr8-bob{ 0%,100%{ transform:translateY(0); } 50%{ transform:translateY(-1.5px); } }
+@keyframes tr8-smoke{ 0%{ opacity:.0; transform:translateY(3px) scale(.6); } 30%{ opacity:.8; } 100%{ opacity:0; transform:translateY(-6px) scale(1.25); } }
+@keyframes tr8-wave{ 0%,100%{ transform:skewY(0deg) scaleX(1); } 50%{ transform:skewY(-4deg) scaleX(.94); } }
+@keyframes tr8-lock{ 0%{ transform:scale(1.5); } 100%{ transform:scale(1); } }
+@keyframes tr8-march{ to{ stroke-dashoffset:-26; } }
+@keyframes tr8-fade{ 0%{ opacity:.7; } 100%{ opacity:.25; } }
+@keyframes tr8-burst{ 0%{ opacity:0; transform:scale(.3); } 25%{ opacity:1; transform:scale(1.15); } 100%{ opacity:0; transform:scale(1.35); } }
+@keyframes tr8-thud{ 0%{ opacity:0; transform:scale(.5); } 20%{ opacity:1; transform:scale(1.08); } 70%{ opacity:1; transform:scale(1); } 100%{ opacity:0; transform:scale(1); } }
+@keyframes tr8-splash{ 0%{ opacity:0; transform:scaleY(.2); } 30%{ opacity:1; transform:scaleY(1.1); } 100%{ opacity:0; transform:scaleY(.9); } }
+@keyframes tr8-puff{ 0%{ opacity:0; transform:scale(.4); } 30%{ opacity:1; } 100%{ opacity:0; transform:scale(1.6) translateY(-6px); } }
+@keyframes tr8-plant{ 0%{ transform:translateY(-14px) scale(.6); opacity:0; } 100%{ transform:none; opacity:1; } }
+@keyframes tr8-ringout{ 0%{ opacity:.9; transform:scale(.4); } 100%{ opacity:0; transform:scale(2.2); } }
+@keyframes tr8-stamp{ 0%{ opacity:0; transform:scale(2.2); } 100%{ opacity:1; transform:scale(1); } }
+@keyframes tr8-rise{ 0%{ opacity:0; transform:translateY(8px) scale(.8); } 20%{ opacity:1; transform:translateY(0) scale(1.05); } 100%{ opacity:0; transform:translateY(-36px) scale(1); } }
+@keyframes tr8-drop{ 0%{ opacity:0; transform:translateY(-16px) scale(.9); } 100%{ opacity:1; transform:none; } }
+@keyframes tr8-shake{ 0%,100%{ transform:none; } 25%{ transform:translateX(-2px); } 50%{ transform:translateX(2px); } 75%{ transform:translateX(-1px); } }
+
+@media (prefers-reduced-motion: reduce){
+  .tr8-svg *, .tr8-svg{ animation:none !important; transition:none !important; }
+  .tr8-fx .tr8-fx-in{ opacity:1; }
+}

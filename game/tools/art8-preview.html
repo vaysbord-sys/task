@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>V8 Treasure art preview</title>
+<link rel="stylesheet" href="../css/tokens.css">
+<link rel="stylesheet" href="../css/treasure-art.css">
+<style>
+  /* preview-only chrome: mimics the Treasure screen frame (top bar 44 · field · command bar 120) so the art can be judged
+     at phone size. Not shipped. ?scene=lineup|action · ?theme=dusk · ?view=field|sheet|both */
+  html, body{ margin:0; background:var(--bg-0, #0F0424); color:#fff; font:600 13px/1.35 var(--f-ui, system-ui, sans-serif); }
+  *{ box-sizing:border-box; }
+  .wrap{ display:flex; flex-direction:column; }
+  .screen{ position:relative; width:100vw; height:100vh; height:100dvh; display:flex; flex-direction:column; flex:none; }
+  .top{ height:44px; flex:none; display:flex; align-items:center; justify-content:space-between; padding:0 10px; background:var(--bg-1, #1A0840); font-weight:800; }
+  .top b{ color:var(--gold, #FFC93C); }
+  .fieldbox{ position:relative; flex:1 1 auto; min-height:0; overflow:hidden; }
+  .fieldbox .layer{ position:absolute; inset:0; }
+  .tok{ position:absolute; transform:translate(-50%, -50%); }
+  .cmd{ height:120px; flex:none; display:flex; flex-direction:column; gap:6px; padding:8px 8px 10px; background:var(--bg-1, #1A0840); }
+  .row{ display:flex; gap:6px; }
+  .btn{ flex:1; height:52px; border-radius:14px; display:flex; align-items:center; justify-content:center; background:var(--bg-3, #341A7A); font-weight:800; font-size:13px; }
+  .btn.on{ background:var(--grad-orange, #FF7A1A); color:var(--ink, #150630); }
+  .btn.end{ background:var(--grad-teal, #0E9C8C); }
+  .chip{ height:32px; padding:0 10px; border-radius:99px; display:flex; align-items:center; gap:4px; background:var(--bg-2, #26105C); font-size:12px; }
+  .chip svg{ width:26px; height:26px; }
+  .sheet{ padding:16px; display:flex; flex-direction:column; gap:18px; }
+  .sheet h2{ margin:0 0 6px; font:900 15px/1.2 var(--f-display, system-ui); letter-spacing:.02em; color:var(--text-2, #D9CCFF); }
+  .grid{ display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; }
+  .cell{ display:flex; flex-direction:column; align-items:center; gap:4px; padding:8px; border-radius:14px; min-width:76px;
+    background:linear-gradient(180deg, #9CCD77, #8CC26A); color:#14240E; font-size:10px; font-weight:800; }
+  .dusk .cell, .cell.dark{ background:linear-gradient(180deg, #4D7F47, #3F6E3C); color:#E9F5E1; }
+  .cell.wide{ min-width:160px; }
+  .tr8-fx-static .tr8-fx-in, .cell .tr8-coinfly, .cell .tr8-stamp, .cell .tr8-banner{ animation:none !important; }
+  .mini{ position:relative; width:200px; height:333px; border-radius:12px; overflow:hidden; }
+  @media (min-width: 900px){
+    .wrap{ flex-direction:row; height:100vh; }
+    .screen{ width:min(46vw, 480px); height:100vh; }
+    .sheet{ flex:1; height:100vh; overflow:auto; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap" id="wrap">
+  <div class="screen" id="screen">
+    <div class="top"><span>⚑</span><span>Turn 1/18 · <b>💰 3</b> · ♥6 | ♥6</span><span>☰</span></div>
+    <div class="fieldbox tr8-field-bg" id="fieldbox">
+      <div class="layer" id="ground"></div>
+      <div class="layer" id="units"></div>
+      <div class="layer" id="fx"></div>
+    </div>
+    <div class="cmd">
+      <div class="row"><div class="btn on">Left wing</div><div class="btn">Centre</div><div class="btn">Right wing</div><div class="btn end">End turn</div></div>
+      <div class="row" id="chips"></div>
+    </div>
+  </div>
+  <div class="sheet" id="sheet"></div>
+</div>
+<script src="../js/data-roster.js"></script>
+<script src="../js/art-treasure.js"></script>
+<script>
+(function () {
+  'use strict';
+  var A = BC.art8; A.setBase('../');
+  var q = new URLSearchParams(location.search), scene = q.get('scene') || 'action', theme = q.get('theme') || 'day', view = q.get('view') || 'both';
+  if (theme === 'dusk') { document.documentElement.setAttribute('data-theme', 'dark'); document.body.classList.add('dusk'); }
+  if (view === 'field') document.getElementById('sheet').style.display = 'none';
+  if (view === 'sheet') document.getElementById('screen').style.display = 'none';
+
+  var ARM = { p1: 'tokugawa', p2: 'maurya' };
+  var LINEUP = [
+    { key: 'CN-L', type: 'cannon', wing: 'L', slot: 'B1', x: 80, y: 85, hp: 2, max: 2 },
+    { key: 'CT-L', type: 'cart', wing: 'L', slot: 'R1', x: 190, y: 85, hp: 4, max: 4, men: 4 },
+    { key: 'CN-C', type: 'cannon', wing: 'C', slot: 'P8', x: 300, y: 85, hp: 2, max: 2 },
+    { key: 'CT-R', type: 'cart', wing: 'R', slot: 'R2', x: 410, y: 85, hp: 4, max: 4, men: 4 },
+    { key: 'CN-R', type: 'cannon', wing: 'R', slot: 'B2', x: 520, y: 85, hp: 2, max: 2 },
+    { key: 'H-L', type: 'horse', wing: 'L', slot: 'N1', x: 80, y: 170, hp: 6, max: 6, men: 3 },
+    { key: 'F-L', type: 'foot', wing: 'L', slot: 'P1', x: 190, y: 170, hp: 4, max: 4, men: 4 },
+    { key: 'H-C', type: 'horse', wing: 'C', slot: 'Q', x: 300, y: 170, hp: 4, max: 4, men: 2 },
+    { key: 'F-R', type: 'foot', wing: 'R', slot: 'P3', x: 410, y: 170, hp: 4, max: 4, men: 4 },
+    { key: 'H-R', type: 'horse', wing: 'R', slot: 'N2', x: 520, y: 170, hp: 6, max: 6, men: 3 },
+    { key: 'F-C', type: 'foot', wing: 'C', slot: 'P2', x: 300, y: 240, hp: 4, max: 4, men: 4 }
+  ];
+  function units() {
+    var list = [];
+    ['p1', 'p2'].forEach(function (side) {
+      LINEUP.forEach(function (u) {
+        var v = Object.assign({}, u, { side: side, army: ARM[side], y: side === 'p2' ? 1000 - u.y : u.y });
+        list.push(v);
+      });
+    });
+    if (scene === 'action') {
+      // mid-game: left wing marched to the west isle, a cart carrying gold home, the enemy took the east isle, a fight brews
+      list.forEach(function (u) {
+        if (u.side === 'p1' && u.key === 'F-L') { u.x = 110; u.y = 380; u.sel = true; }
+        if (u.side === 'p1' && u.key === 'H-L') { u.x = 30; u.y = 395; u.sel = true; }
+        if (u.side === 'p1' && u.key === 'CT-L') { u.x = 150; u.y = 300; u.gold = 6; }
+        if (u.side === 'p1' && u.key === 'F-C') { u.x = 300; u.y = 350; u.free = true; u.hp = 3; u.men = 3; }
+        if (u.side === 'p1' && u.key === 'CN-C') { u.reload = true; }
+        if (u.side === 'p1' && u.key === 'H-R') { u.x = 470; u.y = 330; u.hp = 3; u.men = 2; u.gold = 2; }
+        if (u.side === 'p2' && u.key === 'F-C') { u.x = 300; u.y = 610; }
+        if (u.side === 'p2' && u.key === 'CT-R') { u.x = 510; u.y = 545; u.men = 4; }
+        if (u.side === 'p2' && u.key === 'H-C') { u.x = 360; u.y = 640; u.hp = 2; u.men = 1; }
+        if (u.side === 'p2' && u.key === 'CN-L') { u.wrecked = false; u.captured = 'p1'; }
+      });
+      list.push({ type: 'cart', side: 'p2', army: 'china', slot: 'R1', x: 420, y: 700, wrecked: true });
+    }
+    return list;
+  }
+  var ISL = scene === 'action'
+    ? [{ id: 'big', x: 300, y: 500, r: 80, gold: 14, max: 14, owner: 'npc' }, { id: 'w', x: 90, y: 500, r: 55, gold: 5, max: 8, owner: 'npc' }, { id: 'e', x: 510, y: 500, r: 55, gold: 2, max: 8, owner: 'p2' }]
+    : A.ISLANDS;
+  var GUARDS = scene === 'action'
+    ? [{ island: 'big', x: 300, y: 410, n: 2, facing: 'p1' }, { island: 'big', x: 300, y: 590, n: 4, facing: 'p2' }, { island: 'w', x: 90, y: 435, n: 1, facing: 'p1' }, { island: 'w', x: 90, y: 565, n: 2, facing: 'p2' }]
+    : [{ island: 'big', x: 300, y: 410, n: 4 }, { island: 'big', x: 300, y: 590, n: 4 }, { island: 'w', x: 90, y: 435, n: 2 }, { island: 'w', x: 90, y: 565, n: 2 }, { island: 'e', x: 510, y: 435, n: 2 }, { island: 'e', x: 510, y: 565, n: 2 }];
+
+  function render() {
+    var box = document.getElementById('fieldbox').getBoundingClientRect(), local = { left: 0, top: 0, width: box.width, height: box.height };
+    document.getElementById('ground').innerHTML = A.field({ theme: theme === 'dusk' ? 'dusk' : 'day', islands: ISL, grid: q.get('grid') === '1',
+      camps: { p1: {}, p2: { cracked: scene === 'action' } } });
+    var k = A.toPx(0, 0, local).s / 6.5, html = '';
+    function put(svgStr, x, y, dy) { var p = A.toPx(x, y, local); html += '<div class="tok" style="left:' + p.x.toFixed(1) + 'px;top:' + (p.y + (dy || 0)).toFixed(1) + 'px">' + svgStr + '</div>'; }
+    // the Generals on the Camps
+    put(A.token({ type: 'general', side: 'p1', army: ARM.p1, slot: 'K', size: Math.round(34 * k) }), 300, 24);
+    put(A.token({ type: 'general', side: 'p2', army: ARM.p2, slot: 'K', size: Math.round(34 * k) }), 300, 976);
+    GUARDS.forEach(function (g) { put(A.guard({ island: g.island, n: g.n, facing: g.facing, size: Math.round(36 * k) }), g.x, g.y); });
+    units().forEach(function (u) {
+      put(A.token({ type: u.type, side: u.side, army: u.army, slot: u.slot, hp: u.hp, hpMax: u.max, men: u.type === 'cannon' ? null : u.men, gold: u.gold,
+        sel: u.sel, free: u.free, reload: u.reload, captured: u.captured, wrecked: u.wrecked, size: Math.round(A.SIZE[u.type] * k) }), u.x, u.y);
+    });
+    if (scene === 'action') put(A.sack({ gold: 3, size: Math.round(30 * k) }), 240, 620);
+    document.getElementById('units').innerHTML = html;
+    var fx = [];
+    if (scene === 'action') {
+      fx.push(A.path({ points: [{ x: 300, y: 170 }, { x: 300, y: 280 }, { x: 300, y: 395 }], reach: 110, side: 'p1', attack: true }));
+      fx.push(A.path({ points: [{ x: 150, y: 300 }, { x: 150, y: 150 }], reach: 150, side: 'p1', carry: true }));
+      fx.push(A.path({ points: [{ x: 300, y: 760 }, { x: 300, y: 610 }], side: 'p2', ghost: true }));
+      fx.push(A.path({ points: [{ x: 410, y: 830 }, { x: 510, y: 600 }, { x: 510, y: 545 }], side: 'p2', ghost: true }));
+      fx.push(A.rings({ at: { x: 520, y: 85 }, side: 'p1', aim: { x: 360, y: 640 } }));
+      fx.push(A.aim({ from: { x: 520, y: 85 }, to: { x: 360, y: 640 }, p: 50, locked: true }));
+      fx.push(A.impact({ at: { x: 90, y: 435 }, kind: 'hit' }));
+      fx.push(A.flag({ at: { x: 510, y: 500 }, side: 'p2' }));
+    }
+    document.getElementById('fx').innerHTML = A.overlay(fx);
+  }
+
+  // command chips: owner's order carts, horse, foot, cannons
+  document.getElementById('chips').innerHTML = '<div class="chip">All</div>' + ['cart', 'horse', 'foot', 'cannon'].map(function (t) {
+    return '<div class="chip">' + A.shopIcon(t, { side: 'p1', army: ARM.p1, size: 26 }) + '</div>';
+  }).join('') + '<div class="chip" style="margin-left:auto">' + A.goldChip(3, { size: 22 }) + ' 3 ▸</div>';
+
+  // ---- the sheet: every builder
+  function cell(svgStr, label, cls) { return '<div class="cell ' + (cls || '') + '">' + svgStr + '<span>' + label + '</span></div>'; }
+  var S = '';
+  S += '<section><h2>Unit tokens · Japan (p1) · India (p2) · China</h2><div class="grid">' +
+    cell(A.token({ type: 'foot', side: 'p1', army: 'tokugawa', slot: 'P1', hp: 4, hpMax: 4, men: 4, size: 64 }), 'foot ×4') +
+    cell(A.token({ type: 'foot', side: 'p1', army: 'tokugawa', slot: 'P2', hp: 2, hpMax: 6, men: 2, gold: 2, sel: true, size: 64 }), 'selected · gold 2') +
+    cell(A.token({ type: 'horse', side: 'p1', army: 'tokugawa', slot: 'N1', hp: 6, hpMax: 6, men: 3, size: 64 }), 'horse 3 riders') +
+    cell(A.token({ type: 'horse', side: 'p2', army: 'maurya', slot: 'N2', hp: 3, hpMax: 6, men: 2, size: 64 }), 'horse p2 wounded') +
+    cell(A.token({ type: 'foot', side: 'p2', army: 'maurya', slot: 'P2', hp: 4, hpMax: 4, men: 4, free: true, size: 64 }), 'engaged «free»') +
+    cell(A.token({ type: 'foot', side: 'p2', army: 'china', slot: 'P1', hp: 1, hpMax: 4, men: 1, fresh: true, size: 64 }), 'fresh (bought)') +
+    cell(A.token({ type: 'foot', side: 'p1', army: 'china', slot: 'B1', hp: 4, hpMax: 4, men: 4, dim: true, size: 64 }), 'dimmed') +
+    cell(A.token({ type: 'general', side: 'p1', army: 'tokugawa', slot: 'K', size: 64 }), 'General') +
+    cell(A.token({ type: 'general', side: 'p2', army: 'china', slot: 'K', size: 64 }), 'General p2') +
+    '</div></section>';
+  S += '<section><h2>NPC guards (gate chips)</h2><div class="grid">' +
+    cell(A.guard({ island: 'big', n: 4, size: 56 }), 'castle ×4') + cell(A.guard({ island: 'w', n: 2, size: 56 }), 'west ×2') + cell(A.guard({ island: 'e', n: 1, size: 56 }), 'east ×1') +
+    '</div></section>';
+  S += '<section><h2>Carts with draught animals (+ wreck)</h2><div class="grid">' +
+    cell(A.token({ type: 'cart', side: 'p1', army: 'tokugawa', slot: 'R1', men: 4, hp: 4, hpMax: 4, size: 72 }), 'Japan ox-cart') +
+    cell(A.token({ type: 'cart', side: 'p1', army: 'china', slot: 'R1', men: 4, gold: 6, size: 72 }), 'China bull wagon') +
+    cell(A.token({ type: 'cart', side: 'p2', army: 'maurya', slot: 'R2', men: 4, size: 72 }), 'India elephant (p2)') +
+    cell(A.cart({ side: 'p1', army: 'tokugawa', wrecked: true, size: 64 }), 'wreck JP') + cell(A.cart({ side: 'p1', army: 'china', wrecked: true, size: 64 }), 'wreck CN') +
+    cell(A.cart({ side: 'p2', army: 'maurya', wrecked: true, size: 64 }), 'wreck IN') +
+    '</div></section>';
+  S += '<section><h2>Cannons · horse silhouette</h2><div class="grid">' +
+    cell(A.token({ type: 'cannon', side: 'p1', army: 'tokugawa', slot: 'B1', size: 64 }), 'loaded') +
+    cell(A.token({ type: 'cannon', side: 'p1', army: 'tokugawa', slot: 'P8', reload: true, size: 64 }), 'reloading') +
+    cell(A.token({ type: 'cannon', side: 'p2', army: 'maurya', slot: 'B2', angle: -30, size: 64 }), 'p2 aimed') +
+    cell(A.token({ type: 'cannon', side: 'p1', army: 'maurya', slot: 'B1', captured: 'p1', size: 64 }), 'captured') +
+    cell(A.horse({ side: 'p1', size: 56 }), 'horse p1') + cell(A.horse({ side: 'p2', coat: '#3B2B22', size: 56 }), 'horse p2') +
+    '</div></section>';
+  S += '<section><h2>Gold · chests · sack · carried marker</h2><div class="grid">' +
+    cell(A.pile({ level: 0, size: 64 }), 'empty') + cell(A.pile({ level: 1, size: 64 }), 'small') + cell(A.pile({ level: 2, size: 64 }), 'medium') + cell(A.pile({ level: 3, size: 64 }), 'big') +
+    cell(A.chest({ size: 52 }), 'chest') + cell(A.chest({ open: true, size: 52 }), 'open chest') + cell(A.sack({ gold: 3, size: 48 }), 'sack') +
+    cell(A.goldChip(6, { size: 32 }), 'carried') + cell(A.coinFly({ n: 6, size: 36 }), 'flyer', 'wide') +
+    '</div></section>';
+  S += '<section><h2>Islands · Camps · flags</h2><div class="grid">' +
+    cell('<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="200 380 200 240">' + A.island({ id: 'big', x: 300, y: 500, r: 80, gold: 14, max: 14, owner: 'npc' }) + '</svg>', 'castle · npc', 'wide') +
+    cell('<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="200 380 200 240">' + A.island({ id: 'big', x: 300, y: 500, r: 80, gold: 4, max: 14, owner: 'p1' }) + '</svg>', 'castle · yours, gold low', 'wide') +
+    cell('<svg xmlns="http://www.w3.org/2000/svg" width="140" height="160" viewBox="15 410 150 180">' + A.island({ id: 'w', x: 90, y: 500, r: 55, gold: 8, max: 8, owner: 'npc' }) + '</svg>', 'small fort') +
+    cell('<svg xmlns="http://www.w3.org/2000/svg" width="140" height="160" viewBox="435 410 150 180">' + A.island({ id: 'e', x: 510, y: 500, r: 55, gold: 0, max: 8, owner: 'p2' }) + '</svg>', 'fort · enemy, empty') +
+    cell('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="80" viewBox="220 930 160 80">' + A.camp('p1', {}) + '</svg>', 'Camp p1', 'wide') +
+    cell('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="80" viewBox="220 -10 160 80">' + A.camp('p2', { cracked: true }) + '</svg>', 'Camp p2 · walls cracked', 'wide') +
+    cell('<svg xmlns="http://www.w3.org/2000/svg" width="90" height="90" viewBox="250 420 100 100">' + A.flag({ at: { x: 300, y: 510 }, side: 'p1' }) + '</svg>', 'captured') +
+    cell('<svg xmlns="http://www.w3.org/2000/svg" width="90" height="90" viewBox="260 420 100 100">' + A.flag({ at: { x: 300, y: 510 }, white: true }) + '</svg>', 'surrender') +
+    '</div></section>';
+  S += '<section><h2>Aim · rings · paths · FX</h2><div class="grid">' +
+    cell('<div class="mini">' + A.field({ camps: false, islands: [] }) + A.overlay([A.rings({ at: { x: 300, y: 85 }, aim: { x: 330, y: 480 } }), A.aim({ from: { x: 300, y: 85 }, to: { x: 330, y: 480 }, p: 61 })]) + '</div>', 'aim 61 %', 'wide') +
+    cell('<div class="mini">' + A.field({ camps: false, islands: [] }) + A.overlay([A.aim({ from: { x: 300, y: 85 }, to: { x: 200, y: 640 }, p: 38, locked: true }),
+      A.path({ points: [{ x: 120, y: 170 }, { x: 120, y: 450 }, { x: 260, y: 700 }], reach: 110, side: 'p1' }), A.path({ points: [{ x: 500, y: 170 }, { x: 480, y: 420 }], reach: 70, side: 'p1', attack: true }),
+      A.path({ points: [{ x: 400, y: 900 }, { x: 420, y: 720 }], side: 'p2', ghost: true })]) + '</div>', 'locked 38 % · paths', 'wide') +
+    cell('<svg xmlns="http://www.w3.org/2000/svg" width="90" height="90" viewBox="250 450 100 100" style="animation:none">' + A.impact({ at: { x: 300, y: 500 }, kind: 'hit' }).replace('tr8-fx ', 'tr8-fx-static ') + '</svg>', 'hit') +
+    cell('<svg xmlns="http://www.w3.org/2000/svg" width="90" height="90" viewBox="250 450 100 100">' + A.impact({ at: { x: 300, y: 500 }, kind: 'miss' }).replace('tr8-fx ', 'tr8-fx-static ') + '</svg>', 'miss') +
+    cell('<svg xmlns="http://www.w3.org/2000/svg" width="90" height="90" viewBox="250 450 100 100">' + A.impact({ at: { x: 300, y: 500 }, kind: 'splash' }).replace('tr8-fx ', 'tr8-fx-static ') + '</svg>', 'splash') +
+    cell('<svg xmlns="http://www.w3.org/2000/svg" width="90" height="90" viewBox="250 450 100 100">' + A.impact({ at: { x: 300, y: 500 }, kind: 'smoke' }).replace('tr8-fx ', 'tr8-fx-static ') + A.ball({ at: { x: 325, y: 528 } }) + '</svg>', 'smoke · ball') +
+    '</div></section>';
+  S += '<section><h2>Rings · badges · cursors</h2><div class="grid">' +
+    cell(A.ring('select', { size: 52 }), 'select') + cell(A.ring('free', { size: 52 }), 'free') + cell(A.ring('target', { size: 52 }), 'target') + cell(A.ring('join', { size: 52 }), 'join') +
+    cell(A.badge('sword', 2, { size: 34 }), 'joiners') + cell(A.badge('shield', 1, { size: 34 }), 'helpers') + cell(A.badge('spear', null, { size: 34 }), 'spear wall') +
+    cell(A.badge('cover', null, { size: 34 }), 'cover') + cell(A.badge('terrain', null, { size: 34 }), 'terrain') + cell(A.badge('castle', null, { size: 34 }), 'castle') +
+    cell(A.cursor('swords', { size: 44 }), 'attack') + cell(A.cursor('sack', { size: 44 }), 'unload') + cell(A.cursor('move', { size: 44 }), 'move') +
+    '</div></section>';
+  S += '<section><h2>Stamps · banners · shop</h2><div class="grid">' +
+    cell(A.stamp('hit', 'HIT'), 'hit', 'wide') + cell(A.stamp('miss', 'MISS'), 'miss', 'wide') + cell(A.stamp('hit', 'ПОПАЛ'), 'RU', 'wide') +
+    cell(A.banner('walls', 'Camp walls crack', { width: 260 }), 'walls', 'wide') + cell(A.banner('drums', 'Last turns', { width: 260 }), 'drums', 'wide') +
+    cell(A.banner('overtime', 'Overtime', { width: 260 }), 'overtime', 'wide') + cell(A.banner('castle', 'The castle is yours', { width: 260 }), 'castle', 'wide') +
+    cell(A.shopIcon('foot', { side: 'p1', size: 48 }), 'foot 1') + cell(A.shopIcon('horse', { side: 'p1', size: 48 }), 'horse 3') + cell(A.shopIcon('cart', { side: 'p1', army: 'tokugawa', size: 48 }), 'cart 7') + cell(A.shopIcon('cannon', { side: 'p1', size: 48 }), 'cannon 9') +
+    '</div></section>';
+  S += '<section><h2>Dusk theme</h2><div class="grid">' +
+    cell('<div class="mini tr8-dusk">' + A.field({ theme: 'dusk' }) + '</div>', 'dusk field', 'wide dark') +
+    cell('<div class="mini">' + A.field({ grid: true }) + '</div>', 'day + 4 % grid', 'wide') +
+    '</div></section>';
+  document.getElementById('sheet').innerHTML = S;
+
+  render();
+  var t = 0; window.addEventListener('resize', function () { clearTimeout(t); t = setTimeout(render, 80); });
+  window.__art8Ready = true;
+})();
+</script>
+</body>
+</html>
