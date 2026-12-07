@@ -1226,10 +1226,8 @@
       var sub = h('div.tr-plate-s');
       var jA = (pv.joinA || []).length, jD = (pv.joinD || []).length;
       var dot = function () { sub.appendChild(h('i.tr-sep', '·')); };
-      sub.appendChild(h('span.tr-f-l', T('tr.pl.you')));
-      sub.appendChild(h('span.tr-f.me', String(pv.aF)));
-      sub.appendChild(h('span.tr-v', T('tr.vs')));
-      sub.appendChild(h('span.tr-f.foe', String(pv.dF)));
+      // r3: «You 7 vs 1» stays one group; the walls / joiners chips wrap under it (a compact pill, never the full width)
+      sub.appendChild(h('span.tr-vsg', h('span.tr-f-l', T('tr.pl.you')), h('span.tr-f.me', String(pv.aF)), h('span.tr-v', T('tr.vs')), h('span.tr-f.foe', String(pv.dF))));
       if (pv.terrain) { dot(); var wl = h('span.tr-wall', { title: T('tr.badge.terrain', { n: pv.terrain }) }); wl.innerHTML = WALL_IC; wl.appendChild(document.createTextNode(T('tr.pl.fort', { n: pv.terrain }))); sub.appendChild(wl); }
       if (pv.spear) { dot(); sub.appendChild(h('span.tr-wall.spear', T('tr.badge.wall'))); }
       if (jA || jD) {

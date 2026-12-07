@@ -261,3 +261,12 @@ test('V8 UI r3: one text layer at a time — the guards\' surrender notice goes 
   assert.ok(!/floatText\([^;]*tr\.guardsGo/.test(js), 'no floating surrender text beside the bubble');
   assert.ok(/never over a face/.test(js) && /var faces = \[\]/.test(js), 'the pill tries spots beside / under when it would hide a head');
 });
+
+test('V8 UI r3: the attack odds pill is compact — "You N vs M" stays together and the rest wraps', () => {
+  const js = read('js/ui-treasure.js');
+  const css = read('css/treasure.css');
+  assert.ok(/span\.tr-vsg/.test(js), 'the head-to-head count is one unbreakable group');
+  assert.ok(/\.tr-plate\.atk\{[^}]*max-width:min\(236px/.test(css), 'attack pill is capped at ~236px, not the whole field width');
+  assert.ok(/\.tr-plate\.atk \.tr-plate-s\{[^}]*flex-wrap:wrap/.test(css), 'tags wrap to a second line');
+  assert.ok(/\.tr-vsg\{[^}]*white-space:nowrap/.test(css), 'the count never splits across lines');
+});

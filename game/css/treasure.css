@@ -98,7 +98,10 @@ button.tr-pill:active{ transform:scale(.96); }
 .tr-plate .tr-f.me{ background:#2F62D8; color:#fff; } .tr-plate .tr-f.foe{ background:#C23A2C; color:#fff; }
 .tr-plate .tr-v{ opacity:.78; display:inline-flex; font:700 11.5px/1 var(--f-ui); }
 /* r2: two rows — the big % on top, the labelled line under it */
-.tr-plate.atk{ padding:7px 12px 8px; max-width:calc(100% - 32px); }
+.tr-plate.atk{ padding:7px 12px 8px; max-width:min(236px, calc(100% - 32px)); white-space:normal; }
+.tr-plate.atk .tr-plate-s{ flex-wrap:wrap; row-gap:5px; }
+.tr-plate.atk .tr-sep{ display:none; }
+.tr-vsg{ display:inline-flex; align-items:center; gap:5px; white-space:nowrap; }
 .tr-plate.atk .tr-plate-p{ font-size:28px; }
 .tr-plate .tr-f-l{ font:800 12px/1 var(--f-ui); color:#C9D9FF; }
 .tr-plate .tr-sep{ font-style:normal; opacity:.5; }
