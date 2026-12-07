@@ -244,7 +244,11 @@ test('V8 UI ADDENDUM 17: token sizes, archers as tall as the infantry, riders a 
   m[1].split(',').forEach(kv => { const p = kv.split(':'); px[p[0].trim()] = +p[1]; });
   // the archer cutout is drawn at 56 / 58 of the foot height inside its token (art-treasure tokenInner), so 56 vs 54 = same height
   assert.ok(Math.abs(px.archer * 56 - px.foot * 58) <= 58, 'archer drawn as tall as the infantry ' + px.archer + ' / ' + px.foot);
-  assert.ok(px.horse >= 56 && px.horse <= 64, 'rider ~60 ' + px.horse);
+  // ADDENDUM 17: figures "slightly bigger than a tile" (tile = 50 field units ≈ 33 css px on a phone) so the rows read apart;
+  // the rider a bit bigger than a foot soldier, the General the tallest on the back row
+  assert.ok(px.foot >= 36 && px.foot <= 46, 'foot ~1.2 tile ' + px.foot);
+  assert.ok(px.horse > px.foot && px.horse <= px.foot * 1.25, 'rider a little bigger than foot ' + px.horse);
+  assert.ok(px.general >= px.horse, 'General not smaller than a rider ' + px.general);
 });
 
 test('V8 UI r3: no pile-ups — a bought figure on the carts / General steps to a free spot, off the forts; a clean row stays put', () => {
