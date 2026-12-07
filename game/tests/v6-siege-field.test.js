@@ -69,7 +69,7 @@ test('V6 field 3: every sample goes through the Siege event mapper with the real
   F.destroy();
 });
 
-test('V6 field 4: the mapper asks the field for figs:false + quips:false + plates, and moves figures through BC.anim on the field clock', () => {
+test('V6 field 4: the mapper asks the field for figs:false + plates (the V7 talk on), and moves figures through BC.anim on the field clock', () => {
   const calls = [];
   const rec = (name, ret) => function () { calls.push([name].concat([].slice.call(arguments))); return ret; };
   const field = { attach: rec('attach', true), detach: rec('detach'), fight: rec('fight', Promise.resolve(null)), banner: rec('banner', Promise.resolve()), float: rec('float'),
@@ -90,7 +90,7 @@ test('V6 field 4: the mapper asks the field for figs:false + quips:false + plate
   F.event(Object.assign({}, fs0), 200);
   const f = calls.find(c => c[0] === 'fight');
   assert.ok(f, 'the fight plays on the board');
-  assert.equal(f[2].figs, false); assert.equal(f[2].quips, false); assert.equal(f[2].lateMs, 200);
+  assert.equal(f[2].figs, false); assert.notEqual(f[2].quips, false, 'V7: Siege fights talk again'); assert.equal(f[2].lateMs, 200);
   assert.ok(f[2].plates && f[2].plates.att && f[2].plates.def, 'with the technique plates');
   const at = calls.find(c => c[0] === 'anim.attack');
   assert.ok(at, 'the attacker lunges through BC.anim');
