@@ -58,6 +58,8 @@
 .tr8-tok .tr8-fig{ transform-box:fill-box; transform-origin:50% 100%; transition:transform var(--t-s,180ms) var(--ease-spring,cubic-bezier(.34,1.56,.64,1)); }
 .tr8-tok .tr8-shd{ transform-box:fill-box; transform-origin:50% 50%; transition:transform var(--t-s,180ms) var(--ease-out,ease-out), opacity var(--t-s,180ms); }
 .tr8-tok .tr8-glow{ transition:opacity var(--t-s,180ms); }
+/* OWNER-FIX-2 ADDENDUM 2 §7: idle units BREATHE slowly — a cheap, tiny scale/translate from the feet (reduced-motion safe) */
+.tr8-tok:not(.is-sel):not(.is-wrecked) .tr8-fig{ animation:tr8-breath 3.6s ease-in-out infinite; }
 .tr8-tok.is-sel .tr8-fig{ transform:translateY(-5px) scale(1.08); animation:tr8-float 1.8s ease-in-out 200ms infinite; }
 .tr8-tok.is-sel .tr8-shd{ transform:scale(.84); opacity:.7; }
 .tr8-tok.is-sel .tr8-glow{ opacity:1; }
@@ -70,6 +72,12 @@
 .tr8-smoke{ animation:tr8-smoke 1.8s ease-out infinite; transform-box:fill-box; transform-origin:50% 100%; }
 .tr8-flag-cloth{ animation:tr8-wave 1.8s ease-in-out infinite; transform-box:fill-box; transform-origin:0% 50%; }
 .tr8-pennant-cloth{ animation:tr8-flutter 2.4s ease-in-out infinite; transform-box:fill-box; transform-origin:0% 0%; }
+
+/* OWNER-FIX-2 ADDENDUM 6: the head back-banner flutters gently (feeds off the shared .tr8-pennant-cloth rule above) */
+.tr8-headflag{ transform-box:fill-box; transform-origin:50% 0%; }
+/* OWNER-FIX-2 ADDENDUM 3: price-split buy tile */
+.tr8-buytile{ display:block; }
+.tr8-buytile.is-locked{ opacity:.9; }
 
 .tr8-ring{ pointer-events:none; }
 .tr8-ring--select ellipse, .tr8-ring--join ellipse, .tr8-ring--target ellipse, .tr8-ring--free ellipse{ transform-box:fill-box; transform-origin:center; animation:tr8-breathe 1.6s ease-in-out infinite; }
@@ -96,6 +104,7 @@
 .tr8-camp.is-cracked .tr8-cracks{ animation:tr8-shake 500ms ease-out 1; transform-box:fill-box; transform-origin:center; }
 
 @keyframes tr8-float{ 0%,100%{ transform:translateY(-5px) scale(1.08); } 50%{ transform:translateY(-7px) scale(1.08); } }
+@keyframes tr8-breath{ 0%,100%{ transform:translateY(0) scale(1); } 50%{ transform:translateY(-.6px) scale(1.014); } }
 @keyframes tr8-pulse{ 0%,100%{ opacity:1; transform:scale(1); } 50%{ opacity:.7; transform:scale(1.1); } }
 @keyframes tr8-breathe{ 0%,100%{ opacity:1; transform:scale(1); } 50%{ opacity:.7; transform:scale(1.06); } }
 @keyframes tr8-twinkle{ 0%,100%{ opacity:.25; transform:scale(.7); } 50%{ opacity:1; transform:scale(1); } }

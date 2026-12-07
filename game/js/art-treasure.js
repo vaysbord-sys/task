@@ -53,9 +53,11 @@
   };
   var ACC = { good: '#33C46F', mid: '#F5B731', bad: '#F05A45' };
   var ACC_TXT = { good: '#9DF5B9', mid: '#FFE08A', bad: '#FFAE9F' };
-  /* default token size (px) per type. Recommended TREASURE_V8.UI.tokenPx for full figures:
-     { foot: 44, horse: 56, cart: 64, cannon: 52, camp: 64, gate: 48 } (the art also reads at the older smaller sizes) */
-  var SIZE = { foot: 44, horse: 56, cart: 64, cannon: 52, guard: 48, general: 56, camp: 64, gate: 48 };
+  /* default token size (px) per type. r3 (OWNER-FIX-2 ADDENDUM 5): the on-field figures are scaled DOWN ~1.5–2× so the
+     compact low formation fits with breathing room — recommended TREASURE_V8.UI.tokenPx { foot: 30, archer: 30, horse: 40,
+     cannon: 34, camp: 46, gate: 32 }. Buy/shop tiles keep BIG figures (they pass their own size). cart/guard remain only as
+     dead builders for a clean partial merge — the single BASH BATTLE mode no longer deploys them. */
+  var SIZE = { foot: 30, archer: 30, horse: 40, cart: 44, cannon: 34, guard: 34, general: 42, camp: 46, gate: 32 };
   /* the standard islands (contract §2.1) — used when field() is called without o.islands */
   var ISLANDS = [
     { id: 'big', x: 300, y: 500, r: 80, gold: 14, max: 14, owner: 'npc' },
@@ -88,6 +90,8 @@
      the plinth / rock cutouts are swapped: the low-poly samurai on a rock → the stylised horse rider, the elephant on rocks → the
      detailed war elephant, the Shu rider → its copy with the rock plinth cut away (assets/cut/china-knight-r.webp) */
   var RIDER = { jp: ['jp-rider'], in: ['in-elephant'], cn: ['china-knight-r'] };
+  /* archers (OWNER-FIX-2 #7 / ADDENDUM 5): a ranged foot unit of its own, drawn with the archer cutout of the culture */
+  var ARCHER = { jp: 'jp-archer', in: 'in-archer', cn: 'china-queen' };
   var RIDER_SWAP = { 'jp-cavalry-shingen': 'jp-rider', 'in-elephant-rider': 'in-elephant', 'china-knight': 'china-knight-r' };
   var IS_RIDER = { 'jp-rider': 1, 'jp-cavalry-shingen': 1, 'in-elephant-rider': 1, 'in-elephant': 1, 'china-knight': 1, 'china-knight-r': 1 };
   /** riderArt(name) → the art key a rider of that art is drawn with (plinth-free, one style) */
@@ -147,6 +151,7 @@
   function unitArt(o) {
     o = o || {};
     var type = o.type || 'foot', src = artSrc(o), n = artName(src), cu = cultureOf(o.army || o.culture);
+    if (type === 'archer' && !o.art && !o.skin) return cut(ARCHER[cu]);
     if (type === 'horse' && RIDER_SWAP[n]) return cut(RIDER_SWAP[n]);
     if (type !== 'horse' && FOOT_SWAP[n]) return cut(FOOT_SWAP[n]);
     if (o.art || o.skin) return src;
@@ -191,6 +196,37 @@
       '<g class="tr8-pennant-cloth"><path d="M' + f(x) + ' ' + f(top + 1) + 'h' + f(d * cw) + 'v' + f(ch) + 'l' + f(-d * cw / 2) + ' ' + f(-n) + 'l' + f(-d * cw / 2) + ' ' + f(n) + 'Z" fill="' + p.c + '" class="tr8-team-fill"/>' +
       '<path d="M' + f(x) + ' ' + f(top + 1) + 'h' + f(d * cw) + 'v' + f(2.8 * k) + 'h' + f(-d * cw) + 'Z" fill="' + p.hi + '" opacity=".85"/></g>' +
       '<circle cx="' + f(x) + '" cy="' + f(top - 0.4 * k) + '" r="' + f(1.8 * k) + '" fill="' + GOLD.c + '"/></g>';
+  }
+  /* OWNER-FIX-2 ADDENDUM 6: a small team flag that sits directly ABOVE the head — the pole rises from behind the back but is
+     HIDDEN by the body, so NOTHING of the staff shows; only the little coloured cloth floats over the head (blue = you, red =
+     enemy). Centred on cx, its bottom at by. Not over the face (the caller places it above the helmet top). */
+  function headFlag(cx, by, side, k) {
+    k = k || 1; var p = pal(side), w = 13 * k, h = 8 * k, x0 = cx - w / 2, ty = by - h;
+    return '<g class="tr8-headflag tr8-' + sideOf(side) + '"><g class="tr8-pennant-cloth">' +
+      '<path d="M' + f(x0) + ' ' + f(ty) + 'q' + f(w * 0.5) + ' ' + f(-h * 0.32) + ' ' + f(w) + ' 0l' + f(-w * 0.16) + ' ' + f(h * 0.5) + 'l' + f(w * 0.16) + ' ' + f(h * 0.5) + 'q' + f(-w * 0.5) + ' ' + f(h * 0.32) + ' ' + f(-w) + ' 0Z" fill="' + p.c + '" class="tr8-team-fill"/>' +
+      '<path d="M' + f(x0) + ' ' + f(ty) + 'q' + f(w * 0.5) + ' ' + f(-h * 0.32) + ' ' + f(w) + ' 0l' + f(-w * 0.07) + ' ' + f(h * 0.3) + 'q' + f(-w * 0.5) + ' ' + f(h * 0.2) + ' ' + f(-w * 0.86) + ' 0Z" fill="' + p.hi + '" opacity=".8"/></g></g>';
+  }
+  /* rank chevrons (OWNER-FIX-2 #9, same idea as the earlier modes' meta chevrons): n small stacked ‹ marks, gold on a dark
+     tab, pinned low under the feet. Minimal. */
+  function chevrons(cx, y, n, k) {
+    n = clamp(n | 0, 0, 5); if (!n) return ''; k = k || 1;
+    var w = 4.6 * k, s = '<g class="tr8-chev">';
+    for (var i = 0; i < n; i++) { var x = cx + (i - (n - 1) / 2) * (w + 1.4 * k);
+      s += '<path d="M' + f(x - w / 2) + ' ' + f(y + 1.6 * k) + 'L' + f(x) + ' ' + f(y - 1.6 * k) + 'L' + f(x + w / 2) + ' ' + f(y + 1.6 * k) + '" fill="none" stroke="' + GOLD.ink + '" stroke-opacity=".5" stroke-width="' + f(2.4 * k) + '" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '<path d="M' + f(x - w / 2) + ' ' + f(y + 1.6 * k) + 'L' + f(x) + ' ' + f(y - 1.6 * k) + 'L' + f(x + w / 2) + ' ' + f(y + 1.6 * k) + '" fill="none" stroke="' + GOLD.c + '" stroke-width="' + f(1.5 * k) + '" stroke-linecap="round" stroke-linejoin="round"/>'; }
+    return s + '</g>';
+  }
+  /* a small red droplet = wounded (OWNER-FIX-2 #9), pinned top-right of the token */
+  function droplet(cx, cy, k) {
+    k = k || 1; var r = 3.4 * k;
+    return '<g class="tr8-wound"><path d="M' + f(cx) + ' ' + f(cy - r * 1.4) + 'q' + f(r) + ' ' + f(r * 1.3) + ' ' + f(r) + ' ' + f(r * 1.9) + 'a' + f(r) + ' ' + f(r) + ' 0 1 1 ' + f(-2 * r) + ' 0q0 ' + f(-r * 0.6) + ' ' + f(r) + ' ' + f(-r * 1.9) + 'Z" fill="#C8241C"/>' +
+      '<ellipse cx="' + f(cx - r * 0.3) + '" cy="' + f(cy + r * 0.3) + '" rx="' + f(r * 0.3) + '" ry="' + f(r * 0.45) + '" fill="#FF8A80" opacity=".8"/></g>';
+  }
+  /* a small shield = defending (OWNER-FIX-2 #9), pinned top-left of the token */
+  function shieldMark(cx, cy, side, k) {
+    k = k || 1; var p = pal(side === 'npc' ? 'p1' : side), w = 7 * k, h = 8.5 * k;
+    return '<g class="tr8-def"><path d="M' + f(cx) + ' ' + f(cy - h / 2) + 'l' + f(w / 2) + ' ' + f(h * 0.22) + 'v' + f(h * 0.32) + 'q0 ' + f(h * 0.36) + ' ' + f(-w / 2) + ' ' + f(h * 0.46) + 'q' + f(-w / 2) + ' ' + f(-h * 0.1) + ' ' + f(-w / 2) + ' ' + f(-h * 0.46) + 'v' + f(-h * 0.32) + 'Z" fill="' + p.c + '" stroke="#FFFFFF" stroke-width="' + f(1 * k) + '"/>' +
+      '<path d="M' + f(cx) + ' ' + f(cy - h * 0.28) + 'v' + f(h * 0.5) + '" stroke="#FFFFFF" stroke-opacity=".7" stroke-width="' + f(1 * k) + '"/></g>';
   }
   /* a tall banner (nobori) for the Generals and the Camps */
   function nobori(x, top, side, k, dir) {
@@ -332,22 +368,14 @@
     o = o || {};
     var cx = XS(isl.x), cy = Y(isl.y), r = isl.r, big = isl.id === 'big' || r >= 70, own = isl.owner || 'npc';
     var lvl = goldLevel(isl.gold, isl.max || (big ? 14 : 8));
-    var rx = r + 20, ry = (r + 20) * 0.8, seed = big ? 1.3 : isl.id === 'w' ? 2.6 : 4.1;
-    var sh = uid('s'), tg = uid('t');
+    var sh = uid('s');
     var s = '<g class="tr8-island tr8-island-' + esc(isl.id || (big ? 'big' : 'small')) + ' tr8-own-' + sideOf(own) + '" data-island="' + esc(isl.id || '') + '">';
-    s += '<defs>' + shadowDef(sh, INK, 0.3) +
-      '<radialGradient id="' + tg + '" cx=".36" cy=".3" r=".8"><stop offset="0" stop-color="' + T.topHi + '" class="tr8-top-hi"/><stop offset="1" stop-color="' + T.top + '" class="tr8-top"/></radialGradient></defs>';
-    s += '<ellipse cx="' + f(cx + 5) + '" cy="' + f(cy + 22) + '" rx="' + f(rx * 1.16) + '" ry="' + f(ry * 0.95) + '" fill="url(#' + sh + ')"/>';
-    s += '<path d="' + blob(cx, cy + 15, rx, ry, seed) + '" fill="' + T.cliffLo + '" class="tr8-cliff-lo"/>' +
-      '<path d="' + blob(cx, cy + 11, rx, ry, seed) + '" fill="' + T.cliff + '" class="tr8-cliff"/>' +
-      '<path d="' + blob(cx, cy, rx, ry, seed) + '" fill="url(#' + tg + ')"/>';
-    // the gates: a sand ramp down the south face and a worn path at the north edge
-    var sy = cy + ry * 0.94, ny = cy - ry * 0.96, rw = big ? 15 : 12;
-    s += '<path d="M' + f(cx - rw) + ' ' + f(sy - 10) + 'Q' + f(cx) + ' ' + f(sy - 14) + ' ' + f(cx + rw) + ' ' + f(sy - 10) + 'L' + f(cx + rw + 4) + ' ' + f(sy + 15) + 'Q' + f(cx) + ' ' + f(sy + 18) + ' ' + f(cx - rw - 4) + ' ' + f(sy + 15) + 'Z" fill="' + T.sand + '" class="tr8-sand"/>' +
-      '<path d="M' + f(cx - rw - 1) + ' ' + f(sy + 2) + 'H' + f(cx + rw + 1) + 'M' + f(cx - rw - 2.5) + ' ' + f(sy + 9) + 'H' + f(cx + rw + 2.5) + '" stroke="' + T.sandLo + '" stroke-width="2" class="tr8-sand-lo"/>' +
-      '<path d="M' + f(cx - rw * 0.8) + ' ' + f(ny + 2) + 'Q' + f(cx) + ' ' + f(ny - 1) + ' ' + f(cx + rw * 0.8) + ' ' + f(ny + 2) + 'Q' + f(cx) + ' ' + f(ny + 6) + ' ' + f(cx - rw * 0.8) + ' ' + f(ny + 2) + 'Z" fill="' + T.sand + '" opacity=".7" class="tr8-sand"/>';
-    if (big) s += castle(cx, cy + 12, own, lvl, sy);
-    else s += fort(cx, cy + 14, own, lvl, sy);
+    // OWNER-FIX-2 ADDENDUM 2 §5 / ADDENDUM 5 §4: the castle / forts sit FLUSH on the grass — no mound, no earth rim, no island
+    // shape, no sand ramps. Only a soft contact shadow so the building reads as an object standing in the open field.
+    s += '<defs>' + shadowDef(sh, INK, 0.28) + '</defs>';
+    s += '<ellipse cx="' + f(cx) + '" cy="' + f(cy + (big ? 30 : 20)) + '" rx="' + f(big ? 60 : 40) + '" ry="' + f(big ? 13 : 9) + '" fill="url(#' + sh + ')"/>';
+    if (big) s += castle(cx, cy + 10, own, lvl);
+    else s += fort(cx, cy + 12, own, lvl);
     return s + '</g>';
   }
   function flagShape(x, y, side, k, cls) {
@@ -383,7 +411,7 @@
      front towers, the owner's flag on the keep, gold piles in front of the gate; a sand path runs down to the south ramp */
   function castle(cx, cy, own, lvl, rampY) {
     var s = '<g class="tr8-castle">', X = function (v) { return cx + v; }, Yc = function (v) { return cy + v; };
-    s += '<path d="M' + f(X(-10)) + ' ' + f(Yc(14)) + 'L' + f(X(10)) + ' ' + f(Yc(14)) + 'L' + f(cx + 14) + ' ' + f(rampY - 9) + 'L' + f(cx - 14) + ' ' + f(rampY - 9) + 'Z" fill="' + T.sand + '" class="tr8-sand"/>';
+    if (rampY != null) s += '<path d="M' + f(X(-10)) + ' ' + f(Yc(14)) + 'L' + f(X(10)) + ' ' + f(Yc(14)) + 'L' + f(cx + 14) + ' ' + f(rampY - 9) + 'L' + f(cx - 14) + ' ' + f(rampY - 9) + 'Z" fill="' + T.sand + '" class="tr8-sand"/>';
     s += '<ellipse cx="' + f(cx) + '" cy="' + f(Yc(18)) + '" rx="56" ry="9" fill="' + INK + '" opacity=".16"/>';
     s += towerC(X(-38), Yc(-22), 17, 24, 15) + towerC(X(38), Yc(-22), 17, 24, 15);
     s += wallB(X(-38), X(38), Yc(-34), 14, false);
@@ -411,7 +439,7 @@
   /* small fort: a curved wooden palisade, a watchtower with a roof, the owner's flag, gold by level */
   function fort(cx, cy, own, lvl, rampY) {
     var s = '<g class="tr8-fort">', st = '', sh = '', x;
-    s += '<path d="M' + f(cx - 7) + ' ' + f(cy + 12) + 'L' + f(cx + 7) + ' ' + f(cy + 12) + 'L' + f(cx + 11) + ' ' + f(rampY - 9) + 'L' + f(cx - 11) + ' ' + f(rampY - 9) + 'Z" fill="' + T.sand + '" class="tr8-sand"/>';
+    if (rampY != null) s += '<path d="M' + f(cx - 7) + ' ' + f(cy + 12) + 'L' + f(cx + 7) + ' ' + f(cy + 12) + 'L' + f(cx + 11) + ' ' + f(rampY - 9) + 'L' + f(cx - 11) + ' ' + f(rampY - 9) + 'Z" fill="' + T.sand + '" class="tr8-sand"/>';
     s += '<ellipse cx="' + f(cx) + '" cy="' + f(cy + 14) + '" rx="36" ry="7" fill="' + INK + '" opacity=".16"/>';
     for (x = -32; x <= 32; x += 6.4) {
       var yb = cy - 6 + (x * x) / (32 * 32) * 12, top = yb - 17;
@@ -437,24 +465,18 @@
      drawn in 3/4 view (they rise up-screen from their feet), so the far Camp's General stands a little further in */
   var CAMP_SPOT = { p1: { x: 300, y: 38 }, p2: { x: 300, y: 920 } };   // r2: the enemy General a step lower — its head stays on the field
   function campSpot(side) { var c = CAMP_SPOT[sideOf(side) === 'p2' ? 'p2' : 'p1']; return { x: c.x, y: c.y }; }
-  /** camp(side, o) → FIELD '<g>' : the side's Camp — a low stone dais with a carpet in the team colour and two tall banners;
-   *  the General figure stands on the carpet (a token at campSpot(side)). Cracks when o.cracked (sudden death). HP is NOT
-   *  drawn here (HUD). */
+  /** camp(side, o) → FIELD '<g>' : the side's Camp — OWNER-FIX-2 #3 / ADDENDUM 2: NO ground plate / dais / carpet and no
+   *  banners (ADDENDUM 6). The General stands on the grass with only a soft team-tinted shadow (a token at campSpot(side), which
+   *  carries its own back-banner head flag). The HP bar shows ONLY during a fight (drawn on the token), never at rest.
+   *  Cracks when o.cracked (sudden death) as a subtle scorched-ground cue. */
   function camp(side, o) {
     o = o || {};
-    var sd = sideOf(side), p = pal(sd), cx = XS(300), cy = sd === 'p2' ? 80 : 980, hw = 44;
-    var s = '<g class="tr8-camp tr8-' + sd + (o.cracked ? ' is-cracked' : '') + '">';
-    s += nobori(cx - hw + 7, cy - 50, sd, 1, 1) + nobori(cx + hw - 7, cy - 50, sd, 1, -1);
-    s += '<ellipse cx="' + f(cx + 3) + '" cy="' + f(cy + 11) + '" rx="' + (hw + 12) + '" ry="8" fill="' + INK + '" opacity=".18"/>' +
-      '<rect x="' + f(cx - hw) + '" y="' + f(cy - 6) + '" width="' + (2 * hw) + '" height="17" rx="8.5" fill="' + T.stoneSh + '" class="tr8-stone-sh"/>' +
-      '<rect x="' + f(cx - hw) + '" y="' + f(cy - 10) + '" width="' + (2 * hw) + '" height="15" rx="7.5" fill="' + T.stoneTop + '" class="tr8-stone-top"/>' +
-      '<rect x="' + f(cx - hw + 12) + '" y="' + f(cy - 7) + '" width="' + (2 * hw - 24) + '" height="9" rx="4.5" fill="' + p.c + '" class="tr8-team-fill"/>' +
-      '<rect x="' + f(cx - hw + 16) + '" y="' + f(cy - 5.6) + '" width="' + (2 * hw - 32) + '" height="2" rx="1" fill="' + p.hi + '" opacity=".8"/>' +
-      '<rect x="' + f(cx - hw + 12) + '" y="' + f(cy - 1) + '" width="' + (2 * hw - 24) + '" height="3" rx="1.5" fill="' + p.lo + '" opacity=".55"/>';
+    var sd = sideOf(side), cx = XS(300), cy = sd === 'p2' ? 80 : 980, sh = uid('s');
+    var s = '<g class="tr8-camp tr8-' + sd + (o.cracked ? ' is-cracked' : '') + '"><defs>' + shadowDef(sh, pal(sd).sh, 0.42) + '</defs>';
+    s += '<ellipse cx="' + f(cx) + '" cy="' + f(cy) + '" rx="40" ry="10" fill="url(#' + sh + ')"/>';
     if (o.cracked) {
-      s += '<g class="tr8-cracks" fill="none" stroke="#8C7A60" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' +
-        '<path d="M' + f(cx - 40) + ' ' + f(cy - 8) + 'l3 5l-3 4l4 5"/><path d="M' + f(cx + 38) + ' ' + f(cy - 8) + 'l-3 5l4 3l-2 6"/></g>' +
-        '<g fill="' + T.stoneSh + '" class="tr8-stone-sh"><circle cx="' + f(cx - 58) + '" cy="' + f(cy + 8) + '" r="2.4"/><circle cx="' + f(cx + 59) + '" cy="' + f(cy + 6) + '" r="1.9"/><circle cx="' + f(cx + 54) + '" cy="' + f(cy + 12) + '" r="1.5"/></g>';
+      s += '<g class="tr8-cracks" fill="none" stroke="#6E5B40" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity=".6">' +
+        '<path d="M' + f(cx - 28) + ' ' + f(cy) + 'l6 4l-4 5l7 4"/><path d="M' + f(cx + 26) + ' ' + f(cy + 2) + 'l-5 4l6 3l-3 5"/></g>';
     }
     return s + '</g>';
   }
@@ -636,19 +658,18 @@
   /** tokenInner(o) → { inner, type, side } — the drawing of one unit in the 64 × 64 box (shared by token / shopIcon / …) */
   function tokenInner(o) {
     var type = o.type || 'foot', side = sideOf(o.side || (type === 'guard' ? 'npc' : 'p1')), p = pal(side), flip = side === 'p2';
-    var sh = uid('s'), gl = uid('l'), body = '', shadow, rxS = 16, sx = 32;
-    // round 1: foot / riders / guards carry no flag — team = a team-tinted soft ground shadow (+ enemy mirrored); neutral
-    // guards stand on a plain grey shadow. Only the back units (cart, cannon) and the Camps keep a pennant.
+    var sh = uid('s'), gl = uid('l'), body = '', shadow, rxS = 16, sx = 32, flagBy = null;
+    // OWNER-FIX-2 ADDENDUM 6: team identity = a small back-banner flag floating above the head (blue you / red enemy; no
+    // visible pole), plus the team-tinted soft ground shadow (+ enemy mirrored). NPC guards keep a plain grey shadow and no flag.
     var defs = '<defs>' + shadowDef(sh, p.sh, side === 'npc' ? 0.4 : 0.55) + glowDef(gl) + '</defs>';
-    var bk = flip ? 1 : -1;  // the figure's back side (cutouts face the viewer, turned a little to their left)
-    if (type === 'foot' || type === 'general') {
-      var H = type === 'general' ? 62 : 58, fg = figImg(unitArt(o), 32, GY, H, flip);
+    if (type === 'foot' || type === 'general' || type === 'archer') {
+      var H = type === 'general' ? 60 : type === 'archer' ? 56 : 58, fg = figImg(unitArt(o), 32, GY, H, flip);
       body = fg.s;
-      rxS = clamp(fg.w * 0.42, 13, 21);
+      rxS = clamp(fg.w * 0.42, 12, 20); flagBy = GY - H + 2;
     } else if (type === 'horse') {
       var fr = figImg(unitArt(o), 32, GY + 1, 66, flip);
       body = fr.s;
-      rxS = clamp(fr.w * 0.46, 16, 27);
+      rxS = clamp(fr.w * 0.46, 15, 25); flagBy = GY - 64;
     } else if (type === 'guard') {
       var n = clamp(Math.round(num(o.men, 1)), 1, 4), main = artSrc(o), mi = NPC_CREW.indexOf(artName(main)), list = [];
       var spots = { 1: [[32, GY]], 2: [[21, GY - 1], [43, GY]], 3: [[20, GY - 5], [44, GY - 5], [32, GY + 1]], 4: [[19, GY - 6], [45, GY - 6], [25, GY + 1], [40, GY + 1]] }[n];
@@ -664,21 +685,25 @@
       body = flip ? '<g transform="translate(64 0) scale(-1 1)">' + cg + '</g>' : cg;
       rxS = 33; sx = 32;
     } else if (type === 'cannon') {
-      // the gun alone (on the field its two gunners are units of their own) or, for cards and lists, the gun with BOTH its
-      // gunners (Addendum A): one at each side, clear of the barrel
+      // OWNER-FIX-2 ADDENDUM 2 §8: ONE gunner beside the barrel (reverses OWNER-FIX-1 Addenda A/B). The gun FACES the enemy
+      // (cannonPose) and the single gunner stands on the breech side so the muzzle stays clear, facing the enemy like the gun.
       var crewed = !(o.gunner === false || o.crew === 0), cdir = cannonPose(o, flip).dir;
       body = '<g transform="translate(0 ' + (GY - 55) + ')">' + cannonG(o, flip) + '</g>';
-      if (crewed) {
-        var a2 = o.art2 ? (/^(https?:|data:|\/)/.test(o.art2) ? o.art2 : base + o.art2) : unitArt(o);
-        body = figImg(unitArt(o), 32 - 33, GY, 44, false).s + body + figImg(a2, 32 + 33, GY, 44, true).s;
-      } else if (!o.wrecked) body = pennant(32 - cdir * 17, GY - 29, side, 0.82, -cdir) + body;
-      rxS = 22; sx = 31;
+      if (crewed) body = figImg(unitArt(o), 32 - cdir * 20, GY, 40, cdir < 0).s + body;
+      rxS = 24; sx = 32; flagBy = GY - 42;
     }
+    if (flagBy != null && side !== 'npc') body += headFlag(sx, flagBy, side, type === 'horse' ? 1 : 0.92);
     shadow = '<ellipse class="tr8-shd" cx="' + f(sx) + '" cy="' + f(GY) + '" rx="' + f(rxS) + '" ry="' + f(Math.max(4.2, rxS * 0.3)) + '" fill="url(#' + sh + ')"/>';
     var glow = '<ellipse class="tr8-glow" cx="' + f(sx) + '" cy="' + f(GY) + '" rx="' + f(rxS + 9) + '" ry="' + f(rxS * 0.36 + 4) + '" fill="url(#' + gl + ')" opacity="' + (o.sel ? 1 : 0) + '"/>';
     var marks = '';
-    if (o.hp != null && o.hpMax) marks += hpBar(32, GY + 4.4, o.hp, o.hpMax);
+    // HP bar only during a fight (o.fight) or when explicitly given hp<max; rank chevrons low under the feet; wounded = a red
+    // droplet top-right; defending = a shield top-left (OWNER-FIX-2 #9). All minimal.
+    var wounded = o.wounded || (o.hp != null && o.hpMax && num(o.hp, 0) < num(o.hpMax, 0));
+    if (o.hp != null && o.hpMax && o.fight) marks += hpBar(32, GY + 5, o.hp, o.hpMax);
     var top = type === 'horse' ? GY - 52 : type === 'cart' ? GY - 40 : type === 'cannon' ? GY - 34 : GY - 46;
+    if (o.rank > 0 && type !== 'cart' && type !== 'guard') marks += chevrons(32, GY + 11, o.rank, 0.9);
+    if (wounded) marks += droplet(type === 'cart' ? 52 : 46, top + 2, 0.95);
+    if (o.defend) marks += shieldMark(type === 'cart' ? 12 : 18, top + 2, side, 0.95);
     if (o.gold > 0) marks += coin(type === 'cart' ? (flip ? 14 : 50) : 50, top, 7.4, o.gold);
     if (o.free) marks += swordsGlyph(type === 'cart' ? (flip ? 50 : 14) : 14, top, 0.62);
     return { type: type, side: side, inner: defs + '<g class="tr8-ground">' + glow + shadow + '</g><g class="tr8-fig">' + body + '</g>' + marks };
@@ -945,6 +970,42 @@
     return svg(s, s, '0 0 64 64', 'tr8-svg tr8-shop tr8-shop--' + esc(type) + ' tr8-' + r.side, r.inner, ' aria-hidden="true"');
   }
 
+  /** buyTile(o) → PIXEL '<svg>' the price-split shop / quick-buy tile (OWNER-FIX-2 ADDENDUM 3): the TOP ⅔ is the big piece
+   *  figure on a team-tinted (deep blue you / deep red enemy) background, cropped to the rounded top (NO price over it); a thin
+   *  caption bar carries the unit NAME; the BOTTOM ⅓ is a solid GOLD band with a coin + the gold price. An optional small
+   *  elixir (purple drop) chip sits at the band's right edge as the secondary price. Locked / unaffordable → the band greys out.
+   *  o = { type:'foot'|'archer'|'horse'|'cannon', side, army, slot, name, gold, elixir, locked, w, h } */
+  function buyTile(o) {
+    o = o || {};
+    var w = o.w || 104, h = o.h || 138, side = sideOf(o.side || 'p1'), type = o.type || 'foot', locked = !!o.locked;
+    var topH = Math.round(h * 0.68), gid = uid('bt'), cid = uid('bt'), bid = uid('bt');
+    var bgTop = side === 'p2' ? '#5A1722' : '#1E2A66', bgBot = side === 'p2' ? '#2A0A10' : '#0E1536';
+    var rr = 14;
+    var defs = '<defs>' +
+      '<linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + bgTop + '"/><stop offset="1" stop-color="' + bgBot + '"/></linearGradient>' +
+      '<linearGradient id="' + bid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + GOLD.hi + '"/><stop offset=".5" stop-color="' + GOLD.c + '"/><stop offset="1" stop-color="' + GOLD.lo + '"/></linearGradient>' +
+      '<clipPath id="' + cid + '"><path d="M0 ' + rr + 'Q0 0 ' + rr + ' 0H' + f(w - rr) + 'Q' + w + ' 0 ' + w + ' ' + rr + 'V' + topH + 'H0Z"/></clipPath></defs>';
+    var slot = o.slot || (type === 'horse' ? 'N1' : type === 'cannon' ? 'B1' : 'P1');
+    var fh = topH * 1.34, fw = fh, fx = (w - fw) / 2, fy = topH - 7 - fh * (GY / 64);
+    var figSvg = figure({ type: type, side: o.side, army: o.army, slot: slot, art: o.art, gunner: true, w: fw, h: fh });
+    var s = defs + '<g clip-path="url(#' + cid + ')"><rect width="' + f(w) + '" height="' + f(topH) + '" fill="url(#' + gid + ')"/>' +
+      '<ellipse cx="' + f(w / 2) + '" cy="-' + f(topH * 0.1) + '" rx="' + f(w * 0.6) + '" ry="' + f(topH * 0.5) + '" fill="#FFFFFF" opacity=".06"/>' +
+      '<g transform="translate(' + f(fx) + ' ' + f(fy) + ')">' + figSvg + '</g></g>';
+    // name caption: a slim dark bar just above the gold band
+    if (o.name != null) s += '<rect x="0" y="' + f(topH - 17) + '" width="' + f(w) + '" height="17" fill="#0A0C18" opacity=".55"/>' +
+      txt(w / 2, topH - 4.5, 11.5, '#F2EEFF', o.name, { ls: '.02em' });
+    // gold band (bottom third), rounded bottom corners
+    s += '<path d="M0 ' + topH + 'H' + f(w) + 'V' + f(h - rr) + 'Q' + f(w) + ' ' + f(h) + ' ' + f(w - rr) + ' ' + f(h) + 'H' + rr + 'Q0 ' + f(h) + ' 0 ' + f(h - rr) + 'Z" fill="url(#' + bid + ')"/>' +
+      '<rect x="0" y="' + f(topH) + '" width="' + f(w) + '" height="2" fill="#FFFFFF" opacity=".35"/>';
+    var by = (topH + h) / 2 + 1;
+    s += coin(w * 0.3, by, 9.5, null) + txt(w * 0.52, by + 6.5, 20, GOLD.ink, o.gold != null ? o.gold : '', { anchor: 'start' });
+    if (o.elixir != null) s += '<g transform="translate(' + f(w - 15) + ' ' + f(by) + ')"><path d="M0 -7 Q5 1 5 4.2 A5 5 0 0 1 -5 4.2 Q-5 1 0 -7Z" fill="#B65CF0"/><path d="M-2 3 Q-2 0 0 -3" stroke="#fff" stroke-opacity=".6" stroke-width="1.4" fill="none" stroke-linecap="round"/></g>' +
+      txt(w - 15, by + 15, 9, '#E9D4FF', o.elixir);
+    if (locked) s += '<path d="M0 ' + rr + 'Q0 0 ' + rr + ' 0H' + f(w - rr) + 'Q' + w + ' 0 ' + w + ' ' + rr + 'V' + f(h - rr) + 'Q' + w + ' ' + h + ' ' + f(w - rr) + ' ' + h + 'H' + rr + 'Q0 ' + h + ' 0 ' + f(h - rr) + 'Z" fill="#10121C" opacity=".52"/>';
+    var cls = 'tr8-svg tr8-buytile tr8-' + side + (locked ? ' is-locked' : '');
+    return svg(w, h, '0 0 ' + f(w) + ' ' + f(h), cls, s, (o.label ? ' role="img" aria-label="' + esc(o.label) + '"' : ' aria-hidden="true"'));
+  }
+
   /* ------------------------------------------------------------------ helpers for the UI */
   function setBase(b) { base = b == null ? '' : String(b); return base; }
   function getBase() { return base; }
@@ -961,12 +1022,12 @@
   }
 
   var api = {
-    VERSION: 2, SIZE: SIZE, PAL: PAL, ISLANDS: ISLANDS, CROP: CROP, NPC_SKIN: NPC_SKIN, RIDER: RIDER, CREW: CREW,
+    VERSION: 3, SIZE: SIZE, PAL: PAL, ISLANDS: ISLANDS, CROP: CROP, NPC_SKIN: NPC_SKIN, RIDER: RIDER, ARCHER: ARCHER, CREW: CREW,
     // field space
     field: field, island: island, camp: camp, path: path, rings: rings, aim: aim, reticle: reticle, impact: impact, ball: ball, flag: flag, overlay: overlay,
     // pixel space
     token: token, guard: guard, figure: figure, cart: cartArt, cannon: cannonArt, horse: horseArt, goldChip: goldChip, sack: sack, chest: chest, pile: pile,
-    ring: ring, badge: badge, cursor: cursor, coinFly: coinFly, stamp: stamp, banner: banner, shopIcon: shopIcon,
+    ring: ring, badge: badge, cursor: cursor, coinFly: coinFly, stamp: stamp, banner: banner, shopIcon: shopIcon, buyTile: buyTile,
     // helpers
     artFor: artFor, unitArt: unitArt, riderArt: riderArt, footArt: footArt, campSpot: campSpot, culture: cultureOf, setBase: setBase, getBase: getBase, el: el, toPx: toPx, Y: Y, setAspect: setAspect, aspect: function () { return AX; }, accColor: accColor, goldLevel: goldLevel
   };

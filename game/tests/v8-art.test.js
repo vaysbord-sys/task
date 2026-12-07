@@ -1,8 +1,9 @@
-/* V8 «Сокровища» art (js/art-treasure.js, BC.art8 v2 — owner correction #1: minimal look, full-body figures, no rings): every
- * builder returns well-formed SVG — balanced tags, quoted attributes, escaped text, no NaN / undefined, unique ids inside each
- * string, and every url(#id) resolves inside the same string (no cross-svg gradient leaks). Field fragments are wrapped by
- * overlay() and checked as a whole svg. Plus the owner's rules: no portrait circles / coloured rings / outlines / dashes / men
- * badges, riders mounted, carts with 4 different faces, a cannon gunner, minimal aiming. No DOM. */
+/* V8 «BASH BATTLE» art (js/art-treasure.js, BC.art8 v3 — OWNER-FIX-2 ADDENDUM 5/6: a single manual mode; only cannon (one
+ * gunner) · archer · cavalry · infantry; castles/forts FLUSH on grass; no NPC guards / carts in the field lineup; team identity
+ * = a small back-banner flag over the head (no visible pole); no ground plate under generals; status icons = chevrons / red
+ * droplet / shield; price-split buy tiles). Every builder returns well-formed SVG — balanced tags, quoted attributes, escaped
+ * text, no NaN / undefined, unique ids inside each string, and every url(#id) resolves inside the same string. Field fragments
+ * are wrapped by overlay() and checked as a whole svg. No DOM. */
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -10,7 +11,8 @@ const fs = require('fs');
 const path = require('path');
 const A = require(path.join(__dirname, '..', 'js', 'art-treasure.js')).art8;
 
-/* a tiny XML well-formedness checker: enough for the builders' output (no CDATA, no comments, no doctype) */
+/* a tiny XML well-formedness checker: enough for the builders' output (no CDATA, no comments, no doctype).
+   It tolerates nested <svg> (the buy tile embeds a figure svg). */
 function wellFormed(str, label) {
   assert.equal(typeof str, 'string', label + ' returns a string');
   assert.ok(!/NaN|undefined|Infinity|\[object /.test(str), label + ': no NaN / undefined / Infinity / [object]');
@@ -44,7 +46,7 @@ function isSvg(str, label) {
 }
 const RING = /<circle[^>]*fill="none"[^>]*stroke=/;
 
-test('V8 art 1: field() is one valid svg with the 0 0 600 1000 viewBox, islands, camps, both themes — no moat, no dashes', () => {
+test('V8 art 1: field() is one valid svg (0 0 600 1000), 3 islands, 2 camps, both themes — no moat, no dashes, no island mound', () => {
   [{}, { theme: 'dusk' }, { grid: false }, { camps: { p1: { cracked: true }, p2: {} } }, { camps: false, islands: [] }].forEach((o, i) => {
     const s = A.field(o); isSvg(s, 'field#' + i);
     assert.ok(s.indexOf('viewBox="0 0 600 1000"') > 0);
@@ -58,15 +60,17 @@ test('V8 art 1: field() is one valid svg with the 0 0 600 1000 viewBox, islands,
   assert.ok(A.field().indexOf('tr8-tiles') > 0 && A.field({ grid: false }).indexOf('tr8-tiles') < 0, 'faint tiles on by default, off on request');
   assert.ok(!/stroke-dasharray/.test(s), 'no dashed lines on the field');
   assert.ok(!/tr8-water|tr8-ripple|tr8-bank|tr8-band-edge/.test(s), 'no moat, no band edge');
+  assert.ok(!/tr8-cliff/.test(s), 'ADDENDUM 5: castles/forts are flush — no island mound / earth rim');
   assert.ok(!RING.test(s), 'no stroked rings');
 });
 
-test('V8 art 2: every unit token type × side × state is valid svg; full figures, no rings, no men badges', () => {
-  const types = ['foot', 'horse', 'cart', 'cannon', 'guard', 'general'];
+test('V8 art 2: unit tokens (cannon · archer · cavalry · infantry + general) × side × army are valid svg; full figures, no rings, no men badges', () => {
+  const types = ['foot', 'archer', 'horse', 'cannon', 'general'];
   const armies = ['tokugawa', 'maurya', 'china'];
-  types.forEach(type => ['p1', 'p2', 'npc'].forEach(side => armies.forEach(army => {
-    const o = { type, side, army, slot: type === 'general' ? 'K' : 'P1', hp: 1, hpMax: 2, men: 3, gold: 2, sel: true, free: true, fresh: true, dim: true,
-      reload: true, captured: 'p1', angle: 30, label: 'A & B <hero>' };
+  types.forEach(type => ['p1', 'p2'].forEach(side => armies.forEach(army => {
+    const o = { type, side, army, slot: type === 'general' ? 'K' : type === 'horse' ? 'N1' : type === 'cannon' ? 'B1' : 'P1',
+      hp: 1, hpMax: 2, fight: true, gold: 2, rank: 3, wounded: true, defend: true, sel: true, free: true, fresh: true, dim: true,
+      reload: true, angle: 20, label: 'A & B <hero>' };
     const s = A.token(o); isSvg(s, 'token ' + type + '/' + side + '/' + army);
     assert.ok(s.indexOf('data-type="' + type + '"') > 0);
     assert.ok(s.indexOf('aria-label="A &amp; B &lt;hero&gt;"') > 0, 'label escaped');
@@ -77,20 +81,20 @@ test('V8 art 2: every unit token type × side × state is valid svg; full figure
   })));
   types.forEach(t => assert.ok(A.token({ type: t }).indexOf('width="' + A.SIZE[t] + '"') > 0, t + ' default size'));
   isSvg(A.token(), 'token()');
-  isSvg(A.token({ type: 'foot', hp: 99, hpMax: 40 }), 'token hp clamp');
-  isSvg(A.token({ type: 'foot', hp: -3, hpMax: 0 }), 'token hp 0');
-  isSvg(A.token({ type: 'cart', wrecked: true, side: 'p2' }), 'wreck');
-  isSvg(A.guard({ island: 'big', n: 4, facing: 'p2' }), 'guard');
-  assert.ok(A.guard({ island: 'w' }).indexOf('npc-robber') > 0, 'guard skin by island');
-  [1, 2, 3, 4].forEach(n => assert.equal((A.guard({ island: 'big', n }).match(/<image /g) || []).length, n, 'guards ×' + n + ' = ' + n + ' figures'));
+  isSvg(A.token({ type: 'foot', hp: 99, hpMax: 40, fight: true }), 'token hp clamp');
+  isSvg(A.token({ type: 'foot', hp: -3, hpMax: 0, fight: true }), 'token hp 0');
+  // legacy builders (cart / guard) still produce valid svg for a clean partial merge, though the single mode no longer deploys them
+  isSvg(A.token({ type: 'cart', side: 'p2', army: 'tokugawa' }), 'legacy cart');
+  isSvg(A.guard({ island: 'big', n: 2 }), 'legacy guard');
 });
 
-test('V8 art 3: figures — riders mounted, p2 mirrored, HP only when wounded, team pennant, cart faces, cannon gunner', () => {
+test('V8 art 3: figures — riders mounted, p2 mirrored, ONE gunner, back-banner over the head, status icons, HP bar fight-only', () => {
   const prev = A.getBase();
   try {
     A.setBase('../');
     assert.ok(A.token({ army: 'china', slot: 'Q' }).indexOf('href="../assets/cut/china-queen.webp"') > 0);
-    assert.ok(A.token({ type: 'guard', skin: 'npc-monk' }).indexOf('href="../assets/cut/npc-monk.webp"') > 0);
+    assert.ok(A.token({ type: 'archer', army: 'tokugawa' }).indexOf('href="../assets/cut/jp-archer.webp"') > 0, 'JP archer cutout');
+    assert.ok(A.token({ type: 'archer', army: 'maurya' }).indexOf('href="../assets/cut/in-archer.webp"') > 0, 'IN archer cutout');
   } finally { A.setBase(prev); }
   ['N1', 'N2', 'Q', 'P4'].forEach(slot => {
     assert.ok(/jp-rider|jp-cavalry-shingen/.test(A.unitArt({ type: 'horse', army: 'tokugawa', slot })), 'JP horse rider for ' + slot);
@@ -99,30 +103,35 @@ test('V8 art 3: figures — riders mounted, p2 mirrored, HP only when wounded, t
   assert.ok(!/rider|elephant|knight/.test(A.unitArt({ type: 'foot', army: 'maurya', slot: 'N1' })), 'foot never mounted');
   assert.ok(/scale\(-1 1\)/.test(A.token({ type: 'foot', side: 'p2', army: 'maurya', slot: 'P1' })), 'p2 figure mirrored');
   assert.ok(!/scale\(-1 1\)/.test(A.token({ type: 'foot', side: 'p1', army: 'tokugawa', slot: 'P1' })), 'p1 figure not mirrored');
-  assert.ok(/tr8-pennant tr8-p1/.test(A.token({ type: 'cart', side: 'p1' })) && /tr8-pennant tr8-p2/.test(A.token({ type: 'cannon', side: 'p2', gunner: false })), 'team pennant on the back units (cart, the field cannon)');
-  assert.ok(!/tr8-pennant/.test(A.token({ type: 'foot', side: 'p1' }) + A.token({ type: 'horse', side: 'p2' }) + A.token({ type: 'guard', side: 'npc' })), 'no pennant on foot, riders or guards (a team-tinted ground shadow instead)');
-  assert.ok(A.token({ type: 'horse', hp: 2, hpMax: 2 }).indexOf('tr8-hp') < 0, 'no bar at full hp');
-  assert.ok(A.token({ type: 'horse', hp: 1, hpMax: 2 }).indexOf('tr8-hp') > 0, 'bar when wounded');
-  assert.ok(A.token({ type: 'horse', hp: 1, hpMax: 2 }).indexOf('is-hurt') > 0);
-  const faces = s => (s.match(/clip-path="url\(#/g) || []).length;
-  const jp = A.token({ type: 'cart', army: 'tokugawa' }), hrefs = jp.match(/href="[^"]+"/g) || [];
-  assert.equal(faces(jp), 4, 'four faces'); assert.equal(new Set(hrefs).size, 4, 'four different infantry');
-  assert.equal(faces(A.token({ type: 'cart', army: 'maurya', men: 2 })), 2, 'two left');
-  assert.ok(/tr8-ox/.test(jp) && /tr8-elephant/.test(A.token({ type: 'cart', army: 'maurya' })), 'ox (JP) / elephant (IN)');
-  assert.ok(!/boat|sail/i.test(A.token({ type: 'cart' })), 'no boats');
-  assert.equal((A.token({ type: 'cannon', army: 'tokugawa', slot: 'B1' }).match(/<image /g) || []).length, 2, 'r2: a crewed gun shows both gunners, one each side');
+  // ADDENDUM 6 back-banner: a small team flag over the head on every team unit (you blue / enemy red); none on NPC guards; the
+  // pole is never drawn as a line rising above the figure
+  ['foot', 'archer', 'horse', 'cannon', 'general'].forEach(t => {
+    assert.ok(/tr8-headflag tr8-p1/.test(A.token({ type: t, side: 'p1', army: 'tokugawa', slot: t === 'general' ? 'K' : 'P1' })), t + ' p1 head flag');
+    assert.ok(/tr8-headflag tr8-p2/.test(A.token({ type: t, side: 'p2', army: 'maurya', slot: t === 'general' ? 'K' : 'P1' })), t + ' p2 head flag');
+  });
+  assert.ok(!/tr8-headflag/.test(A.guard({ island: 'big', n: 2 })), 'NPC guards carry no head flag');
+  // ONE gunner beside the barrel (ADDENDUM 2 §8), 0 when silenced
+  assert.equal((A.token({ type: 'cannon', army: 'tokugawa', slot: 'B1' }).match(/<image /g) || []).length, 1, 'a crewed cannon shows ONE gunner');
   assert.equal((A.token({ type: 'cannon', gunner: false }).match(/<image /g) || []).length, 0, 'silenced: no gunner');
+  // HP bar fight-only; wounded at rest = a red droplet, not a bar
+  assert.ok(A.token({ type: 'horse', hp: 2, hpMax: 2, fight: true }).indexOf('tr8-hp') < 0, 'no bar at full hp even in a fight');
+  assert.ok(A.token({ type: 'horse', hp: 1, hpMax: 2, fight: true }).indexOf('tr8-hp') > 0, 'bar when wounded AND fighting');
+  assert.ok(A.token({ type: 'horse', hp: 1, hpMax: 2 }).indexOf('tr8-hp') < 0, 'OWNER-FIX-2 #3: no HP bar at rest');
+  assert.ok(A.token({ type: 'horse', hp: 1, hpMax: 2 }).indexOf('tr8-wound') > 0, 'wounded at rest = red droplet');
+  assert.ok(A.token({ type: 'foot', wounded: true }).indexOf('tr8-wound') > 0, 'explicit wounded flag → droplet');
+  assert.ok(A.token({ type: 'foot', rank: 3 }).indexOf('tr8-chev') > 0, 'rank → chevrons');
+  assert.ok(A.token({ type: 'foot', rank: 0 }).indexOf('tr8-chev') < 0, 'no chevrons at rank 0');
+  assert.ok(A.token({ type: 'foot', defend: true }).indexOf('tr8-def') > 0, 'defending → shield');
   const sel = A.token({ type: 'foot', sel: true });
   assert.ok(/is-sel/.test(sel) && /tr8-glow[^>]*opacity="1"/.test(sel), 'selection = lift class + light pool');
   Object.keys(A.CROP).forEach(k => assert.ok(fs.existsSync(path.join(__dirname, '..', 'assets', 'cut', k + '.webp')), k + '.webp exists'));
-  [].concat(...Object.values(A.RIDER), ...Object.values(A.CREW)).forEach(k => assert.ok(A.CROP[k], k + ' has a crop row'));
+  [].concat(...Object.values(A.RIDER), Object.values(A.ARCHER), ...Object.values(A.CREW)).forEach(k => assert.ok(A.CROP[k], k + ' has a crop row'));
   assert.equal(A.artFor('tokugawa', 'N1'), 'assets/cut/jp-rider.webp');
-  assert.equal(A.artFor('maurya', 'K'), 'assets/cut/in-king.webp');
   assert.equal(A.culture('tokugawa'), 'jp'); assert.equal(A.culture('maurya'), 'in'); assert.equal(A.culture('china'), 'cn');
   const c1 = A.campSpot('p1'), c2 = A.campSpot('p2'); assert.ok(c1.y < 100 && c2.y > 900 && c1.x === 300);
 });
 
-test('V8 art 4: field-space FX (paths, ticks, aim, reticle, impacts, flags, islands, camps) are valid inside overlay()', () => {
+test('V8 art 4: field-space FX (paths, ticks, aim, reticle, impacts, flags, flush islands, camps) are valid inside overlay()', () => {
   const frags = {
     path: A.path({ points: [{ x: 300, y: 170 }, { x: 300, y: 400 }, { x: 200, y: 600 }], reach: 110, side: 'p1' }),
     pathAttack: A.path({ points: [{ x: 300, y: 170 }, { x: 300, y: 395 }], reach: 70, attack: true }),
@@ -145,6 +154,8 @@ test('V8 art 4: field-space FX (paths, ticks, aim, reticle, impacts, flags, isla
     isSvg(A.overlay([frags[k]]), 'overlay(' + k + ')');
   });
   isSvg(A.overlay(Object.keys(frags).map(k => frags[k])), 'overlay(all)');
+  assert.ok(!/tr8-cliff/.test(frags.big + frags.small), 'islands are flush — no mound');
+  assert.ok(!/tr8-stone|tr8-nobori/.test(frags.camp), 'camp has no stone dais and no banner pole');
   assert.ok(frags.pathAttack.indexOf('tr8-swords') > 0 && frags.pathCarry.indexOf('tr8-sackmark') > 0);
   assert.equal((frags.aim.match(/%/g) || []).length, 1, 'a single % on the reticle');
   assert.ok(frags.aim.indexOf('65%') > 0, 'the reticle shows the live %');
@@ -152,19 +163,22 @@ test('V8 art 4: field-space FX (paths, ticks, aim, reticle, impacts, flags, isla
   assert.ok(!/tr8-ring-label|<text|<circle/.test(frags.rings), 'no labels, no big circles');
   // a CSS-animated class never sits on an element that carries a transform attribute (CSS would override it)
   const all = Object.keys(frags).map(k => frags[k]).join('') + A.token({ type: 'foot', free: true, fresh: true, gold: 2 }) + A.token({ type: 'cannon', reload: true });
-  ['tr8-swords', 'tr8-fresh-mark', 'tr8-big-flag', 'tr8-castle-flag', 'tr8-fort-flag', 'tr8-sackmark', 'tr8-flag-cloth', 'tr8-pennant-cloth', 'tr8-smoke', 'tr8-fx-in', 'tr8-fig', 'tr8-coin'].forEach(c => {
+  ['tr8-swords', 'tr8-fresh-mark', 'tr8-big-flag', 'tr8-castle-flag', 'tr8-fort-flag', 'tr8-sackmark', 'tr8-flag-cloth', 'tr8-pennant-cloth', 'tr8-smoke', 'tr8-fx-in', 'tr8-fig', 'tr8-coin', 'tr8-headflag'].forEach(c => {
     const re = new RegExp('<g[^>]*class="[^"]*\\b' + c + '\\b[^"]*"[^>]*>', 'g');
     (all.match(re) || []).forEach(tag => assert.ok(!/transform=/.test(tag), c + ' has no transform attribute: ' + tag));
   });
 });
 
-test('V8 art 5: pixel-space pieces (carts, cannons, riders, gold, light pools, badges, cursors, flyers, stamps, banners, shop) are valid svg', () => {
+test('V8 art 5: pixel pieces (riders, cannons, buy tiles, gold, light pools, badges, cursors, flyers, stamps, banners, shop) are valid svg', () => {
   const list = [];
   ['p1', 'p2'].forEach(side => ['tokugawa', 'maurya', 'china'].forEach(army => {
-    list.push(['cart ' + side + army, A.cart({ side, army })], ['wreck ' + side + army, A.cart({ side, army, wrecked: true })]);
-    ['foot', 'horse', 'cart', 'cannon'].forEach(t => list.push(['shop ' + t + side + army, A.shopIcon(t, { side, army })], ['figure ' + t + side + army, A.figure({ type: t, side, army })]));
+    ['foot', 'archer', 'horse', 'cannon'].forEach(t => list.push(['shop ' + t + side + army, A.shopIcon(t, { side, army })], ['figure ' + t + side + army, A.figure({ type: t, side, army })]));
+    list.push(['buy foot ' + side + army, A.buyTile({ type: 'foot', side, army, name: 'Пехота', gold: 1, elixir: 1 })],
+      ['buy archer ' + side + army, A.buyTile({ type: 'archer', side, army, name: 'Лучник', gold: 3 })],
+      ['buy horse ' + side + army, A.buyTile({ type: 'horse', side, army, name: 'Конница', gold: 5, locked: true })],
+      ['buy cannon ' + side + army, A.buyTile({ type: 'cannon', side, army, name: 'Пушка', gold: 9, elixir: 4 })]);
   }));
-  list.push(['cannon', A.cannon({ side: 'p2', reload: true, captured: 'p1', angle: 200 })], ['horse', A.horse({ side: 'p1' })],
+  list.push(['cannon', A.cannon({ side: 'p2', reload: true, angle: 200 })], ['horse', A.horse({ side: 'p1' })],
     ['goldChip', A.goldChip(6)], ['goldChip0', A.goldChip(null)], ['sack', A.sack({ gold: 3 })], ['sack0', A.sack()], ['chest', A.chest()], ['chestOpen', A.chest({ open: true })]);
   [0, 1, 2, 3].forEach(l => list.push(['pile' + l, A.pile({ level: l })]));
   ['select', 'free', 'target', 'join', 'lift'].forEach(k => { const r = A.ring(k); list.push(['ring ' + k, r]); assert.ok(!/stroke=/.test(r), 'ring ' + k + ' is a soft pool, not a stroked ring'); });
@@ -173,6 +187,10 @@ test('V8 art 5: pixel-space pieces (carts, cannons, riders, gold, light pools, b
   list.push(['coinFly', A.coinFly({ n: 6 })], ['stampHit', A.stamp('hit', 'ПОПАЛ')], ['stampMiss', A.stamp('miss', 'MISS & <x>')]);
   ['walls', 'drums', 'overtime', 'gold', 'castle', 'x'].forEach(k => list.push(['banner ' + k, A.banner(k, 'Стены «трещат»')]));
   list.forEach(([label, s]) => isSvg(s, label));
+  // buy tile: gold band carries the price, team-tint top, greys when locked
+  const bt = A.buyTile({ type: 'archer', side: 'p1', army: 'tokugawa', name: 'Лучник', gold: 3, elixir: 2 });
+  assert.ok(/tr8-buytile/.test(bt) && /tr8-coin/.test(bt) && bt.indexOf('>3<') > 0, 'buy tile shows a gold price in a coin band');
+  assert.ok(A.buyTile({ type: 'foot', gold: 1, locked: true }).indexOf('is-locked') > 0, 'locked buy tile');
 });
 
 test('V8 art 6: helpers — goldLevel bands, toPx letterbox mapping, accuracy colours, el() is null without a DOM', () => {
