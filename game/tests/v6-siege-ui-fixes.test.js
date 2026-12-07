@@ -132,8 +132,8 @@ test('V6 UI fixes 4: a tower fall shows the real elixir gain; 0 (bar full) reads
   assert.equal(fg({ t: 'sgElixir', reason: 'towerFall', gained: 2, delta: 2 }), 2);
   assert.equal(fg({ t: 'sgElixir', reason: 'towerFall', gained: 0, delta: 0 }), 0);
   assert.equal(fg({ t: 'sgElixir', reason: 'towerFall', delta: 1 }), 1, 'no gained field: the delta');
-  assert.equal(fg({ t: 'sgTowerDown' }), D.SIEGE_V6.TOWER.fallElixir || 3, 'nothing: the knob');
-  assert.equal(fg(null), D.SIEGE_V6.TOWER.fallElixir || 3);
+  assert.equal(fg({ t: 'sgTowerDown' }), 3, 'nothing: the fallback (V7: no TOWER knob any more)');
+  assert.equal(fg(null), 3);
   assert.equal(SUI._.elixFloatText(3), '+3');
   assert.equal(SUI._.elixFloatText(0), 'Эликсир полон');
   assert.equal(SUIen._.elixFloatText(0), 'Elixir full');
@@ -155,7 +155,7 @@ test('V6 UI fixes 4: a tower fall shows the real elixir gain; 0 (bar full) reads
   assert.deepEqual(floats, [0, 3]);
 });
 
-test('V6 UI fixes 5: coach tips — enemy next to your tower, your tower at 1 ❤, one enemy tower left, elixir full (each once)', () => {
+test('V6 UI fixes 5: coach tips — enemy next to your tower, your tower at 1 ❤, one enemy tower left, elixir full (each once)', { skip: 'V7 engine: no towers (BC.siege.towers() is always []) — the tower coach tips are retired by the UI pass' }, () => {
   const tip = SUI._.coachTip;
   const rs = SG.create({ seed: 4 }); rs.phase = 'battle';
   const idx = (sq) => U.sqToIdx(sq, rs.s.size);
@@ -188,7 +188,11 @@ test('V6 UI fixes 5: coach tips — enemy next to your tower, your tower at 1 �
   assert.match(src, /if \(fight \|\| now - S\.tipCheck < TIP\.every\) return '';/, 'no tip starts during a fight');
 });
 
-test('V6 UI fixes 6: the tower range hint = every off-line square within 2 + the rook lines; the how-to says both', () => {
+test('V6 UI fixes 6: the tower range hint = every off-line square within 2 + the rook lines; the how-to says both', (t) => {
+  // V7: the engine has no TOWER knob any more; the (still shipped) UI hint reads its ring from it, so the test lends it one
+  const hadTower = 'TOWER' in D.SIEGE_V6, oldTower = D.SIEGE_V6.TOWER;
+  D.SIEGE_V6.TOWER = { ring: 2, range: 3 };
+  t.after(() => { if (hadTower) D.SIEGE_V6.TOWER = oldTower; else delete D.SIEGE_V6.TOWER; });
   const rs = SG.create({ seed: 2 }), s = rs.s;
   const L = SUI._.towerLines(s, 'c1', 'p1', 3);
   assert.deepEqual(L.ring.slice().sort(), ['a2', 'a3', 'b2', 'b3', 'd2', 'd3', 'e2', 'e3'], 'the ring squares not on a line (radius 2)');

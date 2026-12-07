@@ -1,45 +1,38 @@
 {
- "note": "V6 Siege («Осада») event contract — generated from a real run (node tools/siege-sim.js fixture): BC.siege.run({seed:7, armies:{p1:\"tokugawa\",p2:\"maurya\"}, ai:{p1:null,p2:\"veteran\"}, human:[\"p1\"]}, {p1: \"realistic\" + {kind:\"pilot\",on:false} at 20 s and {kind:\"pilot\",on:true} at 30 s}). Every event has t (type) and at (sim ms). rtFight.ev (the raw engine combat event) is omitted. samples holds the first event of each kind; a suffixed key (beatStart_shot, rtFight_towerHit, pass_noOrder, ...) is the first event of that variant. beats is the in-order timeline of the beat / action / deploy events of the first 40 s. Regenerate when the engine changes: the hash test in tests/v6-siege-sched.test.js names the stale fixture.",
+ "note": "Siege («Осада») V7 event contract — generated from a real run (node tools/siege-sim.js fixture): BC.siege.run({seed:7, armies:{p1:\"tokugawa\",p2:\"maurya\"}, ai:{p1:null,p2:\"veteran\"}, human:[\"p1\"]}, {p1: \"realistic\" + {kind:\"pilot\",on:false} at 20 s and {kind:\"pilot\",on:true} at 50 s}). Every event has t (type) and at (sim ms). rtFight.ev (the raw engine combat event) is omitted. samples holds the first event of each kind; a suffixed key (beatStart_fight, pass_timeout, turnEnd_deployed, ...) is the first event of that variant. beats is the in-order timeline of the turn / beat / action / deploy events of the first 60 s. Regenerate when the engine changes: the hash test in tests/v6-siege-sched.test.js names the stale fixture.",
  "seed": 7,
  "armies": {
   "p1": "tokugawa",
   "p2": "maurya"
  },
- "hash": "efb31a75",
+ "hash": "6a438a31",
  "over": {
   "winner": "p1",
   "draw": false,
-  "reason": "towers",
-  "t": 234600,
-  "late": true,
-  "firstBlood": "p2"
+  "reason": "regicide",
+  "t": 51000,
+  "late": false,
+  "firstBlood": null
  },
  "counts": {
-  "sgPhase": 2,
-  "pass": 3,
-  "sgDeploy": 43,
-  "sgElixir": 46,
-  "rtDrop": 43,
-  "rtStatus": 84,
-  "beatStart": 78,
-  "rtMove": 31,
-  "beatEnd": 77,
-  "rtFight": 47,
-  "rtScore": 26,
-  "sgShot": 20,
-  "sgFirstBlood": 1,
-  "sgFall": 23,
-  "sgScore": 26,
-  "rtOrder": 59,
-  "rtPilot": 2,
-  "waitOrder": 1,
-  "sgReturn": 22,
-  "rtStreak": 8,
-  "sgTowerHit": 4,
-  "sgRate": 11,
+  "sgPhase": 1,
+  "turnStart": 11,
+  "rtOrder": 11,
+  "sgDeploy": 8,
+  "sgElixir": 8,
+  "rtDrop": 8,
+  "rtStatus": 20,
+  "beatStart": 11,
+  "rtMove": 6,
+  "beatEnd": 10,
+  "turnEnd": 11,
+  "rtKingHit": 2,
+  "rtFight": 5,
   "rtEmote": 2,
-  "sgTowerDown": 3,
-  "rtPromo": 1,
+  "sgScore": 3,
+  "rtPilot": 2,
+  "waitOrder": 3,
+  "turnIdle": 1,
   "sgEnd": 1
  },
  "samples": {
@@ -48,22 +41,38 @@
    "phase": "normal",
    "at": 0
   },
-  "pass": {
-   "t": "pass",
+  "turnStart": {
+   "t": "turnStart",
    "side": "p1",
    "n": 1,
-   "why": "nothing",
+   "canDeploy": true,
+   "canMove": true,
+   "elixir": 5,
+   "manual": false,
+   "maxAt": null,
+   "truce": true,
    "at": 0
+  },
+  "rtOrder": {
+   "t": "rtOrder",
+   "side": "p1",
+   "id": "p1-a1",
+   "kind": "attack",
+   "to": "a8",
+   "targetId": "p2-a8",
+   "state": "queued",
+   "at": 100
   },
   "sgDeploy": {
    "t": "sgDeploy",
    "side": "p1",
    "cls": "P",
-   "sq": "b3",
+   "sq": "d2",
    "id": "p1-r1",
    "uid": "p1-u1",
    "cost": 1,
    "elixir": 4,
+   "n": 1,
    "at": 900
   },
   "sgElixir": {
@@ -81,7 +90,7 @@
    "t": "rtDrop",
    "side": "p1",
    "cls": "P",
-   "to": "b3",
+   "to": "d2",
    "id": "p1-r1",
    "landMs": 1200,
    "wave": false,
@@ -95,6 +104,27 @@
    "until": 2100,
    "at": 900
   },
+  "beatStart": {
+   "t": "beatStart",
+   "side": "p1",
+   "n": 1,
+   "actor": "p1-a1",
+   "kind": "move",
+   "by": "brain",
+   "from": "a1",
+   "to": "c1",
+   "path": [
+    "b1",
+    "c1"
+   ],
+   "targetId": null,
+   "cueMs": 300,
+   "durMs": 1200,
+   "actAt": 2100,
+   "endAt": 3300,
+   "chess": "save",
+   "at": 1800
+  },
   "rtStatus_landOff": {
    "t": "rtStatus",
    "id": "p1-r1",
@@ -103,190 +133,137 @@
    "until": 2100,
    "at": 2100
   },
-  "beatStart": {
-   "t": "beatStart",
-   "side": "p1",
-   "n": 3,
-   "actor": "p1-r1",
-   "kind": "move",
-   "by": "brain",
-   "from": "b3",
-   "to": "b4",
-   "path": [
-    "b4"
-   ],
-   "targetId": null,
-   "cueMs": 300,
-   "durMs": 1200,
-   "actAt": 4400,
-   "endAt": 5600,
-   "at": 4100
-  },
   "rtMove": {
    "t": "rtMove",
-   "id": "p1-r1",
+   "id": "p1-a1",
    "side": "p1",
-   "from": "b3",
-   "to": "b4",
-   "at": 4400
+   "from": "a1",
+   "to": "c1",
+   "at": 2100
   },
   "beatEnd": {
    "t": "beatEnd",
    "side": "p1",
-   "n": 3,
-   "actor": "p1-r1",
+   "n": 1,
+   "actor": "p1-a1",
    "kind": "move",
    "result": "done",
-   "nextAt": 6000,
-   "at": 5600
+   "nextAt": 3700,
+   "at": 3300
   },
-  "beatStart_shot": {
+  "turnEnd_deployed": {
+   "t": "turnEnd",
+   "side": "p1",
+   "n": 1,
+   "deployed": true,
+   "deploy": {
+    "cls": "P",
+    "sq": "d2",
+    "id": "p1-r1"
+   },
+   "moved": true,
+   "why": "move",
+   "at": 3300
+  },
+  "beatStart_fight": {
    "t": "beatStart",
    "side": "p2",
-   "n": 8,
-   "actor": "p2-c8",
-   "kind": "shot",
-   "by": "tower",
-   "from": "c8",
-   "to": "b6",
+   "n": 6,
+   "actor": "p2-a8",
+   "kind": "fight",
+   "by": "brain",
+   "from": "a1",
+   "to": "e1",
    "path": [],
-   "targetId": "p1-r1",
+   "targetId": "p1-e1",
    "cueMs": 300,
    "durMs": 3000,
-   "actAt": 13900,
-   "endAt": 16900,
-   "at": 13600
+   "actAt": 19800,
+   "endAt": 22800,
+   "chess": "kingStrike",
+   "at": 19500
   },
-  "rtFight": {
+  "rtKingHit": {
+   "t": "rtKingHit",
+   "side": "p1",
+   "hp": 1,
+   "graceUntil": 37800,
+   "at": 19800
+  },
+  "rtStatus_grace": {
+   "t": "rtStatus",
+   "id": "p1-e1",
+   "st": "grace",
+   "on": true,
+   "until": 37800,
+   "at": 19800
+  },
+  "rtFight_king": {
    "t": "rtFight",
    "fightId": 1,
    "side": "p2",
-   "attId": "p2-c8",
-   "defId": "p1-r1",
-   "from": "c8",
-   "to": "b6",
+   "attId": "p2-a8",
+   "defId": "p1-e1",
+   "from": "a1",
+   "to": "e1",
    "attCls": "R",
-   "defCls": "P",
+   "defCls": "K",
    "faces": [
     20,
     12
    ],
    "totals": {
-    "att": 21,
-    "def": 12
+    "att": 20,
+    "def": 14
    },
    "mods": {
-    "att": 1,
-    "def": 0
+    "att": 0,
+    "def": 2
    },
    "lines": {
-    "att": [
+    "att": [],
+    "def": [
      {
-      "label": "Tower",
-      "value": 1,
-      "kind": "sgTower"
+      "label": "Guard",
+      "value": 2,
+      "kind": "rtGuard"
      }
-    ],
-    "def": []
+    ]
    },
    "band": "crit",
-   "kind": "ko",
-   "dmgDef": 2,
+   "kind": "wound",
+   "dmgDef": 1,
    "dmgAtt": 0,
-   "killedDef": true,
+   "killedDef": false,
    "killedAtt": false,
    "movedIn": false,
-   "ranged": true,
+   "ranged": false,
    "super": null,
-   "king": false,
-   "kingHp": null,
+   "king": true,
+   "kingHp": 1,
    "lockMs": 2400,
-   "at": 13900
+   "at": 19800
   },
-  "rtScore": {
-   "t": "rtScore",
-   "p1": 0,
-   "p2": 1,
-   "at": 13900
-  },
-  "sgShot": {
-   "t": "sgShot",
+  "rtEmote": {
+   "t": "rtEmote",
    "side": "p2",
-   "towerId": "p2-c8",
-   "from": "c8",
-   "to": "b6",
-   "targetId": "p1-r1",
-   "fightId": 1,
-   "at": 13900
-  },
-  "sgFirstBlood": {
-   "t": "sgFirstBlood",
-   "side": "p2",
-   "id": "p2-c8",
-   "victimId": "p1-r1",
-   "at": 13900
-  },
-  "sgFall": {
-   "t": "sgFall",
-   "side": "p1",
-   "id": "p1-r1",
-   "cls": "P",
-   "uid": "p1-u1",
-   "returnAt": 23900,
-   "at": 13900
+   "key": "bring",
+   "ai": true,
+   "at": 19800
   },
   "sgScore": {
    "t": "sgScore",
    "p1": {
-    "towers": 2,
-    "kingHp": 2,
+    "kingHp": 1,
     "eaten": 0,
     "eatenValue": 0
    },
    "p2": {
-    "towers": 2,
     "kingHp": 2,
-    "eaten": 1,
-    "eatenValue": 1
+    "eaten": 0,
+    "eatenValue": 0
    },
-   "at": 13900
-  },
-  "rtOrder": {
-   "t": "rtOrder",
-   "side": "p1",
-   "id": "p1-r4",
-   "kind": "attack",
-   "to": "d4",
-   "targetId": "p2-r1",
-   "state": "queued",
-   "at": 16100
-  },
-  "beatEnd_shot": {
-   "t": "beatEnd",
-   "side": "p2",
-   "n": 8,
-   "actor": "p2-c8",
-   "kind": "shot",
-   "result": "done",
-   "nextAt": 17300,
-   "at": 16900
-  },
-  "beatStart_fight": {
-   "t": "beatStart",
-   "side": "p1",
-   "n": 9,
-   "actor": "p1-r4",
-   "kind": "fight",
-   "by": "order",
-   "from": "b3",
-   "to": "d4",
-   "path": [],
-   "targetId": "p2-r1",
-   "cueMs": 300,
-   "durMs": 3000,
-   "actAt": 17600,
-   "endAt": 20600,
-   "at": 17300
+   "at": 19800
   },
   "rtPilot": {
    "t": "rtPilot",
@@ -296,53 +273,39 @@
   },
   "beatEnd_fight": {
    "t": "beatEnd",
-   "side": "p1",
-   "n": 9,
-   "actor": "p1-r4",
+   "side": "p2",
+   "n": 6,
+   "actor": "p2-a8",
    "kind": "fight",
    "result": "done",
-   "nextAt": 21000,
-   "at": 20600
+   "nextAt": 23200,
+   "at": 22800
   },
   "waitOrder": {
    "t": "waitOrder",
    "side": "p1",
-   "n": 11,
-   "until": 25900,
-   "ms": 3000,
-   "at": 22900
+   "n": 7,
+   "until": 43200,
+   "ms": 20000,
+   "at": 23200
   },
-  "sgReturn": {
-   "t": "sgReturn",
-   "side": "p1",
-   "uid": "p1-u1",
-   "cls": "P",
-   "cost": 2,
-   "at": 23900
-  },
-  "rtStreak": {
-   "t": "rtStreak",
-   "side": "p1",
-   "n": 2,
-   "at": 35500
-  },
-  "rtFight_towerHit": {
+  "rtFight": {
    "t": "rtFight",
-   "fightId": 10,
-   "side": "p2",
-   "attId": "p2-r6",
-   "defId": "p1-g1",
-   "from": "h3",
-   "to": "g1",
-   "attCls": "N",
+   "fightId": 2,
+   "side": "p1",
+   "attId": "p1-r3",
+   "defId": "p2-a8",
+   "from": "c3",
+   "to": "a1",
+   "attCls": "B",
    "defCls": "R",
    "faces": [
-    5,
-    6
+    6,
+    15
    ],
    "totals": {
-    "att": 5,
-    "def": 6
+    "att": 6,
+    "def": 15
    },
    "mods": {
     "att": 0,
@@ -352,262 +315,1245 @@
     "att": [],
     "def": []
    },
-   "band": "graze",
-   "kind": "wound",
-   "dmgDef": 1,
+   "band": "miss",
+   "kind": "miss",
+   "dmgDef": 0,
    "dmgAtt": 0,
    "killedDef": false,
    "killedAtt": false,
    "movedIn": false,
-   "ranged": false,
+   "ranged": true,
    "super": null,
    "king": false,
    "kingHp": null,
    "lockMs": 2400,
-   "at": 71100
+   "at": 23500
   },
-  "sgTowerHit": {
-   "t": "sgTowerHit",
+  "turnEnd": {
+   "t": "turnEnd",
    "side": "p1",
-   "id": "p1-g1",
-   "sq": "g1",
-   "hp": 1,
-   "maxHp": 2,
-   "by": "p2",
-   "attId": "p2-r6",
-   "fightId": 10,
-   "at": 71100
+   "n": 7,
+   "deployed": false,
+   "deploy": null,
+   "moved": true,
+   "why": "move",
+   "at": 26500
   },
-  "sgRate": {
-   "t": "sgRate",
-   "side": "p2",
-   "perMin": 17.4,
-   "fast": false,
-   "catchUp": true,
-   "at": 74800
-  },
-  "rtEmote": {
-   "t": "rtEmote",
-   "side": "p2",
-   "key": "haha",
-   "ai": true,
-   "at": 128700
-  },
-  "sgTowerDown": {
-   "t": "sgTowerDown",
+  "turnIdle": {
+   "t": "turnIdle",
    "side": "p1",
-   "id": "p1-c1",
-   "sq": "c1",
-   "by": "p2",
-   "attId": "p2-r9",
-   "fightId": 31,
-   "elixir": 3,
-   "gained": 3,
-   "left": 1,
-   "at": 165900
+   "n": 11,
+   "ms": 5000,
+   "k": 1,
+   "left": 14100,
+   "at": 45100
   },
-  "sgElixir_towerFall": {
-   "t": "sgElixir",
+  "turnEnd_over": {
+   "t": "turnEnd",
    "side": "p1",
-   "delta": 3,
-   "gained": 3,
-   "nominal": 3,
-   "capped": false,
-   "value": 9,
-   "reason": "towerFall",
-   "at": 165900
-  },
-  "sgPhase_rush": {
-   "t": "sgPhase",
-   "phase": "rush",
-   "at": 195000
-  },
-  "sgRate_rush": {
-   "t": "sgRate",
-   "side": "p1",
-   "perMin": 27.9,
-   "fast": true,
-   "catchUp": false,
-   "at": 195000
-  },
-  "rtPromo": {
-   "t": "rtPromo",
-   "id": "p1-r6",
-   "cls": "R",
-   "sq": "h7",
-   "at": 227200
+   "n": 11,
+   "deployed": true,
+   "deploy": {
+    "cls": "N",
+    "sq": "d3",
+    "id": "p1-r4"
+   },
+   "moved": true,
+   "why": "over",
+   "at": 51000
   },
   "sgEnd": {
    "t": "sgEnd",
    "winner": "p1",
    "draw": false,
-   "reason": "towers",
-   "ms": 234600,
-   "towers": {
+   "reason": "regicide",
+   "ms": 51000,
+   "kingHp": {
     "p1": 1,
     "p2": 0
    },
-   "kingHp": {
-    "p1": 2,
-    "p2": 2
-   },
+   "kingKill": true,
    "eaten": {
-    "p1": 13,
-    "p2": 10
+    "p1": 0,
+    "p2": 0
    },
    "eatenValue": {
-    "p1": 41,
-    "p2": 36
+    "p1": 0,
+    "p2": 0
    },
-   "firstBlood": "p2",
-   "late": true,
+   "firstBlood": null,
+   "late": false,
    "holdMs": 3000,
+   "turns": 11,
    "stats": {
     "p1": {
      "cards": 0,
-     "orders": 41,
-     "best": 2,
-     "kills": 15,
-     "kingHits": 0,
+     "orders": 6,
+     "best": 1,
+     "kills": 1,
+     "kingHits": 1,
      "mvp": {
-      "p1-g1": 4,
-      "p1-c1": 1,
-      "p1-r6": 3,
-      "p1-r8": 2,
-      "p1-r12": 1,
-      "p1-r7": 2,
-      "p1-r15": 1,
-      "p1-r19": 1
+      "p1-a1": 1
      },
      "plays": {
-      "P": 11,
-      "N": 4,
-      "B": 4,
-      "Q": 3
+      "P": 2,
+      "B": 1,
+      "N": 1
      },
      "autoCards": 0,
-     "deploys": 22,
-     "spent": 65,
+     "deploys": 4,
+     "spent": 8,
      "wasted": 0,
-     "fullMs": 100,
+     "fullMs": 0,
      "pilotFlips": 2,
-     "decisions": 65,
-     "towerKills": 2,
-     "towerHits": 4,
-     "kingBlows": 0
+     "decisions": 12,
+     "endTurns": 0,
+     "kingBlows": 2,
+     "kingKill": 1,
+     "turns": 6,
+     "moved": 6,
+     "passes": 0,
+     "timeouts": 0,
+     "chess": {
+      "hang": 2,
+      "saved": 2,
+      "badAvoided": 0,
+      "badMade": 0,
+      "winCaps": 0,
+      "freeCaps": 0,
+      "evenCaps": 0,
+      "kingDef": 0
+     }
     },
     "p2": {
      "cards": 0,
      "orders": 0,
-     "best": 2,
-     "kills": 11,
-     "kingHits": 0,
-     "mvp": {
-      "p2-c8": 5,
-      "p2-r8": 1,
-      "p2-r9": 2,
-      "p2-r15": 1,
-      "p2-g8": 2
-     },
+     "best": 0,
+     "kills": 0,
+     "kingHits": 1,
+     "mvp": {},
      "plays": {
-      "P": 6,
-      "N": 10,
-      "B": 3,
-      "Q": 2
+      "P": 1,
+      "N": 2,
+      "B": 1
      },
      "autoCards": 0,
-     "deploys": 21,
-     "spent": 73,
+     "deploys": 4,
+     "spent": 10,
      "wasted": 0,
      "fullMs": 0,
      "pilotFlips": 0,
-     "decisions": 21,
-     "towerKills": 1,
-     "towerHits": 3,
-     "kingBlows": 0
+     "decisions": 4,
+     "endTurns": 0,
+     "kingBlows": 1,
+     "kingKill": 0,
+     "turns": 5,
+     "moved": 5,
+     "passes": 0,
+     "timeouts": 0,
+     "chess": {
+      "hang": 4,
+      "saved": 2,
+      "badAvoided": 0,
+      "badMade": 0,
+      "winCaps": 0,
+      "freeCaps": 1,
+      "evenCaps": 0,
+      "kingDef": 1
+     }
     }
    },
-   "at": 234600
+   "at": 51000
   }
  },
  "more": {
-  "note": "Variants the seed-7 run does not reach, each the first such event of another real run with the same config and policy (seed in seeds[key]; odd seeds also try a deploy on the own King square e1 at 20 s for the rtReject sample).",
+  "note": "Variants the seed-7 run does not reach, each the first such event of another real run with the same config and policy (seed in seeds[key]; odd seeds also try a deploy on the own King square e1 at 20 s for the rtReject sample, and send one {kind:\"endTurn\"} in a Manual turn between 30 and 50 s for the endTurn samples).",
   "seeds": {
-   "sgElixir_towerFallCapped": 8,
+   "pass_timeout": 8,
+   "turnEnd_timeout": 8,
+   "sgFirstBlood": 8,
+   "sgFall": 8,
+   "sgReturn": 8,
    "rtReject": 9,
-   "rtKingHit": 9,
-   "rtStatus_grace": 9,
-   "rtFight_king": 9,
-   "sgPhase_ot": 31,
-   "beatEnd_cut": 50
+   "pass_endTurn": 9,
+   "turnEnd_endTurn": 9,
+   "sgPhase_rush": 11,
+   "sgRate_rush": 11,
+   "sgPhase_ot": 11,
+   "sgEnd_timeEaten": 12,
+   "beatEnd_cut": 14,
+   "pass": 24,
+   "sgEnd_timeKing": 29
   },
   "samples": {
-   "sgElixir_towerFallCapped": {
-    "t": "sgElixir",
+   "pass_timeout": {
+    "t": "pass",
+    "side": "p1",
+    "n": 7,
+    "why": "timeout",
+    "at": 41600
+   },
+   "turnEnd_timeout": {
+    "t": "turnEnd",
+    "side": "p1",
+    "n": 7,
+    "deployed": true,
+    "deploy": {
+     "cls": "P",
+     "sq": "d1",
+     "id": "p1-r4"
+    },
+    "moved": false,
+    "why": "timeout",
+    "at": 41600
+   },
+   "sgFirstBlood": {
+    "t": "sgFirstBlood",
     "side": "p2",
-    "delta": 0,
-    "gained": 0,
-    "nominal": 3,
-    "capped": true,
-    "value": 10,
-    "reason": "towerFall",
-    "at": 231700
+    "id": "p2-r2",
+    "victimId": "p1-a1",
+    "at": 44000
+   },
+   "sgFall": {
+    "t": "sgFall",
+    "side": "p1",
+    "id": "p1-a1",
+    "cls": "R",
+    "uid": "p1-u14",
+    "returnAt": 54000,
+    "at": 44000
+   },
+   "sgReturn": {
+    "t": "sgReturn",
+    "side": "p1",
+    "uid": "p1-u14",
+    "cls": "R",
+    "cost": 6,
+    "at": 54000
    },
    "rtReject": {
     "t": "rtReject",
     "side": "p1",
     "kind": "deploy",
-    "why": "occupied",
+    "why": "turn",
     "card": null,
     "id": null,
     "cls": "P",
     "sq": "e1",
     "at": 20100
    },
-   "rtKingHit": {
-    "t": "rtKingHit",
-    "side": "p2",
-    "hp": 1,
-    "graceUntil": 152000,
-    "at": 142000
+   "pass_endTurn": {
+    "t": "pass",
+    "side": "p1",
+    "n": 11,
+    "why": "endTurn",
+    "at": 38400
    },
-   "rtStatus_grace": {
+   "turnEnd_endTurn": {
+    "t": "turnEnd",
+    "side": "p1",
+    "n": 11,
+    "deployed": true,
+    "deploy": {
+     "cls": "B",
+     "sq": "c3",
+     "id": "p1-r4"
+    },
+    "moved": false,
+    "why": "endTurn",
+    "at": 38400
+   },
+   "sgPhase_rush": {
+    "t": "sgPhase",
+    "phase": "rush",
+    "at": 195000
+   },
+   "sgRate_rush": {
+    "t": "sgRate",
+    "side": "p1",
+    "perMin": 27.9,
+    "fast": true,
+    "catchUp": false,
+    "at": 195000
+   },
+   "sgPhase_ot": {
+    "t": "sgPhase",
+    "phase": "ot",
+    "at": 240000
+   },
+   "sgEnd_timeEaten": {
+    "t": "sgEnd",
+    "winner": "p2",
+    "draw": false,
+    "reason": "timeEaten",
+    "ms": 240000,
+    "kingHp": {
+     "p1": 1,
+     "p2": 1
+    },
+    "kingKill": false,
+    "eaten": {
+     "p1": 6,
+     "p2": 5
+    },
+    "eatenValue": {
+     "p1": 22,
+     "p2": 35
+    },
+    "firstBlood": "p1",
+    "late": true,
+    "holdMs": 2500,
+    "turns": 52,
+    "stats": {
+     "p1": {
+      "cards": 0,
+      "orders": 21,
+      "best": 2,
+      "kills": 6,
+      "kingHits": 1,
+      "mvp": {
+       "p1-r3": 1,
+       "p1-r7": 2,
+       "p1-r4": 1,
+       "p1-r12": 1,
+       "p1-r16": 1
+      },
+      "plays": {
+       "P": 8,
+       "N": 2,
+       "B": 3,
+       "Q": 4,
+       "R": 1
+      },
+      "autoCards": 0,
+      "deploys": 18,
+      "spent": 59,
+      "wasted": 14.9,
+      "fullMs": 41300,
+      "pilotFlips": 2,
+      "decisions": 41,
+      "endTurns": 0,
+      "kingBlows": 1,
+      "kingKill": 0,
+      "turns": 26,
+      "moved": 26,
+      "passes": 0,
+      "timeouts": 0,
+      "chess": {
+       "hang": 11,
+       "saved": 7,
+       "badAvoided": 0,
+       "badMade": 0,
+       "winCaps": 1,
+       "freeCaps": 3,
+       "evenCaps": 0,
+       "kingDef": 4
+      }
+     },
+     "p2": {
+      "cards": 0,
+      "orders": 0,
+      "best": 1,
+      "kills": 5,
+      "kingHits": 1,
+      "mvp": {
+       "p2-r4": 1,
+       "p2-h8": 2,
+       "p2-r8": 1,
+       "p2-r9": 1
+      },
+      "plays": {
+       "P": 3,
+       "N": 5,
+       "B": 3,
+       "Q": 1,
+       "R": 1
+      },
+      "autoCards": 0,
+      "deploys": 13,
+      "spent": 44,
+      "wasted": 21.7,
+      "fullMs": 75400,
+      "pilotFlips": 0,
+      "decisions": 13,
+      "endTurns": 0,
+      "kingBlows": 1,
+      "kingKill": 0,
+      "turns": 26,
+      "moved": 26,
+      "passes": 0,
+      "timeouts": 0,
+      "chess": {
+       "hang": 16,
+       "saved": 9,
+       "badAvoided": 0,
+       "badMade": 0,
+       "winCaps": 3,
+       "freeCaps": 6,
+       "evenCaps": 2,
+       "kingDef": 4
+      }
+     }
+    },
+    "at": 240000
+   },
+   "beatEnd_cut": {
+    "t": "beatEnd",
+    "side": "p2",
+    "n": 52,
+    "actor": "p2-r15",
+    "kind": "fight",
+    "result": "cut",
+    "nextAt": 0,
+    "at": 240000
+   },
+   "pass": {
+    "t": "pass",
+    "side": "p2",
+    "n": 32,
+    "why": "noMove",
+    "at": 153600
+   },
+   "sgEnd_timeKing": {
+    "t": "sgEnd",
+    "winner": "p1",
+    "draw": false,
+    "reason": "timeKing",
+    "ms": 240000,
+    "kingHp": {
+     "p1": 2,
+     "p2": 1
+    },
+    "kingKill": false,
+    "eaten": {
+     "p1": 5,
+     "p2": 5
+    },
+    "eatenValue": {
+     "p1": 17,
+     "p2": 29
+    },
+    "firstBlood": "p1",
+    "late": true,
+    "holdMs": 500,
+    "turns": 52,
+    "stats": {
+     "p1": {
+      "cards": 0,
+      "orders": 20,
+      "best": 1,
+      "kills": 5,
+      "kingHits": 0,
+      "mvp": {
+       "p1-r5": 1,
+       "p1-r6": 1,
+       "p1-r7": 1,
+       "p1-r12": 2
+      },
+      "plays": {
+       "P": 8,
+       "N": 2,
+       "B": 2,
+       "Q": 3,
+       "R": 1
+      },
+      "autoCards": 0,
+      "deploys": 16,
+      "spent": 47,
+      "wasted": 23.8,
+      "fullMs": 47800,
+      "pilotFlips": 2,
+      "decisions": 39,
+      "endTurns": 1,
+      "kingBlows": 1,
+      "kingKill": 0,
+      "turns": 26,
+      "moved": 25,
+      "passes": 1,
+      "timeouts": 0,
+      "chess": {
+       "hang": 9,
+       "saved": 8,
+       "badAvoided": 0,
+       "badMade": 0,
+       "winCaps": 1,
+       "freeCaps": 0,
+       "evenCaps": 0,
+       "kingDef": 1
+      }
+     },
+     "p2": {
+      "cards": 0,
+      "orders": 0,
+      "best": 1,
+      "kills": 5,
+      "kingHits": 1,
+      "mvp": {
+       "p2-a8": 2,
+       "p2-r6": 2,
+       "p2-r5": 1
+      },
+      "plays": {
+       "P": 9,
+       "N": 2,
+       "B": 2,
+       "Q": 2,
+       "R": 1
+      },
+      "autoCards": 0,
+      "deploys": 16,
+      "spent": 41,
+      "wasted": 21.6,
+      "fullMs": 85200,
+      "pilotFlips": 0,
+      "decisions": 16,
+      "endTurns": 0,
+      "kingBlows": 0,
+      "kingKill": 0,
+      "turns": 26,
+      "moved": 26,
+      "passes": 0,
+      "timeouts": 0,
+      "chess": {
+       "hang": 12,
+       "saved": 7,
+       "badAvoided": 5,
+       "badMade": 0,
+       "winCaps": 5,
+       "freeCaps": 6,
+       "evenCaps": 0,
+       "kingDef": 4
+      }
+     }
+    },
+    "at": 240000
+   }
+  }
+ },
+ "beats": {
+  "note": "In-order timeline of the first 60 s of the same run (turnStart / turnIdle / turnEnd, beatStart / beatEnd / pass / waitOrder, the action events at actAt, deploys and their elixir / drop / status events, orders, pilot flips, rejects).",
+  "events": [
+   {
+    "t": "sgPhase",
+    "phase": "normal",
+    "at": 0
+   },
+   {
+    "t": "turnStart",
+    "side": "p1",
+    "n": 1,
+    "canDeploy": true,
+    "canMove": true,
+    "elixir": 5,
+    "manual": false,
+    "maxAt": null,
+    "truce": true,
+    "at": 0
+   },
+   {
+    "t": "rtOrder",
+    "side": "p1",
+    "id": "p1-a1",
+    "kind": "attack",
+    "to": "a8",
+    "targetId": "p2-a8",
+    "state": "queued",
+    "at": 100
+   },
+   {
+    "t": "sgDeploy",
+    "side": "p1",
+    "cls": "P",
+    "sq": "d2",
+    "id": "p1-r1",
+    "uid": "p1-u1",
+    "cost": 1,
+    "elixir": 4,
+    "n": 1,
+    "at": 900
+   },
+   {
+    "t": "sgElixir",
+    "side": "p1",
+    "delta": -1,
+    "gained": -1,
+    "nominal": -1,
+    "capped": false,
+    "value": 4,
+    "reason": "deploy",
+    "at": 900
+   },
+   {
+    "t": "rtDrop",
+    "side": "p1",
+    "cls": "P",
+    "to": "d2",
+    "id": "p1-r1",
+    "landMs": 1200,
+    "wave": false,
+    "at": 900
+   },
+   {
     "t": "rtStatus",
-    "id": "p2-e8",
+    "id": "p1-r1",
+    "st": "land",
+    "on": true,
+    "until": 2100,
+    "at": 900
+   },
+   {
+    "t": "beatStart",
+    "side": "p1",
+    "n": 1,
+    "actor": "p1-a1",
+    "kind": "move",
+    "by": "brain",
+    "from": "a1",
+    "to": "c1",
+    "path": [
+     "b1",
+     "c1"
+    ],
+    "targetId": null,
+    "cueMs": 300,
+    "durMs": 1200,
+    "actAt": 2100,
+    "endAt": 3300,
+    "chess": "save",
+    "at": 1800
+   },
+   {
+    "t": "rtStatus",
+    "id": "p1-r1",
+    "st": "land",
+    "on": false,
+    "until": 2100,
+    "at": 2100
+   },
+   {
+    "t": "rtMove",
+    "id": "p1-a1",
+    "side": "p1",
+    "from": "a1",
+    "to": "c1",
+    "at": 2100
+   },
+   {
+    "t": "beatEnd",
+    "side": "p1",
+    "n": 1,
+    "actor": "p1-a1",
+    "kind": "move",
+    "result": "done",
+    "nextAt": 3700,
+    "at": 3300
+   },
+   {
+    "t": "turnEnd",
+    "side": "p1",
+    "n": 1,
+    "deployed": true,
+    "deploy": {
+     "cls": "P",
+     "sq": "d2",
+     "id": "p1-r1"
+    },
+    "moved": true,
+    "why": "move",
+    "at": 3300
+   },
+   {
+    "t": "turnStart",
+    "side": "p2",
+    "n": 2,
+    "canDeploy": true,
+    "canMove": true,
+    "elixir": 5,
+    "manual": false,
+    "maxAt": null,
+    "truce": true,
+    "at": 3700
+   },
+   {
+    "t": "sgDeploy",
+    "side": "p2",
+    "cls": "P",
+    "sq": "f7",
+    "id": "p2-r1",
+    "uid": "p2-u1",
+    "cost": 1,
+    "elixir": 5,
+    "n": 2,
+    "at": 4400
+   },
+   {
+    "t": "sgElixir",
+    "side": "p2",
+    "delta": -1,
+    "gained": -1,
+    "nominal": -1,
+    "capped": false,
+    "value": 5,
+    "reason": "deploy",
+    "at": 4400
+   },
+   {
+    "t": "rtDrop",
+    "side": "p2",
+    "cls": "P",
+    "to": "f7",
+    "id": "p2-r1",
+    "landMs": 1200,
+    "wave": false,
+    "at": 4400
+   },
+   {
+    "t": "rtStatus",
+    "id": "p2-r1",
+    "st": "land",
+    "on": true,
+    "until": 5600,
+    "at": 4400
+   },
+   {
+    "t": "beatStart",
+    "side": "p2",
+    "n": 2,
+    "actor": "p2-h8",
+    "kind": "move",
+    "by": "brain",
+    "from": "h8",
+    "to": "f8",
+    "path": [
+     "g8",
+     "f8"
+    ],
+    "targetId": null,
+    "cueMs": 300,
+    "durMs": 1200,
+    "actAt": 5400,
+    "endAt": 6600,
+    "chess": "save",
+    "at": 5100
+   },
+   {
+    "t": "rtMove",
+    "id": "p2-h8",
+    "side": "p2",
+    "from": "h8",
+    "to": "f8",
+    "at": 5400
+   },
+   {
+    "t": "rtStatus",
+    "id": "p2-r1",
+    "st": "land",
+    "on": false,
+    "until": 5600,
+    "at": 5600
+   },
+   {
+    "t": "beatEnd",
+    "side": "p2",
+    "n": 2,
+    "actor": "p2-h8",
+    "kind": "move",
+    "result": "done",
+    "nextAt": 7000,
+    "at": 6600
+   },
+   {
+    "t": "turnEnd",
+    "side": "p2",
+    "n": 2,
+    "deployed": true,
+    "deploy": {
+     "cls": "P",
+     "sq": "f7",
+     "id": "p2-r1"
+    },
+    "moved": true,
+    "why": "move",
+    "at": 6600
+   },
+   {
+    "t": "turnStart",
+    "side": "p1",
+    "n": 3,
+    "canDeploy": true,
+    "canMove": true,
+    "elixir": 5,
+    "manual": false,
+    "maxAt": null,
+    "truce": false,
+    "at": 7000
+   },
+   {
+    "t": "sgDeploy",
+    "side": "p1",
+    "cls": "P",
+    "sq": "e2",
+    "id": "p1-r2",
+    "uid": "p1-u2",
+    "cost": 1,
+    "elixir": 4,
+    "n": 3,
+    "at": 7900
+   },
+   {
+    "t": "sgElixir",
+    "side": "p1",
+    "delta": -1,
+    "gained": -1,
+    "nominal": -1,
+    "capped": false,
+    "value": 4,
+    "reason": "deploy",
+    "at": 7900
+   },
+   {
+    "t": "rtDrop",
+    "side": "p1",
+    "cls": "P",
+    "to": "e2",
+    "id": "p1-r2",
+    "landMs": 1200,
+    "wave": false,
+    "at": 7900
+   },
+   {
+    "t": "rtStatus",
+    "id": "p1-r2",
+    "st": "land",
+    "on": true,
+    "until": 9100,
+    "at": 7900
+   },
+   {
+    "t": "beatStart",
+    "side": "p1",
+    "n": 3,
+    "actor": "p1-a1",
+    "kind": "move",
+    "by": "order",
+    "from": "c1",
+    "to": "c6",
+    "path": [
+     "c2",
+     "c3",
+     "c4",
+     "c5",
+     "c6"
+    ],
+    "targetId": null,
+    "cueMs": 300,
+    "durMs": 1200,
+    "actAt": 9100,
+    "endAt": 10300,
+    "chess": null,
+    "at": 8800
+   },
+   {
+    "t": "rtStatus",
+    "id": "p1-r2",
+    "st": "land",
+    "on": false,
+    "until": 9100,
+    "at": 9100
+   },
+   {
+    "t": "rtMove",
+    "id": "p1-a1",
+    "side": "p1",
+    "from": "c1",
+    "to": "c6",
+    "at": 9100
+   },
+   {
+    "t": "beatEnd",
+    "side": "p1",
+    "n": 3,
+    "actor": "p1-a1",
+    "kind": "move",
+    "result": "done",
+    "nextAt": 10700,
+    "at": 10300
+   },
+   {
+    "t": "turnEnd",
+    "side": "p1",
+    "n": 3,
+    "deployed": true,
+    "deploy": {
+     "cls": "P",
+     "sq": "e2",
+     "id": "p1-r2"
+    },
+    "moved": true,
+    "why": "move",
+    "at": 10300
+   },
+   {
+    "t": "turnStart",
+    "side": "p2",
+    "n": 4,
+    "canDeploy": true,
+    "canMove": true,
+    "elixir": 6,
+    "manual": false,
+    "maxAt": null,
+    "truce": false,
+    "at": 10700
+   },
+   {
+    "t": "sgDeploy",
+    "side": "p2",
+    "cls": "N",
+    "sq": "b8",
+    "id": "p2-r2",
+    "uid": "p2-u9",
+    "cost": 3,
+    "elixir": 3,
+    "n": 4,
+    "at": 11800
+   },
+   {
+    "t": "sgElixir",
+    "side": "p2",
+    "delta": -3,
+    "gained": -3,
+    "nominal": -3,
+    "capped": false,
+    "value": 3,
+    "reason": "deploy",
+    "at": 11800
+   },
+   {
+    "t": "rtDrop",
+    "side": "p2",
+    "cls": "N",
+    "to": "b8",
+    "id": "p2-r2",
+    "landMs": 1200,
+    "wave": false,
+    "at": 11800
+   },
+   {
+    "t": "rtStatus",
+    "id": "p2-r2",
+    "st": "land",
+    "on": true,
+    "until": 13000,
+    "at": 11800
+   },
+   {
+    "t": "rtOrder",
+    "side": "p1",
+    "id": "p1-a1",
+    "kind": "attack",
+    "to": "a8",
+    "targetId": "p2-a8",
+    "state": "fail",
+    "at": 12100
+   },
+   {
+    "t": "beatStart",
+    "side": "p2",
+    "n": 4,
+    "actor": "p2-a8",
+    "kind": "move",
+    "by": "brain",
+    "from": "a8",
+    "to": "a1",
+    "path": [
+     "a7",
+     "a6",
+     "a5",
+     "a4",
+     "a3",
+     "a2",
+     "a1"
+    ],
+    "targetId": null,
+    "cueMs": 300,
+    "durMs": 1200,
+    "actAt": 12800,
+    "endAt": 14000,
+    "chess": "quiet",
+    "at": 12500
+   },
+   {
+    "t": "rtMove",
+    "id": "p2-a8",
+    "side": "p2",
+    "from": "a8",
+    "to": "a1",
+    "at": 12800
+   },
+   {
+    "t": "rtStatus",
+    "id": "p2-r2",
+    "st": "land",
+    "on": false,
+    "until": 13000,
+    "at": 13000
+   },
+   {
+    "t": "beatEnd",
+    "side": "p2",
+    "n": 4,
+    "actor": "p2-a8",
+    "kind": "move",
+    "result": "done",
+    "nextAt": 14400,
+    "at": 14000
+   },
+   {
+    "t": "turnEnd",
+    "side": "p2",
+    "n": 4,
+    "deployed": true,
+    "deploy": {
+     "cls": "N",
+     "sq": "b8",
+     "id": "p2-r2"
+    },
+    "moved": true,
+    "why": "move",
+    "at": 14000
+   },
+   {
+    "t": "turnStart",
+    "side": "p1",
+    "n": 5,
+    "canDeploy": true,
+    "canMove": true,
+    "elixir": 6,
+    "manual": false,
+    "maxAt": null,
+    "truce": false,
+    "at": 14400
+   },
+   {
+    "t": "sgDeploy",
+    "side": "p1",
+    "cls": "B",
+    "sq": "c3",
+    "id": "p1-r3",
+    "uid": "p1-u11",
+    "cost": 3,
+    "elixir": 3,
+    "n": 5,
+    "at": 15300
+   },
+   {
+    "t": "sgElixir",
+    "side": "p1",
+    "delta": -3,
+    "gained": -3,
+    "nominal": -3,
+    "capped": false,
+    "value": 3,
+    "reason": "deploy",
+    "at": 15300
+   },
+   {
+    "t": "rtDrop",
+    "side": "p1",
+    "cls": "B",
+    "to": "c3",
+    "id": "p1-r3",
+    "landMs": 1200,
+    "wave": false,
+    "at": 15300
+   },
+   {
+    "t": "rtStatus",
+    "id": "p1-r3",
+    "st": "land",
+    "on": true,
+    "until": 16500,
+    "at": 15300
+   },
+   {
+    "t": "rtOrder",
+    "side": "p1",
+    "id": "p1-r3",
+    "kind": "attack",
+    "to": "a1",
+    "targetId": "p2-a8",
+    "state": "queued",
+    "at": 16100
+   },
+   {
+    "t": "beatStart",
+    "side": "p1",
+    "n": 5,
+    "actor": "p1-a1",
+    "kind": "move",
+    "by": "brain",
+    "from": "c6",
+    "to": "c8",
+    "path": [
+     "c7",
+     "c8"
+    ],
+    "targetId": null,
+    "cueMs": 300,
+    "durMs": 1200,
+    "actAt": 16500,
+    "endAt": 17700,
+    "chess": "save",
+    "at": 16200
+   },
+   {
+    "t": "rtStatus",
+    "id": "p1-r3",
+    "st": "land",
+    "on": false,
+    "until": 16500,
+    "at": 16500
+   },
+   {
+    "t": "rtMove",
+    "id": "p1-a1",
+    "side": "p1",
+    "from": "c6",
+    "to": "c8",
+    "at": 16500
+   },
+   {
+    "t": "beatEnd",
+    "side": "p1",
+    "n": 5,
+    "actor": "p1-a1",
+    "kind": "move",
+    "result": "done",
+    "nextAt": 18100,
+    "at": 17700
+   },
+   {
+    "t": "turnEnd",
+    "side": "p1",
+    "n": 5,
+    "deployed": true,
+    "deploy": {
+     "cls": "B",
+     "sq": "c3",
+     "id": "p1-r3"
+    },
+    "moved": true,
+    "why": "move",
+    "at": 17700
+   },
+   {
+    "t": "turnStart",
+    "side": "p2",
+    "n": 6,
+    "canDeploy": true,
+    "canMove": true,
+    "elixir": 5,
+    "manual": false,
+    "maxAt": null,
+    "truce": false,
+    "at": 18100
+   },
+   {
+    "t": "sgDeploy",
+    "side": "p2",
+    "cls": "N",
+    "sq": "d6",
+    "id": "p2-r3",
+    "uid": "p2-u10",
+    "cost": 3,
+    "elixir": 2,
+    "n": 6,
+    "at": 18800
+   },
+   {
+    "t": "sgElixir",
+    "side": "p2",
+    "delta": -3,
+    "gained": -3,
+    "nominal": -3,
+    "capped": false,
+    "value": 2,
+    "reason": "deploy",
+    "at": 18800
+   },
+   {
+    "t": "rtDrop",
+    "side": "p2",
+    "cls": "N",
+    "to": "d6",
+    "id": "p2-r3",
+    "landMs": 1200,
+    "wave": false,
+    "at": 18800
+   },
+   {
+    "t": "rtStatus",
+    "id": "p2-r3",
+    "st": "land",
+    "on": true,
+    "until": 20000,
+    "at": 18800
+   },
+   {
+    "t": "beatStart",
+    "side": "p2",
+    "n": 6,
+    "actor": "p2-a8",
+    "kind": "fight",
+    "by": "brain",
+    "from": "a1",
+    "to": "e1",
+    "path": [],
+    "targetId": "p1-e1",
+    "cueMs": 300,
+    "durMs": 3000,
+    "actAt": 19800,
+    "endAt": 22800,
+    "chess": "kingStrike",
+    "at": 19500
+   },
+   {
+    "t": "rtStatus",
+    "id": "p1-e1",
     "st": "grace",
     "on": true,
-    "until": 152000,
-    "at": 142000
+    "until": 37800,
+    "at": 19800
    },
-   "rtFight_king": {
+   {
     "t": "rtFight",
-    "fightId": 28,
-    "side": "p1",
-    "attId": "p1-r12",
-    "defId": "p2-e8",
-    "from": "e2",
-    "to": "e8",
-    "attCls": "Q",
+    "fightId": 1,
+    "side": "p2",
+    "attId": "p2-a8",
+    "defId": "p1-e1",
+    "from": "a1",
+    "to": "e1",
+    "attCls": "R",
     "defCls": "K",
     "faces": [
-     17,
-     2
+     20,
+     12
     ],
     "totals": {
-     "att": 17,
-     "def": 3
+     "att": 20,
+     "def": 14
     },
     "mods": {
      "att": 0,
-     "def": 1
+     "def": 2
     },
     "lines": {
      "att": [],
      "def": [
       {
-       "label": "Keep",
-       "value": 1,
-       "kind": "sgKeep"
+       "label": "Guard",
+       "value": 2,
+       "kind": "rtGuard"
       }
      ]
     },
@@ -623,775 +1569,15 @@
     "king": true,
     "kingHp": 1,
     "lockMs": 2400,
-    "at": 142000
-   },
-   "sgPhase_ot": {
-    "t": "sgPhase",
-    "phase": "ot",
-    "at": 240000
-   },
-   "beatEnd_cut": {
-    "t": "beatEnd",
-    "side": "p1",
-    "n": 81,
-    "actor": "p1-r18",
-    "kind": "fight",
-    "result": "cut",
-    "nextAt": 0,
-    "at": 240000
-   }
-  }
- },
- "beats": {
-  "note": "In-order beat timeline of the first 40 s of the same run (beatStart / beatEnd / pass / waitOrder, the action events at actAt, deploys and their elixir / drop / status events, orders, pilot flips, rejects).",
-  "events": [
-   {
-    "t": "sgPhase",
-    "phase": "normal",
-    "at": 0
-   },
-   {
-    "t": "pass",
-    "side": "p1",
-    "n": 1,
-    "why": "nothing",
-    "at": 0
-   },
-   {
-    "t": "pass",
-    "side": "p2",
-    "n": 2,
-    "why": "nothing",
-    "at": 0
-   },
-   {
-    "t": "sgDeploy",
-    "side": "p1",
-    "cls": "P",
-    "sq": "b3",
-    "id": "p1-r1",
-    "uid": "p1-u1",
-    "cost": 1,
-    "elixir": 4,
-    "at": 900
-   },
-   {
-    "t": "sgElixir",
-    "side": "p1",
-    "delta": -1,
-    "gained": -1,
-    "nominal": -1,
-    "capped": false,
-    "value": 4,
-    "reason": "deploy",
-    "at": 900
-   },
-   {
-    "t": "rtDrop",
-    "side": "p1",
-    "cls": "P",
-    "to": "b3",
-    "id": "p1-r1",
-    "landMs": 1200,
-    "wave": false,
-    "at": 900
-   },
-   {
-    "t": "rtStatus",
-    "id": "p1-r1",
-    "st": "land",
-    "on": true,
-    "until": 2100,
-    "at": 900
-   },
-   {
-    "t": "sgDeploy",
-    "side": "p1",
-    "cls": "P",
-    "sq": "d2",
-    "id": "p1-r2",
-    "uid": "p1-u2",
-    "cost": 1,
-    "elixir": 3,
-    "at": 2100
-   },
-   {
-    "t": "sgElixir",
-    "side": "p1",
-    "delta": -1,
-    "gained": -1,
-    "nominal": -1,
-    "capped": false,
-    "value": 3,
-    "reason": "deploy",
-    "at": 2100
-   },
-   {
-    "t": "rtDrop",
-    "side": "p1",
-    "cls": "P",
-    "to": "d2",
-    "id": "p1-r2",
-    "landMs": 1200,
-    "wave": false,
-    "at": 2100
-   },
-   {
-    "t": "rtStatus",
-    "id": "p1-r2",
-    "st": "land",
-    "on": true,
-    "until": 3300,
-    "at": 2100
-   },
-   {
-    "t": "rtStatus",
-    "id": "p1-r1",
-    "st": "land",
-    "on": false,
-    "until": 2100,
-    "at": 2100
-   },
-   {
-    "t": "sgDeploy",
-    "side": "p2",
-    "cls": "P",
-    "sq": "d6",
-    "id": "p2-r1",
-    "uid": "p2-u1",
-    "cost": 1,
-    "elixir": 4,
-    "at": 2600
-   },
-   {
-    "t": "sgElixir",
-    "side": "p2",
-    "delta": -1,
-    "gained": -1,
-    "nominal": -1,
-    "capped": false,
-    "value": 4,
-    "reason": "deploy",
-    "at": 2600
-   },
-   {
-    "t": "rtDrop",
-    "side": "p2",
-    "cls": "P",
-    "to": "d6",
-    "id": "p2-r1",
-    "landMs": 1200,
-    "wave": false,
-    "at": 2600
-   },
-   {
-    "t": "rtStatus",
-    "id": "p2-r1",
-    "st": "land",
-    "on": true,
-    "until": 3800,
-    "at": 2600
-   },
-   {
-    "t": "sgDeploy",
-    "side": "p1",
-    "cls": "P",
-    "sq": "e2",
-    "id": "p1-r3",
-    "uid": "p1-u3",
-    "cost": 1,
-    "elixir": 2,
-    "at": 3300
-   },
-   {
-    "t": "sgElixir",
-    "side": "p1",
-    "delta": -1,
-    "gained": -1,
-    "nominal": -1,
-    "capped": false,
-    "value": 2,
-    "reason": "deploy",
-    "at": 3300
-   },
-   {
-    "t": "rtDrop",
-    "side": "p1",
-    "cls": "P",
-    "to": "e2",
-    "id": "p1-r3",
-    "landMs": 1200,
-    "wave": false,
-    "at": 3300
-   },
-   {
-    "t": "rtStatus",
-    "id": "p1-r3",
-    "st": "land",
-    "on": true,
-    "until": 4500,
-    "at": 3300
-   },
-   {
-    "t": "rtStatus",
-    "id": "p1-r2",
-    "st": "land",
-    "on": false,
-    "until": 3300,
-    "at": 3300
-   },
-   {
-    "t": "rtStatus",
-    "id": "p2-r1",
-    "st": "land",
-    "on": false,
-    "until": 3800,
-    "at": 3800
-   },
-   {
-    "t": "beatStart",
-    "side": "p1",
-    "n": 3,
-    "actor": "p1-r1",
-    "kind": "move",
-    "by": "brain",
-    "from": "b3",
-    "to": "b4",
-    "path": [
-     "b4"
-    ],
-    "targetId": null,
-    "cueMs": 300,
-    "durMs": 1200,
-    "actAt": 4400,
-    "endAt": 5600,
-    "at": 4100
-   },
-   {
-    "t": "rtMove",
-    "id": "p1-r1",
-    "side": "p1",
-    "from": "b3",
-    "to": "b4",
-    "at": 4400
-   },
-   {
-    "t": "rtStatus",
-    "id": "p1-r3",
-    "st": "land",
-    "on": false,
-    "until": 4500,
-    "at": 4500
-   },
-   {
-    "t": "sgDeploy",
-    "side": "p2",
-    "cls": "P",
-    "sq": "e7",
-    "id": "p2-r2",
-    "uid": "p2-u2",
-    "cost": 1,
-    "elixir": 4,
-    "at": 5200
-   },
-   {
-    "t": "sgElixir",
-    "side": "p2",
-    "delta": -1,
-    "gained": -1,
-    "nominal": -1,
-    "capped": false,
-    "value": 4,
-    "reason": "deploy",
-    "at": 5200
-   },
-   {
-    "t": "rtDrop",
-    "side": "p2",
-    "cls": "P",
-    "to": "e7",
-    "id": "p2-r2",
-    "landMs": 1200,
-    "wave": false,
-    "at": 5200
-   },
-   {
-    "t": "rtStatus",
-    "id": "p2-r2",
-    "st": "land",
-    "on": true,
-    "until": 6400,
-    "at": 5200
-   },
-   {
-    "t": "beatEnd",
-    "side": "p1",
-    "n": 3,
-    "actor": "p1-r1",
-    "kind": "move",
-    "result": "done",
-    "nextAt": 6000,
-    "at": 5600
-   },
-   {
-    "t": "beatStart",
-    "side": "p2",
-    "n": 4,
-    "actor": "p2-r1",
-    "kind": "move",
-    "by": "brain",
-    "from": "d6",
-    "to": "d5",
-    "path": [
-     "d5"
-    ],
-    "targetId": null,
-    "cueMs": 300,
-    "durMs": 1200,
-    "actAt": 6300,
-    "endAt": 7500,
-    "at": 6000
-   },
-   {
-    "t": "rtMove",
-    "id": "p2-r1",
-    "side": "p2",
-    "from": "d6",
-    "to": "d5",
-    "at": 6300
-   },
-   {
-    "t": "rtStatus",
-    "id": "p2-r2",
-    "st": "land",
-    "on": false,
-    "until": 6400,
-    "at": 6400
-   },
-   {
-    "t": "beatEnd",
-    "side": "p2",
-    "n": 4,
-    "actor": "p2-r1",
-    "kind": "move",
-    "result": "done",
-    "nextAt": 7900,
-    "at": 7500
-   },
-   {
-    "t": "beatStart",
-    "side": "p1",
-    "n": 5,
-    "actor": "p1-r1",
-    "kind": "move",
-    "by": "brain",
-    "from": "b4",
-    "to": "b5",
-    "path": [
-     "b5"
-    ],
-    "targetId": null,
-    "cueMs": 300,
-    "durMs": 1200,
-    "actAt": 8200,
-    "endAt": 9400,
-    "at": 7900
-   },
-   {
-    "t": "sgDeploy",
-    "side": "p2",
-    "cls": "P",
-    "sq": "f7",
-    "id": "p2-r3",
-    "uid": "p2-u3",
-    "cost": 1,
-    "elixir": 3,
-    "at": 8000
-   },
-   {
-    "t": "sgElixir",
-    "side": "p2",
-    "delta": -1,
-    "gained": -1,
-    "nominal": -1,
-    "capped": false,
-    "value": 3,
-    "reason": "deploy",
-    "at": 8000
-   },
-   {
-    "t": "rtDrop",
-    "side": "p2",
-    "cls": "P",
-    "to": "f7",
-    "id": "p2-r3",
-    "landMs": 1200,
-    "wave": false,
-    "at": 8000
-   },
-   {
-    "t": "rtStatus",
-    "id": "p2-r3",
-    "st": "land",
-    "on": true,
-    "until": 9200,
-    "at": 8000
-   },
-   {
-    "t": "rtMove",
-    "id": "p1-r1",
-    "side": "p1",
-    "from": "b4",
-    "to": "b5",
-    "at": 8200
+    "at": 19800
    },
    {
     "t": "rtStatus",
     "id": "p2-r3",
     "st": "land",
     "on": false,
-    "until": 9200,
-    "at": 9200
-   },
-   {
-    "t": "beatEnd",
-    "side": "p1",
-    "n": 5,
-    "actor": "p1-r1",
-    "kind": "move",
-    "result": "done",
-    "nextAt": 9800,
-    "at": 9400
-   },
-   {
-    "t": "beatStart",
-    "side": "p2",
-    "n": 6,
-    "actor": "p2-r1",
-    "kind": "move",
-    "by": "brain",
-    "from": "d5",
-    "to": "d4",
-    "path": [
-     "d4"
-    ],
-    "targetId": null,
-    "cueMs": 300,
-    "durMs": 1200,
-    "actAt": 10100,
-    "endAt": 11300,
-    "at": 9800
-   },
-   {
-    "t": "rtMove",
-    "id": "p2-r1",
-    "side": "p2",
-    "from": "d5",
-    "to": "d4",
-    "at": 10100
-   },
-   {
-    "t": "beatEnd",
-    "side": "p2",
-    "n": 6,
-    "actor": "p2-r1",
-    "kind": "move",
-    "result": "done",
-    "nextAt": 11700,
-    "at": 11300
-   },
-   {
-    "t": "beatStart",
-    "side": "p1",
-    "n": 7,
-    "actor": "p1-r1",
-    "kind": "move",
-    "by": "brain",
-    "from": "b5",
-    "to": "b6",
-    "path": [
-     "b6"
-    ],
-    "targetId": null,
-    "cueMs": 300,
-    "durMs": 1200,
-    "actAt": 12000,
-    "endAt": 13200,
-    "at": 11700
-   },
-   {
-    "t": "rtMove",
-    "id": "p1-r1",
-    "side": "p1",
-    "from": "b5",
-    "to": "b6",
-    "at": 12000
-   },
-   {
-    "t": "beatEnd",
-    "side": "p1",
-    "n": 7,
-    "actor": "p1-r1",
-    "kind": "move",
-    "result": "done",
-    "nextAt": 13600,
-    "at": 13200
-   },
-   {
-    "t": "beatStart",
-    "side": "p2",
-    "n": 8,
-    "actor": "p2-c8",
-    "kind": "shot",
-    "by": "tower",
-    "from": "c8",
-    "to": "b6",
-    "path": [],
-    "targetId": "p1-r1",
-    "cueMs": 300,
-    "durMs": 3000,
-    "actAt": 13900,
-    "endAt": 16900,
-    "at": 13600
-   },
-   {
-    "t": "rtFight",
-    "fightId": 1,
-    "side": "p2",
-    "attId": "p2-c8",
-    "defId": "p1-r1",
-    "from": "c8",
-    "to": "b6",
-    "attCls": "R",
-    "defCls": "P",
-    "faces": [
-     20,
-     12
-    ],
-    "totals": {
-     "att": 21,
-     "def": 12
-    },
-    "mods": {
-     "att": 1,
-     "def": 0
-    },
-    "lines": {
-     "att": [
-      {
-       "label": "Tower",
-       "value": 1,
-       "kind": "sgTower"
-      }
-     ],
-     "def": []
-    },
-    "band": "crit",
-    "kind": "ko",
-    "dmgDef": 2,
-    "dmgAtt": 0,
-    "killedDef": true,
-    "killedAtt": false,
-    "movedIn": false,
-    "ranged": true,
-    "super": null,
-    "king": false,
-    "kingHp": null,
-    "lockMs": 2400,
-    "at": 13900
-   },
-   {
-    "t": "sgDeploy",
-    "side": "p1",
-    "cls": "N",
-    "sq": "b3",
-    "id": "p1-r4",
-    "uid": "p1-u9",
-    "cost": 3,
-    "elixir": 2,
-    "at": 14100
-   },
-   {
-    "t": "sgElixir",
-    "side": "p1",
-    "delta": -3,
-    "gained": -3,
-    "nominal": -3,
-    "capped": false,
-    "value": 2,
-    "reason": "deploy",
-    "at": 14100
-   },
-   {
-    "t": "rtDrop",
-    "side": "p1",
-    "cls": "N",
-    "to": "b3",
-    "id": "p1-r4",
-    "landMs": 1200,
-    "wave": false,
-    "at": 14100
-   },
-   {
-    "t": "rtStatus",
-    "id": "p1-r4",
-    "st": "land",
-    "on": true,
-    "until": 15300,
-    "at": 14100
-   },
-   {
-    "t": "rtStatus",
-    "id": "p1-r4",
-    "st": "land",
-    "on": false,
-    "until": 15300,
-    "at": 15300
-   },
-   {
-    "t": "rtOrder",
-    "side": "p1",
-    "id": "p1-r4",
-    "kind": "attack",
-    "to": "d4",
-    "targetId": "p2-r1",
-    "state": "queued",
-    "at": 16100
-   },
-   {
-    "t": "beatEnd",
-    "side": "p2",
-    "n": 8,
-    "actor": "p2-c8",
-    "kind": "shot",
-    "result": "done",
-    "nextAt": 17300,
-    "at": 16900
-   },
-   {
-    "t": "beatStart",
-    "side": "p1",
-    "n": 9,
-    "actor": "p1-r4",
-    "kind": "fight",
-    "by": "order",
-    "from": "b3",
-    "to": "d4",
-    "path": [],
-    "targetId": "p2-r1",
-    "cueMs": 300,
-    "durMs": 3000,
-    "actAt": 17600,
-    "endAt": 20600,
-    "at": 17300
-   },
-   {
-    "t": "sgDeploy",
-    "side": "p2",
-    "cls": "N",
-    "sq": "g6",
-    "id": "p2-r4",
-    "uid": "p2-u9",
-    "cost": 3,
-    "elixir": 3,
-    "at": 17600
-   },
-   {
-    "t": "sgElixir",
-    "side": "p2",
-    "delta": -3,
-    "gained": -3,
-    "nominal": -3,
-    "capped": false,
-    "value": 3,
-    "reason": "deploy",
-    "at": 17600
-   },
-   {
-    "t": "rtDrop",
-    "side": "p2",
-    "cls": "N",
-    "to": "g6",
-    "id": "p2-r4",
-    "landMs": 1200,
-    "wave": false,
-    "at": 17600
-   },
-   {
-    "t": "rtStatus",
-    "id": "p2-r4",
-    "st": "land",
-    "on": true,
-    "until": 18800,
-    "at": 17600
-   },
-   {
-    "t": "rtFight",
-    "fightId": 2,
-    "side": "p1",
-    "attId": "p1-r4",
-    "defId": "p2-r1",
-    "from": "b3",
-    "to": "d4",
-    "attCls": "N",
-    "defCls": "P",
-    "faces": [
-     3,
-     5
-    ],
-    "totals": {
-     "att": 3,
-     "def": 5
-    },
-    "mods": {
-     "att": 0,
-     "def": 0
-    },
-    "lines": {
-     "att": [],
-     "def": []
-    },
-    "band": "graze",
-    "kind": "wound",
-    "dmgDef": 1,
-    "dmgAtt": 0,
-    "killedDef": false,
-    "killedAtt": false,
-    "movedIn": false,
-    "ranged": false,
-    "super": null,
-    "king": false,
-    "kingHp": null,
-    "lockMs": 2400,
-    "at": 17600
-   },
-   {
-    "t": "rtOrder",
-    "side": "p1",
-    "id": "p1-r4",
-    "kind": "attack",
-    "to": "d4",
-    "targetId": "p2-r1",
-    "state": "done",
-    "at": 17600
-   },
-   {
-    "t": "rtStatus",
-    "id": "p2-r4",
-    "st": "land",
-    "on": false,
-    "until": 18800,
-    "at": 18800
-   },
-   {
-    "t": "rtOrder",
-    "side": "p1",
-    "id": "p1-r4",
-    "kind": "attack",
-    "to": "d4",
-    "targetId": "p2-r1",
-    "state": "queued",
-    "at": 20100
+    "until": 20000,
+    "at": 20000
    },
    {
     "t": "rtPilot",
@@ -1401,105 +1587,83 @@
    },
    {
     "t": "beatEnd",
-    "side": "p1",
-    "n": 9,
-    "actor": "p1-r4",
+    "side": "p2",
+    "n": 6,
+    "actor": "p2-a8",
     "kind": "fight",
     "result": "done",
-    "nextAt": 21000,
-    "at": 20600
+    "nextAt": 23200,
+    "at": 22800
    },
    {
-    "t": "beatStart",
+    "t": "turnEnd",
     "side": "p2",
-    "n": 10,
-    "actor": "p2-r4",
-    "kind": "move",
-    "by": "brain",
-    "from": "g6",
-    "to": "f4",
-    "path": [
-     "g5",
-     "g4",
-     "f4"
-    ],
-    "targetId": null,
-    "cueMs": 300,
-    "durMs": 1200,
-    "actAt": 21300,
-    "endAt": 22500,
-    "at": 21000
+    "n": 6,
+    "deployed": true,
+    "deploy": {
+     "cls": "N",
+     "sq": "d6",
+     "id": "p2-r3"
+    },
+    "moved": true,
+    "why": "move",
+    "at": 22800
    },
    {
-    "t": "rtMove",
-    "id": "p2-r4",
-    "side": "p2",
-    "from": "g6",
-    "to": "f4",
-    "at": 21300
-   },
-   {
-    "t": "beatEnd",
-    "side": "p2",
-    "n": 10,
-    "actor": "p2-r4",
-    "kind": "move",
-    "result": "done",
-    "nextAt": 22900,
-    "at": 22500
+    "t": "turnStart",
+    "side": "p1",
+    "n": 7,
+    "canDeploy": true,
+    "canMove": true,
+    "elixir": 5,
+    "manual": true,
+    "maxAt": 43200,
+    "truce": false,
+    "at": 23200
    },
    {
     "t": "waitOrder",
     "side": "p1",
-    "n": 11,
-    "until": 25900,
-    "ms": 3000,
-    "at": 22900
+    "n": 7,
+    "until": 43200,
+    "ms": 20000,
+    "at": 23200
    },
    {
     "t": "beatStart",
     "side": "p1",
-    "n": 11,
-    "actor": "p1-r4",
+    "n": 7,
+    "actor": "p1-r3",
     "kind": "fight",
     "by": "order",
-    "from": "b3",
-    "to": "d4",
+    "from": "c3",
+    "to": "a1",
     "path": [],
-    "targetId": "p2-r1",
+    "targetId": "p2-a8",
     "cueMs": 300,
     "durMs": 3000,
-    "actAt": 24300,
-    "endAt": 27300,
-    "at": 24000
-   },
-   {
-    "t": "rtOrder",
-    "side": "p1",
-    "id": "p1-r4",
-    "kind": "attack",
-    "to": "d4",
-    "targetId": "p2-r1",
-    "state": "queued",
-    "at": 24100
+    "actAt": 23500,
+    "endAt": 26500,
+    "chess": null,
+    "at": 23200
    },
    {
     "t": "rtFight",
-    "fightId": 3,
+    "fightId": 2,
     "side": "p1",
-    "attId": "p1-r4",
-    "defId": "p2-r1",
-    "from": "b3",
-    "to": "d4",
-    "attCls": "N",
-    "defCls": "P",
+    "attId": "p1-r3",
+    "defId": "p2-a8",
+    "from": "c3",
+    "to": "a1",
+    "attCls": "B",
+    "defCls": "R",
     "faces": [
-     9,
-     20
+     6,
+     15
     ],
     "totals": {
-     "att": 9,
-     "def": 20
+     "att": 6,
+     "def": 15
     },
     "mods": {
      "att": 0,
@@ -1516,267 +1680,298 @@
     "killedDef": false,
     "killedAtt": false,
     "movedIn": false,
-    "ranged": false,
-    "super": null,
-    "king": false,
-    "kingHp": null,
-    "lockMs": 2400,
-    "at": 24300
-   },
-   {
-    "t": "sgDeploy",
-    "side": "p1",
-    "cls": "B",
-    "sq": "c2",
-    "id": "p1-r5",
-    "uid": "p1-u11",
-    "cost": 3,
-    "elixir": 2,
-    "at": 27300
-   },
-   {
-    "t": "sgElixir",
-    "side": "p1",
-    "delta": -3,
-    "gained": -3,
-    "nominal": -3,
-    "capped": false,
-    "value": 2,
-    "reason": "deploy",
-    "at": 27300
-   },
-   {
-    "t": "rtDrop",
-    "side": "p1",
-    "cls": "B",
-    "to": "c2",
-    "id": "p1-r5",
-    "landMs": 1200,
-    "wave": false,
-    "at": 27300
-   },
-   {
-    "t": "rtStatus",
-    "id": "p1-r5",
-    "st": "land",
-    "on": true,
-    "until": 28500,
-    "at": 27300
-   },
-   {
-    "t": "beatEnd",
-    "side": "p1",
-    "n": 11,
-    "actor": "p1-r4",
-    "kind": "fight",
-    "result": "done",
-    "nextAt": 27700,
-    "at": 27300
-   },
-   {
-    "t": "beatStart",
-    "side": "p2",
-    "n": 12,
-    "actor": "p2-r4",
-    "kind": "move",
-    "by": "brain",
-    "from": "f4",
-    "to": "h3",
-    "path": [
-     "g4",
-     "h4",
-     "h3"
-    ],
-    "targetId": null,
-    "cueMs": 300,
-    "durMs": 1200,
-    "actAt": 28000,
-    "endAt": 29200,
-    "at": 27700
-   },
-   {
-    "t": "rtMove",
-    "id": "p2-r4",
-    "side": "p2",
-    "from": "f4",
-    "to": "h3",
-    "at": 28000
-   },
-   {
-    "t": "rtOrder",
-    "side": "p1",
-    "id": "p1-r4",
-    "kind": "attack",
-    "to": "d4",
-    "targetId": "p2-r1",
-    "state": "queued",
-    "at": 28100
-   },
-   {
-    "t": "rtStatus",
-    "id": "p1-r5",
-    "st": "land",
-    "on": false,
-    "until": 28500,
-    "at": 28500
-   },
-   {
-    "t": "beatEnd",
-    "side": "p2",
-    "n": 12,
-    "actor": "p2-r4",
-    "kind": "move",
-    "result": "done",
-    "nextAt": 29600,
-    "at": 29200
-   },
-   {
-    "t": "beatStart",
-    "side": "p1",
-    "n": 13,
-    "actor": "p1-g1",
-    "kind": "shot",
-    "by": "tower",
-    "from": "g1",
-    "to": "h3",
-    "path": [],
-    "targetId": "p2-r4",
-    "cueMs": 300,
-    "durMs": 3000,
-    "actAt": 29900,
-    "endAt": 32900,
-    "at": 29600
-   },
-   {
-    "t": "sgDeploy",
-    "side": "p1",
-    "cls": "P",
-    "sq": "g2",
-    "id": "p1-r6",
-    "uid": "p1-u4",
-    "cost": 1,
-    "elixir": 1,
-    "at": 29700
-   },
-   {
-    "t": "sgElixir",
-    "side": "p1",
-    "delta": -1,
-    "gained": -1,
-    "nominal": -1,
-    "capped": false,
-    "value": 1,
-    "reason": "deploy",
-    "at": 29700
-   },
-   {
-    "t": "rtDrop",
-    "side": "p1",
-    "cls": "P",
-    "to": "g2",
-    "id": "p1-r6",
-    "landMs": 1200,
-    "wave": false,
-    "at": 29700
-   },
-   {
-    "t": "rtStatus",
-    "id": "p1-r6",
-    "st": "land",
-    "on": true,
-    "until": 30900,
-    "at": 29700
-   },
-   {
-    "t": "rtFight",
-    "fightId": 4,
-    "side": "p1",
-    "attId": "p1-g1",
-    "defId": "p2-r4",
-    "from": "g1",
-    "to": "h3",
-    "attCls": "R",
-    "defCls": "N",
-    "faces": [
-     12,
-     3
-    ],
-    "totals": {
-     "att": 13,
-     "def": 3
-    },
-    "mods": {
-     "att": 1,
-     "def": 0
-    },
-    "lines": {
-     "att": [
-      {
-       "label": "Tower",
-       "value": 1,
-       "kind": "sgTower"
-      }
-     ],
-     "def": []
-    },
-    "band": "crit",
-    "kind": "ko",
-    "dmgDef": 2,
-    "dmgAtt": 0,
-    "killedDef": true,
-    "killedAtt": false,
-    "movedIn": false,
     "ranged": true,
     "super": null,
     "king": false,
     "kingHp": null,
     "lockMs": 2400,
-    "at": 29900
-   },
-   {
-    "t": "rtPilot",
-    "side": "p1",
-    "on": true,
-    "at": 30100
-   },
-   {
-    "t": "rtStatus",
-    "id": "p1-r6",
-    "st": "land",
-    "on": false,
-    "until": 30900,
-    "at": 30900
+    "at": 23500
    },
    {
     "t": "rtOrder",
     "side": "p1",
-    "id": "p1-r4",
+    "id": "p1-r3",
     "kind": "attack",
-    "to": "d4",
-    "targetId": "p2-r1",
+    "to": "a1",
+    "targetId": "p2-a8",
+    "state": "done",
+    "at": 23500
+   },
+   {
+    "t": "rtOrder",
+    "side": "p1",
+    "id": "p1-a1",
+    "kind": "attack",
+    "to": "e8",
+    "targetId": "p2-e8",
     "state": "queued",
-    "at": 32100
+    "at": 24100
    },
    {
     "t": "beatEnd",
     "side": "p1",
-    "n": 13,
-    "actor": "p1-g1",
-    "kind": "shot",
+    "n": 7,
+    "actor": "p1-r3",
+    "kind": "fight",
     "result": "done",
-    "nextAt": 33300,
-    "at": 32900
+    "nextAt": 26900,
+    "at": 26500
+   },
+   {
+    "t": "turnEnd",
+    "side": "p1",
+    "n": 7,
+    "deployed": false,
+    "deploy": null,
+    "moved": true,
+    "why": "move",
+    "at": 26500
+   },
+   {
+    "t": "turnStart",
+    "side": "p2",
+    "n": 8,
+    "canDeploy": true,
+    "canMove": true,
+    "elixir": 4,
+    "manual": false,
+    "maxAt": null,
+    "truce": false,
+    "at": 26900
+   },
+   {
+    "t": "beatStart",
+    "side": "p2",
+    "n": 8,
+    "actor": "p2-r3",
+    "kind": "fight",
+    "by": "brain",
+    "from": "d6",
+    "to": "c8",
+    "path": [],
+    "targetId": "p1-a1",
+    "cueMs": 300,
+    "durMs": 3000,
+    "actAt": 28700,
+    "endAt": 31700,
+    "chess": "king",
+    "at": 28400
+   },
+   {
+    "t": "rtFight",
+    "fightId": 3,
+    "side": "p2",
+    "attId": "p2-r3",
+    "defId": "p1-a1",
+    "from": "d6",
+    "to": "c8",
+    "attCls": "N",
+    "defCls": "R",
+    "faces": [
+     1,
+     16
+    ],
+    "totals": {
+     "att": 1,
+     "def": 16
+    },
+    "mods": {
+     "att": 0,
+     "def": 0
+    },
+    "lines": {
+     "att": [],
+     "def": []
+    },
+    "band": "backfire",
+    "kind": "backfire",
+    "dmgDef": 0,
+    "dmgAtt": 1,
+    "killedDef": false,
+    "killedAtt": false,
+    "movedIn": false,
+    "ranged": false,
+    "super": null,
+    "king": false,
+    "kingHp": null,
+    "lockMs": 2400,
+    "at": 28700
+   },
+   {
+    "t": "beatEnd",
+    "side": "p2",
+    "n": 8,
+    "actor": "p2-r3",
+    "kind": "fight",
+    "result": "done",
+    "nextAt": 32100,
+    "at": 31700
+   },
+   {
+    "t": "turnEnd",
+    "side": "p2",
+    "n": 8,
+    "deployed": false,
+    "deploy": null,
+    "moved": true,
+    "why": "move",
+    "at": 31700
+   },
+   {
+    "t": "rtOrder",
+    "side": "p1",
+    "id": "p1-a1",
+    "kind": "attack",
+    "to": "e8",
+    "targetId": "p2-e8",
+    "state": "queued",
+    "at": 32100
+   },
+   {
+    "t": "turnStart",
+    "side": "p1",
+    "n": 9,
+    "canDeploy": true,
+    "canMove": true,
+    "elixir": 7,
+    "manual": true,
+    "maxAt": 52100,
+    "truce": false,
+    "at": 32100
+   },
+   {
+    "t": "waitOrder",
+    "side": "p1",
+    "n": 9,
+    "until": 52100,
+    "ms": 20000,
+    "at": 32100
+   },
+   {
+    "t": "beatStart",
+    "side": "p1",
+    "n": 9,
+    "actor": "p1-a1",
+    "kind": "fight",
+    "by": "order",
+    "from": "c8",
+    "to": "e8",
+    "path": [],
+    "targetId": "p2-e8",
+    "cueMs": 300,
+    "durMs": 3000,
+    "actAt": 32400,
+    "endAt": 35400,
+    "chess": null,
+    "at": 32100
+   },
+   {
+    "t": "rtStatus",
+    "id": "p2-e8",
+    "st": "grace",
+    "on": true,
+    "until": 50400,
+    "at": 32400
+   },
+   {
+    "t": "rtFight",
+    "fightId": 4,
+    "side": "p1",
+    "attId": "p1-a1",
+    "defId": "p2-e8",
+    "from": "c8",
+    "to": "e8",
+    "attCls": "R",
+    "defCls": "K",
+    "faces": [
+     3,
+     5
+    ],
+    "totals": {
+     "att": 3,
+     "def": 7
+    },
+    "mods": {
+     "att": 0,
+     "def": 2
+    },
+    "lines": {
+     "att": [],
+     "def": [
+      {
+       "label": "Guard",
+       "value": 2,
+       "kind": "rtGuard"
+      }
+     ]
+    },
+    "band": "graze",
+    "kind": "wound",
+    "dmgDef": 1,
+    "dmgAtt": 0,
+    "killedDef": false,
+    "killedAtt": false,
+    "movedIn": false,
+    "ranged": false,
+    "super": null,
+    "king": true,
+    "kingHp": 1,
+    "lockMs": 2400,
+    "at": 32400
+   },
+   {
+    "t": "rtOrder",
+    "side": "p1",
+    "id": "p1-a1",
+    "kind": "attack",
+    "to": "e8",
+    "targetId": "p2-e8",
+    "state": "done",
+    "at": 32400
+   },
+   {
+    "t": "beatEnd",
+    "side": "p1",
+    "n": 9,
+    "actor": "p1-a1",
+    "kind": "fight",
+    "result": "done",
+    "nextAt": 35800,
+    "at": 35400
+   },
+   {
+    "t": "turnEnd",
+    "side": "p1",
+    "n": 9,
+    "deployed": false,
+    "deploy": null,
+    "moved": true,
+    "why": "move",
+    "at": 35400
+   },
+   {
+    "t": "turnStart",
+    "side": "p2",
+    "n": 10,
+    "canDeploy": true,
+    "canMove": true,
+    "elixir": 6,
+    "manual": false,
+    "maxAt": null,
+    "truce": false,
+    "at": 35800
    },
    {
     "t": "sgDeploy",
     "side": "p2",
-    "cls": "N",
-    "sq": "h6",
-    "id": "p2-r5",
-    "uid": "p2-u10",
+    "cls": "B",
+    "sq": "b7",
+    "id": "p2-r4",
+    "uid": "p2-u11",
     "cost": 3,
     "elixir": 3,
-    "at": 33000
+    "n": 10,
+    "at": 36600
    },
    {
     "t": "sgElixir",
@@ -1787,182 +1982,304 @@
     "capped": false,
     "value": 3,
     "reason": "deploy",
-    "at": 33000
+    "at": 36600
    },
    {
     "t": "rtDrop",
     "side": "p2",
-    "cls": "N",
-    "to": "h6",
-    "id": "p2-r5",
+    "cls": "B",
+    "to": "b7",
+    "id": "p2-r4",
     "landMs": 1200,
     "wave": false,
-    "at": 33000
+    "at": 36600
    },
    {
     "t": "rtStatus",
-    "id": "p2-r5",
+    "id": "p2-r4",
     "st": "land",
     "on": true,
-    "until": 34200,
-    "at": 33000
+    "until": 37800,
+    "at": 36600
    },
    {
     "t": "beatStart",
     "side": "p2",
-    "n": 14,
-    "actor": "p2-r1",
+    "n": 10,
+    "actor": "p2-a8",
     "kind": "move",
     "by": "brain",
-    "from": "d4",
-    "to": "d3",
+    "from": "a1",
+    "to": "c1",
     "path": [
-     "d3"
+     "b1",
+     "c1"
     ],
     "targetId": null,
     "cueMs": 300,
     "durMs": 1200,
-    "actAt": 33600,
-    "endAt": 34800,
-    "at": 33300
+    "actAt": 37600,
+    "endAt": 38800,
+    "chess": "save",
+    "at": 37300
    },
    {
     "t": "rtMove",
-    "id": "p2-r1",
+    "id": "p2-a8",
     "side": "p2",
-    "from": "d4",
-    "to": "d3",
-    "at": 33600
+    "from": "a1",
+    "to": "c1",
+    "at": 37600
    },
    {
     "t": "rtStatus",
-    "id": "p2-r5",
+    "id": "p2-r4",
     "st": "land",
     "on": false,
-    "until": 34200,
-    "at": 34200
+    "until": 37800,
+    "at": 37800
+   },
+   {
+    "t": "rtStatus",
+    "id": "p1-e1",
+    "st": "grace",
+    "on": false,
+    "until": 37800,
+    "at": 37800
    },
    {
     "t": "beatEnd",
     "side": "p2",
-    "n": 14,
-    "actor": "p2-r1",
+    "n": 10,
+    "actor": "p2-a8",
     "kind": "move",
     "result": "done",
-    "nextAt": 35200,
-    "at": 34800
+    "nextAt": 39200,
+    "at": 38800
+   },
+   {
+    "t": "turnEnd",
+    "side": "p2",
+    "n": 10,
+    "deployed": true,
+    "deploy": {
+     "cls": "B",
+     "sq": "b7",
+     "id": "p2-r4"
+    },
+    "moved": true,
+    "why": "move",
+    "at": 38800
+   },
+   {
+    "t": "turnStart",
+    "side": "p1",
+    "n": 11,
+    "canDeploy": true,
+    "canMove": true,
+    "elixir": 9,
+    "manual": true,
+    "maxAt": 59200,
+    "truce": false,
+    "at": 39200
+   },
+   {
+    "t": "waitOrder",
+    "side": "p1",
+    "n": 11,
+    "until": 59200,
+    "ms": 20000,
+    "at": 39200
+   },
+   {
+    "t": "sgDeploy",
+    "side": "p1",
+    "cls": "N",
+    "sq": "d3",
+    "id": "p1-r4",
+    "uid": "p1-u9",
+    "cost": 3,
+    "elixir": 6,
+    "n": 11,
+    "at": 40100
+   },
+   {
+    "t": "sgElixir",
+    "side": "p1",
+    "delta": -3,
+    "gained": -3,
+    "nominal": -3,
+    "capped": false,
+    "value": 6,
+    "reason": "deploy",
+    "at": 40100
+   },
+   {
+    "t": "rtDrop",
+    "side": "p1",
+    "cls": "N",
+    "to": "d3",
+    "id": "p1-r4",
+    "landMs": 1200,
+    "wave": false,
+    "at": 40100
+   },
+   {
+    "t": "rtStatus",
+    "id": "p1-r4",
+    "st": "land",
+    "on": true,
+    "until": 41300,
+    "at": 40100
+   },
+   {
+    "t": "rtOrder",
+    "side": "p1",
+    "id": "p1-a1",
+    "kind": "attack",
+    "to": "e8",
+    "targetId": "p2-e8",
+    "state": "queued",
+    "at": 40100
+   },
+   {
+    "t": "rtStatus",
+    "id": "p1-r4",
+    "st": "land",
+    "on": false,
+    "until": 41300,
+    "at": 41300
+   },
+   {
+    "t": "rtOrder",
+    "side": "p1",
+    "id": "p1-a1",
+    "kind": "attack",
+    "to": "e8",
+    "targetId": "p2-e8",
+    "state": "fail",
+    "at": 43100
+   },
+   {
+    "t": "turnIdle",
+    "side": "p1",
+    "n": 11,
+    "ms": 5000,
+    "k": 1,
+    "left": 14100,
+    "at": 45100
+   },
+   {
+    "t": "rtOrder",
+    "side": "p1",
+    "id": "p1-a1",
+    "kind": "attack",
+    "to": "e8",
+    "targetId": "p2-e8",
+    "state": "queued",
+    "at": 48100
+   },
+   {
+    "t": "rtPilot",
+    "side": "p1",
+    "on": true,
+    "at": 50100
+   },
+   {
+    "t": "rtStatus",
+    "id": "p2-e8",
+    "st": "grace",
+    "on": false,
+    "until": 50400,
+    "at": 50400
    },
    {
     "t": "beatStart",
     "side": "p1",
-    "n": 15,
-    "actor": "p1-c1",
-    "kind": "shot",
-    "by": "tower",
-    "from": "c1",
-    "to": "d3",
+    "n": 11,
+    "actor": "p1-a1",
+    "kind": "fight",
+    "by": "order",
+    "from": "c8",
+    "to": "e8",
     "path": [],
-    "targetId": "p2-r1",
+    "targetId": "p2-e8",
     "cueMs": 300,
     "durMs": 3000,
-    "actAt": 35500,
-    "endAt": 38500,
-    "at": 35200
+    "actAt": 51000,
+    "endAt": 54000,
+    "chess": null,
+    "at": 50700
    },
    {
     "t": "rtFight",
     "fightId": 5,
     "side": "p1",
-    "attId": "p1-c1",
-    "defId": "p2-r1",
-    "from": "c1",
-    "to": "d3",
+    "attId": "p1-a1",
+    "defId": "p2-e8",
+    "from": "c8",
+    "to": "e8",
     "attCls": "R",
-    "defCls": "P",
+    "defCls": "K",
     "faces": [
-     10,
-     10
+     19,
+     19
     ],
     "totals": {
-     "att": 11,
-     "def": 10
+     "att": 19,
+     "def": 21
     },
     "mods": {
-     "att": 1,
-     "def": 0
+     "att": 0,
+     "def": 2
     },
     "lines": {
-     "att": [
+     "att": [],
+     "def": [
       {
-       "label": "Tower",
-       "value": 1,
-       "kind": "sgTower"
+       "label": "Guard",
+       "value": 2,
+       "kind": "rtGuard"
       }
-     ],
-     "def": []
+     ]
     },
-    "band": "crit",
+    "band": "graze",
     "kind": "ko",
     "dmgDef": 1,
     "dmgAtt": 0,
     "killedDef": true,
     "killedAtt": false,
-    "movedIn": false,
-    "ranged": true,
+    "movedIn": true,
+    "ranged": false,
     "super": null,
-    "king": false,
-    "kingHp": null,
+    "king": true,
+    "kingHp": 0,
     "lockMs": 2400,
-    "at": 35500
+    "at": 51000
    },
    {
     "t": "rtOrder",
     "side": "p1",
-    "id": "p1-r4",
+    "id": "p1-a1",
     "kind": "attack",
-    "to": "d4",
-    "targetId": "p2-r1",
-    "state": "fail",
-    "at": 35600
+    "to": "e8",
+    "targetId": "p2-e8",
+    "state": "done",
+    "at": 51000
    },
    {
-    "t": "beatEnd",
+    "t": "turnEnd",
     "side": "p1",
-    "n": 15,
-    "actor": "p1-c1",
-    "kind": "shot",
-    "result": "done",
-    "nextAt": 38900,
-    "at": 38500
-   },
-   {
-    "t": "beatStart",
-    "side": "p2",
-    "n": 16,
-    "actor": "p2-r5",
-    "kind": "move",
-    "by": "brain",
-    "from": "h6",
-    "to": "g4",
-    "path": [
-     "h5",
-     "h4",
-     "g4"
-    ],
-    "targetId": null,
-    "cueMs": 300,
-    "durMs": 1200,
-    "actAt": 39200,
-    "endAt": 40400,
-    "at": 38900
-   },
-   {
-    "t": "rtMove",
-    "id": "p2-r5",
-    "side": "p2",
-    "from": "h6",
-    "to": "g4",
-    "at": 39200
+    "n": 11,
+    "deployed": true,
+    "deploy": {
+     "cls": "N",
+     "sq": "d3",
+     "id": "p1-r4"
+    },
+    "moved": true,
+    "why": "over",
+    "at": 51000
    }
   ]
  }

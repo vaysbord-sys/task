@@ -1,24 +1,26 @@
-/* TIMURAJI · Battle Chess — siege.js (BC.siege): the V6 «Осада» / Siege mode on top of the ply engine and the V5 real-time helpers.
+/* TIMURAJI · Battle Chess — siege.js (BC.siege): the «Осада» / Siege mode on top of the ply engine and the V5 real-time helpers.
  * Pure: no DOM, no Math.random, no Date.now. One step() = one 100 ms tick of SIM time (the UI driver calls it from rAF, the tests
- * and tools/siege-sim.js call run() headless). Tempo comes from D.RT_V5 through the reused BC.rt helpers (the calm V5b pace);
- * the Siege rules and the beat queue come from D.SIEGE_V6.
+ * and tools/siege-sim.js call run() headless). The fight lock, drops and King grace come from D.RT_V5 through the reused BC.rt
+ * helpers; the Siege rules, the turns and the beat timings come from D.SIEGE_V6.
  *
- * Rules: each side starts with its King (e1 / e8, never moves, never strikes) and two rook-towers (c / g, TOWER.hp, 1 HP per landed
- * blow, strike the 8 squares around them and ≤ 3 squares on their rook lines with +2; a tower never ranks up or promotes). Everything else is in a fully visible reserve (8 P, 2 N, 2 B, 1 Q) deployed with
- * elixir onto the side's own ranks 1–3 (empty, not attacked). A fallen piece returns to the reserve after RETURN.ms at +1 cost.
- * Win: the enemy King at 0 HP, or both enemy towers down; at the clock: towers, then King HP, then pieces eaten, then a 60 s
- * overtime (first landed blow on a tower / King), then a draw.
+ * Rules (V7, owner 2026-12-07): each side starts with its King (e1 / e8, never moves, never strikes) and two plain rooks
+ * (a1 / h1, a8 / h8: they move, capture, rank up and promote like any piece). Everything else is in a fully visible reserve
+ * (8 P, 2 N, 2 B, 1 Q; a fallen rook joins it) deployed with elixir onto the side's own ranks 1–3 (empty, not attacked). A fallen
+ * piece returns to the reserve after RETURN.ms at +1 cost.
+ * Win: the enemy King at 0 HP; at the clock more King HP, then more material eaten (P1 N3 B3 R5 Q9), then a 60 s overtime (the
+ * first side ahead on King HP / material wins), then a draw.
  *
- * ONE ACTION AT A TIME (the owner, 2026-12-06): a single global beat queue (beatStep) alternates sides; in a side's slot exactly one
- * piece moves, one piece attacks or one tower shoots (cue → action → gap), or the side waits for an order (Manual) or passes.
- * A ready tower with a target takes its side's slot first; a player order then runs on the side's next slot.
- * The clock, elixir, landings, returns and DEPLOYS (a free action of either side at any moment) run beside the queue.
+ * TURNS: sides alternate (the beat queue). In its turn a side may deploy at most ONE unit from its reserve (elixir permitting)
+ * and then makes ONE move / attack with a piece on the board (cue → action → gap); the turn ends when that beat finishes.
+ * A unit deployed this turn cannot move this turn. Deploying is legal only in the own turn, before the move. No legal move after
+ * the optional deploy (or at all) → the turn passes. Manual (pilot off) waits for the human: turnIdle after TURN.idleHintMs, again
+ * every idleEveryMs, the turn passes after TURN.maxMs; {kind:'endTurn'} ends it early. Auto pilot and the AI think, deploy, think,
+ * move (chess logic: BC.ai.siege). Elixir, landings and returns run in real time beside the turns.
  *
  * API: create step run replay hash validate surrender elixir elixirFrac rate reserveOf costOf legalDeploySquares deployWhy attacked
- *      towers king score clock isStatic result beat beatKnobs beatPath, re-exports ready orderFor orderKind pilot landing locked,
- *      SIDES other. Events: the reused V5 rt* events + sgPhase sgDeploy sgElixir sgRate sgShot sgTowerHit sgTowerDown sgFall sgReturn
- *      sgFirstBlood sgScore sgEnd + beatStart beatEnd pass waitOrder (contract §4). sgElixir carries gained (the real change of the
- *      bar in whole pips: 0 for a tower fall on a full bar), nominal (the intended change) and capped; sgTowerDown carries gained.
+ *      towers (always [] since V7) king score clock isStatic result beat turn beatKnobs beatPath, re-exports ready orderFor
+ *      orderKind pilot landing locked, SIDES other. Events: the reused V5 rt* events + sgPhase sgDeploy sgElixir sgRate sgFall
+ *      sgReturn sgFirstBlood sgScore sgEnd + turnStart turnIdle turnEnd beatStart beatEnd pass waitOrder (contract v7).
  *      A replay = the seed + the human input log. */
 (function (root, factory) {
   var api = factory(root.BC || (typeof require === 'function' ? requireAll() : {}));
@@ -51,7 +53,7 @@
     if (typeof require === 'function') { try { AIS_ = require('./ai-siege.js').aisiege; } catch (e) { AIS_ = null; } }
     return AIS_;
   }
-  var SIDES = ['p1', 'p2'], CLS = ['P', 'N', 'B', 'Q'];
+  var SIDES = ['p1', 'p2'], CLS = ['P', 'N', 'B', 'R', 'Q'];
   function other(x) { return x === 'p1' ? 'p2' : 'p1'; }
   function idx(s, sq) { return U().sqToIdx(sq, s.size); }
   function sqOf(s, i) { return U().idxToSq(i, s.size); }
@@ -59,16 +61,19 @@
   function pieceOf(s, id) { var i = findI(s, id); return i < 0 ? null : s.board[i]; }
   function ev(rs, out, e) { e.at = rs.t; out.push(e); return e; }
   function r1(x) { return Math.round(x * 10) / 10; }
+  function hash32(a, b, c) { return BC.rng.hash32(a >>> 0, b >>> 0, c >>> 0); }
 
   // ---------------------------------------------------------------- creation
+  function chess0() { return { hang: 0, saved: 0, badAvoided: 0, badMade: 0, winCaps: 0, freeCaps: 0, evenCaps: 0, kingDef: 0 }; }
   function stats0s() {
     var st = H().stats0();
-    st.deploys = 0; st.spent = 0; st.wasted = 0; st.fullMs = 0; st.pilotFlips = 0; st.decisions = 0;
-    st.towerKills = 0; st.towerHits = 0; st.kingBlows = 0;
+    st.deploys = 0; st.spent = 0; st.wasted = 0; st.fullMs = 0; st.pilotFlips = 0; st.decisions = 0; st.endTurns = 0;
+    st.kingBlows = 0; st.kingKill = 0; st.turns = 0; st.moved = 0; st.passes = 0; st.timeouts = 0; st.chess = chess0();
     return st;
   }
   function clockMs(rs) { return rs.clockMs; }
   function rushAt(rs) { var C = X().CLOCK; return rs.clockMs - (C.ms - C.rushAt); }
+  function turn0() { return { n: 0, side: null, phase: 'none', startAt: 0, manual: false, deployed: null, moved: false, deployAt: null, moveAt: null, maxAt: 0, lastAt: 0, idleN: 0 }; }
   function create(cfg0) {
     var cfg = Object.assign({ seed: 1, armies: { p1: 'tokugawa', p2: 'maurya' }, ai: { p1: null, p2: 'veteran' }, human: ['p1'] }, cfg0 || {});
     cfg.seed = cfg.seed >>> 0;
@@ -79,7 +84,7 @@
     var s = E().newMatch(ecfg);
     var el0 = K.ELIXIR.start * K.ELIXIR.regenMs;
     var rs = {
-      v: 6, mode: 'siege', cfg: cfg, s: s, t: -K.CLOCK.countMs, tick: 0, phase: 'count', seq: 0, fightSeq: 0, over: null, clockMs: cm,
+      v: 7, mode: 'siege', cfg: cfg, s: s, t: -K.CLOCK.countMs, tick: 0, phase: 'count', seq: 0, fightSeq: 0, over: null, clockMs: cm,
       bars: {}, lock: {}, resv: {}, fights: [], st: {}, grace: { p1: 0, p2: 0 }, orders: {}, hold: {},
       buffs: { p1: H().buff0(), p2: H().buff0() }, tokens: { p1: 0, p2: 0 },
       ai: { p1: null, p2: null }, auto: { p1: { fullSince: null }, p2: { fullSince: null } },
@@ -87,25 +92,31 @@
       stats: { p1: stats0s(), p2: stats0s() }, log: [], errors: 0, lastError: null, pol: { p1: {}, p2: {} },
       lastClash: 0, emo: { p1: -1e9, p2: -1e9 }, pilot: { p1: true, p2: true }, hand: { p1: [], p2: [] },
       elix: { p1: el0, p2: el0 }, wasted: { p1: 0, p2: 0 }, fullMs: { p1: 0, p2: 0 },
-      reserve: { p1: [], p2: [] }, deployed: {}, towerT: {},
+      reserve: { p1: [], p2: [] }, deployed: {},
       eaten: { p1: { n: 0, value: 0 }, p2: { n: 0, value: 0 } },
       catchUp: { p1: false, p2: false }, rate: { p1: { fast: false, catchUp: false }, p2: { fast: false, catchUp: false } },
       alive: {}, firstBlood: null, otWinner: null, sgScore: null,
       beat: { n: 0, side: null, next: K.BEAT.first || 'p1', phase: 'gap', kind: null, actor: null, targetId: null, from: null, to: null, by: null,
-        act: null, oseq: null, startAt: 0, actAt: 0, endAt: 0, nextAt: K.BEAT.firstMs || 0, waitUntil: 0, passRun: 0 },
+        act: null, oseq: null, startAt: 0, actAt: 0, endAt: 0, nextAt: K.BEAT.firstMs || 0, passRun: 0, chess: null },
+      turn: turn0(),
       born: {}
     };
-    var res = Object.assign({}, K.RESERVE, cfg.reserve || {});
+    var res = Object.assign({}, K.RESERVE, cfg.reserve || {}), u = { p1: 0, p2: 0 };
     SIDES.forEach(function (side) {
-      var lvl = cfg.ai[side], u = 0;
+      var lvl = cfg.ai[side];
       if (!lvl && cfg.pilot && cfg.pilot[side] === false) rs.pilot[side] = false;   // an AI side is always on
-      if (lvl) rs.ai[side] = { level: lvl, nextThinkAt: 0, pending: null };
-      CLS.forEach(function (cls) { for (var k = 0; k < (res[cls] || 0); k++) rs.reserve[side].push({ uid: side + '-u' + (++u), cls: cls, up: 0, backAt: 0 }); });
+      if (lvl) rs.ai[side] = { level: lvl };
+      CLS.forEach(function (cls) { for (var k = 0; k < (res[cls] || 0); k++) rs.reserve[side].push({ uid: side + '-u' + (++u[side]), cls: cls, up: 0, backAt: 0 }); });
     });
     s.board.forEach(function (p) {
       if (!p) return;
       rs.alive[p.id] = p.cls;
-      if (p.tower) rs.towerT[p.id] = { readyAt: K.TOWER.firstMs || 0 };
+      if (p.cls === 'K' || (p.side !== 'p1' && p.side !== 'p2')) return;
+      // a lineup piece (the rooks): a reserve unit that is on the board, so a fall sends it back like any deployed unit
+      var uid = p.side + '-u' + (++u[p.side]);
+      rs.reserve[p.side].push({ uid: uid, cls: p.cls, up: 0, backAt: 0 });
+      rs.deployed[p.id] = uid;
+      rs.bars[p.id] = { readyAt: 0, dur: R().READY[p.cls] || 2000, hold: 0, stag: 0, pre: null };
     });
     H().pushBuffs(rs);
     rs.sgScore = scoreKey(rs);
@@ -144,25 +155,16 @@
       return { cls: cls, n: ready.length, cost: costs.length ? costs[0] : null, costs: costs, back: back };
     });
   }
-  function towersUp(s, side) { var n = 0; s.board.forEach(function (p) { if (p && p.tower && p.side === side) n++; }); return n; }
-  function towers(rs, side) {
-    var s = rs.s, K = X().TOWER, out = [];
-    X().LINEUP.towers.forEach(function (f) {
-      var sq = f + (side === 'p1' ? '1' : String(s.size)), id = side + '-' + sq, i = findI(s, id), p = i >= 0 ? s.board[i] : null, tt = rs.towerT[id];
-      var readyAt = tt ? tt.readyAt : 0;
-      out.push({ id: id, sq: sq, hp: p ? p.hp : 0, maxHp: p ? p.maxHp : K.hp, alive: !!p, readyAt: readyAt,
-        ready: !p ? 0 : (readyAt <= rs.t ? 1 : Math.max(0, Math.min(1, 1 - (readyAt - rs.t) / K.everyMs))) });
-    });
-    return out;
-  }
+  /** V7: there are no towers any more (the rooks are plain pieces) — kept for old callers, always [] */
+  function towers() { return []; }
   function king(rs, side) {
     var s = rs.s, ki = E()._.kingIdx(s, side), p = ki >= 0 ? s.board[ki] : null;
     return { id: p ? p.id : side + '-' + X().LINEUP.K + (side === 'p1' ? '1' : String(s.size)), sq: p ? sqOf(s, ki) : null, hp: p ? p.hp : 0, maxHp: p ? p.maxHp : 2,
-      grace: rs.grace[side] > rs.t, graceUntil: rs.grace[side] || 0, keep: towersUp(s, side) > 0 };
+      grace: rs.grace[side] > rs.t, graceUntil: rs.grace[side] || 0 };
   }
   function score(rs) {
     var o = {};
-    SIDES.forEach(function (side) { o[side] = { towers: towersUp(rs.s, side), kingHp: king(rs, side).hp, eaten: rs.eaten[side].n, eatenValue: rs.eaten[side].value }; });
+    SIDES.forEach(function (side) { o[side] = { kingHp: king(rs, side).hp, eaten: rs.eaten[side].n, eatenValue: rs.eaten[side].value }; });
     return o;
   }
   function scoreKey(rs) { return JSON.stringify(score(rs)); }
@@ -174,15 +176,25 @@
   function attacked(rs, bySide) { var A = AIS(); return A ? A.attackMap(rs, bySide) : new Uint8Array(rs.s.board.length); }
   function ownRank(s, side, i) { var r = Math.floor(i / s.size); return side === 'p1' ? r : s.size - 1 - r; }
 
-  // ---------------------------------------------------------------- the beat queue knobs and reads
+  // ---------------------------------------------------------------- the beat / turn knobs and reads
   function beatKnobs() {
-    var B = X().BEAT, f = R().FIGHT.ms + B.settleMs;
-    return { cueMs: B.cueMs, moveMs: B.moveMs, moveStepMs: B.moveStepMs, fightMs: f, shotMs: f, gapMs: B.gapMs, waitMs: B.waitMs, firstMs: B.firstMs || 0 };
+    var B = X().BEAT, T = X().TURN, f = R().FIGHT.ms + B.settleMs;
+    return { cueMs: B.cueMs, moveMs: B.moveMs, moveStepMs: B.moveStepMs, fightMs: f, gapMs: B.gapMs, firstMs: B.firstMs || 0,
+      idleHintMs: T.idleHintMs, idleEveryMs: T.idleEveryMs, turnMaxMs: T.maxMs };
   }
   function beat(rs) {
-    var b = rs.beat, end = b.phase === 'cue' ? b.actAt : b.phase === 'act' ? b.endAt : b.phase === 'gap' ? b.nextAt : b.phase === 'wait' ? b.waitUntil : rs.t;
+    var b = rs.beat, end = b.phase === 'cue' ? b.actAt : b.phase === 'act' ? b.endAt : b.phase === 'gap' ? b.nextAt : b.phase === 'turn' ? (rs.turn.maxAt || rs.t) : rs.t;
     return { n: b.n, side: b.side, next: b.next, phase: b.phase, kind: b.kind, actor: b.actor, targetId: b.targetId, from: b.from, to: b.to, by: b.by,
-      startAt: b.startAt, actAt: b.actAt, endAt: b.endAt, nextAt: b.nextAt, waitUntil: b.waitUntil, left: Math.max(0, end - rs.t) };
+      startAt: b.startAt, actAt: b.actAt, endAt: b.endAt, nextAt: b.nextAt, left: Math.max(0, end - rs.t) };
+  }
+  /** the open turn: {n, side, phase:'turn'|'move'|'done'|'none', manual, startAt, deployed:{cls,sq,id}|null, moved, canDeploy,
+   *  maxAt (Manual: when it passes), idleAt (Manual: the next turnIdle), left} */
+  function turn(rs) {
+    var T = rs.turn, K = X().TURN;
+    return { n: T.n, side: T.side, phase: T.phase, manual: T.manual, startAt: T.startAt, deployed: T.deployed ? Object.assign({}, T.deployed) : null,
+      moved: T.moved, canDeploy: T.phase === 'turn' && !T.deployed && canDeployNow(rs, T.side),
+      maxAt: T.manual ? T.maxAt : null, idleAt: T.manual && T.phase === 'turn' ? T.lastAt + K.idleHintMs + T.idleN * K.idleEveryMs : null,
+      left: T.manual && T.phase === 'turn' ? Math.max(0, T.maxAt - rs.t) : null, truce: T.n > 0 && truce(T.n) };
   }
   /** the squares a move crosses in travel order, `to` last (sliders: every square of the line; knight: the long leg, then the turn) */
   function beatPath(rs, from, to, cls) {
@@ -204,7 +216,7 @@
 
   // ---------------------------------------------------------------- inputs
   function deployWhy(rs, side, cls, sq) { return validate(rs, { side: side, kind: 'deploy', cls: cls, sq: sq }); }
-  /** the square rules of a deploy (rank, occupied, reserved, attacked, engine) — no phase / elixir / unit checks */
+  /** the square rules of a deploy (rank, occupied, reserved, attacked, engine) — no phase / turn / elixir / unit checks */
   function squareWhy(rs, side, cls, sq, map) {
     var s = rs.s, i = typeof sq === 'string' ? idx(s, sq) : -1;
     if (i < 0) return 'square';
@@ -220,6 +232,23 @@
     for (var i = 0; i < s.board.length; i++) { var sq = sqOf(s, i); if (!squareWhy(rs, side, cls, sq, map)) out.push(sq); }
     return out;
   }
+  /** can `side` deploy anything right now (a ready unit it can pay, with a legal square)? turn rules aside */
+  function canDeployNow(rs, side) {
+    if (!side || rs.over || rs.phase === 'count') return false;
+    var el = elixir(rs, side), map = null, s = rs.s;
+    for (var k = 0; k < CLS.length; k++) {
+      var c = costOf(rs, side, CLS[k]);
+      if (c == null || c > el) continue;
+      map = map || attacked(rs, other(side));
+      for (var i = 0; i < s.board.length; i++) if (!squareWhy(rs, side, CLS[k], sqOf(s, i), map)) return true;
+    }
+    return false;
+  }
+  function turnWhy(rs, side) {
+    var T = rs.turn;
+    if (T.side !== side || T.phase !== 'turn') return 'turn';
+    return null;
+  }
   function validate(rs, inp) {
     if (!inp || (inp.side !== 'p1' && inp.side !== 'p2')) return 'side';
     var k = inp.kind;
@@ -227,10 +256,17 @@
       if (rs.over) return 'over';
       if (rs.phase === 'count') return 'count';
       if (CLS.indexOf(inp.cls) < 0) return 'cls';
+      var tw = turnWhy(rs, inp.side); if (tw) return tw;
+      if (rs.turn.deployed) return 'deployed';
       var u = readyUnits(rs, inp.side, inp.cls)[0];
       if (!u) return 'none';
       if (elixir(rs, inp.side) < X().COST[inp.cls] + u.up) return 'elixir';
       return squareWhy(rs, inp.side, inp.cls, inp.sq);
+    }
+    if (k === 'endTurn') {
+      if (rs.over) return 'over';
+      if (rs.phase === 'count') return 'count';
+      return turnWhy(rs, inp.side);
     }
     if (k === 'order' || k === 'cancel' || k === 'hold') {
       if (rs.over) return 'over';
@@ -244,10 +280,11 @@
   }
   function input(rs, inp, out, logIt) {
     if (!inp || rs.over) return false;
-    if (inp.kind === 'deploy') {
+    if (inp.kind === 'deploy' || inp.kind === 'endTurn') {
       var why = validate(rs, inp);
-      if (why) { ev(rs, out, { t: 'rtReject', side: inp.side, kind: 'deploy', why: why, card: null, id: null, cls: inp.cls || null, sq: inp.sq || null }); return false; }
+      if (why) { ev(rs, out, { t: 'rtReject', side: inp.side, kind: inp.kind, why: why, card: null, id: null, cls: inp.cls || null, sq: inp.sq || null }); return false; }
       if (logIt && !inp.ai) rs.log.push(Object.assign({ tick: rs.tick }, inp));
+      if (inp.kind === 'endTurn') { rs.stats[inp.side].endTurns++; passTurn(rs, 'endTurn', out); return true; }
       return doDeploy(rs, inp.side, inp.cls, inp.sq, out, false);
     }
     var w = validate(rs, inp);
@@ -259,7 +296,8 @@
     if (ok && inp.kind === 'pilot' && !inp.ai) rs.stats[inp.side].pilotFlips++;
     return ok;
   }
-  /** a validated deploy: pay, take the cheapest ready unit, land with the V5b drop → sgDeploy, sgElixir, rtDrop, rtStatus */
+  /** a validated deploy: pay, take the cheapest ready unit, land with the V5b drop → sgDeploy, sgElixir, rtDrop, rtStatus. In a
+   *  turn it is the turn's one deploy: the unit is born in this turn (it cannot move until the side's next turn) */
   function doDeploy(rs, side, cls, sq, out, free) {
     var K = X(), u = readyUnits(rs, side, cls)[0];
     if (!u) return false;
@@ -269,17 +307,24 @@
     rs.elix[side] -= cost * K.ELIXIR.regenMs;
     rs.deployed[dr.id] = u.uid;
     rs.alive[dr.id] = cls;
+    var T = rs.turn, inTurn = !free && T.side === side && T.phase === 'turn';
+    rs.born[dr.id] = inTurn ? T.n : rs.beat.n;
     var st = rs.stats[side];
     st.deploys++; st.spent += cost; st.plays[cls] = (st.plays[cls] || 0) + 1;
-    ev(rs, out, { t: 'sgDeploy', side: side, cls: cls, sq: sq, id: dr.id, uid: u.uid, cost: cost, elixir: elixir(rs, side) });
+    ev(rs, out, { t: 'sgDeploy', side: side, cls: cls, sq: sq, id: dr.id, uid: u.uid, cost: cost, elixir: elixir(rs, side), n: inTurn ? T.n : null });
     if (cost) ev(rs, out, { t: 'sgElixir', side: side, delta: -cost, gained: -cost, nominal: -cost, capped: false, value: elixir(rs, side), reason: 'deploy' });
     tmp.forEach(function (e) { out.push(e); });
+    if (inTurn) {
+      T.deployed = { cls: cls, sq: sq, id: dr.id };
+      T.lastAt = rs.t; T.idleN = 0;                                  // a deploy is activity: the idle hint restarts
+      if (!T.manual) { T.deployAt = null; T.moveAt = Math.max(T.moveAt || 0, rs.t + think(rs, side).move); }
+    }
     return true;
   }
 
   // ---------------------------------------------------------------- the tick
   function step(rs, inputs) {
-    var out = [], K = X(), T = R().TICK;
+    var out = [], T = R().TICK;
     if (rs.over) return { rs: rs, events: out };
     // 1. clock
     rs.tick++; rs.t += T;
@@ -291,7 +336,7 @@
         (inputs || []).forEach(function (inp) {
           if (!inp) return;
           if (inp.kind === 'pilot') input(rs, inp, out, true);
-          else if (inp.kind === 'deploy') ev(rs, out, { t: 'rtReject', side: inp.side, kind: 'deploy', why: 'count', card: null, id: null, cls: inp.cls || null, sq: inp.sq || null });
+          else if (inp.kind === 'deploy' || inp.kind === 'endTurn') ev(rs, out, { t: 'rtReject', side: inp.side, kind: inp.kind, why: 'count', card: null, id: null, cls: inp.cls || null, sq: inp.sq || null });
         });
         return { rs: rs, events: out };
       }
@@ -302,22 +347,17 @@
     (inputs || []).slice().sort(function (a, b) {
       return ((a.tick || 0) - (b.tick || 0)) || ((a.side === pri ? 0 : 1) - (b.side === pri ? 0 : 1)) || ((a.seq || 0) - (b.seq || 0));
     }).forEach(function (inp) { input(rs, inp, out, true); });
-    // 3. AI deploy brains
-    SIDES.forEach(function (side) { if (rs.ai[side] && !rs.over) aiDeploy(rs, side, out); });
-    // 4. expiries, landings, returns
-    var landing = [];
-    Object.keys(rs.st).forEach(function (id) { var st = rs.st[id]; if (st.land && st.land <= rs.t) landing.push(id); });
+    // 3. expiries, returns
     H().expire(rs, out);
-    landing.forEach(function (id) { if (pieceOf(rs.s, id)) rs.born[id] = rs.beat.n; });
     Object.keys(rs.born).forEach(function (id) { if (!rs.alive[id]) delete rs.born[id]; });
     returns(rs, out);
-    // 5. elixir
+    // 4. elixir
     elixirTick(rs, out);
-    // 6. the beat queue — the only place a Siege piece or tower acts
-    beatStep(rs, out);
-    // 8. post-scan
+    // 5. the turns — the only place a Siege piece acts (and where the AI / Auto pilot deploys)
+    turnStep(rs, out);
+    // 6. post-scan
     postScan(rs, out);
-    // 9. end checks
+    // 7. end checks
     endChecks(rs, out);
     if (!rs.over) rateCheck(rs, out);
     return { rs: rs, events: out };
@@ -362,79 +402,47 @@
       }
     });
   }
-  function aiDeploy(rs, side, out) {
-    var A = AIS(), st = rs.ai[side], L = X().AI[st.level] || X().AI.veteran, B = X().BEAT;
-    if (!A || rs.phase === 'count') return;
-    var inFight = rs.beat.phase === 'act' && (rs.beat.kind === 'fight' || rs.beat.kind === 'shot') && !B.aiDeployInFight;
-    if (st.pending && L.capReactMs && elixir(rs, side) >= X().ELIXIR.max) st.pending.readyAt = Math.min(st.pending.readyAt, rs.t + L.capReactMs);   // a full bar hurries the hand
-    if (st.pending && rs.t >= st.pending.readyAt && !inFight) {
-      var pd = st.pending; st.pending = null;
-      if (!deployWhy(rs, side, pd.cls, pd.sq)) doDeploy(rs, side, pd.cls, pd.sq, out, false);
-    }
-    if (!st.pending && rs.t >= st.nextThinkAt) {
-      // the pace of the deploy brain: the double-elixir rush (and overtime) scales think / react by rushK; a bar about to cap
-      // (≥ max − capAt) thinks again within capThinkMs and acts within capReactMs, so the AI spends instead of wasting
-      var K = X().ELIXIR, el = elixir(rs, side), k = fastOn(rs) ? (L.rushK || 1) : 1, cap = el >= K.max - (L.capAt == null ? 1 : L.capAt);
-      var think = Math.round(L.thinkMs * k), react = Math.round(L.reactMs * k);
-      if (cap) { think = Math.min(think, L.capThinkMs || think); react = Math.min(react, L.capReactMs || react); }
-      st.nextThinkAt = rs.t + think + Math.round((BC.rng.hash32((rs.cfg.seed ^ 0xA1C4) >>> 0, rs.tick >>> 0, side === 'p1' ? 1 : 2) % 5) * 200 * k);
-      var pick = A.deploy(rs, side, st.level);
-      if (pick) st.pending = { cls: pick.cls, sq: pick.sq, readyAt: rs.t + (pick.urgent ? Math.min(Math.round(L.reactMs / 2), react) : react) };
-    }
-  }
 
-  // ---------------------------------------------------------------- the beat queue (§2.7)
+  // ---------------------------------------------------------------- the turns
   function levelOf(rs, side) { return rs.ai[side] ? rs.ai[side].level : 'auto'; }
-  /** pieces of `side` that may act in slot n: bar full, not held / locked / landing / bound, landed before the slot, not static */
+  /** the think times of an automatic side ({deploy, move} ms): the level's, × rushK in the rush / overtime, + a seeded jitter */
+  function think(rs, side) {
+    var K = X(), lvl = levelOf(rs, side), th = K.TURN.think[lvl] || K.TURN.think.veteran, L = K.AI[lvl] || {};
+    var k = fastOn(rs) ? (L.rushK || 1) : 1, j = (hash32(rs.cfg.seed ^ 0xA1C4, rs.turn.n, side === 'p1' ? 1 : 2) % 5) * (K.TURN.jitterMs || 0);
+    return { deploy: Math.round(th.deploy * k) + j, move: Math.round(th.move * k) };
+  }
+  /** pieces of `side` that may act in turn n: not static, not held by an error, not locked / landing / bound, not born in this turn */
   function eligible(rs, side, n) {
     var s = rs.s, t = rs.t, out = [];
     s.board.forEach(function (p) {
       if (!p || p.side !== side || p.npc || p.cls === 'K' || p.tower) return;
       var b = rs.bars[p.id];
-      if (!b || b.readyAt > t || b.hold > t) return;
+      if (b && b.hold > t) return;
       if (RT().locked(rs, p.id) || RT().landing(rs, p.id) || RT().bound(rs, p.id)) return;
       if (rs.born[p.id] != null && rs.born[p.id] >= n) return;
       out.push(p.id);
     });
     return out;
   }
-  /** a ready tower's shot of `side` → [{id, act, targetId, adj, threat}]. A tower strikes the 8 squares around it (wall defence)
-   *  and its rook lines ≤ TOWER.range with line of sight. Target: adjacent first, then the lines; inside each, an enemy that
-   *  strikes an own tower / the King now first (the most dangerous), then the nearer, the higher value, the lower square */
-  function towerShots(rs, side) {
-    var s = rs.s, out = [], CM = D().COMBAT_M3, A = AIS(), mine = [];
-    s.board.forEach(function (p, i) { if (p && p.side === side && (p.tower || p.cls === 'K')) mine.push(i); });
-    var threat = function (q, j) {
-      if (!A || !A.strikesFrom) return false;
-      for (var k = 0; k < mine.length; k++) if (A.strikesFrom(s, q.tower ? 'T' : q.cls, q.side, j, mine[k])) return true;
-      return false;
-    };
-    Object.keys(rs.towerT).forEach(function (id) {
-      var i = findI(s, id); if (i < 0) return;
-      var p = s.board[i]; if (p.side !== side || rs.towerT[id].readyAt > rs.t) return;
-      var best = null, from = sqOf(s, i);
-      E().rt.targets(s, i).forEach(function (m) {
-        if (m.type !== 'attack') return;
-        var a = { type: 'attack', from: from, to: m.to, id: id };
-        if (H().actWhy(rs, side, a)) return;
-        var j = idx(s, m.to), q = s.board[j], d = E()._.cheb(s, i, j), v = CM.VALUE[q.cls] || 0, adj = d === 1 ? 0 : 1, th = threat(q, j) ? 0 : 1;
-        var c = { d: d, v: v, j: j, adj: adj, th: th, act: a, targetId: q.id };
-        if (!best || adj < best.adj || (adj === best.adj && (th < best.th || (th === best.th && (d < best.d || (d === best.d && (v > best.v || (v === best.v && j < best.j)))))))) best = c;
-      });
-      if (best) out.push({ id: id, act: best.act, targetId: best.targetId, adj: !best.adj, threat: !best.th });
-    });
-    return out;
+  /** is turn n inside the opening truce (no attacks)? */
+  function truce(n) { return n <= (X().TURN.truce || 0); }
+  /** the legal and available actions of piece `id` in turn n (the truce strips the attacks) */
+  function candsOf(rs, id, n) {
+    var l = H().candidates(rs, id);
+    return truce(n) ? l.filter(function (a) { return a.type !== 'attack'; }) : l;
   }
-  /** the ONE action of a slot for `side`: {kind, id, act, by, targetId, oseq?, pk?} | {wait:true} | null */
-  function choose(rs, side, n, out, silent) {
+  function anyMove(rs, side, n) {
+    var el = eligible(rs, side, n);
+    for (var k = 0; k < el.length; k++) if (candsOf(rs, el[k], n).length) return true;
+    return false;
+  }
+  /** the ONE move of a turn for `side`: {kind, id, act, by, targetId, oseq?, keep?, chess?} | null. A player order first (oldest
+   *  first); then, unless ordersOnly (Manual), the side's brain (chess logic) */
+  function choose(rs, side, n, out, ordersOnly) {
     var elig = eligible(rs, side, n), X5 = R(), A = AIS();
-    // 0. a ready tower with a target shoots first (wall defence); a player order then runs on the side's next beat
-    var sh = A ? A.bestShot(rs, side) : null;
-    if (sh) return pickOf(rs, sh.id, sh.act, 'tower', {});
-    // 1. a player order (oldest first)
     var withO = elig.filter(function (id) { return rs.orders[id]; }).sort(function (a, b) { return rs.orders[a].seq - rs.orders[b].seq; });
     for (var k = 0; k < withO.length; k++) {
-      var id = withO[k], cands = H().candidates(rs, id), oa = H().orderAction(rs, id, cands);
+      var id = withO[k], cands = candsOf(rs, id, n), oa = H().orderAction(rs, id, cands);
       if (!oa) continue;
       if (oa.fail) { H().endOrder(rs, oa.o, 'fail', out); continue; }
       if (oa.blocked) {
@@ -445,116 +453,170 @@
       oa.o.blockedAt = null;
       return pickOf(rs, id, oa.act, 'order', { oseq: oa.o.seq, keep: !!oa.keep });
     }
-    if (RT().pilot(rs, side)) {
-      // 2. Auto: the side's brain picks the single best of its pieces' picks
-      var b = A ? A.beat(rs, side, levelOf(rs, side), { eligible: elig, n: n }) : null;
-      if (b) return pickOf(rs, b.id, b.act, b.by || (b.kind === 'shot' ? 'tower' : 'brain'), {});
-      return null;
-    }
-    // 3. Manual: wait for an order if some piece could act
-    if (silent) return null;
-    for (var j = 0; j < elig.length; j++) if (H().candidates(rs, elig[j]).length) return { wait: true };
-    return null;
+    if (ordersOnly || !RT().pilot(rs, side) || !A) return null;
+    var b = A.beat(rs, side, levelOf(rs, side), { eligible: elig, n: n, noAttack: truce(n) });
+    return b ? pickOf(rs, b.id, b.act, b.by || 'brain', { chess: b.chess || null }) : null;
   }
   function pickOf(rs, id, act, by, o) {
-    var s = rs.s, p = pieceOf(s, id), kind = p && p.tower ? 'shot' : (act.type === 'attack' ? 'fight' : 'move');
+    var s = rs.s, kind = act.type === 'attack' ? 'fight' : 'move';
     var q = act.type === 'attack' ? s.board[idx(s, act.to)] : null;
-    return { kind: kind, id: id, act: { type: act.type, from: act.from, to: act.to }, by: by, targetId: q ? q.id : null, oseq: o.oseq == null ? null : o.oseq, keep: !!o.keep };
+    return { kind: kind, id: id, act: { type: act.type, from: act.from, to: act.to }, by: by, targetId: q ? q.id : null, oseq: o.oseq == null ? null : o.oseq, keep: !!o.keep, chess: o.chess || null };
+  }
+  /** a new turn of `side` → turnStart (+ waitOrder for a Manual side); nothing to do at all → an instant pass */
+  function startTurn(rs, side, out) {
+    var B = rs.beat, K = X(), n = B.n + 1, manual = !RT().pilot(rs, side);
+    B.n = n; B.side = side; B.phase = 'turn'; B.next = other(side); B.kind = null; B.actor = null; B.targetId = null; B.from = null; B.to = null;
+    B.by = null; B.act = null; B.oseq = null; B.chess = null; B.startAt = rs.t;
+    var T = rs.turn = turn0();
+    T.n = n; T.side = side; T.phase = 'turn'; T.startAt = rs.t; T.lastAt = rs.t; T.manual = manual;
+    rs.stats[side].turns++;
+    var canDep = canDeployNow(rs, side), hasMove = anyMove(rs, side, n);
+    if (manual) T.maxAt = rs.t + K.TURN.maxMs;
+    else schedule(rs, side, canDep);
+    ev(rs, out, { t: 'turnStart', side: side, n: n, canDeploy: canDep, canMove: hasMove, elixir: elixir(rs, side), manual: manual, maxAt: manual ? T.maxAt : null, truce: truce(n) });
+    if (manual) ev(rs, out, { t: 'waitOrder', side: side, n: n, until: T.maxAt, ms: K.TURN.maxMs });
+    if (!hasMove && !canDep) passTurn(rs, 'noMove', out);
+  }
+  function schedule(rs, side, canDep) {
+    var T = rs.turn, th = think(rs, side), human = !rs.ai[side];
+    if (canDep) { T.deployAt = rs.t + (human ? Math.max(th.deploy, X().TURN.humanDeployMs || 0) : th.deploy); T.moveAt = T.deployAt + th.move; }
+    else { T.deployAt = null; T.moveAt = rs.t + th.move; }
+  }
+  /** the turn ends without a move → pass {side, n, why} + turnEnd; two passes in a row with nothing done → the queue idles */
+  function passTurn(rs, why, out) {
+    var B = rs.beat, T = rs.turn, side = T.side;
+    if (T.phase !== 'turn') return;
+    T.phase = 'done';
+    var st = rs.stats[side]; st.passes++; if (why === 'timeout') st.timeouts++;
+    ev(rs, out, { t: 'pass', side: side, n: T.n, why: why });
+    ev(rs, out, { t: 'turnEnd', side: side, n: T.n, deployed: !!T.deployed, deploy: T.deployed ? Object.assign({}, T.deployed) : null, moved: false, why: why });
+    B.side = null; B.next = other(side);
+    if (T.deployed) { B.passRun = 0; B.phase = 'gap'; B.nextAt = rs.t + X().BEAT.gapMs; return; }
+    B.passRun++;
+    if (B.passRun >= 2) { B.phase = 'idle'; return; }
+    B.phase = 'gap'; B.nextAt = rs.t;
+  }
+  /** one tick of an open turn: Manual waits (orders / endTurn / idle hints / the timeout), Auto deploys then moves on its timers.
+   *  → true when the turn moved on (a beat started or the turn ended) */
+  function turnTick(rs, out) {
+    var T = rs.turn, side = T.side, K = X().TURN, manual = !RT().pilot(rs, side);
+    if (manual !== T.manual) {                                        // the pilot flipped mid-turn
+      T.manual = manual; T.lastAt = rs.t; T.idleN = 0;
+      if (manual) { T.maxAt = rs.t + K.maxMs; T.deployAt = null; T.moveAt = null; ev(rs, out, { t: 'waitOrder', side: side, n: T.n, until: T.maxAt, ms: K.maxMs }); }
+      else { T.maxAt = 0; schedule(rs, side, !T.deployed && canDeployNow(rs, side)); }
+    }
+    if (manual) {
+      var c = choose(rs, side, T.n, out, true);
+      if (c) { startBeat(rs, side, T.n, c, out); return true; }
+      if (!anyMove(rs, side, T.n) && (T.deployed || !canDeployNow(rs, side))) { passTurn(rs, 'noMove', out); return true; }
+      if (rs.t >= T.maxAt) { passTurn(rs, 'timeout', out); return true; }
+      var idleAt = T.lastAt + K.idleHintMs + T.idleN * K.idleEveryMs;
+      if (rs.t >= idleAt) { T.idleN++; ev(rs, out, { t: 'turnIdle', side: side, n: T.n, ms: rs.t - T.lastAt, k: T.idleN, left: Math.max(0, T.maxAt - rs.t) }); }
+      return false;
+    }
+    if (T.deployAt != null && !T.deployed && rs.t >= T.deployAt) {
+      T.deployAt = null;
+      var A = AIS(), lvl = levelOf(rs, side), L = X().AI[lvl] || {};
+      var skip = L.skipDeploy && hash32(rs.cfg.seed ^ 0x5D3F, T.n, side === 'p1' ? 1 : 2) / 4294967296 < L.skipDeploy;
+      var pk = A && !skip ? A.deploy(rs, side, lvl, { avoid: orderLanes(rs, side) }) : null;
+      if (pk && !deployWhy(rs, side, pk.cls, pk.sq)) doDeploy(rs, side, pk.cls, pk.sq, out, false);
+    }
+    if (T.deployAt == null && T.moveAt != null && rs.t >= T.moveAt) {
+      var c2 = choose(rs, side, T.n, out, false);
+      if (c2) { startBeat(rs, side, T.n, c2, out); return true; }
+      passTurn(rs, 'noMove', out);
+      return true;
+    }
+    return false;
+  }
+  /** the squares an Auto deploy must keep free: the line (and the target square) of each pending order of `side`, so the
+   *  pilot never blocks the player's own order */
+  function orderLanes(rs, side) {
+    var s = rs.s, lane = {};
+    Object.keys(rs.orders).forEach(function (id) {
+      var o = rs.orders[id], i = findI(s, id);
+      if (!o || o.side !== side || i < 0) return;
+      var p = s.board[i], ti = o.targetId ? findI(s, o.targetId) : idx(s, o.to);
+      if (ti < 0) return;
+      var a = sqOf(s, i), b = sqOf(s, ti), N = s.size, dc = Math.abs(i % N - ti % N), dr = Math.abs(Math.floor(i / N) - Math.floor(ti / N));
+      lane[b] = true;
+      if (p.cls !== 'N' && (dc === 0 || dr === 0 || dc === dr)) beatPath(rs, a, b, p.cls).forEach(function (q) { lane[q] = true; });
+    });
+    return lane;
   }
   function startBeat(rs, side, n, c, out) {
-    var B = rs.beat, KB = beatKnobs(), p = pieceOf(rs.s, c.id);
+    var B = rs.beat, KB = beatKnobs(), p = pieceOf(rs.s, c.id), T = rs.turn;
     var path = c.kind === 'move' ? beatPath(rs, c.act.from, c.act.to, p ? p.cls : null) : [];
     var dur = c.kind === 'move' ? moveDur(path.length) : KB.fightMs;
     B.n = n; B.side = side; B.phase = 'cue'; B.kind = c.kind; B.actor = c.id; B.targetId = c.targetId; B.from = c.act.from; B.to = c.act.to;
-    B.by = c.by; B.act = c.act; B.oseq = c.oseq; B.keep = c.keep;
-    B.startAt = rs.t; B.actAt = rs.t + KB.cueMs; B.endAt = B.actAt + dur; B.nextAt = B.endAt + KB.gapMs; B.waitUntil = 0;
+    B.by = c.by; B.act = c.act; B.oseq = c.oseq; B.keep = c.keep; B.chess = c.chess || null;
+    B.startAt = rs.t; B.actAt = rs.t + KB.cueMs; B.endAt = B.actAt + dur; B.nextAt = B.endAt + KB.gapMs;
     B.next = other(side); B.passRun = 0;
+    T.phase = 'move';
     if (c.kind === 'move') rs.resv[c.act.to] = Math.max(rs.resv[c.act.to] || 0, B.endAt);
     ev(rs, out, { t: 'beatStart', side: side, n: n, actor: c.id, kind: c.kind, by: c.by, from: c.act.from, to: c.act.to, path: path,
-      targetId: c.targetId, cueMs: KB.cueMs, durMs: dur, actAt: B.actAt, endAt: B.endAt });
-  }
-  function doPass(rs, side, n, why, out) {
-    var B = rs.beat;
-    B.n = n; B.side = side; B.kind = null; B.actor = null; B.targetId = null; B.from = null; B.to = null; B.by = null; B.act = null; B.oseq = null;
-    B.next = other(side); B.passRun++; B.waitUntil = 0;
-    ev(rs, out, { t: 'pass', side: side, n: n, why: why });
-    if (B.passRun >= 2) { B.phase = 'idle'; B.side = null; return false; }
-    return true;
-  }
-  /** opens the slot of `side` (a new n): a pick → beatStart; Manual with something to do → waitOrder; nothing → pass + the other side */
-  function open(rs, side, out) {
-    for (var g = 0; g < 3; g++) {
-      var n = rs.beat.n + 1, c = choose(rs, side, n, out, false);
-      if (c && c.act) { startBeat(rs, side, n, c, out); return; }
-      if (c && c.wait) {
-        var B = rs.beat, KB = beatKnobs();
-        B.n = n; B.side = side; B.phase = 'wait'; B.kind = null; B.actor = null; B.targetId = null; B.from = null; B.to = null; B.by = null; B.act = null;
-        B.startAt = rs.t; B.waitUntil = rs.t + KB.waitMs; B.next = other(side); B.passRun = 0;
-        ev(rs, out, { t: 'waitOrder', side: side, n: n, until: B.waitUntil, ms: KB.waitMs });
-        return;
-      }
-      if (!doPass(rs, side, n, 'nothing', out)) return;
-      side = other(side);
-    }
+      targetId: c.targetId, cueMs: KB.cueMs, durMs: dur, actAt: B.actAt, endAt: B.endAt, chess: c.chess ? c.chess.tag : null });
   }
   function releaseCue(rs) {
     var B = rs.beat;
     if (B.kind === 'move' && B.to && rs.resv[B.to] === B.endAt) delete rs.resv[B.to];
+  }
+  function chessNote(rs, side, ch) {
+    if (!ch) return;
+    var c = rs.stats[side].chess;
+    if (ch.hang) c.hang++;
+    if (ch.saved) c.saved++;
+    if (ch.badAvoided) c.badAvoided++;
+    if (ch.see != null && ch.capture) { if (ch.see < 0) { if (ch.tag !== 'king') c.badMade++; } else if (ch.free) c.freeCaps++; else if (ch.see > 0) c.winCaps++; else c.evenCaps++; }
+    if (ch.tag === 'king') c.kingDef++;
   }
   function act(rs, out) {
     var B = rs.beat, s = rs.s, side = B.side, ok = false;
     releaseCue(rs);
     var i = findI(s, B.actor), p = i >= 0 ? s.board[i] : null;
     if (p && sqOf(s, i) === B.from && !RT().locked(rs, p.id) && !RT().landing(rs, p.id) && !RT().bound(rs, p.id) && !rs.s.over) {
-      if (B.kind === 'shot') {
-        var q = s.board[idx(s, B.to)];
-        var legal = q && q.id === B.targetId && !H().actWhy(rs, side, B.act) && E().rt.targets(s, i).some(function (m) { return m.type === 'attack' && m.to === B.to; });
-        if (legal && H().applyE(rs, { type: 'attack', from: B.from, to: B.to }, side, out)) {
-          ok = true;
-          if (rs.towerT[B.actor]) rs.towerT[B.actor].readyAt = rs.t + X().TOWER.everyMs;
-        }
-      } else {
-        var c = H().candidates(rs, p.id).filter(function (a) { return a.type === B.act.type && a.to === B.act.to; })[0];
-        if (c && (B.kind !== 'fight' || (s.board[idx(s, B.to)] && s.board[idx(s, B.to)].id === B.targetId))) {
-          var o = B.by === 'order' && rs.orders[p.id] && rs.orders[p.id].seq === B.oseq ? rs.orders[p.id] : null;
-          var pk = B.by === 'order' ? { act: c, manual: true, o: o, keep: !!B.keep } : { act: c, brain: true };
-          ok = H().doAct(rs, side, p.id, pk, out);
-        }
+      var c = candsOf(rs, p.id, B.n).filter(function (a) { return a.type === B.act.type && a.to === B.act.to; })[0];
+      if (c && (B.kind !== 'fight' || (s.board[idx(s, B.to)] && s.board[idx(s, B.to)].id === B.targetId))) {
+        var o = B.by === 'order' && rs.orders[p.id] && rs.orders[p.id].seq === B.oseq ? rs.orders[p.id] : null;
+        var pk = B.by === 'order' ? { act: c, manual: true, o: o, keep: !!B.keep } : { act: c, brain: true };
+        ok = H().doAct(rs, side, p.id, pk, out);
       }
     }
     if (ok) {
       B.phase = 'act';
+      rs.turn.moved = true; rs.stats[side].moved++;
+      if (B.by !== 'order') chessNote(rs, side, B.chess);
       if (B.kind === 'move') rs.resv[B.to] = Math.max(rs.resv[B.to] || 0, B.endAt);
     } else {
       B.phase = 'gap'; B.nextAt = rs.t;
       ev(rs, out, { t: 'beatEnd', side: side, n: B.n, actor: B.actor, kind: B.kind, result: 'stale', nextAt: B.nextAt });
+      endTurn(rs, 'stale', out);
     }
   }
-  function beatStep(rs, out) {
+  function endTurn(rs, why, out) {
+    var T = rs.turn;
+    if (T.phase === 'done' || T.phase === 'none') return;
+    T.phase = 'done';
+    ev(rs, out, { t: 'turnEnd', side: T.side, n: T.n, deployed: !!T.deployed, deploy: T.deployed ? Object.assign({}, T.deployed) : null, moved: !!T.moved, why: why });
+  }
+  function turnStep(rs, out) {
     var B = rs.beat;
-    for (var g = 0; g < 6 && !rs.over && !rs.s.over; g++) {
-      if (B.phase === 'gap') { if (rs.t < B.nextAt) return; open(rs, B.next, out); if (B.phase !== 'gap') return; continue; }
+    for (var g = 0; g < 8 && !rs.over && !rs.s.over; g++) {
+      if (B.phase === 'gap') { if (rs.t < B.nextAt) return; startTurn(rs, B.next, out); continue; }
+      if (B.phase === 'turn') { if (!turnTick(rs, out)) return; continue; }
       if (B.phase === 'cue') { if (rs.t < B.actAt) return; act(rs, out); if (B.phase === 'act') return; continue; }
       if (B.phase === 'act') {
         if (rs.t < B.endAt) return;
         B.phase = 'gap'; B.nextAt = B.endAt + beatKnobs().gapMs;
         ev(rs, out, { t: 'beatEnd', side: B.side, n: B.n, actor: B.actor, kind: B.kind, result: 'done', nextAt: B.nextAt });
+        endTurn(rs, 'move', out);
         continue;
       }
-      if (B.phase === 'wait') {
-        var side = B.side;
-        if (RT().pilot(rs, side)) { B.n--; open(rs, side, out); return; }       // switched to Auto: the same slot, picked again
-        var c = choose(rs, side, B.n, out, true);
-        if (c && c.act) { startBeat(rs, side, B.n, c, out); return; }
-        if (rs.t < B.waitUntil) return;
-        if (doPass(rs, side, B.n, 'noOrder', out)) open(rs, other(side), out);
-        return;
-      }
       if (B.phase === 'idle') {
+        // both sides passed with nothing to do: the next side that can act (a move, or a deploy it can pay) opens a turn
         var first = B.next, sides = [first, other(first)];
         for (var k = 0; k < 2; k++) {
-          var c2 = choose(rs, sides[k], B.n + 1, out, true);
-          if (c2 && c2.act) { startBeat(rs, sides[k], B.n + 1, c2, out); return; }
+          if (anyMove(rs, sides[k], B.n + 1) || canDeployNow(rs, sides[k])) { B.passRun = 0; startTurn(rs, sides[k], out); break; }
         }
         return;
       }
@@ -562,35 +624,21 @@
     }
   }
 
-  // ---------------------------------------------------------------- post-scan: towers, kings, falls, first blood, score
+  // ---------------------------------------------------------------- post-scan: King blows, falls, first blood, score, overtime
   function postScan(rs, out) {
     var s = rs.s, add = [], K = X(), n0 = out.length;
+    var gms = K.KING.graceMs;
     for (var k = 0; k < n0; k++) {
       var e = out[k];
+      // the Siege King's shield after a landed blow (KING.graceMs, the V5 value in overtime): rt set it, the event carries the new end
+      if (gms && rs.phase !== 'ot' && ((e.t === 'rtKingHit' && e.hp > 0) || (e.t === 'rtStatus' && e.st === 'grace' && e.on))) {
+        var gs = e.t === 'rtKingHit' ? e.side : (pieceOf(s, e.id) || {}).side;
+        if (gs && rs.grace[gs] > rs.t) { rs.grace[gs] = Math.max(rs.grace[gs], e.at + gms); if (e.t === 'rtKingHit') e.graceUntil = rs.grace[gs]; else e.until = rs.grace[gs]; }
+      }
       if (e.t !== 'rtFight') continue;
       var atkSide = e.side, defSide = other(atkSide);
-      if (rs.towerT[e.attId]) add.push({ t: 'sgShot', side: atkSide, towerId: e.attId, from: e.from, to: e.to, targetId: e.defId, fightId: e.fightId });
-      if (rs.towerT[e.defId] && e.dmgDef > 0) {
-        rs.stats[atkSide].towerHits++;
-        if (e.killedDef) {
-          rs.stats[atkSide].towerKills++;
-          var cap = K.ELIXIR.max * K.ELIXIR.regenMs, before = elixir(rs, defSide);
-          rs.elix[defSide] = Math.min(cap, rs.elix[defSide] + K.TOWER.fallElixir * K.ELIXIR.regenMs);
-          var gained = elixir(rs, defSide) - before;            // the whole pips really added: 0 when the bar was already full
-          add.push({ t: 'sgTowerDown', side: defSide, id: e.defId, sq: e.to, by: atkSide, attId: e.attId, fightId: e.fightId, elixir: K.TOWER.fallElixir, gained: gained, left: towersUp(s, defSide) });
-          add.push({ t: 'sgElixir', side: defSide, delta: gained, gained: gained, nominal: K.TOWER.fallElixir, capped: gained < K.TOWER.fallElixir, value: elixir(rs, defSide), reason: 'towerFall' });
-          delete rs.towerT[e.defId];
-        } else {
-          var tp = pieceOf(s, e.defId);
-          add.push({ t: 'sgTowerHit', side: defSide, id: e.defId, sq: e.to, hp: tp ? tp.hp : 0, maxHp: tp ? tp.maxHp : K.TOWER.hp, by: atkSide, attId: e.attId, fightId: e.fightId });
-        }
-        if (rs.phase === 'ot' && !rs.otWinner) rs.otWinner = atkSide;
-      }
-      if (e.defCls === 'K' && e.dmgDef > 0) {
-        rs.stats[atkSide].kingBlows++;
-        if (rs.phase === 'ot' && !rs.otWinner) rs.otWinner = atkSide;
-      }
-      if (!rs.firstBlood && (e.killedDef || e.killedAtt)) {
+      if (e.defCls === 'K' && e.dmgDef > 0) { rs.stats[atkSide].kingBlows++; if (e.killedDef) rs.stats[atkSide].kingKill++; }
+      if (!rs.firstBlood && (e.killedDef || e.killedAtt) && !(e.killedDef && e.defCls === 'K')) {
         rs.firstBlood = e.killedDef ? atkSide : defSide;
         add.push({ t: 'sgFirstBlood', side: rs.firstBlood, id: e.killedDef ? e.attId : e.defId, victimId: e.killedDef ? e.defId : e.attId });
       }
@@ -602,7 +650,6 @@
     Object.keys(rs.alive).forEach(function (id) {
       if (now[id]) return;
       var cls = rs.alive[id], victimSide = id.slice(0, 2), killer = other(victimSide), uid = rs.deployed[id];
-      if (rs.towerT[id]) delete rs.towerT[id];
       if (uid) {
         var u = null;
         rs.reserve[victimSide].forEach(function (x) { if (x.uid === uid) u = x; });
@@ -613,7 +660,7 @@
           ev(rs, out, { t: 'sgFall', side: victimSide, id: id, cls: u.cls, uid: uid, returnAt: u.backAt });
         }
       }
-      if (cls !== 'K' && !isTowerId(rs, id)) {
+      if (cls !== 'K') {
         rs.eaten[killer].n++;
         rs.eaten[killer].value += K.MATERIAL[cls] || 0;
       }
@@ -623,10 +670,15 @@
     SIDES.forEach(function (side) { rs.catchUp[side] = rs.eaten[other(side)].value - rs.eaten[side].value >= K.CATCHUP.gap; });
     var key = scoreKey(rs);
     if (key !== rs.sgScore) { rs.sgScore = key; var sc = JSON.parse(key); ev(rs, out, { t: 'sgScore', p1: sc.p1, p2: sc.p2 }); }
+    // overtime: the first side ahead on the tiebreak (King HP, then material) wins
+    if (rs.phase === 'ot' && !rs.otWinner) { var w = leader(rs); if (w) rs.otWinner = w.side; }
   }
-  function isTowerId(rs, id) {
-    var side = id.slice(0, 2), N = rs.s.size;
-    return X().LINEUP.towers.some(function (f) { return id === side + '-' + f + (side === 'p1' ? '1' : String(N)); });
+  /** who leads the time tiebreak: {side, by:'king'|'eaten'} | null (level) */
+  function leader(rs) {
+    var sc = score(rs);
+    if (sc.p1.kingHp !== sc.p2.kingHp) return { side: sc.p1.kingHp > sc.p2.kingHp ? 'p1' : 'p2', by: 'king' };
+    if (sc.p1.eatenValue !== sc.p2.eatenValue) return { side: sc.p1.eatenValue > sc.p2.eatenValue ? 'p1' : 'p2', by: 'eaten' };
+    return null;
   }
 
   // ---------------------------------------------------------------- end of the match
@@ -634,18 +686,14 @@
     if (rs.over) return;
     var s = rs.s, C = X().CLOCK, cm = clockMs(rs);
     if (s.over) { finish(rs, out, s.over.winner || null, s.over.reason === 'surrender' ? 'surrender' : 'regicide'); return; }
-    var t1 = towersUp(s, 'p1'), t2 = towersUp(s, 'p2');
-    if (t1 === 0 || t2 === 0) { finish(rs, out, t1 === 0 ? 'p2' : 'p1', 'towers'); return; }
     if (rs.phase === 'ot') {
       if (rs.otWinner) { finish(rs, out, rs.otWinner, 'ot'); return; }
       if (rs.t >= cm + C.otMs) finish(rs, out, null, 'draw');
       return;
     }
     if (rs.t >= cm) {
-      var sc = score(rs);
-      if (sc.p1.towers !== sc.p2.towers) { finish(rs, out, sc.p1.towers > sc.p2.towers ? 'p1' : 'p2', 'timeTowers'); return; }
-      if (sc.p1.kingHp !== sc.p2.kingHp) { finish(rs, out, sc.p1.kingHp > sc.p2.kingHp ? 'p1' : 'p2', 'timeKing'); return; }
-      if (sc.p1.eaten !== sc.p2.eaten) { finish(rs, out, sc.p1.eaten > sc.p2.eaten ? 'p1' : 'p2', 'timeEaten'); return; }
+      var w = leader(rs);
+      if (w) { finish(rs, out, w.side, w.by === 'king' ? 'timeKing' : 'timeEaten'); return; }
       rs.phase = 'ot'; rs.otWinner = null;
       SIDES.forEach(function (side) { rs.grace[side] = Math.min(rs.grace[side] || 0, rs.t); });   // sudden death: no King shield carries over
       ev(rs, out, { t: 'sgPhase', phase: 'ot' });
@@ -658,26 +706,28 @@
       ev(rs, out, { t: 'beatEnd', side: B.side, n: B.n, actor: B.actor, kind: B.kind, result: 'cut', nextAt: 0 });
     }
     var holdMs = B.phase === 'act' ? Math.max(0, B.endAt - rs.t) : 0;
+    if (rs.turn.phase === 'turn' || rs.turn.phase === 'move') endTurn(rs, 'over', out);
     B.phase = 'over';
     rs.phase = 'over';
     var sc = score(rs), draw = !winner;
     rs.over = { winner: winner || null, draw: draw, reason: reason, t: rs.t,
-      towers: { p1: sc.p1.towers, p2: sc.p2.towers }, kingHp: { p1: sc.p1.kingHp, p2: sc.p2.kingHp },
+      kingHp: { p1: sc.p1.kingHp, p2: sc.p2.kingHp }, kingKill: reason === 'regicide',
       eaten: { p1: sc.p1.eaten, p2: sc.p2.eaten }, eatenValue: { p1: sc.p1.eatenValue, p2: sc.p2.eatenValue },
-      firstBlood: rs.firstBlood, late: rs.t >= cm - 60000 || ['timeTowers', 'timeKing', 'timeEaten', 'ot', 'draw'].indexOf(reason) >= 0, holdMs: holdMs };
+      firstBlood: rs.firstBlood, late: rs.t >= cm - 60000 || ['timeKing', 'timeEaten', 'ot', 'draw'].indexOf(reason) >= 0, holdMs: holdMs,
+      turns: rs.turn.n };
     SIDES.forEach(function (side) {
       var st = rs.stats[side];
       st.wasted = r1(rs.wasted[side] / K.ELIXIR.regenMs);
       st.fullMs = rs.fullMs[side];
-      st.decisions = st.deploys + st.orders + st.pilotFlips;
+      st.decisions = st.deploys + st.orders + st.pilotFlips + st.endTurns;
     });
     if (!s.over) s.over = { winner: winner || null, draw: draw, reason: 'siege', siege: reason, score: E().rt.score(s) };
     if (reason !== 'surrender') SIDES.forEach(function (side) {
       if (rs.ai[side] && R().EMOTE) { rs.emo[side] = rs.t; ev(rs, out, { t: 'rtEmote', side: side, key: winner === side ? 'haha' : 'wp', ai: true }); }
     });
     var o = rs.over;
-    ev(rs, out, { t: 'sgEnd', winner: o.winner, draw: o.draw, reason: o.reason, ms: o.t, towers: o.towers, kingHp: o.kingHp, eaten: o.eaten,
-      eatenValue: o.eatenValue, firstBlood: o.firstBlood, late: o.late, holdMs: o.holdMs, stats: rs.stats });
+    ev(rs, out, { t: 'sgEnd', winner: o.winner, draw: o.draw, reason: o.reason, ms: o.t, kingHp: o.kingHp, kingKill: o.kingKill, eaten: o.eaten,
+      eatenValue: o.eatenValue, firstBlood: o.firstBlood, late: o.late, holdMs: o.holdMs, turns: o.turns, stats: rs.stats });
   }
   /** a side gives up (☰ Quit and the ⚑ flag both use it; Quit = a loss) */
   function surrender(rs, side) {
@@ -714,27 +764,37 @@
     return rs;
   }
   function hash(rs) {
-    var s = rs.s, board = [], b = rs.beat;
+    var s = rs.s, board = [], b = rs.beat, T = rs.turn;
     s.board.forEach(function (p, i) { if (p) board.push([i, p.id, p.cls, p.side, p.hp]); });
     var str = RT().canon({ t: rs.t, ph: rs.phase, board: board, bars: rs.bars, lock: rs.lock, resv: rs.resv, st: rs.st, gr: rs.grace, or: rs.orders, ho: rs.hold,
-      el: rs.elix, tk: rs.tokens, rsv: rs.reserve, dep: rs.deployed, tw: rs.towerT, ea: rs.eaten, ai: rs.ai, pi: rs.pilot, ply: s.ply,
-      bt: [b.n, b.side, b.next, b.phase, b.kind, b.actor, b.actAt, b.endAt, b.nextAt, b.waitUntil, b.passRun], born: rs.born,
+      el: rs.elix, tk: rs.tokens, rsv: rs.reserve, dep: rs.deployed, ea: rs.eaten, ai: rs.ai, pi: rs.pilot, ply: s.ply,
+      bt: [b.n, b.side, b.next, b.phase, b.kind, b.actor, b.actAt, b.endAt, b.nextAt, b.passRun], born: rs.born,
+      tn: [T.n, T.side, T.phase, T.deployed ? T.deployed.id : null, T.moved, T.deployAt, T.moveAt, T.maxAt, T.lastAt, T.idleN],
       over: rs.over ? [rs.over.winner, rs.over.reason] : null });
     var h = 0x811C9DC5;
     for (var k = 0; k < str.length; k++) { h ^= str.charCodeAt(k); h = Math.imul(h, 0x01000193) >>> 0; }
     return ('0000000' + h.toString(16)).slice(-8);
+  }
+  /** Siege readiness for the UI ring: 1 when the piece could act in its side's next turn (not landing / locked / bound / static) */
+  function ready(rs, id) {
+    var p = pieceOf(rs.s, id);
+    if (!p || p.cls === 'K' || p.tower) return 0;
+    if (RT().locked(rs, id) || RT().landing(rs, id) || RT().bound(rs, id)) return 0;
+    var T = rs.turn;
+    if (T.side === p.side && T.phase === 'turn' && rs.born[id] != null && rs.born[id] >= T.n) return 0;
+    return 1;
   }
 
   var API = {
     create: create, step: step, run: run, replay: replay, hash: hash, validate: validate, surrender: surrender,
     elixir: elixir, elixirFrac: elixirFrac, rate: rate, reserveOf: reserveOf, costOf: costOf, legalDeploySquares: legalDeploySquares,
     deployWhy: deployWhy, attacked: attacked, towers: towers, king: king, score: score, clock: clock, isStatic: isStatic, result: result,
-    beat: beat, beatKnobs: beatKnobs, beatPath: beatPath,
-    ready: function (rs, id) { return RT().ready(rs, id); }, orderFor: function (rs, id) { return RT().orderFor(rs, id); },
+    beat: beat, turn: turn, beatKnobs: beatKnobs, beatPath: beatPath, canDeploy: canDeployNow, leader: leader,
+    ready: ready, orderFor: function (rs, id) { return RT().orderFor(rs, id); },
     orderKind: function (rs, id, sq) { return RT().orderKind(rs, id, sq); }, pilot: function (rs, side) { return RT().pilot(rs, side); },
     landing: function (rs, id) { return RT().landing(rs, id); }, locked: function (rs, id) { return RT().locked(rs, id); },
-    SIDES: SIDES, other: other,
-    _: { eligible: eligible, towerShots: towerShots, choose: choose, squareWhy: squareWhy, readyUnits: readyUnits, onBoard: onBoard, towersUp: towersUp }
+    SIDES: SIDES, other: other, CLS: CLS,
+    _: { eligible: eligible, choose: choose, squareWhy: squareWhy, readyUnits: readyUnits, onBoard: onBoard, anyMove: anyMove, think: think }
   };
   return { siege: API };
 });
