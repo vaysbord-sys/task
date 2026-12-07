@@ -1,6 +1,6 @@
 /* TIMURAJI · Battle Chess — ai-siege.js (BC.ai.siege): the brains of the V6 «Осада» / Siege mode (js/siege.js).
  *   attackMap(rs, side) → Uint8Array(64)   squares `side` could strike now (pawns diagonally forward, knights, bishops ≤ RT_V5
- *                              BISHOP.range, queens full slide, towers rook lines ≤ 3; sliders stop at the first piece and count its
+ *                              BISHOP.range, queens full slide, towers the 8 squares around + rook lines ≤ 3; sliders stop at the first piece and count its
  *                              square; landing pieces count; Kings never count) — the deploy rule and every brain use it
  *   piece(rs, id, level, cands, o) → {act, score} | null   one piece's best action (exact engine odds), roles: pawns hold / advance
  *                              the line, knights seek a flank and the towers, bishops keep distance and volley, the queen hunts the
@@ -63,6 +63,7 @@
     var add = function (cc, rr) { if (cc >= 0 && rr >= 0 && cc < N && rr < N) fn(rr * N + cc); };
     if (p.cls === 'P') { var dir = p.side === 'p1' ? 1 : -1; add(c - 1, r + dir); add(c + 1, r + dir); return; }
     if (p.cls === 'N') { KN.forEach(function (d) { add(c + d[0], r + d[1]); }); return; }
+    if (p.tower) DG.forEach(function (d) { add(c + d[0], r + d[1]); });    // a tower's wall defence: the 4 diagonal neighbours too
     var dirs = p.cls === 'B' ? DG : (p.cls === 'R' ? OR : K8), lim = p.tower ? trange() : (p.cls === 'B' ? br() : N);
     for (var d = 0; d < dirs.length; d++) for (var k = 1; k <= lim; k++) {
       var cc = c + dirs[d][0] * k, rr = r + dirs[d][1] * k;
@@ -99,6 +100,7 @@
     var diag = Math.abs(dc) === Math.abs(dr), orth = dc === 0 || dr === 0;
     if (cls === 'B' && (!diag || ad > br())) return false;
     if (cls === 'R' && !orth) return false;
+    if (cls === 'T' && diag && ad === 1) return true;                   // a tower strikes all 8 squares around it
     if (cls === 'T' && (!orth || ad > trange())) return false;
     if (cls === 'Q' && !diag && !orth) return false;
     var sc = Math.sign(dc), sr = Math.sign(dr);
@@ -106,10 +108,11 @@
     return true;
   }
   function covers(s, a, b) { var p = s.board[a]; return !!p && strikesFrom(s, p.tower ? 'T' : p.cls, p.side, a, b); }
-  function risk(M, side, opp, i, selfCover) {
+  /** 0..1 danger of square i for `side`; a square only an enemy tower reaches is scaled by towerFear (BRAIN or the level's) */
+  function risk(M, side, opp, i, selfCover, tf) {
     var a = M[opp][i]; if (!a) return 0;
-    var d = M[side][i] - (selfCover ? 1 : 0);
-    return d <= 0 ? 1 : (a > d ? 0.5 : 0.15);
+    var d = M[side][i] - (selfCover ? 1 : 0), r = d <= 0 ? 1 : (a > d ? 0.5 : 0.15);
+    return tf != null && a === 1 && M.tw[opp][i] ? r * tf : r;
   }
 
   // ---------------------------------------------------------------- objectives and distances
@@ -223,6 +226,7 @@
     var p = s.board[i], side = p.side, opp = other(side), M = counts(s), N = s.size, B = X().BRAIN;
     if (p.cls === 'K' || p.tower) return null;
     var V = val(p), noise = NOISE[level] || 0, u = urgency(rs, side), rk = 1 - 0.75 * u, sk = skill(level), thr = null;
+    var LV = X().AI[level] || {}, tf = LV.towerFear != null ? LV.towerFear : B.towerFear;
     var tg = targetsOf(s, side), wt = weakTower(s, side, i), ek = null;
     tg.forEach(function (t) { if (t.king) ek = t; });
     var goal = p.cls === 'Q' ? (wt ? wt.i : (ek ? ek.i : -1)) : (wt ? wt.i : (ek ? ek.i : -1));
@@ -254,8 +258,8 @@
         var gTo = goal >= 0 ? goalDist(s, p.cls, side, d, goal) : 0, dTo = near(d), rTo = ownRow(N, side, d);
         sc = (B.appr + 0.6 * u + (p.cls === 'Q' ? B.huntQ : 0)) * Math.max(-2, Math.min(2, gNow - gTo));
         if (foes.length && p.cls !== 'P') sc += 0.2 * Math.max(-2, Math.min(2, dNow - dTo));
-        sc -= 0.5 * V * risk(M, side, opp, d, covers(s, i, d)) * rk;
-        sc += 0.4 * V * risk(M, side, opp, i, false);
+        sc -= 0.5 * V * risk(M, side, opp, d, covers(s, i, d), tf) * rk;
+        sc += 0.4 * V * risk(M, side, opp, i, false, tf);
         if (M.tw[opp][d]) sc -= B.laneRisk * rk * Math.min(V, 3);
         if (guardNeed && ki >= 0 && cheb(N, i, ki) === 1 && cheb(N, d, ki) > 1) sc -= B.guardW;    // the keep guard stays
         var c0 = d % N, r0 = (d - c0) / N;
@@ -357,6 +361,7 @@
     var SGA = SG(), s = rs.s, N = s.size, K = X(), B = K.BRAIN;
     if (!SGA || rs.over || rs.phase === 'count') return [];
     var el = myElixir(rs, side), L = K.AI[level] || K.AI.veteran, keep = L.keep || 0, opp = other(side), sk = skill(level);
+    var pLine = L.pawnLine != null ? L.pawnLine : B.pawnLine;          // a level may keep its own pawn line (Rookie walls up)
     var th = threats(s, side), wt = weakTower(s, side, null), tg = targetsOf(s, side), ki = E()._.kingIdx(s, side), guards = 0;
     if (ki >= 0) s.board.forEach(function (q, j) { if (q && q.side === side && !q.tower && q.cls !== 'K' && cheb(N, j, ki) === 1) guards++; });
     var mine = { P: 0, N: 0, B: 0, Q: 0 }, foeN = 0;
@@ -400,6 +405,9 @@
             if (bs) sc += sk * B.strikeW * Math.min(bs, 5) / 3;
           }
         }
+        // the pawn line: with pawnLine own pawns already up, a non-urgent pawn (not a keep guard) is skipped below 8 elixir — the
+        // brain saves for a knight / bishop / queen instead of walling the middle with 1-elixir pawns (walls stall the siege)
+        if (cls === 'P' && !urgent && pLine != null && mine.P >= pLine && el < 8 && !(ki >= 0 && cheb(N, i, ki) === 1 && guards < (B.guardMin || 0))) return;
         // 4. pacing: keep `keep` elixir unless urgent or the bar is near full
         if (!urgent && el < 8 && el - cost < keep) return;
         out.push({ cls: cls, sq: sq, score: sc, urgent: urgent });

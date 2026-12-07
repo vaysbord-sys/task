@@ -1,8 +1,9 @@
 'use strict';
 /* V6 «Осада» / Siege — the global beat queue (§2.7, AMENDED 2026-12-06): one action at a time. Over full AI-vs-AI runs and the
    fixture run: ≤ 1 live fight, never two rtMove / rtFight in one tick, every action at the actAt of its beatStart, beatStart /
-   beatEnd alternate, durations equal the knobs, sides alternate except across a pass, instant passes, no pass spam; an order
-   beats the brain and a tower shot; a tower shot beats a plain move and loses to a strong attack; deploys take no slot and a
+   beatEnd alternate, durations equal the knobs, sides alternate except across a pass, instant passes, no pass spam; a ready
+   tower shot with a target takes its side's slot first (before an order, the brain or a strong attack) and aims adjacent
+   first (the enemy striking a tower / the King), then its lines; deploys take no slot and a
    new piece never acts in the slot it landed in; the AI holds deploys during a fight; a move's square is reserved; the clock
    can cut a cue. */
 const test = require('node:test');
@@ -116,30 +117,55 @@ test('deploys take no slot, are accepted in any beat phase, and a new piece neve
   assert.ok((phases.cue || 0) + (phases.act || 0) > 0 && (phases.gap || 0) + (phases.act || 0) > 0, JSON.stringify(phases));
 });
 
-test('slot choice: an order beats the brain and a tower shot; on Auto a ready shot beats a plain move and loses to a strong attack', () => {
+test('slot choice: a ready tower shot with a target takes the slot first — before an order and the brain; the order runs next slot', () => {
   // p1: tower c1 sees a p2 pawn on c4; a p1 pawn on a2 can only step forward
   const rs = withSetup({ p1: [{ sq: 'a2', cls: 'P' }], p2: [{ sq: 'c4', cls: 'P' }] }, { seed: 3, ai: { p1: null, p2: null }, human: ['p1', 'p2'] });
   while (rs.phase === 'count') tick(rs);
   const pawn = rs.s.board.find(p => p && p.side === 'p1' && p.cls === 'P').id;
   ready(rs, pawn);
-  const n = rs.beat.n + 1;
-  let c = SG._.choose(rs, 'p1', n, [], true);
+  let c = SG._.choose(rs, 'p1', rs.beat.n + 1, [], true);
   assert.deepEqual([c.kind, c.by, c.id], ['shot', 'tower', 'p1-c1'], 'a ready shot beats a plain move');
-  // an order on the pawn wins
-  const ev = tick(rs, [{ side: 'p1', kind: 'order', id: pawn, to: 'a3' }]);
-  const bs = ev.find(e => e.t === 'beatStart' && e.side === 'p1');
-  if (bs) assert.equal(bs.by, 'order', 'the order took the slot');
-  else { c = SG._.choose(rs, 'p1', rs.beat.n + 1, [], true); assert.equal(c.by, 'order'); }
-  // a piece attack scoring ≥ shot + shotBonus (a blow on a 1-HP King) beats the shot
+  // an order on the pawn: the shot still takes the slot, the order waits (kept) for the side's next slot
+  SG.step(rs, [{ side: 'p1', kind: 'order', id: pawn, to: 'a3', tick: rs.tick + 1, seq: ++SEQ }]);
+  assert.ok(rs.orders[pawn], 'the order is queued');
+  c = SG._.choose(rs, 'p1', rs.beat.n + 1, [], true);
+  assert.deepEqual([c.kind, c.by], ['shot', 'tower'], 'the ready shot comes before the order');
+  rs.towerT['p1-c1'].readyAt = rs.t + 60000;                       // the tower reloads: the order takes the next slot
+  c = SG._.choose(rs, 'p1', rs.beat.n + 1, [], true);
+  assert.deepEqual([c.by, c.id], ['order', pawn]);
+  // even a blow on a 1-HP King waits for the ready shot; once the tower is reloading the queen strikes
   const rs2 = withSetup({ p1: [{ sq: 'd7', cls: 'Q' }], p2: [{ sq: 'c4', cls: 'P' }] }, { seed: 3, ai: { p1: null, p2: null }, human: ['p1', 'p2'] });
   while (rs2.phase === 'count') tick(rs2);
   const q = rs2.s.board.find(p => p && p.side === 'p1' && p.cls === 'Q').id;
   ready(rs2, q);
   rs2.s.board.find(p => p && p.id === 'p2-e8').hp = 1;
   c = SG._.choose(rs2, 'p1', rs2.beat.n + 1, [], true);
+  assert.deepEqual([c.kind, c.id], ['shot', 'p1-c1']);
+  rs2.towerT['p1-c1'].readyAt = rs2.t + 60000;
+  c = SG._.choose(rs2, 'p1', rs2.beat.n + 1, [], true);
   assert.deepEqual([c.kind, c.id, c.targetId], ['fight', q, 'p2-e8']);
-  const sh = A.bestShot(rs2, 'p1');
-  assert.ok(sh, 'a shot was available');
+  // Manual: the same — a ready shot first
+  const rs3 = withSetup({ p1: [{ sq: 'a2', cls: 'P' }], p2: [{ sq: 'c4', cls: 'P' }] }, { seed: 3, ai: { p1: null, p2: null }, human: ['p1', 'p2'], pilot: { p1: false } });
+  while (rs3.phase === 'count') tick(rs3);
+  c = SG._.choose(rs3, 'p1', rs3.beat.n + 1, [], true);
+  assert.deepEqual([c.kind, c.by], ['shot', 'tower']);
+});
+
+test('tower target: adjacent first, then the lines; among adjacent the enemy that strikes an own tower / the King first', () => {
+  // c4 pawn on the line (3 away), b2 knight (adjacent, threatens nothing of p1), d2 pawn (adjacent, strikes c1 and e1)
+  const rs = withSetup({ p2: [{ sq: 'c4', cls: 'P' }, { sq: 'b2', cls: 'N' }, { sq: 'd2', cls: 'P' }] }, { seed: 5, ai: { p1: null, p2: null }, human: ['p1', 'p2'] });
+  while (rs.phase === 'count') tick(rs);
+  let sh = SG._.towerShots(rs, 'p1').find(x => x.id === 'p1-c1');
+  assert.equal(sh.act.to, 'd2'); assert.equal(sh.adj, true); assert.equal(sh.threat, true);
+  // without the threat, the more valuable adjacent knight; without adjacent ones, the line
+  const rs2 = withSetup({ p2: [{ sq: 'c4', cls: 'P' }, { sq: 'b2', cls: 'N' }] }, { seed: 5, ai: { p1: null, p2: null }, human: ['p1', 'p2'] });
+  while (rs2.phase === 'count') tick(rs2);
+  sh = SG._.towerShots(rs2, 'p1').find(x => x.id === 'p1-c1');
+  assert.equal(sh.act.to, 'b2'); assert.equal(sh.adj, true);
+  const rs3 = withSetup({ p2: [{ sq: 'c4', cls: 'P' }] }, { seed: 5, ai: { p1: null, p2: null }, human: ['p1', 'p2'] });
+  while (rs3.phase === 'count') tick(rs3);
+  sh = SG._.towerShots(rs3, 'p1').find(x => x.id === 'p1-c1');
+  assert.equal(sh.act.to, 'c4'); assert.equal(sh.adj, false);
 });
 
 test('a move\'s destination is reserved for deploys during its cue', () => {

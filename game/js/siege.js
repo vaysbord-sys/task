@@ -3,20 +3,23 @@
  * and tools/siege-sim.js call run() headless). Tempo comes from D.RT_V5 through the reused BC.rt helpers (the calm V5b pace);
  * the Siege rules and the beat queue come from D.SIEGE_V6.
  *
- * Rules: each side starts with its King (e1 / e8, never moves, never strikes) and two rook-towers (c / g, 4 HP, 1 HP per landed blow,
- * shoot ≤ 3 squares on their rook lines with +2). Everything else is in a fully visible reserve (8 P, 2 N, 2 B, 1 Q) deployed with
+ * Rules: each side starts with its King (e1 / e8, never moves, never strikes) and two rook-towers (c / g, TOWER.hp, 1 HP per landed
+ * blow, strike the 8 squares around them and ≤ 3 squares on their rook lines with +2; a tower never ranks up or promotes). Everything else is in a fully visible reserve (8 P, 2 N, 2 B, 1 Q) deployed with
  * elixir onto the side's own ranks 1–3 (empty, not attacked). A fallen piece returns to the reserve after RETURN.ms at +1 cost.
  * Win: the enemy King at 0 HP, or both enemy towers down; at the clock: towers, then King HP, then pieces eaten, then a 60 s
  * overtime (first landed blow on a tower / King), then a draw.
  *
  * ONE ACTION AT A TIME (the owner, 2026-12-06): a single global beat queue (beatStep) alternates sides; in a side's slot exactly one
  * piece moves, one piece attacks or one tower shoots (cue → action → gap), or the side waits for an order (Manual) or passes.
+ * A ready tower with a target takes its side's slot first; a player order then runs on the side's next slot.
  * The clock, elixir, landings, returns and DEPLOYS (a free action of either side at any moment) run beside the queue.
  *
  * API: create step run replay hash validate surrender elixir elixirFrac rate reserveOf costOf legalDeploySquares deployWhy attacked
  *      towers king score clock isStatic result beat beatKnobs beatPath, re-exports ready orderFor orderKind pilot landing locked,
  *      SIDES other. Events: the reused V5 rt* events + sgPhase sgDeploy sgElixir sgRate sgShot sgTowerHit sgTowerDown sgFall sgReturn
- *      sgFirstBlood sgScore sgEnd + beatStart beatEnd pass waitOrder (contract §4). A replay = the seed + the human input log. */
+ *      sgFirstBlood sgScore sgEnd + beatStart beatEnd pass waitOrder (contract §4). sgElixir carries gained (the real change of the
+ *      bar in whole pips: 0 for a tower fall on a full bar), nominal (the intended change) and capped; sgTowerDown carries gained.
+ *      A replay = the seed + the human input log. */
 (function (root, factory) {
   var api = factory(root.BC || (typeof require === 'function' ? requireAll() : {}));
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -269,7 +272,7 @@
     var st = rs.stats[side];
     st.deploys++; st.spent += cost; st.plays[cls] = (st.plays[cls] || 0) + 1;
     ev(rs, out, { t: 'sgDeploy', side: side, cls: cls, sq: sq, id: dr.id, uid: u.uid, cost: cost, elixir: elixir(rs, side) });
-    if (cost) ev(rs, out, { t: 'sgElixir', side: side, delta: -cost, value: elixir(rs, side), reason: 'deploy' });
+    if (cost) ev(rs, out, { t: 'sgElixir', side: side, delta: -cost, gained: -cost, nominal: -cost, capped: false, value: elixir(rs, side), reason: 'deploy' });
     tmp.forEach(function (e) { out.push(e); });
     return true;
   }
@@ -363,14 +366,20 @@
     var A = AIS(), st = rs.ai[side], L = X().AI[st.level] || X().AI.veteran, B = X().BEAT;
     if (!A || rs.phase === 'count') return;
     var inFight = rs.beat.phase === 'act' && (rs.beat.kind === 'fight' || rs.beat.kind === 'shot') && !B.aiDeployInFight;
+    if (st.pending && L.capReactMs && elixir(rs, side) >= X().ELIXIR.max) st.pending.readyAt = Math.min(st.pending.readyAt, rs.t + L.capReactMs);   // a full bar hurries the hand
     if (st.pending && rs.t >= st.pending.readyAt && !inFight) {
       var pd = st.pending; st.pending = null;
       if (!deployWhy(rs, side, pd.cls, pd.sq)) doDeploy(rs, side, pd.cls, pd.sq, out, false);
     }
     if (!st.pending && rs.t >= st.nextThinkAt) {
-      st.nextThinkAt = rs.t + L.thinkMs + Math.round((BC.rng.hash32((rs.cfg.seed ^ 0xA1C4) >>> 0, rs.tick >>> 0, side === 'p1' ? 1 : 2) % 5) * 200);
+      // the pace of the deploy brain: the double-elixir rush (and overtime) scales think / react by rushK; a bar about to cap
+      // (≥ max − capAt) thinks again within capThinkMs and acts within capReactMs, so the AI spends instead of wasting
+      var K = X().ELIXIR, el = elixir(rs, side), k = fastOn(rs) ? (L.rushK || 1) : 1, cap = el >= K.max - (L.capAt == null ? 1 : L.capAt);
+      var think = Math.round(L.thinkMs * k), react = Math.round(L.reactMs * k);
+      if (cap) { think = Math.min(think, L.capThinkMs || think); react = Math.min(react, L.capReactMs || react); }
+      st.nextThinkAt = rs.t + think + Math.round((BC.rng.hash32((rs.cfg.seed ^ 0xA1C4) >>> 0, rs.tick >>> 0, side === 'p1' ? 1 : 2) % 5) * 200 * k);
       var pick = A.deploy(rs, side, st.level);
-      if (pick) st.pending = { cls: pick.cls, sq: pick.sq, readyAt: rs.t + (pick.urgent ? Math.round(L.reactMs / 2) : L.reactMs) };
+      if (pick) st.pending = { cls: pick.cls, sq: pick.sq, readyAt: rs.t + (pick.urgent ? Math.min(Math.round(L.reactMs / 2), react) : react) };
     }
   }
 
@@ -389,9 +398,17 @@
     });
     return out;
   }
-  /** a ready tower's shot of `side`: target = the nearest enemy on its lines (ties: higher value, lower square) → [{id, act, targetId}] */
+  /** a ready tower's shot of `side` → [{id, act, targetId, adj, threat}]. A tower strikes the 8 squares around it (wall defence)
+   *  and its rook lines ≤ TOWER.range with line of sight. Target: adjacent first, then the lines; inside each, an enemy that
+   *  strikes an own tower / the King now first (the most dangerous), then the nearer, the higher value, the lower square */
   function towerShots(rs, side) {
-    var s = rs.s, out = [], CM = D().COMBAT_M3;
+    var s = rs.s, out = [], CM = D().COMBAT_M3, A = AIS(), mine = [];
+    s.board.forEach(function (p, i) { if (p && p.side === side && (p.tower || p.cls === 'K')) mine.push(i); });
+    var threat = function (q, j) {
+      if (!A || !A.strikesFrom) return false;
+      for (var k = 0; k < mine.length; k++) if (A.strikesFrom(s, q.tower ? 'T' : q.cls, q.side, j, mine[k])) return true;
+      return false;
+    };
     Object.keys(rs.towerT).forEach(function (id) {
       var i = findI(s, id); if (i < 0) return;
       var p = s.board[i]; if (p.side !== side || rs.towerT[id].readyAt > rs.t) return;
@@ -400,17 +417,21 @@
         if (m.type !== 'attack') return;
         var a = { type: 'attack', from: from, to: m.to, id: id };
         if (H().actWhy(rs, side, a)) return;
-        var j = idx(s, m.to), q = s.board[j], d = E()._.cheb(s, i, j), v = CM.VALUE[q.cls] || 0;
-        if (!best || d < best.d || (d === best.d && (v > best.v || (v === best.v && j < best.j)))) best = { d: d, v: v, j: j, act: a, targetId: q.id };
+        var j = idx(s, m.to), q = s.board[j], d = E()._.cheb(s, i, j), v = CM.VALUE[q.cls] || 0, adj = d === 1 ? 0 : 1, th = threat(q, j) ? 0 : 1;
+        var c = { d: d, v: v, j: j, adj: adj, th: th, act: a, targetId: q.id };
+        if (!best || adj < best.adj || (adj === best.adj && (th < best.th || (th === best.th && (d < best.d || (d === best.d && (v > best.v || (v === best.v && j < best.j)))))))) best = c;
       });
-      if (best) out.push({ id: id, act: best.act, targetId: best.targetId });
+      if (best) out.push({ id: id, act: best.act, targetId: best.targetId, adj: !best.adj, threat: !best.th });
     });
     return out;
   }
   /** the ONE action of a slot for `side`: {kind, id, act, by, targetId, oseq?, pk?} | {wait:true} | null */
   function choose(rs, side, n, out, silent) {
-    var elig = eligible(rs, side, n), X5 = R();
-    // 1. a player order first (oldest first)
+    var elig = eligible(rs, side, n), X5 = R(), A = AIS();
+    // 0. a ready tower with a target shoots first (wall defence); a player order then runs on the side's next beat
+    var sh = A ? A.bestShot(rs, side) : null;
+    if (sh) return pickOf(rs, sh.id, sh.act, 'tower', {});
+    // 1. a player order (oldest first)
     var withO = elig.filter(function (id) { return rs.orders[id]; }).sort(function (a, b) { return rs.orders[a].seq - rs.orders[b].seq; });
     for (var k = 0; k < withO.length; k++) {
       var id = withO[k], cands = H().candidates(rs, id), oa = H().orderAction(rs, id, cands);
@@ -424,16 +445,13 @@
       oa.o.blockedAt = null;
       return pickOf(rs, id, oa.act, 'order', { oseq: oa.o.seq, keep: !!oa.keep });
     }
-    var A = AIS();
     if (RT().pilot(rs, side)) {
-      // 2. Auto: the side's brain picks the single best of its pieces' picks and its ready tower shots
+      // 2. Auto: the side's brain picks the single best of its pieces' picks
       var b = A ? A.beat(rs, side, levelOf(rs, side), { eligible: elig, n: n }) : null;
       if (b) return pickOf(rs, b.id, b.act, b.by || (b.kind === 'shot' ? 'tower' : 'brain'), {});
       return null;
     }
-    // 3. Manual: a ready tower still shoots; else wait for an order if some piece could act
-    var sh = A ? A.bestShot(rs, side) : null;
-    if (sh) return pickOf(rs, sh.id, sh.act, 'tower', {});
+    // 3. Manual: wait for an order if some piece could act
     if (silent) return null;
     for (var j = 0; j < elig.length; j++) if (H().candidates(rs, elig[j]).length) return { wait: true };
     return null;
@@ -556,11 +574,11 @@
         rs.stats[atkSide].towerHits++;
         if (e.killedDef) {
           rs.stats[atkSide].towerKills++;
-          var cap = K.ELIXIR.max * K.ELIXIR.regenMs, before = rs.elix[defSide];
-          rs.elix[defSide] = Math.min(cap, before + K.TOWER.fallElixir * K.ELIXIR.regenMs);
-          var gained = Math.round((rs.elix[defSide] - before) / K.ELIXIR.regenMs);
-          add.push({ t: 'sgTowerDown', side: defSide, id: e.defId, sq: e.to, by: atkSide, attId: e.attId, fightId: e.fightId, elixir: K.TOWER.fallElixir, left: towersUp(s, defSide) });
-          add.push({ t: 'sgElixir', side: defSide, delta: gained, value: elixir(rs, defSide), reason: 'towerFall' });
+          var cap = K.ELIXIR.max * K.ELIXIR.regenMs, before = elixir(rs, defSide);
+          rs.elix[defSide] = Math.min(cap, rs.elix[defSide] + K.TOWER.fallElixir * K.ELIXIR.regenMs);
+          var gained = elixir(rs, defSide) - before;            // the whole pips really added: 0 when the bar was already full
+          add.push({ t: 'sgTowerDown', side: defSide, id: e.defId, sq: e.to, by: atkSide, attId: e.attId, fightId: e.fightId, elixir: K.TOWER.fallElixir, gained: gained, left: towersUp(s, defSide) });
+          add.push({ t: 'sgElixir', side: defSide, delta: gained, gained: gained, nominal: K.TOWER.fallElixir, capped: gained < K.TOWER.fallElixir, value: elixir(rs, defSide), reason: 'towerFall' });
           delete rs.towerT[e.defId];
         } else {
           var tp = pieceOf(s, e.defId);

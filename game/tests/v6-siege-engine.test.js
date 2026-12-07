@@ -26,21 +26,22 @@ const I = (s, sq) => U.sqToIdx(sq, s.size);
 const at = (s, sq) => s.board[I(s, sq)];
 const attack = (s, from, to, side) => E.apply(s, { type: 'attack', from, to, t: 1000 }, { rt: true, side });
 const combat = r => r.events.find(e => e.t === 'combat');
+const TH = D.SIEGE_V6.TOWER.hp;
 
-test('lineup: King e1/e8 and towers c/g on the back ranks (6 pieces), towers carry tower:true with 4 HP / maxHp 4', () => {
+test('lineup: King e1/e8 and towers c/g on the back ranks (6 pieces), towers carry tower:true with TOWER.hp / maxHp', () => {
   const rs = SG.create({ seed: 1 }), s = rs.s;
   const ids = s.board.filter(Boolean).map(p => p.id).sort();
   assert.deepEqual(ids, ['p1-c1', 'p1-e1', 'p1-g1', 'p2-c8', 'p2-e8', 'p2-g8']);
   ['c1', 'g1', 'c8', 'g8'].forEach(sq => {
     const p = at(s, sq);
-    assert.equal(p.tower, true); assert.equal(p.hp, 4); assert.equal(p.maxHp, 4); assert.equal(p.cls, 'R');
+    assert.equal(p.tower, true); assert.equal(p.hp, TH); assert.equal(p.maxHp, TH); assert.equal(p.cls, 'R');
   });
   assert.equal(at(s, 'e1').cls, 'K'); assert.equal(at(s, 'e1').hp, 2);
   assert.ok(!at(s, 'e1').tower);
   assert.equal(s.cfg.rt.siege, true); assert.equal(s.cfg.rt.v, 6);
 });
 
-test('towers never move: targets are attacks only, at most 3 squares away, and lines are blocked', () => {
+test('towers never move: targets are attacks only — the 8 squares around and ≤ 3 squares on the rook lines, lines are blocked', () => {
   // p2 pawns at c3 (2 away), c4 (behind c3), a1 (2 away on the rank); p2 knight at c6 out of range on an open file
   let rs = withSetup({ p2: [{ sq: 'c3', cls: 'P' }, { sq: 'c4', cls: 'P' }, { sq: 'a1', cls: 'P' }] }), s = rs.s;
   let tg = E.rt.targets(s, I(s, 'c1'));
@@ -52,6 +53,17 @@ test('towers never move: targets are attacks only, at most 3 squares away, and l
   assert.deepEqual(E.rt.targets(s, I(s, 'c1')), []);
   rs = withSetup({ p2: [{ sq: 'c4', cls: 'P' }] }); s = rs.s;
   assert.deepEqual(E.rt.targets(s, I(s, 'c1')).map(m => m.to), ['c4']);
+  // wall defence: the 4 diagonal neighbours too (b2, d2), never 2 squares away on a diagonal (a3, e3) or a knight square (d3)
+  rs = withSetup({ p2: [{ sq: 'b2', cls: 'N' }, { sq: 'd2', cls: 'P' }, { sq: 'a3', cls: 'P' }, { sq: 'e3', cls: 'B' }, { sq: 'd3', cls: 'N' }] }); s = rs.s;
+  assert.deepEqual(E.rt.targets(s, I(s, 'c1')).map(m => m.to).sort(), ['b2', 'd2']);
+  assert.ok(E.rt.targets(s, I(s, 'c1')).every(m => m.type === 'attack'));
+  // the Siege attack map (deploy rule, brains) agrees: c1 covers b2 / d2 and the c-file, not d3
+  const M = SG.attacked(rs, 'p1');
+  assert.equal(M[I(s, 'b2')], 1); assert.equal(M[I(s, 'd2')], 1); assert.equal(M[I(s, 'c2')], 1); assert.equal(M[I(s, 'd3')], 0);
+  // a V5 rook (no tower) never gets the diagonal step
+  rs = withSetup({ p2: [{ sq: 'b2', cls: 'N' }] }); s = rs.s;
+  const r1 = at(s, 'c1'); r1.tower = false;
+  assert.ok(!E.rt.targets(s, I(s, 'c1')).some(m => m.to === 'b2'), 'a plain rook has no diagonal reach');
   // every tower of a fresh lineup: no target, never a move
   s = SG.create({ seed: 2 }).s;
   ['c1', 'g1', 'c8', 'g8'].forEach(sq => assert.deepEqual(E.rt.targets(s, I(s, sq)), []));
@@ -65,7 +77,7 @@ test('a tower shot carries the sgTower +2 line, is ranged, and the tower stays o
     assert.ok(c.lines.att.some(l => l.kind === 'sgTower' && l.value === D.SIEGE_V6.TOWER.atk), 'sgTower line');
     assert.equal(c.ranged, true);
     assert.ok(at(s2, 'c1') && at(s2, 'c1').tower, 'the tower stays');
-    assert.equal(at(s2, 'c1').hp, 4, 'a tower shot never hurts the tower');
+    assert.equal(at(s2, 'c1').hp, TH, 'a tower shot never hurts the tower');
     assert.notEqual(c.kind, 'backfire');
     assert.equal(c.dmgAtt, 0);
     if (c.killedDef) { kos++; assert.equal(at(s2, 'c3'), null, 'the victim is gone, nothing moved in'); }
@@ -79,8 +91,8 @@ test('a tower defender loses exactly 1 HP per landed blow (any band), never more
     const rs = withSetup({ p2: [{ sq: 'b2', cls: 'P' }] }, seed);       // a p2 pawn strikes c1 diagonally (forward for p2 = down)
     const r = attack(rs.s, 'b2', 'c1', 'p2'), c = combat(r), t = at(r.state, 'c1');
     assert.ok(t && t.tower, 'the tower still stands after one blow');
-    assert.ok(t.hp === 4 || t.hp === 3, 'hp ' + t.hp);
-    if (t.hp === 3) { hits++; assert.equal(c.dmgDef, 1); } else misses++;
+    assert.ok(t.hp === TH || t.hp === TH - 1, 'hp ' + t.hp);
+    if (t.hp === TH - 1) { hits++; assert.equal(c.dmgDef, 1); } else misses++;
     assert.equal(at(r.state, 'b2') ? at(r.state, 'b2').id : null, c.killedAtt ? null : 'p2-b2', 'the attacker never moves into a tower');
   }
   assert.ok(hits > 0 && misses > 0);
@@ -157,4 +169,44 @@ test('reserveOf during the countdown shows the full reserve (not "back at 0"); d
   assert.deepEqual(r.map(x => x.cls + x.n + ':' + x.cost + ':' + x.back.length), ['P8:1:0', 'N2:3:0', 'B2:3:0', 'Q1:6:0']);
   const st = SG.step(rs, [{ side: 'p1', kind: 'deploy', cls: 'P', sq: 'd3', seq: 1 }]);
   assert.ok(st.events.some(e => e.t === 'rtReject' && e.why === 'count'));
+});
+
+test('a tower never ranks up: no rank / Legend HP / promotion / hero, no rank attack line — even on its 4th kill (verifier repro)', () => {
+  let kos = 0;
+  for (let seed = 1; seed <= 80 && kos < 6; seed++) {
+    const rs = withSetup({ p2: [{ sq: 'c3', cls: 'P', hp: 1 }] }, seed);
+    const t0 = at(rs.s, 'c1'); t0.m3.wins = 3;                      // three kills already: a piece's 4th is rank 4 (Legend)
+    const r = attack(rs.s, 'c1', 'c3', 'p1'), c = combat(r), t = at(r.state, 'c1');
+    assert.ok(!c.lines.att.some(l => l.kind === 'rank'), 'no rank line on a tower shot');
+    if (!c.killedDef) continue;
+    kos++;
+    assert.equal(t.cls, 'R'); assert.equal(t.tower, true); assert.equal(t.maxHp, TH); assert.equal(t.hp, TH);
+    assert.equal(t.m3.rank, 0); assert.ok(!t.m3.promoted && !t.m3.promoDue && t.m3.hist == null && !t.fame);
+    assert.equal(r.state.m3.promo, null);
+    assert.ok(!r.events.some(e => /^(m3rank|m3legend|m3hist|m3bounty|m3promoOffer|m3promo|promote)$/.test(e.t)), r.events.map(e => e.t).join(','));
+  }
+  assert.ok(kos >= 3, 'some K.O. shots ' + kos);
+  // a forced rank (an old save, a cheat) still adds no attack line
+  const rs = withSetup({ p2: [{ sq: 'c3', cls: 'P' }] }, 2);
+  at(rs.s, 'c1').m3.rank = 4;
+  const od = E.odds(rs.s, 'c1', 'c3', {});
+  assert.ok(!od.atk.lines.some(l => l.kind === 'rank'), 'no rank line');
+});
+
+test('full runs with veteran towers (3 wins each at the start): a tower stays a rook-tower all match (verifier promo3 / promo4 repro)', () => {
+  for (let k = 0; k < 12; k++) {
+    const cfg = { seed: 1000 + k * 7919, ai: { p1: null, p2: 'veteran' }, human: ['p1'] };
+    let set = false;
+    SG.run(cfg, { p1: 'realistic' }, null, { noEvents: true, onStep: function (rs, evs) {
+      if (!set) { rs.s.board.forEach(p => { if (p && p.tower) p.m3.wins = 3; }); set = true; }
+      rs.s.board.forEach(p => { if (p && p.tower) { assert.equal(p.cls, 'R', p.id); assert.equal(p.maxHp, TH, p.id); assert.equal(p.m3.rank, 0, p.id); } });
+      evs.forEach(e => {
+        if (e.t === 'rtPromo') assert.ok(!/-(c|g)[18]$/.test(e.id), 'tower promoted ' + e.id);
+        if (e.t === 'beatStart' && e.kind === 'shot') {
+          const a = I(rs.s, e.from), b = I(rs.s, e.to), dc = Math.abs(a % 8 - b % 8), dr = Math.abs((a >> 3) - (b >> 3));
+          assert.ok((dc === 0 || dr === 0) ? Math.max(dc, dr) <= 3 : (dc === 1 && dr === 1), 'shot ' + e.from + '→' + e.to);
+        }
+      });
+    } });
+  }
 });

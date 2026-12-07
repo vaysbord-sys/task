@@ -578,6 +578,12 @@
           if (tgt(t, k, false)) break;
         }
       }
+      if (p.tower) for (let d = 0; d < 4; d++) {                 // V6 Siege: wall defence — a tower also strikes the 4 diagonal neighbours
+        const cc = c + DIAG[d][0], rr = r + DIAG[d][1];
+        if (cc < 0 || rr < 0 || cc >= N || rr >= N) continue;
+        const t = rr * N + cc;
+        if (!TW[t]) tgt(t, 1, false);
+      }
       if (p.cls === 'B' && hasSkill(p, 'longShaft') && canAttack && !adjOnly) {
         const maxD = p.lvl >= 5 ? 3 : 2;
         for (let d = 0; d < 4; d++) {
@@ -2544,7 +2550,10 @@
   const M3_CLS_SKILL = { P: 'spear', N: 'charge', B: 'volley', R: 'ram', K: 'banner' };
   const M3_ZONE = { storm: 1, fog: 2, tsunami: 4 };   // round 4: no Downpour (rain) and no Earthquake          // cell flags: 1 mired · 2 fog · 4 water · 8 telegraph · 16 crack
   function m3Val(p) { return (CM.VALUE[p.cls] || 0) + CM.RANK_VAL * ((p.m3 && p.m3.rank) || 0); }
-  function m3MaxHp(p) { return p.cls === 'K' ? CM.KING.hp : ((p.m3 && p.m3.rank >= 4) ? CM.LEGEND_HP : CM.HP); }
+  function m3MaxHp(p) {
+    if (p.tower) return (D.SIEGE_V6 && D.SIEGE_V6.TOWER.hp) || 4;     // V6 Siege: a tower keeps its own HP, never a Legend's
+    return p.cls === 'K' ? CM.KING.hp : ((p.m3 && p.m3.rank >= 4) ? CM.LEGEND_HP : CM.HP);
+  }
   /** round 4 (owner): a piece wounded by a blow or a spell sits out its side's next turn (💫 dazed); the King never does.
    *  p.m3.dz = the ply of that turn (wounded on its own turn: two plies on, else the next ply). Events never daze. */
   const M3_NODAZE = { storm: 1, quake: 1, gale: 1, wx: 1 };
@@ -2912,7 +2921,7 @@
       }
       if (opts.super) { sup = true; heavy = true; }
     }
-    A('Rank', Math.min(CM.RANK_ATK_MAX, (att.m3 && att.m3.rank) || 0), 'rank');
+    if (!att.tower) A('Rank', Math.min(CM.RANK_ATK_MAX, (att.m3 && att.m3.rank) || 0), 'rank');   // V6 Siege: a tower never ranks
     if (def.cls === 'K' && cornered(s, d)) A('Cornered', CM.CORNERED, 'cornered');
     if (ctx.sk2 === 'charge') A('Charge', CM.SKILL.charge, 'charge');
     if (sup) A('Super', CM.ELIXIR.superAtk, 'super');
@@ -2920,7 +2929,7 @@
     if (att.npc && CM.NPC.atk) A('Wild', CM.NPC.atk, 'npc');                  // round 5: a neutral NPC strikes wild
     if (m3Mired(s, a)) A('Mired', CM.WX.mired, 'mired');
     if (m3Fog(s, a) || m3Fog(s, d)) A('Fog', CM.WX.fog, 'fog');
-    if (def.m3 && def.m3.rank >= 5) Dn('Hero', CM.HISTORIC_DEF, 'rank');
+    if (def.m3 && def.m3.rank >= 5 && !def.tower) Dn('Hero', CM.HISTORIC_DEF, 'rank');
     if (def.cls === 'P' && s.players[def.side].m3.skills.P) {
       const nb = NB(s, d);
       for (let j = 0; j < nb.length; j++) { const q = s.board[nb[j]]; if (q && q !== def && q.side === def.side && q.cls === 'P') { ctx.spear = true; break; } }
@@ -2978,7 +2987,7 @@
   /** the two wheels of a V4 attack: attack types (rank grows Crush / Feint; Special with a full elixir after the chess
    *  minute) and defence types (a wounded defender stands more Open) */
   function m4Wheels(s, att, def) {
-    const r = Math.min(CM4.RANK_MAX, (att.m3 && att.m3.rank) || 0) * CM4.RANK, P = s.players[att.side];
+    const r = att.tower ? 0 : Math.min(CM4.RANK_MAX, (att.m3 && att.m3.rank) || 0) * CM4.RANK, P = s.players[att.side];
     const aw = { crush: CM4.ATK.crush + r, slash: CM4.ATK.slash, feint: CM4.ATK.feint + r };
     if (P && !att.npc && s.m3 && s.m3.phase !== 'chess' && (P.elixir || 0) >= CM.ELIXIR.cost) aw.special = CM4.SPECIAL;
     const dw = Object.assign({}, CM4.DEF);
@@ -3258,6 +3267,7 @@
     return U.shuffle(a, rnd);
   }
   function m3Options(s, p) {
+    if (p.tower) return [];                                       // V6 Siege: a tower is never promoted
     if (p.cls === 'P') return ['B', 'N', 'R'];
     if (p.cls === 'B' || p.cls === 'N' || p.cls === 'R') return m3Queens(s, p.side) < CM.QUEEN_CAP ? ['Q', null] : [];
     return [];
@@ -3273,7 +3283,7 @@
   }
   function m3AddWin(s, i, env) {
     const p = s.board[i];
-    if (!p || !p.m3) return;
+    if (!p || !p.m3 || p.tower) return;                          // V6 Siege: a tower never ranks up, never promotes, never turns hero
     p.m3.wins++;
     const r0 = p.m3.rank, r = Math.min(CM.RANK_MAX, p.m3.wins);
     if (r <= r0) return;
