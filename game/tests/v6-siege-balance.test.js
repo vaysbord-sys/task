@@ -1,7 +1,9 @@
 'use strict';
-/* V6 «Осада» / Siege — the balance gate (tools/siege-sim.js, §5.2). The fast gate (always) runs 30 seeds per row with wide
+/* V6 «Осада» / Siege — the balance gate (tools/siege-sim.js, §5.2). The fast gate (always) runs 90 seeds per row with wide
    bounds; BALANCE=1 node --test tests/v6-siege-balance.test.js runs the long gate: 3 × 150 pooled seeds per row (bases 5 /
-   77777 / 123456) against the full §5.2 targets, plus the Veteran mirror for first blood and the replay check on 20 seeds. */
+   77777 / 123456) against the full §5.2 targets, plus the Veteran mirror for first blood and the replay check on 20 seeds, and
+   the 2026-12-07 targets: first blood ≤ 60 % per level, AI at max < 8 %, ≥ 3 tower shots per side, ≤ 50 % on time and ≥ 15 %
+   by both towers (vs Veteran). */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 require('./load.js');
@@ -10,9 +12,9 @@ const X = require('../js/data.js').data.SIEGE_V6;
 
 const FAST_BASE = 4242;
 
-test('fast gate (30 seeds per row): realistic vs veteran 40–65 %, vs rookie ≥ 65 %, vs warlord 25–50 %; pacing sane; 0 errors', () => {
+test('fast gate (90 seeds per row): realistic vs veteran 40–65 %, vs rookie ≥ 65 %, vs warlord 25–50 %; pacing sane; 0 errors', () => {
   const rows = {};
-  ['rookie', 'veteran', 'warlord'].forEach(ai => { rows[ai] = S.sim(30, 'realistic', ai, FAST_BASE); });
+  ['rookie', 'veteran', 'warlord'].forEach(ai => { rows[ai] = S.sim(90, 'realistic', ai, FAST_BASE); });
   const v = rows.veteran;
   assert.ok(v.winP1 >= 0.40 && v.winP1 <= 0.65, 'vs veteran ' + v.winP1);
   assert.ok(rows.rookie.winP1 >= 0.65, 'vs rookie ' + rows.rookie.winP1);
@@ -53,6 +55,14 @@ test('long gate (BALANCE=1): the §5.2 targets on 3 × 150 pooled seeds', { skip
   const fb = (vet.firstBloodWins + mir.firstBloodWins) / (vet.firstBloodN + mir.firstBloodN);
   assert.ok(fb <= 0.60, 'first blood (realistic vs veteran + the veteran mirror) ' + fb.toFixed(3));
   assert.ok(vet.towersDownMed >= 1, 'towers felled median ' + vet.towersDownMed);
+  // the 2026-12-07 pass: towers defend (wall defence: 8 squares around + the lines), matches end decisively, the AI spends
+  [vet, rook, war].forEach(r => {
+    assert.ok(r.firstBloodWin <= 0.60, r.ai + ' first blood ' + r.firstBloodWin);
+    assert.ok(r.fullShareAi < 0.08, r.ai + ' AI at max ' + r.fullShareAi);
+  });
+  assert.ok(vet.shotsP1 >= 3 && vet.shotsP2 >= 3, 'tower shots per side per match ' + vet.shotsP1 + ' / ' + vet.shotsP2);
+  assert.ok(vet.ends.time <= 0.50, 'ended on time ' + vet.ends.time);
+  assert.ok(vet.ends.towers >= 0.15, 'ended by both towers ' + vet.ends.towers);
   assert.ok(vet.passShare <= 0.25, 'pass share ' + vet.passShare);
   const rp = S.sim(20, 'realistic', 'veteran', 1000, { replay: true });
   assert.equal(rp.replayBad, 0, 'replay hash on 20 seeds');
