@@ -130,6 +130,12 @@
 
   // ---------------------------------------------------------------- dice tables
   function bonus(F) { var B = K().BONUS; F = F | 0; return F <= 0 ? 0 : F >= B.length ? B[B.length - 1] : B[F]; }
+  /** joinCap(F, own, cap) → the largest force ≤ F whose bonus is at most cap above the bonus of the side's own force */
+  function joinCap(F, own, cap) {
+    var lim = bonus(Math.max(0, own)) + cap;
+    while (F > own && bonus(F) > lim) F--;
+    return F;
+  }
   function resOf(a, d, bA, bD) {
     var A = a + bA, D = d + bD;
     if (a === 20 && d === 20) return 0;
@@ -925,6 +931,13 @@
     if (P.mainKind === 'camp') fd += X.POWER.general;
     var rawA = fa, rawD = fd;
     fa = Math.min(cap, fa); fd = Math.min(cap, fd);
+    // r2: joiners add at most JOIN_CAP of bonus over the side's own force (the leader; the defender's main unit / guards /
+    // General) — a swarm helps, it cannot turn any fight into a sure thing
+    if (X.JOIN_CAP != null) {
+      var ownA = power(att, riderOpen), ownD = fd;
+      P.joinD.forEach(function (u) { ownD -= power(u, false); });
+      fa = joinCap(fa, ownA, X.JOIN_CAP); fd = joinCap(fd, ownD, X.JOIN_CAP);
+    }
     return { Fa: fa, Fd: fd, bA: bonus(fa), bD: bonus(fd), spear: spear, open: open, riderOpen: riderOpen, rawA: rawA, rawD: rawD, cap: cap };
   }
   /** greedy helper state of the queued commands before this one (who would have acted / helped) */

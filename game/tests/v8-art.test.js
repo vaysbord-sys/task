@@ -99,7 +99,7 @@ test('V8 art 3: figures — riders mounted, p2 mirrored, HP only when wounded, t
   assert.ok(!/rider|elephant|knight/.test(A.unitArt({ type: 'foot', army: 'maurya', slot: 'N1' })), 'foot never mounted');
   assert.ok(/scale\(-1 1\)/.test(A.token({ type: 'foot', side: 'p2', army: 'maurya', slot: 'P1' })), 'p2 figure mirrored');
   assert.ok(!/scale\(-1 1\)/.test(A.token({ type: 'foot', side: 'p1', army: 'tokugawa', slot: 'P1' })), 'p1 figure not mirrored');
-  assert.ok(/tr8-pennant tr8-p1/.test(A.token({ type: 'cart', side: 'p1' })) && /tr8-pennant tr8-p2/.test(A.token({ type: 'cannon', side: 'p2' })), 'team pennant on the back units (cart, cannon)');
+  assert.ok(/tr8-pennant tr8-p1/.test(A.token({ type: 'cart', side: 'p1' })) && /tr8-pennant tr8-p2/.test(A.token({ type: 'cannon', side: 'p2', gunner: false })), 'team pennant on the back units (cart, the field cannon)');
   assert.ok(!/tr8-pennant/.test(A.token({ type: 'foot', side: 'p1' }) + A.token({ type: 'horse', side: 'p2' }) + A.token({ type: 'guard', side: 'npc' })), 'no pennant on foot, riders or guards (a team-tinted ground shadow instead)');
   assert.ok(A.token({ type: 'horse', hp: 2, hpMax: 2 }).indexOf('tr8-hp') < 0, 'no bar at full hp');
   assert.ok(A.token({ type: 'horse', hp: 1, hpMax: 2 }).indexOf('tr8-hp') > 0, 'bar when wounded');
@@ -110,7 +110,7 @@ test('V8 art 3: figures — riders mounted, p2 mirrored, HP only when wounded, t
   assert.equal(faces(A.token({ type: 'cart', army: 'maurya', men: 2 })), 2, 'two left');
   assert.ok(/tr8-ox/.test(jp) && /tr8-elephant/.test(A.token({ type: 'cart', army: 'maurya' })), 'ox (JP) / elephant (IN)');
   assert.ok(!/boat|sail/i.test(A.token({ type: 'cart' })), 'no boats');
-  assert.equal((A.token({ type: 'cannon', army: 'tokugawa', slot: 'B1' }).match(/<image /g) || []).length, 1, 'one gunner');
+  assert.equal((A.token({ type: 'cannon', army: 'tokugawa', slot: 'B1' }).match(/<image /g) || []).length, 2, 'r2: a crewed gun shows both gunners, one each side');
   assert.equal((A.token({ type: 'cannon', gunner: false }).match(/<image /g) || []).length, 0, 'silenced: no gunner');
   const sel = A.token({ type: 'foot', sel: true });
   assert.ok(/is-sel/.test(sel) && /tr8-glow[^>]*opacity="1"/.test(sel), 'selection = lift class + light pool');

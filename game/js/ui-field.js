@@ -207,8 +207,8 @@
       return true;
     }
     function tryQ(left, top, kind, extra) {
-      var L = Math.max(2, Math.min(W - bw - 2, left));
-      if (Math.abs(L - left) > bw * 0.5 || top < 2 || top + bh > H - 2) return;
+      var E = o.edge || 2, L = Math.max(E, Math.min(W - bw - E, left));   // o.edge: a mode's own inset from the board edge
+      if (Math.abs(L - left) > bw * 0.5 || top < E || top + bh > H - E) return;
       var q = { left: L, top: top, w: bw, h: bh };
       if (!free(q)) return;
       var ay = kind === 'below' ? c.bottom : c.top, nx = Math.max(L, Math.min(L + bw, c.x)), ny = Math.max(top, Math.min(top + bh, ay));
@@ -661,8 +661,8 @@
     for (var mw = parseFloat(el.style.maxWidth); tx.scrollHeight > tx.clientHeight + 1 && mw < Math.min(200, W() * 0.62); ) { mw += 12; el.style.maxWidth = Math.round(mw) + 'px'; }
     if (tx.scrollHeight > tx.clientHeight + 1) { rm(el); return false; }
     var bw = el.offsetWidth || 100, bh = el.offsetHeight || 28, Wd = W();
-    var pl = talkPlace(sp, bw, bh, Wd, { heads: R.heads, busy: R.busy, H: Hgt() });
-    if (!pl && o.talk && pri >= 4) pl = talkPlace(sp, bw, bh, Wd, { heads: R.heads, busy: R.busy, far: TALK.farKing, H: Hgt() });   // a King blow: farther, still clear
+    var pl = talkPlace(sp, bw, bh, Wd, { heads: R.heads, busy: R.busy, H: Hgt(), edge: o.edge });
+    if (!pl && o.talk && pri >= 4) pl = talkPlace(sp, bw, bh, Wd, { heads: R.heads, busy: R.busy, far: TALK.farKing, H: Hgt(), edge: o.edge });   // a King blow: farther, still clear
     if (!pl) { rm(el); return false; }                             // V7: nowhere free → quiet (an emote too: never over a face or a bubble)
     var left = pl.left, top = pl.top;
     if (pl.below) el.classList.add('below'); if (pl.side) el.classList.add('side');
@@ -670,7 +670,7 @@
     el.style.setProperty('--tx', Math.round(Math.max(10, Math.min(bw - 10, sp.x - left))) + 'px');
     el.style.visibility = '';
     var life = o.ms || (o.talk ? TALK.lineMs : Math.min(2000, 1600 + 20 * String(text).length));
-    var b = { el: el, pieceId: pieceId, pri: pri, emote: !!o.emote, talk: !!o.talk, until: t + life, rect: { x: left, y: top, w: bw, h: bh } };
+    var b = { el: el, pieceId: pieceId, pri: pri, emote: !!o.emote, talk: !!o.talk, until: t + life, rect: { x: left, y: top, w: bw, h: bh }, edge: o.edge };
     el.addEventListener('pointerdown', function (e) { e.stopPropagation(); dropBubble(b); });
     b.t = setTimeout(function () { dropBubble(b); }, life);
     F.bubbles.push(b);
@@ -715,7 +715,7 @@
   function moveBubble(b) {
     if ((b.moves = (b.moves || 0) + 1) > 4 || !b.el) return false;
     var R = talkRects({ self: b.el }), sp = speakerBox(b.pieceId, R); if (!sp) return false;
-    var pl = talkPlace(sp, b.rect.w, b.rect.h, W(), { heads: R.heads, busy: R.busy, H: Hgt() }); if (!pl) return false;
+    var pl = talkPlace(sp, b.rect.w, b.rect.h, W(), { heads: R.heads, busy: R.busy, H: Hgt(), edge: b.edge }); if (!pl) return false;
     b.el.classList.toggle('below', !!pl.below); b.el.classList.toggle('side', !!pl.side);
     b.el.style.left = Math.round(pl.left) + 'px'; b.el.style.top = Math.round(pl.top) + 'px';
     b.el.style.setProperty('--tx', Math.round(Math.max(10, Math.min(b.rect.w - 10, sp.x - pl.left))) + 'px');

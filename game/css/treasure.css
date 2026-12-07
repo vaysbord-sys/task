@@ -41,6 +41,15 @@ button.tr-pill:active{ transform:scale(.96); }
 @keyframes tr-ping{ 40%{ transform:scale(1.12); } }
 .tr-top .menu-btn.tr-menu{ width:36px; height:36px; min-width:36px; min-height:36px; flex:none; border-radius:18px; padding:0; border:0; background:var(--tr-chip); box-shadow:none; }
 .tr-top .menu-btn.tr-menu .mb-l{ display:none; }
+/* r2: the turns-left chip, only where the «/17» is hidden (narrow phones) */
+.tr-pill .tr-left{ display:none; }
+@media (max-width:374px){ .tr-pill .tr-left{ display:inline-flex; align-items:center; height:18px; margin-left:2px; padding:0 5px; border-radius:9px; background:rgba(255,255,255,.1);
+  font:800 10.5px/1 var(--f-ui); font-style:normal; color:rgba(255,255,255,.82); white-space:nowrap; } .tr-turn.late .tr-left{ background:#A86A12; color:#fff; } }
+/* r2: at 360 × 640 the segmented control and End turn stay ≥ 44 px tall */
+.tr8.low .tr-seg, .tr8.low .tr-end{ height:44px; min-height:44px; }
+/* r2: the burger's hit area is ≥ 44 px (the chip stays 36 / 34 px) */
+.tr-top .menu-btn.tr-menu{ position:relative; overflow:visible; }
+.tr-top .menu-btn.tr-menu::after{ content:''; position:absolute; left:50%; top:50%; width:46px; height:46px; transform:translate(-50%, -50%); border-radius:23px; }
 .tr8.desk .tr-top{ padding:0 4px; gap:8px; } .tr8.desk .tr-pill{ height:36px; font-size:16px; border-radius:18px; }
 @media (max-width:374px){ .tr-top{ gap:4px; padding:0 5px; } .tr-pill{ padding:0 7px 0 5px; font-size:14px; gap:4px; } .tr-pill small{ display:none; }
   .tr-camps{ padding:0 6px; gap:4px; } .tr-hp i{ width:6px; } .tr-top .menu-btn.tr-menu{ width:34px; height:34px; min-width:34px; } }
@@ -69,7 +78,9 @@ button.tr-pill:active{ transform:scale(.96); }
 @keyframes tr-join{ from{ transform:translateY(0); } to{ transform:translateY(-4px); } }
 .tr-u[data-state="silenced"] .tr-u-art{ filter:saturate(.15) brightness(.8); }
 /* not in the selected wing / type: tinted at full opacity (never ghosted) */
-.tr-u.dim .tr-u-art{ filter:saturate(.25) brightness(.8); }
+.tr-u.dim .tr-u-art{ filter:saturate(.4) brightness(.55); }
+/* r2: the selected figures lift (−4 px, ×1.06) */
+.tr-u.sel .tr-u-fig{ transform:translateY(-4px) scale(1.06); transition:transform .14s var(--ease-out, ease-out); }
 .tr-cue{ position:absolute; right:4%; bottom:4%; width:17px; height:17px; border-radius:6px; display:flex; align-items:center; justify-content:center;
   background:rgba(14,6,40,.82); color:#FFE08A; font-style:normal; pointer-events:none; z-index:2; }
 .tr-cue.silenced{ color:#FF9A8C; font:900 13px/1 var(--f-display); }
@@ -85,7 +96,13 @@ button.tr-pill:active{ transform:scale(.96); }
 .tr-plate-p{ font:900 24px/1 var(--f-display); letter-spacing:.01em; }
 .tr-plate .tr-f{ min-width:22px; height:22px; padding:0 6px; border-radius:11px; display:inline-flex; align-items:center; justify-content:center; font:900 13px/1 var(--f-display); color:#fff; }
 .tr-plate .tr-f.me{ background:#2F62D8; color:#fff; } .tr-plate .tr-f.foe{ background:#C23A2C; color:#fff; }
-.tr-plate .tr-v{ opacity:.7; display:inline-flex; }
+.tr-plate .tr-v{ opacity:.78; display:inline-flex; font:700 11.5px/1 var(--f-ui); }
+/* r2: two rows — the big % on top, the labelled line under it */
+.tr-plate.atk{ padding:7px 12px 8px; max-width:calc(100% - 32px); }
+.tr-plate.atk .tr-plate-p{ font-size:28px; }
+.tr-plate .tr-f-l{ font:800 12px/1 var(--f-ui); color:#C9D9FF; }
+.tr-plate .tr-sep{ font-style:normal; opacity:.5; }
+.tr-plate .tr-j{ display:inline-flex; align-items:center; gap:3px; }
 .tr-wall{ display:inline-flex; align-items:center; gap:2px; font:800 12px/1 var(--f-ui); color:#E8DCC4; }
 .tr-wall.spear{ font-size:11px; padding:2px 5px; border-radius:7px; background:rgba(255,255,255,.1); }
 .tr-plate-p.good{ color:#8DF0A8; } .tr-plate-p.mid{ color:#FFD36B; } .tr-plate-p.bad{ color:#FF9A8C; }
@@ -110,6 +127,12 @@ button.tr-pill:active{ transform:scale(.96); }
 .tr-banner.warn{ background:#A86A12; } .tr-banner.win{ background:linear-gradient(180deg, #FFCE57, #E59A1C); color:#3A1D00; }
 .tr-banner.loss{ background:rgba(48,20,72,.95); } .tr-banner.draw{ background:rgba(70,70,100,.95); }
 @media (max-width:380px){ .tr-banner{ font-size:17px; white-space:normal; text-align:center; } }
+/* r2: the lane is a slim strip in the top bar row (it covers the pills for ~1.2 s, never the field: the enemy Camp / General
+   stay in view); one message at a time, queued */
+.tr8 > .tr-coach, .tr8 > .tr-banner{ top:calc((var(--tr-top, 50px) - 38px) / 2); max-width:calc(100% - 16px); min-width:min(calc(100% - 16px), 520px); min-height:38px; }
+.tr8.desk > .tr-coach, .tr8.desk > .tr-banner{ min-width:min(calc(100% - 16px), 640px); }
+.tr8 > .tr-banner{ padding:7px 18px; min-height:38px; font-size:17px; display:flex; align-items:center; justify-content:center; white-space:nowrap; }
+.tr8 > .tr-coach{ min-height:38px; padding:6px 14px; display:flex; align-items:center; justify-content:center; font-size:12.5px; line-height:1.2; }
 
 /* the shot, the stamp, the floating numbers, the coin flyer */
 .tr-ball{ position:absolute; left:-6px; top:-6px; width:12px; height:12px; border-radius:50%; background:radial-gradient(circle at 35% 35%, #8C9096, #23262B 60%); box-shadow:0 2px 3px rgba(0,0,0,.4); z-index:3; }
@@ -268,6 +291,33 @@ button.tr-pill:active{ transform:scale(.96); }
 .tr-pay:disabled .tr-ic:first-child{ filter:none; opacity:.8; width:12px; height:12px; margin-right:1px; }
 .tr-card.off .tr-card-pic{ filter:saturate(.25) brightness(.8); }
 .tr-card.off .tr-card-nm, .tr-card.off .tr-card-info{ opacity:.55; }
+/* r2 — the shop sheet card in the mode's card language (Addendum C, as .sg-card / .sg-pic / .sg-nm): the figure full-bleed (img
+   ~112 % tall, bottom-anchored), a caption plate, the gold coin pill pinned bottom-centre, the elixir chip top-right. Locked:
+   the art at ~50 % with a small lock. All four cards sit on one baseline (the card you came for only brightens: no lift). */
+.tr-card{ position:relative; display:block; height:176px; padding:0; border-radius:16px; overflow:hidden; background:linear-gradient(180deg, #2A3C8A 0%, #1E2A66 45%, #0E1536 100%);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.14), 0 4px 0 #070B20; transform:none; }
+.tr-card.focus{ transform:none; box-shadow:inset 0 3px 0 rgba(255,255,255,.4), inset 0 0 0 2px rgba(255,214,107,.55), 0 4px 0 #070B20; }
+.tr-card .tr-card-pic{ position:absolute; inset:0 0 34px 0; height:auto; display:flex; align-items:flex-end; justify-content:center; overflow:hidden; pointer-events:none; }
+.tr-card .tr-card-pic img{ height:112%; width:auto; max-width:none; margin:0; object-fit:contain; object-position:center bottom; filter:drop-shadow(0 3px 3px rgba(5,8,30,.5)); }
+.tr-card .tr-card-pic svg{ height:100%; width:auto; max-width:100%; margin:0; }
+.tr-card[data-unit="cart"] .tr-card-pic svg, .tr-card[data-unit="cannon"] .tr-card-pic svg{ height:100%; width:100%; margin:0; }
+.tr-card .tr-card-cap{ position:absolute; left:0; right:0; bottom:0; z-index:1; height:52px; padding:20px 6px 5px; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; gap:1px;
+  background:linear-gradient(180deg, rgba(8,10,34,0) 0%, rgba(8,10,34,.88) 46%); color:#fff; font-size:inherit; white-space:nowrap; overflow:hidden; }
+.tr-card .tr-card-nm{ font:900 14.5px/1.05 var(--f-display); }
+.tr-card .tr-card-info{ font:700 10.5px/1.2 var(--f-ui); color:rgba(255,255,255,.72); max-width:100%; overflow:hidden; text-overflow:ellipsis; }
+.tr-card .tr-pay{ position:absolute; z-index:2; flex:none; min-height:0; }
+.tr-card .tr-pay::after{ content:''; position:absolute; left:50%; top:50%; transform:translate(-50%, -50%); min-width:100%; width:56px; height:44px; }
+.tr-card .tr-pay.gold{ left:50%; bottom:46px; transform:translateX(-50%); height:30px; padding:0 13px 0 6px; border-radius:15px; font-size:17px; }
+.tr-card .tr-pay.gold:active{ transform:translateX(-50%) translateY(2px); }
+.tr-card .tr-pay.elx{ right:6px; top:6px; height:24px; padding:0 8px 0 4px; border-radius:12px; font-size:13px; gap:2px; }
+.tr-card .tr-pay.elx::after{ width:48px; }
+.tr-card .tr-pay:disabled{ background:#4A4E62; color:rgba(255,255,255,.55); }
+.tr-card-lock{ position:absolute; left:7px; top:7px; z-index:2; width:22px; height:22px; border-radius:11px; display:none; align-items:center; justify-content:center;
+  background:rgba(14,6,40,.78); color:#E9E3FF; font-style:normal; pointer-events:none; }
+.tr-card.off .tr-card-lock{ display:flex; }
+.tr-card.off .tr-card-pic{ filter:saturate(.45) brightness(.5); }
+.tr-card.off .tr-card-nm, .tr-card.off .tr-card-info{ opacity:.6; }
+@media (min-width:560px){ .tr-card{ height:196px; } }
 .tr-buy-note{ margin:12px 2px 2px; font:700 12.5px/1.35 var(--f-ui); color:rgba(255,255,255,.62); text-align:center; }
 
 /* ---- how to play (five short lines with a picture each) + the character card extra block */
@@ -286,6 +336,9 @@ button.tr-pill:active{ transform:scale(.96); }
 .tr-cc-f{ display:flex; flex-direction:column; align-items:center; gap:4px; padding:7px 6px 8px; border-radius:12px; background:rgba(255,255,255,.08); min-width:0; }
 .tr-cc-f small{ font:700 11px/1 var(--f-ui); color:rgba(255,255,255,.62); white-space:nowrap; }
 .tr-cc-f b{ font:900 15px/1 var(--f-display); color:#fff; white-space:nowrap; }
+.tr-cc-type{ grid-column:1 / -1; justify-self:center; padding:4px 12px; border-radius:11px; background:linear-gradient(180deg, #2A3C8A, #1E2A66); box-shadow:inset 0 1px 0 rgba(255,255,255,.16);
+  font:900 13px/1.1 var(--f-display); color:#fff; letter-spacing:.02em; }
+.tr-cc-step{ display:inline-flex; align-items:center; gap:4px; } .tr-cc-step .tr-ic{ color:rgba(255,255,255,.7); }
 .tr-cc-pips{ display:flex; gap:3px; height:15px; align-items:center; }
 .tr-cc-pips i{ width:9px; height:13px; border-radius:3px; background:#7EE08F; }
 .tr-cc-pips i.off{ background:rgba(255,255,255,.18); }
@@ -304,7 +357,11 @@ button.tr-pill:active{ transform:scale(.96); }
 .tr-duel{ position:absolute; left:50%; z-index:1700; transform:translate(-50%, 0); width:min(320px, calc(100% - 20px)); padding:10px 12px 12px; border-radius:20px;
   background:rgba(16,10,44,.94); box-shadow:0 12px 30px rgba(0,0,0,.42); pointer-events:none; display:flex; flex-direction:column; align-items:center; gap:6px;
   animation:tr-duel-in .18s var(--ease-out, ease-out) both; }
-.tr-duel.at-top{ top:12%; } .tr-duel.at-bot{ bottom:8%; }
+.tr-duel{ top:12%; padding:8px 10px 18px; width:min(340px, calc(100% - 16px)); gap:0; }
+.tr-duel-pair{ display:flex; align-items:flex-end; justify-content:center; gap:2px; }
+.tr-duel-fig{ position:relative; flex:none; margin-bottom:-2px; }
+.tr-duel-fig > svg{ width:100%; height:100%; overflow:visible; display:block; }
+.tr-duel-fig.r > svg{ transform:scaleX(-1); }
 .tr-duel.out{ animation:none; opacity:0; transition:opacity .15s; }
 @keyframes tr-duel-in{ from{ opacity:0; transform:translate(-50%, 8px) scale(.96); } to{ opacity:1; transform:translate(-50%, 0) scale(1); } }
 .tr-duel-row{ display:flex; align-items:center; justify-content:center; gap:10px; width:100%; }
@@ -313,15 +370,16 @@ button.tr-pill:active{ transform:scale(.96); }
 .tr-duel-nm{ font:800 12.5px/1 var(--f-ui); white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; padding:3px 8px; border-radius:9px; }
 .tr-duel-col.me .tr-duel-nm{ background:#2F62D8; } .tr-duel-col.foe .tr-duel-nm{ background:#C23A2C; } .tr-duel-col.npc .tr-duel-nm{ background:#6D6457; }
 .tr-duel-die{ display:flex; align-items:center; justify-content:center; min-height:58px; }
-.tr-duel-vs{ flex:none; font:800 12px/1 var(--f-ui); color:rgba(255,255,255,.5); }
+.tr-duel-vs{ flex:none; display:flex; color:rgba(255,255,255,.72); margin-top:14px; }
 .tr-duel-sum{ display:flex; align-items:center; gap:5px; }
 .tr-duel-b{ height:20px; padding:0 7px; border-radius:10px; background:#FFFFFF; color:#1B1640; font:900 13px/20px var(--f-display); }
 .tr-duel-t{ font:900 18px/1 var(--f-display); color:#fff; opacity:0; transform:scale(.7); transition:opacity .14s, transform .2s var(--ease-spring, cubic-bezier(.34,1.56,.64,1)); }
 .tr-duel-sum.on .tr-duel-t{ opacity:1; transform:scale(1); }
-.tr-duel-w{ font:900 22px/1 var(--f-display); letter-spacing:.04em; padding:6px 16px 7px; border-radius:12px; opacity:0; transform:scale(.8); transition:opacity .14s, transform .22s var(--ease-spring, cubic-bezier(.34,1.56,.64,1)); }
+.tr-duel-w{ position:absolute; left:0; right:0; bottom:-22px; margin:0 auto; width:max-content; text-align:center; box-shadow:0 4px 12px rgba(0,0,0,.35);
+  font:900 22px/1 var(--f-display); letter-spacing:.04em; padding:6px 16px 7px; border-radius:12px; opacity:0; transform:scale(.8); transition:opacity .14s, transform .22s var(--ease-spring, cubic-bezier(.34,1.56,.64,1)); }
 .tr-duel-w.on{ opacity:1; transform:scale(1); }
 .tr-duel-w.win{ background:linear-gradient(180deg, #FFD15C, #FFAE2B); color:#3A1D00; } .tr-duel-w.lose{ background:#A02A22; color:#fff; } .tr-duel-w.clash{ background:#3A3466; color:#fff; }
-@media (max-width:374px){ .tr-duel{ padding:8px 8px 10px; } .tr-duel-w{ font-size:19px; } }
+@media (max-width:374px){ .tr-duel{ padding:8px 8px 18px; } .tr-duel-w{ font-size:19px; } }
 
 /* ---- the results (V8): the title row clears the top-bar buttons; the stats are four clean chips (no outlined box) */
 .results.res-trm .res-head{ margin-top:max(52px, calc(env(safe-area-inset-top, 0px) + 52px)); }
@@ -333,6 +391,13 @@ button.tr-pill:active{ transform:scale(.96); }
 .res-tr-chip.res-tr-g b{ color:#FFE08A; } .res-tr-chip.res-tr-x b{ color:#C9F2A8; }
 .res-tr-chip.dec{ background:rgba(255,201,60,.18); }
 .res-tr-line, .res-tr-hero{ font:700 12.5px/1.3 var(--f-ui); color:rgba(255,255,255,.75); text-align:center; }
+/* r2: the heroes stay ≥ 16 px inside the screen (weapons clipped at the sides only), and the winner / MVP plates wear the mode's
+   card language (the navy shop-card gradient, the soft top highlight and the dark under-edge; no gold outline) */
+.results.res-trm .res-podium{ margin-left:16px; margin-right:16px; clip-path:inset(-400px 0 -60px 0); }
+.results.res-trm .rh-plate, .results.res-trm .res-hero.rh-king .rh-plate{ border-radius:14px; background:linear-gradient(180deg, #2A3C8A 0%, #1E2A66 45%, #0E1536 100%);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.16), 0 4px 0 #070B20; }
+.results.res-trm .rh-role{ color:#FFD36B; text-shadow:none; }
+.results.res-trm .res-hero.gloat .rh-role{ color:#FFB2A6; }
 @media (prefers-reduced-motion: reduce){ .tr-u.tr-join .tr-u-art, .tr-stamp, .tr-float, .tr-pill.ping, .tr-duel{ animation-duration:.01ms; } }
 /* the card pictures clip to their own frame: the cart is framed on its box and faces, nothing spills half-cut past the card edge */
 .tr-tile-pic svg, .tr-type-pic svg, .tr-card-pic svg{ overflow:hidden; }

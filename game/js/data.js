@@ -352,6 +352,10 @@
     JOIN:    { foot: 70, horse: 90, cart: 90, gunner: 0, cannon: 0 },
     POWER:   { foot: 1, crew: 1, guard: 1, gunner: 1, rider: 2, riderBlocked: 1, general: 1, cannon: 0, spearWall: 3 },
     CAP:     { open: 16, gate: 10 },
+    // r2 art review asked for a joiner-bonus cap (e.g. +6). The knob is wired (treasure.js forces → joinCap) but OFF: at 6 and at 10
+    // it fails 4 balance gates (warlord v veteran, P1 share, camp / limit endings — it mostly strips the Camp's defenders).
+    // Pending the engine owner's decision; null = uncapped (today's rules).
+    JOIN_CAP: null,
     BONUS:   [0, 0, 5, 8, 10, 12, 13, 14, 15, 16, 17, 17, 18, 19, 19, 20, 20],
     TERRAIN: { big: 4, small: 2, camp: 2, campLate: 0 },
     HITS:    { div: 5, max: 4, narrow: 2 },

@@ -665,7 +665,7 @@
     };
     var xp = v6 && v6.reward ? v6.reward.xp || 0 : null;
     var chips = h('div.res-tr-chips',
-      chip('res-tr-g', 'res-tr-gold', T('tr.res.banked'), two(g.banked), dec === 'gold'),
+      chip('res-tr-g', 'res-tr-gold', T('tr.res.bankedVs'), two(g.banked), dec === 'gold'),   // r2: «you : foe» named — not the reward
       chip('res-tr-c', 'res-tr-camp', T('tr.camp'), two(g.campHp), dec === 'camp'),
       chip('res-tr-w', 'res-tr-fights', T('tr.res.fights'), st.won || 0, false),
       xp != null ? chip('res-tr-x', 'res-tr-xp', T('tr.res.xp'), '+' + xp, false) : null);
@@ -673,7 +673,7 @@
       h('span.res-tr-k' + (dec === 'castle' ? '.dec' : ''), { 'data-testid': 'res-tr-castle' }, T('tr.res.castle') + ': ' + own));
     var prog = null;
     if (v6 && v6.reward) {
-      var bits = [T('tr.unload', { n: v6.reward.gold || 0 })];
+      var bits = [T('tr.res.prize', { n: v6.reward.gold || 0 })];        // r2: the purse reward, labelled (≠ the gold brought home)
       if (v6.levelUps && v6.levelUps.length) bits.push(T('tr.res.level', { n: v6.levelUps[v6.levelUps.length - 1] }));
       prog = h('span.res-tr-prog', { 'data-testid': 'res-tr-reward' }, ' · ' + bits.join(' · '));
       line2.appendChild(prog);
@@ -800,7 +800,7 @@
         ' · ' + T('rt.res.wasted') + ' ' + Math.round(rtm.wasted || 0))));
     if (sgm && !hot) info.appendChild(siegeBlock(sgm, s));                // V7 «Осада»: King ❤, material eaten; deploys, turns, King blows
     if (trm) root.classList.add('res-trm');                     // V8: the title row clears the top-bar buttons
-    if (trm && !hot) info.appendChild(treasureBlock(trm, r.meta && r.meta.v6));   // V8 «Сокровища»: gold home, fights, turns, castle, Camp ❤, reward
+    if (trm && !hot) info.appendChild(treasureBlock(trm, r.meta && r.meta.v6));
     root.appendChild(info);
     root.appendChild(podium);
     var col = h('div.res-col');

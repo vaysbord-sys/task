@@ -144,7 +144,7 @@ test('V7 talk 3: talkPlace — never over a face box or a busy rect (dice, plate
   const k = X.talkPlace(c2, bw, bh, W, { busy: wall, far: X.TALK.farKing });
   assert.ok(k && k.left >= 3.3 * s + X.TALK.pad, 'a King blow finds the free room farther off');
   assert.ok(X.TALK.farKing > X.TALK.far && X.TALK.farKing <= 6);
-  assert.match(read('js/ui-field.js'), /if \(!pl && o\.talk && pri >= 4\) pl = talkPlace\(sp, bw, bh, Wd, \{ heads: R\.heads, busy: R\.busy, far: TALK\.farKing(, H: Hgt\(\))? \}\);/);
+  assert.match(read('js/ui-field.js'), /if \(!pl && o\.talk && pri >= 4\) pl = talkPlace\(sp, bw, bh, Wd, \{ heads: R\.heads, busy: R\.busy, far: TALK\.farKing(, H: Hgt\(\))?(, edge: o\.edge)? \}\);/);
 });
 
 test('V7 talk 4: culture lines — Japan / China / India + a neutral set, taunt / reply / deploy, short, EN + RU (no Latin)', () => {

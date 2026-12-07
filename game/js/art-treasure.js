@@ -67,15 +67,15 @@
   var DEF_CROP = [300, 370, 0.48, 0.19, 0.40];
   var CROP = {
     'china-bishop': [383, 384, 0.50, 0.17, 0.36], 'china-king': [354, 384, 0.49, 0.19, 0.40], 'china-knight': [276, 384, 0.55, 0.16, 0.34],
-    'china-pawn': [191, 384, 0.52, 0.18, 0.34], 'china-queen': [314, 384, 0.47, 0.19, 0.40], 'china-rook': [297, 384, 0.47, 0.19, 0.40],
-    'in-archer': [292, 368, 0.45, 0.19, 0.40], 'in-bhairav': [325, 329, 0.46, 0.21, 0.42], 'in-brute': [325, 329, 0.46, 0.21, 0.42],
+    'china-pawn': [191, 384, 0.50, 0.22, 0.32], 'china-knight-r': [276, 293, 0.55, 0.21, 0.44], 'china-queen': [314, 384, 0.45, 0.26, 0.38], 'china-rook': [297, 384, 0.47, 0.28, 0.42],
+    'in-archer': [292, 368, 0.42, 0.29, 0.40], 'in-bhairav': [325, 329, 0.46, 0.21, 0.42], 'in-brute': [325, 329, 0.46, 0.21, 0.42],
     'in-elephant-rider': [330, 363, 0.50, 0.15, 0.30], 'in-elephant': [261, 358, 0.52, 0.12, 0.26], 'in-king': [307, 367, 0.50, 0.19, 0.40],
-    'in-mace-warrior': [313, 368, 0.56, 0.19, 0.40], 'in-queen': [179, 364, 0.56, 0.17, 0.34], 'in-spear-maiden': [276, 370, 0.53, 0.18, 0.38],
-    'in-warrior': [300, 345, 0.51, 0.19, 0.42], 'jp-archer': [303, 358, 0.45, 0.19, 0.40], 'jp-ashigaru': [336, 348, 0.43, 0.30, 0.40],
-    'jp-cavalry-shingen': [303, 368, 0.48, 0.15, 0.32], 'jp-dark-samurai': [317, 345, 0.45, 0.20, 0.42], 'jp-fortress-general': [301, 366, 0.46, 0.20, 0.40],
-    'jp-ieyasu-alt': [288, 365, 0.47, 0.19, 0.40], 'jp-kabuto-warlord': [280, 370, 0.49, 0.19, 0.40], 'jp-king': [271, 363, 0.46, 0.19, 0.40],
+    'in-mace-warrior': [313, 368, 0.55, 0.29, 0.40], 'in-queen': [179, 364, 0.56, 0.17, 0.34], 'in-spear-maiden': [276, 370, 0.51, 0.25, 0.33],
+    'in-warrior': [300, 345, 0.52, 0.30, 0.39], 'jp-archer': [303, 358, 0.43, 0.29, 0.40], 'jp-ashigaru': [336, 348, 0.46, 0.34, 0.41],
+    'jp-cavalry-shingen': [303, 368, 0.48, 0.15, 0.32], 'jp-dark-samurai': [317, 345, 0.45, 0.31, 0.44], 'jp-fortress-general': [301, 366, 0.46, 0.20, 0.40],
+    'jp-ieyasu-alt': [288, 365, 0.47, 0.19, 0.40], 'jp-kabuto-warlord': [280, 370, 0.47, 0.21, 0.40], 'jp-king': [271, 363, 0.46, 0.19, 0.40],
     'jp-musashi-hideyoshi': [334, 347, 0.44, 0.21, 0.42], 'jp-queen': [340, 320, 0.40, 0.22, 0.42], 'jp-rider': [245, 329, 0.46, 0.14, 0.28],
-    'jp-ronin-kenshin': [276, 335, 0.42, 0.20, 0.42], 'jp-shogun-ieyasu': [280, 370, 0.49, 0.19, 0.40], 'jp-young-samurai': [351, 370, 0.45, 0.19, 0.40],
+    'jp-ronin-kenshin': [276, 335, 0.42, 0.20, 0.42], 'jp-shogun-ieyasu': [280, 370, 0.49, 0.19, 0.40], 'jp-young-samurai': [351, 370, 0.46, 0.27, 0.40],
     'npc-monk': [233, 384, 0.47, 0.18, 0.36], 'npc-robber': [231, 384, 0.46, 0.18, 0.36], 'npc-speller': [208, 384, 0.54, 0.18, 0.36],
     'npc-thief': [266, 384, 0.56, 0.18, 0.36], 'npc-thug': [322, 384, 0.52, 0.19, 0.38]
   };
@@ -84,11 +84,20 @@
   var NPC_SKIN = { big: 'npc-thug', w: 'npc-robber', e: 'npc-monk' };
   var NPC_CREW = ['npc-thug', 'npc-robber', 'npc-thief', 'npc-monk'];
   /* cavalry = rider figures only (owner: horse riders for Japan, elephant riders for India) */
-  var RIDER = { jp: ['jp-rider', 'jp-cavalry-shingen'], in: ['in-elephant-rider', 'in-elephant'], cn: ['china-knight'] };
-  var IS_RIDER = { 'jp-rider': 1, 'jp-cavalry-shingen': 1, 'in-elephant-rider': 1, 'in-elephant': 1, 'china-knight': 1 };
+  /* r2: every rider stands on the ground with only the soft shadow, in the stylised high-detail look of the other figures —
+     the plinth / rock cutouts are swapped: the low-poly samurai on a rock → the stylised horse rider, the elephant on rocks → the
+     detailed war elephant, the Shu rider → its copy with the rock plinth cut away (assets/cut/china-knight-r.webp) */
+  var RIDER = { jp: ['jp-rider'], in: ['in-elephant'], cn: ['china-knight-r'] };
+  var RIDER_SWAP = { 'jp-cavalry-shingen': 'jp-rider', 'in-elephant-rider': 'in-elephant', 'china-knight': 'china-knight-r' };
+  var IS_RIDER = { 'jp-rider': 1, 'jp-cavalry-shingen': 1, 'in-elephant-rider': 1, 'in-elephant': 1, 'china-knight': 1, 'china-knight-r': 1 };
+  /** riderArt(name) → the art key a rider of that art is drawn with (plinth-free, one style) */
+  function riderArt(n) { return RIDER_SWAP[n] || n; }
+  /* one art style per field: the two faceted low-poly infantry cutouts are drawn as stylised ones of the same culture */
+  var FOOT_SWAP = { 'jp-ronin-kenshin': 'jp-kabuto-warlord', 'china-bishop': 'china-rook' };
+  function footArt(n) { return FOOT_SWAP[n] || n; }
   /* four DIFFERENT infantry per culture: the faces in a cart, the fallback foot / gunner art */
-  var CREW = { jp: ['jp-ashigaru', 'jp-young-samurai', 'jp-archer', 'jp-ronin-kenshin'], in: ['in-warrior', 'in-spear-maiden', 'in-archer', 'in-mace-warrior'],
-    cn: ['china-pawn', 'china-bishop', 'china-rook', 'china-queen'] };
+  var CREW = { jp: ['jp-ashigaru', 'jp-young-samurai', 'jp-archer', 'jp-kabuto-warlord'], in: ['in-warrior', 'in-spear-maiden', 'in-archer', 'in-mace-warrior'],
+    cn: ['china-rook', 'china-queen', 'china-pawn', 'china-king'] };
 
   var base = '';               // asset URL prefix (the preview page lives in tools/ → setBase('../'))
   var seq = 0;
@@ -138,6 +147,8 @@
   function unitArt(o) {
     o = o || {};
     var type = o.type || 'foot', src = artSrc(o), n = artName(src), cu = cultureOf(o.army || o.culture);
+    if (type === 'horse' && RIDER_SWAP[n]) return cut(RIDER_SWAP[n]);
+    if (type !== 'horse' && FOOT_SWAP[n]) return cut(FOOT_SWAP[n]);
     if (o.art || o.skin) return src;
     if (type === 'horse' && !IS_RIDER[n]) { var L = RIDER[cu]; return cut(L[hash(o.slot || o.id) % L.length]); }
     if ((type === 'foot' || type === 'cannon') && IS_RIDER[n]) { var F = CREW[cu]; return cut(F[hash(o.slot || o.id) % F.length]); }
@@ -162,11 +173,14 @@
   }
   /* a face cropped from a cutout (head + a bit of shoulders) centred on (cx, cy), head height hh — for the cart passengers.
      The clip is a soft rounded shape; the art's transparency gives the real silhouette, the cart rail hides the bottom. */
-  function face(src, cx, cy, hh, mirror) {
+  function face(src, cx, cy, hh, mirror, tight) {
     var c = CROP[artName(src)] || DEF_CROP, id = uid('f');
     var H = hh / c[4], W = H * c[0] / c[1], x = cx - c[2] * W, y = cy - c[3] * H;
     var t = mirror ? ' transform="translate(' + f(2 * cx) + ' 0) scale(-1 1)"' : '';
-    return '<clipPath id="' + id + '"><rect x="' + f(cx - hh * 0.62) + '" y="' + f(cy - hh * 0.78) + '" width="' + f(hh * 1.24) + '" height="' + f(hh * 1.7) + '" rx="' + f(hh * 0.5) + '"/></clipPath>' +
+    // tight = the face and the helmet only (no shoulders, no weapons): an oval from the helmet top to the chin
+    var clip = tight ? '<ellipse cx="' + f(cx) + '" cy="' + f(cy - hh * 0.08) + '" rx="' + f(hh * 0.45) + '" ry="' + f(hh * 0.62) + '"/>'
+      : '<rect x="' + f(cx - hh * 0.62) + '" y="' + f(cy - hh * 0.78) + '" width="' + f(hh * 1.24) + '" height="' + f(hh * 1.7) + '" rx="' + f(hh * 0.5) + '"/>';
+    return '<clipPath id="' + id + '">' + clip + '</clipPath>' +
       '<g clip-path="url(#' + id + ')"><image href="' + esc(src) + '" x="' + f(x) + '" y="' + f(y) + '" width="' + f(W) + '" height="' + f(H) + '" preserveAspectRatio="none"' + t + '/></g>';
   }
   /* a small team pennant on a thin pole (sashimono-like): pole foot at (x, top + L), cloth flies to dir (−1 left, +1 right) */
@@ -421,7 +435,7 @@
 
   /* where the General figure stands on its Camp (engine coords), for a General token of SIZE.general·k px: the figures are
      drawn in 3/4 view (they rise up-screen from their feet), so the far Camp's General stands a little further in */
-  var CAMP_SPOT = { p1: { x: 300, y: 38 }, p2: { x: 300, y: 938 } };
+  var CAMP_SPOT = { p1: { x: 300, y: 38 }, p2: { x: 300, y: 920 } };   // r2: the enemy General a step lower — its head stays on the field
   function campSpot(side) { var c = CAMP_SPOT[sideOf(side) === 'p2' ? 'p2' : 'p1']; return { x: c.x, y: c.y }; }
   /** camp(side, o) → FIELD '<g>' : the side's Camp — a low stone dais with a carpet in the team colour and two tall banners;
    *  the General figure stands on the carpet (a token at campSpot(side)). Cracks when o.cracked (sudden death). HP is NOT
@@ -505,14 +519,14 @@
   }
   function crewList(o, cu) {
     var L = Array.isArray(o.crew) && o.crew.length ? o.crew : CREW[cu] || CREW.jp;
-    return L.map(function (a) { return /[./]/.test(a) ? (/^(https?:|data:|\/)/.test(a) ? a : base + a) : cut(a); });
+    return L.map(function (a) { a = FOOT_SWAP[a] || a; return /[./]/.test(a) ? (/^(https?:|data:|\/)/.test(a) ? a : base + a) : cut(a); });
   }
   /* the cart, side view facing right: 4 passenger faces over the rail (o.men 0–4) — big, each on a soft warm back-light so
      the four read as four people, not one dark mass — the draught animal in front, a pennant (back units keep the team flag) */
   function cartG(o, side, mirror) {
     var cu = cultureOf(o.army || o.culture), men = o.men == null ? 4 : clamp(Math.round(num(o.men, 4)), 0, 4);
     var IN = cu === 'in', body = IN ? '#C2402F' : cu === 'cn' ? T.wood : '#9A6A40', trim = IN ? GOLD.c : cu === 'cn' ? T.woodSh : '#C24A35', rim = IN ? '#E2785C' : cu === 'cn' ? T.woodHi : '#C9925C';
-    var bx0 = IN ? -1 : 2, bx1 = IN ? 33 : 37, s = '', gB = uid('c'), gW = uid('c');
+    var bx0 = IN ? -4 : -1, bx1 = IN ? 33 : 38, s = '', gB = uid('c'), gW = uid('c');
     if (o.wrecked) {
       s += '<g class="tr8-wrecked-body" transform="rotate(10 20 50)">' +
         '<rect x="' + f(bx0) + '" y="38" width="' + f(bx1 - bx0) + '" height="14" rx="3" fill="' + body + '"/><rect x="' + f(bx0) + '" y="38" width="' + f(bx1 - bx0) + '" height="3" rx="1.5" fill="' + rim + '"/>' +
@@ -527,14 +541,15 @@
     s += pennant(bx0 + 3, 4, side, 0.9, mirror ? 1 : -1);
     s += IN ? elephantShape(34) : oxShape(cu === 'cn' ? '#B88552' : '#8A6248', cu === 'cn' ? '#F6EEDA' : '#F1E7D2', 41);
     s += '<path d="M' + f(bx1 - 1) + ' 45 L' + f(IN ? 40 : 45) + ' 42" stroke="' + T.woodDk + '" stroke-width="2.4" stroke-linecap="round"/>';
-    // passengers: back row (two, higher), front row (two) — ~15 px heads on a warm back-light
-    var L = crewList(o, cu), spots = [[bx0 + 9, 24.5, 15], [bx0 + 26, 24, 15], [bx0 + 15.5, 29.5, 16], [bx0 + 31, 30, 16]];
-    var order = [0, 1, 2, 3].slice(0, men);
-    order.forEach(function (i) {
-      var q = spots[i];
-      s += '<ellipse cx="' + f(q[0]) + '" cy="' + f(q[1] - q[2] * 0.12) + '" rx="' + f(q[2] * 0.62) + '" ry="' + f(q[2] * 0.66) + '" fill="url(#' + gW + ')"/>';
-      s += face(L[i % L.length], q[0], q[1], q[2], mirror);
-    });
+    // r2 passengers: FOUR different heads (face + helmet only), evenly spaced in one row just above the rim — in front of the
+    // cart's back panel, behind its front panel; heads sized to the slot (no overlap), alternate ones a hair higher
+    var L = crewList(o, cu), bw = bx1 - bx0, hh = Math.min(12, bw / 4 / 0.9);
+    s += '<rect x="' + f(bx0 + 1) + '" y="28.5" width="' + f(bw - 2) + '" height="8" rx="2.4" fill="' + drk(body, 0.42) + '"/>' +
+      '<rect x="' + f(bx0 + 1) + '" y="28.5" width="' + f(bw - 2) + '" height="2" rx="1" fill="' + drk(rim, 0.25) + '"/>';
+    for (var i = 0; i < men; i++) {
+      var hx0 = bx0 + bw * (i + 0.5) / 4, hy = 30 - (i % 2) * 1.4;
+      s += face(L[i % L.length], hx0, hy, hh, mirror ? i % 2 === 0 : i % 2 === 1, true);
+    }
     s += '<rect x="' + f(bx0) + '" y="35" width="' + f(bx1 - bx0) + '" height="15" rx="3" fill="url(#' + gB + ')"/>' +
       '<rect x="' + f(bx0) + '" y="35" width="' + f(bx1 - bx0) + '" height="3" rx="1.5" fill="' + rim + '"/>' +
       '<rect x="' + f(bx0 + 1.5) + '" y="35.6" width="' + f(bx1 - bx0 - 3) + '" height="1" rx=".5" fill="#FFFFFF" opacity=".35"/>' +
@@ -543,51 +558,66 @@
     s += wheel(bx0 + 17, 50, 8.8) + '<path d="M' + f(bx0 + 10.2) + ' 46 A8 8 0 0 1 ' + f(bx0 + 17) + ' 41.6" stroke="#FFFFFF" stroke-opacity=".35" stroke-width="1.2" fill="none" stroke-linecap="round"/>';
     return s;
   }
-  /* a side wheel of the gun carriage seen in 3/4 top-down: a tall ellipse with spokes, a lit rim on the light side */
-  function wheel3q(x, y, rx, ry) {
-    var sp = '';
-    for (var i = 0; i < 4; i++) { var a = i * Math.PI / 4; sp += 'M' + f(x - Math.cos(a) * rx * 0.7) + ' ' + f(y - Math.sin(a) * ry * 0.78) + 'L' + f(x + Math.cos(a) * rx * 0.7) + ' ' + f(y + Math.sin(a) * ry * 0.78); }
-    return '<ellipse cx="' + f(x) + '" cy="' + f(y) + '" rx="' + f(rx) + '" ry="' + f(ry) + '" fill="' + T.woodDk + '"/>' +
-      '<ellipse cx="' + f(x) + '" cy="' + f(y) + '" rx="' + f(rx * 0.74) + '" ry="' + f(ry * 0.82) + '" fill="' + T.woodSh + '"/>' +
-      '<path d="' + sp + '" stroke="' + T.woodHi + '" stroke-width="1.3" stroke-linecap="round"/>' +
-      '<ellipse cx="' + f(x) + '" cy="' + f(y) + '" rx="' + f(rx * 0.3) + '" ry="' + f(ry * 0.22) + '" fill="#6E747C"/>' +
-      '<path d="M' + f(x - rx * 0.82) + ' ' + f(y + ry * 0.45) + 'A' + f(rx) + ' ' + f(ry) + ' 0 0 1 ' + f(x - rx * 0.2) + ' ' + f(y - ry * 0.95) + '" stroke="#FFE2B0" stroke-opacity=".55" stroke-width="1.1" fill="none" stroke-linecap="round"/>';
+  /* a carriage wheel seen three-quarter from the side: a slightly narrow ellipse, six spokes, an iron hub, a lit rim arc.
+     far = the wheel behind the carriage (darker, no rim light) */
+  function wheelSide(x, y, rx, ry, far) {
+    var dk = far ? drk(T.woodDk, 0.25) : T.woodDk, md = far ? drk(T.woodSh, 0.25) : T.woodSh, hi = far ? drk(T.woodHi, 0.3) : T.woodHi, sp = '';
+    for (var i = 0; i < 6; i++) { var a = i * Math.PI / 3 + 0.26; sp += 'M' + f(x) + ' ' + f(y) + 'L' + f(x + Math.cos(a) * rx * 0.74) + ' ' + f(y + Math.sin(a) * ry * 0.74); }
+    return '<ellipse cx="' + f(x) + '" cy="' + f(y) + '" rx="' + f(rx) + '" ry="' + f(ry) + '" fill="' + dk + '"/>' +
+      '<ellipse cx="' + f(x) + '" cy="' + f(y) + '" rx="' + f(rx * 0.76) + '" ry="' + f(ry * 0.78) + '" fill="' + md + '"/>' +
+      '<path d="' + sp + '" stroke="' + hi + '" stroke-width="' + f(Math.max(1.1, rx * 0.16)) + '" stroke-linecap="round"/>' +
+      '<ellipse cx="' + f(x) + '" cy="' + f(y) + '" rx="' + f(rx * 0.26) + '" ry="' + f(ry * 0.24) + '" fill="#59606A"/>' +
+      '<ellipse cx="' + f(x - rx * 0.06) + '" cy="' + f(y - ry * 0.07) + '" rx="' + f(rx * 0.11) + '" ry="' + f(ry * 0.1) + '" fill="#AEB7C2"/>' +
+      (far ? '' : '<path d="M' + f(x - rx * 0.86) + ' ' + f(y + ry * 0.4) + 'A' + f(rx) + ' ' + f(ry) + ' 0 0 1 ' + f(x - rx * 0.1) + ' ' + f(y - ry * 0.98) + '" stroke="#FFE2B0" stroke-opacity=".6" stroke-width="1.2" fill="none" stroke-linecap="round"/>');
   }
-  /* the cannon in 3/4 top-down: a tapered iron barrel (round-shaded, a lit stripe, reinforcing bands, the dark bore at the
-     muzzle) on a wooden carriage — a trail behind, an axle and two spoked wheels — rotated by o.angle (deg) around the axle;
-     0 = muzzle up-screen (p2: down). o.wrecked = the silenced / ruined look: the barrel slumps off the carriage, a wheel
-     lies flat, a wisp of smoke. */
+  /** cannonPose(o, flip) → {dir, e}: which way the gun faces (+1 right, −1 left: toward the field centre or the aim; o.dir
+   *  forces it) and the barrel elevation in deg (your guns lift toward the far enemy, the enemy's guns tilt down toward you) */
+  function cannonPose(o, flip) {
+    var a = num(o.angle, 0), right = flip ? a <= 0 : a >= 0;
+    if (o.dir === 1 || o.dir === -1) right = o.dir > 0;
+    var m = Math.min(70, Math.abs(a));
+    return { dir: right ? 1 : -1, e: flip ? -clamp(16 - m * 0.15, 5, 16) : clamp(36 - m * 0.3, 16, 36) };
+  }
+  /* r2: the cannon in three-quarter side view — a SHORT, CHUNKY iron barrel (round shading, two reinforcing bands, a muzzle
+     swell, the dark bore) on a wooden carriage: the trail on the ground behind, the cheek, two spoked wheels (the near one in
+     full, the far one peeking out behind) — pointing toward the enemy. Drawn facing right around (cx, ground y 55) and mirrored
+     for dir −1; the token moves the ground onto GY. o.wrecked = silenced / ruined: the barrel slumped onto the ground, the near
+     wheel lying flat, a wisp of smoke. o.reload = a puff at the muzzle. */
   function cannonG(o, flip) {
-    var wr = !!o.wrecked, ang = clamp(num(o.angle, 0), -80, 80) + (flip ? 180 : 0);
-    var px = o.gunner === false || o.crew === 0 ? 32 : (flip ? 26 : 38), py = 42;
-    var gI = uid('k'), gT = uid('k'), iron = '#3F4650';
-    var defs = '<defs><linearGradient id="' + gI + '" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1D2127"/><stop offset=".28" stop-color="' + iron + '"/>' +
-      '<stop offset=".42" stop-color="#8E99A6"/><stop offset=".56" stop-color="#4E5661"/><stop offset="1" stop-color="#191C21"/></linearGradient>' + vgrad(gT, T.wood, 0.18, 0.4) + '</defs>';
-    var s = defs + contact(px, py + 13, 17, 0.26);
-    s += '<g class="tr8-cannon-body" transform="rotate(' + f(ang) + ' ' + px + ' ' + py + ')">';
-    // carriage: the trail (behind the axle), the axle, the two wheels
-    s += '<path d="M' + f(px - 6.5) + ' ' + f(py - 3) + 'L' + f(px + 6.5) + ' ' + f(py - 3) + 'L' + f(px + 3.6) + ' ' + f(py + 18) + 'Q' + f(px) + ' ' + f(py + 20.5) + ' ' + f(px - 3.6) + ' ' + f(py + 18) + 'Z" fill="url(#' + gT + ')"/>' +
-      '<path d="M' + f(px - 5) + ' ' + f(py - 2) + 'L' + f(px - 2.6) + ' ' + f(py + 17) + '" stroke="#FFE2B0" stroke-opacity=".35" stroke-width="1" stroke-linecap="round"/>' +
-      '<rect x="' + f(px - 15) + '" y="' + f(py - 2.4) + '" width="30" height="4.8" rx="2.2" fill="' + T.woodDk + '"/>';
-    if (wr) s += '<g transform="translate(' + f(px - 16) + ' ' + f(py + 4) + ') scale(1 .4)">' + wheel(0, 0, 8) + '</g>';
-    else s += wheel3q(px - 15.5, py, 4.6, 10.6);
-    s += wheel3q(px + 15.5, py, 4.6, 10.6);
-    // the barrel: breech knob, body tapering to the muzzle, bands, muzzle swell + bore
-    var bar = '<circle cx="' + f(px) + '" cy="' + f(py + 10.5) + '" r="3.2" fill="#2A2F36"/><circle cx="' + f(px - 1) + '" cy="' + f(py + 9.6) + '" r="1.1" fill="#9AA4B0" opacity=".7"/>' +
-      '<path d="M' + f(px - 7.6) + ' ' + f(py + 4) + 'Q' + f(px - 7.6) + ' ' + f(py + 9.4) + ' ' + f(px) + ' ' + f(py + 9.4) + 'Q' + f(px + 7.6) + ' ' + f(py + 9.4) + ' ' + f(px + 7.6) + ' ' + f(py + 4) +
-        'L' + f(px + 5) + ' ' + f(py - 25) + 'H' + f(px - 5) + 'Z" fill="url(#' + gI + ')"/>' +
-      '<rect x="' + f(px - 7.4) + '" y="' + f(py - 1.6) + '" width="14.8" height="2.6" rx="1.3" fill="url(#' + gI + ')"/>' +
-      '<rect x="' + f(px - 6.2) + '" y="' + f(py - 14.5) + '" width="12.4" height="2.2" rx="1.1" fill="url(#' + gI + ')"/>' +
-      '<rect x="' + f(px - 6.3) + '" y="' + f(py - 29.5) + '" width="12.6" height="5.4" rx="2.4" fill="url(#' + gI + ')"/>' +
-      '<ellipse cx="' + f(px) + '" cy="' + f(py - 29.6) + '" rx="6" ry="2.6" fill="#7C8692"/>' +
-      '<ellipse cx="' + f(px) + '" cy="' + f(py - 29.8) + '" rx="3.9" ry="1.7" fill="#0C0E11"/>';
-    s += wr ? '<g transform="rotate(28 ' + f(px) + ' ' + f(py + 6) + ') translate(3 4)">' + bar + '</g>' : bar;
-    if (o.reload && !wr) s += '<g class="tr8-smoke"><circle cx="' + f(px + 2) + '" cy="' + f(py - 35) + '" r="4.2" fill="#C9C5BD" opacity=".75"/><circle cx="' + f(px + 6) + '" cy="' + f(py - 41) + '" r="3.2" fill="#DAD6CF" opacity=".6"/><circle cx="' + f(px - 1) + '" cy="' + f(py - 44) + '" r="2.4" fill="#E7E4DE" opacity=".5"/></g>';
-    s += '</g>';
-    if (wr) s += '<g class="tr8-smoke"><circle cx="' + f(px + 3) + '" cy="' + f(py - 8) + '" r="5" fill="#8E8A83" opacity=".5"/><circle cx="' + f(px + 7) + '" cy="' + f(py - 16) + '" r="3.8" fill="#A9A59E" opacity=".42"/><circle cx="' + f(px + 3) + '" cy="' + f(py - 22) + '" r="2.6" fill="#C4C0B9" opacity=".36"/></g>';
-    return s;
+    var wr = !!o.wrecked, P = cannonPose(o, flip), cx = num(o.cx, 32);
+    var gI = uid('k'), gW = uid('k'), gC = uid('k');
+    var X = function (v) { return f(cx + v); };
+    var s = '<defs><linearGradient id="' + gI + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#A7B1BD"/><stop offset=".2" stop-color="#65707C"/>' +
+      '<stop offset=".58" stop-color="#3F4650"/><stop offset="1" stop-color="#181B20"/></linearGradient>' + vgrad(gW, T.wood, 0.22, 0.36) + vgrad(gC, T.woodSh, 0.12, 0.34) + '</defs>';
+    s += contact(cx - 1, 55, 20, 0.3);
+    // the barrel in local axes (origin = the trunnions, +x = toward the muzzle)
+    var bar = '<circle cx="-15" cy="0" r="2.7" fill="#2A2F36"/><circle cx="-15.6" cy="-.8" r=".9" fill="#AEB7C2" opacity=".7"/>' +
+      '<path d="M-12.6 -6.4 L10.6 -4.6 L10.6 4.6 L-12.6 6.4 Q-15.4 0 -12.6 -6.4 Z" fill="url(#' + gI + ')"/>' +
+      '<rect x="-10.4" y="-6.6" width="2.6" height="13.2" rx="1.2" fill="url(#' + gI + ')"/><rect x="-1.4" y="-5.9" width="2.2" height="11.8" rx="1.1" fill="url(#' + gI + ')"/>' +
+      '<rect x="9.6" y="-5.8" width="5.6" height="11.6" rx="2.4" fill="url(#' + gI + ')"/>' +
+      '<path d="M-11.4 -3.9 L9.8 -2.8" stroke="#FFFFFF" stroke-opacity=".38" stroke-width="1.3" stroke-linecap="round"/>' +
+      '<ellipse cx="15.2" cy="0" rx="1.9" ry="5.6" fill="#7C8692"/><ellipse cx="15.5" cy="0" rx="1.15" ry="3.7" fill="#0C0E11"/>';
+    if (wr) {
+      s += '<path d="M' + X(-19) + ' 55 L' + X(-16) + ' 52 L' + X(2) + ' 46 L' + X(5) + ' 49 Z" fill="url(#' + gC + ')"/>';
+      s += '<g transform="rotate(14 ' + X(6) + ' 46)">' + wheelSide(cx + 6, 46.5, 6.2, 8.4, true) + '</g>';
+      s += '<path d="M' + X(-12) + ' 52 L' + X(7) + ' 45 L' + X(9) + ' 48.5 L' + X(-9) + ' 54.5 Z" fill="url(#' + gW + ')"/>';
+      s += '<g transform="translate(' + X(2) + ' 50) rotate(12)">' + bar + '</g>';
+      s += '<g transform="translate(' + X(-12) + ' 55.5) scale(1 .34)">' + wheelSide(0, 0, 8, 9.6, false) + '</g>';
+      s += '<g class="tr8-smoke"><circle cx="' + X(3) + '" cy="38" r="5" fill="#8E8A83" opacity=".5"/><circle cx="' + X(7) + '" cy="30" r="3.8" fill="#A9A59E" opacity=".42"/><circle cx="' + X(3) + '" cy="23" r="2.6" fill="#C4C0B9" opacity=".36"/></g>';
+    } else {
+      s += '<path d="M' + X(-19) + ' 55 L' + X(-16) + ' 51.5 L' + X(3) + ' 41.5 L' + X(6) + ' 45 Z" fill="url(#' + gC + ')"/>';
+      s += wheelSide(cx + 6, 44.5, 6.4, 8.6, true);
+      s += '<path d="M' + X(-12) + ' 50 L' + X(8) + ' 39.5 L' + X(11) + ' 43 L' + X(-8) + ' 53 Z" fill="url(#' + gW + ')"/>' +
+        '<path d="M' + X(-11) + ' 49.6 L' + X(8) + ' 39.6" stroke="#FFE2B0" stroke-opacity=".45" stroke-width="1" stroke-linecap="round"/>';
+      s += '<g class="tr8-barrel" transform="translate(' + X(3) + ' 38.5) rotate(' + f(-P.e) + ')">' + bar + '</g>';
+      s += wheelSide(cx - 3, 46.5, 8, 9.6, false);
+      if (o.reload) {
+        var r = P.e * Math.PI / 180, mx = cx + 3 + Math.cos(r) * 18, my = 38.5 - Math.sin(r) * 18;
+        s += '<g class="tr8-smoke"><circle cx="' + f(mx + 2) + '" cy="' + f(my - 3) + '" r="4.2" fill="#C9C5BD" opacity=".75"/><circle cx="' + f(mx + 6) + '" cy="' + f(my - 9) + '" r="3.2" fill="#DAD6CF" opacity=".6"/><circle cx="' + f(mx + 2) + '" cy="' + f(my - 13) + '" r="2.4" fill="#E7E4DE" opacity=".5"/></g>';
+      }
+    }
+    return P.dir < 0 ? '<g transform="translate(' + f(2 * cx) + ' 0) scale(-1 1)">' + s + '</g>' : s;
   }
-
   /* ------------------------------------------------------------------ PIXEL: unit tokens */
   /* the tiny HP bar under the feet — only when wounded; 2–4 segments */
   function hpBar(cx, y, hp, max) {
@@ -634,11 +664,15 @@
       body = flip ? '<g transform="translate(64 0) scale(-1 1)">' + cg + '</g>' : cg;
       rxS = 33; sx = 32;
     } else if (type === 'cannon') {
-      var gun = o.gunner === false || o.crew === 0 ? null : figImg(unitArt(o), flip ? 54 : 10, GY, 47, flip);
-      body = '<g transform="translate(0 ' + (GY - 57) + ')">' + cannonG(o, flip) + '</g>';
-      if (gun) body = pennant((flip ? 54 : 10) + bk * gun.w * 0.3, GY - 47 - 4, side, 0.9, bk) + body + gun.s;
-      else if (!o.wrecked) body += pennant(flip ? 46 : 18, GY - 30, side, 0.85, bk);
-      rxS = 22; sx = 32;
+      // the gun alone (on the field its two gunners are units of their own) or, for cards and lists, the gun with BOTH its
+      // gunners (Addendum A): one at each side, clear of the barrel
+      var crewed = !(o.gunner === false || o.crew === 0), cdir = cannonPose(o, flip).dir;
+      body = '<g transform="translate(0 ' + (GY - 55) + ')">' + cannonG(o, flip) + '</g>';
+      if (crewed) {
+        var a2 = o.art2 ? (/^(https?:|data:|\/)/.test(o.art2) ? o.art2 : base + o.art2) : unitArt(o);
+        body = figImg(unitArt(o), 32 - 33, GY, 44, false).s + body + figImg(a2, 32 + 33, GY, 44, true).s;
+      } else if (!o.wrecked) body = pennant(32 - cdir * 17, GY - 29, side, 0.82, -cdir) + body;
+      rxS = 22; sx = 31;
     }
     shadow = '<ellipse class="tr8-shd" cx="' + f(sx) + '" cy="' + f(GY) + '" rx="' + f(rxS) + '" ry="' + f(Math.max(4.2, rxS * 0.3)) + '" fill="url(#' + sh + ')"/>';
     var glow = '<ellipse class="tr8-glow" cx="' + f(sx) + '" cy="' + f(GY) + '" rx="' + f(rxS + 9) + '" ry="' + f(rxS * 0.36 + 4) + '" fill="url(#' + gl + ')" opacity="' + (o.sel ? 1 : 0) + '"/>';
@@ -683,7 +717,7 @@
   function horseArt(o) { o = o || {}; var r = tokenInner(Object.assign({}, o, { type: 'horse' })), s = o.size || SIZE.horse;
     return svg(s, s, '0 0 64 64', 'tr8-svg tr8-horse-art tr8-' + r.side, r.inner, ' aria-hidden="true"'); }
   /** figure(o) — any unit figure without the token states (cards, shop, lists): same options as token() */
-  function figure(o) { o = o || {}; var r = tokenInner({ type: o.type, side: o.side, army: o.army, slot: o.slot, art: o.art, skin: o.skin, men: o.men, angle: o.angle, crew: o.crew, gunner: o.gunner, wrecked: o.wrecked }), s = o.size || 64;
+  function figure(o) { o = o || {}; var r = tokenInner({ type: o.type, side: o.side, army: o.army, slot: o.slot, art: o.art, art2: o.art2, skin: o.skin, men: o.men, angle: o.angle, dir: o.dir, crew: o.crew, gunner: o.gunner, wrecked: o.wrecked }), s = o.size || 64;
     return svg(o.w || s, o.h || s, o.vb || '0 0 64 64', 'tr8-svg tr8-figure tr8-' + r.side, r.inner, ' aria-hidden="true"'); }
 
   /** goldChip(n, o) — the carried-gold marker on its own (coin + number). */
@@ -934,7 +968,7 @@
     token: token, guard: guard, figure: figure, cart: cartArt, cannon: cannonArt, horse: horseArt, goldChip: goldChip, sack: sack, chest: chest, pile: pile,
     ring: ring, badge: badge, cursor: cursor, coinFly: coinFly, stamp: stamp, banner: banner, shopIcon: shopIcon,
     // helpers
-    artFor: artFor, unitArt: unitArt, campSpot: campSpot, culture: cultureOf, setBase: setBase, getBase: getBase, el: el, toPx: toPx, Y: Y, setAspect: setAspect, aspect: function () { return AX; }, accColor: accColor, goldLevel: goldLevel
+    artFor: artFor, unitArt: unitArt, riderArt: riderArt, footArt: footArt, campSpot: campSpot, culture: cultureOf, setBase: setBase, getBase: getBase, el: el, toPx: toPx, Y: Y, setAspect: setAspect, aspect: function () { return AX; }, accColor: accColor, goldLevel: goldLevel
   };
   return { art8: api };
 });
