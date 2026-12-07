@@ -49,7 +49,9 @@
   var ME = 'p1', FOE = 'p2';
   var WINGS = ['L', 'C', 'R'];
   var TYPES = ['all', 'cart', 'horse', 'foot', 'cannon'];          // the owner's order: carts, horse, foot, cannons («Все» first)
-  var SHOP = ['foot', 'horse', 'cart', 'cannon'];
+  // BASH BATTLE (owner fix #2 ADDENDUM 4/5): the buyable unit types — cannon · archer · rider · infantry (no carts)
+  var SHOP = ['cannon', 'archer', 'horse', 'foot'];
+  var MOVEKINDS = ['horse', 'foot', 'archer'];                     // the per-turn move budget categories (the manual action strip)
   var HPK = { foot: 'foot', horse: 'rider', cart: 'cart', gunner: 'gunner', cannon: 'cannon' };
   var MARCH = { move: 1, zoc: 1, order: 1 };
   function other(s) { return s === 'p1' ? 'p2' : 'p1'; }
@@ -156,6 +158,9 @@
     if (c.free) o.free = true;
     if (c.fresh) o.fresh = true;
     if (c.dim) o.dim = true;
+    if (c.fight) { o.fight = true; }                                // HP bar shows only during a duel (OWNER-FIX-2 #3/#9)
+    // status icons (OWNER-FIX-2 #9): chevrons by wins, red droplet when wounded, shield while defending
+    try { var rs = S && S.rs; o.rank = TR().rankOf(u.wins || 0); o.wounded = !!TR().wounded(rs, u); if (rs) o.defend = !!TR().defending(rs, u); } catch (e) { /* art defaults */ }
     return o;
   }
   /** the id of a fight's defender as a BC.field piece class: 'K' for the General (the Camp), else the roster letter */
@@ -353,7 +358,7 @@
     if (!S) return false;
     if (e.key === 'Enter' && S.phase === 'plan') { endTurn(); return true; }
     if (e.key === 'Escape' && (S.sel.wing || S.sel.unit)) { S.sel.wing = null; S.sel.unit = null; S.fireSel = null; renderAll(); renderCmd(); return true; }
-    if (S.phase === 'plan' && ['1', '2', '3'].indexOf(e.key) >= 0) { tapWing(WINGS[+e.key - 1]); return true; }
+    // BASH BATTLE is a single manual mode: no wing keyboard shortcuts (wings are not exposed)
     return false;
   };
 
@@ -487,10 +492,12 @@
     S.wingB = {}; S.typeB = {}; S.tileB = {};
     S.shopRow = h('div.tr-shop', { role: 'group', 'aria-label': T('tr.shop'), 'data-testid': 'tr-shop' });
     SHOP.forEach(function (t) {
-      var tile = h('button.tr-tile', { type: 'button', 'data-unit': t, 'data-testid': 'tr-buy-' + t },
+      // OWNER-FIX-2 ADDENDUM 3/10: a price-split quick-buy tile (figure top, gold band + elixir chip bottom); the .tr-cost spans
+      // stay (hidden) so renderCmd + the tests keep their hooks, but the visible price lives in the buyTile band
+      var tile = h('button.tr-tile.bt', { type: 'button', 'data-unit': t, 'data-testid': 'tr-buy-' + t },
         h('span.tr-tile-pic', { 'aria-hidden': 'true' }), h('span.tr-tile-nm', T('tr.unit.' + t)),
         h('span.tr-cost.gold', { 'data-testid': 'tr-cost-' + t }), h('span.tr-cost.elx', { 'data-testid': 'tr-ecost-' + t }), h('span.tr-lock', { 'aria-hidden': 'true', html: LOCK_IC }));
-      tile.querySelector('.tr-tile-pic').innerHTML = tilePic(t, ME);
+      tile.querySelector('.tr-tile-pic').innerHTML = buyTileHtml(t, null, false);
       tile.addEventListener('pointerdown', function (e) { tileDown(e, t); });
       tile.addEventListener('click', function (e) {
         e.preventDefault();
@@ -509,15 +516,17 @@
       S.typeB[t] = b; S.typeRow.appendChild(b);
     });
     S.row1 = h('div.tr-row1', S.shopRow, S.typeRow);
-    S.wingRow = h('div.tr-seg', { role: 'group', 'aria-label': T('tr.wings') });
-    WINGS.forEach(function (w) {
+    // BASH BATTLE is one manual mode (OWNER-FIX-2 ADDENDUM 4): no wing / ВИД toggle. The wing segmented control is built but
+    // NOT shown — one finger moves a soldier at a time, inside the per-turn action budget. The budget strip stands in its place.
+    S.wingB = {};
+    WINGS.forEach(function (w) {   // kept (detached, hidden) so any legacy reference and the 'tr-wing-' test hook still resolve
       var b = h('button.tr-wing', { type: 'button', 'data-wing': w, 'data-testid': 'tr-wing-' + w, 'aria-pressed': 'false', title: T('tr.wing.' + w) }, h('span.tr-wing-l', T('tr.wingS.' + w)));
-      b.addEventListener('click', function () { tapWing(w); });
-      S.wingB[w] = b; S.wingRow.appendChild(b);
+      S.wingB[w] = b;
     });
+    S.budgetEl = buildBudget();
     S.endB = h('button.tr-end', { type: 'button', 'data-testid': 'tr-end' }, h('span.tr-end-l'));
     S.endB.addEventListener('click', function () { sound('tap'); if (S && S.phase !== 'plan') { skip(); return; } endTurn(); });
-    S.row2 = h('div.tr-row2', S.wingRow, S.endB);
+    S.row2 = h('div.tr-row2', S.budgetEl, S.endB);
     S.hintEl = h('div.tr-cmd-hint', { 'data-testid': 'tr-cmd-hint' });
     S.sumEl = h('div.tr-sum', { 'data-testid': 'tr-sum', 'aria-live': 'polite' });   // desktop: the turn / economy summary
     c.appendChild(S.sumEl); c.appendChild(S.row1); c.appendChild(S.row2); c.appendChild(S.hintEl);
@@ -529,12 +538,71 @@
     var cu = culture(side), A8 = (K().ART || {})[cu] || {};
     var fA = ART().footArt || function (n) { return n; }, rA = ART().riderArt || function (n) { return n; };
     if (t === 'foot') return '<img alt="" draggable="false" src="' + ART().getBase() + 'assets/cut/' + fA((A8.foot || [])[1] || (A8.foot || [])[0] || 'jp-ashigaru') + '.webp">';
+    if (t === 'archer') return '<img alt="" draggable="false" src="' + ART().getBase() + 'assets/cut/' + fA((A8.archer || [])[0] || 'jp-archer') + '.webp">';
     if (t === 'horse') return '<img alt="" draggable="false" src="' + ART().getBase() + 'assets/cut/' + rA((A8.rider || [])[0] || 'jp-rider') + '.webp">';
     if (t === 'cart') return ART().figure({ type: 'cart', side: side, army: army(side), vb: full ? '-3 3 84 56' : '1 7 55 47', w: full ? 168 : 110, h: full ? 112 : 94 });
-    // r2: the gun with BOTH gunners (one each side, clear of the barrel), pointing at the enemy (up the field)
+    // the gun with its ONE gunner beside the barrel (OWNER-FIX-2 ADDENDUM 2 #8), pointing at the enemy (up the field)
     var g = A8.gunner || [];
     return ART().figure({ type: 'cannon', side: side, army: army(side), dir: 1, art: 'assets/cut/' + fA(g[0] || 'jp-ashigaru') + '.webp',
-      art2: 'assets/cut/' + fA(g[1] || g[0] || 'jp-ashigaru') + '.webp', vb: full ? '-16 4 96 58' : '-12 8 88 54', w: full ? 168 : 120, h: full ? 102 : 74 });
+      vb: full ? '-16 4 96 58' : '-12 8 88 54', w: full ? 168 : 120, h: full ? 102 : 74 });
+  }
+  /** buyTileHtml(t, row, full) → the price-split tile svg (OWNER-FIX-2 ADDENDUM 3/10): figure on team tint over a gold price
+      band with an optional elixir chip. `row` (a shopRows entry) carries the live gold / elixir prices and the locked flag. */
+  function buyTileHtml(t, row, full) {
+    var P = K().PRICE || {}, PE = K().PRICE_ELIXIR || {};
+    var o = { type: t === 'gunner' ? 'foot' : t, side: ME, army: army(ME), name: T('tr.unit.' + t), label: T('tr.unit.' + t),
+      gold: row && row.price != null ? row.price : P[t],
+      elixir: row && row.priceElixir != null ? row.priceElixir : (PE[t] != null ? PE[t] : null),
+      locked: row ? !!(row.why && row.whyElixir) : false,
+      w: full ? 116 : 90, h: full ? 150 : 70 };
+    try { return ART().buyTile(o); } catch (e) { return ''; }
+  }
+  /* ---------------------------------------------------------------- the manual per-turn action budget strip (BASH BATTLE) */
+  function buildBudget() {
+    var strip = h('div.tr-budget', { role: 'group', 'aria-label': T('tr.budget.move'), 'data-testid': 'tr-budget' });
+    S.budB = { move: {}, fire: {} };
+    var mv = h('div.tr-bud-grp.move', h('span.tr-bud-lab', T('tr.budget.move')));
+    MOVEKINDS.forEach(function (k) {
+      var chip = h('span.tr-bud-chip', { 'data-k': k, title: T('tr.type.' + k) }, h('span.tr-bud-ic', { 'aria-hidden': 'true' }), h('b.tr-bud-n'));
+      S.budB.move[k] = chip; mv.appendChild(chip);
+    });
+    var fr = h('div.tr-bud-grp.fire', h('span.tr-bud-lab', T('tr.budget.fire')));
+    ['cannon', 'archer'].forEach(function (k) {
+      var chip = h('span.tr-bud-chip', { 'data-k': k, title: T('tr.type.' + k) }, h('span.tr-bud-ic', { 'aria-hidden': 'true' }), h('b.tr-bud-n'));
+      S.budB.fire[k] = chip; fr.appendChild(chip);
+    });
+    strip.appendChild(mv); strip.appendChild(fr);
+    return strip;
+  }
+  var BUD_IC = { horse: 'horse', foot: 'foot', archer: 'archer', cannon: 'cannon' };
+  function budIcon(k) {
+    // tiny glyphs so the strip reads at a glance without words (no emoji)
+    if (k === 'cannon') return '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><circle cx="6" cy="13" r="4" fill="currentColor"/><rect x="8" y="6" width="11" height="4" rx="1.5" transform="rotate(-18 8 6)" fill="currentColor"/></svg>';
+    if (k === 'archer') return '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M4 16 A12 12 0 0 1 16 4" stroke="currentColor" stroke-width="2.2" fill="none"/><path d="M4 16 L16 4" stroke="currentColor" stroke-width="1.6"/><path d="M12 4h4v4" stroke="currentColor" stroke-width="1.6" fill="none"/></svg>';
+    if (k === 'horse') return '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M3 15c1-5 4-7 7-7l2-3 1 3c2 1 3 3 3 7h-3c0-2-1-3-2-3-3 0-4 1-5 3Z" fill="currentColor"/></svg>';
+    return '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><circle cx="10" cy="5" r="3" fill="currentColor"/><path d="M5 17c0-4 2-6 5-6s5 2 5 6Z" fill="currentColor"/></svg>';
+  }
+  function renderBudget() {
+    if (!S || !S.budB) return;
+    var rs = S.rs, plan = S.phase === 'plan' && rs.side === ME && !rs.over;
+    var bud = TR().budget(rs, ME);
+    MOVEKINDS.forEach(function (k) {
+      var chip = S.budB.move[k], m = bud.move[k] || { cap: 0, left: 0 };
+      chip.querySelector('.tr-bud-ic').innerHTML = budIcon(k);
+      chip.querySelector('.tr-bud-n').textContent = m.left + '/' + m.cap;
+      chip.classList.toggle('spent', plan && m.left <= 0);
+      chip.classList.toggle('dim', !plan);
+    });
+    // fire: how many own cannons / archers still have a shot this turn (reload + crew honoured by canFire)
+    var ready = { cannon: 0, archer: 0 };
+    rs.units.forEach(function (u) { if (u.side === ME && (u.type === 'cannon' || u.type === 'archer') && TR().canFire(rs, u.id) == null) ready[u.type]++; });
+    ['cannon', 'archer'].forEach(function (k) {
+      var chip = S.budB.fire[k];
+      chip.querySelector('.tr-bud-ic').innerHTML = budIcon(k);
+      chip.querySelector('.tr-bud-n').textContent = String(ready[k]);
+      chip.classList.toggle('spent', plan && ready[k] <= 0);
+      chip.classList.toggle('dim', !plan);
+    });
   }
   /** the troop-type filter's picture: the type's figure, full-bleed; «All» = a rider and a footman side by side */
   function typePic(t) {
@@ -547,12 +615,7 @@
     var rs = S.rs, plan = S.phase === 'plan' && rs.side === ME && !rs.over;
     S.cmd.classList.toggle('locked', !plan);
     S.cmd.classList.toggle('types-on', !!S.sel.wing && plan);
-    WINGS.forEach(function (w) {
-      var b = S.wingB[w], wi = wingIds(rs, ME, w, 'all');
-      b.setAttribute('aria-pressed', String(S.sel.wing === w));
-      b.classList.toggle('empty', !wi.all.length);
-      b.disabled = !plan;
-    });
+    renderBudget();
     if (S.sel.wing) {
       var cnt = typeCounts(rs, ME, S.sel.wing);
       TYPES.forEach(function (t) {
@@ -560,26 +623,31 @@
         b.querySelector('.tr-type-n').textContent = cnt[t] ? String(cnt[t]) : '';
       });
     }
-    var rows = shopRows(rs, ME);
-    rows.forEach(function (r) {
-      var b = S.tileB[r.unit]; if (!b) return;
-      var g = b.querySelector('.tr-cost.gold'), x = b.querySelector('.tr-cost.elx');
-      g.innerHTML = icon('gold', 14) + '<b>' + r.price + '</b>';
-      x.innerHTML = icon('elixir', 12) + '<b>' + r.priceElixir + '</b>';
-      g.classList.toggle('no', !!r.why); x.classList.toggle('no', !!r.whyElixir);
-      b.classList.toggle('pay-elx', r.pay === 'elixir');
-      b.classList.toggle('off', !r.pay);
-      b.dataset.pay = r.pay || '';
-      b.dataset.why = r.why || '';
-      b.setAttribute('aria-disabled', String(!plan || !r.pay));
+    var rows = shopRows(rs, ME), rowFor = {};
+    rows.forEach(function (r) { rowFor[r.unit] = r; });
+    SHOP.forEach(function (t) {
+      var b = S.tileB[t]; if (!b) return;
+      var r = rowFor[t];
+      var g = b.querySelector('.tr-cost.gold'), x = b.querySelector('.tr-cost.elx'), pic = b.querySelector('.tr-tile-pic');
+      if (r) {
+        g.innerHTML = icon('gold', 14) + '<b>' + r.price + '</b>';
+        x.innerHTML = icon('elixir', 12) + '<b>' + r.priceElixir + '</b>';
+        g.classList.toggle('no', !!r.why); x.classList.toggle('no', !!r.whyElixir);
+        b.classList.toggle('pay-elx', r.pay === 'elixir');
+        b.classList.toggle('off', !r.pay);
+        b.dataset.pay = r.pay || '';
+        b.dataset.why = r.why || '';
+        b.setAttribute('aria-disabled', String(!plan || !r.pay));
+        b.title = T('tr.unit.' + t) + ' · ' + T('tr.info.' + t) + (r.pay ? '' : ' · ' + T('tr.reject.' + (r.why === 'gold' && r.whyElixir === 'elixir' ? 'gold' : r.why)));
+      }
       b.disabled = !plan;
-      b.title = T('tr.unit.' + r.unit) + ' · ' + T('tr.info.' + r.unit) + (r.pay ? '' : ' · ' + T('tr.reject.' + (r.why === 'gold' && r.whyElixir === 'elixir' ? 'gold' : r.why)));
+      if (pic) pic.innerHTML = buyTileHtml(t, r, false);   // redraw the price-split tile with the live price / locked state
     });
     S.endB.querySelector('.tr-end-l').textContent = plan ? T('tr.endTurn') : (rs.over ? T('tr.reject.over') : T('tr.foeTurn'));
     S.endB.disabled = !plan && (rs.over || S.phase === 'over');
     S.endB.classList.toggle('foe', !plan);
     S.endB.setAttribute('aria-disabled', String(!plan));
-    S.hintEl.textContent = plan ? (S.sel.wing ? T('tr.coach.wing') : T('tr.shop.hint')) : (!rs.over ? T('tr.skip') : '');
+    S.hintEl.textContent = plan ? (S.sel.unit ? T('tr.coach.wing') : T('tr.coach.pick')) : (!rs.over ? T('tr.skip') : '');
     renderSum();
     renderTop();
     if (S.shopSheet && S.shopSheet.refresh) S.shopSheet.refresh();
@@ -1369,10 +1437,10 @@
     SHOP.forEach(function (t) {
       // r2 (Addendum C, the .sg-card language): the figure full-bleed, a caption plate, the gold coin pill pinned bottom-centre,
       // the elixir chip top-right; locked = the art at ~50 % with a small lock. Every card sits on the same line (no lift).
-      var card = h('div.tr-card.sg-card' + (t === focus ? '.focus' : ''), { 'data-testid': 'tr-card-' + t, 'data-unit': t },
+      var card = h('div.tr-card.sg-card.bt' + (t === focus ? '.focus' : ''), { 'data-testid': 'tr-card-' + t, 'data-unit': t },
         h('div.tr-card-pic.sg-pic', { 'aria-hidden': 'true' }),
         h('div.tr-card-cap.sg-nm', [h('b.tr-card-nm', T('tr.unit.' + t)), h('span.tr-card-info', T('tr.info.' + t))]));
-      card.querySelector('.tr-card-pic').innerHTML = tilePic(t, ME, true);
+      card.querySelector('.tr-card-pic').innerHTML = buyTileHtml(t, null, true);
       var lk = h('i.tr-card-lock', { 'aria-hidden': 'true' }); lk.innerHTML = LOCK_IC; card.appendChild(lk);
       var bg = h('button.tr-pay.gold', { type: 'button', 'data-testid': 'tr-pay-gold-' + t });
       var be = h('button.tr-pay.elx', { type: 'button', 'data-testid': 'tr-pay-elixir-' + t });
@@ -1397,6 +1465,7 @@
         c.bg.title = r.why ? T('tr.reject.' + r.why) : T('tr.buyGold', { n: r.price });
         c.be.title = r.whyElixir ? T('tr.reject.' + r.whyElixir) : T('tr.buyElixir', { n: r.priceElixir });
         c.card.classList.toggle('off', !!(r.why && r.whyElixir));
+        var pic = c.card.querySelector('.tr-card-pic'); if (pic) pic.innerHTML = buyTileHtml(r.unit, r, true);
       });
     };
     sh.refresh();
@@ -1950,7 +2019,10 @@
       // the fighter's own figure (its token art), on the outer side of its die
       var dF = S.dom[dispId(c.id, e.attSide)] || S.dom[c.id], fig = h('div.tr-duel-fig' + (i ? '.r' : ''), { 'data-testid': 'tr-duel-fig-' + i });
       fig.style.width = fsz + 'px'; fig.style.height = fsz + 'px';
-      if (dF && dF.art) fig.innerHTML = dF.art.innerHTML;
+      // OWNER-FIX-2 #3/#9: the HP bar shows ONLY during the duel → render a fresh fight-token (o.fight) for the fighter
+      var fu = TR().unit(S.ds, c.id) || TR().unit(S.rs, c.id);
+      if (fu) { try { fig.innerHTML = ART().token(tokenOpts(fu, { size: fsz, fight: true })); } catch (x) { if (dF && dF.art) fig.innerHTML = dF.art.innerHTML; } }
+      else if (dF && dF.art) fig.innerHTML = dF.art.innerHTML;
       var pair = h('div.tr-duel-pair', i ? [slot, fig] : [fig, slot]);
       var sum = h('div.tr-duel-sum', [h('span.tr-duel-b', (c.b >= 0 ? '+' : '−') + Math.abs(c.b)), h('b.tr-duel-t', '= ' + c.tot)]);
       col.appendChild(nm); col.appendChild(pair); col.appendChild(sum);
@@ -2144,6 +2216,18 @@
     var st = S.V.state || shimState(), sh = null;
     try { sh = BC.hud.openCharCard(BC.hud.infoForPiece(p, st), null); } catch (e) { console.warn('treasure card', e); return null; }
     if (!sh || !sh.body) return sh;
+    // OWNER-FIX-2 #10: the card SLIDES IN FROM THE TOP and closes on a SINGLE TAP anywhere on the screen
+    try {
+      var layer = (sh.body.closest && sh.body.closest('.layer')) || document.querySelector('.cc-layer:not(.out)');
+      if (layer) {
+        layer.classList.add('tr-cc-top');
+        var tapClose = function () { try { if (layer._close) layer._close(); else sh.close(); } catch (x) { /* gone */ } };
+        setTimeout(function () {   // defer so the double-tap that opened the card does not immediately close it
+          if (!layer || layer.classList.contains('out')) return;
+          layer.addEventListener('pointerdown', tapClose, { capture: true, once: true });
+        }, 80);
+      }
+    } catch (e) { /* animation is a nicety */ }
     var root = sh.body.querySelector('.cc') || sh.body;
     ['.role-chip', '.cc-stats', '.cc-moves', '.lp-ach', '.lp-sw', '.cc-hearts'].forEach(function (q) { root.querySelectorAll(q).forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); }); });
     var G = TR(), facts = [], C = K().CARRY || {}, M = K().MOVE || {}, B = K().BOUNTY || {};

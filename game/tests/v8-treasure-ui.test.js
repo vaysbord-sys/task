@@ -192,7 +192,7 @@ test('V8 UI 10: every tr.* string the screen uses exists in EN and RU; RU has no
   Object.keys(dyn).forEach(p => dyn[p].forEach(s => keys.add(p + s)));
   for (const k of keys) {
     assert.ok(EN[k], 'EN ' + k); assert.ok(RU[k], 'RU ' + k);
-    assert.ok(!/[A-Za-z]/.test(RU[k].replace(/\{[a-zA-Z]+\}/g, '')), 'RU without Latin: ' + k + ' = ' + RU[k]);
+    assert.ok(!/[A-Za-z]/.test(RU[k].replace(/\{[a-zA-Z]+\}/g, '').replace(/BASH BATTLE/g, '')), 'RU without Latin: ' + k + ' = ' + RU[k]);
   }
   assert.ok(!EN['tr.cannonTaken'], 'the old «captured» line is gone');
   // the how-to: five short lines
@@ -280,4 +280,32 @@ test('V8 UI r3: the duel panel hushes live bubbles; wreck notices go to the lane
   assert.ok(/BC\.field\.hush\(\)/.test(duel), 'the duel hushes bubbles before it opens');
   assert.ok(/toast\(T\('tr\.wreck'\)\)/.test(js) && /toast\(T\('tr\.cannonWreck'\)\)/.test(js), 'wreck notices in the message lane');
   assert.ok(!/floatText\([^;]*tr\.(wreck|cannonWreck)/.test(js), 'no wreck label floating over the offloaded crew');
+});
+
+test('V8 BASH BATTLE: one manual mode — renamed, wing toggle gone, action-budget strip + price-split tiles wired in', () => {
+  const js = read('js/ui-treasure.js');
+  const css = read('css/treasure.css');
+  // renamed everywhere the player sees it (the brand stays Latin in RU by the owner's explicit choice)
+  assert.equal(EN['play.treasure'], 'BASH BATTLE');
+  assert.equal(RU['play.treasure'], 'BASH BATTLE');
+  assert.ok(/BASH BATTLE/.test(EN['tr.howto.title']) && /BASH BATTLE/.test(RU['tr.howto.title']), 'how-to title carries the brand');
+  // the wing segmented control is no longer appended to the command bar (row2 holds the budget strip + End turn)
+  assert.ok(/S\.row2 = h\('div\.tr-row2', S\.budgetEl, S\.endB\)/.test(js), 'row2 = budget strip + End turn (no wing segment)');
+  assert.ok(!/row2 = h\('div\.tr-row2', S\.wingRow/.test(js), 'the wing row is not in the command bar any more');
+  // the manual action-budget strip
+  assert.ok(/function buildBudget\(/.test(js) && /function renderBudget\(/.test(js), 'budget strip is built and rendered');
+  assert.ok(/'tr-budget'/.test(js), 'the strip has a test id');
+  assert.ok(/TR\(\)\.budget\(rs, ME\)/.test(js), 'the strip reads the engine budget');
+  assert.ok(/\.tr-budget\{/.test(css) && /\.tr-bud-chip\{/.test(css), 'the budget strip is styled');
+  // the shop offers the four BASH BATTLE unit types (cannon, archer, rider, infantry) and no cart
+  assert.ok(/var SHOP = \['cannon', 'archer', 'horse', 'foot'\]/.test(js), 'shop types are cannon/archer/horse/foot');
+  // price-split buy tiles use the art buyTile
+  assert.ok(/ART\(\)\.buyTile\(/.test(js), 'tiles render via A.buyTile (price-split)');
+  assert.ok(/\.tr-tile\.bt /.test(css) && /\.tr-card\.bt /.test(css), 'price-split tile / card styles present');
+  // status + fight: the token carries rank/wounded/defend, and the duel figure asks for the HP bar (o.fight)
+  assert.ok(/o\.rank = TR\(\)\.rankOf/.test(js) && /o\.wounded = /.test(js) && /o\.defend = /.test(js), 'tokens carry rank/wounded/defend');
+  assert.ok(/tokenOpts\(fu, \{ size: fsz, fight: true \}\)/.test(js), 'the duel figure renders with the HP bar (o.fight)');
+  // character card from the top, tap anywhere to close
+  assert.ok(/tr-cc-top/.test(js) && /\.cc-layer\.tr-cc-top/.test(css), 'card slides in from the top');
+  assert.ok(/addEventListener\('pointerdown', tapClose/.test(js), 'a single tap anywhere closes the card');
 });

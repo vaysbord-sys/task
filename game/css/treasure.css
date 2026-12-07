@@ -404,3 +404,46 @@ button.tr-pill:active{ transform:scale(.96); }
 @media (prefers-reduced-motion: reduce){ .tr-u.tr-join .tr-u-art, .tr-stamp, .tr-float, .tr-pill.ping, .tr-duel{ animation-duration:.01ms; } }
 /* the card pictures clip to their own frame: the cart is framed on its box and faces, nothing spills half-cut past the card edge */
 .tr-tile-pic svg, .tr-type-pic svg, .tr-card-pic svg{ overflow:hidden; }
+
+/* ================================================================== BASH BATTLE (OWNER-FIX-2 ADDENDUM 4): one manual mode */
+/* the per-turn action-budget strip stands where the old wing segment was (wings are gone from the UI) */
+.tr-budget{ flex:1 1 auto; min-width:0; display:flex; align-items:center; gap:7px; padding:0 9px; height:48px; border-radius:15px; background:rgba(255,255,255,.075); overflow:hidden; }
+.tr-bud-grp{ display:flex; align-items:center; gap:5px; min-width:0; }
+.tr-bud-grp.fire{ margin-left:auto; }
+.tr-bud-grp.fire::before{ content:''; width:1px; height:22px; margin:0 4px 0 2px; background:rgba(255,255,255,.14); }
+.tr-bud-lab{ display:none; font:800 10px/1 var(--f-ui); letter-spacing:.04em; text-transform:uppercase; color:rgba(255,255,255,.52); }
+.tr-bud-chip{ display:inline-flex; align-items:center; gap:3px; height:28px; padding:0 8px 0 6px; border-radius:9px; background:rgba(255,255,255,.1);
+  color:#fff; font:900 13px/1 var(--f-display); font-variant-numeric:tabular-nums; }
+.tr-bud-chip .tr-bud-ic{ display:inline-flex; width:15px; height:15px; color:#FFD98A; }
+.tr-bud-grp.fire .tr-bud-chip .tr-bud-ic{ color:#9FD0FF; }
+.tr-bud-chip.spent{ opacity:.42; }
+.tr-bud-chip.spent .tr-bud-ic{ color:#8A8F9F; }
+.tr-bud-chip.dim{ opacity:.5; }
+.tr-cmd.locked .tr-budget{ opacity:.5; }
+@media (max-width:620px){ .tr-bud-chip{ padding:0 6px 0 4px; font-size:12.5px; gap:2px; } .tr-budget{ gap:5px; padding:0 7px; } .tr-bud-grp{ gap:4px; } .tr-bud-grp.fire::before{ margin:0 3px 0 1px; } }
+@media (max-width:374px){ .tr-bud-chip{ padding:0 5px 0 3px; font-size:11.5px; } .tr-bud-chip .tr-bud-ic{ width:13px; height:13px; } }
+
+/* price-split tiles (ADDENDUM 3/10): the buyTile svg carries the figure + name + gold band + elixir chip, so the old caption
+   and separate cost pills are hidden and the svg fills the tile */
+.tr-tile.bt .tr-tile-nm, .tr-tile.bt .tr-cost{ display:none; }
+.tr-tile.bt .tr-tile-pic{ inset:0; align-items:stretch; }
+.tr-tile.bt .tr-tile-pic svg{ width:100%; height:100%; margin:0; }
+.tr-card.bt .tr-card-cap{ display:none; }
+.tr-card.bt .tr-card-pic{ inset:0; }
+.tr-card.bt .tr-card-pic svg{ width:100%; height:100%; }
+/* the two pay buttons become transparent tap zones over the gold band (gold = left, elixir = right) */
+.tr-card.bt .tr-pay{ position:absolute; z-index:2; bottom:0; top:auto; height:33%; min-height:0; border-radius:0; background:transparent; box-shadow:none; color:transparent; transform:none; }
+.tr-card.bt .tr-pay.gold{ left:0; width:60%; }
+.tr-card.bt .tr-pay.elx{ right:0; width:40%; }
+.tr-card.bt .tr-pay.gold:active, .tr-card.bt .tr-pay.elx:active{ transform:none; background:rgba(255,255,255,.14); }
+.tr-card.bt .tr-pay .tr-ic, .tr-card.bt .tr-pay b{ display:none; }
+.tr-card.bt .tr-pay:disabled{ background:transparent; }
+.tr-card.bt .tr-pay::after{ min-width:0; width:100%; height:100%; }
+
+/* character card slides IN FROM THE TOP, tap anywhere to close (OWNER-FIX-2 #10) */
+.cc-layer.tr-cc-top{ align-items:flex-start; }
+.cc-layer.tr-cc-top .sheet{ border-radius:0 0 28px 28px; transform:translateY(-100%); box-shadow:0 14px 44px rgba(0,0,0,.5); }
+.cc-layer.tr-cc-top .sheet::before{ top:auto; bottom:10px; }
+.cc-layer.tr-cc-top.in .sheet{ transform:translateY(0); }
+.cc-layer.tr-cc-top.out .sheet{ transform:translateY(-100%); }
+html[data-motion="reduced"] .cc-layer.tr-cc-top .sheet{ transform:none; }
