@@ -136,6 +136,22 @@
 .sg-ghost{ position:fixed; z-index:1000; transform:translate(-50%, -60%); width:48px; height:56px; border-radius:12px; background:var(--grad-orange);
   display:flex; align-items:center; justify-content:center; pointer-events:none; box-shadow:0 8px 20px rgba(0,0,0,.5); }
 
+/* owner 2026-12-07: the reserve shows the army's fighter (portrait) with its rank caption, not a chess glyph */
+.sg-card{ overflow:hidden; padding:0; align-items:stretch; }
+.sg-card-in{ justify-content:flex-end; gap:0; }
+.sg-pic{ position:absolute; inset:0 0 18px 0; display:flex; align-items:flex-end; justify-content:center; overflow:hidden; }
+.sg-pic img{ height:112%; width:auto; max-width:none; object-fit:contain; object-position:center bottom; filter:drop-shadow(0 2px 2px rgba(21,6,48,.55)); }
+.sg-pic img.mirror{ transform:scaleX(-1); }
+.sg-card .sg-nm{ position:relative; z-index:1; width:100%; padding:2px 2px 3px; background:linear-gradient(180deg, rgba(21,6,48,0) 0%, rgba(21,6,48,.85) 40%); color:#fff; font-size:11px; }
+.sg-card .sg-cost, .sg-card .sg-cnt{ z-index:2; }
+.sg-card .sg-back{ z-index:3; bottom:20px; }
+.sg.sg-s .sg-card .sg-nm{ display:block; font-size:10px; }
+.sg.sg-s .sg-pic{ bottom:15px; }
+.sg.desk .sg-card .sg-nm{ font-size:14px; }
+.sg.desk .sg-pic{ bottom:22px; }
+.sg-ghost{ overflow:hidden; }
+.sg-ghost .sg-pic{ inset:0; }
+
 /* ---- elixir */
 .sg-elix{ position:relative; display:flex; align-items:center; gap:8px; height:var(--sg-elix, 30px); padding:0 4px; }
 .sg-elix-n{ width:30px; height:30px; border-radius:50%; background:var(--spirit); color:#fff; font:900 16px/30px var(--f-display); text-align:center; box-shadow:0 2px 0 var(--ink); flex:none; }

@@ -791,6 +791,30 @@
   }
 
   // ---------------------------------------------------------------- your reserve: 4 cards (glyph, cost, ×count, return timer)
+  /** cardArt(cls) → the portrait of the army's fighter for that class (owner 2026-12-07: a hero picture with its
+   *  rank caption, not a chess glyph). A probe piece on the class's standard starting square resolves the roster slot. */
+  var START_SQ = { P: 'e2', N: 'b1', B: 'c1', Q: 'd1', R: 'a1', K: 'e1' };
+  function cardArt(cls) {
+    if (!S) return null;
+    if (S.artCache && S.artCache[cls] !== undefined) return S.artCache[cls];
+    S.artCache = S.artCache || {};
+    var art = safe(function () {
+      var st = S.rs.s, king = null;
+      st.board.forEach(function (p) { if (p && p.side === ME && p.cls === 'K') king = p; });
+      var sq = START_SQ[cls] || 'e2';
+      if (ME === 'p2') sq = sq.charAt(0) + (sq.charAt(1) === '1' ? st.size || 8 : (st.size || 8) - 1);
+      var probe = { id: ME + '-' + sq, side: ME, cls: cls, army: king ? king.army : undefined };
+      var ch = BC.ui && BC.ui.charOf ? BC.ui.charOf(probe, st) : null;
+      return ch && ch.art ? { src: ch.art, mirror: !!ch.mirror } : null;
+    }, null);
+    S.artCache[cls] = art;
+    return art;
+  }
+  function cardPic(cls) {
+    var a = cardArt(cls);
+    if (!a) return h('span.sg-ic', { 'aria-hidden': 'true' }, GLYPH[cls]);
+    return h('span.sg-pic', { 'aria-hidden': 'true' }, h('img' + (a.mirror ? '.mirror' : ''), { src: a.src, alt: '', draggable: 'false', decoding: 'async' }));
+  }
   function renderReserve(force) {
     if (!S) return;
     var rs = S.rs, rows = safe(function () { return G().reserveOf(rs, ME); }, []), el = safe(function () { return G().elixir(rs, ME); }, 0);
@@ -810,7 +834,7 @@
       b.setAttribute('title', T('sg.card.title', { name: T('cls.' + r.cls), cost: cost, n: r.n }));
       b.setAttribute('aria-label', T('sg.card.title', { name: T('cls.' + r.cls), cost: cost, n: r.n }));
       b.innerHTML = '';
-      b.appendChild(h('span.sg-card-in', h('b.sg-cost', String(cost)), h('span.sg-ic', { 'aria-hidden': 'true' }, GLYPH[r.cls]), h('span.sg-nm', T('cls.' + r.cls)),
+      b.appendChild(h('span.sg-card-in', cardPic(r.cls), h('b.sg-cost', String(cost)), h('span.sg-nm', T('cls.' + r.cls)),
         h('b.sg-cnt', '×' + r.n), bs != null ? h('span.sg-back', { 'data-testid': 'sg-back-' + r.cls }, '⟲ ' + T('sg.backIn', { n: bs })) : null));
     });
   }
@@ -843,7 +867,7 @@
       var d = S && S.drag; if (!d || d.cls !== cls || d.pid !== e.pointerId) return;
       if (!d.on && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) > 10) {
         d.on = true; S.selCls = cls; S.selPiece = null; decorate();
-        d.ghost = h('div.sg-ghost', h('span.sg-ic', GLYPH[cls])); document.body.appendChild(d.ghost);
+        d.ghost = h('div.sg-ghost', cardPic(cls)); document.body.appendChild(d.ghost);
       }
       if (d.on) { d.ghost.style.left = e.clientX + 'px'; d.ghost.style.top = e.clientY + 'px'; hover(S.view.sqFromPoint(e.clientX, e.clientY)); }
     });
