@@ -217,3 +217,23 @@ test('V8 art 7: the art module and its CSS stay cheap and original — no filter
   });
   assert.ok(/prefers-reduced-motion/.test(css), 'reduced motion honoured');
 });
+
+test('V8 art HUD r4: buy tiles place the figure by its head (head inside the top, face centred) at any aspect; the General portrait', () => {
+  [[70, 100], [62, 80], [150, 128], [116, 150]].forEach(([w, h]) => ['foot', 'archer', 'horse'].forEach(type => ['tokugawa', 'maurya', 'china'].forEach(army => {
+    const s = A.buyTile({ type, side: 'p1', army, name: 'X', gold: 2, elixir: 3, w, h });
+    isSvg(s, 'tile ' + type + army + w);
+    assert.ok(s.indexOf('viewBox="0 0 ' + w + ' ' + h + '"') > 0, 'drawn at its real size');
+    const m = /<image href="[^"]*\/([\w-]+)\.webp" x="([-\d.]+)" y="([-\d.]+)" width="([\d.]+)" height="([\d.]+)"/.exec(s);
+    assert.ok(m, 'figure image ' + type + army);
+    const c = A.CROP[m[1]] || [300, 370, 0.48, 0.19, 0.40], x = +m[2], y = +m[3], W = +m[4], H = +m[5];
+    const headTop = y + (c[3] - c[4] * 0.62) * H, headCx = x + c[2] * W;
+    assert.ok(headTop >= 0, 'head never cut by the top edge: ' + type + army + ' ' + headTop.toFixed(1));
+    assert.ok(Math.abs(headCx - w / 2) <= w * 0.12, 'face roughly centred: ' + type + army);
+    assert.ok(!/tr8-headflag/.test(s), 'no team flag inside the tile');
+  })));
+  ['tokugawa', 'maurya', 'china'].forEach(army => ['p1', 'p2'].forEach(side => {
+    const p = A.portrait({ army, side, size: 40 });
+    isSvg(p, 'portrait ' + army + side);
+    assert.ok(/tr8-portrait/.test(p) && /<clipPath/.test(p) && /<image /.test(p), 'a round face medallion');
+  }));
+});

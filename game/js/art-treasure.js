@@ -983,35 +983,81 @@
    *  o = { type:'foot'|'archer'|'horse'|'cannon', side, army, slot, name, gold, elixir, locked, w, h } */
   function buyTile(o) {
     o = o || {};
-    var w = o.w || 104, h = o.h || 138, side = sideOf(o.side || 'p1'), type = o.type || 'foot', locked = !!o.locked;
-    var topH = Math.round(h * 0.68), gid = uid('bt'), cid = uid('bt'), bid = uid('bt');
-    var bgTop = side === 'p2' ? '#5A1722' : '#1E2A66', bgBot = side === 'p2' ? '#2A0A10' : '#0E1536';
-    var rr = 14;
+    // HUD r4 (OWNER-FIX-2 ADDENDUM 14/17): the tile is drawn at the widget's REAL pixel size (the UI measures it), so the crop
+    // is exact for any aspect — tall phone widgets, the low 360 × 640 row, the desktop 2 × 2 grid.
+    var w = Math.max(40, num(o.w, 72)), h = Math.max(48, num(o.h, 100)), side = sideOf(o.side || 'p1'), type = o.type || 'foot', locked = !!o.locked;
+    var rr = Math.round(Math.min(14, w * 0.2)), bandH = Math.round(clamp(h * 0.22, 20, 32)), topH = h - bandH;
+    var gid = uid('bt'), cid = uid('bt'), bid = uid('bt');
+    var bgTop = side === 'p2' ? '#6A1E2A' : '#2B3E8E', bgBot = side === 'p2' ? '#2A0A10' : '#0E1536';
     var defs = '<defs>' +
       '<linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + bgTop + '"/><stop offset="1" stop-color="' + bgBot + '"/></linearGradient>' +
       '<linearGradient id="' + bid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + GOLD.hi + '"/><stop offset=".5" stop-color="' + GOLD.c + '"/><stop offset="1" stop-color="' + GOLD.lo + '"/></linearGradient>' +
       '<clipPath id="' + cid + '"><path d="M0 ' + rr + 'Q0 0 ' + rr + ' 0H' + f(w - rr) + 'Q' + w + ' 0 ' + w + ' ' + rr + 'V' + topH + 'H0Z"/></clipPath></defs>';
-    var slot = o.slot || (type === 'horse' ? 'N1' : type === 'cannon' ? 'B1' : 'P1');
-    // OWNER-FIX-2 ADDENDUM 10/13: WAIST-UP crop — the head sits just inside the top, the legs are cropped at the gold band, so
-    // the face + upper body always show (never a cropped head). Anchored by the head (≈ y −10 in the 64-box), not the feet.
-    var fh = topH * 1.46, fw = fh, fx = (w - fw) / 2, fy = topH * 0.30;
-    var figSvg = figure({ type: type, side: o.side, army: o.army, slot: slot, art: o.art, gunner: true, w: fw, h: fh });
     var s = defs + '<g clip-path="url(#' + cid + ')"><rect width="' + f(w) + '" height="' + f(topH) + '" fill="url(#' + gid + ')"/>' +
-      '<ellipse cx="' + f(w / 2) + '" cy="-' + f(topH * 0.1) + '" rx="' + f(w * 0.6) + '" ry="' + f(topH * 0.5) + '" fill="#FFFFFF" opacity=".06"/>' +
-      '<g transform="translate(' + f(fx) + ' ' + f(fy) + ')">' + figSvg + '</g></g>';
-    // name caption: a slim dark bar just above the gold band
-    if (o.name != null) s += '<rect x="0" y="' + f(topH - 17) + '" width="' + f(w) + '" height="17" fill="#0A0C18" opacity=".55"/>' +
-      txt(w / 2, topH - 4.5, 11.5, '#F2EEFF', o.name, { ls: '.02em' });
-    // gold band (bottom third), rounded bottom corners
+      '<ellipse cx="' + f(w / 2) + '" cy="' + f(topH * 0.34) + '" rx="' + f(w * 0.62) + '" ry="' + f(topH * 0.42) + '" fill="#FFFFFF" opacity=".07"/>' +
+      tilePicture(type, o, w, topH) + '</g>';
+    // the name: a slim dark caption just above the price band (dropped when the picture is too short to spare it)
+    if (o.name != null && topH >= 52) {
+      var fs = Math.round(clamp(w * 0.15, 9.5, 13)), capH = fs + 6;
+      s += '<rect x="0" y="' + f(topH - capH) + '" width="' + f(w) + '" height="' + f(capH) + '" fill="#0A0C18" opacity=".6"/>' +
+        txt(w / 2, topH - capH / 2 + fs * 0.36, fs, '#F2EEFF', o.name, { ls: '.01em' });
+    }
+    // the price band: gold (coin + price) on the left, the elixir price as a small purple chip on the right
     s += '<path d="M0 ' + topH + 'H' + f(w) + 'V' + f(h - rr) + 'Q' + f(w) + ' ' + f(h) + ' ' + f(w - rr) + ' ' + f(h) + 'H' + rr + 'Q0 ' + f(h) + ' 0 ' + f(h - rr) + 'Z" fill="url(#' + bid + ')"/>' +
-      '<rect x="0" y="' + f(topH) + '" width="' + f(w) + '" height="2" fill="#FFFFFF" opacity=".35"/>';
-    var by = (topH + h) / 2 + 1;
-    s += coin(w * 0.3, by, 9.5, null) + txt(w * 0.52, by + 6.5, 20, GOLD.ink, o.gold != null ? o.gold : '', { anchor: 'start' });
-    if (o.elixir != null) s += '<g transform="translate(' + f(w - 15) + ' ' + f(by) + ')"><path d="M0 -7 Q5 1 5 4.2 A5 5 0 0 1 -5 4.2 Q-5 1 0 -7Z" fill="#B65CF0"/><path d="M-2 3 Q-2 0 0 -3" stroke="#fff" stroke-opacity=".6" stroke-width="1.4" fill="none" stroke-linecap="round"/></g>' +
-      txt(w - 15, by + 15, 9, '#E9D4FF', o.elixir);
+      '<rect x="0" y="' + f(topH) + '" width="' + f(w) + '" height="1.6" fill="#FFFFFF" opacity=".4"/>';
+    var by = topH + bandH / 2, cr = bandH * 0.29, gs = bandH * 0.64, hasE = o.elixir != null;
+    var gx = hasE ? w * 0.08 + cr : w / 2 - cr - gs * 0.18;
+    s += coin(gx, by - 0.5, cr, null) + txt(gx + cr + 2.5, by + gs * 0.36, gs, GOLD.ink, o.gold != null ? o.gold : '', { anchor: 'start' });
+    if (hasE) {
+      var es = bandH * 0.44, ew = Math.max(bandH * 0.92, es * (String(o.elixir).length * 0.62 + 0.9) + 4), eh = bandH * 0.64, ex = w - ew - Math.max(3, w * 0.05), ey = by - eh / 2;
+      s += '<rect x="' + f(ex) + '" y="' + f(ey) + '" width="' + f(ew) + '" height="' + f(eh) + '" rx="' + f(eh / 2) + '" fill="#7E2BC2"/>' +
+        '<path d="M' + f(ex + eh * 0.42) + ' ' + f(ey + eh * 0.16) + 'q' + f(eh * 0.26) + ' ' + f(eh * 0.34) + ' ' + f(eh * 0.26) + ' ' + f(eh * 0.48) + 'a' + f(eh * 0.26) + ' ' + f(eh * 0.26) + ' 0 0 1 -' + f(eh * 0.52) + ' 0q0 -' + f(eh * 0.14) + ' ' + f(eh * 0.26) + ' -' + f(eh * 0.48) + 'z" fill="#E7A6FF"/>' +
+        txt(ex + ew - es * 0.5 - (String(o.elixir).length - 1) * es * 0.28 - 2, by + es * 0.36, es, '#FFFFFF', o.elixir);
+    }
     if (locked) s += '<path d="M0 ' + rr + 'Q0 0 ' + rr + ' 0H' + f(w - rr) + 'Q' + w + ' 0 ' + w + ' ' + rr + 'V' + f(h - rr) + 'Q' + w + ' ' + h + ' ' + f(w - rr) + ' ' + h + 'H' + rr + 'Q0 ' + h + ' 0 ' + f(h - rr) + 'Z" fill="#10121C" opacity=".52"/>';
     var cls = 'tr8-svg tr8-buytile tr8-' + side + (locked ? ' is-locked' : '');
     return svg(w, h, '0 0 ' + f(w) + ' ' + f(h), cls, s, (o.label ? ' role="img" aria-label="' + esc(o.label) + '"' : ' aria-hidden="true"'));
+  }
+  /* the buy tile's picture, in tile px (w × ph = the area above the price band). Foot / archers / riders: the cutout is placed by
+     its measured HEAD (CROP: head centre + head height) — the head top sits a fixed margin inside the top edge and the face is
+     centred, so the face + upper body always show and the head is never cut, whatever the tile's aspect. The cannon: its
+     gunner (waist-up, head inside) stands behind the gun, the gun in front at the bottom. No team flag (the tile is the team). */
+  var TILE_FIG = { foot: [1.38, 0.07], archer: [1.38, 0.07], general: [1.38, 0.07], horse: [1.2, 0.06] };   // [figure height, head-top margin] × ph
+  function headPlace(src, cxT, ph, k, m) {
+    var c = CROP[artName(src)] || DEF_CROP, H = ph * k, W = H * c[0] / c[1];
+    var hx = c[2] * 0.75 + 0.5 * 0.25;                                   // mostly the face, a little of the body's centre
+    // the head top (hair, turban, helmet crest) reaches a little above the measured head box: 0.62 of its height above the centre
+    return { x: cxT - hx * W, y: ph * m - (c[3] - c[4] * 0.62) * H, w: W, h: H };
+  }
+  function tilePicture(type, o, w, ph) {
+    var army = o.army, slot = o.slot || (type === 'horse' ? 'N1' : 'P1');
+    if (type === 'cannon') {
+      // the gunner is the culture's plain infantryman (the same figure that crews the guns on the field)
+      var gsrc = o.art ? artSrc(o) : cut(CREW[cultureOf(army)][0]), gp = headPlace(gsrc, w * 0.33, ph, 1.2, 0.07);
+      var gun = cannonG({ dir: 1, angle: 0 }, false), k = Math.min(w / 50, ph / 40), gx = w * 0.66 - 32 * k, gy = ph * 1.05 - 55 * k;
+      return '<image href="' + esc(gsrc) + '" x="' + f(gp.x) + '" y="' + f(gp.y) + '" width="' + f(gp.w) + '" height="' + f(gp.h) + '" preserveAspectRatio="none"/>' +
+        '<g transform="translate(' + f(gx) + ' ' + f(gy) + ') scale(' + f(k) + ')">' + gun + '</g>';
+    }
+    var src = unitArt({ type: type, army: army, slot: slot, art: o.art }), K2 = TILE_FIG[type] || TILE_FIG.foot;
+    var p = headPlace(src, w / 2, ph, K2[0], K2[1]);
+    return '<image href="' + esc(src) + '" x="' + f(p.x) + '" y="' + f(p.y) + '" width="' + f(p.w) + '" height="' + f(p.h) + '" preserveAspectRatio="none"/>';
+  }
+  /** portrait(o) → PIXEL '<svg>' a General's FACE for the HUD: head + a little of the shoulders cropped from the cutout (CROP
+   *  head data) in a round team-tinted medallion; the enemy faces left (toward the centre of the bar).
+   *  o = { army, side, slot ('K'), art, size } */
+  function portrait(o) {
+    o = o || {};
+    var s = Math.max(16, num(o.size, 44)), side = sideOf(o.side || 'p1'), P = pal(side);
+    var src = o.art ? artSrc(o) : unitArt({ type: 'general', army: o.army, slot: o.slot || 'K' });
+    var c = CROP[artName(src)] || DEF_CROP, gid = uid('pt'), cid = uid('pt');
+    var hh = s * 0.66, H = hh / c[4], W = H * c[0] / c[1], cx = s / 2, cy = s * 0.47, flip = side === 'p2';
+    var x = cx - c[2] * W, y = cy - c[3] * H;
+    var t = flip ? ' transform="translate(' + f(2 * cx) + ' 0) scale(-1 1)"' : '';
+    var inner = '<defs><radialGradient id="' + gid + '" cx=".5" cy=".38" r=".7"><stop offset="0" stop-color="' + lit(P.c, 0.18) + '"/><stop offset="1" stop-color="' + drk(P.lo, 0.35) + '"/></radialGradient>' +
+      '<clipPath id="' + cid + '"><circle cx="' + f(cx) + '" cy="' + f(cx) + '" r="' + f(s / 2) + '"/></clipPath></defs>' +
+      '<circle cx="' + f(cx) + '" cy="' + f(cx) + '" r="' + f(s / 2) + '" fill="url(#' + gid + ')"/>' +
+      '<g clip-path="url(#' + cid + ')"><image href="' + esc(src) + '" x="' + f(x) + '" y="' + f(y) + '" width="' + f(W) + '" height="' + f(H) + '" preserveAspectRatio="none"' + t + '/></g>';
+    return svg(s, s, '0 0 ' + f(s) + ' ' + f(s), 'tr8-svg tr8-portrait tr8-' + side, inner, ' aria-hidden="true"');
   }
 
   /* ------------------------------------------------------------------ helpers for the UI */
@@ -1035,7 +1081,7 @@
     field: field, island: island, camp: camp, path: path, rings: rings, aim: aim, reticle: reticle, impact: impact, ball: ball, flag: flag, overlay: overlay,
     // pixel space
     token: token, guard: guard, figure: figure, cart: cartArt, cannon: cannonArt, horse: horseArt, goldChip: goldChip, sack: sack, chest: chest, pile: pile,
-    ring: ring, badge: badge, cursor: cursor, coinFly: coinFly, stamp: stamp, banner: banner, shopIcon: shopIcon, buyTile: buyTile,
+    ring: ring, badge: badge, cursor: cursor, coinFly: coinFly, stamp: stamp, banner: banner, shopIcon: shopIcon, buyTile: buyTile, portrait: portrait,
     // helpers
     artFor: artFor, unitArt: unitArt, riderArt: riderArt, footArt: footArt, campSpot: campSpot, culture: cultureOf, setBase: setBase, getBase: getBase, el: el, toPx: toPx, Y: Y, setAspect: setAspect, aspect: function () { return AX; }, accColor: accColor, goldLevel: goldLevel
   };

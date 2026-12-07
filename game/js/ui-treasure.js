@@ -51,7 +51,6 @@
   var TYPES = ['all', 'cart', 'horse', 'foot', 'cannon'];          // the owner's order: carts, horse, foot, cannons («Все» first)
   // BASH BATTLE (owner fix #2 ADDENDUM 4/5): the buyable unit types — cannon · archer · rider · infantry (no carts)
   var SHOP = ['cannon', 'archer', 'horse', 'foot'];
-  var MOVEKINDS = ['horse', 'foot', 'archer'];                     // the per-turn move budget categories (the manual action strip)
   var HPK = { foot: 'foot', horse: 'rider', cart: 'cart', gunner: 'gunner', cannon: 'cannon' };
   var MARCH = { move: 1, zoc: 1, order: 1 };
   function other(s) { return s === 'p1' ? 'p2' : 'p1'; }
@@ -64,7 +63,9 @@
   /** fit(W, H) → the size table: {desk, low, top, cmd, side, boxW, boxH, s (px per step), stageW, stageH, k (token scale)} */
   function fit(W, H) {
     var desk = W >= 900 && H >= 560, low = !desk && H <= 700;
-    var top = desk ? 56 : (low ? 44 : 50), cmd = desk ? 0 : (low ? 112 : 134), side = desk ? 320 : 0;
+    // HUD r4: the top bar carries the two General widgets (face + kills + Camp + elixir); the command bar = the wallet strip +
+    // one row of tall widgets (4 buy + End turn)
+    var top = desk ? 60 : (low ? 50 : 58), cmd = desk ? 0 : (low ? 116 : 148), side = desk ? 320 : 0;
     var boxW = desk ? W - side - 40 : W - 12, boxH = H - top - cmd - (desk ? 16 : 4);
     return scales(boxW, boxH, { desk: desk, low: low, top: top, cmd: cmd, side: side, boxW: boxW, boxH: boxH });
   }
@@ -385,6 +386,7 @@
     S.fx.style.setProperty('--sq', sq + 'px');
     S.groundKey = '';
     renderAll(true);
+    if (measureTiles()) renderCmd();                                   // the buy widgets are redrawn at their new real size
   }
   function px(x, y) { return toStage(x, y, S.s, S.sx); }
   function tokPx(type) { var U = UI0.tokenPx; return Math.round((U[type] || 44) * S.k); }
@@ -443,55 +445,94 @@
     return sh;
   }
 
-  /* ---------------------------------------------------------------- the top bar: turn · gold · elixir · Camps · ☰ */
+  /* ---------------------------------------------------------------- the top bar (HUD r4, OWNER-FIX-2 ADDENDUM 14/17):
+     ☰ · YOUR General (face, kills, Camp pips, elixir droplets) · the round · the ENEMY General (mirrored). Gold is NOT up here:
+     it lives in the thin wallet strip above the buy widgets. The Generals' quips hang under their widgets. */
   function buildTop() {
     if (S.top && S.top.parentNode) S.top.parentNode.removeChild(S.top);
-    S.roundEl = h('div.tr-pill.tr-turn', { 'data-testid': 'tr-round' });
-    S.goldTop = h('button.tr-pill.tr-res.gold', { type: 'button', 'data-testid': 'tr-gold-top', 'aria-label': T('tr.gold') });
-    S.elxTop = h('button.tr-pill.tr-res.elx', { type: 'button', 'data-testid': 'tr-elixir-top', 'aria-label': T('tr.elixir') });
-    [S.goldTop, S.elxTop].forEach(function (b) { b.addEventListener('click', function () { sound('tap'); buySheet(); }); });
-    S.campEl = h('div.tr-pill.tr-camps', { 'data-testid': 'tr-camps', title: T('tr.camp') });
+    S.roundEl = h('div.tr-turn', { 'data-testid': 'tr-round' });
+    S.gen = {};
+    ['p1', 'p2'].forEach(function (sd) {
+      var me = sd === ME, face = h('span.tr-gen-face', { 'aria-hidden': 'true' });
+      try { face.innerHTML = ART().portrait({ army: army(sd), side: sd, size: 40 }); } catch (e) { /* old art */ }
+      var kills = h('span.tr-kills', { 'data-testid': 'tr-kills-' + sd });
+      var hp = h('span.tr-hp.' + (me ? 'me' : 'foe'), { 'data-testid': 'tr-camp-' + sd });
+      var drops = h('span.tr-drops', { 'data-testid': me ? 'tr-elixir-top' : 'tr-elixir-' + sd });
+      var say = h('div.tr-gsay', { 'data-testid': 'tr-gsay-' + sd, 'aria-live': 'polite' });
+      var el = h('div.tr-gen.' + (me ? 'me' : 'foe'), { 'data-testid': 'tr-gen-' + sd },
+        face, h('span.tr-gen-info', h('span.tr-gen-r1', kills, hp), drops), say);
+      S.gen[sd] = { el: el, face: face, kills: kills, hp: hp, drops: drops, say: say, sayT: 0 };
+    });
     var menuB = ui().menuButton ? ui().menuButton(function () { return { kind: 'treasure', onQuit: quit, onHowto: function () { howto(false); } }; }) : null;
     if (menuB) menuB.classList.add('tr-menu');
-    S.top = h('div.tr-top', S.roundEl, S.goldTop, S.elxTop, h('span.tr-grow'), S.campEl, menuB);
+    S.top = h('div.tr-top', menuB, S.gen[ME].el, S.roundEl, S.gen[FOE].el);
     S.root.insertBefore(S.top, S.root.firstChild);
     renderTop();
   }
+  /** a row of `cap` small elixir droplets, the first n filled — one svg (no emoji) */
+  function dropsSvg(n, cap) {
+    var dw = 7, gap = 1.4, W = cap * dw + (cap - 1) * gap, s = '';
+    for (var i = 0; i < cap; i++) {
+      var x = i * (dw + gap) + dw / 2;
+      s += '<path d="M' + x + ' 0.6 Q' + (x + 3.4) + ' 5 ' + (x + 3.4) + ' 7 A3.4 3.4 0 0 1 ' + (x - 3.4) + ' 7 Q' + (x - 3.4) + ' 5 ' + x + ' 0.6Z" fill="' + (i < n ? '#D46CFF' : 'rgba(255,255,255,.16)') + '"/>' +
+        (i < n ? '<path d="M' + (x - 1.4) + ' 7.4 Q' + (x - 1.4) + ' 5.6 ' + (x - 0.2) + ' 4.2" stroke="#fff" stroke-opacity=".7" stroke-width="1" fill="none" stroke-linecap="round"/>' : '');
+    }
+    return '<svg class="tr-ic" width="' + W + '" height="11" viewBox="0 0 ' + W + ' 11" aria-hidden="true">' + s + '</svg>';
+  }
   function renderTop() {
-    if (!S || !S.roundEl) return;
+    if (!S || !S.roundEl || !S.gen) return;
     var rs = S.rs, lim = ((K().TURNS || {}).limit || 17) + (rs.overtime ? ((K().TURNS || {}).overtime || 1) : 0);
     var mine = rs.side === ME && !rs.over;
     S.roundEl.innerHTML = '';
-    S.roundEl.appendChild(h('i.tr-dot.' + (mine ? 'mine' : 'foe')));
-    S.roundEl.appendChild(h('b', String(Math.min(rs.round, lim))));
-    S.roundEl.appendChild(h('small', '/' + lim));
-    // r2: on narrow phones the «/17» is hidden — the turns LEFT stay readable in their own small chip
-    S.roundEl.appendChild(h('em.tr-left', { 'data-testid': 'tr-left', title: T('tr.leftT', { n: Math.max(0, lim - rs.round + 1) }) }, T('tr.left', { n: Math.max(0, lim - rs.round + 1) })));
-    S.roundEl.title = (mine ? T('tr.yourTurn') : T('tr.foeTurn')) + ' · ' + T('tr.round', { n: Math.min(rs.round, lim), max: lim });
+    S.roundEl.appendChild(h('span.tr-turn-n', h('b', String(Math.min(rs.round, lim))), h('small', '/' + lim)));
+    S.roundEl.appendChild(h('span.tr-turn-w.' + (mine ? 'mine' : 'foe'), h('i.tr-dot.' + (mine ? 'mine' : 'foe')), rs.over ? '' : (mine ? T('tr.yourTurnS') : T('tr.foeTurnS'))));
+    S.roundEl.title = (mine ? T('tr.yourTurn') : T('tr.foeTurn')) + ' · ' + T('tr.round', { n: Math.min(rs.round, lim), max: lim }) + ' · ' + T('tr.leftT', { n: Math.max(0, lim - rs.round + 1) });
     S.roundEl.classList.toggle('late', rs.round >= lim - 2);
-    S.goldTop.innerHTML = icon('gold', 18) + '<b>' + S.ds.purse[ME] + '</b>';
-    S.goldTop.title = T('tr.purse', { n: S.ds.purse[ME] });
-    var cap = (K().ELIXIR || {}).cap || 10;
-    S.elxTop.innerHTML = icon('elixir', 18) + '<b>' + S.ds.elixir[ME] + '</b><small>/' + cap + '</small>';
-    S.elxTop.title = T('tr.elixirTip', { n: S.ds.elixir[ME], cap: cap });
-    var cm = S.ds.camps, max = (K().HP || {}).camp || 3;
-    S.campEl.innerHTML = '';
-    ['p1', 'p2'].forEach(function (sd, i) {
-      var g = h('span.tr-hp.' + (sd === ME ? 'me' : 'foe'), { 'data-testid': 'tr-camp-' + sd, 'aria-label': T('tr.campHp', { hp: cm[sd].hp }) });
-      g.innerHTML = icon('camp', 14);
-      for (var k = 0; k < max; k++) g.appendChild(h('i' + (k < cm[sd].hp ? '' : '.off')));
-      g.appendChild(h('b.tr-hp-n', String(cm[sd].hp)));
-      if (i) S.campEl.appendChild(h('span.tr-vs'));
-      S.campEl.appendChild(g);
+    var cm = S.ds.camps, max = (K().HP || {}).camp || 3, cap = (K().ELIXIR || {}).cap || 10, st = S.ds.stats || rs.stats || {};
+    ['p1', 'p2'].forEach(function (sd) {
+      var g = S.gen[sd], n = (st[sd] && st[sd].kills) || 0;
+      g.el.classList.toggle('on', !rs.over && rs.side === sd);
+      g.el.title = T(sd === ME ? 'tr.gen.me' : 'tr.gen.foe');
+      g.kills.innerHTML = icon('swords', 13) + '<b>' + n + '</b>';
+      g.kills.title = T('tr.kills', { n: n });
+      g.hp.innerHTML = '';
+      g.hp.setAttribute('aria-label', T('tr.campHp', { hp: cm[sd].hp }));
+      g.hp.title = T('tr.campHp', { hp: cm[sd].hp });
+      for (var k = 0; k < max; k++) g.hp.appendChild(h('i' + (k < cm[sd].hp ? '' : '.off')));
+      var ex = S.ds.elixir[sd] | 0;
+      g.drops.innerHTML = dropsSvg(Math.min(ex, cap), cap);
+      g.drops.title = sd === ME ? T('tr.elixirTip', { n: ex, cap: cap }) : T('tr.elixirFoe', { n: ex, cap: cap });
     });
+    // the wallet strip (bottom, above the widgets): gold + elixir as numbers
+    if (S.goldEl) {
+      S.goldEl.innerHTML = icon('gold', 16) + '<b>' + S.ds.purse[ME] + '</b>';
+      S.elxEl.innerHTML = icon('elixir', 16) + '<b>' + S.ds.elixir[ME] + '</b><small>/' + cap + '</small>';
+      S.wallet.title = T('tr.purse', { n: S.ds.purse[ME] }) + ' · ' + T('tr.elixirTip', { n: S.ds.elixir[ME], cap: cap });
+    }
+  }
+  /** genSay(side, text, ms): the General shouts — a speech bubble hanging under his HUD widget (one at a time per General) */
+  function genSay(sd, text, ms) {
+    if (!S || !S.gen || !S.gen[sd] || !text) return false;
+    var g = S.gen[sd];
+    g.say.textContent = text;
+    g.say.classList.remove('on'); void g.say.offsetWidth; g.say.classList.add('on');
+    clearTimeout(g.sayT);
+    g.sayT = setTimeout(function () { if (S && S.gen && S.gen[sd]) S.gen[sd].say.classList.remove('on'); }, S.fast ? 900 : (ms || 2600));
+    return true;
   }
   function pulse(el) { if (!el) return; el.classList.remove('ping'); void el.offsetWidth; el.classList.add('ping'); }
 
-  /* ---------------------------------------------------------------- the command bar: shop / type row · wings + End turn */
+  /* ---------------------------------------------------------------- the command bar (HUD r4, ADDENDUM 14/17): a thin wallet
+     strip (gold · elixir) over ONE row of tall widgets that fills the bottom — the 4 buy widgets + «End turn» as the 5th, far
+     right under the thumb. The per-turn action budget is shown on the board (spent figures dim), not as a strip of numbers. */
   function buildCmd() {
     if (!S) return;
     var c = S.cmd; c.innerHTML = '';
     S.wingB = {}; S.typeB = {}; S.tileB = {};
+    S.goldEl = h('span.tr-w-gold', { 'data-testid': 'tr-gold' });
+    S.elxEl = h('span.tr-w-elx', { 'data-testid': 'tr-elixir' });
+    S.wallet = h('button.tr-wallet', { type: 'button', 'data-testid': 'tr-wallet', 'aria-label': T('tr.gold') + ' · ' + T('tr.elixir') }, S.goldEl, S.elxEl);
+    S.wallet.addEventListener('click', function () { sound('tap'); buySheet(); });
     S.shopRow = h('div.tr-shop', { role: 'group', 'aria-label': T('tr.shop'), 'data-testid': 'tr-shop' });
     SHOP.forEach(function (t) {
       // OWNER-FIX-2 ADDENDUM 3/10: a price-split quick-buy tile (figure top, gold band + elixir chip bottom); the .tr-cost spans
@@ -517,21 +558,33 @@
       b.addEventListener('click', function () { tapType(t); });
       S.typeB[t] = b; S.typeRow.appendChild(b);
     });
+    // «End turn» = the 5th widget of the same row (same height, accent colour), far right under the thumb
+    S.endB = h('button.tr-end', { type: 'button', 'data-testid': 'tr-end' }, h('span.tr-end-ic', { 'aria-hidden': 'true', html: END_IC }), h('span.tr-end-l'));
+    S.endB.addEventListener('click', function () { sound('tap'); if (S && S.phase !== 'plan') { skip(); return; } endTurn(); });
+    S.shopRow.appendChild(S.endB);
+    // the troop-type filter (types-on) only ever showed while a WING was selected; BASH BATTLE exposes no wings (ADDENDUM 4),
+    // so it stays built (an overlay over the buy widgets, End turn stays visible) but is unreachable in this mode
     S.row1 = h('div.tr-row1', S.shopRow, S.typeRow);
-    // BASH BATTLE is one manual mode (OWNER-FIX-2 ADDENDUM 4): no wing / ВИД toggle. The wing segmented control is built but
-    // NOT shown — one finger moves a soldier at a time, inside the per-turn action budget. The budget strip stands in its place.
     S.wingB = {};
     WINGS.forEach(function (w) {   // kept (detached, hidden) so any legacy reference and the 'tr-wing-' test hook still resolve
       var b = h('button.tr-wing', { type: 'button', 'data-wing': w, 'data-testid': 'tr-wing-' + w, 'aria-pressed': 'false', title: T('tr.wing.' + w) }, h('span.tr-wing-l', T('tr.wingS.' + w)));
       S.wingB[w] = b;
     });
-    S.budgetEl = buildBudget();
-    S.endB = h('button.tr-end', { type: 'button', 'data-testid': 'tr-end' }, h('span.tr-end-l'));
-    S.endB.addEventListener('click', function () { sound('tap'); if (S && S.phase !== 'plan') { skip(); return; } endTurn(); });
-    S.row2 = h('div.tr-row2', S.budgetEl, S.endB);
     S.hintEl = h('div.tr-cmd-hint', { 'data-testid': 'tr-cmd-hint' });
     S.sumEl = h('div.tr-sum', { 'data-testid': 'tr-sum', 'aria-live': 'polite' });   // desktop: the turn / economy summary
-    c.appendChild(S.sumEl); c.appendChild(S.row1); c.appendChild(S.row2); c.appendChild(S.hintEl);
+    c.appendChild(S.sumEl); c.appendChild(S.wallet); c.appendChild(S.row1); c.appendChild(S.hintEl);
+    S.tileWH = null;
+  }
+  var END_IC = '<svg class="tr-ic" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l7 7-7 7M12 5l7 7-7 7" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  /** the buy widgets' real pixel size (the tile svg is drawn at it, so the crop is exact for any aspect) */
+  function measureTiles() {
+    if (!S || !S.tileB) return false;
+    var b = S.tileB[SHOP[0]]; if (!b || !b.getBoundingClientRect) return false;
+    var r = b.getBoundingClientRect(), w = Math.round(r.width), hh = Math.round(r.height);
+    if (!(w > 20 && hh > 20)) return false;
+    if (S.tileWH && S.tileWH.w === w && S.tileWH.h === hh) return false;
+    S.tileWH = { w: w, h: hh };
+    return true;
   }
   var LOCK_IC = '<svg class="tr-ic" width="11" height="11" viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="9" width="12" height="9" rx="2.2" fill="currentColor"/><path d="M6.8 9V6.6a3.2 3.2 0 0 1 6.4 0V9" stroke="currentColor" stroke-width="2.2" fill="none"/></svg>';
   /** a shop card's picture: the culture's figure, big and cropped by the card (Addendum C). The cart is framed on the box and its
@@ -556,55 +609,20 @@
       gold: row && row.price != null ? row.price : P[t],
       elixir: row && row.priceElixir != null ? row.priceElixir : (PE[t] != null ? PE[t] : null),
       locked: row ? !!(row.why && row.whyElixir) : false,
-      w: full ? 116 : 90, h: full ? 150 : 70 };
+      w: full ? 116 : ((S && S.tileWH) ? S.tileWH.w : 72), h: full ? 150 : ((S && S.tileWH) ? S.tileWH.h : 100) };
     try { return ART().buyTile(o); } catch (e) { return ''; }
   }
-  /* ---------------------------------------------------------------- the manual per-turn action budget strip (BASH BATTLE) */
-  function buildBudget() {
-    var strip = h('div.tr-budget', { role: 'group', 'aria-label': T('tr.budget.move'), 'data-testid': 'tr-budget' });
-    S.budB = { move: {}, fire: {} };
-    var mv = h('div.tr-bud-grp.move', h('span.tr-bud-lab', T('tr.budget.move')));
-    MOVEKINDS.forEach(function (k) {
-      var chip = h('span.tr-bud-chip', { 'data-k': k, title: T('tr.type.' + k) }, h('span.tr-bud-ic', { 'aria-hidden': 'true' }), h('b.tr-bud-n'));
-      S.budB.move[k] = chip; mv.appendChild(chip);
-    });
-    var fr = h('div.tr-bud-grp.fire', h('span.tr-bud-lab', T('tr.budget.fire')));
-    ['cannon', 'archer'].forEach(function (k) {
-      var chip = h('span.tr-bud-chip', { 'data-k': k, title: T('tr.type.' + k) }, h('span.tr-bud-ic', { 'aria-hidden': 'true' }), h('b.tr-bud-n'));
-      S.budB.fire[k] = chip; fr.appendChild(chip);
-    });
-    strip.appendChild(mv); strip.appendChild(fr);
-    return strip;
-  }
-  var BUD_IC = { horse: 'horse', foot: 'foot', archer: 'archer', cannon: 'cannon' };
-  function budIcon(k) {
-    // tiny glyphs so the strip reads at a glance without words (no emoji)
-    if (k === 'cannon') return '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><circle cx="6" cy="13" r="4" fill="currentColor"/><rect x="8" y="6" width="11" height="4" rx="1.5" transform="rotate(-18 8 6)" fill="currentColor"/></svg>';
-    if (k === 'archer') return '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M4 16 A12 12 0 0 1 16 4" stroke="currentColor" stroke-width="2.2" fill="none"/><path d="M4 16 L16 4" stroke="currentColor" stroke-width="1.6"/><path d="M12 4h4v4" stroke="currentColor" stroke-width="1.6" fill="none"/></svg>';
-    if (k === 'horse') return '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M3 15c1-5 4-7 7-7l2-3 1 3c2 1 3 3 3 7h-3c0-2-1-3-2-3-3 0-4 1-5 3Z" fill="currentColor"/></svg>';
-    return '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><circle cx="10" cy="5" r="3" fill="currentColor"/><path d="M5 17c0-4 2-6 5-6s5 2 5 6Z" fill="currentColor"/></svg>';
-  }
-  function renderBudget() {
-    if (!S || !S.budB) return;
-    var rs = S.rs, plan = S.phase === 'plan' && rs.side === ME && !rs.over;
-    var bud = TR().budget(rs, ME);
-    MOVEKINDS.forEach(function (k) {
-      var chip = S.budB.move[k], m = bud.move[k] || { cap: 0, left: 0 };
-      chip.querySelector('.tr-bud-ic').innerHTML = budIcon(k);
-      chip.querySelector('.tr-bud-n').textContent = m.left + '/' + m.cap;
-      chip.classList.toggle('spent', plan && m.left <= 0);
-      chip.classList.toggle('dim', !plan);
-    });
-    // fire: how many own cannons / archers still have a shot this turn (reload + crew honoured by canFire)
-    var ready = { cannon: 0, archer: 0 };
-    rs.units.forEach(function (u) { if (u.side === ME && (u.type === 'cannon' || u.type === 'archer') && TR().canFire(rs, u.id) == null) ready[u.type]++; });
-    ['cannon', 'archer'].forEach(function (k) {
-      var chip = S.budB.fire[k];
-      chip.querySelector('.tr-bud-ic').innerHTML = budIcon(k);
-      chip.querySelector('.tr-bud-n').textContent = String(ready[k]);
-      chip.classList.toggle('spent', plan && ready[k] <= 0);
-      chip.classList.toggle('dim', !plan);
-    });
+  /** readyNow(rs, u): can this own figure still DO something this turn (BASH BATTLE action budget, on the board)? A footman /
+      rider / archer may still be (re)ordered when its type's move budget has room and it has not moved or fought; a cannon /
+      archer may still shoot when canFire allows it; a gunner follows its gun; a figure bought this turn waits. Spent → dimmed. */
+  function readyNow(rs, u) {
+    var G = TR(); if (!u) return false;
+    if (u.type === 'gunner') return readyNow(rs, G.unit(rs, u.cannon));
+    if (G.fresh(rs, u)) return false;
+    var fire = (u.type === 'cannon' || u.type === 'archer') && G.canFire(rs, u.id) == null;
+    if (u.type === 'cannon') return fire;
+    var move = !u.acted && !(rs.actIds && rs.actIds[u.uid]) && G.canAct(rs, u.id);
+    return !!(move || fire);
   }
   /** the troop-type filter's picture: the type's figure, full-bleed; «All» = a rider and a footman side by side */
   function typePic(t) {
@@ -617,7 +635,6 @@
     var rs = S.rs, plan = S.phase === 'plan' && rs.side === ME && !rs.over;
     S.cmd.classList.toggle('locked', !plan);
     S.cmd.classList.toggle('types-on', !!S.sel.wing && plan);
-    renderBudget();
     if (S.sel.wing) {
       var cnt = typeCounts(rs, ME, S.sel.wing);
       TYPES.forEach(function (t) {
@@ -643,7 +660,10 @@
         b.title = T('tr.unit.' + t) + ' · ' + T('tr.info.' + t) + (r.pay ? '' : ' · ' + T('tr.reject.' + (r.why === 'gold' && r.whyElixir === 'elixir' ? 'gold' : r.why)));
       }
       b.disabled = !plan;
-      if (pic) pic.innerHTML = buyTileHtml(t, r, false);   // redraw the price-split tile with the live price / locked state
+      // redraw the price-split tile with the live price / locked state / measured size (only when one of them changed)
+      var tk = r ? [r.price, r.priceElixir, !!(r.why && r.whyElixir)].join() : '-';
+      tk += S.tileWH ? '@' + S.tileWH.w + 'x' + S.tileWH.h : '';
+      if (pic && pic.dataset.k !== tk) { pic.dataset.k = tk; pic.innerHTML = buyTileHtml(t, r, false); }
     });
     S.endB.querySelector('.tr-end-l').textContent = plan ? T('tr.endTurn') : (rs.over ? T('tr.reject.over') : T('tr.foeTurn'));
     S.endB.disabled = !plan && (rs.over || S.phase === 'over');
@@ -715,7 +735,9 @@
         fresh: G.fresh(ds, u), dim: !!(plan && mine && wingSet && !wingSet[u.id] && !(cann && wingSet[cann.id])),
         reload: u.type === 'cannon' && G.canFire(rs, u.id) === 'reload' && mine, angle: u.type === 'cannon' ? (S.aimAngle[u.id] || restAng(u)) : 0 };
       var e = { id: u.id, kind: 'unit', type: u.type, side: u.side, x: u.x, y: u.y, size: size, o: tokenOpts(u, c),
-        state: u.type === 'cannon' ? G.cannonState(ds, u) : null, bought: (u.spawnRound | 0) > 0 };
+        state: u.type === 'cannon' ? G.cannonState(ds, u) : null, bought: (u.spawnRound | 0) > 0,
+        // the action budget, on the board: your figure that can no longer act this turn is dimmed (a CSS class, no re-draw)
+        spent: !!(plan && mine && !rs.over && !readyNow(rs, G.unit(rs, u.id) || u)) };
       e.o.label = T('tr.unit.' + (u.type === 'gunner' ? 'gunner' : u.type));
       if (e.state === 'silenced') e.o.wrecked = true;                 // no gunners: the wreck look (a slumped barrel, a flat wheel)
       out.push(e);
@@ -994,6 +1016,7 @@
       d.el.classList.toggle('sel', !!(e.o && e.o.sel));
       // not in this wing's order: tinted (saturate + brightness) at full opacity — never ghosted
       d.el.classList.toggle('dim', !!(e.o && e.o.dim));
+      d.el.classList.toggle('spent', !!e.spent && !(e.o && e.o.sel));
       // the small cues, minimal: an anchor when a cannon can no longer move, a cross when silenced, an hourglass on your
       // freshly bought figure (it acts next turn)
       var st = e.state || (e.o && e.o.fresh && e.side === ME && S.phase === 'plan' ? 'fresh' : '');
@@ -1527,7 +1550,7 @@
     sound('buy');
     var d0 = S.dom[b.id];
     if (d0) floatText(d0.cx, d0.cy - d0.size * 0.8, '−' + b.cost, (b.pay === 'elixir' ? 'elx' : 'gold') + (side === ME ? '' : ' foe'), b.pay === 'elixir' ? 'elixir' : 'gold');
-    pulse(b.pay === 'elixir' ? S.elxTop : S.goldTop);
+    pulse(b.pay === 'elixir' ? S.elxEl : S.goldEl);
   }
 
   /* ---------------------------------------------------------------- the shot (a 600 ms ball arc, smoke, the stamp) */
@@ -1612,7 +1635,7 @@
   /** coins fly from a point on the field to the gold pill */
   function coinFly(x, y, n, kind) {
     if (!S || typeof document === 'undefined') return;
-    var r0 = S.stage.getBoundingClientRect(), tgt = kind === 'elixir' ? S.elxTop : S.goldTop, r1 = tgt.getBoundingClientRect();
+    var r0 = S.stage.getBoundingClientRect(), tgt = kind === 'elixir' ? S.elxEl : S.goldEl, r1 = tgt.getBoundingClientRect();
     var c = h('div.tr-coin', { 'aria-hidden': 'true' }); c.innerHTML = icon(kind === 'elixir' ? 'elixir' : 'gold', 22) + (n > 1 ? '<b>' + n + '</b>' : '');
     document.body.appendChild(c);
     var x0 = r0.left + x - 11, y0 = r0.top + y - 11, x1 = r1.left + 12, y1 = r1.top + r1.height / 2 - 11;
@@ -1630,6 +1653,14 @@
     var sd = side || (String(q.id).indexOf('gate:') === 0 ? 'npc' : String(q.id).slice(0, 2));
     var cap = UIK().bubblesPerSideTurn || 1;
     if ((S.spoke[sd] || 0) >= cap) return false;
+    // HUD r4: a General speaks from his HUD widget (face + bubble up top), not from the tiny figure on the Camp
+    var gen = /^p[12]:K$/.test(String(q.id)) ? String(q.id).slice(0, 2) : null;
+    if (gen) {
+      var gt = BC.lines.trSay(q.event, S.rs.cfg.seed + ':' + S.rs.ply + ':' + q.event + ':' + q.id, lang());
+      if (!gt || !genSay(gen, gt)) return false;
+      S.spoke[sd] = (S.spoke[sd] || 0) + 1;
+      return true;
+    }
     if (!S.dom[q.id]) return false;
     // one text at a time: a bubble waits for the banner (or the duel) to clear, once; then it is dropped
     if ((laneBusy() || S.root.querySelector('.tr-duel:not(.out)')) && !S.fast) {
@@ -1651,7 +1682,7 @@
     setTimeout(function () {
       if (!S || S.tok !== tok) return;
       var ar = S.rs.cfg.armies, t = BC.lines.say(ar.p2, 'matchStart', S.rs.cfg.seed + ':tr', lang());
-      if (t) { try { BC.field.quip(FOE + ':K', t, { talk: true, kind: 'tr', pri: 3, ms: 2600, edge: 8 }); } catch (e) { /* field */ } }
+      if (t) genSay(FOE, t, 3000);                                      // the enemy General taunts from his HUD widget
     }, 700);
   }
 
@@ -1841,7 +1872,7 @@
       }
       case 'elixir': {
         ds.elixir[e.side] = e.elixir;
-        if (e.side === ME) pulse(S.elxTop);
+        if (S.gen) { renderTop(); pulse(S.gen[e.side].drops); if (e.side === ME) pulse(S.elxEl); }
         return null;
       }
       case 'enter': {
@@ -1949,7 +1980,7 @@
         try { BC.field.shake && BC.field.shake(4, 180); } catch (x) { /* field */ }
         sound('hit');
         var hq = quipFor(e); if (hq) say(hq, e.side);
-        renderTop(); pulse(S.campEl);
+        renderTop(); if (S.gen && S.gen[e.side]) pulse(S.gen[e.side].hp);
         return wait(380);
       }
       case 'walls': renderGround(true); banner(T('tr.walls'), 'warn', 1400); sound('banner'); var wq2 = quipFor(e); if (wq2) say(wq2, ME); return wait(560);
@@ -2095,11 +2126,22 @@
   /** one fight: the centred duel moment (two d20 coloured by side, both bonuses, the totals, the result word; ≤ 2.5 s, a tap
       skips), BC.anim on the figures (the lunge at the dice landing, the hit / K.O. at the result), the helpers pulse; the casualty
       events that follow apply the losses */
+  /** the General widgets' kill counts tick up as each fight lands (the display state; the final clone settles the exact tally) */
+  function bumpKills(e) {
+    var st = S.ds.stats; if (!st) return;
+    var defSide = e.attSide === 'p1' ? 'p2' : 'p1', kD = (e.killedDef || []).length, kA = (e.killedAtt || []).length;
+    if (kD && st[e.attSide]) { st[e.attSide].kills = (st[e.attSide].kills || 0) + kD; }
+    if (kA && st[defSide]) { st[defSide].kills = (st[defSide].kills || 0) + kA; }
+    if (!kD && !kA) return;
+    renderTop();
+    if (kD && S.gen) pulse(S.gen[e.attSide].kills);
+    if (kA && S.gen) pulse(S.gen[defSide].kills);
+  }
   function playFight(e, evs, idx, tok) {
     S.fought = true;
     var q = quipFor(e);
     var defId = dispId(e.def, e.attSide);
-    if (!BC.d20 || !BC.d20.create || S.fast || instant() || typeof document === 'undefined') { if (q) say(q); return null; }
+    if (!BC.d20 || !BC.d20.create || S.fast || instant() || typeof document === 'undefined') { bumpKills(e); if (q) say(q); return null; }
     var fv = fightView(e), dl = null;
     var dA = S.dom[e.att], dD = S.dom[defId];
     var joins = (e.joinA || []).concat(e.joinD || []);
@@ -2128,6 +2170,7 @@
       joins.forEach(function (id) { var dj = S && S.dom[id]; if (dj) dj.el.classList.remove('tr-join'); });
       if (dA) dA.el.classList.remove('tr-fighting'); if (dD) dD.el.classList.remove('tr-fighting');
       if (!alive(tok)) return;
+      bumpKills(e);
       if (q) say(q);
       return wait(90);
     });
@@ -2153,6 +2196,8 @@
     var rec = laneQ().shift(); if (!rec) return;
     if (rec.kind === 'hint' && S.phase !== 'plan') return laneNext();
     S.laneNow = rec;
+    // HUD r4: the lane now floats over the field — one text layer: live speech bubbles on the field step aside while it shows
+    try { if (BC.field && BC.field.hush) BC.field.hush(); } catch (e) { /* field */ }
     var el = rec.kind === 'banner' ? S.banner : S.coach;
     if (rec.kind === 'banner') { el.textContent = rec.text; el.className = 'tr-banner on ' + (rec.cls || ''); }
     else { el.textContent = rec.text; el.className = 'tr-coach on' + (rec.kind === 'toast' ? ' toast' : '') + (rec.cls && rec.cls !== 'toast' ? ' ' + rec.cls : ''); }
@@ -2313,7 +2358,7 @@
     try {
       if (BC.lines && BC.lines.say && BC.field && BC.field.quip) {
         var ar = rs.cfg.armies, t = BC.lines.say(ar[ME], won ? 'victory' : 'defeat', rs.cfg.seed + ':end', lang());
-        if (t) BC.field.quip(ME + ':K', t, { talk: true, kind: 'tr', pri: 4, ms: 2400 });
+        if (t) genSay(ME, t, 2400);
       }
     } catch (e) { /* field */ }
     setTimeout(function () {
@@ -2354,7 +2399,7 @@
   return { treasureui: { screen: screen, howto: howto, buySheet: function (t) { return buySheet(t); }, _: { fit: fit, toStage: toStage, fromStage: fromStage, aimMap: aimMap,
     snapTarget: snapTarget, homeOut: homeOut, freeSpots: freeSpots, vbox: vbox, HOME: HOME, scales: scales, liveP: liveP, nearestWing: nearestWing, wingIds: wingIds, typeCounts: typeCounts, inContact: inContact, tokenOpts: tokenOpts, hpMax: hpMax,
     fightView: fightView, quipFor: quipFor, shopRows: shopRows, resultState: resultState, densify: densify, clsOfSlot: clsOfSlot, dispId: dispId, icon: icon,
-    TYPES: TYPES, SHOP: SHOP, WINGS: WINGS, UIK: UIK, howtoNode: howtoNode, HOWTO: HOWTO,
+    TYPES: TYPES, SHOP: SHOP, WINGS: WINGS, UIK: UIK, readyNow: readyNow, dropsSvg: dropsSvg, howtoNode: howtoNode, HOWTO: HOWTO,
     S: function () { return S; }, renderAll: function (f) { if (S) { renderAll(f); renderCmd(); } }, act: function (inp) { return act(inp); }, endTurn: function () { endTurn(); }, skip: function () { skip(); },
     openCard: function (id) { var d = S && S.dom[id]; return d ? openCard(d.e) : null; } } } };
 });
