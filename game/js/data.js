@@ -344,82 +344,87 @@
     CONTACT: 80, SPACING: 60, RETREAT: 40, PICKUP: 40,
     ZOC:     80, // entering this distance of an enemy mobile unit stops a walk (zone of control; cannons and gunners exert none)
     SETTLE_MIN: 0.25, // a settle never ends closer than SPACING × this to an own unit when it can help it (no stacked figures)
-    // owner fix #1 (+ addenda A, B): one figure = one unit (no squads / men counts). Hits to kill: infantry 1, rider 2, cart 4,
-    // gunner 1, the gun itself HP.cannon. Each cannon has TWO gunners (left and right of the barrel): 2 alive = ready (moves +
-    // fires), 1 = anchored (fires, cannot move), 0 = silenced. Tuning (tools/treasure-sim.js gates 500, all green): scarce gold
-    // (smaller forts, a modest kill bounty) keeps attrition real, so the Camp falls in ~3 of 4 matches, median 14 rounds.
-    MOVE:    { cart: 220, horse: 190, foot: 140, cannon: 23, gunner: 0 },
-    JOIN:    { foot: 70, horse: 90, cart: 90, gunner: 0, cannon: 0 },
-    POWER:   { foot: 1, crew: 1, guard: 1, gunner: 1, rider: 2, riderBlocked: 1, general: 1, cannon: 0, spearWall: 3 },
+    // BASH BATTLE (owner fix #2 ADDENDUM 4 + 5): ONE manual action-budget mode. One figure = one unit. Unit types are ONLY
+    // cannon (+ its single gunner), archer (ranged), cavalry (rider), infantry — NO carts, NO NPC guards (castles / gold are
+    // unguarded: a unit walks in, grabs gold, carries it home). Hits to kill: infantry 1, archer 1, rider 2, gunner 1, the gun
+    // itself HP.cannon. Each cannon has exactly ONE gunner: it fires while the gunner lives; gunner killed (1 hit) OR the gun
+    // destroyed ⇒ silenced (no anchored middle state). cart / guard knobs kept as harmless leftovers (unreachable; no cart /
+    // guard units ever spawn). Tuning (tools/treasure-sim.js gates 500): see the gate report in the round notes.
+    MOVE:    { horse: 190, foot: 140, archer: 140, cannon: 23, gunner: 0, cart: 220 },
+    JOIN:    { foot: 70, horse: 90, archer: 70, gunner: 0, cannon: 0, cart: 90 },
+    POWER:   { foot: 1, archer: 1, crew: 1, guard: 1, gunner: 1, rider: 2, riderBlocked: 1, general: 1, cannon: 0, spearWall: 3 },
+    RIDER_VS_FOOT: 3,   // cavalry > infantry: a rider leading an attack whose defenders are all foot adds this to its d20 total
     CAP:     { open: 16, gate: 10 },
-    // r2 art review asked for a joiner-bonus cap (e.g. +6). The knob is wired (treasure.js forces → joinCap) but OFF: at 6 and at 10
-    // it fails 4 balance gates (warlord v veteran, P1 share, camp / limit endings — it mostly strips the Camp's defenders).
-    // Pending the engine owner's decision; null = uncapped (today's rules).
     JOIN_CAP: null,
     BONUS:   [0, 0, 5, 8, 10, 12, 13, 14, 15, 16, 17, 17, 18, 19, 19, 20, 20],
     TERRAIN: { big: 4, small: 2, camp: 2, campLate: 0 },
     HITS:    { div: 5, max: 4, narrow: 2 },
-    HP:      { foot: 1, rider: 2, cart: 4, gunner: 1, cannon: 2, camp: 3 },
+    HP:      { foot: 1, archer: 1, rider: 2, gunner: 1, cannon: 2, camp: 3, cart: 4 },
     CANNON:  { range: 666, max: 80, k: 12, cover: -15, cart: 10, min: 10, cap: 90, reload: 2, guard: 0 },
-    GUNNER:  { dx: 34, dy: 0, per: 2 }, // gunners[0] stands at x − dx (left of the barrel), gunners[1] at x + dx (right)
-    CARRY:   { foot: 1, rider: 2, cart: 6 },
-    PASSENGERS: 4,        // infantry riding in a cart; offloaded as 4 foot units when the cart is destroyed
-    // two currencies: gold (looting + kill bounty) and elixir (a slow passive trickle). Order cannon > cart > rider > infantry.
-    PRICE:   { foot: 2, horse: 3, cart: 6, cannon: 8 },
-    PRICE_ELIXIR: { foot: 3, horse: 5, cart: 8, cannon: 10 },
+    // ARCHER ranged strike (weaker and shorter than a cannon, no slingshot / cover maths): base% falls off faster, lower cap,
+    // reloads every own turn. Fires at enemy units only (not gates / camp — see fireTargetOk).
+    ARCHER:  { range: 360, max: 60, k: 14, base0: 7000, min: 15, cap: 65, reload: 1 },
+    GUNNER:  { dx: 34, dy: 0, per: 1 }, // one gunner per cannon, standing beside the barrel (gunners[0] at x + dx)
+    CARRY:   { foot: 1, rider: 2, archer: 0, cart: 6 }, // archers are ranged support: they carry no gold
+    // BASH BATTLE manual per-turn ACTION BUDGET (the only control scheme). fire: at most one shot per cannon and per archer
+    // (already enforced by reload / firedRound). move: at most this many DISTINCT units of each type may be (re)ordered to a new
+    // spot / attack this turn. Cannons never move in this mode. Buying, firing, re-crewing and 'stop' do not spend the move budget.
+    BUDGET:  { move: { horse: 1, foot: 2, archer: 1 }, fire: { cannon: 1, archer: 1 } },
+    PASSENGERS: 4,
+    // two currencies: gold (looting + kill bounty) and elixir (a slow passive trickle). Order cannon > archer > rider > infantry.
+    PRICE:   { foot: 2, horse: 3, archer: 4, cannon: 8, cart: 6 },
+    PRICE_ELIXIR: { foot: 3, horse: 5, archer: 6, cannon: 10, cart: 8 },
     ELIXIR:  { start: 1, per: 1, cap: 10, P2_BONUS: 0 }, // P2_BONUS: extra start elixir for the side that moves second
-    BOUNTY:  { foot: 1, horse: 1, cart: 2, gunner: 1, guard: 1, cannon: 2 }, // gold per kill (into the purse, not banked)
-    GOLD:    { start: 3, big: 12, small: 6, P2_BONUS: 3 },
-    CAPS:    { units: 12, cannons: 3 }, // units = mobile figures a side may BUY up to (offloaded cart passengers may exceed it)
+    BOUNTY:  { foot: 1, horse: 1, archer: 1, gunner: 1, guard: 1, cannon: 2, cart: 2 }, // gold per kill (into the purse, not banked)
+    GOLD:    { start: 3, big: 12, small: 6, P2_BONUS: 1 },
+    CAPS:    { units: 12, cannons: 3 }, // units = mobile figures a side may BUY up to
     TURNS:   { limit: 17, sudden: 11, overtime: 1, firstMove: 1 }, // firstMove: p1's round-1 walk factor (first-move tempo)
-    // p1 rows; p2 = the same rows with y mirrored (treasureLineup). Back line: cannon L, cart, cart, cannon R (+ 2 gunners each,
-    // beside the barrel); front: 3 riders, 5 infantry.
+    // p1 rows; p2 = the same rows with y mirrored (treasureLineup). Compact block low on the own side, ending well before the
+    // central castle row (gate y = 410): back line cannon L · archer · archer · cannon R (each cannon 1 gunner); then 3 riders;
+    // then 5 infantry. NET per side: 2 cannons (1 gunner each) + 2 archers + 3 riders + 5 infantry = 14 figures.
     LINEUP:  [
-      { key: 'CN-L', type: 'cannon', wing: 'L', slot: 'B1', x: 80,  y: 85,  hp: 2, gunners: ['G-L1', 'G-L2'] },
-      { key: 'G-L1', type: 'gunner', wing: 'L', slot: 'P6', x: 46,  y: 85,  hp: 1, cannon: 'CN-L' },
-      { key: 'G-L2', type: 'gunner', wing: 'L', slot: 'P7', x: 114, y: 85,  hp: 1, cannon: 'CN-L' },
-      { key: 'CT-L', type: 'cart',   wing: 'L', slot: 'R1', x: 225, y: 85,  hp: 4 },
-      { key: 'CT-R', type: 'cart',   wing: 'R', slot: 'R2', x: 375, y: 85,  hp: 4 },
-      { key: 'CN-R', type: 'cannon', wing: 'R', slot: 'B2', x: 520, y: 85,  hp: 2, gunners: ['G-R1', 'G-R2'] },
-      { key: 'G-R1', type: 'gunner', wing: 'R', slot: 'P8', x: 486, y: 85,  hp: 1, cannon: 'CN-R' },
-      { key: 'G-R2', type: 'gunner', wing: 'R', slot: 'P6', x: 554, y: 85,  hp: 1, cannon: 'CN-R' },
-      { key: 'H-L',  type: 'horse',  wing: 'L', slot: 'N1', x: 90,  y: 170, hp: 2 },
-      { key: 'H-C',  type: 'horse',  wing: 'C', slot: 'Q',  x: 300, y: 170, hp: 2 },
-      { key: 'H-R',  type: 'horse',  wing: 'R', slot: 'N2', x: 510, y: 170, hp: 2 },
-      { key: 'F-L',  type: 'foot',   wing: 'L', slot: 'P1', x: 120, y: 240, hp: 1 },
-      { key: 'F-CL', type: 'foot',   wing: 'L', slot: 'P2', x: 210, y: 240, hp: 1 },
-      { key: 'F-C',  type: 'foot',   wing: 'C', slot: 'P3', x: 300, y: 240, hp: 1 },
-      { key: 'F-CR', type: 'foot',   wing: 'R', slot: 'P4', x: 390, y: 240, hp: 1 },
-      { key: 'F-R',  type: 'foot',   wing: 'R', slot: 'P5', x: 480, y: 240, hp: 1 }
+      { key: 'CN-L', type: 'cannon', wing: 'L', slot: 'B1', x: 80,  y: 85,  hp: 2, gunners: ['G-L'] },
+      { key: 'G-L',  type: 'gunner', wing: 'L', slot: 'P6', x: 114, y: 85,  hp: 1, cannon: 'CN-L' },
+      { key: 'CN-R', type: 'cannon', wing: 'R', slot: 'B2', x: 520, y: 85,  hp: 2, gunners: ['G-R'] },
+      { key: 'G-R',  type: 'gunner', wing: 'R', slot: 'P7', x: 486, y: 85,  hp: 1, cannon: 'CN-R' },
+      { key: 'A-L',  type: 'archer', wing: 'L', slot: 'R1', x: 210, y: 120, hp: 1 },
+      { key: 'A-R',  type: 'archer', wing: 'R', slot: 'R2', x: 390, y: 120, hp: 1 },
+      { key: 'H-L',  type: 'horse',  wing: 'L', slot: 'N1', x: 120, y: 190, hp: 2 },
+      { key: 'H-C',  type: 'horse',  wing: 'C', slot: 'Q',  x: 300, y: 190, hp: 2 },
+      { key: 'H-R',  type: 'horse',  wing: 'R', slot: 'N2', x: 480, y: 190, hp: 2 },
+      { key: 'F-L',  type: 'foot',   wing: 'L', slot: 'P1', x: 90,  y: 250, hp: 1 },
+      { key: 'F-CL', type: 'foot',   wing: 'L', slot: 'P2', x: 180, y: 250, hp: 1 },
+      { key: 'F-C',  type: 'foot',   wing: 'C', slot: 'P3', x: 300, y: 250, hp: 1 },
+      { key: 'F-CR', type: 'foot',   wing: 'R', slot: 'P4', x: 420, y: 250, hp: 1 },
+      { key: 'F-R',  type: 'foot',   wing: 'R', slot: 'P5', x: 510, y: 250, hp: 1 }
     ],
     // art keys (assets/cut/<key>.webp) per culture; armies map to a culture. Riders: JP horse riders, IN elephant riders.
-    // cart / cannon art = the draft animal / the gun (drawn by the UI); a cart lists 4 different infantry faces (passengers).
     CULTURE: { tokugawa: 'jp', maurya: 'in', china: 'cn' },
     ART: {
-      jp: { foot: ['jp-ashigaru', 'jp-young-samurai', 'jp-archer', 'jp-dark-samurai', 'jp-ronin-kenshin'], rider: ['jp-rider', 'jp-cavalry-shingen'],
-            gunner: ['jp-ashigaru', 'jp-archer'], cart: 'cart-ox', cannon: 'cannon', mount: 'horse' },
-      in: { foot: ['in-warrior', 'in-spear-maiden', 'in-archer', 'in-mace-warrior', 'in-brute'], rider: ['in-elephant-rider'],
-            gunner: ['in-warrior', 'in-archer'], cart: 'cart-elephant', cannon: 'cannon', mount: 'elephant' },
-      cn: { foot: ['china-pawn', 'china-bishop', 'china-rook', 'china-queen', 'china-pawn'], rider: ['china-knight'],
-            gunner: ['china-pawn', 'china-pawn'], cart: 'cart-ox', cannon: 'cannon', mount: 'horse' }
+      jp: { foot: ['jp-ashigaru', 'jp-young-samurai', 'jp-dark-samurai', 'jp-ronin-kenshin'], rider: ['jp-rider', 'jp-cavalry-shingen'],
+            archer: ['jp-archer'], gunner: ['jp-ashigaru'], cannon: 'cannon', mount: 'horse' },
+      in: { foot: ['in-warrior', 'in-spear-maiden', 'in-mace-warrior', 'in-brute'], rider: ['in-elephant-rider'],
+            archer: ['in-archer'], gunner: ['in-warrior'], cannon: 'cannon', mount: 'elephant' },
+      cn: { foot: ['china-pawn', 'china-bishop', 'china-rook', 'china-queen'], rider: ['china-knight'],
+            archer: ['china-bishop'], gunner: ['china-pawn'], cannon: 'cannon', mount: 'horse' }
     },
-    // shared islands, p1-facing values; gates / yards / guards are keyed by the side they face. guards = per gate: the owner's
-    // totals are big 4 and small 2 each (8 NPC figures on the map), split evenly over the two gates (p2 = mirrored y); gold and the
-    // terrain bonus come from GOLD.big / GOLD.small and TERRAIN.big / TERRAIN.small so the sim can tune them
+    // shared castles / gold piles, p1-facing values; gates / yards keyed by the side they face. UNGUARDED (guards 0 everywhere):
+    // a unit walks into an unowned castle and takes it; gold loads from GOLD.big / GOLD.small; TERRAIN.big / small applies only
+    // when an enemy unit stands and defends inside.
     ISLANDS: [
-      { id: 'big', x: 300, y: 500, r: 80, size: 'big',   guards: 2, gate: [300, 410], yard: [300, 460], flank: [[180, 500], [420, 500]] },
-      { id: 'w',   x: 90,  y: 500, r: 55, size: 'small', guards: 1, gate: [90, 435],  yard: [90, 455],  flank: [[15, 500], [180, 500]] },
-      { id: 'e',   x: 510, y: 500, r: 55, size: 'small', guards: 1, gate: [510, 435], yard: [510, 455], flank: [[420, 500], [585, 500]] }
+      { id: 'big', x: 300, y: 500, r: 80, size: 'big',   guards: 0, gate: [300, 410], yard: [300, 460], flank: [[180, 500], [420, 500]] },
+      { id: 'w',   x: 90,  y: 500, r: 55, size: 'small', guards: 0, gate: [90, 435],  yard: [90, 455],  flank: [[15, 500], [180, 500]] },
+      { id: 'e',   x: 510, y: 500, r: 55, size: 'small', guards: 0, gate: [510, 435], yard: [510, 455], flank: [[420, 500], [585, 500]] }
     ],
     CAMP:    { x: 300, y: 25 },
     SPAWN:   [[150, 130], [450, 130], [250, 130], [350, 130], [150, 40], [450, 40], [30, 130], [570, 130], [300, 110]],
     EMPLACE: [[80, 85], [520, 85], [300, 85]],
-    SLOTS:   { foot: ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8'], horse: ['N1', 'N2', 'Q'], cart: ['R1', 'R2'], cannon: ['B1', 'B2'], gunner: ['P6', 'P7', 'P8'] },
+    SLOTS:   { foot: ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8'], horse: ['N1', 'N2', 'Q'], archer: ['R1', 'R2'], cannon: ['B1', 'B2'], gunner: ['P6', 'P7', 'P8'] },
     // the AI (js/ai-treasure.js): the level table; BRAIN = the weights tools/treasure-sim.js tuned
     AI:      { noise: { rookie: 0.25, veteran: 0.2, warlord: 0 }, attackP: { rookie: 0, veteran: 0.55, warlord: 0.45 },
                fireP: { rookie: 0.6, veteran: 1, warlord: 1 }, carrierRisk: { rookie: 1, veteran: 0.4, warlord: 0.3 },
                seqTop: { rookie: 0, veteran: 0, warlord: 3 }, assaultRound: { rookie: 99, veteran: 8, warlord: 7 } },
-    UI:      { tokenPx: { foot: 44, horse: 52, cart: 52, cannon: 40, gunner: 40, camp: 64, gate: 36 }, hitPx: 48, dragPx: 8, dblMs: 300,
+    UI:      { tokenPx: { foot: 44, horse: 52, archer: 44, cannon: 40, gunner: 40, camp: 64, gate: 36 }, hitPx: 48, dragPx: 8, dblMs: 300,
                holdMs: 200, pull: [20, 110], aimRange: [100, 666], aimDeg: 70, snap: 50, marchMs: 1200, aiMaxMs: 2500,
                idleHintMs: 5000, idleEveryMs: 7000, ghostTurns: 1, bubblesPerSideTurn: 1 }
   };
