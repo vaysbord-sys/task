@@ -750,7 +750,7 @@
   function pips(now) {
     var rs = S.rs, V = S.view, list = [];
     [ME, FOE].forEach(function (sd) {
-      safe(function () { return G().towers(rs, sd); }, []).forEach(function (t) { if (t.alive) list.push({ id: t.id, sq: t.sq, hp: t.hp, max: t.maxHp || 4, side: sd, kind: 'tower' }); });
+      safe(function () { return G().towers(rs, sd); }, []).forEach(function (t) { if (t.alive) list.push({ id: t.id, sq: t.sq, hp: t.hp, max: t.maxHp || (D().SIEGE_V6 && D().SIEGE_V6.TOWER && D().SIEGE_V6.TOWER.hp) || 3, side: sd, kind: 'tower' }); });
       var k = safe(function () { return G().king(rs, sd); }, null);
       if (k && k.sq) list.push({ id: k.id, sq: k.sq, hp: k.hp, max: k.maxHp || 2, side: sd, kind: 'king', keep: !!k.keep, grace: !!k.grace });
     });
