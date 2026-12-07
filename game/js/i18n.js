@@ -1422,6 +1422,7 @@
     ['sg.king', 'King', 'Король'],
     ['sg.tower', 'Tower', 'Башня'],
     ['sg.keep', 'Keep: defence +2 while a tower stands', 'Крепость: защита +2, пока стоит башня'],
+    ['sg.res.guardKing', 'Guard your King: while a tower stands he defends +2', 'Береги короля: пока стоит башня, у него защита +2'],
     ['sg.rush', '×2 elixir', '×2 эликсир'],
     ['sg.ot', 'Overtime', 'Овертайм'],
     ['sg.catchUp', 'Behind: elixir +25%', 'Отстаёшь: эликсир +25%'],

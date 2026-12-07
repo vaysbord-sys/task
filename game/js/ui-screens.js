@@ -711,7 +711,7 @@
     if (sgm && sgm.reason) reason = 'sg.reason.' + sgm.reason;
     var info = h('div.res-info',
       h('div.res-reason', { 'data-testid': 'res-reason' }, T(reason)),
-      !won && !draw && !hot && over.reason === 'regicide' ? h('div.res-coach.stroke-sm', T('res.guardKing')) : null,
+      !won && !draw && !hot && over.reason === 'regicide' ? h('div.res-coach.stroke-sm', T(sgm ? 'sg.res.guardKing' : 'res.guardKing')) : null,   // V6 Siege: no «!» marks there; the tip names the towers
       won && !hot && A().progress.wins === 2 && !(A().progress.lastSetup || {}).picked ? h('div.res-coach.stroke-sm', T('res.nextNormal')) : null);
     var rtm = r.meta && r.meta.rt && r.meta.rt.stats;
     if (rtm && !hot) info.appendChild(h('div.res-auto.res-rt', { 'data-testid': 'res-rt' },     // V5 real time: the reason, the eaten score and your card play
