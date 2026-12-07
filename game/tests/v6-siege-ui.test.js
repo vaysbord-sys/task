@@ -133,10 +133,11 @@ test('V6 siege UI 6: the beat tracker over the beats timeline keeps one focus, t
   assert.deepEqual(t2.st.focus, ['a']);
 });
 
-test('V6 siege UI 7: visual calm in the screen source: no readiness rings / «!» threats / quips; one veil; idle via BC.anim', () => {
+test('V6 siege UI 7: visual calm in the screen source: no readiness rings / «!» threats; the V7 talk is on; one veil; idle via BC.anim', () => {
   const src = read('js/ui-siege.js'), css = read('css/siege.css');
   assert.doesNotMatch(src, /function rings\(|S\.threats|rtThreat|V\.hop\(/, 'the V5b ring / threat / hop code is gone from Siege');
-  assert.match(src, /figs: false, quips: false/);
+  assert.match(src, /figs: false,/);
+  assert.doesNotMatch(src, /quips: false/, 'V7 (owner: «верни комментарии»): the characters talk in Siege again');
   assert.match(src, /BC\.anim\.idle\(u\.img, \{ id: id \}\)/);
   assert.match(src, /BC\.anim\.clear\(\)/, 'unmount clears every animation');
   assert.match(css, /\.sg\.sg-dim \.sg-veil\{ opacity:\.15;/, 'the veil dims 15 %');

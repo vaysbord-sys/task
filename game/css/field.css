@@ -124,6 +124,7 @@
   animation:ffGrace .9s ease-in-out infinite alternate; }
 .ff-grace.queen{ animation:ffGrace .3s ease-out 2 alternate; }
 @keyframes ffGrace{ from{ opacity:.65; transform:scale(.92); } to{ opacity:1; transform:scale(1.04); } }
+.unit.ff-ko{ z-index:29 !important; }   /* V7: a K.O. tips the figure over the rows beside it: over their HP rows, never under them */
 .u-hpw.ff-crack{ animation:ffCrack .5s ease-out; }
 .u-hpw.ff-crack .u-bar i{ background:#FF4D6D; }
 @keyframes ffCrack{ 0%,100%{ translate:0 0; } 20%{ translate:-3px 0; } 40%{ translate:3px 0; } 60%{ translate:-2px 0; } 80%{ translate:2px 0; } }

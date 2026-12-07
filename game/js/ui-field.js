@@ -161,6 +161,72 @@
     }
     return null;
   }
+  /* ---- V7 talk (owner: «верни комментарии, общение в облачках персонажей друг с другом»): the characters answer each other in
+     speech bubbles — the attacker's taunt and the defender's retort, the winner's line and the loser's, the King's cry after a
+     blow (always) and the striker's brag, a newcomer's call and the nearest enemy's answer. Not every fight (TALK.p); one pair on
+     the board at a time; each line ~2 s (the answer TALK.replyAt after the opener); a bubble never covers a face, a die, a
+     technique plate, the result word or another bubble. */
+  var TALK = { p: 0.45, pPre: 0.4, pDeploy: 0.35, lineMs: 2000, replyAt: 1100, gap: 500, pad: 5, guard: 3, far: 3, farKing: 6, near: 3 };
+  /** talkPlan(f) → null | {kind: 'pre'|'post'|'king', pri, first: {who: 'att'|'def', line}, reply: {who, line}} (pure: the same
+      fight always plans the same). line ∈ pre / preDef / win / lose / king / reply. A K.O.: the victor speaks and a comrade of the
+      fallen (the nearest, ≤ TALK.near squares) answers — reply.who 'ally', reply.of = whose comrade. */
+  function talkPlan(f) {
+    if (!f || f.npc) return null;
+    if (f.kingBlowDef) return { kind: 'king', pri: 4, first: { who: 'att', line: 'win' }, reply: { who: 'def', line: 'king' } };
+    if (f.kingBlowAtt) return { kind: 'king', pri: 4, first: { who: 'def', line: 'win' }, reply: { who: 'att', line: 'king' } };
+    if (!talkChance(f, 'talk', TALK.p)) return null;
+    if (talkChance(f, 'talkPre', TALK.pPre)) return { kind: 'pre', pri: 2, first: { who: 'att', line: 'pre' }, reply: { who: 'def', line: 'preDef' } };
+    var win = f.winner === 'def' ? 'def' : 'att', lose = win === 'att' ? 'def' : 'att';
+    if (f.kind === 'ko' || (f.kind === 'backfire' && f.killedAtt)) return { kind: 'post', pri: 2, first: { who: win, line: 'win' }, reply: { who: 'ally', of: lose, line: 'reply' } };
+    return { kind: 'post', pri: 2, first: { who: win, line: 'win' }, reply: { who: lose, line: 'lose' } };
+  }
+  function talkChance(f, salt, p) {
+    var s = String(f.fightId) + ':' + (f.faces ? f.faces.join(',') : '') + ':' + salt, x = 2166136261;
+    for (var i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 16777619) >>> 0; }
+    x ^= x >>> 16; x = Math.imul(x, 0x85ebca6b) >>> 0; x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35) >>> 0; x ^= x >>> 16;   // the low bits of FNV are weak: mix
+    return ((x >>> 0) % 1000) / 1000 < p;
+  }
+  /** talkGate(now, st, pri) → {ok, replace, why}: st = {until} (the live pair holds the board until then); a King blow (pri ≥ 4)
+      always goes and replaces the pair that is up */
+  function talkGate(now, st, pri) {
+    st = st || {};
+    if (pri >= 4) return { ok: true, replace: st.until != null && now < st.until };
+    return st.until == null || now >= st.until ? { ok: true } : { ok: false, why: 'pair' };
+  }
+  /** talkPlace(c, bw, bh, W, o) → {left, top, below, side} | null (board px, pure). c = {x (the speaker's centre-x), top (its head
+      top), bottom (its feet), s (square px)}; o = {heads: [rect], busy: [rect], pad, far}, rect = {left, top, w, h}. The spot
+      nearest the speaker (above its head first, then under its feet, then beside it) that stays on the board and clears every
+      face box and busy rect by pad px; null when the nearest free spot is farther than o.far squares (it would not read as its
+      line). An o.far beyond TALK.far (a King blow: TALK.farKing) also searches wider. */
+  function talkPlace(c, bw, bh, W, o) {
+    o = o || {};
+    var s = c.s || W / 8, pad = o.pad != null ? o.pad : TALK.pad, far = o.far || TALK.far, tail = 6, step = Math.max(4, Math.round(s * 0.2));
+    var hard = (o.heads || []).concat(o.busy || []), best = null;
+    function free(q) {
+      for (var i = 0; i < hard.length; i++) { var b = hard[i]; if (q.left < b.left + b.w + pad && q.left + q.w > b.left - pad && q.top < b.top + b.h + pad && q.top + q.h > b.top - pad) return false; }
+      return true;
+    }
+    function tryQ(left, top, kind, extra) {
+      var L = Math.max(2, Math.min(W - bw - 2, left));
+      if (Math.abs(L - left) > bw * 0.5 || top < 2 || top + bh > W - 2) return;
+      var q = { left: L, top: top, w: bw, h: bh };
+      if (!free(q)) return;
+      var ay = kind === 'below' ? c.bottom : c.top, nx = Math.max(L, Math.min(L + bw, c.x)), ny = Math.max(top, Math.min(top + bh, ay));
+      var cost = Math.sqrt((nx - c.x) * (nx - c.x) + (ny - ay) * (ny - ay)) / s + extra + Math.abs(L + bw / 2 - c.x) / (s * 4);
+      if (!best || cost < best.cost) best = { left: Math.round(L), top: Math.round(top), below: kind === 'below', side: kind === 'side', cost: cost };
+    }
+    var wide = far > TALK.far, dxs = [0, -0.25, 0.25, -0.5, 0.5, -0.75, 0.75, -1, 1].concat(wide ? [-1.5, 1.5, -2, 2, -2.5, 2.5] : []), k, j;
+    for (k = 0; k <= (wide ? 14 : 8); k++) for (j = 0; j < dxs.length; j++) {
+      tryQ(c.x - bw / 2 + dxs[j] * bw, c.top - tail - bh - k * step, 'above', 0);
+      tryQ(c.x - bw / 2 + dxs[j] * bw, c.bottom + tail + k * step, 'below', 0.35);
+    }
+    for (k = 0; k <= (wide ? 8 : 3); k++) for (j = -2; j <= 3; j++) {
+      tryQ(c.x - s * 0.5 - bw - k * step, c.top + j * step, 'side', 0.5);
+      tryQ(c.x + s * 0.5 + k * step, c.top + j * step, 'side', 0.5);
+    }
+    if (!best || best.cost > far) return null;
+    return { left: best.left, top: best.top, below: best.below, side: best.side };
+  }
   /** quipGate(now, st, req) → {ok, wait, replace, why}. st = {live:[{pieceId, pri, until}], lastAt, cool:{pieceId: t}};
       req = {pieceId, pri, diceUp, born}. ≤ 2 on the board, 1 per piece, ≥ 700 ms between new bubbles, 6 s per piece; never
       while the speaker's dice tumble (it waits, or is dropped once older than 1 s); a lower priority is dropped, a higher one
@@ -275,7 +341,7 @@
   function rm(el) { if (el && el.parentNode) el.parentNode.removeChild(el); }
   function anim(el, kf, o) { if (!el || !el.animate) return null; try { return el.animate(kf, o); } catch (e) { return null; } }
 
-  var F = { V: null, mode: 'classic', o: {}, fights: [], holds: [], bubbles: [], qst: { live: [], lastAt: null, cool: {} }, banners: bannerQueue(), bannerEl: null,
+  var F = { V: null, mode: 'classic', o: {}, fights: [], holds: [], bubbles: [], qst: { live: [], lastAt: null, cool: {} }, talk: { until: null, bubs: [] }, talkStats: { fights: 0, planned: 0, noLine: 0, gated: 0, noSpot: 0, shown: 0, replies: 0, replyNoSpot: 0 }, banners: bannerQueue(), bannerEl: null,
     shakeG: shakeGate(), sgate: null, hapAt: -1e9, ko: { p1: [], p2: [] }, lite: 0, slow: 0, threats: {}, thrLanes: {}, grace: {}, perf: null };
   function reduced() {
     if (F.o && F.o.reduced != null) return !!F.o.reduced;
@@ -492,24 +558,85 @@
     return true;
   }
 
-  // ---------------------------------------------------------------- quip bubbles (≤ 2, 1 per piece, ≥ 700 ms apart)
-  function bubbleSpot(id, dice) {
-    var a = anchorOf(id); if (!a) return null;
-    return { x: a.x, y: a.y - S() * (dice ? 1.05 : 0.6), r: a.r, a: a };
-  }
-  function dropBubble(b) {
+  // ---------------------------------------------------------------- speech bubbles: quips (≤ 2) and the V7 talk (one pair at a time)
+  /* V7 (owner: «верни комментарии, общение в облачках персонажей друг с другом»): a bubble never covers a face (the head box of
+     every figure on the board: the middle 60 % × top 55 % of its figure box), a die, a technique plate, the result word or another
+     bubble. talkRects() measures all of it from the DOM (the figures move: walks, drops, lunges); talkPlace() (pure) picks the
+     spot nearest the speaker; bubbleGuard() drops a bubble at once when something reaches it later (a figure walks under it, a
+     new fight's dice or plates come up). */
+  function dropBubble(b, now0) {
     if (!b || b.gone) return;
     b.gone = true; clearTimeout(b.t);
     F.bubbles = F.bubbles.filter(function (x) { return x !== b; });
     F.qst.live = F.qst.live.filter(function (q) { return q.ref !== b; });
-    if (b.el) { b.el.classList.add('out'); setTimeout(function () { rm(b.el); }, 180); }
+    if (b.el) {
+      if (now0) { b.el.style.opacity = '0'; b.el.style.visibility = 'hidden'; }      // the guard: gone this frame, not after a fade
+      b.el.classList.add('out'); setTimeout(function () { rm(b.el); }, 180);
+    }
+    if (b.talk && F.talk.bubs) F.talk.bubs = F.talk.bubs.filter(function (x) { return x !== b; });
   }
-  /** quip(pieceId, text, {pri, kind, dice, born, emote, side}) → true when it shows. Emote bubbles skip the gate. */
+  /** a bubble's full-size box (its layout box, not the popping-in scaled one — a bubble born a frame ago still claims its room) */
+  function bubRect(el) {
+    var l = parseFloat(el.style.left), t = parseFloat(el.style.top);
+    return isNaN(l) || isNaN(t) || !el.offsetWidth ? null : { left: l, top: t, w: el.offsetWidth, h: el.offsetHeight };
+  }
+  function boardBase() { var L = F.V && F.V.fxLayer; return L && L.getBoundingClientRect ? L.getBoundingClientRect() : { left: 0, top: 0 }; }
+  function relRect(el, base) {
+    var r = el.getBoundingClientRect(); if (!r || !r.width) return null;
+    return { left: r.left - base.left, top: r.top - base.top, w: r.width, h: r.height };
+  }
+  function shown(el) { if (!el || el._gone || el.style.opacity === '0' || el.style.visibility === 'hidden') return false; return getOpacity(el) > 0.05; }
+  /** headOf(figRect) → the face box of a figure box (the middle 60 %, the top 55 %; the same box the plates keep clear of) */
+  function headOf(r) { return { left: r.left + r.w * 0.2, top: r.top, w: r.w * 0.6, h: r.h * 0.55 }; }
+  /** {heads, busy, figs}: every figure's face box (fighters a little larger: a lift / lunge may follow), every die (with its total),
+      the reserved result-word zone of every fight not resolved yet, the live result words, plates, margin chips and bubbles */
+  function talkRects(o) {
+    o = o || {};
+    var V = F.V, s = S(), base = boardBase(), heads = [], busy = [], figs = {}, act = {};
+    F.fights.forEach(function (f) { if (!f.released) { act[f.attId] = 1; act[f.defId] = 1; } });
+    Object.keys(V.units || {}).forEach(function (id) {
+      var u = V.units[id]; if (!u || !u.el || (u.el.classList && (u.el.classList.contains('ghost') || u.el.classList.contains('gone')))) return;
+      var r = u.fig && u.fig.getBoundingClientRect ? relRect(u.fig, base) : null;
+      if (!r && u.sqName && V.xy) { var xy = V.xy(u.sqName); r = figRects(xy.x, xy.y, s, 1.1, 1.2).fig; }
+      if (!r) return;
+      figs[id] = r;
+      var hd = headOf(r);
+      if (act[id]) hd = { left: hd.left - s * 0.12, top: hd.top - s * 0.22, w: hd.w + s * 0.24, h: hd.h + s * 0.3 };
+      heads.push(hd);
+    });
+    F.fights.forEach(function (f) {
+      if (f.released) return;
+      if (!f.resulted) [f.attId, f.defId].forEach(function (id, i) {               // the result word (К.О. / −1 / ПРОМАХ) comes here
+        var a = anchorOf(i ? (f.to || id) : (f.from || id)) || anchorOf(id); if (!a) return;
+        var hw = Math.max(s * 0.85, 46);
+        busy.push({ left: a.x - hw, top: a.y - s * 0.05 - 40, w: hw * 2, h: s * 0.2 + 56 });
+      });
+      if (!f.diceGone) (f.spots || []).forEach(function (p) { var z = s * (f.kingFight ? 1.0 : 0.85); busy.push({ left: p.x - z / 2, top: p.y - z / 2 - 10, w: z, h: z + 20 }); });
+    });
+    var L = V.fxLayer;
+    if (L && L.querySelectorAll) Array.prototype.forEach.call(L.querySelectorAll('.ff-die, .ff-word, .ff-plate, .ff-gap, .ff-bub'), function (el) {
+      if (o.self && el === o.self) return;
+      var bub = el.classList.contains('ff-bub');                     // a bubble popping in (opacity rising) already owns its room
+      if (el.classList.contains('out') || (bub ? el.style.visibility === 'hidden' || el.style.opacity === '0' : !shown(el))) return;
+      var r = bub ? bubRect(el) : relRect(el, base); if (r) busy.push(r);
+    });
+    return { heads: heads, busy: busy, figs: figs };
+  }
+  /** the speaker's anchor for talkPlace: its figure's centre-x, the top of its head and its feet (board px) */
+  function speakerBox(id, R) {
+    var a = anchorOf(id); if (!a) return null;
+    var s = S(), r = R && R.figs[id];
+    return { x: r ? r.left + r.w / 2 : a.x, top: r ? r.top : a.y - s * 0.3, bottom: a.y + s * 0.92, s: s };
+  }
+  /** quip(pieceId, text, {pri, kind, born, emote, side, talk, ms}) → true when it shows. Emotes and talk lines skip the quip
+      gate (the talk keeps its own: one pair at a time). Nowhere free (a face, a die, a plate, a word everywhere near the speaker):
+      nothing shows (V7: an emote too — never over a face or another bubble). Something reaches it later: it steps aside
+      (moveBubble) or goes. */
   function quip(pieceId, text, o) {
     o = o || {};
     if (!dom() || !text || !pieceId) return false;
     var p = pieceOf(pieceId), t = now(), pri = typeof o.pri === 'number' ? o.pri : quipPri(p, bottom());
-    if (!o.emote) {
+    if (!o.emote && !o.talk) {
       var diceUp = F.fights.some(function (f) { return f.tumbling && (f.attId === pieceId || f.defId === pieceId); });
       var g = quipGate(t, F.qst, { pieceId: pieceId, pri: pri, diceUp: diceUp, born: o.born != null ? o.born : t });
       if (g.wait) {                                                // the dice tumble: try again when they land (≤ 1 s old)
@@ -518,31 +645,31 @@
         return false;
       }
       if (!g.ok) return false;
-      if (g.replace != null) F.bubbles.filter(function (b) { return b.pieceId === g.replace && !b.emote; }).forEach(dropBubble);
+      if (g.replace != null) F.bubbles.filter(function (b) { return b.pieceId === g.replace && !b.emote; }).forEach(function (b) { dropBubble(b); });
     }
-    var dice = F.fights.some(function (f) { return !f.diceGone && (f.attId === pieceId || f.defId === pieceId); });
-    var sp = bubbleSpot(pieceId, dice); if (!sp) return false;
+    var R = talkRects(), sp = speakerBox(pieceId, R); if (!sp) return false;
     var side = p ? p.side : o.side;
-    var el = h('div.ff-bub' + (o.emote ? '.emote' : ''), { 'data-testid': o.emote ? 'ff-emote' : 'ff-bub', 'data-team': teamOf(side), 'data-kind': o.kind || '' });
+    var el = h('div.ff-bub' + (o.emote ? '.emote' : ''), { 'data-testid': o.emote ? 'ff-emote' : 'ff-bub', 'data-team': teamOf(side), 'data-kind': o.kind || '', 'data-speaker': pieceId });
     if (o.icon) el.appendChild(h('span.ff-bub-i', {}, o.icon));
-    el.appendChild(h('span.ff-bub-t', {}, text));
+    var tx = h('span.ff-bub-t', {}, text);
+    el.appendChild(tx);
     el.style.maxWidth = Math.min(132, Math.round(W() * 0.46)) + 'px';
+    el.style.visibility = 'hidden';
     F.V.fxLayer.appendChild(el);
+    // V7: two lines at most and never cut (the clamp would put «…»): a line that wraps to three widens the bubble, else stays quiet
+    for (var mw = parseFloat(el.style.maxWidth); tx.scrollHeight > tx.clientHeight + 1 && mw < Math.min(200, W() * 0.62); ) { mw += 12; el.style.maxWidth = Math.round(mw) + 'px'; }
+    if (tx.scrollHeight > tx.clientHeight + 1) { rm(el); return false; }
     var bw = el.offsetWidth || 100, bh = el.offsetHeight || 28, Wd = W();
-    // never over a live die, a fight's two squares or another bubble: try round the speaker, else (a plain quip) stay quiet
-    var pl = bubblePlace({ x: sp.a.x, y: sp.a.y, s: S(), dice: dice }, bw, bh, Wd, busyRects());   // emotes too (they show anyway)
-    if (!pl && !o.emote && pri < 4) { rm(el); return false; }
-    var left, top;
-    if (pl) { left = pl.left; top = pl.top; if (pl.below) el.classList.add('below'); if (pl.side) el.classList.add('side'); }
-    else {
-      left = Math.max(2, Math.min(Wd - bw - 2, sp.x - bw / 2)); top = sp.y - bh;
-      if (top < 2) { top = sp.a.y + S() * (dice ? 1.5 : 1.02); el.classList.add('below'); }
-      top = Math.max(2, Math.min(Wd - bh - 2, top));
-    }
+    var pl = talkPlace(sp, bw, bh, Wd, { heads: R.heads, busy: R.busy });
+    if (!pl && o.talk && pri >= 4) pl = talkPlace(sp, bw, bh, Wd, { heads: R.heads, busy: R.busy, far: TALK.farKing });   // a King blow: farther, still clear
+    if (!pl) { rm(el); return false; }                             // V7: nowhere free → quiet (an emote too: never over a face or a bubble)
+    var left = pl.left, top = pl.top;
+    if (pl.below) el.classList.add('below'); if (pl.side) el.classList.add('side');
     el.style.left = Math.round(left) + 'px'; el.style.top = Math.round(top) + 'px';
     el.style.setProperty('--tx', Math.round(Math.max(10, Math.min(bw - 10, sp.x - left))) + 'px');
-    var life = o.ms || Math.min(2000, 1600 + 20 * String(text).length);
-    var b = { el: el, pieceId: pieceId, pri: pri, emote: !!o.emote, until: t + life, rect: { x: left, y: top, w: bw, h: bh } };
+    el.style.visibility = '';
+    var life = o.ms || (o.talk ? TALK.lineMs : Math.min(2000, 1600 + 20 * String(text).length));
+    var b = { el: el, pieceId: pieceId, pri: pri, emote: !!o.emote, talk: !!o.talk, until: t + life, rect: { x: left, y: top, w: bw, h: bh } };
     el.addEventListener('pointerdown', function (e) { e.stopPropagation(); dropBubble(b); });
     b.t = setTimeout(function () { dropBubble(b); }, life);
     F.bubbles.push(b);
@@ -550,7 +677,48 @@
       F.qst.live.push({ pieceId: pieceId, pri: pri, until: t + life, ref: b });
       F.qst.lastAt = t; F.qst.cool[pieceId] = t;
     }
+    if (o.talk) (F.talk.bubs = F.talk.bubs || []).push(b);
     perfWatch();
+    bubbleGuard();
+    return true;
+  }
+  /** every frame while a bubble is up: a face (a figure that walked, dropped in or lunged), a die, a plate or a result word that
+      reaches a bubble makes it go at once (emotes too) */
+  function bubbleGuard() {
+    if (F.guardOn || typeof requestAnimationFrame !== 'function') return;
+    F.guardOn = true;
+    (function tick() {
+      var fading = dom() && F.V.fxLayer ? Array.prototype.filter.call(F.V.fxLayer.querySelectorAll('.ff-bub.out'), function (el) { return el.style.visibility !== 'hidden'; }) : [];
+      if ((!F.bubbles.length && !fading.length) || !dom()) { F.guardOn = false; return; }
+      var base = boardBase(), V = F.V, hs = [], obs = [];
+      Object.keys(V.units || {}).forEach(function (id) {
+        var u = V.units[id]; if (!u || !u.fig || (u.el && u.el.classList && (u.el.classList.contains('ghost') || u.el.classList.contains('gone')))) return;
+        var r = relRect(u.fig, base); if (r) hs.push(headOf(r));
+      });
+      Array.prototype.forEach.call(V.fxLayer.querySelectorAll('.ff-die, .ff-word, .ff-plate'), function (el) { if (shown(el)) { var r = relRect(el, base); if (r) obs.push(r); } });
+      F.bubbles.slice().forEach(function (b) {
+        if (!b.el || b.gone) return;
+        var r = bubRect(b.el) || relRect(b.el, base); if (!r) return;
+        var m = TALK.guard; r = { left: r.left - m, top: r.top - m, w: r.w + 2 * m, h: r.h + 2 * m };   // a walker is caught a frame early
+        if (hs.some(function (q) { return overArea(r, q) > 0; }) || obs.some(function (q) { return overArea(r, q) > 0; })) { if (!moveBubble(b)) dropBubble(b, true); }
+      });
+      fading.forEach(function (el) {                                  // one fading out (its time is up) is cut short the same way
+        var r = bubRect(el) || relRect(el, base);
+        if (r && (hs.some(function (q) { return overArea(r, q) > 0; }) || obs.some(function (q) { return overArea(r, q) > 0; }))) { el.style.opacity = '0'; el.style.visibility = 'hidden'; }
+      });
+      requestAnimationFrame(tick);
+    })();
+  }
+  /** a face, a die, a plate or a word reached bubble b: it steps to the nearest free spot by its speaker this frame (≤ 4 times),
+      else false (the guard drops it) */
+  function moveBubble(b) {
+    if ((b.moves = (b.moves || 0) + 1) > 4 || !b.el) return false;
+    var R = talkRects({ self: b.el }), sp = speakerBox(b.pieceId, R); if (!sp) return false;
+    var pl = talkPlace(sp, b.rect.w, b.rect.h, W(), { heads: R.heads, busy: R.busy }); if (!pl) return false;
+    b.el.classList.toggle('below', !!pl.below); b.el.classList.toggle('side', !!pl.side);
+    b.el.style.left = Math.round(pl.left) + 'px'; b.el.style.top = Math.round(pl.top) + 'px';
+    b.el.style.setProperty('--tx', Math.round(Math.max(10, Math.min(b.rect.w - 10, sp.x - pl.left))) + 'px');
+    b.rect = { x: pl.left, y: pl.top, w: b.rect.w, h: b.rect.h };
     return true;
   }
   /** drops every live bubble that overlaps the new fight's dice (or the margin chip between them) */
@@ -558,44 +726,111 @@
     if (!F.bubbles.length || !spots || !spots.length) return;
     var z = S() * (big ? 0.95 : 0.8), rs = spots.map(function (p) { return { x: p.x - z / 2, y: p.y - z / 2 - 8, w: z, h: z + 16 }; });
     if (spots.length === 2) rs.push({ x: (spots[0].x + spots[1].x) / 2 - 40, y: (spots[0].y + spots[1].y) / 2 - 10, w: 80, h: 20 });
-    F.bubbles.slice().forEach(function (b) { if (b.rect && rectsHit(b.rect, rs)) dropBubble(b); });
-  }
-  /** every rect a new bubble must clear: live dice (with their margin chip / totals), the fight squares, other bubbles */
-  function busyRects() {
-    var out = [], s = S();
-    F.fights.forEach(function (f) {
-      if (f.diceGone || f.released) return;
-      (f.spots || []).forEach(function (p) { var z = s * (f.kingFight ? 0.95 : 0.8); out.push({ x: p.x - z / 2, y: p.y - z / 2 - 8, w: z, h: z + 16 }); });
-      if (f.spots && f.spots.length === 2) { var mx = (f.spots[0].x + f.spots[1].x) / 2, my = (f.spots[0].y + f.spots[1].y) / 2; out.push({ x: mx - 40, y: my - 10, w: 80, h: 20 }); }
-      [f.from, f.to].forEach(function (k) { var a = k ? anchorOf(k) : null; if (a) out.push({ x: a.x - s / 2, y: a.y, w: s, h: s }); });
-    });
-    F.bubbles.forEach(function (b) { if (b.rect && !b.gone) out.push(b.rect); });
-    return out;
+    F.bubbles.slice().forEach(function (b) { if (b.rect && rectsHit(b.rect, rs)) dropBubble(b, true); });
   }
   function armySlot(p) {
     if (BC.fx && BC.fx.armySlot) return BC.fx.armySlot(p);
     var rid = p && p.rid ? String(p.rid) : '', i = rid.indexOf('.');
     return i > 0 ? { army: rid.slice(0, i), slot: rid.slice(i + 1) } : { army: (p && p.army) || '', slot: (p && p.cls) || 'P' };
   }
+  function lineSeed(p, kind, salt) {
+    var st = F.V && F.V.state;
+    return ((st && st.cfg && st.cfg.seed) || 0) + ':' + ((st && st.ply) || 0) + ':' + p.id + ':' + kind + ':' + (salt || '');
+  }
   function lineRaw(p, kind, salt) {
     if (!p || !BC.lines || !BC.lines.pick) return '';
-    var as = armySlot(p), st = F.V && F.V.state, seed = ((st && st.cfg && st.cfg.seed) || 0) + ':' + ((st && st.ply) || 0) + ':' + p.id + ':' + kind + ':' + (salt || '');
-    try { return BC.lines.pick(as.army, as.slot, kind, seed, lang()) || ''; } catch (e) { return ''; }
+    var as = armySlot(p);
+    try { return BC.lines.pick(as.army, as.slot, kind, lineSeed(p, kind, salt), lang()) || ''; } catch (e) { return ''; }
   }
   /** a quip that fits a tiny bubble whole (≤ QUIP.maxLen characters, never cut mid-phrase): a few seeded tries, else none */
   function lineFor(p, kind, salt) {
     for (var k = 0; k < 6; k++) { var l = lineRaw(p, kind, (salt || '') + (k ? '#' + k : '')); if (l && l.length <= QUIP.maxLen) return l; }
     return '';
   }
-  function kingLine(p) {
-    var s = lineFor(p, 'lose', 'king');
-    if (s) return s;
+  function kingLine(p, salt) {
+    var s = lineFor(p, 'lose', 'king' + (salt || ''));
+    var last = (F.kingSaid = F.kingSaid || {})[p && p.id];           // V7: a King hit again does not repeat itself: its culture answers
+    if (s && s === last) s = cultureLine(p, 'reply', 'king' + (salt || '')) || s;
+    if (s) { F.kingSaid[p.id] = s; return s; }
     try { var L = BC.v3 && BC.v3.KING_QUIPS, k = L && (L[(p && p.army) || ''] || L._default), q = k && k.brawl ? (lang() === 'ru' ? k.brawl[1] : k.brawl[0]) : ''; return q && q.length <= QUIP.maxLen ? q : ''; } catch (e) { return ''; }
   }
-  function chance(f, salt, p) {
-    var s = String(f.fightId) + ':' + (f.faces ? f.faces.join(',') : '') + ':' + salt, x = 2166136261;
-    for (var i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 16777619) >>> 0; }
-    return (x % 1000) / 1000 < p;
+  /** a V7 talk line of the speaker's culture (BC.lines.talk: taunt / reply / deploy) */
+  function cultureLine(p, kind, salt) {
+    if (!p || !BC.lines || !BC.lines.talk) return '';
+    try { var l = BC.lines.talk(armySlot(p).army, kind, lineSeed(p, kind, salt), lang()) || ''; return l.length <= QUIP.maxLen ? l : ''; } catch (e) { return ''; }
+  }
+  /** talkLine(p, kind, salt): the hero's own line when one fits the bubble, else its culture's (pre → taunt, preDef → reply) */
+  function talkLine(p, kind, salt) {
+    if (!p || p.side === 'npc') return '';
+    if (kind === 'king') return kingLine(p, salt);
+    if (kind === 'deploy' || kind === 'reply' || kind === 'taunt') return cultureLine(p, kind, salt);
+    var l = lineFor(p, kind, salt);
+    if (!l && kind === 'pre') l = cultureLine(p, 'taunt', salt);
+    if (!l && kind === 'preDef') l = cultureLine(p, 'reply', salt);
+    return l;
+  }
+  function chance(f, salt, p) { return talkChance(f, salt, p); }
+  /** one exchange: the opener now, the answer TALK.replyAt later (if the opener showed). One pair on the board at a time; a King
+      blow (pri 4) replaces the pair that is up. ids/lines = {first, reply}. → true when the opener showed. */
+  function talkPair(plan, ids, lines) {
+    if (!dom() || !plan || !ids.first || !lines.first) return false;
+    var t = now(), g = talkGate(t, F.talk, plan.pri), TS = F.talkStats;
+    if (!g.ok) { TS.gated++; return false; }
+    if (g.replace) { clearTimeout(F.talk.timer); (F.talk.bubs || []).slice().forEach(function (b) { dropBubble(b); }); }
+    if (!quip(ids.first, lines.first, { talk: true, kind: plan.kind, pri: plan.pri })) {
+      // a King blow always speaks: no room by the striker → the King answers alone
+      if (plan.kind === 'king' && ids.reply && lines.reply && quip(ids.reply, lines.reply, { talk: true, kind: 'king-reply', pri: plan.pri })) { TS.shown++; TS.replies++; F.talk.until = t + TALK.lineMs + TALK.gap; return true; }
+      TS.noSpot++; return false;
+    }
+    TS.shown++;
+    var tok = F.talk.tok = (F.talk.tok || 0) + 1;
+    clearTimeout(F.talk.timer);
+    F.talk.until = t + TALK.lineMs + TALK.gap;
+    if (ids.reply && lines.reply) {
+      F.talk.until = t + TALK.replyAt + TALK.lineMs + TALK.gap;
+      F.talk.timer = setTimeout(function () {
+        if (!dom() || F.talk.tok !== tok) return;
+        if (quip(ids.reply, lines.reply, { talk: true, kind: plan.kind + '-reply', pri: plan.pri })) TS.replies++;
+        else { TS.replyNoSpot++; F.talk.until = Math.min(F.talk.until, now() + TALK.gap); }
+      }, TALK.replyAt);
+    }
+    return true;
+  }
+  /** the fight's exchange (talkPlan): resolves who says what; {first, reply} piece ids and lines, or null */
+  function talkLines(plan, f, attP, defP) {
+    if (!plan) return null;
+    var P = { att: attP, def: defP }, I = { att: f.attId, def: f.defId };
+    if (plan.reply.who === 'ally') { var fl = P[plan.reply.of], al = fl ? nearestOf(fl.side, I[plan.reply.of], [f.attId, f.defId], false) : null; P.ally = al; I.ally = al && al.id; }
+    var a1 = I[plan.first.who], a2 = I[plan.reply.who];
+    var l1 = talkLine(P[plan.first.who], plan.first.line, f.fightId), l2 = talkLine(P[plan.reply.who], plan.reply.line, f.fightId);
+    if (!l1 && plan.kind === 'king' && l2) { a1 = a2; l1 = l2; a2 = null; l2 = ''; }   // a King blow always speaks: the King alone
+    if (!l1) { F.talkStats.noLine++; return null; }
+    return { ids: { first: a1, reply: l2 ? a2 : null }, lines: { first: l1, reply: l2 } };
+  }
+  /** nearestOf(side, nearId, skip, foe) → the piece of that side (foe: of the other side) nearest nearId's square, ≤ TALK.near squares */
+  function nearestOf(side, nearId, skip, foe) {
+    var a = anchorOf(nearId), st = F.V && F.V.state, best = null, bd = 99; if (!a || !st || !st.board) return null;
+    st.board.forEach(function (q) {
+      if (!q || q.side === 'npc' || (skip || []).indexOf(q.id) >= 0 || q.id === nearId) return;
+      if (foe ? q.side === side : q.side !== side) return;
+      var b = anchorOf(q.id); if (!b) return;
+      var d = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) / S();
+      if (d <= TALK.near + 0.01 && d < bd) { bd = d; best = q; }
+    });
+    return best;
+  }
+  /** talkDeploy(id, {delay}): a piece just landed — sometimes (TALK.pDeploy) it calls out, and the nearest enemy (≤ 3 squares) answers */
+  function talkDeploy(id, o) {
+    o = o || {};
+    if (!dom() || !id || !chance({ fightId: id, faces: null }, 'deploy', TALK.pDeploy)) return false;
+    setTimeout(function () {
+      if (!dom()) return;
+      var p = pieceOf(id); if (!p || p.side === 'npc') return;
+      var foe = nearestOf(p.side, id, [], true);
+      var l1 = talkLine(p, 'deploy', id), l2 = foe ? talkLine(foe, 'reply', id) : '';
+      talkPair({ kind: 'deploy', pri: 2 }, { first: id, reply: l2 ? foe.id : null }, { first: l1, reply: l2 });
+    }, Math.max(0, o.delay || 0));
+    return true;
   }
 
   // ---------------------------------------------------------------- one fight
@@ -613,6 +848,8 @@
     var a = anchorOf(victimSq) || anchorOf(victimId); if (!a) return;
     var cy = a.y + S() * 0.55;
     puff(a.x, cy);
+    var vu = F.V.units ? F.V.units[victimId] : null;                 // V7: the falling figure paints over the HP rows it swings across
+    if (vu && vu.el) { vu.el.classList.add('ff-ko'); setTimeout(function () { if (vu.el) vu.el.classList.remove('ff-ko'); }, 1600); }
     var fg = figs === false ? null : figOf(victimId);                 // V6 Siege (figs:false): BC.anim tips the figure over
     if (fg) {
       if (reduced()) anim(fg, [{ opacity: 1 }, { opacity: 0 }], { duration: 300 * t.k, fill: 'forwards' });
@@ -640,7 +877,9 @@
     var k = rt ? 1 : (o.speedK != null ? o.speedK : (function () { try { return A().speedK(); } catch (e) { return 1; } })());
     if (!rt && !(k > 0)) return Promise.resolve(f);                 // Instant: no show (the board just takes the result)
     var rmo = reduced(), compact = isCompact(F.fights.length);
-    var figs = o.figs !== false, quips = o.quips !== false;          // V6 Siege: figs:false (BC.anim moves the figures), quips:false (no bubbles)
+    var figs = o.figs !== false, quips = o.quips !== false;          // V6 Siege: figs:false (BC.anim moves the figures); quips:false = no talk
+    var plan = quips ? talkPlan(f) : null;                           // V7 talk: this fight's exchange (≈ 45 %, every King blow), or none
+    if (quips) { F.talkStats.fights++; if (plan) { F.talkStats.planned++; F.talkStats[plan.kind] = (F.talkStats[plan.kind] || 0) + 1; } }
     var t = timeline(mode, rmo, compact, rt ? (o.lockMs || ev.lockMs || 0) : 0);
     var post = o.state || (F.V && F.V.state), V = F.V;
     var slowAt = t.totals, slowK = rt ? 1.5 : 2;                     // King falls: slow motion once the totals are up (rt 1/1.5, Classic 1/2)
@@ -693,7 +932,7 @@
             { duration: Math.max(60, tum), easing: 'ease-out' });
         });
       }
-      if (quips && attP && attP.side !== 'npc' && chance(f, 'pre', 0.3)) { var l0 = lineFor(attP, 'pre'); if (l0) quip(f.attId, l0, { kind: 'pre', born: now() }); }
+      if (quips && plan && plan.kind === 'pre') { var tl0 = talkLines(plan, f, attP, defP); if (tl0) talkPair(plan, tl0.ids, tl0.lines); }   // V7: the taunt, then the retort
       if (f.super && attP) {
         var nm = '';
         try { var su = BC.data.superFor(attP); nm = su && su.name ? (lang() === 'ru' ? su.name.ru : su.name.en) || su.name.en : ''; } catch (e) { nm = ''; }
@@ -760,6 +999,7 @@
     });
     // the result beat
     sc.at(t.result, function (fast) {
+      f.resulted = true;                                             // the result word is up: its reserved zone (talkRects) is free again
       var mine = attSide === bottom() || defSide === bottom();
       // the fight resolved: its lane and the attacker's outline fade (the dark-red target holds until the dice go)
       f.laneOff = true; fadeOut([f.fromEl].concat(f.lane || []), Math.round(320 * Math.min(1, sc_k())), fast);
@@ -792,16 +1032,11 @@
         snd('riposte');
         if (f.kingBlowAtt) kingHit(attSide, hpOf(f.attId, post), rt ? graceMs() : 0, f.attId);
       }
-      // quips: the winner 35 %, the loser 20 %, a King blow always — after the result word has had its moment (never over it)
-      var winP = f.winner === 'att' ? attP : defP, loseP = f.winner === 'att' ? defP : attP;
-      if (quips) setTimeout(function () {
+      // V7 talk after the fight: the winner and the loser answer each other (a K.O.: the fallen first), a King blow always (the
+      // striker brags, the King answers) — after the result word has had its moment, never over it
+      if (plan && plan.kind !== 'pre') setTimeout(function () {
         if (!dom()) return;
-        if (f.kingBlowDef && defP) { var kl = kingLine(defP); if (kl) quip(f.defId, kl, { kind: 'king', pri: 4 }); }
-        else if (f.kingBlowAtt && attP) { var kl2 = kingLine(attP); if (kl2) quip(f.attId, kl2, { kind: 'king', pri: 4 }); }
-        else {
-          if (winP && winP.side !== 'npc' && chance(f, 'win', 0.35)) { var lw = lineFor(winP, 'win'); if (lw) quip(winP.id, lw, { kind: 'win' }); }
-          if (loseP && loseP.side !== 'npc' && chance(f, 'lose', 0.2) && !(f.kind === 'ko' && loseP.id === f.defId)) { var ll = lineFor(loseP, 'lose'); if (ll) quip(loseP.id, ll, { kind: 'lose' }); }
-        }
+        var tl1 = talkLines(plan, f, attP, defP); if (tl1) talkPair(plan, tl1.ids, tl1.lines);
       }, rmo ? 0 : Math.round((rt ? 570 * (t.scale || 1) : 840) * sc_k()));
       void mine;
     });
@@ -957,6 +1192,7 @@
     var avoid = Array.prototype.filter.call(V.fxLayer.querySelectorAll('.ff-plate'), function (x) { return els.indexOf(x) < 0; }).map(function (x) {
       return { left: parseFloat(x.style.left) || 0, top: parseFloat(x.style.top) || 0, w: x.offsetWidth, h: x.offsetHeight };
     });
+    F.bubbles.forEach(function (b) { if (b.rect && !b.gone) avoid.push({ left: b.rect.x, top: b.rect.y, w: b.rect.w, h: b.rect.h }); });   // V7: a speech bubble up keeps its spot
     var P2 = rows.map(function (r, i) {
       var el = els[i]; if (!el) return null;
       var fig = figs[r[3]] || (function () { var a = anchorOf(r[3]) || { x: spots[i].x, y: spots[i].y + s * 0.4 }; return figRects(a.x - s / 2, a.y, s, 1.1, 1.2).fig; })();
@@ -1393,7 +1629,8 @@
   function clear() {
     F.fights.slice().forEach(function (f) { if (f.sched) f.sched.kill(); release(f, false); });
     F.fights = []; F.holds = [];
-    F.bubbles.slice().forEach(dropBubble); F.bubbles = []; F.qst = { live: [], lastAt: null, cool: {} };
+    F.bubbles.slice().forEach(function (b) { dropBubble(b); }); F.bubbles = []; F.qst = { live: [], lastAt: null, cool: {} };
+    clearTimeout(F.talk.timer); F.talk = { until: null, bubs: [] }; F.kingSaid = {};
     F.banners.clear().forEach(function (it) { if (it.res) it.res(); });
     if (F.bannerEl) { rm(F.bannerEl); F.bannerEl = null; }
     Object.keys(F.threats).forEach(function (k) { rm(F.threats[k]); }); F.threats = {};
@@ -1416,9 +1653,10 @@
   return { field: {
     attach: attach, detach: detach, attached: attached, fight: fight, cast: cast, drop: drop, float: float, scoreFly: scoreFly,
     quip: quip, banner: banner, countdown: countdown, tick: tick, emote: emote, kingHit: kingHit, threat: threat, shake: shake, streak: streak,
-    recruit: recruit, duel: duel, busyIds: busyIds, clear: clear, plateDodge: plateDodge, EMOTES: EMO,
+    recruit: recruit, duel: duel, busyIds: busyIds, clear: clear, plateDodge: plateDodge, talkDeploy: talkDeploy, EMOTES: EMO,
     _: { F: function () { return F; }, timeline: timeline, placeDice: placeDice, quipGate: quipGate, bannerQueue: bannerQueue, shakeGate: shakeGate, soundGate: soundGate,
       norm: norm, quipPri: quipPri, bubblePlace: bubblePlace, rectsHit: rectsHit, streakRate: streakRate, BANNER_PRI: BANNER_PRI, QUIP: QUIP, lockMs: lockMs, RT_T: RT_T, CLASSIC_T: CLASSIC_T, RT_BASE: RT_BASE, SPIN_MS: SPIN_MS, DUEL_T: DUEL_T, THREAT_MS: THREAT_MS, laneSquares: laneSquares, isCompact: isCompact, POOL_MAX: POOL_MAX,
-      platePlace: platePlace, figRects: figRects, plateRawText: plateRawText, PLATE: PLATE }
+      platePlace: platePlace, figRects: figRects, plateRawText: plateRawText, PLATE: PLATE,
+      TALK: TALK, talkPlan: talkPlan, talkGate: talkGate, talkPlace: talkPlace, headOf: headOf }
   } };
 });

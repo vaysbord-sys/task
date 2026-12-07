@@ -312,3 +312,11 @@
   .results.v41 .adv.adv-res .adv-por{ width:50px; height:58px; }
   .results.v41 .adv.adv-res .adv-say{ padding:5px 12px 6px; }
 }
+/* V7 (owner: «значки жизни не пиши поверх игроков»): the HP row only where it says something — a wounded piece and the King
+   (32 full bars were noise under every pair of feet; the team reads from the square tint and the outline). The row sits under
+   the feet and slots in under the row in front (css/board.css .b-status), never over another figure. */
+.rt .u-hpw.hp-full:not([data-cls="K"]) .u-hp{ display:none; }
+/* compact and docked at the left of the feet: a fighter in front (its head is in the middle of the column) leaves it in view */
+.rt .u-hp, .rt .u-hpw[data-nb] .u-hp{ left:3%; width:auto; max-width:60%; }
+.rt .u-bar{ flex:none; }
+.rt .u-bar i{ flex:none; width:clamp(5px, calc(var(--sq) * .13), 9px); border-radius:2px; box-shadow:0 0 0 1px rgba(21,6,48,.55); }

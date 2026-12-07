@@ -8,6 +8,7 @@
  *   BC.lines.general(army)               → { id, name:{en,ru}, title:{en,ru}, art, src, lines:{ <event>:[{en,ru}×3] } }
  *   BC.lines.pick(army, slot, kind, seed, lang)   → string   (seed: number or string, e.g. ply + piece id)
  *   BC.lines.say(army, event, seed, lang)         → string   (a general's line)
+ *   BC.lines.talk(army, kind, seed, lang)        → string   (V7 board talk: taunt / reply / deploy, ≤ 30 chars)
  *   BC.lines.KINDS, BC.lines.EVENTS, BC.lines.LIMITS
  * Some Shu lines riff on the 14th-century novel Romance of the Three Kingdoms (peach garden, east wind, borrowed arrows,
  * empty fort, Meng Huo ×7, «I dare!», Fallen Phoenix Slope): in-character jokes about a hero's legend, not history claims.
@@ -497,6 +498,46 @@
   };
 
   // ---------------------------------------------------------------------------------------------------------------
+  // V7 talk (owner: «верни комментарии, общение в облачках персонажей друг с другом»): short lines per culture for the board's
+  // speech-bubble exchanges (js/ui-field.js talk): taunt = an opener before a fight, reply = the other side answering a taunt
+  // or a newcomer, deploy = a piece stepping onto the field. Each fits a phone bubble whole (EN / RU ≤ 30 chars, 2 lines).
+  // Historical in tone: banners, clans, the Mandate of Heaven, Sun Tzu, Chanakya's Arthashastra, dharma, the Ganges.
+  // ---------------------------------------------------------------------------------------------------------------
+  var TALK = {
+    tokugawa: {   // Japan: the clans of Sekigahara, banners, the way of the bow and the spear
+      taunt:  [['Your banner falls today.', 'Твоё знамя падёт сегодня.'], ['Draw, if you dare.', 'Обнажай меч, если смеешь.'],
+               ['The clan demands victory.', 'Клан требует победы.'], ['One strike. One lesson.', 'Один удар. Один урок.']],
+      reply:  [['Words are wind. Steel answers.', 'Слова — ветер. Ответит сталь.'], ['Speak less. Strike true.', 'Меньше слов. Точнее удар.'],
+               ['We\'ll see whose banner stands.', 'Посмотрим, чьё знамя устоит.'], ['My ancestors are watching.', 'Предки смотрят на меня.'],
+               ['Come, then. I am ready.', 'Иди же. Я готов.'], ['The cherry falls. Not me.', 'Сакура опадёт. Не я.']],
+      deploy: [['For the shōgun!', 'За сёгуна!'], ['The clan is here.', 'Клан на поле.'], ['Banners up!', 'Знамёна вверх!'], ['I take my post.', 'Встаю на пост.']]
+    },
+    china: {      // China: the Three Kingdoms, Sun Tzu, the Mandate of Heaven, the east wind
+      taunt:  [['Sun Tzu wrote about you.', 'Сунь-цзы писал о таких.'], ['Heaven has chosen. Not you.', 'Небо выбрало. Не тебя.'],
+               ['Your formation has holes.', 'В твоём строю дыры.'], ['Kneel to the Han.', 'Склонись перед Хань.']],
+      reply:  [['Empty boasts, empty fort.', 'Пустые слова, пустая крепость.'], ['Heaven decides. Not you.', 'Решает Небо. Не ты.'],
+               ['Fine words. Poor tactics.', 'Слова красивы, тактика слаба.'], ['The river flows past you.', 'Река течёт мимо тебя.'],
+               ['Come. The east wind waits.', 'Иди. Восточный ветер ждёт.'], ['Sun Tzu would laugh.', 'Сунь-цзы бы посмеялся.']],
+      deploy: [['For the Han!', 'За Хань!'], ['The banners of Shu!', 'Знамёна Шу!'], ['Formation ready!', 'Строй готов!'], ['I answer the call.', 'Я пришёл на зов.']]
+    },
+    maurya: {     // India: the Mauryan realm, Chanakya, war elephants, dharma, the Ganges
+      taunt:  [['Chanakya planned your fall.', 'Чанакья спланировал твой крах.'], ['The elephants are restless.', 'Слоны теряют терпение.'],
+               ['Bow to Pataliputra.', 'Склонись перед Паталипутрой.'], ['Your luck ends here.', 'Твоя удача кончилась.']],
+      reply:  [['Chanakya foresaw you.', 'Чанакья тебя предвидел.'], ['The elephant does not hurry.', 'Слон не спешит.'],
+               ['Dharma is on my side.', 'Дхарма на моей стороне.'], ['Speak to my shield.', 'Говори с моим щитом.'],
+               ['The Ganges has seen worse.', 'Ганг видал и похуже.'], ['Come. Pataliputra awaits.', 'Иди. Паталипутра ждёт.']],
+      deploy: [['For the Maurya!', 'За Маурьев!'], ['Victory to the emperor!', 'Слава императору!'], ['The war drums call.', 'Зовут боевые барабаны.'], ['I stand for the realm.', 'Я стою за державу.']]
+    },
+    _default: {
+      taunt:  [['Ready yourself.', 'Готовься.'], ['Your turn to fall.', 'Твой черёд падать.'], ['Here I come.', 'Иду на тебя.'], ['Stand and fight.', 'Стой и сражайся.']],
+      reply:  [['Bold words.', 'Смелые слова.'], ['We shall see.', 'Посмотрим.'], ['Come and try.', 'Подойди и попробуй.'], ['I am not afraid.', 'Я не боюсь.'],
+               ['Talk is cheap.', 'Болтать легко.'], ['Show me, then.', 'Так покажи.']],
+      deploy: [['Reporting for battle!', 'Прибыл к бою!'], ['Ready!', 'Готов!'], ['To arms!', 'К оружию!'], ['I hold this ground.', 'Держу эту землю.']]
+    }
+  };
+  var TALK_KINDS = ['taunt', 'reply', 'deploy'], TALK_MAX = 30;
+
+  // ---------------------------------------------------------------------------------------------------------------
   // Generals / advisors: one real figure per army, popping up with a portrait to comment on the match.
   // art = the assets/cut id (src = 'cut/<art>.webp', relative to assets/).
   // ---------------------------------------------------------------------------------------------------------------
@@ -668,6 +709,11 @@
     var set = hero(army, slot)[kind] || [];
     return set.length ? txt(set[hash(seed) % set.length], lang) : '';
   }
+  /** one V7 talk line as a string: kind ∈ TALK_KINDS (taunt / reply / deploy); an unknown army speaks the neutral set */
+  function talk(army, kind, seed, lang) {
+    var set = ((TALK[army] || TALK._default)[kind]) || [];
+    return set.length ? txt(pair(set[hash(seed) % set.length]), lang) : '';
+  }
   /** {id, name:{en,ru}, title:{en,ru}, art, src, lines:{event:[{en,ru}…]}} — `_default` adviser for unknown armies. */
   function general(army) {
     var g = GENERAL[army] || GENERAL._default;
@@ -681,5 +727,6 @@
   }
 
   return { lines: { KINDS: KINDS, EVENTS: EVENTS, LIMITS: LIMITS, HERO: HERO, CLASS: CLASS, GENERAL: GENERAL,
-                    hero: hero, hasHero: hasHero, pick: pick, general: general, say: say, hash: hash } };
+                    hero: hero, hasHero: hasHero, pick: pick, general: general, say: say, hash: hash,
+                    TALK: TALK, TALK_KINDS: TALK_KINDS, TALK_MAX: TALK_MAX, talk: talk } };
 });

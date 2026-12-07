@@ -107,9 +107,14 @@
 
 
 /* ================================================================ V3 board layers: status boxes (badges), Classic glyphs, Hybrid disc */
-.b-status{ position:absolute; inset:0; pointer-events:none; z-index:31; }
+/* V7 (owner: «значки жизни не пиши поверх игроков»): the status layer makes no stacking context of its own, so each unit's status
+   box (z = 10 + row, set with the unit's, see ui-board place()) slots in with the figures: above the squares and its own figure,
+   under every figure of the row in front — the HP row and the badges under the feet never paint over another piece's head */
+.b-status{ position:absolute; inset:0; pointer-events:none; }
 .u-st{ position:absolute; left:0; top:0; width:var(--sq); height:var(--sq); overflow:hidden; transition:opacity .25s; }
 .u-st.gone, .u-st.ghost{ opacity:0; }
+/* V7: a hopping unit's HP row is hidden in flight (it would cross the heads it passes; css z is its row's) */
+.u-st.hopping .u-hp{ visibility:hidden; }
 .u-bdgs{ position:absolute; left:0; right:0; bottom:13%; display:flex; justify-content:center; height:clamp(14px, calc(var(--sq) * .34), 28px); }
 .u-bdg{ width:clamp(14px, calc(var(--sq) * .34), 28px); height:clamp(14px, calc(var(--sq) * .34), 28px); flex:none; margin-left:calc(var(--sq) * -.04);
   filter:drop-shadow(0 1px 0 rgba(21,6,48,.6)); }

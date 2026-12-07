@@ -98,7 +98,7 @@
   /* Every event goes through here, in order, before the board takes the new state (a fight registers its two ids at once and
      V.setState(state, {hold: BC.field.busyIds()}) keeps those sprites put until the fight lets go). lateMs = how far the sim is
      already past the event. Without BC.field (no DOM, the late scripts not loaded) the field calls are no-ops; without BC.anim
-     the figures simply do not move. Figures are moved by BC.anim only (fight(…, {figs:false, quips:false})), on the field's own
+     the figures simply do not move. Figures are moved by BC.anim only (fight(…, {figs:false})), on the field's own
      timeline (BC.field._.timeline('rt', reduced, false, e.lockMs)): the lunge connects at tl.impact, a K.O. starts at tl.result.
      ctx = {view, rs(), side, T, layer() (fx layer, board px), hooks: {pend(side, ms), pips(id, hpBefore, ms), alarm(kind),
      elixFloat(n), flashFoe(cls), pulseCard(cls), towerDown(e, delayMs), rangeOn(towerId | null)}}. */
@@ -168,6 +168,8 @@
           var ms = Math.max(200, (e.landMs || 1200) - lateOf(e));
           try { a.deploy(u.fig, { ms: ms, sq: sqPx(), layer: layer(), at: feet(e.to) }); } catch (x) { /* anim */ }
         });
+        // V7 talk: a newcomer sometimes calls out once it has landed, the nearest enemy answers (BC.field.talkDeploy)
+        if (hasFd && Fd.talkDeploy) (drops || []).forEach(function (e) { try { Fd.talkDeploy(e.id, { delay: Math.max(200, (e.landMs || 1200) - lateOf(e)) + 250 }); } catch (x) { /* field */ } });
       },
       event: function (e, lateMs) {
         var rs = ctx.rs ? ctx.rs() : null, a = An(), late = lateMs || 0;
@@ -188,7 +190,7 @@
           case 'rtFight': {
             call('rangeOn', null);
             if (hasFd) {
-              var pr = Fd.fight(e, { mode: 'rt', lateMs: late, state: rs && rs.s, plates: platesFor(e, rs), figs: false, quips: false,
+              var pr = Fd.fight(e, { mode: 'rt', lateMs: late, state: rs && rs.s, plates: platesFor(e, rs), figs: false,
                 air: function () { var t = Date.now(); return Object.keys(air).filter(function (id) { if (air[id] > t) return true; delete air[id]; return false; }); } });
               if (pr && pr.then) pr.then(function (f) {
                 // a melee K.O. moved the attacker in: the field let go and the board snapped it; a short FLIP hop finishes the step
@@ -741,7 +743,24 @@
     }
     Object.keys(S.marks).forEach(function (id) { if (!seen[id]) { var m = S.marks[id]; if (m.el.parentNode) m.el.parentNode.removeChild(m.el); delete S.marks[id]; } });
   }
-  /** HP pips: 4 on each standing tower, 2 on each King (+ a keep shield while a tower stands); a fresh blow waits for its fight */
+  /** pipBox(s, n, shield) → {left, top, w, h, d} (px in the unit's own square box, pure): the HP pill docked on the square's bottom
+   *  edge under the feet, centred — n dots of d px (+ the keep shield). V7 (owner: «значки жизни не пиши поверх игроков»): it
+   *  lives inside the unit (z = its row), so the row in front paints over it and it never paints over any figure; the figure's
+   *  head and upper body end above 0.45 of the square (css/board.css .u-fig: feet at 0.88, height ≤ 1.32 squares), the pill
+   *  starts below 0.85. front = a piece stands on the square in front (it would hide the pill's middle behind its head): the pill
+   *  slides to the square's left edge, beside that head. */
+  function pipBox(s, n, shield, front) {
+    s = s || 44; n = Math.max(1, n || 1);
+    var d = Math.round(Math.max(5, Math.min(8, s * 0.13))), gap = 2, h = d + 4;
+    var w = n * d + (n - 1) * gap + 6 + (shield ? d + 4 : 0);
+    return { left: front ? Math.min(2, Math.max(0, s - w)) : Math.round((s - w) / 2), top: Math.round(s - h * 0.62), w: w, h: h, d: d, front: !!front };
+  }
+  /** a piece on the square right in front of sq (one view row lower, the row that paints over its feet) */
+  function pieceInFront(sq) {
+    var V = S.view, s = S.rs.s;
+    return !!safe(function () { var v = V.vc(sq), q = v ? V.sqAt(v.c, v.r + 1) : null; return q ? s.board[U().sqToIdx(q, s.size)] : null; }, null);
+  }
+  /** HP pips: on each standing tower and each King (+ a keep shield while a tower stands); a fresh blow waits for its fight */
   function lagPips(id, hpBefore, ms) {
     if (!S || !id) return;
     S.lag[id] = { hp: hpBefore, until: performance.now() + (ms || 0) };
@@ -759,17 +778,20 @@
       seen[x.id] = true;
       var lg = S.lag[x.id], hp = lg && now < lg.until ? Math.max(x.hp, lg.hp) : x.hp;
       if (lg && now >= lg.until) delete S.lag[x.id];
-      var r = S.pips[x.id];
-      if (!r) { r = S.pips[x.id] = { el: h('div.sg-pips.' + x.kind + (x.side === ME ? '.mine' : '.theirs'), { 'data-testid': 'sg-pips-' + x.kind }), key: '' }; S.over.appendChild(r.el); }
-      var key = x.sq + '|' + hp + '/' + x.max + '|' + (x.keep ? 'k' : '') + (x.grace ? 'g' : '') + '|' + V.sq;
+      var r = S.pips[x.id], u = V.units && V.units[x.id];
+      if (!r) r = S.pips[x.id] = { el: h('div.sg-pips.' + x.kind + (x.side === ME ? '.mine' : '.theirs'), { 'data-testid': 'sg-pips-' + x.kind }), key: '' };
+      if (!u || !u.el) { if (r.el.parentNode) r.el.parentNode.removeChild(r.el); r.key = ''; return; }
+      if (r.el.parentNode !== u.el) { u.el.appendChild(r.el); r.key = ''; }   // inside the unit, after its figure: z = its row
+      var front = pieceInFront(x.sq);
+      var key = hp + '/' + x.max + '|' + (x.keep ? 'k' : '') + (x.grace ? 'g' : '') + '|' + V.sq + '|' + (front ? 'f' : '');
       if (key === r.key) return;
       r.key = key;
-      var xy = V.xy(x.sq);
-      r.el.style.transform = 'translate(' + xy.x + 'px,' + xy.y + 'px)';
-      r.el.style.width = V.sq + 'px';
+      var bx = pipBox(V.sq, x.max, x.kind === 'king' && x.keep, front);
+      r.el.style.left = bx.left + 'px'; r.el.style.top = bx.top + 'px'; r.el.style.width = bx.w + 'px'; r.el.style.height = bx.h + 'px';
+      r.el.style.setProperty('--pd', bx.d + 'px');
       r.el.innerHTML = '';
+      for (var k = 0; k < x.max; k++) r.el.appendChild(h('i' + (k < hp ? '.on' : '')));          // the dots first: beside a head in front, they stay in view
       if (x.kind === 'king' && x.keep) r.el.appendChild(h('span.sg-keep', { title: T('sg.keep') }, '🛡'));
-      for (var k = 0; k < x.max; k++) r.el.appendChild(h('i' + (k < hp ? '.on' : '')));
       r.el.classList.toggle('grace', !!x.grace);
       r.el.setAttribute('title', (x.kind === 'king' ? T('sg.king') : T('sg.tower')) + ' ' + hp + '/' + x.max);
     });
@@ -1105,7 +1127,7 @@
     }, fast ? 0 : lead + 1700);
   }
 
-  return { siegeui: { screen: screen, howto: howto, _: { boardField: boardField, beatTracker: beatTracker, platesFor: platesFor, sizes: sizes, towerLines: towerLines, GLYPH: GLYPH, fallGain: fallGain, coachTip: coachTip, TIP: TIP,
+  return { siegeui: { screen: screen, howto: howto, _: { boardField: boardField, beatTracker: beatTracker, platesFor: platesFor, sizes: sizes, towerLines: towerLines, pipBox: pipBox, GLYPH: GLYPH, fallGain: fallGain, coachTip: coachTip, TIP: TIP,
     elixFloatText: function (n) { return elixFloatText(n); },
     S: function () { return S; }, setS: function (x) { S = x; }, quit: function () { quit(); }, setPilot: function (on) { setPilot(on); }, pilotOn: function () { return pilotOn(); },
     tap: function (sq) { tap(sq); }, pickCard: function (cls) { pickCard(cls); }, howtoNode: howtoNode } } };

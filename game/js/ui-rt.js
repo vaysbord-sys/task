@@ -63,6 +63,7 @@
             break;
           case 'rtDrop':
             Fd.drop(e);
+            if (Fd.talkDeploy) Fd.talkDeploy(e.id, { delay: 650 });     // V7 talk: a newcomer may call out, the nearest enemy answers
             if (e.wave && S && S.waveAt !== e.at) { S.waveAt = e.at; Fd.banner('wave'); }   // one banner per reinforcement wave
             break;
           case 'rtBuff': {

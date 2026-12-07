@@ -212,6 +212,8 @@
         if (p.cls === 'K' || p.promoted) u.hp.appendChild(h('span.u-pip.crown', ui().icon('crown')));
         u.hp.classList.toggle('one', p.hp === 1 && p.maxHp >= 2);      // V4: the last heart gets a red outline ("one more blow")
         u.hp.dataset.hp = String(p.hp); u.hp.dataset.max = String(p.maxHp);
+        // V7: Auto Battle shows the bar only on the wounded and the King (css/rt.css); the flags say which
+        u.hpw.classList.toggle('hp-full', !(p.hp < p.maxHp)); u.hpw.dataset.cls = p.cls;
         var bar = h('span.u-bar');
         for (var i = 0; i < p.maxHp; i++) bar.appendChild(h('i' + (i < p.hp ? '.on' : '')));
         u.hp.appendChild(bar);
@@ -557,10 +559,12 @@
       u.sqName = to;
       var D = dur(ms);
       if (o.sound !== false) moveSound(u, D);
-      if (u.st) u.st.animate(kf, { duration: D, easing: 'linear' });
+      // V7: the HP row rides along hidden — mid-arc it would cross the heads of the figures it passes (they share its row z)
+      if (u.st) { u.st.animate(kf, { duration: D, easing: 'linear' }); u.st.classList.add('hopping'); }
       u.shadow.animate([{ transform: 'scale(1)' }, { transform: 'scale(.6)', opacity: 0.5 }, { transform: 'scale(1)' }], { duration: D });
       var an = u.el.animate(kf, { duration: D, easing: 'linear' });
       return settle(an, D).then(function () {
+        if (u.st) u.st.classList.remove('hopping');
         place(u);
         u.img.animate([
           { transform: 'scale(1,1)' }, { transform: 'scale(1.10,.88)', offset: 0.36 }, { transform: 'scale(.97,1.04)', offset: 0.7 }, { transform: 'scale(1,1)' }
