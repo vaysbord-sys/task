@@ -1,6 +1,7 @@
-/* siege.css — the «Осада» / Siege screen (js/ui-siege.js, V6) and the technique plates over the dice (js/ui-field.js o.plates).
-   One column on a phone: top bar (⚑ · clock · towers + eaten · ☰) · enemy strip (its reserve + elixir) · board side to side ·
-   Manual | Auto · coach · your reserve (4 cards) · elixir. Desktop: enemy strip left of the board, the reserve right of it.
+/* siege.css — the «Осада» / Siege screen (js/ui-siege.js, V7) and the technique plates over the dice (js/ui-field.js o.plates).
+   One column on a phone: top bar (⚑ · clock · King ❤ + material eaten · ☰) · enemy strip (its reserve + elixir) · board side to
+   side · Manual | Auto · coach · the turn row (whose turn + timer · why the cards rest · «Готово») · your reserve · elixir.
+   Desktop: enemy strip left of the board, the turn row, the reserve and the elixir right of it.
    The board itself is ui-board.js; the fights are ui-field.js (css/field.css). Every size comes from sizes() as --sg-* vars. */
 .app.route-siege{ background:var(--grad-bg); min-height:100vh; min-height:100dvh; }
 .sg{ position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:var(--sg-gap, 6px);
@@ -21,14 +22,15 @@
 .sg-clock.low{ color:var(--orange-hi); } .sg-clock.ot{ color:#FFB49A; }
 .sg-phase{ font:800 10px/1 var(--f-ui); padding:2px 7px; border-radius:99px; background:var(--spirit, #7B5CFF); color:#fff; opacity:0; transition:opacity .2s; white-space:nowrap; }
 .sg-phase.on{ opacity:1; } .sg-phase.ot{ background:#FF5E3A; color:var(--ink); }
-/* towers ♜♜ + pieces eaten: you left, the enemy right */
+/* King ❤ + material eaten (points): you left, the enemy right; the side ahead on the time tiebreak reads in gold */
 .sg-score{ display:flex; align-items:center; justify-content:center; gap:6px; flex:1 1 auto; min-width:0; padding:4px 8px; border-radius:14px; background:rgba(21,6,48,.45); }
 .sg-sc{ display:flex; align-items:center; gap:4px; }
-.sg-sc-tw{ display:flex; gap:1px; font-size:17px; line-height:1; }
-.sg-sc.me .sg-sc-tw{ color:var(--tk-hi); } .sg-sc.foe .sg-sc-tw{ color:var(--mr-hi); }
-.sg-sc-tw i{ font-style:normal; transition:opacity .3s, transform .3s; text-shadow:0 2px 0 var(--ink); }
-.sg-sc-tw i.down{ opacity:.22; transform:translateY(2px) rotate(-12deg); }
-.sg-sc-n{ font:900 22px/1 var(--f-display); min-width:1.1em; text-align:center; text-shadow:0 2px 0 var(--ink); font-variant-numeric:tabular-nums; }
+.sg-sc-hp{ display:flex; gap:1px; font-size:14px; line-height:1; color:var(--heart, #FF3D5A); border-radius:8px; padding:1px 2px; transition:box-shadow .3s; }
+.sg-sc-hp i{ font-style:normal; transition:opacity .3s, transform .3s; text-shadow:0 2px 0 var(--ink); }
+.sg-sc-hp i.down{ opacity:.22; filter:grayscale(1); transform:translateY(1px) scale(.85); }
+.sg-sc-hp.lead{ box-shadow:0 0 0 1px rgba(255,201,60,.6); }
+.sg-sc-n{ font:900 22px/1 var(--f-display); min-width:1.1em; text-align:center; text-shadow:0 2px 0 var(--ink); font-variant-numeric:tabular-nums; transition:color .3s; }
+.sg-sc-n.lead{ color:var(--gold, #FFC93C); }
 .sg-sc-sep{ font:900 18px/1 var(--f-display); color:var(--text-3); }
 
 /* ---- the enemy strip: its whole reserve (always visible) + its elixir */
@@ -45,25 +47,17 @@
 .sg-foe-bar{ position:relative; width:38px; height:6px; border-radius:3px; background:rgba(21,6,48,.7); overflow:hidden; box-shadow:inset 0 0 0 1px rgba(185,166,255,.3); }
 .sg-foe-fill{ position:absolute; left:0; top:0; bottom:0; width:50%; background:var(--grad-spirit); }
 
-/* ---- the board, its layers: own ranks (under the troops), tower lines, rings and HP pips (over them) */
+/* ---- the board, its layers: own ranks (under the troops), HP pills (inside each unit, under its feet) */
 .sg-board{ position:relative; display:flex; justify-content:center; flex:none; align-items:center; }
 .sg-board .board{ touch-action:none; }
 .sg-own{ position:absolute; left:0; width:100%; pointer-events:none; background:linear-gradient(180deg, rgba(63,224,207,.10), rgba(63,224,207,.16));
   box-shadow:inset 0 2px 0 rgba(63,224,207,.45); transition:background .2s; }
 .sg.picking .sg-own{ background:linear-gradient(180deg, rgba(63,224,207,.16), rgba(63,224,207,.24)); }
-.sg-ranges{ position:absolute; inset:0; pointer-events:none; }
-.sg-range{ position:absolute; box-sizing:border-box; pointer-events:none; animation:sg-range .7s ease-in-out infinite alternate; }
-.sg-range.mine{ background:color-mix(in srgb, var(--tk) 30%, transparent); box-shadow:inset 0 0 0 2px color-mix(in srgb, var(--tk) 80%, transparent); }
-.sg-range.theirs{ background:color-mix(in srgb, #FF3D5A 22%, transparent); box-shadow:inset 0 0 0 1px rgba(255,61,90,.6); }
-.sg-range.ring{ border-radius:5px; }
-.sg-range.ring.mine{ background:color-mix(in srgb, var(--tk) 20%, transparent); box-shadow:inset 0 0 0 2px color-mix(in srgb, var(--tk) 65%, transparent); }
-.sg-range.ring.theirs{ background:color-mix(in srgb, #FF3D5A 13%, transparent); box-shadow:inset 0 0 0 2px rgba(255,61,90,.45); }
-@keyframes sg-range{ from{ opacity:.45; } to{ opacity:1; } }
 .sg .board .sq.t-hint::after{ background:rgba(63,224,207,.42); box-shadow:inset 0 0 0 2px rgba(63,224,207,.9); }
 .board .sq.sg-hover{ box-shadow:inset 0 0 0 3px var(--orange); }
 .sg-over{ position:absolute; left:0; top:0; width:100%; height:100%; pointer-events:none; z-index:33; }
 /* ---- visual calm (one action at a time): only the actor (+ its target) stands out; a 15 % veil around a live fight; a soft
-   glow on the acting side's edge; minimal marks (an order dot, the selection, a wounded tint); no rings, no badges */
+   glow on the edge of the side to move; minimal marks (an order dot, the selection, a wounded tint); no rings, no badges */
 .sg{ --sg-veil:#0B0320; }
 .sg-veil{ position:absolute; inset:0; z-index:29; pointer-events:none; background:var(--sg-veil); opacity:0; transition:opacity .24s ease-out; }
 .sg.sg-dim .sg-veil{ opacity:.15; transition-duration:.16s; }
@@ -73,17 +67,18 @@
 .sg-edge{ position:absolute; inset:0; z-index:32; pointer-events:none; opacity:0; transition:opacity .2s; }
 .sg.sg-turn-p1 .sg-edge{ opacity:1; background:linear-gradient(0deg, color-mix(in srgb, var(--tk-hi) 30%, transparent), transparent 9%); }
 .sg.sg-turn-p2 .sg-edge{ opacity:1; background:linear-gradient(180deg, color-mix(in srgb, var(--mr-hi) 30%, transparent), transparent 9%); }
-.sg-wait{ position:absolute; left:0; right:0; bottom:0; height:2px; z-index:33; pointer-events:none; opacity:0; transition:opacity .2s; }
-.sg-wait > i{ display:block; height:100%; background:var(--orange-hi, #FFB547); transform-origin:0 50%; border-radius:2px; }
-.sg.sg-yourturn .sg-wait{ opacity:1; }
 .sg .unit.sg-elig .u-shadow{ box-shadow:0 0 0 2px color-mix(in srgb, var(--tk-hi) 55%, transparent); border-radius:50%; }
+/* after a deploy: the pieces that can still move this turn glow a little brighter; the newcomer rests (it moves next turn) */
+.sg.sg-deployed .unit.sg-elig .u-shadow{ box-shadow:0 0 0 2px color-mix(in srgb, var(--tk-hi) 85%, transparent), 0 0 8px color-mix(in srgb, var(--tk-hi) 60%, transparent); animation:sg-elig 1.2s ease-in-out infinite alternate; }
+@keyframes sg-elig{ from{ opacity:.65; } to{ opacity:1; } }
+.sg .unit.sg-born .u-shadow{ box-shadow:0 0 0 2px rgba(255,255,255,.55); outline:1px dashed rgba(21,6,48,.7); outline-offset:-2px; border-radius:50%; }
+.sg .unit.sg-born .u-img{ filter:saturate(.55) brightness(.92); }
 .sg .unit.sg-target .u-shadow{ box-shadow:0 0 0 2px #8E1420, 0 0 6px rgba(142,20,32,.7); border-radius:50%; }
 .sg .unit.sg-sel{ z-index:28 !important; }
 .sg .unit.sg-sel .u-shadow{ box-shadow:0 0 0 3px var(--orange); border-radius:50%; }
 .sg .unit.sg-hurt .u-img{ filter:drop-shadow(0 0 2px rgba(255,61,90,.7)); }
 .sg-odot{ position:absolute; right:10%; top:10%; width:6px; height:6px; border-radius:50%; background:var(--orange-hi, #FFB547);
   box-shadow:0 0 0 1px rgba(21,6,48,.7); pointer-events:none; }
-.sg-rubble{ position:absolute; inset:0; pointer-events:none; }
 .sg .u-hpw, .sg .u-bdgs, .sg .u-v2{ display:none; }
 /* HP pips (V7, owner: «значки жизни не пиши поверх игроков»): a small dark pill docked on the square's bottom edge, under the feet,
    inside the unit itself (js/ui-siege.js pipBox: left / top / size inline) — so it shares the unit's z (its row, its focus): the
@@ -92,10 +87,8 @@
   border-radius:99px; background:rgba(21,6,48,.86); box-shadow:0 0 0 1px rgba(255,255,255,.55), 0 1px 2px rgba(10,2,30,.5); pointer-events:none; z-index:2; }
 .sg-pips i{ flex:none; width:var(--pd, 6px); height:var(--pd, 6px); border-radius:50%; background:rgba(255,255,255,.2); }
 .sg-pips.mine i.on{ background:var(--tk-hi); } .sg-pips.theirs i.on{ background:#FF6B86; }
-.sg-pips.tower i{ border-radius:2px; }
 .sg-pips.king i.on{ background:var(--heart, #FF3D5A); box-shadow:inset 0 -1px 0 rgba(0,0,0,.25); }
 .sg-pips.grace i.on{ box-shadow:0 0 0 1px var(--gold), 0 0 5px var(--gold); }
-.sg-keep{ flex:none; width:var(--pd, 6px); font-size:calc(var(--pd, 6px) + 3px); line-height:1; text-align:center; margin:0 -1px 0 2px; }
 .sg-pips.crack{ animation:sg-crack .5s ease-out; }
 @keyframes sg-crack{ 0%{ transform-origin:center; filter:brightness(2.2); } 40%{ filter:brightness(1.6) drop-shadow(0 0 6px #fff); } 100%{ filter:none; } }
 
@@ -120,8 +113,38 @@
 .sg.sg-s .sg-pilot-seg .seg-b{ font-size:13px; }
 .sg.manual .sg-pilot-seg{ box-shadow:0 0 0 2px rgba(255,201,60,.55); }
 
-/* ---- your reserve: 4 cards */
-.sg-reserve{ display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; height:var(--sg-reserve, 84px); }
+/* ---- the turn row: whose turn (+ a thin timer in Manual) · why the cards rest · «Готово» / «Пропуск» */
+.sg-turnrow{ display:flex; align-items:center; gap:8px; height:var(--sg-turn, 32px); min-width:0; }
+.sg-tchip{ position:relative; flex:none; display:inline-flex; align-items:center; gap:6px; height:calc(100% - 4px); padding:0 11px 0 9px; border-radius:99px; box-sizing:border-box;
+  background:rgba(21,6,48,.5); color:var(--text-3); font:900 13px/1 var(--f-display); letter-spacing:.2px; white-space:nowrap; overflow:hidden;
+  box-shadow:inset 0 0 0 1px rgba(185,166,255,.22); opacity:0; transition:opacity .2s, background .25s, color .25s, box-shadow .25s; }
+.sg-tchip.on{ opacity:1; }
+.sg-tdot{ flex:none; width:8px; height:8px; border-radius:50%; background:var(--text-3); transition:background .25s, box-shadow .25s; }
+.sg-tchip.mine{ background:color-mix(in srgb, var(--tk) 32%, rgba(21,6,48,.6)); color:#fff; box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--tk-hi) 70%, transparent); }
+.sg-tchip.mine .sg-tdot{ background:var(--tk-hi); box-shadow:0 0 6px var(--tk-hi); }
+.sg-tchip.foe .sg-tdot{ background:var(--mr-hi); }
+.sg-tchip.flash{ background:rgba(255,140,40,.25); color:#FFD9A8; box-shadow:inset 0 0 0 1px rgba(255,170,80,.7); }
+.sg-tchip.flash .sg-tdot{ background:var(--orange-hi, #FFB547); }
+.sg-tsec{ font:900 12px/1 var(--f-ui); color:var(--text-2); font-variant-numeric:tabular-nums; }
+.sg-tsec:empty{ display:none; }
+.sg-tchip.low .sg-tsec{ color:var(--orange-hi, #FFB547); }
+.sg-tbar{ position:absolute; left:10px; right:10px; bottom:2px; height:2px; border-radius:2px; background:rgba(255,255,255,.12); opacity:0; transition:opacity .2s; }
+.sg-tbar > i{ display:block; height:100%; border-radius:2px; background:var(--tk-hi); transform-origin:0 50%; transform:scaleX(0); transition:transform .25s linear; }
+.sg-tchip.timed .sg-tbar{ opacity:1; }
+.sg-tchip.low .sg-tbar > i{ background:var(--orange-hi, #FFB547); }
+.sg-twhy{ flex:1 1 auto; min-width:0; font:700 12px/1.2 var(--f-ui); color:var(--text-3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sg-end{ flex:none; height:calc(100% - 2px); min-width:72px; padding:0 14px; border:0; border-radius:12px; font:900 14px/1 var(--f-display); letter-spacing:.3px; text-transform:uppercase;
+  color:var(--text-2); background:rgba(21,6,48,.55); box-shadow:inset 0 0 0 1px rgba(185,166,255,.35); cursor:pointer; visibility:hidden; opacity:0; transition:opacity .2s, background .2s; }
+.sg-end.on{ visibility:visible; opacity:1; }
+.sg-end.go{ color:#fff; background:var(--grad-orange, linear-gradient(180deg, #FFA43A, #F06A12)); box-shadow:inset 0 2px 0 rgba(255,255,255,.3), 0 3px 0 var(--bg-0); animation:sg-go .5s ease-out 1; }
+.sg-end:focus-visible{ outline:3px solid var(--gold); outline-offset:2px; }
+@keyframes sg-go{ 0%{ transform:scale(.85); } 60%{ transform:scale(1.06); } 100%{ transform:scale(1); } }
+.sg.sg-s .sg-tchip{ font-size:12px; padding:0 9px 0 8px; } .sg.sg-s .sg-end{ font-size:13px; min-width:64px; padding:0 10px; } .sg.sg-s .sg-twhy{ font-size:11px; }
+
+/* ---- your reserve: the cards (a rook card only while a rook is off the board); they rest outside your deploy window */
+.sg-reserve{ display:grid; grid-template-columns:repeat(var(--sg-ncard, 4), minmax(0, 1fr)); gap:6px; height:var(--sg-reserve, 84px); }
+.sg-card.lock{ filter:saturate(.35) brightness(.6); cursor:default; box-shadow:inset 0 2px 0 rgba(255,255,255,.08), 0 2px 0 var(--bg-0); }
+.sg-card.lock.out{ filter:saturate(0) brightness(.45); }
 .sg-card{ position:relative; display:flex; align-items:center; justify-content:center; min-height:0; min-width:0; padding:4px 2px; border:0; border-radius:12px;
   background:linear-gradient(180deg, #5B3BC4 0%, #3B1A86 100%); color:var(--text); box-shadow: inset 0 2px 0 rgba(255,255,255,.2), 0 4px 0 var(--bg-0);
   cursor:grab; touch-action:none; font:inherit; }
@@ -170,13 +193,10 @@
 .sg-elix-x2{ background:var(--spirit); color:#fff; }
 .sg-elix-cu{ background:#1E7F57; color:#C9FFE4; }
 .sg-elix.fast .sg-elix-x2, .sg-elix.cu .sg-elix-cu{ display:block; }
-.sg-elix-float{ position:absolute; left:18px; top:-6px; font:900 18px/1 var(--f-display); color:var(--spirit-hi, #CBB8FF); pointer-events:none; animation:sg-float 1.4s ease-out forwards; }
-.sg-elix-float.full{ font-size:14px; white-space:nowrap; color:#FFE58A; }
-@keyframes sg-float{ 0%{ opacity:0; transform:translateY(8px) scale(.7); } 15%{ opacity:1; transform:translateY(0) scale(1.15); } 100%{ opacity:0; transform:translateY(-26px) scale(1); } }
 .sg.sg-s .sg-elix-n{ width:26px; height:26px; font-size:14px; line-height:26px; }
-.sg.sg-s .sg-clock{ font-size:22px; } .sg.sg-s .sg-sc-n{ font-size:20px; } .sg.sg-s .sg-sc-tw{ font-size:15px; } .sg.sg-s .sg-coach{ font-size:12px; }
+.sg.sg-s .sg-clock{ font-size:22px; } .sg.sg-s .sg-sc-n{ font-size:20px; } .sg.sg-s .sg-sc-hp{ font-size:12px; } .sg.sg-s .sg-coach{ font-size:12px; }
 
-/* ---- desktop: the score and the enemy strip left, board + switch centre, the reserve and the elixir right */
+/* ---- desktop: the score and the enemy strip left, board + switch centre, the turn row, the reserve and the elixir right */
 .sg.desk{ display:grid; grid-template-columns:minmax(0, 1fr) auto minmax(0, 1fr); grid-template-rows:var(--sg-top, 48px) auto; align-content:center;
   column-gap:20px; row-gap:var(--sg-gap, 8px); padding:var(--sg-pad, 8px) 20px; justify-items:center; }
 .sg.desk > .sg-top{ grid-column:1 / -1; max-width:calc(var(--sg-bs) + 2 * var(--sg-side, 300px) + 40px); }
@@ -187,7 +207,7 @@
 .sg.desk .sg-side-r{ grid-column:3; justify-self:start; }
 .sg.desk .sg-side > *{ max-width:none; }
 .sg.desk .sg-score{ flex:0 1 auto; padding:6px 16px; }
-.sg.desk .sg-sc-n{ font-size:28px; } .sg.desk .sg-sc-tw{ font-size:22px; }
+.sg.desk .sg-sc-n{ font-size:28px; } .sg.desk .sg-sc-hp{ font-size:20px; }
 .sg.desk .sg-foe{ flex-direction:column; align-items:stretch; height:auto; gap:8px; padding:12px; border-radius:18px; background:rgba(21,6,48,.45); font-size:14px; }
 .sg.desk .sg-foe-res{ display:grid; grid-template-columns:repeat(2, 1fr); gap:6px; }
 .sg.desk .sg-fchip{ height:40px; justify-content:center; gap:6px; }
@@ -196,21 +216,26 @@
 .sg.desk .sg-reserve{ height:auto; grid-template-columns:repeat(2, 1fr); gap:10px; }
 .sg.desk .sg-card{ height:120px; }
 .sg.desk .sg-ic{ font-size:44px; } .sg.desk .sg-nm{ font-size:14px; } .sg.desk .sg-cnt{ font-size:16px; }
+.sg.desk .sg-turnrow{ flex-wrap:wrap; height:auto; min-height:var(--sg-turn, 40px); row-gap:6px; }
+.sg.desk .sg-tchip{ height:36px; font-size:15px; } .sg.desk .sg-end{ height:38px; font-size:15px; } .sg.desk .sg-twhy{ font-size:13px; }
 
-/* ---- sheets: surrender, how to play Siege (a mini diagram: your three ranks, the King between two towers) */
+/* ---- sheets: surrender, how to play Siege (a mini diagram: your three ranks, the King, your two rooks in the corners lit) */
 .sg-howto{ display:flex; flex-direction:column; align-items:center; gap:10px; margin-top:6px; }
 .sg-mini-wrap{ display:flex; flex-direction:column; align-items:center; gap:4px; }
 .sg-mini{ display:grid; grid-template-columns:repeat(8, 26px); grid-auto-rows:26px; border-radius:6px; overflow:hidden; box-shadow:0 3px 0 var(--bg-0); }
 .sg-mini i{ display:flex; align-items:center; justify-content:center; font-style:normal; font-size:19px; line-height:1; color:#fff; text-shadow:0 1px 0 var(--ink); }
 .sg-mini i.dk{ background:#3B2A78; } .sg-mini i.lt{ background:#5A47A8; }
 .sg-mini i.own.dk{ background:#2C6A73; } .sg-mini i.own.lt{ background:#3F8C8F; }
-.sg-mini i.tw{ color:var(--tk-hi); }
-.sg-mini-cap{ font:800 12px/1 var(--f-ui); color:#7FE7DA; }
-.sg-mini i.rg, .sg-mini i.rl{ box-shadow:inset 0 0 0 2px rgba(255,201,60,.75); background-image:linear-gradient(rgba(255,201,60,.22), rgba(255,201,60,.22)); }
-.sg-mini i.rl{ box-shadow:inset 0 0 0 2px rgba(255,201,60,.95); }
-.sg-mini-cap.rg{ color:#FFD66B; }
+.sg-mini i.kg{ color:var(--tk-hi); }
+.sg-mini i.rk{ color:#fff; box-shadow:inset 0 0 0 2px rgba(255,201,60,.95); background-image:linear-gradient(rgba(255,201,60,.28), rgba(255,201,60,.28)); }
+.sg-mini-caps{ display:flex; flex-wrap:wrap; justify-content:center; gap:4px 14px; }
+.sg-mini-cap{ font:800 12px/1.1 var(--f-ui); color:#7FE7DA; }
+.sg-mini-cap.rk{ color:#FFD66B; }
 .sg-howto-l{ margin:0; padding-left:20px; text-align:left; display:flex; flex-direction:column; gap:6px; font:700 14px/1.35 var(--f-ui); color:var(--text-2); max-width:360px; }
 @media (max-height:700px){ .sg-howto-l{ font-size:13px; gap:4px; } .sg-mini{ grid-template-columns:repeat(8, 22px); grid-auto-rows:22px; } .sg-mini i{ font-size:16px; } }
+
+/* ---- the results block: the number that decided a time win is lit */
+.res-siege .dec{ color:#fff; background:rgba(255,201,60,.22); border-radius:6px; padding:0 4px; box-shadow:inset 0 0 0 1px rgba(255,201,60,.5); }
 
 /* ---- the hub: the «НОВОЕ» badge on the third mode */
 .play-seg .seg-b{ position:relative; }
@@ -245,14 +270,12 @@
 .ff-plate-raw{ position:absolute; z-index:72; transform:translate(-50%, 0); padding:4px 8px; border-radius:8px; background:rgba(15,4,36,.95); color:#fff;
   font:800 11px/1.2 var(--f-ui); white-space:nowrap; pointer-events:none; box-shadow:0 0 0 1px rgba(255,255,255,.3), 0 4px 10px rgba(0,0,0,.45); }
 .ff-plate-raw.up{ transform:translate(-50%, -100%); }
-.ff-banner.sg-tower{ font-size:clamp(18px, calc(var(--bs, 360px) * .065), 32px); }
 @media (prefers-reduced-motion: reduce){
-  .sg-range{ animation:none; }
-  .sg-veil, .sg-edge, .sg-wait{ transition:none; }
-  .sg-elix-float{ animation-duration:.01s; }
+  .sg-veil, .sg-edge, .sg-tbar > i{ transition:none; }
+  .sg.sg-deployed .unit.sg-elig .u-shadow, .sg-end.go{ animation:none; }
 }
-html[data-motion="reduced"] .sg-range{ animation:none; }
-html[data-motion="reduced"] .sg-veil, html[data-motion="reduced"] .sg-edge, html[data-motion="reduced"] .sg-wait{ transition:none; }
+html[data-motion="reduced"] .sg-veil, html[data-motion="reduced"] .sg-edge, html[data-motion="reduced"] .sg-tbar > i{ transition:none; }
+html[data-motion="reduced"] .sg.sg-deployed .unit.sg-elig .u-shadow, html[data-motion="reduced"] .sg-end.go{ animation:none; }
 /* the hub's three-mode segment: a long label ("AUTO BATTLE" on a 300 px desktop column) wraps to two short lines instead of
    being cut off; the icon stays beside it */
 .play-seg.hub-playseg .play-in{ white-space:normal; text-align:center; line-height:1.02; justify-content:center; }

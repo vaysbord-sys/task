@@ -1,8 +1,9 @@
-/* V6 «Осада» UI fixes: (1) the technique plates sit next to their own fighter, away from the opponent, and never over any
- * fighter's head, either die or the other plate (js/ui-field.js platePlace, pure geometry; a crowded board takes the compact
- * one-line form); (2) the results count «Съедено» the same way everywhere (towers excluded) and show towers brought down
- * separately (js/ui-screens.js siegeTally); (3) a tower fall shows the engine's real elixir gain, «Эликсир полон» at 0
- * (js/ui-siege.js fallGain); (4) the coach's contextual tips (towers, elixir) and the tower range = ring + rook lines. */
+/* V6 «Осада» UI fixes, kept on the V7 engine: (1) the technique plates sit next to their own fighter, away from the opponent,
+ * and never over any fighter's head, either die or the other plate (js/ui-field.js platePlace, pure geometry; a crowded board
+ * takes the compact one-line form); (2) the results count «Съедено» the same way everywhere and add the material and the King's
+ * ❤ — the two time tiebreaks (js/ui-screens.js siegeTally); (3) every wounded piece shows its HP after its fight's result, a fallen
+ * rook of yours gets a banner; (4) the coach's contextual tips (a piece under attack, deploy + move, the King's guard, elixir
+ * full) and the how-to with plain rooks. V7: no towers. */
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -104,107 +105,100 @@ test('V6 UI fixes 2: plates on the top row, side by side, and on random crowded 
   assert.ok(compact >= 0);
 });
 
-test('V6 UI fixes 3: results — «Съедено» excludes towers in the block and the card alike; towers brought down shown apart', () => {
-  const s = { players: { p1: { captured: [{ cls: 'P' }, { cls: 'N' }, { cls: 'R' }, { cls: 'P' }, { cls: 'R' }, { cls: 'B' }, { cls: 'P' }, { cls: 'Q' }] },
-    p2: { captured: [{ cls: 'P' }, { cls: 'R' }, { cls: 'P' }, { cls: 'P' }] } } };
-  const g = { eaten: { p1: 6, p2: 3 }, towers: { p1: 1, p2: 0 }, kingHp: { p1: 2, p2: 1 } };   // standing towers: p1 1, p2 0
+test('V6 UI fixes 3: results (V7) — the two time tiebreaks: King ❤, then material eaten; the block and the card share one tally', () => {
+  const s = { players: { p1: { captured: [{ cls: 'P' }, { cls: 'N' }, { cls: 'R' }, { cls: 'P' }, { cls: 'B' }, { cls: 'Q' }] },
+    p2: { captured: [{ cls: 'P' }, { cls: 'R' }, { cls: 'P' }, { cls: 'K' }] } } };
+  const g = { eaten: { p1: 6, p2: 3 }, eatenValue: { p1: 22, p2: 7 }, kingHp: { p1: 2, p2: 1 } };
   const t = SCR.siegeTally(g, s);
-  assert.deepEqual(t.eaten, { p1: 6, p2: 3 }, 'the engine\'s eaten count (towers excluded)');
-  assert.deepEqual(t.towers, { p1: 2, p2: 1 }, 'towers brought down: 2 − the enemy\'s standing towers');
-  assert.equal(t.list.p1.length, 6, 'the chips of the card: the captured list without the towers');
-  assert.equal(t.list.p1.length, t.eaten.p1, 'the card and the block agree');
-  assert.ok(t.list.p1.every(c => c.cls !== 'R'));
-  const t2 = SCR.siegeTally({}, s);                                                    // no engine numbers: the captured list
-  assert.deepEqual(t2.eaten, { p1: 6, p2: 3 }); assert.deepEqual(t2.towers, { p1: 2, p2: 1 });
+  assert.deepEqual(t.eaten, { p1: 6, p2: 3 }, 'the engine\'s eaten count');
+  assert.deepEqual(t.value, { p1: 22, p2: 7 }, 'the engine\'s material');
+  assert.deepEqual(t.kingHp, { p1: 2, p2: 1 });
+  assert.equal(t.list.p1.length, 6, 'the chips of the card: every captured piece (rooks count as material now)');
+  assert.ok(t.list.p2.every(c => c.cls !== 'K'), 'the King is never material');
+  const t2 = SCR.siegeTally({}, s);                                                    // no engine numbers: the captured lists
+  const M = D.SIEGE_V6.MATERIAL;
+  assert.deepEqual(M, { P: 1, N: 3, B: 3, R: 5, Q: 9 });
+  assert.deepEqual(t2.eaten, { p1: 6, p2: 3 });
+  assert.deepEqual(t2.value, { p1: 1 + 3 + 5 + 1 + 3 + 9, p2: 1 + 5 + 1 });
+  assert.deepEqual(t2.kingHp, { p1: null, p2: null });
+  assert.equal(t2.value.p1, 22, 'the fallback agrees with the engine');
+  assert.ok(!('towers' in t) && !('towers' in t2), 'no towers in the tally');
   const ru = BASE.i18n.DICT.ru, en = BASE.i18n.DICT.en;
   assert.equal(ru['sg.res.eaten'], 'Съедено', 'one word everywhere: «Съедено»');
   assert.equal(ru['m3.tally.kills'], 'Съедено');
-  assert.equal(ru['sg.res.towers'], 'Башни'); assert.equal(en['sg.res.towers'], 'Towers');
+  BASE.setLang('ru'); assert.equal(BASE.t('sg.res.materialN', { n: 6 }), 'Съедено фигур: 6', 'the card shows the material; the piece count is its tooltip (the chips show the pieces)');
+  assert.ok(en['sg.res.kingHp'] && ru['sg.res.kingHp']);
+  assert.ok(!('sg.res.towers' in ru) && !('sg.res.towers' in en), 'the towers row is retired');
   Object.keys(ru).filter(k => k.indexOf('sg.') === 0).forEach(k => assert.doesNotMatch(ru[k], /срубл/i, k + ' still says «срублено»'));
-  // the screen source: the card takes the Siege meta, the block uses the same tally
+  // the screen source: the card takes the Siege meta, the block uses the same tally and lights the stat that decided a time win
   const src = require('fs').readFileSync(path.join(ROOT, 'js/ui-screens.js'), 'utf8');
   assert.match(src, /breakdownCard\(s, meSide, hot, sgm\)/);
   assert.match(src, /siegeBlock\(sgm, s\)/);
+  assert.match(src, /var dec = g\.reason === 'timeKing' \? 'king' : g\.reason === 'timeEaten' \? 'eaten' : '';/);
 });
 
-test('V6 UI fixes 4: a tower fall shows the real elixir gain; 0 (bar full) reads «Эликсир полон»; fallback 3', () => {
-  const fg = SUI._.fallGain;
-  assert.equal(fg({ t: 'sgElixir', reason: 'towerFall', gained: 2, delta: 2 }), 2);
-  assert.equal(fg({ t: 'sgElixir', reason: 'towerFall', gained: 0, delta: 0 }), 0);
-  assert.equal(fg({ t: 'sgElixir', reason: 'towerFall', delta: 1 }), 1, 'no gained field: the delta');
-  assert.equal(fg({ t: 'sgTowerDown' }), 3, 'nothing: the fallback (V7: no TOWER knob any more)');
-  assert.equal(fg(null), 3);
-  assert.equal(SUI._.elixFloatText(3), '+3');
-  assert.equal(SUI._.elixFloatText(0), 'Эликсир полон');
-  assert.equal(SUIen._.elixFloatText(0), 'Elixir full');
-  assert.match(BASE.i18n.DICT.en['sg.b.towerLost'], /\{n\}/, 'the banner carries the real number');
-  assert.ok(BASE.i18n.DICT.ru['sg.b.towerLostFull'] && BASE.i18n.DICT.en['sg.b.towerLostFull']);
-  // the mapper: sgTowerDown then sgElixir {gained: 0} → the float says «full», not +3
-  const floats = [];
-  const fld = SUI._.boardField({ view: null, rs: () => null, side: 'p1', T: (k, v) => k + (v ? JSON.stringify(v) : ''), hooks: { elixFloat: (n) => floats.push(n) } });
-  const real = global.setTimeout; const q = [];
-  global.setTimeout = (fn) => { q.push(fn); return 0; };
-  try {
-    fld.event({ t: 'sgTowerDown', side: 'p1', id: 'p1-c1', sq: 'c1', elixir: 3, at: 0 }, 0);
-    fld.event({ t: 'sgElixir', side: 'p1', delta: 0, gained: 0, reason: 'towerFall', at: 0 }, 0);
-    q.splice(0).forEach(fn => fn());
-    fld.event({ t: 'sgTowerDown', side: 'p1', id: 'p1-g1', sq: 'g1', elixir: 3, at: 0 }, 0);
-    fld.event({ t: 'sgElixir', side: 'p1', delta: 3, gained: 3, reason: 'towerFall', at: 0 }, 0);
-    q.splice(0).forEach(fn => fn());
-  } finally { global.setTimeout = real; }
-  assert.deepEqual(floats, [0, 3]);
+test('V6 UI fixes 4 (V7): a wound waits for its fight\'s result; a kill is pending material; a fallen rook of yours gets a banner', () => {
+  const calls = [];
+  const fld = SUI._.boardField({ view: null, rs: () => null, side: 'p1', T: (k) => k,
+    hooks: { wound: (id, dmg, ms) => calls.push(['wound', id, dmg, ms]), pend: (side, ms, v) => calls.push(['pend', side, v]) } });
+  fld.event({ t: 'rtFight', side: 'p1', attId: 'p1-a', defId: 'p2-b', attCls: 'N', defCls: 'R', dmgDef: 1, dmgAtt: 0, killedDef: false, at: 0 }, 0);
+  assert.equal(calls.length, 1); assert.deepEqual(calls[0].slice(0, 3), ['wound', 'p2-b', 1]);
+  assert.ok(calls[0][3] > 0, 'the pill changes at the fight\'s result, not at its start');
+  calls.length = 0;
+  fld.event({ t: 'rtFight', side: 'p2', attId: 'p2-q', defId: 'p1-r', attCls: 'Q', defCls: 'R', dmgDef: 2, dmgAtt: 1, killedDef: true, killedAtt: false, at: 0 }, 0);
+  assert.deepEqual(calls.map(c => c.slice(0, 3)), [['wound', 'p2-q', 1], ['pend', 'p2', 5]], 'the attacker wounded; the rook eaten = 5 material for p2');
+  calls.length = 0;
+  fld.event({ t: 'rtFight', side: 'p1', attId: 'p1-a', defId: 'p2-e8', attCls: 'N', defCls: 'K', dmgDef: 1, at: 0 }, 0);
+  assert.equal(calls.length, 0, 'the King\'s ❤ goes through rtKingHit, not the wound hook');
+  const src = require('fs').readFileSync(path.join(ROOT, 'js/ui-siege.js'), 'utf8');
+  assert.match(src, /if \(e\.cls === 'R' && e\.side === ME && hasFd\) setTimeout\(function \(\) \{ Fd\.banner\('rookLost'/);
+  assert.equal(BASE.i18n.DICT.ru['sg.b.rookLost'], 'Ладья пала! Она вернётся в резерв');
+  assert.ok(BASE.i18n.DICT.en['sg.b.rookLost']);
+  assert.ok(!('fallGain' in SUI._) && !('elixFloatText' in SUI._), 'the tower-fall elixir float is gone');
 });
 
-test('V6 UI fixes 5: coach tips — enemy next to your tower, your tower at 1 ❤, one enemy tower left, elixir full (each once)', { skip: 'V7 engine: no towers (BC.siege.towers() is always []) — the tower coach tips are retired by the UI pass' }, () => {
+test('V6 UI fixes 5 (V7): the contextual tips — piece under attack, deploy + move in one turn, the King\'s guard, elixir full (each once)', () => {
   const tip = SUI._.coachTip;
   const rs = SG.create({ seed: 4 }); rs.phase = 'battle';
+  rs.elix.p1 = 0;
   const idx = (sq) => U.sqToIdx(sq, rs.s.size);
-  rs.elix && (rs.elix.p1 = 0);
+  const put = (m) => { const b = rs.s.board.slice(); Object.keys(m).forEach(q => { b[idx(q)] = m[q]; }); rs.s = Object.assign({}, rs.s, { board: b }); };
+  put({ a8: null, h8: null });
   assert.equal(tip(rs, {}, 'p1'), null, 'a quiet board: no tip');
-  // an enemy pawn next to the c1 tower
-  rs.s.board[idx('d2')] = { id: 'p2-x1', side: 'p2', cls: 'P', hp: 1, maxHp: 1 };
-  assert.equal(tip(rs, {}, 'p1'), 'sg.tip.ring');
-  assert.equal(tip(rs, { ring: true }, 'p1'), null, 'shown once');
-  // the tower at 1 HP comes first
-  rs.s.board[idx('c1')].hp = 1;
-  assert.equal(tip(rs, {}, 'p1'), 'sg.tip.low');
-  rs.s.board[idx('c1')].hp = 4; rs.s.board[idx('d2')] = null;
-  // one enemy tower left
-  rs.s.board[idx('g8')] = null;
-  assert.equal(tip(rs, {}, 'p1'), 'sg.tip.last');
-  // elixir full
-  const full = Object.assign({}, rs, { s: SG.create({ seed: 4 }).s, phase: 'battle' });
+  put({ f4: { id: 'p1-x', side: 'p1', cls: 'N', hp: 2, maxHp: 2 }, g6: { id: 'p2-x', side: 'p2', cls: 'P', hp: 1, maxHp: 1 } });   // the pawn g6 → no; f5/h5
+  put({ g6: null, e5: { id: 'p2-y', side: 'p2', cls: 'P', hp: 1, maxHp: 1 } });   // a black pawn on e5 strikes f4 (and d4)
+  assert.equal(tip(rs, {}, 'p1'), 'sg.tip.hang');
+  assert.equal(tip(rs, { hang: true }, 'p1'), null, 'shown once');
+  put({ e5: null, f3: { id: 'p2-z', side: 'p2', cls: 'B', hp: 2, maxHp: 2 } });   // an enemy bishop beside your lonely King (it strikes e2/g2, not f4)
+  assert.equal(tip(rs, { hang: true }, 'p1'), 'sg.tip.king', 'the King comes first');
+  put({ f3: null });
   const max = D.SIEGE_V6.ELIXIR.max;
-  full.elix = Object.assign({}, rs.elix, { p1: max * D.SIEGE_V6.ELIXIR.regenMs });
-  assert.equal(SG.elixir(full, 'p1'), max);
-  assert.equal(tip(full, {}, 'p1'), 'sg.tip.full');
-  assert.equal(tip(full, { full: true }, 'p1'), null);
-  const cnt = Object.assign({}, full, { phase: 'count' }); assert.equal(tip(cnt, {}, 'p1'), null, 'not during the countdown');
+  rs.elix = Object.assign({}, rs.elix, { p1: max * D.SIEGE_V6.ELIXIR.regenMs });
+  assert.equal(SG.elixir(rs, 'p1'), max);
+  assert.equal(tip(rs, { hang: true }, 'p1'), 'sg.tip.full');
+  assert.equal(tip(rs, { hang: true, full: true }, 'p1'), null);
+  const cnt = Object.assign({}, rs, { phase: 'count' }); assert.equal(tip(cnt, {}, 'p1'), null, 'not during the countdown');
+  assert.deepEqual(SUI._.TIP.order, ['king', 'hang', 'one', 'full']);
   assert.ok(SUI._.TIP.gap >= 15000, 'at most one tip every ~20 s');
-  ['ring', 'low', 'last', 'full'].forEach(k => { const key = 'sg.tip.' + k; assert.ok(BASE.i18n.DICT.en[key] && BASE.i18n.DICT.ru[key], key); assert.doesNotMatch(BASE.i18n.DICT.ru[key], /[A-Za-z]/, key); });
-  assert.equal(BASE.i18n.DICT.ru['sg.tip.ring'], 'Башня бьёт всех вокруг и по своей линии');
+  ['hang', 'one', 'king', 'full'].forEach(k => { const key = 'sg.tip.' + k; assert.ok(BASE.i18n.DICT.en[key] && BASE.i18n.DICT.ru[key], key); assert.doesNotMatch(BASE.i18n.DICT.ru[key], /[A-Za-z]/, key); });
+  assert.equal(BASE.i18n.DICT.ru['sg.tip.hang'], 'Фигура под боем — уведи или разменяй');
+  assert.equal(BASE.i18n.DICT.ru['sg.tip.one'], 'Высади и сходи в один ход');
+  assert.equal(BASE.i18n.DICT.ru['sg.tip.king'], 'Король без защиты');
+  ['sg.tip.ring', 'sg.tip.low', 'sg.tip.last'].forEach(k => assert.ok(!(k in BASE.i18n.DICT.ru), 'retired: ' + k));
   const src = require('fs').readFileSync(path.join(ROOT, 'js/ui-siege.js'), 'utf8');
   assert.match(src, /if \(fight\) \{ tp\.until \+= dt; return ''; \}/, 'a fight pauses a tip on screen');
   assert.match(src, /if \(fight \|\| now - S\.tipCheck < TIP\.every\) return '';/, 'no tip starts during a fight');
 });
 
-test('V6 UI fixes 6: the tower range hint = every off-line square within 2 + the rook lines; the how-to says both', (t) => {
-  // V7: the engine has no TOWER knob any more; the (still shipped) UI hint reads its ring from it, so the test lends it one
-  const hadTower = 'TOWER' in D.SIEGE_V6, oldTower = D.SIEGE_V6.TOWER;
-  D.SIEGE_V6.TOWER = { ring: 2, range: 3 };
-  t.after(() => { if (hadTower) D.SIEGE_V6.TOWER = oldTower; else delete D.SIEGE_V6.TOWER; });
-  const rs = SG.create({ seed: 2 }), s = rs.s;
-  const L = SUI._.towerLines(s, 'c1', 'p1', 3);
-  assert.deepEqual(L.ring.slice().sort(), ['a2', 'a3', 'b2', 'b3', 'd2', 'd3', 'e2', 'e3'], 'the ring squares not on a line (radius 2)');
-  ['b2', 'd2'].forEach(q => assert.ok(L.ring.includes(q), q + ' (diagonal) is in the ring'));
-  ['c2', 'c3', 'c4', 'b1', 'a1', 'd1'].forEach(q => assert.ok(L.sqs.includes(q), q + ' on a rook line'));
-  assert.ok(!L.sqs.includes('e1') || true);
-  assert.equal(L.all.length, L.sqs.length + L.ring.length);
-  assert.equal(L.hit, false);
-  s.board[U.sqToIdx('b2', 8)] = { id: 'p2-z', side: 'p2', cls: 'P' };
-  assert.equal(SUI._.towerLines(s, 'c1', 'p1', 3).hit, true, 'an enemy on a diagonal neighbour is in range');
-  const en = BASE.i18n.DICT.en['sg.howto.3'], ru = BASE.i18n.DICT.ru['sg.howto.3'];
-  assert.match(en, /around/); assert.match(en, /lines/);
-  assert.match(ru, /вокруг/); assert.match(ru, /лини/);
-  assert.ok(BASE.i18n.DICT.ru['sg.howto.d2'] && BASE.i18n.DICT.en['sg.howto.d2']);
+test('V6 UI fixes 6 (V7): the how-to — plain rooks on the corners, no towers; the diagram lights the rook squares and the King', () => {
+  const div = SUIen._.howtoNode;
+  assert.equal(typeof div, 'function');
+  const en = [1, 2, 3, 4].map(k => BASE.i18n.DICT.en['sg.howto.' + k]).join(' '), ru = [1, 2, 3, 4].map(k => BASE.i18n.DICT.ru['sg.howto.' + k]).join(' ');
+  assert.doesNotMatch(en, /tower|\bring\b/i); assert.doesNotMatch(ru, /башн|лини/i);
+  assert.match(en, /as in chess/); assert.match(ru, /как в шахматах/);
+  assert.ok(!('sg.howto.d2' in BASE.i18n.DICT.ru), 'the old caption «towers» is retired');
+  assert.equal(BASE.i18n.DICT.en['sg.howto.d2v7'], 'your rooks start here');
+  const src = require('fs').readFileSync(path.join(ROOT, 'js/ui-siege.js'), 'utf8');
+  assert.match(src, /var rook = r === 0 && \(c === 0 \|\| c === 7\), king = r === 0 && c === 4;/);
+  assert.doesNotMatch(src, /\.tw\b|tower/i, 'no tower cell, class or word in the screen');
 });

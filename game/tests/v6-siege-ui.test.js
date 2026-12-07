@@ -10,7 +10,8 @@ const path = require('path');
 const BASE = require('./load.js');
 
 const ROOT = path.join(__dirname, '..');
-const FX = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/siege-events.sample.json'), 'utf8'));
+// V7: the engine fixture of the turn-based Siege (no towers; turns, King ❤ + material)
+const FX = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/siege-events.json'), 'utf8'));
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 function fresh(file, BCns) {
   const p = require.resolve(path.join(ROOT, file)), keep = require.cache[p], gWas = global.BC;
@@ -26,10 +27,11 @@ test('V6 siege UI 1: the size table fits with no scroll (phones: board side to s
   [[360, 640], [390, 844], [412, 915], [375, 667]].forEach(([W, H]) => {
     const z = SUI._.sizes(W, H);
     assert.equal(z.desk, false, W + '×' + H + ' is a phone layout');
-    const sum = z.top + z.foe + z.board + z.pilot + z.coach + z.reserve + z.elix + 6 * z.gap + z.pad;
+    const sum = z.top + z.foe + z.board + z.pilot + z.coach + z.turn + z.reserve + z.elix + 7 * z.gap + z.pad;   // V7: + the turn row
     assert.ok(sum <= H, W + '×' + H + ': rows ' + sum + ' > ' + H);
     assert.ok(z.board >= 340, W + '×' + H + ': board ' + z.board);
     assert.equal(z.board, W - 8, W + '×' + H + ': the board goes side to side');
+    assert.ok(z.turn >= 28, W + '×' + H + ': the turn row ≥ 28 px (a tap target for «Готово»)');
   });
   const d = SUI._.sizes(1280, 720);
   assert.equal(d.desk, true);
@@ -87,7 +89,10 @@ test('V6 siege UI 5: M.finishSiege maps the fixture sgEnd onto the results param
     assert.equal(r.draw, kind === 'draw', kind + ': draw flag');
     assert.equal(r.human, 'p1'); assert.equal(r.kind, 'quick');
     assert.equal(r.meta.siege.reason, over.reason);
-    assert.deepEqual(r.meta.siege.towers, over.towers);
+    assert.ok(!('towers' in r.meta.siege), 'V7: no towers');
+    assert.equal(r.meta.siege.kingKill, !!over.kingKill);
+    assert.equal(r.meta.siege.turns, over.turns);
+    assert.deepEqual(r.meta.siege.eatenValue, over.eatenValue);
     assert.deepEqual(r.meta.siege.kingHp, over.kingHp);
     assert.deepEqual(r.meta.siege.eaten, over.eaten);
     assert.equal(r.meta.siege.late, !!over.late);
@@ -118,7 +123,7 @@ test('V6 siege UI 6: the beat tracker over the beats timeline keeps one focus, t
       if (e.kind === 'move') assert.deepEqual(st.focus, e.actor ? [e.actor] : [], id + ': a move emphasises its actor only');
     }
     if (e.t === 'rtFight') { fights++; assert.equal(st.veil, true, id + ': veil on'); assert.ok(open, id + ': a fight belongs to an open slot'); }
-    if (st.veil) { veils++; assert.ok(open && (open.kind === 'fight' || open.kind === 'shot'), id + ': the veil only inside a fight / shot slot'); }
+    if (st.veil) { veils++; assert.ok(open && open.kind === 'fight', id + ': the veil only inside a fight slot (V7: no tower shots)'); }
     if (e.t === 'beatEnd') { assert.deepEqual(st.focus, [], id + ': focus cleared'); assert.equal(st.veil, false, id + ': veil off'); assert.equal(st.side, null, id + ': marker fades'); open = null; }
     if (e.t === 'waitOrder') { waits++; assert.ok(st.wait && st.wait.until === e.until, id + ': your-turn wait'); assert.equal(st.side, e.side); }
     if (e.t === 'pass') assert.equal(st.wait, null, id + ': a pass ends the wait');
