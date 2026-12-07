@@ -1,20 +1,27 @@
 /* TIMURAJI · Battle Chess — ui-treasure.js (BC.treasureui): the V8 «Сокровища» / Treasure screen. A pure view + input layer
  * on top of BC.treasure (js/treasure.js, read only through its public API) and BC.ai.treasure (the enemy's plan). Art comes from
- * BC.art8 (js/art-treasure.js); fights reuse BC.field (js/ui-field.js: the two d20 over the fighters, the result words, the
- * banners, the speech bubbles) through a view adapter, and BC.anim (js/ui-anim.js) moves the token figures.
+ * BC.art8 (js/art-treasure.js: full-body cutout figures, minimal islands, the thin aim line); fights reuse BC.field
+ * (js/ui-field.js: the two d20 over the fighters with both rolls, bonuses and totals, the result words, the speech bubbles)
+ * through a view adapter, and BC.anim (js/ui-anim.js) moves the figures.
  *
- * Layout (fit(W, H), one size table): phone — top bar (⚑ · turn n/17 · gold · Camp ❤ you | foe · ☰), the tall field (60 × 100
- * steps letterboxed in the grass box, p1 at the bottom, no pan / zoom), the command bar in the thumb zone (three wing buttons +
- * End turn; type chips + the purse, which opens the shop tray in place of the wing row). Desktop (≥ 900 × 560): the command
- * panel is a column right of the field.
+ * Owner correction #1 (minimal, top-tier casual polish): no circles / rings / outlines around figures, the HP bar only when
+ * wounded, one figure = one unit, a cannon with its two gunners beside the barrel (2 alive = ready, 1 = anchored: fires but
+ * cannot move, 0 = silenced), carts with 4 faces, riders on horses / elephants. Gold from looting + a bounty for every kill,
+ * elixir as a slow trickle; the shop tiles use the Siege reserve-card look (Addendum C).
  *
- * One finger plays a whole turn: tap a wing, drag on the field (the wing marches in formation; release over a gate, an enemy or
- * the enemy Camp = attack, with the odds plate); drag one token to give it its own order (after contact: drag it onto the foe);
- * press and hold a cannon, pull back and release to fire (range rings, the arrow, the live %); double-tap anything for its
- * character card; tap the purse to buy. End turn plays every order at once: the marches together, then each fight with the
- * d20 dice, then the gold flyers and captures; then the enemy plays calmly (tap to skip its animation).
+ * Layout (fit(W, H), one size table): phone — a compact top bar (turn · gold · elixir · both Camps · ☰), the tall field (60 × 100
+ * steps, p1 at the bottom, no pan / zoom), the command bar in the thumb zone: the shop row (4 unit cards; while a wing is
+ * selected it becomes the troop-type filter) and below it the wing segmented control + End turn, the one primary button.
+ * Desktop (≥ 900 × 560): the field and the command panel side by side, centred.
  *
- * BC.treasureui = { screen: {mount, unmount, onLang, onKey}, howto(first), _: pure helpers for the tests }. */
+ * One finger plays a turn: tap a wing, drag on the field (the wing marches; release over a gate, an enemy or the enemy Camp =
+ * attack with the odds plate); drag one figure to give it its own order — after contact drag it onto an enemy (odds preview);
+ * press and hold a cannon (or one of its gunners), pull back and release to fire (thin line + reticle with one %); double-tap
+ * anything for its character card; tap a shop card to buy (gold first, elixir when gold is short; hold a card or tap the
+ * gold / elixir pills for the buy sheet with both prices). End turn plays every order at once: the marches together, then each
+ * fight with the d20 dice (≤ 2.5 s, tap to skip), then the gold, bounties and captures; then the enemy plays calmly.
+ *
+ * BC.treasureui = { screen: {mount, unmount, onLang, onKey}, howto(first), buySheet(), _: pure helpers for the tests }. */
 (function (root, factory) {
   var api = factory(root.BC || {});
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -30,29 +37,35 @@
   function ART() { return BC.art8; }
   function h() { return BC.ui.h.apply(null, arguments); }
   function K() { return (BC.data && BC.data.TREASURE_V8) || {}; }
-  var UI0 = { tokenPx: { foot: 44, horse: 52, cart: 52, cannon: 40, camp: 64, gate: 36 }, hitPx: 48, dragPx: 8, dblMs: 300, holdMs: 200,
-    pull: [20, 110], aimRange: [100, 666], aimDeg: 70, snap: 50, marchMs: 1200, aiMaxMs: 2500, idleHintMs: 5000, idleEveryMs: 7000,
-    ghostTurns: 1, bubblesPerSideTurn: 1 };
-  function UIK() { var u = K().UI || {}; var o = {}; Object.keys(UI0).forEach(function (k) { o[k] = u[k] != null ? u[k] : UI0[k]; }); return o; }
+  var UI0 = { tokenPx: { foot: 44, horse: 56, cart: 64, cannon: 52, gunner: 42, general: 56, gate: 48, sack: 30 }, hitPx: 48, dragPx: 8, dblMs: 320,
+    holdMs: 220, pull: [20, 110], aimRange: [100, 666], aimDeg: 70, snap: 50, marchMs: 1100, aiMaxMs: 2600, idleHintMs: 6000, idleEveryMs: 9000,
+    fightMs: 2300, buyHoldMs: 450, bubblesPerSideTurn: 1 };
+  /** the UI knobs: UI0, with TREASURE_V8.UI timing values on top (token sizes stay the full-figure ones of BC.art8.SIZE) */
+  function UIK() {
+    var u = K().UI || {}, o = {};
+    Object.keys(UI0).forEach(function (k) { o[k] = k !== 'tokenPx' && k !== 'marchMs' && k !== 'aiMaxMs' && k !== 'idleHintMs' && k !== 'idleEveryMs' && k !== 'dblMs' && k !== 'holdMs' && u[k] != null ? u[k] : UI0[k]; });
+    return o;
+  }
   var ME = 'p1', FOE = 'p2';
   var WINGS = ['L', 'C', 'R'];
-  var CHIPS = ['all', 'cart', 'horse', 'foot', 'cannon'];          // the owner's order: carts, horse, foot, cannons («Все» first)
+  var TYPES = ['all', 'cart', 'horse', 'foot', 'cannon'];          // the owner's order: carts, horse, foot, cannons («Все» first)
   var SHOP = ['foot', 'horse', 'cart', 'cannon'];
-  var GLYPH = { all: '✦', cart: '🛒', horse: '🐎', foot: '⚔', cannon: '💣' };
-  var MARCH = { move: 1, zoc: 1, order: 1, unload: 1, pickup: 1 };
+  var HPK = { foot: 'foot', horse: 'rider', cart: 'cart', gunner: 'gunner', cannon: 'cannon' };
+  var MARCH = { move: 1, zoc: 1, order: 1 };
   function other(s) { return s === 'p1' ? 'p2' : 'p1'; }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function now() { return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now(); }
   function lang() { try { return BC.ui.lang(); } catch (e) { return 'en'; } }
+  function dist(a, b) { var dx = a.x - b.x, dy = a.y - b.y; return Math.sqrt(dx * dx + dy * dy); }
 
   // ================================================================== pure helpers (exported in _)
-  /** fit(W, H) → the size table: {desk, top, cmd, side, boxW, boxH, s (px per step), stageW, stageH, k (token scale)} */
+  /** fit(W, H) → the size table: {desk, low, top, cmd, side, boxW, boxH, s (px per step), stageW, stageH, k (token scale)} */
   function fit(W, H) {
-    var desk = W >= 900 && H >= 560, low = H <= 700;
-    var top = desk ? 52 : (low ? 40 : 44), cmd = desk ? 0 : (low ? 104 : 120), side = desk ? Math.round(clamp(W * 0.26, 280, 340)) : 0;
-    var boxW = desk ? W - side : W, boxH = H - top - cmd;
+    var desk = W >= 900 && H >= 560, low = !desk && H <= 700;
+    var top = desk ? 56 : (low ? 44 : 50), cmd = desk ? 0 : (low ? 112 : 134), side = desk ? 320 : 0;
+    var boxW = desk ? W - side - 40 : W - 12, boxH = H - top - cmd - (desk ? 16 : 4);
     var s = Math.max(1, Math.min(boxW / 60, boxH / 100));
-    return { desk: desk, top: top, cmd: cmd, side: side, boxW: boxW, boxH: boxH, s: s, stageW: 60 * s, stageH: 100 * s, k: clamp(s / 6.5, 0.62, 1.25) };
+    return { desk: desk, low: low, top: top, cmd: cmd, side: side, boxW: boxW, boxH: boxH, s: s, stageW: 60 * s, stageH: 100 * s, k: clamp(s / 6.5, 0.6, 1.2) };
   }
   /** engine tenths → stage px (top-left of the 60 × 100 stage); y = 0 is the bottom */
   function toStage(x, y, s) { return { x: x / 10 * s, y: (100 - y / 10) * s }; }
@@ -65,11 +78,11 @@
     return clamp(Math.min(C.max, Math.floor((12000 - C.k * d) / 100)), C.min, C.cap);
   }
   /** aimMap(dx, dy, side, from) → {len, deg, range, to, ok}: the slingshot. (dx, dy) = the pull, finger − barrel in screen px; the
-      arrow points the opposite way, clamped to ±aimDeg from forward (up for p1); pull length pull[0]..pull[1] px → range
+      shot goes the opposite way, clamped to ±aimDeg from forward (up for p1); pull length pull[0]..pull[1] px → range
       aimRange[0]..aimRange[1] tenths; to = the aim point (engine tenths) */
   function aimMap(dx, dy, side, from) {
     var U = UIK(), len = Math.sqrt(dx * dx + dy * dy);
-    var ex = -dx, ey = dy;                                           // the arrow in engine axes (screen y is down, engine y is up)
+    var ex = -dx, ey = dy;                                           // the shot in engine axes (screen y is down, engine y is up)
     var fwd = side === 'p2' ? -1 : 1;
     var deg = Math.atan2(ex, ey * fwd) * 180 / Math.PI;
     deg = clamp(deg, -U.aimDeg, U.aimDeg);
@@ -81,55 +94,102 @@
   /** the legal target nearest to pt within snap (tenths), or null */
   function snapTarget(list, pt, snap) {
     var best = null, bd = Infinity;
-    (list || []).forEach(function (t) { var dx = t.x - pt.x, dy = t.y - pt.y, d = Math.sqrt(dx * dx + dy * dy); if (d <= snap && d < bd) { bd = d; best = t; } });
+    (list || []).forEach(function (t) { var d = dist(t, pt); if (d <= snap && d < bd) { bd = d; best = t; } });
     return best;
   }
-  /** the wing nearest an x (tenths): the drop of a shop tile on the base band */
+  /** the wing nearest an x (tenths): the drop of a shop card on the base band */
   function nearestWing(x) { return x < 200 ? 'L' : x < 400 ? 'C' : 'R'; }
-  /** wingIds(rs, side, wing, type) → {ids (orderable this turn), engaged (count), all} — engaged, fresh and carrying units stay
-      out of a wing drag; cannons only with the «Пушки» chip */
-  function wingIds(rs, side, wing, type) {
-    var G = TR(), all = G.wingUnits(rs, side, wing, type === 'all' ? null : type) || [], ids = [], eng = 0;
+  /** a unit type's full HP (TREASURE_V8.HP: foot 1, rider 2, cart 4, gunner 1, the gun itself 2) */
+  function hpMax(type) { var H = K().HP || {}; return H[HPK[type] || type] || 1; }
+  /** inContact(rs, id): an enemy figure within CONTACT + ZOC of this mobile unit — face to face, so it is commanded one by one
+      (wing marches leave it where it fights; a wing drag ONTO a target still takes it) */
+  function inContact(rs, id) {
+    var G = TR(), u = G.unit(rs, id); if (!u || !G.mobile(u)) return false;
+    var R = (K().CONTACT || 80) + (K().ZOC || 80);
+    return rs.units.some(function (e) { return e.side !== u.side && dist(u, e) <= R; });
+  }
+  /** wingIds(rs, side, wing, type, attack) → {ids (orderable this turn), contact (count left out), all}. Gunners never (an order
+      to the cannon moves them), cannons only with the cannon type and a full crew; fresh units and gold carriers stay out;
+      units in contact stay out of a plain march (attack = true: a drag onto a target takes them too) */
+  function wingIds(rs, side, wing, type, attack) {
+    var G = TR(), all = G.wingUnits(rs, side, wing, null) || [], ids = [], eng = 0, mine = [];
+    type = type || 'all';
     all.forEach(function (id) {
-      var u = G.unit(rs, id); if (!u) return;
+      var u = G.unit(rs, id); if (!u || u.type === 'gunner') return;
+      if (type !== 'all' && u.type !== type) return;
       if (u.type === 'cannon' && type !== 'cannon') return;
-      if (G.fresh(rs, u)) return;
-      if (G.carrying(u)) return;
-      if (u.type === 'cannon' && u.firedRound === rs.round) return;
-      if (G.engaged(rs, id)) { eng++; return; }
+      mine.push(id);
+      if (G.fresh(rs, u) || G.carrying(u)) return;
+      if (u.type === 'cannon') { if (G.cannonState(rs, u) === 'ready' && u.firedRound !== rs.round) ids.push(id); return; }
+      if (!attack && inContact(rs, id)) { eng++; return; }
       ids.push(id);
     });
-    return { ids: ids, engaged: eng, all: all };
+    return { ids: ids, contact: eng, all: mine };
+  }
+  /** typeCounts(rs, side, wing) → {all, cart, horse, foot, cannon}: the figures of a wing per type (the filter row) */
+  function typeCounts(rs, side, wing) {
+    var G = TR(), c = { all: 0, cart: 0, horse: 0, foot: 0, cannon: 0 };
+    (G.wingUnits(rs, side, wing, null) || []).forEach(function (id) { var u = G.unit(rs, id); if (!u || u.type === 'gunner') return; if (c[u.type] != null) c[u.type]++; if (u.type !== 'cannon') c.all++; });
+    return c;
+  }
+  /** tokenOpts(u, c) → the BC.art8.token options of a unit: gunners are infantry figures, riders keep their rider art, a cart
+      shows its 4 passengers' faces, a cannon is drawn without its built-in gunner (its two gunners are units of their own) */
+  function tokenOpts(u, c) {
+    c = c || {};
+    var t = u.type === 'gunner' ? 'foot' : u.type;
+    var o = { type: t, side: u.side, army: u.army, slot: u.slot, size: c.size || UI0.tokenPx[u.type] || 44, hp: u.hp, hpMax: c.hpMax || hpMax(u.type), gold: u.gold || 0 };
+    if (u.art && (t === 'foot' || t === 'horse')) o.art = 'assets/cut/' + u.art + '.webp';
+    if (t === 'cart') { o.crew = (u.passengers || []).slice(0, 4); o.men = o.crew.length || 4; }
+    if (t === 'cannon') { o.gunner = false; if (c.reload) o.reload = true; if (c.angle) o.angle = Math.round(c.angle); }
+    if (c.sel) o.sel = true;
+    if (c.free) o.free = true;
+    if (c.fresh) o.fresh = true;
+    if (c.dim) o.dim = true;
+    return o;
   }
   /** the id of a fight's defender as a BC.field piece class: 'K' for the General (the Camp), else the roster letter */
   function clsOfSlot(slot) { var c = String(slot || 'P').charAt(0); return 'PNBRQK'.indexOf(c) >= 0 ? c : 'P'; }
-  /** fightView(e) → the BC.field fight event for an engine 'fight' event (contract §16.6) */
+  /** the display id of an engine target / defender: 'camp:p2' → 'p2:K' (the General on the Camp), 'gate:big' + side → the guards */
+  function dispId(id, side) {
+    id = String(id || '');
+    if (/^camp:p[12]$/.test(id)) return id.slice(5) + ':K';
+    if (/^gate:[a-z]+$/.test(id) && side) return id + ':' + side;
+    return id;
+  }
+  /** fightView(e) → the BC.field fight event for an engine 'fight' event: both d20 faces, the bonuses (the defender's include
+      the terrain), the totals, the outcome kind (ko / wound / backfire / miss; a clash reads as the side that was hit) */
   function fightView(e) {
-    var kA = e.killedAtt || [], kD = e.killedDef || [];
-    var kind = e.winner === 'att' ? (e.defWiped ? 'ko' : 'wound') : (e.hitsAtt ? 'backfire' : 'miss');
-    var defGen = /^p[12]:K$/.test(String(e.def));
-    return { fightId: 'tr' + e.id + ':' + (e.ply != null ? e.ply : ''), side: e.attSide, attId: e.att, defId: e.def, faces: e.faces, totals: e.totals,
-      mods: { att: e.bA || 0, def: (e.bD || 0) + (e.terrain || 0) }, kind: kind, dmgDef: e.hitsDef || 0, dmgAtt: e.hitsAtt || 0,
-      killedDef: !defGen && (kD.indexOf(e.def) >= 0 || (kind === 'ko' && String(e.def).indexOf('gate:') === 0)), killedAtt: kA.indexOf(e.att) >= 0,
+    var kA = e.killedAtt || [], kD = e.killedDef || [], res = e.result || e.winner || 'clash';
+    var kind;
+    if (res === 'att') kind = e.defWiped || kD.length ? 'ko' : 'wound';
+    else if (res === 'def') kind = e.hitsAtt ? 'backfire' : 'miss';
+    else kind = e.hitsDef ? (kD.length ? 'ko' : 'wound') : (e.hitsAtt ? 'backfire' : 'miss');
+    var defId = dispId(e.def, e.attSide), defGen = /^p[12]:K$/.test(defId);
+    var sd = e.sides || {}, bA = sd.att && sd.att.bonus != null ? sd.att.bonus : (e.bA || 0);
+    var bD = sd.def && sd.def.bonus != null ? sd.def.bonus + (sd.def.terrain || 0) : (e.bD || 0) + (e.terrain || 0);
+    return { fightId: 'tr' + e.id + ':' + (e.ply != null ? e.ply : ''), side: e.attSide, attId: e.att, defId: defId, faces: e.faces, totals: e.totals,
+      mods: { att: bA, def: bD }, kind: kind, dmgDef: e.hitsDef || 0, dmgAtt: e.hitsAtt || 0,
+      killedDef: !defGen && (kD.indexOf(e.def) >= 0 || kD.indexOf(defId) >= 0 || (kind === 'ko' && String(e.def).indexOf('gate:') === 0)), killedAtt: kA.indexOf(e.att) >= 0,
       attCls: null, defCls: defGen ? 'K' : null, npc: e.defSide === 'npc' ? { kind: 'guard' } : null };
   }
-  /** a fight plays at full tempo (Classic beat sheet) when the engine marks it big, or it is the first of the match */
-  function isBig(e, first) { return !!(e && (e.big || first)); }
-  /** the ironic line (§13) an event earns, or null: {event, id (speaker), side} */
+  /** the ironic line an event earns, or null: {event, id (speaker)} */
   function quipFor(e, ctx) {
     ctx = ctx || {};
     switch (e.t) {
       case 'fire': return !e.hit && e.p >= 60 ? { event: 'missHigh', id: e.cannon } : null;
       case 'fight': {
+        var defId = dispId(e.def, e.attSide);
         if (e.faces && e.faces[0] === 20) return { event: 'nat20', id: e.att };
-        if (e.faces && e.faces[1] === 20 && String(e.def).indexOf('gate:') !== 0) return { event: 'nat20', id: e.def };
-        if (e.winner === 'att' && e.p != null && e.p < 0.4) return { event: 'winLow', id: e.att };
-        if (e.spear && e.winner === 'def') return { event: 'spearWall', id: e.def };
-        if (e.faces && e.faces[0] === 1 && e.winner !== 'att') return { event: 'nat1', id: e.att };
+        if (e.faces && e.faces[1] === 20 && defId.indexOf('gate:') !== 0) return { event: 'nat20', id: defId };
+        if ((e.result || e.winner) === 'att' && e.p != null && e.p <= 0.35) return { event: 'winLow', id: e.att };
+        if (e.spear && (e.result || e.winner) === 'def') return { event: 'spearWall', id: defId };
+        if (e.faces && e.faces[0] === 1 && (e.result || e.winner) !== 'att') return { event: 'nat1', id: e.att };
         return null;
       }
-      case 'cannonTaken': return { event: 'cannonTaken', id: e.id };
-      case 'wreck': return e.crewId ? { event: 'cartWreck', id: e.crewId } : null;
+      case 'cannonWreck': return ctx.speaker ? { event: 'cannonWreck', id: ctx.speaker } : null;
+      case 'silenced': return ctx.speaker ? { event: 'silenced', id: ctx.speaker } : null;
+      case 'anchored': return ctx.speaker ? { event: 'anchored', id: ctx.speaker } : null;
+      case 'wreck': return e.crew && e.crew.length ? { event: 'cartWreck', id: e.crew[0] } : (e.crewId ? { event: 'cartWreck', id: e.crewId } : null);
       case 'capture': return e.island === 'big' ? { event: 'castleTaken', id: e.by } : null;
       case 'surrender': return ctx.gateId ? { event: 'guardsSurrender', id: ctx.gateId } : null;
       case 'pickup': return { event: 'sackPick', id: e.id };
@@ -140,12 +200,17 @@
     }
     return null;
   }
+  /** shopRows(rs, side) → [{unit, price, priceElixir, why, whyElixir, pay}] — pay = what a tap on the card spends: gold when it
+      can (the main loop), elixir when gold is short but elixir is enough, null when neither */
+  function shopRows(rs, side) {
+    return TR().shop(rs, side).map(function (r) { var o = Object.assign({}, r); o.pay = !r.why ? 'gold' : (!r.whyElixir ? 'elixir' : null); return o; });
+  }
   /** resultState(rs) → the classic-like state the shared results screen reads (board with both Generals + the heroes who
       scored, players, cfg, over with a Treasure reason so no Classic branch fires) */
   function resultState(rs) {
     var ar = (rs.cfg && rs.cfg.armies) || { p1: 'tokugawa', p2: 'maurya' }, board = [], o = rs.over || {};
     ['p1', 'p2'].forEach(function (sd) {
-      board.push({ id: sd + '-K', side: sd, army: ar[sd], cls: 'K', rid: ar[sd] + '.K', hp: rs.camps && rs.camps[sd] ? rs.camps[sd].hp : 1, maxHp: (K().HP || {}).camp || 5, kos: 0, blocks: 0 });
+      board.push({ id: sd + '-K', side: sd, army: ar[sd], cls: 'K', rid: ar[sd] + '.K', hp: rs.camps && rs.camps[sd] ? rs.camps[sd].hp : 1, maxHp: (K().HP || {}).camp || 3, kos: 0, blocks: 0 });
       var hs = (rs.stats && rs.stats[sd] && rs.stats[sd].heroes) || {};
       Object.keys(hs).forEach(function (slot) {
         var x = hs[slot]; if (!x || !(x.kills > 0) || slot === 'K') return;
@@ -166,6 +231,16 @@
     }
     return out;
   }
+  /** the small inline icons of the HUD (no emoji: they render differently on every phone) */
+  function icon(kind, size) {
+    var s = size || 18;
+    if (kind === 'gold') return '<svg class="tr-ic tr-ic-gold" width="' + s + '" height="' + s + '" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10.6" r="8.2" fill="#C98512"/><circle cx="10" cy="9.6" r="8.2" fill="#FFC93C"/><circle cx="10" cy="9.6" r="5.4" fill="none" stroke="#E2A225" stroke-width="1.6"/><path d="M6.4 6.8 Q8 4.8 10.4 4.6" stroke="#FFF2B8" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>';
+    if (kind === 'elixir') return '<svg class="tr-ic tr-ic-elx" width="' + s + '" height="' + s + '" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.6 Q16 9 16 12.6 A6 6 0 0 1 4 12.6 Q4 9 10 1.6 Z" fill="#B44BEA"/><path d="M10 2.6 Q15 9.2 15 12.4 A5 5 0 0 1 5 12.4 Q5 9.2 10 2.6 Z" fill="#DE7BFF"/><path d="M7.6 12 Q7.6 9.4 9.6 7" stroke="#fff" stroke-opacity=".7" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>';
+    if (kind === 'camp') return '<svg class="tr-ic tr-ic-camp" width="' + s + '" height="' + s + '" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 18V8h2v2h2V8h4v2h2V8h2v10z" fill="currentColor" opacity=".9"/><path d="M10 1v6" stroke="currentColor" stroke-width="1.4"/><path d="M10 1.4h4.4l-1.2 1.4 1.2 1.4H10z" fill="currentColor"/><path d="M8.6 18v-3.4a1.4 1.4 0 0 1 2.8 0V18z" fill="#140A33" opacity=".55"/></svg>';
+    if (kind === 'anchor') return '<svg class="tr-ic tr-ic-anchor" width="' + s + '" height="' + s + '" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="4.4" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 6.4v10.2M6.4 9.4h7.2M3.8 11.6Q4.4 16.6 10 16.6Q15.6 16.6 16.2 11.6" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>';
+    if (kind === 'swords') return '<svg class="tr-ic" width="' + s + '" height="' + s + '" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3l9 9M17 3l-9 9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M10 13l-3 3M10 13l3 3M4.6 14.6l1.8 1.8M15.4 14.6l-1.8 1.8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
+    return '';
+  }
 
   // ================================================================== the screen
   var S = null;
@@ -174,15 +249,16 @@
   function haptic(p) { try { A().haptic(p); } catch (e) { /* none */ } }
   function reduced() { try { return !!A().reducedMotion(); } catch (e) { return false; } }
   function instant() { try { return A().speed && A().speed() === 'instant'; } catch (e) { return false; } }
-  function speedK() { try { var k = A().speedK(); return k > 0 ? k : 0; } catch (e) { return 1; } }
   function toast(t) { try { A().toast(t); } catch (e) { /* none */ } }
   function hints() { var p = A().progress; p.hints = p.hints || {}; return p.hints; }
   function saveP() { try { A().saveProgress(); } catch (e) { /* storage */ } }
+  function army(side) { return S.rs.cfg.armies[side]; }
+  function culture(side) { var c = (K().CULTURE || {})[army(side)]; return c || 'jp'; }
 
   /* ---------------------------------------------------------------- waits that a tap can cut short */
   function wait(ms) {
     if (!S) return Promise.resolve();
-    var m = S.fast ? Math.min(ms, 40) : ms;
+    var m = S.fast ? Math.min(ms, 30) : ms;
     return new Promise(function (res) {
       var rec = { res: res, t: 0 };
       rec.t = setTimeout(function () { if (S) S.waits = S.waits.filter(function (x) { return x !== rec; }); res(); }, m);
@@ -209,44 +285,33 @@
     if (!TR() || !p.rs || !ART()) { A().go('hub', {}, { replace: true }); return; }
     var rs = p.rs;
     S = { el: el, rs: rs, ds: TR().clone(rs), meta: p.meta || {}, tok: {}, dom: {}, phase: 'plan', fast: false, waits: [], skips: [],
-      sel: { wing: null, type: 'all', unit: null }, shop: false, ptr: null, lastTap: null, fireSel: null, ghosts: [], spoke: {}, fought: false,
-      maxHp: {}, groundKey: '', coachQ: [], coachT: 0, idleT: 0, lastInput: now(), ver: 0, banked0: { p1: rs.banked.p1, p2: rs.banked.p2 }, done: false };
+      sel: { wing: null, type: 'all', unit: null }, ptr: null, lastTap: null, fireSel: null, ghosts: [], spoke: {}, fought: false,
+      groundKey: '', coachT: 0, idleT: 0, lastInput: now(), banked0: { p1: rs.banked.p1, p2: rs.banked.p2 }, done: false, aimAngle: {} };
     var root = h('div.tr8.match', { 'data-testid': 'treasure' });
     S.root = root;
     el.appendChild(root);
     document.documentElement.classList.add('tr8-on');
-    // top bar: ⚑ · turn n/17 (blue = yours, red = the enemy's) · gold · Camp ❤ you | foe · ☰
-    var flag = h('button.ibtn.tr-flag', { type: 'button', 'aria-label': T('rt.flag'), title: T('rt.flag'), 'data-testid': 'tr-flag' }, '⚑');
-    flag.addEventListener('click', function () { sound('tap'); confirmSurrender(); });
-    S.roundEl = h('div.tr-round', { 'data-testid': 'tr-round' });
-    S.goldTop = h('div.tr-gold-top', { 'data-testid': 'tr-gold-top', title: T('tr.gold') });
-    S.campEl = h('div.tr-camps', { 'data-testid': 'tr-camps', title: T('tr.camp') });
-    var menuB = ui().menuButton ? ui().menuButton(function () { return { kind: 'treasure', onQuit: quit, onHowto: function () { howto(false); } }; }) : null;
-    if (menuB) menuB.classList.add('tr-menu');
-    root.appendChild(h('div.tr-top', flag, h('div.tr-top-mid', S.roundEl, S.goldTop, S.campEl), menuB));
-    // the field box (grass letterbox) + the 60 × 100 stage
-    S.box = h('div.tr-box.tr8-field-bg', { 'data-testid': 'tr-field' });
+    buildTop();
+    // the field box + the 60 × 100 stage (the ground clips to its rounded corners; figures may stand over the edge)
+    S.box = h('div.tr-box', { 'data-testid': 'tr-field' });
     S.stage = h('div.tr-stage');
-    S.ground = h('div.tr-ground', { 'aria-hidden': 'true' });
+    S.ground = h('div.tr-ground.tr8-field-bg', { 'aria-hidden': 'true' });
     S.planL = h('div.tr-plan', { 'aria-hidden': 'true' });
     S.tokL = h('div.tr-toks');
-    S.aimL = h('div.tr-aim', { 'aria-hidden': 'true' });
+    S.aimL = h('div.tr-aim', { 'aria-hidden': 'true', 'data-testid': 'tr-aim' });
     S.fx = h('div.b-fx.tr-fx', { 'aria-hidden': 'true' });
     S.over = h('div.b-over.tr-over');
     S.plate = h('div.tr-plate', { 'data-testid': 'tr-odds', 'aria-live': 'polite' });
-    S.stage.appendChild(S.ground); S.stage.appendChild(S.planL); S.stage.appendChild(S.tokL); S.stage.appendChild(S.aimL);
-    S.stage.appendChild(S.fx); S.stage.appendChild(S.over); S.stage.appendChild(S.plate);
+    [S.ground, S.planL, S.tokL, S.aimL, S.fx, S.over, S.plate].forEach(function (x) { S.stage.appendChild(x); });
     S.box.appendChild(S.stage);
     S.coach = h('div.tr-coach', { 'data-testid': 'tr-coach', 'aria-live': 'polite' });
     S.box.appendChild(S.coach);
     S.banner = h('div.tr-banner', { 'data-testid': 'tr-banner' });
     S.box.appendChild(S.banner);
     root.appendChild(S.box);
-    // the command bar
     S.cmd = h('div.tr-cmd', { 'data-testid': 'tr-cmd' });
     root.appendChild(S.cmd);
     buildCmd();
-    // the BC.field view adapter (dice, result words, banners, bubbles over the tokens)
     S.V = view();
     if (BC.field && BC.field.attach) { try { BC.field.attach(S.V, { mode: 'rt', bottom: ME }); } catch (e) { /* field */ } }
     if (BC.anim) { try { BC.anim.bind(S.stage); } catch (e) { /* anim */ } }
@@ -256,25 +321,27 @@
     window.addEventListener('resize', S.onResize);
     startPlayerTurn(true);
     var hs = hints();
-    if (!hs.treasureHowto) { hs.treasureHowto = true; saveP(); howto(true); }
+    if (!hs.treasureHowto2) { hs.treasureHowto2 = true; hs.treasureHowto = true; saveP(); howto(true); }
     else firstWords();
   };
   screen.unmount = function () {
     if (!S) return;
     window.removeEventListener('resize', S.onResize);
-    clearTimeout(S.idleT); clearTimeout(S.coachT);
+    clearTimeout(S.idleT); clearTimeout(S.coachT); clearTimeout(S.bannerT); clearTimeout(S.ghostT);
     S.waits.forEach(function (w) { clearTimeout(w.t); }); S.waits = [];
     if (S.ptr && S.ptr.holdT) clearTimeout(S.ptr.holdT);
+    if (S.shopSheet) { try { S.shopSheet.close(); } catch (e) { /* gone */ } }
     try { if (BC.field && BC.field.detach) BC.field.detach(); } catch (e) { /* field */ }
     try { if (BC.anim) BC.anim.clear(); } catch (e) { /* anim */ }
     document.documentElement.classList.remove('tr8-on');
     S = null;
   };
-  screen.onLang = function () { if (!S) return; buildCmd(); renderTop(); renderCmd(); };
+  screen.onLang = function () { if (!S) return; buildTop(); buildCmd(); renderCmd(); };
   screen.onKey = function (e) {
     if (!S) return false;
     if (e.key === 'Enter' && S.phase === 'plan') { endTurn(); return true; }
-    if (e.key === 'Escape' && (S.sel.wing || S.sel.unit || S.shop)) { S.sel.wing = null; S.sel.unit = null; S.shop = false; S.fireSel = null; renderAll(); renderCmd(); return true; }
+    if (e.key === 'Escape' && (S.sel.wing || S.sel.unit)) { S.sel.wing = null; S.sel.unit = null; S.fireSel = null; renderAll(); renderCmd(); return true; }
+    if (S.phase === 'plan' && ['1', '2', '3'].indexOf(e.key) >= 0) { tapWing(WINGS[+e.key - 1]); return true; }
     return false;
   };
 
@@ -283,31 +350,45 @@
     if (!S) return;
     var W = window.innerWidth, H = window.innerHeight, z = fit(W, H), st = S.root.style;
     S.root.classList.toggle('desk', z.desk);
-    S.root.classList.toggle('low', !z.desk && H <= 700);
+    S.root.classList.toggle('low', z.low);
     st.setProperty('--tr-top', z.top + 'px'); st.setProperty('--tr-cmd', z.cmd + 'px'); st.setProperty('--tr-side', z.side + 'px');
+    if (z.desk) { var tot = Math.round(z.stageW + z.side + 40), pad = Math.max(0, Math.round((W - tot) / 2)); st.paddingLeft = pad + 'px'; st.paddingRight = pad + 'px'; }
+    else { st.paddingLeft = ''; st.paddingRight = ''; }
     var bw = S.box.clientWidth || z.boxW, bh = S.box.clientHeight || z.boxH;
     var s = Math.max(1, Math.min(bw / 60, bh / 100));
-    S.s = s; S.k = clamp(s / 6.5, 0.62, 1.25);
+    S.s = s; S.k = clamp(s / 6.5, 0.6, 1.2);
     S.sw = 60 * s; S.sh = 100 * s;
     var ss = S.stage.style;
     ss.width = S.sw + 'px'; ss.height = S.sh + 'px'; ss.left = Math.round((bw - S.sw) / 2) + 'px'; ss.top = Math.round((bh - S.sh) / 2) + 'px';
-    var sq = Math.round(44 * S.k);
+    var sq = Math.round(46 * S.k);
     S.V.sq = sq; S.V.N = Math.max(1, Math.round(S.sw / sq)); S.V.H = S.sh;
     S.fx.style.setProperty('--sq', sq + 'px');
     S.groundKey = '';
     renderAll(true);
   }
   function px(x, y) { return toStage(x, y, S.s); }
-  function tokPx(type) { var U = UIK().tokenPx; return Math.round((U[type] || 44) * S.k); }
+  function tokPx(type) { var U = UI0.tokenPx; return Math.round((U[type] || 44) * S.k); }
 
-  /* ---------------------------------------------------------------- the view adapter for BC.field (contract §16.6) */
+  /* ---------------------------------------------------------------- the view adapter for BC.field */
   function view() {
     var V = {
       el: S.stage, fxLayer: S.fx, overlay: S.over, laneLayer: function () { return null; }, sq: 44, N: 9, H: 600, state: null, units: S.dom,
+      /* the top of the figure's head (the dice go above it; under the feet near the top edge) */
       anchor: function (id) {
         if (!S || id == null) return null;
         var d = S.dom[id]; if (!d) return null;
-        return { x: d.cx, y: d.cy - d.size / 2, r: d.cy < V.H * 0.15 ? 0 : 1, c: Math.round(d.cx / V.sq), s: V.sq, sq: null };
+        // measured on the figures (art8 v2): the head tops sit ~0.8 × size above the unit point (riders, the General a little
+        // higher), so a die centred 0.4 sq above this line clears the face; near the top edge the die goes under the feet instead
+        var top = d.cy - d.size * 0.86, edge = top < V.sq * 1.4;
+        if (edge) top = d.cy - d.size * 0.5;
+        var x = d.cx, o = S.pair && (S.pair[0] === id ? S.dom[S.pair[1]] : S.pair[1] === id ? S.dom[S.pair[0]] : null);
+        if (o && dieOver(x, edge ? top + V.sq * 1.36 : top - V.sq * 0.4, V.sq * 0.4, o)) {
+          // the two fighters stand one above the other: this die would sit on the foe's face, so it goes beside its own figure
+          var sideK = d.cx < o.cx ? -1 : d.cx > o.cx ? 1 : (S.pair[0] === id ? -1 : 1);
+          x = d.cx + sideK * (d.size * 0.42 + V.sq * 0.4);
+          top = d.cy - d.size * 0.55 + V.sq * 0.4; edge = false;
+        }
+        return { x: x, y: top, r: edge ? 0 : 1, c: Math.round(x / V.sq), s: V.sq, sq: null };
       },
       unitFig: function (id) { var d = S && S.dom[id]; return d ? d.fig : null; },
       unitHpw: function () { return null; },
@@ -316,17 +397,22 @@
       syncUnit: function () { /* tokens repaint from the display state after each event */ },
       lift: function (id, on) { var d = S && S.dom[id]; if (d) d.el.classList.toggle('lift', !!on); },
       flash: function (id) { var d = S && S.dom[id]; if (!d) return; d.el.classList.add('flash'); setTimeout(function () { if (d.el) d.el.classList.remove('flash'); }, 220); },
-      sqClientRect: function (id) { var d = S && id != null && S.dom[id]; return d ? d.el.getBoundingClientRect() : null; }
+      sqClientRect: function (id) { var d = S && id != null && S.dom[id]; return d ? d.fig.getBoundingClientRect() : null; }
     };
     return V;
+  }
+  /** does a die centred (x, y) with half-size hs cover the figure d (its body box, the head included)? */
+  function dieOver(x, y, hs, d) {
+    var l = d.cx - d.size * 0.42, r = d.cx + d.size * 0.42, t = d.cy - d.size * 0.86, b = d.cy + d.size * 0.42;
+    return x + hs > l && x - hs < r && y + hs > t && y - hs < b;
   }
   function pieceFor(id) {
     if (!S) return null;
     var p = null;
-    try { p = TR().pseudo(S.ds, id); } catch (e) { p = null; }
+    try { p = TR().pseudo(S.ds, id) || TR().pseudo(S.rs, id); } catch (e) { p = null; }
     if (!p) return null;
     if (p.side === 'p1' || p.side === 'p2') p.army = p.army || S.rs.cfg.armies[p.side];
-    p.maxHp = p.maxHp || S.maxHp[id] || p.hp || 1;
+    p.maxHp = p.maxHp || (p.type ? hpMax(p.type) : 1);
     return p;
   }
   function shimState() {
@@ -337,158 +423,206 @@
     return sh;
   }
 
-  /* ---------------------------------------------------------------- the top bar + the command bar */
+  /* ---------------------------------------------------------------- the top bar: turn · gold · elixir · Camps · ☰ */
+  function buildTop() {
+    if (S.top && S.top.parentNode) S.top.parentNode.removeChild(S.top);
+    S.roundEl = h('div.tr-pill.tr-turn', { 'data-testid': 'tr-round' });
+    S.goldTop = h('button.tr-pill.tr-res.gold', { type: 'button', 'data-testid': 'tr-gold-top', 'aria-label': T('tr.gold') });
+    S.elxTop = h('button.tr-pill.tr-res.elx', { type: 'button', 'data-testid': 'tr-elixir-top', 'aria-label': T('tr.elixir') });
+    [S.goldTop, S.elxTop].forEach(function (b) { b.addEventListener('click', function () { sound('tap'); buySheet(); }); });
+    S.campEl = h('div.tr-pill.tr-camps', { 'data-testid': 'tr-camps', title: T('tr.camp') });
+    var menuB = ui().menuButton ? ui().menuButton(function () { return { kind: 'treasure', onQuit: quit, onHowto: function () { howto(false); } }; }) : null;
+    if (menuB) menuB.classList.add('tr-menu');
+    S.top = h('div.tr-top', S.roundEl, S.goldTop, S.elxTop, h('span.tr-grow'), S.campEl, menuB);
+    S.root.insertBefore(S.top, S.root.firstChild);
+    renderTop();
+  }
   function renderTop() {
-    if (!S) return;
+    if (!S || !S.roundEl) return;
     var rs = S.rs, lim = ((K().TURNS || {}).limit || 17) + (rs.overtime ? ((K().TURNS || {}).overtime || 1) : 0);
     var mine = rs.side === ME && !rs.over;
-    S.roundEl.textContent = T('tr.round', { n: Math.min(rs.round, lim), max: lim });
-    S.roundEl.className = 'tr-round ' + (mine ? 'mine' : 'foe');
-    S.roundEl.title = mine ? T('tr.yourTurn') : T('tr.foeTurn');
-    S.goldTop.textContent = '💰 ' + S.ds.purse[ME];
-    var cm = S.ds.camps;
+    S.roundEl.innerHTML = '';
+    S.roundEl.appendChild(h('i.tr-dot.' + (mine ? 'mine' : 'foe')));
+    S.roundEl.appendChild(h('b', String(Math.min(rs.round, lim))));
+    S.roundEl.appendChild(h('small', '/' + lim));
+    S.roundEl.title = (mine ? T('tr.yourTurn') : T('tr.foeTurn')) + ' · ' + T('tr.round', { n: Math.min(rs.round, lim), max: lim });
+    S.roundEl.classList.toggle('late', rs.round >= lim - 2);
+    S.goldTop.innerHTML = icon('gold', 18) + '<b>' + S.ds.purse[ME] + '</b>';
+    S.goldTop.title = T('tr.purse', { n: S.ds.purse[ME] });
+    var cap = (K().ELIXIR || {}).cap || 10;
+    S.elxTop.innerHTML = icon('elixir', 18) + '<b>' + S.ds.elixir[ME] + '</b><small>/' + cap + '</small>';
+    S.elxTop.title = T('tr.elixirTip', { n: S.ds.elixir[ME], cap: cap });
+    var cm = S.ds.camps, max = (K().HP || {}).camp || 3;
     S.campEl.innerHTML = '';
-    S.campEl.appendChild(h('span.tr-camp.me', { 'data-testid': 'tr-camp-p1' }, '❤' + cm.p1.hp));
-    S.campEl.appendChild(h('span.tr-camp-sep', '|'));
-    S.campEl.appendChild(h('span.tr-camp.foe', { 'data-testid': 'tr-camp-p2' }, '❤' + cm.p2.hp));
+    ['p1', 'p2'].forEach(function (sd, i) {
+      var g = h('span.tr-hp.' + (sd === ME ? 'me' : 'foe'), { 'data-testid': 'tr-camp-' + sd, 'aria-label': T('tr.campHp', { hp: cm[sd].hp }) });
+      g.innerHTML = icon('camp', 14);
+      for (var k = 0; k < max; k++) g.appendChild(h('i' + (k < cm[sd].hp ? '' : '.off')));
+      g.appendChild(h('b.tr-hp-n', String(cm[sd].hp)));
+      if (i) S.campEl.appendChild(h('span.tr-vs'));
+      S.campEl.appendChild(g);
+    });
   }
+  function pulse(el) { if (!el) return; el.classList.remove('ping'); void el.offsetWidth; el.classList.add('ping'); }
+
+  /* ---------------------------------------------------------------- the command bar: shop / type row · wings + End turn */
   function buildCmd() {
     if (!S) return;
     var c = S.cmd; c.innerHTML = '';
-    S.wingB = {}; S.chipB = {}; S.tileB = {};
-    S.row1 = h('div.tr-row1');
-    S.wingRow = h('div.tr-wings', { role: 'group' });
-    WINGS.forEach(function (w) {
-      var b = h('button.tr-wing', { type: 'button', 'data-wing': w, 'data-testid': 'tr-wing-' + w, 'aria-pressed': 'false' }, h('span.tr-wing-l', T('tr.wing.' + w)), h('i.tr-wing-n'));
-      b.addEventListener('click', function () { tapWing(w); });
-      S.wingB[w] = b; S.wingRow.appendChild(b);
-    });
+    S.wingB = {}; S.typeB = {}; S.tileB = {};
     S.shopRow = h('div.tr-shop', { role: 'group', 'aria-label': T('tr.shop'), 'data-testid': 'tr-shop' });
     SHOP.forEach(function (t) {
       var tile = h('button.tr-tile', { type: 'button', 'data-unit': t, 'data-testid': 'tr-buy-' + t },
-        h('span.tr-tile-ic'), h('span.tr-tile-n', T('tr.type.' + t)), h('b.tr-tile-p', '💰' + ((K().PRICE || {})[t] || 0)));
-      tile.querySelector('.tr-tile-ic').innerHTML = ART().shopIcon(t, { side: ME, army: S.rs.cfg.armies[ME], size: 30 });
-      tile.title = T('tr.unit.' + t);
+        h('span.tr-tile-pic', { 'aria-hidden': 'true' }), h('span.tr-tile-nm', T('tr.unit.' + t)),
+        h('span.tr-cost.gold', { 'data-testid': 'tr-cost-' + t }), h('span.tr-cost.elx', { 'data-testid': 'tr-ecost-' + t }));
+      tile.querySelector('.tr-tile-pic').innerHTML = tilePic(t, ME);
       tile.addEventListener('pointerdown', function (e) { tileDown(e, t); });
-      tile.addEventListener('click', function (e) { if (S && S.tileDrag && S.tileDrag.moved) { e.preventDefault(); return; } buy(t, S ? S.sel.wing : null); });
+      tile.addEventListener('click', function (e) {
+        e.preventDefault();
+        if (!S || (S.tileDrag && (S.tileDrag.moved || S.tileDrag.held))) return;
+        tapTile(t);
+      });
+      tile.addEventListener('contextmenu', function (e) { e.preventDefault(); });
       S.tileB[t] = tile; S.shopRow.appendChild(tile);
     });
-    S.endB = h('button.tr-end', { type: 'button', 'data-testid': 'tr-end' }, h('span.tr-end-l'));
-    S.endB.addEventListener('click', function () { sound('tap'); endTurn(); });
-    S.row1.appendChild(S.wingRow); S.row1.appendChild(S.shopRow); S.row1.appendChild(S.endB);
-    S.row2 = h('div.tr-row2');
-    S.chips = h('div.tr-chips', { role: 'group' });
-    CHIPS.forEach(function (t) {
-      var b = h('button.tr-chip', { type: 'button', 'data-type': t, 'data-testid': 'tr-chip-' + t, 'aria-pressed': String(t === 'all') }, h('i.tr-chip-ic', { 'aria-hidden': 'true' }, GLYPH[t]), h('span.tr-chip-l', T('tr.type.' + t)));
-      b.addEventListener('click', function () { tapChip(t); });
-      S.chipB[t] = b; S.chips.appendChild(b);
+    S.typeRow = h('div.tr-types', { role: 'group', 'aria-label': T('tr.types'), 'data-testid': 'tr-types' });
+    TYPES.forEach(function (t) {
+      var b = h('button.tr-type', { type: 'button', 'data-type': t, 'data-testid': 'tr-type-' + t, 'aria-pressed': String(t === 'all') },
+        h('span.tr-type-pic', { 'aria-hidden': 'true' }), h('span.tr-type-l', T('tr.type.' + t)), h('i.tr-type-n'));
+      b.querySelector('.tr-type-pic').innerHTML = t === 'all' ? '<span class="tr-type-all">' + icon('swords', 18) + '</span>' : ART().figure({ type: t, side: ME, army: army(ME), size: 34 });
+      b.addEventListener('click', function () { tapType(t); });
+      S.typeB[t] = b; S.typeRow.appendChild(b);
     });
-    S.purseB = h('button.tr-purse', { type: 'button', 'data-testid': 'tr-purse', 'aria-expanded': 'false' }, h('b.tr-purse-n'), h('i.tr-purse-a', '▸'));
-    S.purseB.addEventListener('click', function () { sound('tap'); toggleShop(); });
-    S.row2.appendChild(S.chips); S.row2.appendChild(S.purseB);
-    c.appendChild(S.row1); c.appendChild(S.row2);
+    S.row1 = h('div.tr-row1', S.shopRow, S.typeRow);
+    S.wingRow = h('div.tr-seg', { role: 'group', 'aria-label': T('tr.wings') });
+    WINGS.forEach(function (w) {
+      var b = h('button.tr-wing', { type: 'button', 'data-wing': w, 'data-testid': 'tr-wing-' + w, 'aria-pressed': 'false', title: T('tr.wing.' + w) }, h('span.tr-wing-l', T('tr.wingS.' + w)));
+      b.addEventListener('click', function () { tapWing(w); });
+      S.wingB[w] = b; S.wingRow.appendChild(b);
+    });
+    S.endB = h('button.tr-end', { type: 'button', 'data-testid': 'tr-end' }, h('span.tr-end-l'));
+    S.endB.addEventListener('click', function () { sound('tap'); if (S && S.phase !== 'plan') { skip(); return; } endTurn(); });
+    S.row2 = h('div.tr-row2', S.wingRow, S.endB);
     S.hintEl = h('div.tr-cmd-hint', { 'data-testid': 'tr-cmd-hint' });
-    c.appendChild(S.hintEl);
+    c.appendChild(S.row1); c.appendChild(S.row2); c.appendChild(S.hintEl);
+  }
+  /** a shop card's picture: the culture's figure, big and cropped by the card (Addendum C) */
+  function tilePic(t, side) {
+    var cu = culture(side), A8 = (K().ART || {})[cu] || {};
+    if (t === 'foot') return '<img alt="" draggable="false" src="' + ART().getBase() + 'assets/cut/' + ((A8.foot || [])[1] || (A8.foot || [])[0] || 'jp-ashigaru') + '.webp">';
+    if (t === 'horse') return '<img alt="" draggable="false" src="' + ART().getBase() + 'assets/cut/' + ((A8.rider || [])[0] || 'jp-rider') + '.webp">';
+    if (t === 'cart') return ART().figure({ type: 'cart', side: side, army: army(side), crew: (A8.foot || []).slice(0, 4), size: 64 });
+    return ART().figure({ type: 'cannon', side: side, army: army(side), art: 'assets/cut/' + ((A8.gunner || [])[0] || 'jp-ashigaru') + '.webp', size: 64 });
   }
   function renderCmd() {
     if (!S) return;
     var rs = S.rs, plan = S.phase === 'plan' && rs.side === ME && !rs.over;
-    S.cmd.classList.toggle('shop-on', !!S.shop);
     S.cmd.classList.toggle('locked', !plan);
+    S.cmd.classList.toggle('types-on', !!S.sel.wing && plan);
     WINGS.forEach(function (w) {
-      var b = S.wingB[w], wi = wingIds(rs, ME, w, S.sel.type), n = b.querySelector('.tr-wing-n');
+      var b = S.wingB[w], wi = wingIds(rs, ME, w, 'all');
       b.setAttribute('aria-pressed', String(S.sel.wing === w));
-      n.textContent = wi.engaged ? '−' + wi.engaged : '';
-      n.title = wi.engaged ? T('tr.engaged', { n: wi.engaged }) : '';
       b.classList.toggle('empty', !wi.all.length);
       b.disabled = !plan;
     });
-    CHIPS.forEach(function (t) { S.chipB[t].setAttribute('aria-pressed', String(S.sel.type === t)); S.chipB[t].disabled = !plan; });
-    var shop = TR().shop(rs, ME);
-    shop.forEach(function (it) { var b = S.tileB[it.unit]; if (!b) return; b.classList.toggle('off', !!it.why); b.disabled = !plan || !!it.why; b.dataset.why = it.why || ''; });
-    S.purseB.querySelector('.tr-purse-n').textContent = '💰 ' + S.ds.purse[ME];
-    S.purseB.setAttribute('aria-expanded', String(!!S.shop));
-    S.purseB.title = T('tr.purse', { n: S.ds.purse[ME] });
-    S.purseB.disabled = !plan;
+    if (S.sel.wing) {
+      var cnt = typeCounts(rs, ME, S.sel.wing);
+      TYPES.forEach(function (t) {
+        var b = S.typeB[t]; b.setAttribute('aria-pressed', String(S.sel.type === t)); b.disabled = !plan || !cnt[t];
+        b.querySelector('.tr-type-n').textContent = cnt[t] ? String(cnt[t]) : '';
+      });
+    }
+    var rows = shopRows(rs, ME);
+    rows.forEach(function (r) {
+      var b = S.tileB[r.unit]; if (!b) return;
+      var g = b.querySelector('.tr-cost.gold'), x = b.querySelector('.tr-cost.elx');
+      g.innerHTML = icon('gold', 14) + '<b>' + r.price + '</b>';
+      x.innerHTML = icon('elixir', 12) + '<b>' + r.priceElixir + '</b>';
+      g.classList.toggle('no', !!r.why); x.classList.toggle('no', !!r.whyElixir);
+      b.classList.toggle('pay-elx', r.pay === 'elixir');
+      b.classList.toggle('off', !r.pay);
+      b.dataset.pay = r.pay || '';
+      b.dataset.why = r.why || '';
+      b.setAttribute('aria-disabled', String(!plan || !r.pay));
+      b.disabled = !plan;
+      b.title = T('tr.unit.' + r.unit) + ' · ' + T('tr.info.' + r.unit) + (r.pay ? '' : ' · ' + T('tr.reject.' + (r.why === 'gold' && r.whyElixir === 'elixir' ? 'gold' : r.why)));
+    });
     S.endB.querySelector('.tr-end-l').textContent = plan ? T('tr.endTurn') : (rs.over ? T('tr.reject.over') : T('tr.foeTurn'));
-    S.endB.disabled = !plan;
+    S.endB.disabled = !plan && (rs.over || S.phase === 'over');
     S.endB.classList.toggle('foe', !plan);
-    S.hintEl.textContent = S.shop ? T('tr.shop.hint') : (!plan && !rs.over ? T('tr.skip') : '');
+    S.endB.setAttribute('aria-disabled', String(!plan));
+    S.hintEl.textContent = plan ? (S.sel.wing ? T('tr.coach.wing') : T('tr.shop.hint')) : (!rs.over ? T('tr.skip') : '');
     renderTop();
+    if (S.shopSheet && S.shopSheet.refresh) S.shopSheet.refresh();
   }
   function tapWing(w) {
     if (!S || S.phase !== 'plan') return;
     sound('tap');
-    S.sel.unit = null; S.fireSel = null;
+    S.sel.unit = null; S.fireSel = null; S.aimL.innerHTML = '';
     S.sel.wing = S.sel.wing === w ? null : w;
+    S.sel.type = 'all';
     if (S.sel.wing) coach('wing', 'tr.coach.wing', true);
     renderAll(); renderCmd();
   }
-  function tapChip(t) {
+  function tapType(t) {
     if (!S || S.phase !== 'plan') return;
     sound('tap');
-    S.sel.type = t;
+    S.sel.type = S.sel.type === t ? 'all' : t;
     renderAll(); renderCmd();
   }
-  function toggleShop() {
-    if (!S || S.phase !== 'plan') return;
-    S.shop = !S.shop;
-    if (S.shop) { hints().tr8shop = true; saveP(); }
-    renderCmd();
-  }
-  /** the current selection's orderable ids (a wing with the type chip, or one unit) */
-  function selIds() {
+  /** the current selection's orderable ids (a wing with the type filter, or one unit) */
+  function selIds(attack) {
     if (!S) return [];
     if (S.sel.unit) return [S.sel.unit];
-    if (S.sel.wing) return wingIds(S.rs, ME, S.sel.wing, S.sel.type).ids;
+    if (S.sel.wing) return wingIds(S.rs, ME, S.sel.wing, S.sel.type, attack).ids;
     return [];
   }
 
   /* ---------------------------------------------------------------- rendering the field */
   function renderAll(full) { if (!S) return; renderGround(full); renderTokens(); renderPlan(); }
   function renderGround(force) {
-    var ds = S.ds, lateR = (K().TURNS || {}).sudden || 12;
+    var ds = S.ds, lateR = (K().TURNS || {}).sudden || 11, G = K().GOLD || {};
     var cracked = S.rs.round >= lateR;
-    var isl = ds.islands.map(function (i) { return { id: i.id, x: i.x, y: i.y, r: i.r, gold: i.gold, max: i.id === 'big' ? ((K().GOLD || {}).big || 14) : ((K().GOLD || {}).small || 8), owner: i.owner }; });
+    var isl = ds.islands.map(function (i) { return { id: i.id, x: i.x, y: i.y, r: i.r, gold: i.gold, max: i.id === 'big' ? (G.big || 12) : (G.small || 6), owner: i.owner }; });
     var key = JSON.stringify(isl) + cracked + S.sw;
     if (!force && key === S.groundKey) return;
     S.groundKey = key;
-    S.ground.innerHTML = ART().field({ theme: 'day', grid: true, islands: isl, camps: { p1: { cracked: cracked }, p2: { cracked: cracked } } });
+    S.ground.innerHTML = ART().field({ theme: S.theme || 'day', grid: true, islands: isl, camps: { p1: { cracked: cracked }, p2: { cracked: cracked } } });
   }
   /** every token on the field: units, the gate guards, the two Generals on their Camps, the dropped sacks */
   function entities() {
     var ds = S.ds, G = TR(), out = [], sel = S.sel, rs = S.rs, plan = S.phase === 'plan' && rs.side === ME;
-    var wingSet = null;
-    if (sel.wing && plan) { wingSet = {}; wingIds(rs, ME, sel.wing, sel.type).ids.forEach(function (id) { wingSet[id] = 1; }); }
+    var wingSet = null, aimC = S.aim ? S.aim.cid : null;
+    if (sel.wing && plan) { wingSet = {}; wingIds(rs, ME, sel.wing, sel.type, true).ids.forEach(function (id) { wingSet[id] = 1; }); }
     ds.units.forEach(function (u) {
-      S.maxHp[u.id] = Math.max(S.maxHp[u.id] || 0, u.hp);
-      var mine = u.side === ME, origin = String(u.id).slice(0, 2);
-      var e = { id: u.id, kind: 'unit', type: u.type, side: u.side, x: u.x, y: u.y, size: tokPx(u.type), u: u };
-      e.o = { type: u.type, side: u.side, army: u.army, slot: u.slot, size: e.size, hp: u.type === 'cannon' ? u.hp : u.hp, hpMax: S.maxHp[u.id],
-        men: u.type === 'cannon' ? null : G.men(u), gold: u.gold || 0,
-        sel: plan && mine && (sel.unit === u.id || (wingSet && wingSet[u.id]) || S.fireSel === u.id),
-        free: plan && mine && G.mobile(u) && G.engaged(S.ds, u.id),
-        fresh: G.fresh(ds, u), dim: !!(plan && mine && wingSet && !wingSet[u.id] && !sel.unit),
-        reload: u.type === 'cannon' && mine && plan && G.canFire(rs, u.id) === 'reload',
-        captured: u.type === 'cannon' && origin !== u.side ? u.side : null, label: u.slot };
+      var mine = u.side === ME, size = tokPx(u.type);
+      var cann = u.type === 'cannon' ? u : (u.type === 'gunner' ? G.unit(ds, u.cannon) : null);
+      var selNow = plan && mine && (sel.unit === u.id || (wingSet && wingSet[u.id]) || S.fireSel === u.id || (cann && (S.fireSel === cann.id || aimC === cann.id || sel.unit === cann.id)));
+      var c = { size: size, sel: selNow, free: plan && mine && G.mobile(u) && !G.carrying(u) && !G.fresh(ds, u) && inContact(ds, u.id),
+        fresh: G.fresh(ds, u), dim: !!(plan && mine && wingSet && !wingSet[u.id] && !(cann && wingSet[cann.id])),
+        reload: u.type === 'cannon' && G.canFire(rs, u.id) === 'reload' && mine, angle: u.type === 'cannon' ? (S.aimAngle[u.id] || 0) : 0 };
+      var e = { id: u.id, kind: 'unit', type: u.type, side: u.side, x: u.x, y: u.y, size: size, o: tokenOpts(u, c),
+        state: u.type === 'cannon' ? G.cannonState(ds, u) : null };
+      e.o.label = T('tr.unit.' + (u.type === 'gunner' ? 'gunner' : u.type));
       out.push(e);
     });
     ds.islands.forEach(function (isl) {
       if (isl.owner !== 'npc') return;
       ['p1', 'p2'].forEach(function (sd) {
         var n = isl.guards[sd]; if (!(n > 0)) return;
-        var g = isl.gates[sd];
-        out.push({ id: 'gate:' + isl.id + ':' + sd, kind: 'gate', type: 'guard', side: 'npc', x: g.x, y: g.y, size: tokPx('gate'), island: isl.id, facing: sd,
-          o: { island: isl.id, n: n, facing: sd, size: tokPx('gate') } });
+        var g = isl.gates[sd], sz = tokPx('gate');
+        out.push({ id: 'gate:' + isl.id + ':' + sd, kind: 'gate', type: 'guard', side: 'npc', x: g.x, y: g.y, size: sz, island: isl.id, facing: sd,
+          o: { island: isl.id, n: Math.min(4, n), facing: sd, size: sz, label: T('tr.island.' + isl.id) } });
       });
     });
     ['p1', 'p2'].forEach(function (sd) {
-      var c = ds.camps[sd];
-      out.push({ id: sd + ':K', kind: 'general', type: 'general', side: sd, x: c.x, y: c.y, size: Math.round(UIK().tokenPx.camp * 0.56 * S.k),
-        o: { type: 'general', side: sd, army: S.rs.cfg.armies[sd], slot: 'K', size: Math.round(UIK().tokenPx.camp * 0.56 * S.k), hp: c.hp, hpMax: (K().HP || {}).camp || 5 } });
+      var c = ds.camps[sd], sp = ART().campSpot ? ART().campSpot(sd) : c, sz = tokPx('general');
+      out.push({ id: sd + ':K', kind: 'general', type: 'general', side: sd, x: sp.x, y: sp.y, size: sz,
+        o: { type: 'general', side: sd, army: S.rs.cfg.armies[sd], slot: 'K', size: sz, hp: c.hp, hpMax: (K().HP || {}).camp || 3, label: T('tr.camp') } });
     });
     (ds.sacks || []).forEach(function (sk) {
-      out.push({ id: sk.id, kind: 'sack', type: 'sack', side: 'npc', x: sk.x, y: sk.y, size: Math.round(30 * S.k), o: { gold: sk.gold, size: Math.round(30 * S.k) } });
+      var sz = tokPx('sack');
+      out.push({ id: sk.id, kind: 'sack', type: 'sack', side: 'npc', x: sk.x, y: sk.y, size: sz, o: { gold: sk.gold, size: sz } });
     });
     return out;
   }
@@ -505,19 +639,35 @@
       seen[e.id] = 1;
       var d = S.dom[e.id];
       if (!d) {
-        var fig = h('div.tr-u-fig');
+        var art = h('div.tr-u-art');
+        var fig = h('div.tr-u-fig', art);
         var el = h('div.tr-u', { 'data-id': e.id, 'data-kind': e.kind, 'data-type': e.type, 'data-side': e.side, 'data-testid': 'tr-u-' + e.id }, fig);
-        d = { el: el, fig: fig, img: fig, key: '', id: e.id };
+        d = { el: el, fig: fig, art: art, img: fig, key: '', id: e.id, cue: null };
         S.dom[e.id] = d; S.tokL.appendChild(el);
       }
       var p = px(e.x, e.y);
       d.cx = p.x; d.cy = p.y; d.size = e.size; d.e = e;
       d.el.style.width = e.size + 'px'; d.el.style.height = e.size + 'px';
       d.el.style.transform = 'translate(' + Math.round(p.x - e.size / 2) + 'px,' + Math.round(p.y - e.size / 2) + 'px)';
+      d.el.style.zIndex = String(e.kind === 'sack' ? 1 : 10 + Math.round(p.y));
       d.el.dataset.side = e.side;
+      d.el.dataset.type = e.type;
       var key = JSON.stringify(e.o);
-      if (key !== d.key) { d.key = key; d.fig.innerHTML = svgFor(e); }
+      if (key !== d.key) { d.key = key; d.art.innerHTML = svgFor(e); }
       d.el.classList.toggle('mine', e.side === ME);
+      d.el.classList.toggle('sel', !!(e.o && e.o.sel));
+      // the cannon's crew state, minimal: a tiny anchor when it can no longer move, a grey gun when silenced
+      var st = e.state || '';
+      if (d.el.dataset.state !== st) {
+        d.el.dataset.state = st;
+        if (d.cue && d.cue.parentNode) d.cue.parentNode.removeChild(d.cue);
+        d.cue = null;
+        if (st === 'anchored' || st === 'silenced') {
+          d.cue = h('i.tr-cue.' + st, { 'data-testid': 'tr-cue-' + e.id, title: T('tr.state.' + st) });
+          d.cue.innerHTML = st === 'anchored' ? icon('anchor', 12) : '<b>×</b>';
+          d.el.appendChild(d.cue);
+        }
+      }
     });
     Object.keys(S.dom).forEach(function (id) {
       if (seen[id]) return;
@@ -533,9 +683,12 @@
   function renderPlan() {
     if (!S) return;
     var a = ART(), frags = [], rs = S.rs, G = TR(), M = K().MOVE || {};
-    if (S.phase === 'plan' && rs.side === ME) {
+    if (S.phase === 'plan' && rs.side === ME && (S.sel.wing || S.sel.unit) && !S.preview) {
+      var only = {};                                                  // standing orders only for what is selected: a calm field otherwise
+      if (S.sel.unit) only[S.sel.unit] = 1;
+      else (G.wingUnits(rs, ME, S.sel.wing, null) || []).forEach(function (id) { only[id] = 1; });
       rs.units.forEach(function (u) {
-        if (u.side !== ME || !u.order) return;
+        if (u.side !== ME || !u.order || !G.mobile(u) || !only[u.id]) return;
         var o = u.order, dest = null, target = null;
         if (o.kind === 'attack') target = o.target;
         else if (o.kind === 'move' || o.kind === 'home') dest = o.to;
@@ -551,7 +704,7 @@
     S.planL.innerHTML = frags.length ? a.overlay(frags) : '';
   }
 
-  /* ---------------------------------------------------------------- pointer input (contract §16.3) */
+  /* ---------------------------------------------------------------- pointer input */
   function bindPointer() {
     var st = S.stage;
     st.addEventListener('pointerdown', onDown);
@@ -559,17 +712,18 @@
     st.addEventListener('pointerup', onUp);
     st.addEventListener('pointercancel', onCancel);
     st.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-    S.box.addEventListener('pointerdown', function (e) { if (e.target === S.box || e.target === S.coach) { if (S.phase !== 'plan') skip(); } });
-    S.cmd.addEventListener('pointerdown', function () { if (S && S.phase !== 'plan') skip(); });
+    S.box.addEventListener('pointerdown', function (e) { if (e.target === S.box || e.target === S.coach || e.target === S.banner) { if (S.phase !== 'plan') skip(); } });
   }
   function local(e) { var r = S.stage.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
-  function hitR(d) { return Math.max(UIK().hitPx / 2, d.size / 2 + 4); }
+  /** the figure's hit centre: a little above the unit point (the body, not the feet) */
+  function hitC(d) { return { x: d.cx, y: d.cy - d.size * (d.e && d.e.kind === 'sack' ? 0 : 0.14) }; }
+  function hitR(d) { return Math.max(UIK().hitPx / 2, d.size * 0.48); }
   /** the token under a stage point: {own: my unit} / {any: anything} / {target: an enemy unit, a gate facing me, the enemy Camp} */
   function hitAt(p, what) {
     var best = null, bd = Infinity, G = TR();
     Object.keys(S.dom).forEach(function (id) {
       var d = S.dom[id], e = d.e; if (!e || d.dying) return;
-      var dx = d.cx - p.x, dy = d.cy - p.y, dd = Math.sqrt(dx * dx + dy * dy);
+      var c = hitC(d), dd = dist(c, p);
       if (dd > hitR(d) || dd >= bd) return;
       if (what === 'own' && !(e.kind === 'unit' && e.side === ME)) return;
       if (what === 'target') {
@@ -583,8 +737,8 @@
     if (!best && what === 'target') {                                 // an island itself (not mine) = its gate on my side
       var pt = fromStage(p.x, p.y, S.s), isl = G.islandAt(S.rs, pt);
       if (isl && isl.owner !== ME) best = { id: 'gate:' + isl.id + ':' + ME, kind: 'gate', island: isl.id, side: 'npc', facing: ME };
-      var cp = S.rs.camps[FOE], dc = Math.sqrt((pt.x - cp.x) * (pt.x - cp.x) + (pt.y - cp.y) * (pt.y - cp.y));
-      if (!best && dc <= 70) best = { id: FOE + ':K', kind: 'general', side: FOE };
+      var cp = S.rs.camps[FOE];
+      if (!best && dist(pt, cp) <= 80) best = { id: FOE + ':K', kind: 'general', side: FOE };
     }
     return best;
   }
@@ -596,6 +750,13 @@
     if (e.kind === 'unit') return e.id;
     return null;
   }
+  /** a cannon's id for a tap / hold on the cannon itself or on one of its gunners */
+  function cannonOf(e) {
+    if (!e || e.kind !== 'unit') return null;
+    if (e.type === 'cannon') return e.id;
+    if (e.type === 'gunner') { var g = TR().unit(S.rs, e.id); return g && g.cannon ? g.cannon : null; }
+    return null;
+  }
   function onDown(e) {
     if (!S) return;
     try { A().firstGesture && A().firstGesture(); } catch (x) { /* audio */ }
@@ -603,11 +764,13 @@
     if (S.phase !== 'plan') { skip(); return; }
     if (S.ptr) return;
     var p = local(e), own = hitAt(p, 'own'), any = hitAt(p, 'any');
+    quiet();
     S.ptr = { id: e.pointerId, x0: p.x, y0: p.y, x: p.x, y: p.y, t0: now(), own: own, any: any, mode: 'down', holdT: 0 };
     try { S.stage.setPointerCapture(e.pointerId); } catch (x) { /* old browser */ }
-    if (own && own.type === 'cannon' && S.rs.side === ME && TR().canFire(S.rs, own.id) == null && TR().fireTargets(S.rs, own.id).length) {
+    var cid = cannonOf(own);
+    if (cid && S.rs.side === ME && TR().canFire(S.rs, cid) == null && TR().fireTargets(S.rs, cid).length) {
       var P = S.ptr;
-      P.holdT = setTimeout(function () { if (S && S.ptr === P && P.mode === 'down') startAim(own); }, UIK().holdMs);
+      P.holdT = setTimeout(function () { if (S && S.ptr === P && P.mode === 'down') startAim(cid); }, UIK().holdMs);
     }
     e.preventDefault();
   }
@@ -632,32 +795,44 @@
   }
   function onCancel(e) {
     if (!S || !S.ptr || e.pointerId !== S.ptr.id) return;
-    clearTimeout(S.ptr.holdT); S.ptr = null; S.preview = null; S.aim = null; S.aimL.innerHTML = ''; hidePlate(); renderPlan();
+    clearTimeout(S.ptr.holdT); S.ptr = null; S.preview = null;
+    if (S.aim) { S.aimAngle[S.aim.cid] = 0; S.aim = null; }
+    S.aimL.innerHTML = ''; hidePlate(); renderTokens(); renderPlan();
   }
   function tap(P) {
     var any = P.any, t = now();
-    // double-tap (300 ms, 24 px) on anything → its character card
-    if (S.lastTap && any && S.lastTap.id === any.id && t - S.lastTap.t <= UIK().dblMs && Math.abs(P.x - S.lastTap.x) <= 24 && Math.abs(P.y - S.lastTap.y) <= 24) {
+    // double-tap on anything → its character card
+    if (S.lastTap && any && S.lastTap.id === any.id && t - S.lastTap.t <= UIK().dblMs && Math.abs(P.x - S.lastTap.x) <= 26 && Math.abs(P.y - S.lastTap.y) <= 26) {
       S.lastTap = null; openCard(any); return;
     }
     S.lastTap = { t: t, x: P.x, y: P.y, id: any ? any.id : null };
     // a cannon picked by a tap, then a tap on a target: fire (the accessibility fallback)
     if (S.fireSel && !P.own) {
       var tgt = hitAt({ x: P.x, y: P.y }, 'target'), tg = targetOf(tgt);
-      if (tg) { var cid = S.fireSel; S.fireSel = null; act({ kind: 'fire', cannon: cid, target: tg }); return; }
+      if (tg) {
+        var cid0 = S.fireSel, ok = TR().fireTargets(S.rs, cid0).some(function (x) { return x.target === tg; });
+        S.fireSel = null; S.aimL.innerHTML = '';
+        if (ok) { act({ kind: 'fire', cannon: cid0, target: tg }); return; }
+        toast(T('tr.reject.range')); renderAll(); return;
+      }
     }
     if (P.own) {
       sound('tap');
-      var id = P.own.id;
+      var cid = cannonOf(P.own), id = cid || P.own.id;
       S.sel.wing = null;
-      if (S.sel.unit === id) { S.sel.unit = null; S.fireSel = null; }
+      if (S.sel.unit === id) { S.sel.unit = null; S.fireSel = null; S.aimL.innerHTML = ''; }
       else {
-        S.sel.unit = id; S.fireSel = null;
-        var u = TR().unit(S.rs, id);
-        if (u && u.type === 'cannon' && TR().canFire(S.rs, id) == null) {
-          S.fireSel = id; coach('cannon', 'tr.coach.cannon', true);
-          S.aimL.innerHTML = ART().overlay([ART().rings({ at: { x: u.x, y: u.y }, side: ME })]);
-          setTimeout(function () { if (S && S.fireSel === id && !S.aim) S.aimL.innerHTML = ''; }, 2400);
+        S.sel.unit = id; S.fireSel = null; S.aimL.innerHTML = '';
+        if (cid) {
+          var why = TR().canFire(S.rs, cid);
+          if (why == null) {
+            S.fireSel = cid; coach('cannon', 'tr.coach.cannon', true);
+            var u = TR().unit(S.rs, cid);
+            S.aimL.innerHTML = ART().overlay([ART().rings({ at: { x: u.x, y: u.y }, side: ME })]);
+          } else if (why === 'reload' || why === 'crew') toast(T('tr.reject.' + why));
+        } else {
+          var mu = TR().unit(S.rs, id);
+          if (mu && TR().carrying(mu)) { var dm = S.dom[id]; if (dm) floatText(dm.cx, dm.cy - dm.size * 0.95, T('tr.carry', { n: mu.gold }), 'gold', 'gold'); else toast(T('tr.carry', { n: mu.gold })); }
         }
       }
       renderAll(); renderCmd();
@@ -670,20 +845,25 @@
   function beginDrag() {
     var P = S.ptr, rs = S.rs;
     if (P.own) {
-      var u = TR().unit(rs, P.own.id);
+      var cid = cannonOf(P.own), u = TR().unit(rs, cid || P.own.id);
       if (!u) { P.mode = 'none'; return; }
-      P.drag = { kind: 'unit', ids: [u.id], lead: u.id, cannon: u.type === 'cannon' };
+      if (cid) {
+        var st = TR().cannonState(rs, u);
+        if (st !== 'ready') { P.mode = 'none'; toast(T('tr.reject.' + (st === 'anchored' ? 'anchored' : 'crew'))); return; }
+      }
+      P.drag = { kind: 'unit', ids: [u.id], lead: u.id, cannon: !!cid };
     } else {
-      var ids = selIds();
+      var ids = selIds(true);
       if (!ids.length) {
         P.mode = 'none';
-        if (S.sel.wing) { var wi = wingIds(rs, ME, S.sel.wing, S.sel.type); toast(wi.engaged ? T('tr.engaged', { n: wi.engaged }) : T('tr.reject.fresh')); }
+        if (S.sel.wing) toast(T('tr.reject.fresh'));
+        else if (!hints().tr8wingTip) { hints().tr8wingTip = true; saveP(); showCoach(T('tr.coach.wing')); }
         return;
       }
       P.drag = { kind: 'group', ids: ids };
     }
     P.mode = 'drag';
-    S.fireSel = null;
+    S.fireSel = null; S.aimL.innerHTML = '';
     updateDrag();
   }
   function leadOf(ids) {
@@ -691,17 +871,25 @@
     if (!us.length) return null;
     try { var l = G._.leadOf(us); return l ? l.id : us[0].id; } catch (e) { return us[0].id; }
   }
+  /** a drop on an own cannon that misses a gunner by a foot unit next to it = re-crew it */
+  function crewDrop(D, p) {
+    if (D.kind !== 'unit' || D.cannon) return null;
+    var G = TR(), u = G.unit(S.rs, D.lead); if (!u || u.type !== 'foot') return null;
+    var on = hitAt(p, 'own'), cid = cannonOf(on); if (!cid) return null;
+    return G.crewable(S.rs, cid).indexOf(u.id) >= 0 ? cid : null;
+  }
   function updateDrag() {
     var P = S.ptr, D = P.drag, G = TR(), a = ART(), rs = S.rs, M = K().MOVE || {};
     var dest = fromStage(P.x, P.y, S.s), tgtE = D.cannon ? null : hitAt({ x: P.x, y: P.y }, 'target'), target = targetOf(tgtE);
     var frags = [];
-    D.dest = dest; D.target = target; D.tgtE = tgtE;
+    D.dest = dest; D.target = target; D.tgtE = tgtE; D.crew = crewDrop(D, { x: P.x, y: P.y });
     if (D.kind === 'unit') {
       var u = G.unit(rs, D.lead), wp = null;
       try { wp = G.walkPreview(rs, D.lead, dest, target); } catch (e) { wp = null; }
       if (wp && wp.full) frags.push(a.path({ points: wp.full, reach: M[u.type] || 80, side: ME, attack: !!target, carry: u.gold > 0 && G.inBand(ME, dest) }));
       D.turns = wp ? wp.turns : 0;
     } else {
+      if (target) D.ids = selIds(true); else D.ids = selIds(false).length ? selIds(false) : D.ids;
       var lead = target ? leadOf(D.ids) : null;
       if (target && lead) {
         D.lead = lead;
@@ -716,47 +904,61 @@
           var pw = null; try { pw = G.walkPreview(rs, f.id, f.to, null); } catch (e) { pw = null; }
           if (pw && pw.full) frags.push(a.path({ points: pw.full, reach: M[uu.type] || 80, side: ME }));
           if (pw) mx = Math.max(mx, pw.turns || 0);
-          var sp = toStage(f.to.x, f.to.y, 10);                       // the ghost spot (viewBox px: 600 × 1000)
-          frags.push('<circle class="tr-ghost-dot" cx="' + Math.round(sp.x) + '" cy="' + Math.round(sp.y) + '" r="16" fill="#FFFFFF" fill-opacity=".28" stroke="#FFFFFF" stroke-opacity=".85" stroke-width="3" stroke-dasharray="6 5"/>');
+          var sp = toStage(f.to.x, f.to.y, 10);                       // the ghost spot (viewBox px: 600 × 1000): a soft shadow, no ring
+          frags.push('<ellipse class="tr-ghost-dot" cx="' + Math.round(sp.x) + '" cy="' + Math.round(sp.y) + '" rx="15" ry="6" fill="#0E2208" fill-opacity=".22"/>');
         });
         D.turns = mx;
       }
     }
     S.preview = frags;
     renderPlan();
-    // the plate over the finger: the odds of an attack, or the turns a walk takes
+    if (D.crew) { showPlateText(P, T('tr.crewHint')); return; }
     if (target) {
       var pv = null; try { pv = G.preview(rs, D.lead || leadOf(D.ids), target); } catch (e) { pv = null; }
-      showPlate(P, pv);
+      showPlate(P, pv, 0, tgtE);
     } else showPlate(P, null, D.turns);
   }
-  function showPlate(P, pv, turns) {
+  function placePlate(P) {
+    var el = S.plate, w = el.offsetWidth || 120, hh = el.offsetHeight || 30;
+    var x = clamp(P.x - w / 2, 2, S.sw - w - 2), y = P.y - hh - 64;
+    if (y < 2) y = P.y + 44;
+    el.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)';
+  }
+  function showPlateText(P, text) {
+    var el = S.plate; el.innerHTML = ''; el.appendChild(h('div.tr-plate-t', text)); el.className = 'tr-plate on'; placePlate(P);
+  }
+  /** the odds plate over the finger: your force v theirs and the win chance; who helps (+n / +n), the walls, the spear wall */
+  function showPlate(P, pv, turns, tgtE) {
     var el = S.plate; el.innerHTML = '';
     if (pv) {
-      el.appendChild(h('div.tr-plate-t', T('tr.odds', { a: pv.aF, d: pv.dF, p: Math.round((pv.win || 0) * 100) })));
-      var bs = h('div.tr-plate-b');
-      var a = ART();
-      (pv.joinA || []).forEach(function () { var s = h('span.tr-badge'); s.innerHTML = a.badge('sword', null, { size: 20 }); bs.appendChild(s); });
-      (pv.joinD || []).forEach(function () { var s = h('span.tr-badge'); s.innerHTML = a.badge('shield', null, { size: 20 }); bs.appendChild(s); });
-      if (pv.spear) { var sp = h('span.tr-badge.txt'); sp.innerHTML = a.badge('spear', null, { size: 20 }); sp.appendChild(h('span', T('tr.badge.wall'))); bs.appendChild(sp); }
-      if (pv.terrain) { var tr = h('span.tr-badge.txt'); tr.innerHTML = a.badge('terrain', null, { size: 20 }); tr.appendChild(h('span', T('tr.badge.terrain', { n: pv.terrain }))); bs.appendChild(tr); }
-      if (pv.turns > 1 && !pv.reachable) bs.appendChild(h('span.tr-badge.txt', h('span', T('tr.turns', { n: pv.turns }))));
-      if (bs.firstChild) el.appendChild(bs);
+      var pc = Math.round(((pv.win || 0) + (pv.clash || 0) * 0.5) * 100);
+      if (pv.walkIn) pc = 100;
+      var tone = pc >= 60 ? 'good' : pc >= 40 ? 'mid' : 'bad';
+      el.appendChild(h('div.tr-plate-p.' + tone, { 'data-testid': 'tr-odds-p' }, pc + '%'));
+      var sub = h('div.tr-plate-s');
+      sub.appendChild(h('span.tr-f.me', String(pv.aF))); sub.appendChild(h('span.tr-v', T('tr.vs'))); sub.appendChild(h('span.tr-f.foe', String(pv.dF)));
+      if ((pv.joinA || []).length) sub.appendChild(h('span.tr-j.me', '+' + pv.joinA.length));
+      if ((pv.joinD || []).length) sub.appendChild(h('span.tr-j.foe', '+' + pv.joinD.length));
+      el.appendChild(sub);
+      var bits = [];
+      if (pv.spear) bits.push(T('tr.badge.wall'));
+      if (pv.terrain) bits.push(T('tr.badge.terrain', { n: pv.terrain }));
+      if (pv.turns > 1 && !pv.reachable) bits.push(T('tr.turns', { n: pv.turns }));
+      if (bits.length) el.appendChild(h('div.tr-plate-b', bits.join(' · ')));
       el.className = 'tr-plate on atk';
+      void tgtE;
     } else if (turns > 1) {
       el.appendChild(h('div.tr-plate-t', T('tr.turns', { n: turns })));
       el.className = 'tr-plate on';
     } else { el.className = 'tr-plate'; return; }
-    var w = el.offsetWidth || 120, hh = el.offsetHeight || 30;
-    var x = clamp(P.x - w / 2, 2, S.sw - w - 2), y = P.y - hh - 46;
-    if (y < 2) y = P.y + 40;
-    el.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)';
+    placePlate(P);
   }
   function hidePlate() { if (S) { S.plate.className = 'tr-plate'; S.plate.innerHTML = ''; } }
   function endDrag(P) {
     var D = P.drag; S.preview = null; hidePlate();
     if (!D) { renderPlan(); return; }
     var G = TR(), inp;
+    if (D.crew) { act({ kind: 'crew', cannon: D.crew, id: D.lead }); renderPlan(); return; }
     if (D.kind === 'unit') {
       var u = G.unit(S.rs, D.lead);
       if (D.target && u && G.mobile(u)) {
@@ -764,6 +966,7 @@
         inp = { kind: 'attack', id: u.id, target: D.target };
       } else inp = { kind: 'order', ids: [D.lead], to: D.dest };
     } else {
+      if (!D.ids || !D.ids.length) { renderPlan(); return; }
       inp = { kind: 'order', ids: D.ids, to: D.dest };
       if (D.target) inp.target = D.target;
     }
@@ -771,15 +974,15 @@
     renderPlan();
   }
 
-  /* ---------------------------------------------------------------- the cannon: hold, pull, release (contract §16.4) */
-  function startAim(own) {
-    var P = S.ptr, u = TR().unit(S.rs, own.id); if (!u) return;
+  /* ---------------------------------------------------------------- the cannon: hold, pull back, release */
+  function startAim(cid) {
+    var P = S.ptr, u = TR().unit(S.rs, cid); if (!u) return;
     P.mode = 'aim';
     haptic(12); sound('tap');
     S.sel.unit = u.id; S.sel.wing = null; S.fireSel = null;
     S.aim = { cid: u.id, from: { x: u.x, y: u.y }, list: TR().fireTargets(S.rs, u.id), lock: null };
     coach('cannon', 'tr.coach.cannon', true);
-    renderTokens();
+    renderTokens(); renderCmd();
     updateAim();
   }
   function updateAim() {
@@ -790,71 +993,137 @@
     if (lock && (!Ai.lock || Ai.lock.target !== lock.target)) { haptic(8); sound('tap'); }
     Ai.lock = lock; Ai.m = m;
     if (m.ok) {
-      var to = lock ? { x: lock.x, y: lock.y } : m.to, dx = to.x - Ai.from.x, dy = to.y - Ai.from.y;
-      var pp = lock ? lock.p : liveP(Math.sqrt(dx * dx + dy * dy));
+      var to = lock ? { x: lock.x, y: lock.y } : m.to;
+      var pp = lock ? lock.p : liveP(dist(to, Ai.from));
       frags.push(a.aim({ from: Ai.from, to: to, p: pp, locked: !!lock, label: pp + '%' }));
       S.aimL.setAttribute('data-p', String(pp)); S.aimL.setAttribute('data-locked', lock ? lock.target : '');
+      var ang = Math.round(Math.atan2(to.x - Ai.from.x, to.y - Ai.from.y) * 180 / Math.PI);
+      if (S.aimAngle[Ai.cid] !== ang) { S.aimAngle[Ai.cid] = ang; renderTokens(); }
     }
     S.aimL.innerHTML = a.overlay(frags);
   }
-  function endAim(P) {
+  function endAim() {
     var Ai = S.aim; S.aim = null; S.aimL.innerHTML = '';
     if (!Ai) return;
     if (Ai.lock) { act({ kind: 'fire', cannon: Ai.cid, target: Ai.lock.target }); return; }
+    S.aimAngle[Ai.cid] = 0;
     if (Ai.m && Ai.m.ok) toast(T('tr.reject.target'));
     renderTokens();
-    void P;
   }
 
-  /* ---------------------------------------------------------------- the shop tray (tap a tile; or drag it onto the base band) */
+  /* ---------------------------------------------------------------- the shop: tap a card (gold first), hold it / tap the pills
+     for the buy sheet (both prices), or drag a card onto the base band */
+  function tapTile(t) {
+    if (!S || S.phase !== 'plan' || S.rs.side !== ME) return;
+    var r = shopRows(S.rs, ME).filter(function (x) { return x.unit === t; })[0];
+    if (!r) return;
+    if (!r.pay) {
+      sound('miss');
+      var why = r.why === 'gold' && r.whyElixir === 'elixir' ? 'gold' : r.why;
+      toast(T('tr.reject.' + why) + (why === 'gold' ? ' · ' + T('tr.need', { g: r.price, e: r.priceElixir }) : ''));
+      var b = S.tileB[t]; if (b) { b.classList.remove('nope'); void b.offsetWidth; b.classList.add('nope'); }
+      return;
+    }
+    buy(t, S.sel.wing, r.pay);
+  }
   function tileDown(e, t) {
     if (!S || S.phase !== 'plan') return;
-    var b = S.tileB[t]; if (!b || b.disabled) return;
-    var D = { t: t, x0: e.clientX, y0: e.clientY, moved: false, ghost: null, id: e.pointerId };
+    var b = S.tileB[t]; if (!b) return;
+    var D = { t: t, x0: e.clientX, y0: e.clientY, moved: false, held: false, ghost: null, id: e.pointerId, holdT: 0 };
     S.tileDrag = D;
+    D.holdT = setTimeout(function () { if (S && S.tileDrag === D && !D.moved) { D.held = true; haptic(10); buySheet(t); } }, UIK().buyHoldMs);
     var mv = function (ev) {
       if (ev.pointerId !== D.id) return;
       var dx = ev.clientX - D.x0, dy = ev.clientY - D.y0;
-      if (!D.moved && Math.sqrt(dx * dx + dy * dy) > UIK().dragPx) {
-        D.moved = true;
-        D.ghost = h('div.tr-tile-ghost', { 'aria-hidden': 'true' }); D.ghost.innerHTML = ART().shopIcon(t, { side: ME, army: S.rs.cfg.armies[ME], size: 44 });
+      if (!D.moved && !D.held && Math.sqrt(dx * dx + dy * dy) > UIK().dragPx * 1.5) {
+        D.moved = true; clearTimeout(D.holdT);
+        D.ghost = h('div.tr-tile-ghost', { 'aria-hidden': 'true' }); D.ghost.innerHTML = tilePic(t, ME);
         document.body.appendChild(D.ghost);
       }
-      if (D.ghost) D.ghost.style.transform = 'translate(' + (ev.clientX - 22) + 'px,' + (ev.clientY - 52) + 'px)';
+      if (D.ghost) D.ghost.style.transform = 'translate(' + (ev.clientX - 30) + 'px,' + (ev.clientY - 70) + 'px)';
     };
     var up = function (ev) {
       if (ev.pointerId !== D.id) return;
+      clearTimeout(D.holdT);
       document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
       if (D.ghost && D.ghost.parentNode) D.ghost.parentNode.removeChild(D.ghost);
-      if (!D.moved || !S) return;
-      var r = S.stage.getBoundingClientRect(), pt = fromStage(ev.clientX - r.left, ev.clientY - 30 - r.top, S.s);
-      if (ev.clientX >= r.left && ev.clientX <= r.right && TR().inBand(ME, pt)) buy(t, nearestWing(pt.x));
       setTimeout(function () { if (S && S.tileDrag === D) S.tileDrag = null; }, 0);
+      if (!D.moved || !S) return;
+      var r = S.stage.getBoundingClientRect(), pt = fromStage(ev.clientX - r.left, ev.clientY - 40 - r.top, S.s);
+      if (ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY <= r.bottom && TR().inBand(ME, pt)) {
+        var row = shopRows(S.rs, ME).filter(function (x) { return x.unit === t; })[0];
+        if (row && row.pay) buy(t, nearestWing(pt.x), row.pay); else tapTile(t);
+      }
     };
     document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
   }
-  function buy(t, wing) {
-    if (!S || S.phase !== 'plan') return;
-    var inp = { kind: 'buy', unit: t };
+  function buy(t, wing, pay) {
+    if (!S || S.phase !== 'plan') return null;
+    var inp = { kind: 'buy', unit: t, pay: pay || 'gold' };
     if (wing) inp.wing = wing;
-    act(inp);
+    return act(inp);
+  }
+  /** the buy sheet: the four units as big cards, each with its gold and its elixir price as two buy buttons (Addendum C) */
+  function buySheet(focus) {
+    if (!S || typeof document === 'undefined' || !ui() || !ui().sheet) return null;
+    if (S.shopSheet) { try { S.shopSheet.close(); } catch (e) { /* gone */ } }
+    var sh = ui().sheet({ cls: 'rt-sheet.tr-sheet.tr-buy-sheet', testid: 'tr-buy-sheet', onClose: function () { if (S && S.shopSheet === sh) S.shopSheet = null; } });
+    S.shopSheet = sh;
+    var head = h('div.tr-buy-head');
+    sh.body.appendChild(head);
+    var grid = h('div.tr-buy-grid');
+    sh.body.appendChild(grid);
+    sh.body.appendChild(h('p.tr-buy-note', T('tr.shop.note')));
+    var cards = {};
+    SHOP.forEach(function (t) {
+      var card = h('div.tr-card' + (t === focus ? '.focus' : ''), { 'data-testid': 'tr-card-' + t },
+        h('div.tr-card-pic', { 'aria-hidden': 'true' }), h('div.tr-card-nm', T('tr.unit.' + t)), h('div.tr-card-info', T('tr.info.' + t)));
+      card.querySelector('.tr-card-pic').innerHTML = tilePic(t, ME);
+      var bg = h('button.tr-pay.gold', { type: 'button', 'data-testid': 'tr-pay-gold-' + t });
+      var be = h('button.tr-pay.elx', { type: 'button', 'data-testid': 'tr-pay-elixir-' + t });
+      bg.addEventListener('click', function () { if (buy(t, S && S.sel.wing, 'gold')) sound('tap'); });
+      be.addEventListener('click', function () { if (buy(t, S && S.sel.wing, 'elixir')) sound('tap'); });
+      card.appendChild(h('div.tr-card-pays', bg, be));
+      grid.appendChild(card);
+      cards[t] = { card: card, bg: bg, be: be };
+    });
+    sh.refresh = function () {
+      if (!S) return;
+      var plan = S.phase === 'plan' && S.rs.side === ME && !S.rs.over, cap = (K().ELIXIR || {}).cap || 10;
+      head.innerHTML = '';
+      head.appendChild(h('h2.sheet-title', T('tr.shop')));
+      var wal = h('div.tr-buy-wallet');
+      wal.innerHTML = '<span class="tr-pill gold">' + icon('gold', 18) + '<b>' + S.ds.purse[ME] + '</b></span><span class="tr-pill elx">' + icon('elixir', 18) + '<b>' + S.ds.elixir[ME] + '</b><small>/' + cap + '</small></span>';
+      head.appendChild(wal);
+      shopRows(S.rs, ME).forEach(function (r) {
+        var c = cards[r.unit]; if (!c) return;
+        c.bg.innerHTML = icon('gold', 18) + '<b>' + r.price + '</b>'; c.be.innerHTML = icon('elixir', 16) + '<b>' + r.priceElixir + '</b>';
+        c.bg.disabled = !plan || !!r.why; c.be.disabled = !plan || !!r.whyElixir;
+        c.bg.title = r.why ? T('tr.reject.' + r.why) : T('tr.buyGold', { n: r.price });
+        c.be.title = r.whyElixir ? T('tr.reject.' + r.whyElixir) : T('tr.buyElixir', { n: r.priceElixir });
+        c.card.classList.toggle('off', !!(r.why && r.whyElixir));
+      });
+    };
+    sh.refresh();
+    return sh;
   }
 
   /* ---------------------------------------------------------------- applying an input (own turn) */
   function act(inp) {
     if (!S || S.phase !== 'plan' || S.rs.side !== ME || S.rs.over) return null;
     var res = TR().apply(S.rs, inp);
-    if (!res.ok) { toast(T('tr.reject.' + (res.why || 'input'))); sound('miss'); renderAll(); renderCmd(); return res; }
+    if (!res.ok) { toast(T('tr.reject.' + (res.why || 'input'))); sound('miss'); renderAll(); renderCmd(); return null; }
     S.lastInput = now();
     if (inp.kind === 'order' || inp.kind === 'attack' || inp.kind === 'stop') {
-      sound('tap');
+      sound(inp.kind === 'attack' || inp.target ? 'tap' : 'tap');
       S.ds = TR().clone(S.rs);
-      if (inp.kind === 'order' && S.sel.unit) S.sel.unit = null;
+      if (inp.kind !== 'order' || inp.ids.length === 1) S.sel.unit = null;
       renderAll(); renderCmd();
       return res;
     }
+    if (inp.kind === 'crew') { S.ds = TR().clone(S.rs); sound('buy'); var cd = S.dom[inp.cannon]; if (cd) floatText(cd.cx, cd.cy - cd.size * 0.8, T('tr.crewDone'), 'gold'); renderAll(); renderCmd(); return res; }
     if (inp.kind === 'buy') { playBuy(res.events, ME); return res; }
-    if (inp.kind === 'fire') { runPlay(function (tok) { return playShot(res.events, tok); }); return res; }
+    if (inp.kind === 'fire') { S.aimAngle[inp.cannon] = S.aimAngle[inp.cannon] || 0; runPlay(function (tok) { return playShot(res.events, tok); }); return res; }
     return res;
   }
   /** a short presentation in the middle of the own turn (a shot): input locks, then back to planning */
@@ -865,7 +1134,7 @@
       if (!alive(tok)) return;
       S.ds = TR().clone(S.rs);
       if (S.rs.over) { endMatch(); return; }
-      S.phase = 'plan'; S.fast = false; renderAll(); renderCmd();
+      S.phase = 'plan'; S.fast = false; S.sel.unit = null; renderAll(); renderCmd();
     }, function (e) { console.warn('treasure play', e); if (alive(tok)) { S.ds = TR().clone(S.rs); S.phase = S.rs.over ? 'over' : 'plan'; renderAll(); renderCmd(); if (S.rs.over) endMatch(); } });
   }
   function playBuy(evs, side) {
@@ -874,23 +1143,32 @@
     renderAll(); renderCmd();
     if (!b) return;
     sound('buy');
-    var d = S.dom[b.id];
-    if (d && BC.anim && !reduced()) { try { BC.anim.deploy(d.fig, { ms: 600, sq: d.size, layer: S.fx, at: { x: d.cx, y: d.cy + d.size * 0.4 } }); } catch (e) { /* anim */ } }
-    if (d) floatText(d.cx, d.cy - d.size * 0.6, b.topUp ? '+1' : '−' + b.cost + ' 💰', side === ME ? 'buy' : 'foe');
+    var ids = [b.id].concat(b.gunners || []);
+    ids.forEach(function (id, i) {
+      var d = S.dom[id];
+      if (d && BC.anim && !reduced()) { try { BC.anim.deploy(d.fig, { ms: 520, sq: d.size, layer: S.fx, at: { x: d.cx, y: d.cy + d.size * 0.3 }, delay: i * 80 }); } catch (e) { /* anim */ } }
+    });
+    var d0 = S.dom[b.id];
+    if (d0) floatText(d0.cx, d0.cy - d0.size * 0.8, '−' + b.cost, (b.pay === 'elixir' ? 'elx' : 'gold') + (side === ME ? '' : ' foe'), b.pay === 'elixir' ? 'elixir' : 'gold');
+    pulse(b.pay === 'elixir' ? S.elxTop : S.goldTop);
   }
 
-  /* ---------------------------------------------------------------- the shot (600 ms ball arc, smoke, the stamp) */
+  /* ---------------------------------------------------------------- the shot (a 600 ms ball arc, smoke, the stamp) */
+  function shotTargetId(target, side) { return dispId(target, side); }
   function playShot(evs, tok) {
     var f = evs.filter(function (e) { return e.t === 'fire'; })[0];
     if (!f) return Promise.resolve();
     var G = TR(), c = G.unit(S.ds, f.cannon), tp = null;
     try { tp = G.targetPoint(S.ds, c ? c.side : ME, f.target); } catch (e) { tp = null; }
+    if (!tp) { var tu0 = G.unit(S.ds, f.target); if (tu0) tp = { x: tu0.x, y: tu0.y }; }
     if (!c || !tp) { S.ds = G.clone(S.rs); renderAll(); return Promise.resolve(); }
     var a = ART(), from = px(c.x, c.y), to = px(tp.x, tp.y);
     S.shotSide = c.side;
+    S.aimAngle[c.id] = Math.round(Math.atan2(tp.x - c.x, tp.y - c.y) * 180 / Math.PI) * (c.side === 'p2' ? 1 : 1);
+    renderTokens();
     sound(f.hit ? 'cannon' : 'cannonMiss');
-    var smoke = fxFrag(a.impact({ at: { x: c.x, y: c.y }, kind: 'smoke' }), 900);
-    void smoke;
+    fxFrag(a.impact({ at: { x: c.x, y: c.y + (c.side === 'p2' ? -22 : 22) }, kind: 'smoke' }), 900);
+    var cd = S.dom[c.id]; if (cd && BC.anim) { try { BC.anim.hit(cd.fig, { sq: cd.size, tone: 'soft' }); } catch (e) { /* anim */ } }
     var ball = h('div.tr-ball', { 'aria-hidden': 'true' });
     S.over.appendChild(ball);
     var ms = S.fast || instant() ? 60 : 600, lift = Math.min(90, Math.abs(to.y - from.y) * 0.35 + 30);
@@ -904,13 +1182,12 @@
       if (ball.parentNode) ball.parentNode.removeChild(ball);
       var aim = { x: tp.x + (f.hit ? 0 : ((f.roll % 7) - 3) * 9), y: tp.y + (f.hit ? 0 : ((f.roll % 5) - 2) * 9) };
       fxFrag(a.impact({ at: aim, kind: f.hit ? 'hit' : 'miss' }), 900);
-      stamp(to.x, to.y, f.hit);
+      stamp(to.x, to.y, f.hit, f.p);
       if (f.hit) { try { BC.field.shake && BC.field.shake(3, 140); } catch (e) { /* field */ } }
-      var tgtId = /^gate:/.test(f.target) ? 'gate:' + f.target.slice(5) + ':' + c.side : (/^camp:/.test(f.target) ? f.target.slice(5) + ':K' : f.target);
-      var td = S.dom[tgtId];
+      var td = S.dom[shotTargetId(f.target, c.side)];
       if (f.hit && td && BC.anim) { try { BC.anim.hit(td.fig, { sq: td.size }); } catch (e) { /* anim */ } }
       var q = quipFor(f); if (q) say(q, c.side);
-      return wait(500).then(function () {
+      return wait(420).then(function () {
         if (!alive(tok)) return;
         var rest = evs.slice(evs.indexOf(f) + 1);
         return playEvents(rest, tok, {});
@@ -924,30 +1201,35 @@
     setTimeout(function () { if (w.parentNode) w.parentNode.removeChild(w); }, ms || 900);
     return w;
   }
-  function stamp(x, y, hit) {
+  function stamp(x, y, hit, p) {
     var w = h('div.tr-stamp' + (hit ? '.hit' : '.miss'), { 'data-testid': 'tr-stamp' });
-    w.innerHTML = ART().stamp(hit ? 'hit' : 'miss', T(hit ? 'tr.hit' : 'tr.miss'), { size: Math.round(96 * S.k) });
-    w.style.transform = 'translate(' + Math.round(clamp(x, 50, S.sw - 50)) + 'px,' + Math.round(clamp(y - 30, 30, S.sh - 30)) + 'px)';
+    w.appendChild(h('b', T(hit ? 'tr.hit' : 'tr.miss')));
+    if (p != null) w.appendChild(h('small', p + '%'));
+    w.style.transform = 'translate(' + Math.round(clamp(x, 50, S.sw - 50)) + 'px,' + Math.round(clamp(y - 44, 30, S.sh - 30)) + 'px)';
     S.over.appendChild(w);
     setTimeout(function () { if (w.parentNode) w.parentNode.removeChild(w); }, 1100);
   }
-  function floatText(x, y, text, cls) {
+  function floatText(x, y, text, cls, ic) {
     if (!S) return;
-    var w = h('div.tr-float.stroke-sm' + (cls ? '.' + cls : ''), { 'aria-hidden': 'true' }, text);
+    var w = h('div.tr-float' + (cls ? '.' + String(cls).split(' ').join('.') : ''), { 'aria-hidden': 'true' });
+    if (ic) w.innerHTML = icon(ic, 16);
+    w.appendChild(h('span', text));
     w.style.left = Math.round(clamp(x, 24, S.sw - 24)) + 'px'; w.style.top = Math.round(clamp(y, 12, S.sh - 12)) + 'px';
     S.over.appendChild(w);
     setTimeout(function () { if (w.parentNode) w.parentNode.removeChild(w); }, 1300);
   }
-  function coinFly(fromEl, n) {
-    if (!S || !fromEl || typeof document === 'undefined') return;
-    var r0 = fromEl.getBoundingClientRect(), tgt = S.phase !== 'over' ? S.purseB : null, r1 = tgt && tgt.offsetParent ? tgt.getBoundingClientRect() : S.goldTop.getBoundingClientRect();
-    var c = h('div.tr-coin', { 'aria-hidden': 'true' }); c.innerHTML = ART().coinFly({ n: n, size: 30 });
+  /** coins fly from a point on the field to the gold pill */
+  function coinFly(x, y, n, kind) {
+    if (!S || typeof document === 'undefined') return;
+    var r0 = S.stage.getBoundingClientRect(), tgt = kind === 'elixir' ? S.elxTop : S.goldTop, r1 = tgt.getBoundingClientRect();
+    var c = h('div.tr-coin', { 'aria-hidden': 'true' }); c.innerHTML = icon(kind === 'elixir' ? 'elixir' : 'gold', 22) + (n > 1 ? '<b>' + n + '</b>' : '');
     document.body.appendChild(c);
-    var x0 = r0.left + r0.width / 2 - 15, y0 = r0.top, x1 = r1.left + r1.width / 2 - 15, y1 = r1.top + r1.height / 2 - 15;
-    var ms = S.fast ? 80 : 700;
-    if (c.animate && !reduced()) c.animate([{ transform: 'translate(' + x0 + 'px,' + y0 + 'px) scale(1)' }, { transform: 'translate(' + ((x0 + x1) / 2) + 'px,' + (Math.min(y0, y1) - 60) + 'px) scale(1.2)', offset: 0.45 },
+    var x0 = r0.left + x - 11, y0 = r0.top + y - 11, x1 = r1.left + 12, y1 = r1.top + r1.height / 2 - 11;
+    var ms = S.fast ? 80 : 650;
+    if (c.animate && !reduced()) c.animate([{ transform: 'translate(' + x0 + 'px,' + y0 + 'px) scale(1)' }, { transform: 'translate(' + ((x0 + x1) / 2) + 'px,' + (Math.min(y0, y1) - 50) + 'px) scale(1.15)', offset: 0.45 },
       { transform: 'translate(' + x1 + 'px,' + y1 + 'px) scale(.7)' }], { duration: ms, easing: 'ease-in', fill: 'forwards' });
-    setTimeout(function () { if (c.parentNode) c.parentNode.removeChild(c); if (S && S.purseB) { S.purseB.classList.remove('ping'); void S.purseB.offsetWidth; S.purseB.classList.add('ping'); } }, ms + 20);
+    else c.style.transform = 'translate(' + x1 + 'px,' + y1 + 'px)';
+    setTimeout(function () { if (c.parentNode) c.parentNode.removeChild(c); if (S) { renderTop(); pulse(tgt); } }, ms + 20);
   }
 
   /* ---------------------------------------------------------------- speech bubbles (≤ 1 per side per turn, never over faces) */
@@ -977,12 +1259,13 @@
   /* ---------------------------------------------------------------- the turn: end turn → playback → the enemy → your turn */
   function endTurn() {
     if (!S || S.phase !== 'plan' || S.rs.side !== ME || S.rs.over) return;
-    S.sel.unit = null; S.fireSel = null; S.shop = false; S.preview = null; hidePlate();
+    S.sel.unit = null; S.sel.wing = null; S.fireSel = null; S.preview = null; hidePlate(); S.aimL.innerHTML = '';
+    if (S.shopSheet) { try { S.shopSheet.close(); } catch (e) { /* gone */ } }
     clearTimeout(S.idleT);
     var res = TR().apply(S.rs, { kind: 'endTurn' });
     if (!res.ok) { toast(T('tr.reject.' + res.why)); return; }
     var tok = S.tok = {};
-    S.phase = 'play'; S.fast = false; renderAll(); renderCmd();
+    S.phase = 'play'; S.fast = false; S.ghosts = []; renderAll(); renderCmd();
     playEvents(res.events, tok, { mine: true }).then(function () {
       if (!alive(tok)) return;
       S.ds = TR().clone(S.rs); renderAll();
@@ -1002,7 +1285,7 @@
     if (!alive(tok)) return;
     S.phase = 'ai'; S.fast = false; S.ghosts = []; S.spoke = {};
     renderAll(); renderCmd();
-    banner(T('tr.foeTurn'), 'foe', 900);
+    banner(T('tr.foeTurn'), 'foe', 800);
     var lvl = S.meta.opponent || 'veteran', plan = [];
     try { plan = (AI() && AI().plan(S.rs, FOE, lvl)) || []; } catch (e) { console.warn('treasure ai', e); plan = []; }
     var i = 0, t0 = now(), U = UIK();
@@ -1015,17 +1298,20 @@
       var late = now() - t0 > U.aiMaxMs;
       if (inp.kind === 'fire') {
         var c = TR().unit(S.ds, inp.cannon), tp = null; try { tp = TR().targetPoint(S.ds, FOE, inp.target); } catch (e) { tp = null; }
+        if (!tp) { var tu = TR().unit(S.ds, inp.target); if (tu) tp = { x: tu.x, y: tu.y }; }
         if (c && tp && !S.fast && !late) {
           var so = res.events.filter(function (e) { return e.t === 'fire'; })[0];
+          S.aimAngle[c.id] = Math.round(Math.atan2(tp.x - c.x, tp.y - c.y) * 180 / Math.PI); renderTokens();
           S.aimL.innerHTML = ART().overlay([ART().aim({ from: { x: c.x, y: c.y }, to: tp, p: so ? so.p : 50, locked: true, label: (so ? so.p : 50) + '%' })]);
-          return wait(600).then(function () { if (!alive(tok)) return; S.aimL.innerHTML = ''; return playShot(res.events, tok); }).then(function () { if (alive(tok)) { S.ds = TR().clone(S.rs); renderAll(); } return next(); });
+          return wait(550).then(function () { if (!alive(tok)) return; S.aimL.innerHTML = ''; return playShot(res.events, tok); }).then(function () { if (alive(tok)) { S.ds = TR().clone(S.rs); renderAll(); } return next(); });
         }
         return playShot(res.events, tok).then(function () { if (alive(tok)) { S.ds = TR().clone(S.rs); renderAll(); } return next(); });
       }
-      if (inp.kind === 'buy') { playBuy(res.events, FOE); return wait(late ? 60 : 380).then(next); }
+      if (inp.kind === 'buy') { playBuy(res.events, FOE); return wait(late ? 40 : 320).then(next); }
+      if (inp.kind === 'crew') { S.ds = TR().clone(S.rs); renderAll(); return next(); }
       return next();
     }
-    return wait(500).then(next).then(function () {
+    return wait(450).then(next).then(function () {
       if (!alive(tok)) return;
       if (S.rs.over) { S.ds = TR().clone(S.rs); renderAll(); endMatch(); return; }
       if (S.rs.side !== FOE) { startPlayerTurn(); return; }
@@ -1044,14 +1330,16 @@
     S.tok = {};
     S.phase = 'plan'; S.fast = false; S.spoke = {};
     S.ds = TR().clone(S.rs);
+    S.aimAngle = {};
     renderAll(); renderCmd();
-    if (!first) banner(T('tr.yourTurn'), 'mine', 900);
-    // coach marks, once per profile
+    if (!first) banner(T('tr.yourTurn'), 'mine', 800);
+    clearTimeout(S.ghostT);
+    if (S.ghosts && S.ghosts.length) { var gtok = S.tok; S.ghostT = setTimeout(function () { if (S && S.tok === gtok) { S.ghosts = []; renderPlan(); } }, 1800); }
     var G = TR(), rs = S.rs;
-    var eng = rs.units.filter(function (u) { return u.side === ME && G.mobile(u) && G.engaged(rs, u.id) && !G.fresh(rs, u); });
+    var eng = rs.units.filter(function (u) { return u.side === ME && G.mobile(u) && !G.fresh(rs, u) && !G.carrying(u) && inContact(rs, u.id); });
     if (eng.length) coach('contact', 'tr.coach.contact');
     else if (!first) {
-      if (rs.purse[ME] >= 2 && !hints().tr8shop) coach('shop', 'tr.coach.shop');
+      if (shopRows(rs, ME).some(function (r) { return r.pay; }) && !hints().tr8shop2) { hints().tr8shop2 = true; saveP(); showCoach(T('tr.coach.shop')); }
       else if (rs.round >= 2) coach('cannon', 'tr.coach.cannon');
     }
     idleArm();
@@ -1078,9 +1366,9 @@
   function march(grp, tok, o) {
     var moves = grp.filter(function (e) { return e.t === 'move' || e.t === 'retreat'; }), G = TR(), ds = S.ds;
     if (o.foe) moves.forEach(function (e) { if (e.t === 'move' && e.path && e.path.length > 1) S.ghosts.push({ points: e.path, side: FOE }); });
-    var ms = S.fast || instant() ? 0 : (moves.some(function (e) { return e.t === 'move'; }) ? UIK().marchMs : 420);
-    var olds = {};
-    moves.forEach(function (e) { var u = G.unit(ds, e.id); if (u) { olds[e.id] = { x: u.x, y: u.y }; u.x = e.to.x; u.y = e.to.y; } });
+    var anyMove = moves.some(function (e) { return e.t === 'move'; });
+    var ms = S.fast || instant() ? 0 : (anyMove ? UIK().marchMs : 380);
+    moves.forEach(function (e) { var u = G.unit(ds, e.id); if (u) { u.x = e.to.x; u.y = e.to.y; } });
     renderTokens(); renderPlan();
     if (ms > 0 && BC.anim) {
       moves.forEach(function (e) {
@@ -1091,15 +1379,16 @@
         off[off.length - 1] = { x: 0, y: 0 };
         try { BC.anim.walk(d.fig, off, { ms: ms, face: 1, sq: d.size }); } catch (x) { /* anim */ }
       });
-      if (moves.length) sound('dust');
+      if (anyMove) sound('dust');
     }
-    return wait(ms ? ms + 60 : 0).then(function () {
-      if (!alive(tok)) return;
-      var rest = grp.filter(function (e) { return e.t !== 'move' && e.t !== 'retreat'; });
-      var chain = Promise.resolve();
-      rest.forEach(function (e) { chain = chain.then(function () { return one(e, grp, 0, tok, o); }); });
-      return chain;
-    });
+    return wait(ms ? ms + 60 : 0);
+  }
+  function syncUnitFromRs(id) {
+    var G = TR(), ru = G.unit(S.rs, id), ds = S.ds;
+    if (!ru) return null;
+    var du = G.unit(ds, id), cp = G.clone(ru);
+    if (du) { Object.keys(cp).forEach(function (k) { if (k !== 'x' && k !== 'y') du[k] = cp[k]; }); return du; }
+    ds.units.push(cp); return cp;
   }
   /** one non-move event: the state change on the display copy + its little show */
   function one(e, evs, idx, tok, o) {
@@ -1122,6 +1411,20 @@
         if (e.killed) removeUnit(tg, true);
         return null;
       }
+      case 'bounty': {
+        ds.purse[e.side] = e.purse;
+        var bp = bountyAt(e.from);
+        if (bp) floatText(bp.x, bp.y - 34 * S.k, '+' + e.gold, 'gold' + (e.side === ME ? '' : ' foe'), 'gold');
+        if (e.side === ME && bp) coinFly(bp.x, bp.y - 20, e.gold, 'gold');
+        else renderTop();
+        sound('gold');
+        return wait(160);
+      }
+      case 'elixir': {
+        ds.elixir[e.side] = e.elixir;
+        if (e.side === ME) pulse(S.elxTop);
+        return null;
+      }
       case 'enter': {
         var eu = G.unit(ds, e.id), ei = G.island(ds, e.island); if (!eu || !ei) return null;
         var yd = ei.yards[eu.side], from = { x: eu.x, y: eu.y };
@@ -1134,17 +1437,17 @@
         fxFrag(ART().flag({ at: { x: ci.x, y: ci.y }, side: e.side }), 1600);
         sound('banner');
         var nm = T('tr.island.' + e.island);
-        if (BC.field && BC.field.banner) { try { BC.field.banner('tr', null, { text: (e.side === ME ? '🏴 ' : '') + T(e.side === ME ? 'tr.taken' : 'tr.lost', { island: nm }), ms: 1300, cls: 'tr8-b ' + (e.side === ME ? 'mine' : 'foe') }); } catch (x) { /* field */ } }
+        banner(T(e.side === ME ? 'tr.taken' : 'tr.lost', { island: nm }), e.side === ME ? 'mine' : 'foe', 1300);
         var q = quipFor(e); if (q) say(q, e.side);
-        return wait(700);
+        return wait(650);
       }
       case 'surrender': {
         var si = G.island(ds, e.island), gid = null;
         if (si) { ['p1', 'p2'].forEach(function (sd) { if (si.guards[sd] > 0 && S.dom['gate:' + si.id + ':' + sd]) gid = 'gate:' + si.id + ':' + sd; }); }
         var sq = quipFor(e, { gateId: gid }); if (sq) say(sq, 'npc');
         if (si) { var gs = gid ? si.gates[gid.split(':')[2]] : si; fxFrag(ART().flag({ at: { x: gs.x, y: gs.y }, white: true }), 1600); }
-        if (e.guards > 0) floatText(px(si ? si.x : 300, si ? si.y : 500).x, px(si ? si.x : 300, si ? si.y : 500).y - 30, T('tr.guardsGo'), 'npc');
-        return wait(400);
+        if (e.guards > 0 && si) floatText(px(si.x, si.y).x, px(si.x, si.y).y - 30, T('tr.guardsGo'), 'npc');
+        return wait(380);
       }
       case 'load': {
         var lu = G.unit(ds, e.id), li = G.island(ds, e.island);
@@ -1152,7 +1455,7 @@
         if (li) li.gold = e.left;
         renderGround();
         d = S.dom[e.id];
-        if (d) floatText(d.cx, d.cy - d.size * 0.6, '+' + e.gold + ' 💰', lu && lu.side === ME ? 'gold' : 'foe');
+        if (d) floatText(d.cx, d.cy - d.size * 0.8, '+' + e.gold, 'gold' + (lu && lu.side === ME ? '' : ' foe'), 'gold');
         if (lu && lu.side === ME) coach('gold', 'tr.coach.gold');
         sound('gold');
         return wait(260);
@@ -1162,11 +1465,11 @@
         if (uu) uu.gold = 0;
         ds.purse[sd0] = e.purse; ds.banked[sd0] = (ds.banked[sd0] || 0) + e.gold;
         d = S.dom[e.id];
-        if (d) { floatText(d.cx, d.cy - d.size * 0.6, T('tr.unload', { n: e.gold }), sd0 === ME ? 'gold' : 'foe'); if (sd0 === ME) coinFly(d.el, e.gold); }
+        if (d) { floatText(d.cx, d.cy - d.size * 0.8, T('tr.unload', { n: e.gold }), 'gold' + (sd0 === ME ? '' : ' foe'), 'gold'); if (sd0 === ME) coinFly(d.cx, d.cy - d.size * 0.4, e.gold, 'gold'); }
         sound('gold');
         var uq = quipFor(e, { first: first }); if (uq) { S.banked0[sd0] = 1; say(uq, sd0); }
         renderCmd();
-        return wait(320);
+        return wait(340);
       }
       case 'drop': {
         ds.sacks = ds.sacks || []; ds.sacks.push({ id: e.sack.id, x: e.sack.x, y: e.sack.y, gold: e.sack.gold });
@@ -1177,98 +1480,135 @@
       case 'pickup': {
         ds.sacks = (ds.sacks || []).filter(function (s) { return s.id !== e.sack; });
         var pu = G.unit(ds, e.id); if (pu) pu.gold = (pu.gold || 0) + e.gold;
-        d = S.dom[e.id]; if (d) floatText(d.cx, d.cy - d.size * 0.6, T('tr.pickup'), pu && pu.side === ME ? 'gold' : 'foe');
+        d = S.dom[e.id]; if (d) floatText(d.cx, d.cy - d.size * 0.8, T('tr.pickup'), 'gold' + (pu && pu.side === ME ? '' : ' foe'), 'gold');
         var pq = quipFor(e); if (pq) say(pq);
         sound('gold');
         return null;
       }
       case 'wreck': {
-        var wc = G.unit(ds, e.cart), at = wc ? { x: wc.x, y: wc.y } : null;
+        var wc = G.unit(ds, e.cart), at = e.at || (wc ? { x: wc.x, y: wc.y } : null);
         if (wc) removeUnit(e.cart, true);
-        var crew = G.unit(S.rs, e.crewId);
-        if (crew && !G.unit(ds, e.crewId)) ds.units.push(G.clone(crew));
-        if (at) { var wp = px(at.x, at.y); floatText(wp.x, wp.y - 30, T('tr.wreck'), 'foe'); }
+        (e.crew || (e.crewId ? [e.crewId] : [])).forEach(function (id) { syncUnitFromRs(id); });
+        if (at) { var wp = px(at.x, at.y); floatText(wp.x, wp.y - 34, T('tr.wreck'), e.side === ME ? 'foe' : 'gold'); }
         renderTokens();
+        (e.crew || []).forEach(function (id, k) { var dc = S.dom[id]; if (dc && BC.anim && !S.fast) { try { BC.anim.deploy(dc.fig, { ms: 420, sq: dc.size, layer: S.fx, at: { x: dc.cx, y: dc.cy + dc.size * 0.3 }, delay: k * 70 }); } catch (x) { /* anim */ } } });
         var wq = quipFor(e); if (wq) say(wq);
-        return wait(300);
+        sound('hit');
+        return wait(360);
       }
-      case 'cannonTaken': {
-        var cu = G.unit(ds, e.id); if (cu) cu.side = e.to;
+      case 'cannonWreck': {
+        var cw = G.unit(ds, e.cannon), cat = e.at || (cw ? { x: cw.x, y: cw.y } : null);
+        if (cw) removeUnit(e.cannon, true);
+        (e.freed || []).forEach(function (id) { syncUnitFromRs(id); });
         renderTokens();
-        d = S.dom[e.id]; if (d) floatText(d.cx, d.cy - d.size * 0.6, T('tr.cannonTaken'), e.to === ME ? 'gold' : 'foe');
-        var cq = quipFor(e); if (cq) say(cq, e.to);
-        return wait(300);
+        if (cat) { var cp = px(cat.x, cat.y); fxFrag(ART().impact({ at: cat, kind: 'hit' }), 900); floatText(cp.x, cp.y - 34, T('tr.cannonWreck'), e.side === ME ? 'foe' : 'gold'); }
+        var cq = quipFor(e, { speaker: (e.freed || [])[0] || nearestUnit(cat || { x: 300, y: 500 }, 200, e.side === ME ? FOE : ME) }); if (cq) say(cq);
+        sound('hit');
+        return wait(380);
+      }
+      case 'anchored': case 'silenced': {
+        var an = G.unit(ds, e.cannon);
+        renderTokens();
+        d = S.dom[e.cannon];
+        if (d) floatText(d.cx, d.cy - d.size * 0.9, T('tr.state.' + e.t), e.side === ME ? 'foe' : 'npc');
+        var sp = (e.gunners || []).filter(function (id) { return S.dom[id]; })[0];
+        var aq = quipFor(e, { speaker: e.t === 'anchored' ? sp : null }); if (aq) say(aq, e.side);
+        void an;
+        return wait(240);
+      }
+      case 'crew': {
+        if (e.id) syncUnitFromRs(e.id);
+        if (e.cannon) syncUnitFromRs(e.cannon);
+        renderTokens();
+        return null;
       }
       case 'campHit': {
         if (ds.camps[e.side]) ds.camps[e.side].hp = e.hp;
         d = S.dom[e.side + ':K'];
-        if (d) { floatText(d.cx, d.cy - d.size, '−1 ❤', 'dmg'); if (BC.anim) { try { BC.anim.hit(d.fig, { sq: d.size }); } catch (x) { /* anim */ } } }
+        if (d) { floatText(d.cx, d.cy - d.size, '−1', 'dmg'); if (BC.anim) { try { BC.anim.hit(d.fig, { sq: d.size }); } catch (x) { /* anim */ } } }
         try { BC.field.shake && BC.field.shake(4, 180); } catch (x) { /* field */ }
         sound('hit');
         var hq = quipFor(e); if (hq) say(hq, e.side);
-        renderTop();
-        return wait(400);
+        renderTop(); pulse(S.campEl);
+        return wait(380);
       }
-      case 'walls': renderGround(true); banner(T('tr.walls'), 'warn', 1500); sound('banner'); var wq2 = quipFor(e); if (wq2) say(wq2, ME); return wait(600);
-      case 'drums': banner(T('tr.drums'), 'warn', 1500); sound('banner'); return wait(600);
-      case 'overtime': banner(T('tr.overtime'), 'warn', 1500); sound('banner'); return wait(600);
-      case 'turnStart': S.spoke = {}; return null;
+      case 'walls': renderGround(true); banner(T('tr.walls'), 'warn', 1400); sound('banner'); var wq2 = quipFor(e); if (wq2) say(wq2, ME); return wait(560);
+      case 'drums': banner(T('tr.drums'), 'warn', 1400); sound('banner'); return wait(560);
+      case 'overtime': banner(T('tr.overtime'), 'warn', 1400); sound('banner'); return wait(560);
+      case 'turnStart': S.spoke = {}; if (e.gold != null) ds.purse[e.side] = e.gold; if (e.elixir != null) ds.elixir[e.side] = e.elixir; return null;
       case 'buy': return null;
       case 'over': return null;
     }
     return null;
   }
-  function nearestUnit(pt, R) {
+  /** where a bounty was earned: the killed unit's last spot (it may be gone already), a gate, a Camp */
+  function bountyAt(from) {
+    if (!from) return null;
+    var d = S.dom[dispId(from, S.shotSide)] || S.dom[from];
+    if (d) return { x: d.cx, y: d.cy };
+    var G = TR(), m = /^gate:([a-z]+)/.exec(from);
+    if (m) { var isl = G.island(S.ds, m[1]); if (isl) return px(isl.x, isl.y); }
+    if (S.lastDead && S.lastDead[from]) return S.lastDead[from];
+    return null;
+  }
+  function nearestUnit(pt, R, side) {
     var best = null, bd = R || 9999;
-    S.ds.units.forEach(function (u) { var dx = u.x - pt.x, dy = u.y - pt.y, dd = Math.sqrt(dx * dx + dy * dy); if (dd < bd && S.dom[u.id]) { bd = dd; best = u.id; } });
+    S.ds.units.forEach(function (u) { if (side && u.side !== side) return; var dd = dist(u, pt); if (dd < bd && S.dom[u.id]) { bd = dd; best = u.id; } });
     return best;
   }
   function removeUnit(id, anim) {
     var ds = S.ds, d = S.dom[id];
     ds.units = ds.units.filter(function (u) { return u.id !== id; });
     if (!d) return;
+    S.lastDead = S.lastDead || {}; S.lastDead[id] = { x: d.cx, y: d.cy };
     if (anim && !d.ko && BC.anim && !S.fast) {
       d.dying = true;
       try { BC.anim.ko(d.fig, { sq: d.size, away: 1 }); } catch (e) { /* anim */ }
       setTimeout(function () { if (d.el.parentNode) d.el.parentNode.removeChild(d.el); if (S && S.dom[id] === d) delete S.dom[id]; }, 520);
+    } else if (d.ko && !S.fast) {
+      d.dying = true;
+      setTimeout(function () { if (d.el.parentNode) d.el.parentNode.removeChild(d.el); if (S && S.dom[id] === d) delete S.dom[id]; }, 420);
     } else {
       if (d.el.parentNode) d.el.parentNode.removeChild(d.el);
       delete S.dom[id];
     }
   }
-  /** one fight: BC.field's dice over the two tokens (the Classic beat sheet for big fights, else the real-time one), BC.anim on
-      the figures (the lunge at the impact, the hit / K.O. at the result), the joiners pulse; then the casualties apply */
+  /** one fight: BC.field's two d20 over the fighters (both rolls, both bonuses, the totals, the result word; ≤ 2.5 s, a tap
+      skips), BC.anim on the figures (the lunge at the impact, the hit / K.O. at the result), the helpers pulse; the casualty
+      events that follow apply the losses */
   function playFight(e, evs, idx, tok) {
-    var first = !S.fought; S.fought = true;
-    var big = isBig(e, first), mode = big ? 'classic' : 'rt', Fd = BC.field;
-    var q = quipFor(e);
+    S.fought = true;
+    var Fd = BC.field, q = quipFor(e), U = UIK();
+    var defId = dispId(e.def, e.attSide);
     if (!Fd || !Fd.fight || S.fast || instant() || typeof document === 'undefined') { if (q) say(q); return null; }
-    var k = mode === 'rt' ? 1 : Math.max(0.35, speedK() || 1);
-    var tl = null; try { tl = Fd._.timeline(mode, reduced(), false, 0); } catch (x) { tl = null; }
-    tl = tl || { impact: 1240, result: 1320, end: 2400 };
-    var impact = Math.round(tl.impact * k), result = Math.round(tl.result * k);
-    var dA = S.dom[e.att], dD = S.dom[e.def];
+    var tl = null; try { tl = Fd._.timeline('rt', reduced(), false, U.fightMs); } catch (x) { tl = null; }
+    tl = tl || { impact: 1190, result: 1260, end: U.fightMs };
+    var dA = S.dom[e.att], dD = S.dom[defId];
     var joins = (e.joinA || []).concat(e.joinD || []);
     joins.forEach(function (id) { var dj = S.dom[id]; if (dj) dj.el.classList.add('tr-join'); });
+    if (dA) dA.el.classList.add('tr-fighting'); if (dD) dD.el.classList.add('tr-fighting');
     if (BC.anim && dA) {
       var vx = dD ? dD.cx - dA.cx : 0, vy = dD ? dD.cy - dA.cy : -1, L = Math.sqrt(vx * vx + vy * vy) || 1;
-      try { BC.anim.attack(dA.fig, dD ? dD.fig : null, 'melee', { contactAt: impact, vec: { x: vx / L, y: vy / L }, sq: dA.size }); } catch (x) { /* anim */ }
+      try { BC.anim.attack(dA.fig, dD ? dD.fig : null, 'melee', { contactAt: tl.impact, vec: { x: vx / L, y: vy / L }, sq: dA.size }); } catch (x) { /* anim */ }
     }
     var tRes = setTimeout(function () {
       if (!S || S.fast) return;
       var A2 = BC.anim; if (!A2) return;
-      (e.killedDef || []).concat(e.killedAtt || []).forEach(function (id) { var dk = S.dom[id]; if (dk) { dk.ko = true; try { A2.ko(dk.fig, { sq: dk.size, away: 1 }); } catch (x) { /* anim */ } } });
-      var hurt = e.winner === 'att' ? dD : dA;
+      (e.killedDef || []).concat(e.killedAtt || []).forEach(function (id) { var dk = S.dom[dispId(id, e.attSide)] || S.dom[id]; if (dk) { dk.ko = true; try { A2.ko(dk.fig, { sq: dk.size, away: 1 }); } catch (x) { /* anim */ } } });
+      var hurt = (e.result || e.winner) === 'att' ? dD : dA;
       if (hurt && !hurt.ko) { try { A2.hit(hurt.fig, { sq: hurt.size }); } catch (x) { /* anim */ } }
-    }, result);
+    }, tl.result);
     var pr = null;
-    try { pr = Fd.fight(fightView(e), { mode: mode, speedK: k, figs: false, quips: false, state: S.V.state }); } catch (x) { pr = null; }
-    return skippable(pr || wait(tl.end * k)).then(function () {
+    S.pair = [e.att, defId];
+    try { pr = Fd.fight(fightView(e), { mode: 'rt', lockMs: U.fightMs, figs: false, quips: false, state: S.V.state }); } catch (x) { pr = null; }
+    S.pair = null;
+    return skippable(pr || wait(tl.end)).then(function () {
       clearTimeout(tRes);
       joins.forEach(function (id) { var dj = S.dom[id]; if (dj) dj.el.classList.remove('tr-join'); });
+      if (dA) dA.el.classList.remove('tr-fighting'); if (dD) dD.el.classList.remove('tr-fighting');
       if (!alive(tok)) return;
       if (q) say(q);
-      return wait(120);
+      return wait(90);
     });
   }
 
@@ -1280,32 +1620,37 @@
     clearTimeout(S.bannerT);
     S.bannerT = setTimeout(function () { if (S && S.banner === b) b.className = 'tr-banner'; }, S.fast ? 300 : (ms || 1200));
   }
-  function coach(key, textKey, now0) {
+  function coach(key, textKey) {
     if (!S) return;
     var hs = hints(), hk = 'tr8' + key;
     if (hs[hk]) return;
     hs[hk] = true; saveP();
-    showCoach(T(textKey), now0);
+    showCoach(T(textKey));
+  }
+  /** the first touch of your turn clears the stage: the turn banner, the coach line, the enemy's faint trails */
+  function quiet() {
+    if (!S) return;
+    clearTimeout(S.bannerT); S.banner.className = 'tr-banner';
+    clearTimeout(S.coachT); S.coach.classList.remove('on');
+    if (S.ghosts && S.ghosts.length) { S.ghosts = []; renderPlan(); }
   }
   function showCoach(text) {
     if (!S) return;
     S.coach.textContent = text; S.coach.classList.add('on');
     clearTimeout(S.coachT);
-    S.coachT = setTimeout(function () { if (S) S.coach.classList.remove('on'); }, 4600);
+    S.coachT = setTimeout(function () { if (S) S.coach.classList.remove('on'); }, 4200);
   }
   function idleArm() {
     if (!S) return;
     clearTimeout(S.idleT);
     if (S.phase !== 'plan') return;
-    var U = UIK(), first = true;
+    var U = UIK();
     function fire() {
       if (!S || S.phase !== 'plan') return;
-      if (now() - S.lastInput >= U.idleHintMs - 50 && !S.ptr) showCoach(T('tr.idle'));
+      if (now() - S.lastInput >= U.idleHintMs - 50 && !S.ptr && !document.querySelector('.layer:not(.out)')) showCoach(T('tr.idle'));
       S.idleT = setTimeout(fire, U.idleEveryMs);
-      first = false;
     }
     S.idleT = setTimeout(fire, U.idleHintMs);
-    void first;
   }
 
   /* ---------------------------------------------------------------- the character card (double-tap) */
@@ -1319,17 +1664,21 @@
     if (ent.kind === 'unit') {
       var u = G.unit(S.ds, id);
       if (u) {
-        lines.push(T('tr.card.squad') + ' · ' + T('tr.type.' + u.type));
-        if (u.type !== 'cannon') lines.push(T('tr.card.men', { n: G.men(u) }));
+        lines.push(T('tr.unit.' + u.type));
+        lines.push(T('tr.card.hp', { n: u.hp, max: hpMax(u.type) }));
         if (u.gold > 0) lines.push(T('tr.card.gold', { n: u.gold }));
+        if (u.type === 'cannon') lines.push(T('tr.state.' + G.cannonState(S.ds, u)));
+        if (u.type === 'cart') lines.push(T('tr.card.cart'));
+        if (u.type === 'gunner') lines.push(T('tr.card.gunner'));
         if (u.type === 'cannon' && G.canFire(S.rs, id) === 'reload') lines.push(T('tr.reload'));
       }
     } else if (ent.kind === 'general') {
-      lines.push(T('tr.card.general') + ' · ' + T('tr.campHp', { hp: S.ds.camps[ent.side].hp }));
+      lines.push(T('tr.card.general'));
+      lines.push(T('tr.campHp', { hp: S.ds.camps[ent.side].hp }));
     } else if (ent.kind === 'gate') {
       var isl = G.island(S.ds, ent.island);
       lines.push(T('tr.island.' + ent.island));
-      if (isl) lines.push(T('tr.card.guards', { n: isl.guards[ent.facing] || 0 }));
+      if (isl) { lines.push(T('tr.card.guards', { n: isl.guards[ent.facing] || 0 })); lines.push(T('tr.card.isleGold', { n: isl.gold })); }
     }
     if (lines.length) {
       var box = h('div.tr-cc-extra', { 'data-testid': 'tr-cc-extra' });
@@ -1339,19 +1688,7 @@
     return sh;
   }
 
-  /* ---------------------------------------------------------------- surrender, quit, the end */
-  function confirmSurrender() {
-    if (!S || S.rs.over) return;
-    var sh = ui().sheet({ cls: 'rt-sheet.tr-sheet', testid: 'tr-surrender' });
-    sh.body.appendChild(h('h2.sheet-title.stroke', T('rt.surrender')));
-    sh.body.appendChild(h('div.rt-sheet-row',
-      ui().btn('dark', T('rt.surrenderNo'), function () { sh.close(); }),
-      ui().btn('orange', T('rt.surrenderYes'), function () {
-        sh.close(); if (!S || S.rs.over) return;
-        TR().apply(S.rs, { kind: 'surrender', side: ME });
-        S.ds = TR().clone(S.rs); endMatch();
-      }, { 'data-testid': 'tr-surrender-yes' })));
-  }
+  /* ---------------------------------------------------------------- quit, the end */
   function quit() {
     if (!S) return;
     var rs = S.rs, meta = S.meta;
@@ -1368,7 +1705,7 @@
     var rs = S.rs, o = rs.over || {}, won = o.winner === ME, fast = instant();
     var tok = S.tok = {};
     var txt = T('tr.reason.' + (o.reason || 'surrender'));
-    banner((won ? '🏆 ' : '') + txt, won ? 'win' : (o.winner ? 'loss' : 'draw'), 2600);
+    banner(txt, won ? 'win' : (o.winner ? 'loss' : 'draw'), 2600);
     sound(won ? 'banner' : 'tap');
     if (BC.anim && o.winner) {
       var figs = [];
@@ -1388,25 +1725,38 @@
     }, fast ? 200 : (o.reason === 'surrender' ? 900 : 2400));
   }
 
-  /* ---------------------------------------------------------------- «Как играть в Сокровища» (first match + ☰) */
+  /* ---------------------------------------------------------------- «Как играть в Сокровища» (first match + ☰): five short lines */
+  var HOWTO = [['wing', 'tr.howto.1'], ['gold', 'tr.howto.2'], ['shop', 'tr.howto.3'], ['cannon', 'tr.howto.4'], ['dice', 'tr.howto.5']];
+  function howtoPic(kind, side, ar) {
+    var a = ART();
+    if (kind === 'wing') return a.figure({ type: 'horse', side: side, army: ar, size: 44 });
+    if (kind === 'gold') return icon('gold', 30);
+    if (kind === 'shop') return icon('elixir', 30);
+    if (kind === 'cannon') return a.figure({ type: 'cannon', side: side, army: ar, size: 44 });
+    return '<span class="tr-howto-die">20</span>';
+  }
   function howtoNode() {
-    var D = K(), mini = h('div.tr-howto-mini', { 'aria-hidden': 'true' });
-    try { mini.innerHTML = ART().field({ theme: 'day', grid: false }); } catch (e) { /* art */ }
+    var D = K(), ar = (S && S.rs && S.rs.cfg.armies.p1) || 'tokugawa';
     var list = h('ol.tr-howto-l');
-    for (var i = 1; i <= 6; i++) list.appendChild(h('li', T('tr.howto.' + i, { hp: (D.HP || {}).camp || 5, n: (D.TURNS || {}).limit || 17 })));
-    return h('div.tr-howto', { 'data-testid': 'tr-howto' }, mini, list);
+    HOWTO.forEach(function (x) {
+      var pic = h('span.tr-howto-pic', { 'aria-hidden': 'true' }); pic.innerHTML = howtoPic(x[0], 'p1', ar);
+      list.appendChild(h('li', pic, h('span.tr-howto-t', T(x[1], { hp: (D.HP || {}).camp || 3, n: (D.TURNS || {}).limit || 17 }))));
+    });
+    return h('div.tr-howto', { 'data-testid': 'tr-howto' }, list, h('p.tr-howto-win', T('tr.howto.win', { hp: (D.HP || {}).camp || 3, n: (D.TURNS || {}).limit || 17 })));
   }
   function howto(first) {
     if (typeof document === 'undefined' || !ui() || !ui().sheet) return null;
     var sh = ui().sheet({ cls: 'rt-sheet.tr-sheet.tr-howto-sheet', testid: 'tr-howto-sheet', onClose: function () { if (first && S) { firstWords(); setTimeout(function () { if (S && S.phase === 'plan') coach('wing', 'tr.coach.wing'); }, 400); } } });
-    sh.body.appendChild(h('h2.sheet-title.stroke', T('tr.howto.title')));
+    sh.body.appendChild(h('h2.sheet-title', T('tr.howto.title')));
     sh.body.appendChild(howtoNode());
     sh.body.appendChild(h('div.rt-sheet-row', ui().btn('orange', T(first ? 'tr.howto.ok' : 'btn.resume'), function () { sh.close(); }, { 'data-testid': 'tr-howto-ok' })));
     return sh;
   }
 
-  return { treasureui: { screen: screen, howto: howto, _: { fit: fit, toStage: toStage, fromStage: fromStage, aimMap: aimMap, snapTarget: snapTarget, liveP: liveP,
-    nearestWing: nearestWing, wingIds: wingIds, fightView: fightView, isBig: isBig, quipFor: quipFor, resultState: resultState, densify: densify, clsOfSlot: clsOfSlot,
-    CHIPS: CHIPS, SHOP: SHOP, WINGS: WINGS, UIK: UIK, howtoNode: howtoNode,
-    S: function () { return S; }, act: function (inp) { return act(inp); }, endTurn: function () { endTurn(); }, skip: function () { skip(); }, openCard: function (id) { var d = S && S.dom[id]; return d ? openCard(d.e) : null; } } } };
+  return { treasureui: { screen: screen, howto: howto, buySheet: function (t) { return buySheet(t); }, _: { fit: fit, toStage: toStage, fromStage: fromStage, aimMap: aimMap,
+    snapTarget: snapTarget, liveP: liveP, nearestWing: nearestWing, wingIds: wingIds, typeCounts: typeCounts, inContact: inContact, tokenOpts: tokenOpts, hpMax: hpMax,
+    fightView: fightView, quipFor: quipFor, shopRows: shopRows, resultState: resultState, densify: densify, clsOfSlot: clsOfSlot, dispId: dispId, icon: icon,
+    TYPES: TYPES, SHOP: SHOP, WINGS: WINGS, UIK: UIK, howtoNode: howtoNode, HOWTO: HOWTO,
+    S: function () { return S; }, act: function (inp) { return act(inp); }, endTurn: function () { endTurn(); }, skip: function () { skip(); },
+    openCard: function (id) { var d = S && S.dom[id]; return d ? openCard(d.e) : null; } } } };
 });

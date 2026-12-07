@@ -689,7 +689,7 @@
   // V8 «Сокровища» / Treasure: event lines (contract §13). [EN, RU] × 3 per event; RU ≤ 42, EN ≤ 46, RU has no Latin.
   // The irony doubles as a rule reminder (a miss at 80 %, a win at long odds, the spear wall, the far guards leaving).
   // ---------------------------------------------------------------------------------------------------------------
-  var TR_EVENTS = ['missHigh', 'winLow', 'nat20', 'nat1', 'cannonTaken', 'cartWreck', 'guardsSurrender', 'spearWall', 'sackDrop',
+  var TR_EVENTS = ['missHigh', 'winLow', 'nat20', 'nat1', 'cannonWreck', 'silenced', 'anchored', 'cartWreck', 'guardsSurrender', 'spearWall', 'sackDrop',
     'sackPick', 'castleTaken', 'walls', 'firstGold', 'campHit'];
   var TREASURE = {
     missHigh: [['Eighty percent. He trusted the other twenty.', 'Восемьдесят процентов. Поверил двадцати.'],
@@ -704,9 +704,15 @@
     nat1: [['Never speak of this.', 'Об этом ни слова.'],
       ['My sandal came off. Honest.', 'У меня слетела сандалия. Честно.'],
       ['One. The loneliest number.', 'Единица. Самое одинокое число.']],
-    cannonTaken: [['Thank you for the cannon.', 'Спасибо за пушку.'],
-      ['It\'s ours now. Same ball.', 'Теперь наша. Ядра те же.'],
-      ['Who left this lying around?', 'Кто это тут бросил без присмотра?']],
+    cannonWreck: [['That cannon owed us money anyway.', 'Эта пушка и так была нам должна.'],
+      ['Scrap metal. Lovely scrap metal.', 'Металлолом. Чудесный металлолом.'],
+      ['No more booms from that one.', 'Эта больше не бабахнет.']],
+    silenced: [['Nobody home at the cannon.', 'У пушки никого. Тишина.'],
+      ['The gun is quiet. Suspiciously.', 'Пушка молчит. Подозрительно.'],
+      ['A cannon with no crew is a bench.', 'Пушка без расчёта — это скамейка.']],
+    anchored: [['Alone at the gun. I fire, I don\'t push.', 'Я один. Стреляю, но не толкаю.'],
+      ['Half a crew. Full attitude.', 'Полрасчёта. Полный характер.'],
+      ['This gun stays here. So do I.', 'Пушка стоит тут. И я тоже.']],
     cartWreck: [['Walk. The oxen insist.', 'Пешком. Волы настаивают.'],
       ['The cart retires. We don\'t.', 'Повозка всё. Мы — нет.'],
       ['Nobody insured the wheels.', 'Колёса никто не страховал.']],

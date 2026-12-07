@@ -1,0 +1,214 @@
+/* V8 «Сокровища» / Treasure screen (js/ui-treasure.js + css/treasure.css) after owner correction #1 (Addenda A–C): the pure
+ * helpers the screen is built on — the phone / desktop fit, stage ↔ engine coordinates, the slingshot aim, wing selection
+ * (gunners never, cannons only with the cannon filter and a full crew, fresh / carrying / in-contact units left out of a plain
+ * march), token options (gunners drawn as infantry, a cart shows its 4 faces, a cannon without a built-in gunner), the shop rows
+ * (gold first, elixir when gold is short), the fight view (both d20 faces, the bonuses), the ironic lines per event, the results
+ * state — and that the strings exist in EN and RU (no Latin letters in RU), the event lines are short, and the files are wired. */
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const BASE = require('./load.js');
+const TR = BASE.treasure;
+
+const ROOT = path.join(__dirname, '..');
+const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
+function fresh(file, key, BCns) {
+  const p = require.resolve(path.join(ROOT, file)), keep = require.cache[p], gWas = global.BC;
+  delete require.cache[p]; global.BC = BCns;
+  try { return require(p)[key]; } finally {
+    if (keep) require.cache[p] = keep; else delete require.cache[p];
+    if (gWas === undefined) delete global.BC; else global.BC = gWas;
+  }
+}
+function ns(lang) {
+  const G = Object.assign({}, BASE);
+  G.app = { settings: {}, progress: { hints: {} }, sound() {}, toast() {}, reducedMotion: () => false };
+  G.ui = { T: (k, v) => { BASE.setLang(lang || 'en'); return BASE.t(k, v); }, lang: () => lang || 'en' };
+  return G;
+}
+const UI = fresh('js/ui-treasure.js', 'treasureui', ns('ru'));
+const X = UI._;
+const RU = BASE.i18n.DICT.ru, EN = BASE.i18n.DICT.en;
+const K = BASE.data.TREASURE_V8;
+const mk = (seed) => TR.create({ seed: seed || 5, armies: { p1: 'tokugawa', p2: 'maurya' }, ai: { p1: null, p2: 'veteran' }, human: ['p1'] });
+
+test('V8 UI 1: fit — phone keeps the field tall with a compact top bar and a thumb-zone command bar; desktop puts a side panel', () => {
+  const ph = X.fit(390, 844);
+  assert.equal(ph.desk, false); assert.equal(ph.low, false);
+  assert.ok(ph.top <= 52 && ph.cmd <= 140, 'compact bars');
+  assert.ok(ph.stageH >= 0.75 * 844 - ph.top, 'the field covers most of the phone');
+  assert.ok(ph.stageW <= 390, 'no horizontal overflow');
+  const lo = X.fit(360, 640);
+  assert.equal(lo.low, true); assert.ok(lo.cmd < ph.cmd && lo.stageW <= 360);
+  const dk = X.fit(1280, 720);
+  assert.equal(dk.desk, true); assert.equal(dk.cmd, 0); assert.ok(dk.side >= 280);
+  assert.ok(dk.stageW + dk.side + 40 <= 1280 && dk.stageH <= 720 - dk.top);
+});
+
+test('V8 UI 2: stage ↔ engine coordinates round-trip; y = 0 (p1 base) is the bottom of the screen', () => {
+  const s = 6.3;
+  assert.deepEqual(X.toStage(0, 0, 10), { x: 0, y: 1000 });
+  assert.deepEqual(X.toStage(600, 1000, 10), { x: 600, y: 0 });
+  for (const [x, y] of [[300, 500], [90, 435], [512, 61]]) {
+    const p = X.toStage(x, y, s), b = X.fromStage(p.x, p.y, s);
+    assert.ok(Math.abs(b.x - x) <= 1 && Math.abs(b.y - y) <= 1);
+  }
+  assert.deepEqual(X.fromStage(-50, 9999, s), { x: 0, y: 0 }, 'clamped onto the field');
+});
+
+test('V8 UI 3: the slingshot — pulling back (down for p1) shoots forward; a short pull is not a shot; the snap picks the nearest target', () => {
+  const from = { x: 300, y: 100 };
+  const m = X.aimMap(0, 120, 'p1', from);
+  assert.equal(m.ok, true); assert.ok(m.to.y > from.y + 100, 'forward = up the field');
+  assert.ok(Math.abs(m.to.x - from.x) < 2);
+  const r = X.aimMap(-60, 120, 'p1', from); assert.ok(r.to.x > from.x, 'pull left → shot to the right');
+  assert.equal(X.aimMap(0, 2, 'p1', from).ok, false, 'a tiny pull is no shot');
+  const longer = X.aimMap(0, 200, 'p1', from); assert.ok(longer.range >= m.range, 'a longer pull reaches further');
+  const p2 = X.aimMap(0, -120, 'p2', { x: 300, y: 900 }); assert.ok(p2.to.y < 900, 'p2 shoots down the field');
+  const list = [{ target: 'a', x: 100, y: 400 }, { target: 'b', x: 300, y: 420 }];
+  assert.equal(X.snapTarget(list, { x: 290, y: 410 }, 60).target, 'b');
+  assert.equal(X.snapTarget(list, { x: 500, y: 900 }, 60), null);
+  assert.ok(X.liveP(100) > X.liveP(500), 'closer is surer');
+  assert.equal(X.liveP(99999), 0);
+});
+
+test('V8 UI 4: wing selection — no gunners, cannons only with the cannon filter, fresh units stay out', () => {
+  const rs = mk(5);
+  for (const w of ['L', 'C', 'R']) {
+    const s = X.wingIds(rs, 'p1', w, 'all');
+    assert.ok(s.ids.length > 0, 'wing ' + w + ' has troops');
+    assert.ok(s.ids.every(id => { const u = TR.unit(rs, id); return u.type !== 'gunner' && u.type !== 'cannon'; }), 'no gunner / cannon in a plain wing pick');
+  }
+  const cn = X.wingIds(rs, 'p1', 'L', 'cannon');
+  assert.deepEqual(cn.ids.map(id => TR.unit(rs, id).type), ['cannon'], 'the cannon filter takes the crewed cannon');
+  const tc = X.typeCounts(rs, 'p1', 'L');
+  assert.equal(tc.cannon, 1); assert.equal(tc.all, tc.cart + tc.horse + tc.foot);
+  // a gold carrier stays out of a march
+  const h = rs.units.find(u => u.side === 'p1' && u.type === 'horse' && u.wing === 'C');
+  h.gold = 3;
+  assert.ok(!X.wingIds(rs, 'p1', 'C', 'all').ids.includes(h.id));
+  h.gold = 0;
+  // an enemy next to a unit: out of a plain march, in for an attack drag
+  const f = rs.units.find(u => u.side === 'p1' && u.type === 'foot' && u.wing === 'C');
+  const e = rs.units.find(u => u.side === 'p2' && u.type === 'foot');
+  e.x = f.x; e.y = f.y + 60;
+  assert.equal(X.inContact(rs, f.id), true);
+  const plain = X.wingIds(rs, 'p1', 'C', 'all'), att = X.wingIds(rs, 'p1', 'C', 'all', true);
+  assert.ok(!plain.ids.includes(f.id) && plain.contact >= 1); assert.ok(att.ids.includes(f.id));
+});
+
+test('V8 UI 5: token options — gunners as infantry with their art, a cart with its 4 faces, a cannon without a built-in gunner', () => {
+  const rs = mk(5);
+  const g = rs.units.find(u => u.type === 'gunner'), c = rs.units.find(u => u.type === 'cannon'), ct = rs.units.find(u => u.type === 'cart');
+  const og = X.tokenOpts(g); assert.equal(og.type, 'foot'); assert.equal(og.hpMax, K.HP.gunner || 1);
+  if (g.art) assert.ok(/assets\/cut\//.test(og.art));
+  const oc = X.tokenOpts(c, { angle: 12.4 }); assert.equal(oc.gunner, false); assert.equal(oc.angle, 12); assert.equal(oc.hpMax, X.hpMax('cannon'));
+  const ot = X.tokenOpts(ct); assert.equal(ot.type, 'cart'); assert.equal(ot.crew.length, 4); assert.equal(ot.men, 4);
+  assert.equal(X.hpMax('horse'), K.HP.rider || 2); assert.equal(X.hpMax('cart'), K.HP.cart || 4);
+  const svg = BASE.art8 ? BASE.art8.token(og) : null; void svg;
+});
+
+test('V8 UI 6: shop rows — a tap pays gold when it can, elixir when gold is short, nothing when both are short', () => {
+  const rs = mk(5);
+  rs.purse.p1 = 10; rs.elixir.p1 = 0;
+  let r = X.shopRows(rs, 'p1');
+  assert.deepEqual(r.map(x => x.unit).sort(), ['cannon', 'cart', 'foot', 'horse']);
+  assert.equal(r.find(x => x.unit === 'foot').pay, 'gold');
+  rs.purse.p1 = 0; rs.elixir.p1 = K.PRICE_ELIXIR.horse;
+  r = X.shopRows(rs, 'p1');
+  assert.equal(r.find(x => x.unit === 'horse').pay, 'elixir');
+  assert.equal(r.find(x => x.unit === 'cannon').pay, null);
+  assert.equal(r.find(x => x.unit === 'cannon').why, 'gold');
+  r.forEach(x => { assert.equal(typeof x.price, 'number'); assert.equal(typeof x.priceElixir, 'number'); assert.ok(x.priceElixir > x.price, 'elixir is the rarer route'); });
+});
+
+test('V8 UI 7: fightView — both d20 faces and totals, the defender bonus includes the terrain; camp / gate ids map to display ids', () => {
+  assert.equal(X.dispId('camp:p2'), 'p2:K');
+  assert.equal(X.dispId('gate:big', 'p1'), 'gate:big:p1');
+  assert.equal(X.dispId('p1:F-C'), 'p1:F-C');
+  const e = { t: 'fight', id: 4, ply: 9, attSide: 'p1', defSide: 'p2', att: 'p1:F-C', def: 'p2:F-C', faces: [14, 6], totals: [16, 9], result: 'att', p: 0.62,
+    sides: { att: { bonus: 2, terrain: 0, roll: 14, total: 16 }, def: { bonus: 1, terrain: 2, roll: 6, total: 9 } }, killedDef: ['p2:F-C'], killedAtt: [], hitsDef: 1, hitsAtt: 0 };
+  const v = X.fightView(e);
+  assert.deepEqual(v.faces, [14, 6]); assert.deepEqual(v.totals, [16, 9]);
+  assert.deepEqual(v.mods, { att: 2, def: 3 });
+  assert.equal(v.kind, 'ko'); assert.equal(v.killedDef, true); assert.equal(v.killedAtt, false);
+  const c = X.fightView(Object.assign({}, e, { def: 'camp:p2', result: 'att', killedDef: [] }));
+  assert.equal(c.defId, 'p2:K'); assert.equal(c.defCls, 'K'); assert.equal(c.killedDef, false, 'the General is never «killed» by a Camp hit');
+  const m = X.fightView(Object.assign({}, e, { result: 'def', hitsDef: 0, hitsAtt: 0, killedDef: [] }));
+  assert.equal(m.kind, 'miss');
+});
+
+test('V8 UI 8: the ironic lines — each event maps to a line that exists in EN and RU', () => {
+  const L = require('../js/data-lines.js').lines;
+  const cases = [
+    [{ t: 'fire', hit: false, p: 80, cannon: 'p1:CN-L' }, {}, 'missHigh'],
+    [{ t: 'fight', faces: [20, 3], att: 'a', def: 'b', attSide: 'p1', result: 'att' }, {}, 'nat20'],
+    [{ t: 'fight', faces: [12, 9], att: 'a', def: 'b', attSide: 'p1', result: 'att', p: 0.3 }, {}, 'winLow'],
+    [{ t: 'cannonWreck', cannon: 'p2:CN-L' }, { speaker: 'p1:F-C' }, 'cannonWreck'],
+    [{ t: 'silenced', cannon: 'p2:CN-L' }, { speaker: 'p1:F-C' }, 'silenced'],
+    [{ t: 'anchored', cannon: 'p2:CN-L' }, { speaker: 'p2:G-L1' }, 'anchored'],
+    [{ t: 'wreck', crew: ['p1:x1', 'p1:x2', 'p1:x3', 'p1:x4'] }, {}, 'cartWreck'],
+    [{ t: 'capture', island: 'big', by: 'p1:H-C' }, {}, 'castleTaken'],
+    [{ t: 'campHit', side: 'p2' }, {}, 'campHit']
+  ];
+  for (const [e, ctx, ev] of cases) {
+    const q = X.quipFor(e, ctx);
+    assert.ok(q && q.event === ev, e.t + ' → ' + ev);
+  }
+  assert.equal(X.quipFor({ t: 'fire', hit: false, p: 30 }), null, 'a long-shot miss needs no joke');
+  assert.equal(X.quipFor({ t: 'capture', island: 'w', by: 'x' }), null);
+  {
+    for (const ev of L.TR_EVENTS) {
+      const set = L.TREASURE[ev];
+      assert.ok(set && set.length === 3, ev + ': three lines');
+      set.forEach(([en, ru]) => {
+        assert.ok(en.length <= 46, 'EN ≤ 46: ' + en); assert.ok(ru.length <= 42, 'RU ≤ 42: ' + ru);
+        assert.ok(!/[A-Za-z]/.test(ru), 'RU without Latin: ' + ru);
+      });
+    }
+    assert.ok(!L.TR_EVENTS.includes('cannonTaken'), 'cannons are wrecked, not captured');
+  }
+});
+
+test('V8 UI 9: resultState — both Generals, the scoring heroes, a Treasure reason the Classic results never mistake for its own', () => {
+  const rs = mk(5);
+  rs.over = { winner: 'p1', reason: 'camp' };
+  rs.stats.p1.heroes = { N1: { kills: 2, routed: false, moment: 'nat20' }, P3: { kills: 0 } };
+  const s = X.resultState(rs);
+  assert.equal(s.over.winner, 'p1'); assert.equal(s.over.reason, 'tr-camp'); assert.equal(s.treasure, true);
+  assert.ok(s.board.some(b => b.id === 'p1-K') && s.board.some(b => b.id === 'p2-K'));
+  assert.ok(s.board.some(b => b.id === 'p1-N1' && b.kos === 2)); assert.ok(!s.board.some(b => b.id === 'p1-P3'));
+});
+
+test('V8 UI 10: every tr.* string the screen uses exists in EN and RU; RU has no Latin letters', () => {
+  const src = read('js/ui-treasure.js');
+  const keys = new Set((src.match(/['"]tr\.[a-zA-Z0-9_.]+['"]/g) || []).map(s => s.slice(1, -1)).filter(k => !k.endsWith('.')));
+  const dyn = { 'tr.unit.': ['foot', 'horse', 'cart', 'cannon', 'gunner'], 'tr.info.': ['foot', 'horse', 'cart', 'cannon'], 'tr.type.': ['all', 'cart', 'horse', 'foot', 'cannon'],
+    'tr.wing.': ['L', 'C', 'R'], 'tr.wingS.': ['L', 'C', 'R'], 'tr.state.': ['ready', 'anchored', 'silenced'], 'tr.island.': ['big', 'w', 'e'],
+    'tr.reason.': TR.REASONS, 'tr.reject.': TR.WHYS.filter(w => w !== 'turn' || true) };
+  Object.keys(dyn).forEach(p => dyn[p].forEach(s => keys.add(p + s)));
+  for (const k of keys) {
+    assert.ok(EN[k], 'EN ' + k); assert.ok(RU[k], 'RU ' + k);
+    assert.ok(!/[A-Za-z]/.test(RU[k].replace(/\{[a-zA-Z]+\}/g, '')), 'RU without Latin: ' + k + ' = ' + RU[k]);
+  }
+  assert.ok(!EN['tr.cannonTaken'], 'the old «captured» line is gone');
+  // the how-to: five short lines
+  for (let i = 1; i <= 5; i++) assert.ok(RU['tr.howto.' + i].length <= 60 && EN['tr.howto.' + i].length <= 60, 'short how-to line ' + i);
+  assert.equal(X.HOWTO.length, 5);
+});
+
+test('V8 UI 11: wiring — index.html loads the art + screen scripts and both CSS files; the build bundles them; the CSS keeps the minimal look', () => {
+  const html = read('index.html');
+  for (const f of ['js/treasure.js', 'js/ai-treasure.js', 'js/art-treasure.js', 'js/ui-treasure.js', 'css/treasure.css', 'css/treasure-art.css']) assert.ok(html.includes(f), f);
+  assert.ok(html.indexOf('js/ui-field.js') < html.indexOf('js/ui-treasure.js'), 'BC.field first');
+  const css = read('css/treasure.css');
+  for (const c of ['.tr-top', '.tr-box', '.tr-cmd', '.tr-seg', '.tr-end', '.tr-tile', '.tr-cost.gold', '.tr-cost.elx', '.tr-types', '.tr-plate', '.tr-buy-sheet', '.tr-howto', '.tr8.desk', '.tr8.low']) assert.ok(css.includes(c), c);
+  assert.ok(!/dashed|stroke-dasharray/.test(css), 'no dashed lines');
+  assert.ok(/\.tr8\.match/.test(css), 'overrides the shared .match padding');
+  const js = read('js/ui-treasure.js');
+  for (const id of ['tr-end', 'tr-wing-', 'tr-buy-', 'tr-buy-sheet', 'tr-pay-gold-', 'tr-pay-elixir-', 'tr-aim', 'tr-odds-p', 'tr-howto']) assert.ok(js.includes(id), 'testid ' + id);
+  assert.ok(/mode: 'rt'/.test(js) && /Fd\.fight\(/.test(js), 'every fight plays through the shared d20 dice');
+  assert.ok(!/(Clash Royale|Royale|Supercell)/i.test(js + css), 'no commercial game names');
+});
