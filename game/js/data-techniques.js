@@ -7,9 +7,10 @@
  * Status `st` (never shown to players): 'И' historical, 'П' half-historical, 'Л' legend. Where the source gives a mixed status
  * (И/П, Л/П) the table keeps the weaker one. Chinese cavalry never gets a lance charge (no stirrups in the period).
  * The original terms (characters / IAST) live in the comments only — no CJK in any UI string.
- * Tables are per culture, not per faction (a Tokugawa army may show «Удар Санады»): accepted for the prototype.
+ * Tables are per culture; FACTION swaps the cells that would name a faction's own enemy (Sanada fought Tokugawa, Cao Cao's
+ * riders fought Liu Bei, …): such a cell is listed in EXCLUDE by its EN name and replaced for that army only.
  *
- *   BC.techniques = { CULTURE_OF, TIERS, TABLE, tierOf(total), cultureOf(army), lookup(army, cls, tier, seed?),
+ *   BC.techniques = { CULTURE_OF, TIERS, TABLE, FACTION, EXCLUDE, tierOf(total), cultureOf(army), lookup(army, cls, tier, seed?),
  *                     plate(army, cls, total, lang, o?) → {name, n, tier, st, culture, power, text} }
  *   o = { seed (picks among the variants of a cell, stable per fight), level (progression hook, ignored for now) } */
 (function (root, factory) {
@@ -94,6 +95,30 @@
   };
   var CLASSES = ['P', 'N', 'B', 'R', 'Q', 'K'];
 
+  /* per-faction exclusions: a culture cell that names the army's own historical enemy never shows for that army
+     (EXCLUDE: the EN names), FACTION gives that army its own cell instead (same class, same band) */
+  var EXCLUDE = {
+    tokugawa: ['Sanada\'s charge',                                  // Sanada Yukimura charged Ieyasu's camp at Osaka (1615)
+      'Rear-guard of the doomed',                                    // 捨て奸: the Shimazu broke out through the Tokugawa lines at Sekigahara
+      'Strike at the camp'],                                         // 桶狭間: young Ieyasu served the beaten Imagawa side
+    china: ['Tiger and Leopard riders',                              // 虎豹騎: Cao Cao's guard cavalry, which routed Liu Bei at Changban
+      'Wei elite infantry',                                          // 魏武卒: «Wei» reads as Shu's arch-enemy
+      'Break the cauldrons']                                         // 破釜沉舟: Xiang Yu, the rival of the Han that Shu Han claims to continue
+  };
+  var FACTION = {
+    tokugawa: {
+      Q: { strong: t('Victory at Nagakute', 'Победа при Нагакутэ', 'И'),                        // 長久手 (1584)
+        legendary: t('Sekigahara turncoat', 'Перебежчик при Сэкигахаре', 'И') },                // 小早川の寝返り (1600)
+      K: { strong: t('Crossing of Iga', 'Переход через Ига', 'И') }                              // 神君伊賀越え (1582)
+    },
+    china: {
+      P: { legendary: t('Wudang flying army', 'Летучее войско Удан', 'И') },                     // 無當飛軍 (Wang Ping)
+      N: { strong: t('Xiliang cavalry', 'Конница Силяна', 'И') },                                // 西涼騎 (Ma Chao)
+      Q: { legendary: t('Zhao Yun at Changban', 'Чжао Юнь при Чанбане', 'И') }                   // 長坂 (208)
+    }
+  };
+  function excluded(army, cell) { var L = EXCLUDE[army]; return !!(L && cell && L.indexOf(cell.en) >= 0); }
+
   /** the band of a roll total: ≤ 9 common, 10–16 strong, ≥ 17 legendary */
   function tierOf(total) {
     var n = +total || 0;
@@ -113,9 +138,13 @@
   }
   /** lookup(army, cls, tier, seed?) → {en, ru, st}: a list cell picks a variant by the seed (the first one without a seed) */
   function lookup(army, cls, tier, seed) {
-    var c = TABLE[cultureOf(army)], row = c[CLASSES.indexOf(cls) >= 0 ? cls : 'P'], cell = row[tier] || row.common;
-    if (Array.isArray(cell)) return cell[seed == null ? 0 : mix(seed) % cell.length];
-    return cell;
+    var k = CLASSES.indexOf(cls) >= 0 ? cls : 'P', c = TABLE[cultureOf(army)], row = c[k];
+    var own = FACTION[army] && FACTION[army][k] && FACTION[army][k][tier];          // the faction's own cell first
+    var cell = own || row[tier] || row.common;
+    var list = (Array.isArray(cell) ? cell : [cell]).filter(function (x) { return !excluded(army, x); });
+    if (!list.length) list = [row.common].concat(TIERS.map(function (b) { return row[b.id]; })).filter(function (x) { return x && !Array.isArray(x) && !excluded(army, x); });
+    if (!list.length) list = [Array.isArray(row.common) ? row.common[0] : row.common];
+    return list.length === 1 || seed == null ? list[0] : list[mix(seed) % list.length];
   }
   function powerText(n, lang) {
     var I = BC.i18n, d = I && I.DICT ? (I.DICT[lang] || I.DICT.en) : null, f = d && d['sg.plate.power'];
@@ -131,7 +160,7 @@
     return { name: name, n: n, tier: tier, st: T0.st, culture: cultureOf(army), power: pw, text: name + ' · ' + pw };
   }
 
-  var API = { CULTURE_OF: CULTURE_OF, TIERS: TIERS, TABLE: TABLE, CLASSES: CLASSES, tierOf: tierOf, cultureOf: cultureOf, lookup: lookup, plate: plate };
+  var API = { CULTURE_OF: CULTURE_OF, TIERS: TIERS, TABLE: TABLE, FACTION: FACTION, EXCLUDE: EXCLUDE, CLASSES: CLASSES, excluded: excluded, tierOf: tierOf, cultureOf: cultureOf, lookup: lookup, plate: plate };
   if (typeof BC === 'object' && BC) BC.techniques = API;
   return { techniques: API };
 });

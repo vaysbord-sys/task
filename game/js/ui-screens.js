@@ -550,10 +550,29 @@
     if (!(s.over && s.over.board)) s.board.forEach(function (p) { if (p && p.cls !== 'K') board[p.side].push({ cls: p.cls, pts: matVal(p.cls) }); });
     return { board: board, score: sc };
   }
-  function breakdownCard(s, meSide, hot) {
+  /** V6 «Осада»: ONE definition of the tallies everywhere on the results — eaten = the enemy pieces a side ate (towers and the
+   *  King excluded: the engine's count, else the captured list without rooks, Siege rooks being towers), towers = the enemy
+   *  towers a side brought down (2 − the enemy's standing towers, else the rooks in its captured list). Pure.
+   *  siegeTally(sgm, s) → {eaten: {p1, p2}, towers: {p1, p2}, list: {p1: [captured, no towers], p2}} */
+  function siegeTally(sgm, s) {
+    sgm = sgm || {};
+    var D0 = BC.data && BC.data.SIEGE_V6, TOT = (D0 && D0.LINEUP && D0.LINEUP.towers && D0.LINEUP.towers.length) || 2;
+    var out = { eaten: {}, towers: {}, list: {} };
+    ['p1', 'p2'].forEach(function (side) {
+      var foe = side === 'p1' ? 'p2' : 'p1';
+      var cap = (s && s.players && s.players[side] && s.players[side].captured) || [];
+      var pieces = cap.filter(function (c) { return c && c.cls !== 'K' && c.cls !== 'R'; }), rooks = cap.filter(function (c) { return c && c.cls === 'R'; });
+      out.list[side] = pieces;
+      out.eaten[side] = sgm.eaten && sgm.eaten[side] != null ? sgm.eaten[side] : pieces.length;
+      out.towers[side] = sgm.towers && sgm.towers[foe] != null ? Math.max(0, TOT - sgm.towers[foe]) : Math.min(TOT, rooks.length);
+    });
+    return out;
+  }
+  function breakdownCard(s, meSide, hot, sgm) {
     var foeSide = meSide === 'p1' ? 'p2' : 'p1', over = s.over || {};
     var R = scoreOf(s), duel = R.duel;
     var card = h('div.breakdown', { 'data-testid': 'breakdown' });
+    if (sgm) return siegeCard(s, meSide, hot, sgm, card);
     var m3b = m3Board(s, R);                       // V3 "Brawl" (QA #8): troops on the board + bounty, as the score counts
     function col(side, label) {
       var tm = ui().team(side, s);
@@ -600,13 +619,34 @@
       h('b.bd-tot.stroke', { 'data-testid': 'res-total-' + foeSide }, String((m3b || R).score[foeSide].total))));
     return card;
   }
-  /** V6 «Осада»: the one-screen results block (testid res-siege) — «Башни 2 : 1 · Король ❤2 : ❤1 · Срублено 9 : 8» and
+  /** V6 «Осада»: the score card — per side the enemy pieces it ate (towers excluded), «Съедено N», and «Башни N» (the enemy
+   *  towers it brought down); the same numbers as the block on top (siegeTally) */
+  function siegeCard(s, meSide, hot, sgm, card) {
+    var foeSide = meSide === 'p1' ? 'p2' : 'p1', g = siegeTally(sgm, s);
+    card.classList.add('bd-siege');
+    function col(side, label) {
+      var chips = h('div.bd-chips'), foeTm = ui().team(side === 'p1' ? 'p2' : 'p1', s);
+      chips.appendChild(h('div.bd-lbl', T('m3.tally.eaten')));
+      if (!g.list[side].length) chips.appendChild(h('span.bd-none', T('tally.none')));
+      g.list[side].forEach(function (c) { chips.appendChild(h('span.pt-chip.sm', { title: c.name || T('cls.' + c.cls) }, glyphEl(c.cls, foeTm))); });
+      return h('div.bd-col', { 'data-team': ui().team(side, s), 'data-side': side },
+        h('div.bd-head.stroke-sm', label),
+        chips,
+        h('div.bd-row', h('span', T('sg.res.eaten')), h('b.stroke-sm', { 'data-testid': 'res-sub-' + side }, String(g.eaten[side]))),
+        h('div.bd-row', h('span', T('sg.res.towers')), h('b.stroke-sm', { 'data-testid': 'res-towers-' + side }, String(g.towers[side]))));
+    }
+    card.appendChild(h('div.bd-title.stroke-sm', T('m3.tally.title')));
+    card.appendChild(h('div.bd-cols', col(meSide, hot ? ui().armyLabel(s.players[meSide].army) : T('match.you')), col(foeSide, ui().armyLabel(s.players[foeSide].army))));
+    return card;
+  }
+  /** V6 «Осада»: the one-screen results block (testid res-siege) — «Башни 2 : 1 · Король ❤2 : ❤1 · Съедено 9 : 8» (towers =
+   *  enemy towers brought down, eaten = enemy pieces eaten, towers excluded: siegeTally, as the score card) and
    *  «Высадок 21 · Эликсира потрачено 41 · Приказов 6» (you first, the rival second) */
-  function siegeBlock(g) {
+  function siegeBlock(g, s) {
     var two = function (o, pre) { o = o || {}; return (pre || '') + (o.p1 != null ? o.p1 : 0) + ' : ' + (pre || '') + (o.p2 != null ? o.p2 : 0); };
-    var st = g.stats || {};
+    var st = g.stats || {}, tl = siegeTally(g, s);
     return h('div.res-auto.res-siege', { 'data-testid': 'res-siege' },
-      h('div.res-auto-t', T('sg.res.towers') + ' ' + two(g.towers) + ' · ' + T('sg.res.king') + ' ' + two(g.kingHp, '❤') + ' · ' + T('sg.res.eaten') + ' ' + two(g.eaten)),
+      h('div.res-auto-t', T('sg.res.towers') + ' ' + two(tl.towers) + ' · ' + T('sg.res.king') + ' ' + two(g.kingHp, '❤') + ' · ' + T('sg.res.eaten') + ' ' + two(tl.eaten)),
       h('div.res-auto-k', T('sg.res.deploys') + ' ' + (st.deploys || 0) + ' · ' + T('sg.res.spent') + ' ' + Math.round(st.spent || 0) + ' · ' + T('sg.res.orders') + ' ' + (st.orders || 0)));
   }
   var results = {};
@@ -718,13 +758,13 @@
       h('div.res-auto-t', '♛ ' + T('rt.reason.' + (r.meta.rt.reason || 'time')) + (r.meta.rt.score ? ' · ' + T('rt.score') + ' ' + r.meta.rt.score.p1 + ' : ' + r.meta.rt.score.p2 : '')),
       h('div.res-auto-k', T('rt.res.cards') + ' ' + (rtm.cards || 0) + ' · ' + T('rt.res.orders') + ' ' + (rtm.orders || 0) + ' · ' + T('rt.res.best') + ' ' + (rtm.best || 0) +
         ' · ' + T('rt.res.wasted') + ' ' + Math.round(rtm.wasted || 0))));
-    if (sgm && !hot) info.appendChild(siegeBlock(sgm));                // V6 «Осада»: towers, King ❤, eaten; deploys, elixir, orders
+    if (sgm && !hot) info.appendChild(siegeBlock(sgm, s));                // V6 «Осада»: towers, King ❤, eaten; deploys, elixir, orders
     root.appendChild(info);
     root.appendChild(podium);
     var col = h('div.res-col');
     root.appendChild(col);
     var T0 = BC.data.TIERS[s.cfg.tier] || {};
-    if (over.score || over.reason === 'time' || (T0.material && ['regicide', 'surrender'].indexOf(over.reason) >= 0)) col.appendChild(breakdownCard(s, meSide, hot));
+    if (sgm || over.score || over.reason === 'time' || (T0.material && ['regicide', 'surrender'].indexOf(over.reason) >= 0)) col.appendChild(breakdownCard(s, meSide, hot, sgm));
     if (!won && !draw && !hot && r.lossStreak >= 1 && oppWas !== 'rookie') {
       col.appendChild(h('button.chip.try-easy', { type: 'button', onClick: function () {
         A().sound('tap'); var st = setup(); st.opponent = 'rookie'; st.picked = true; startMatch(st);
@@ -900,5 +940,5 @@
 
   return { screens: { hub: hub, tutorial: tutorial, howto: howto, army: army, results: results, settings: settings, match: match,
     howtoCarousel: howtoCarousel, settingsSheet: settingsSheet, lessonDone: lessonDone, chooser: chooser, chFromRoster: chFromRoster, rosterOf: rosterOf,
-    breakdownCard: breakdownCard, scoreOf: scoreOf } };
+    breakdownCard: breakdownCard, scoreOf: scoreOf, siegeTally: siegeTally, siegeBlock: siegeBlock } };
 });

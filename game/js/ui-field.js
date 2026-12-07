@@ -737,7 +737,7 @@
       else win.style.transform = 'translate(-50%,-50%) scale(1.25)';
       lose.style.transform = 'translate(-50%,-50%) scale(.85)';
       if (!rt && t.chips != null) modChips(f, dA, dD, t.chipsMs * sc_k());
-      if (o.plates) plates(f, o.plates, dA, dD, spots, big, totals, faces, fast || rmo);   // V6 Siege only: the technique plates
+      if (o.plates) { f.air = typeof o.air === 'function' ? (function () { try { return o.air() || []; } catch (e) { return []; } })() : []; plates(f, o.plates, dA, dD, spots, big, totals, faces, fast || rmo); }   // V6 Siege only: the technique plates
     });
     // lunge (a ranged bishop shoots instead)
     if (t.lunge != null) sc.at(t.lunge, function (fast) {
@@ -763,6 +763,9 @@
       var mine = attSide === bottom() || defSide === bottom();
       // the fight resolved: its lane and the attacker's outline fade (the dark-red target holds until the dice go)
       f.laneOff = true; fadeOut([f.fromEl].concat(f.lane || []), Math.round(320 * Math.min(1, sc_k())), fast);
+      // V6 Siege plates: the loser's plate goes at once as its fighter is knocked back / falls (it falls away from the winner, onto
+      // the side its plate sits on); the winner's plate holds until the dice fade
+      if (f.plateEls) fadeOut([f.plateEls[f.winner === 'att' ? 'def' : 'att']], 0, true);
       if (f.kind === 'ko' || (f.kind === 'backfire' && f.killedAtt)) {
         var vic = f.kind === 'ko' ? f.defId : f.attId, vsq = f.kind === 'ko' ? f.to : f.from, killer = f.kind === 'ko' ? attSide : defSide;
         koBeat(f, vic, vsq, killer, t, figs);
@@ -844,82 +847,171 @@
     });
   }
   /* ---- V6 «Осада» / Siege only: the technique plates. fight(ev, {plates: {att, def}}) (each from BC.techniques.plate) puts,
-     at the totals beat, a plate «Название · сила N» over each fighter's die — the headline — and the two dice turn small
+     at the totals beat, a plate «Название · сила N» next to each fighter — the headline — and the two dice turn small
      (.ff-die.sm: the raw faces stay visible). The plates fade with the dice. A long press on a plate shows the raw numbers and
      the band for 2.6 s. Without o.plates not one node or beat changes (Classic and Auto Battle are untouched). */
-  var PLATE = { gap: 3, holdMs: 420, rawMs: 2600 };
-  function rectsHit2(a, b) { return a.left < b.left + b.w && a.left + a.w > b.left && a.top < b.top + b.h && a.top + a.h > b.top; }
-  /** platePlace(spots, sizes, o) → [{left, top, w, h, below}] (board px, pure): each plate centred above its die (under it
-      when it would leave the board's top edge); two plates that overlap: the lower die's plate goes under its die, then (still
-      overlapping) both step apart sideways; all clamped inside the board; o.avoid = the rects of other fights' plates still up
-      (a plate that hits one tries the other side of its die, then beside it). spots = die centres, sizes = [{w, h}],
-      o = {W (board px), die (die size px)} */
-  function platePlace(spots, sizes, o) {
-    o = o || {};
-    var W = o.W || 384, dz = o.die || 30, g = PLATE.gap, out = [];
-    (spots || []).forEach(function (p, i) {
-      var z = sizes[i] || { w: 90, h: 30 }, top = p.y - dz / 2 - g - z.h, below = false;
-      if (top < 1) { top = p.y + dz / 2 + g; below = true; }
-      out.push({ left: p.x - z.w / 2, top: top, w: z.w, h: z.h, below: below });
-    });
-    function clamp(q) { q.left = Math.max(2, Math.min(W - q.w - 2, q.left)); q.top = Math.max(1, Math.min(W - q.h - 1, q.top)); }
-    out.forEach(clamp);
-    if (out.length === 2 && rectsHit2(out[0], out[1])) {
-      var lo = spots[1].y >= spots[0].y ? 1 : 0, q = out[lo], p = spots[lo], hi = out[1 - lo];
-      if (!q.below && p.y + dz / 2 + g + q.h <= W - 1) { q.top = p.y + dz / 2 + g; q.below = true; }
-      else if (q.below && !hi.below) { hi.top = spots[1 - lo].y - dz / 2 - g - hi.h; }
-      out.forEach(clamp);
-      if (rectsHit2(out[0], out[1])) {
-        var a = out[0], b = out[1], dir = spots[0].x <= spots[1].x ? 1 : -1;
-        var ov = Math.min(a.left + a.w, b.left + b.w) - Math.max(a.left, b.left) + 4;
-        a.left -= dir * ov / 2; b.left += dir * ov / 2;
-        out.forEach(clamp);
-      }
-    }
-    /* plates of other fights still on the board (o.avoid): step this one above / under its die or sideways off them */
-    var avoid = (o.avoid || []).slice();
-    function hitsAny(q) { for (var k = 0; k < avoid.length; k++) if (rectsHit2(q, avoid[k])) return true; return false; }
-    out.forEach(function (q, i) {
-      if (hitsAny(q)) {
-        var p = spots[i], tops = [q.top, q.below ? p.y - dz / 2 - g - q.h : p.y + dz / 2 + g];
-        var lefts = [q.left, p.x - q.w - dz / 2 - g, p.x + dz / 2 + g, q.left - q.w * 0.6, q.left + q.w * 0.6];
-        for (var a = 0, done = false; a < tops.length && !done; a++) for (var b = 0; b < lefts.length && !done; b++) {
-          var c = { left: lefts[b], top: tops[a], w: q.w, h: q.h, below: a ? !q.below : q.below };
-          clamp(c);
-          if (!hitsAny(c)) { q.left = c.left; q.top = c.top; q.below = c.below; done = true; }
-        }
-      }
-      avoid.push(q);
-    });
-    out.forEach(function (q) { q.left = Math.round(q.left); q.top = Math.round(q.top); });
-    return out;
+  var PLATE = { gap: 3, holdMs: 420, rawMs: 2600, far: 2.4 };
+  function overArea(a, b) { var w = Math.min(a.left + a.w, b.left + b.w) - Math.max(a.left, b.left), hh = Math.min(a.top + a.h, b.top + b.h) - Math.max(a.top, b.top); return w > 0 && hh > 0 ? w * hh : 0; }
+  /** figRects(sqX, sqY, s, k, kw) → {fig, head} (board px): a unit's figure box (css/board.css .u-fig: bottom 12 %, k × kw
+      squares) and its head: the middle 60 % of its width, the top 55 % of its height (the art keeps a margin over the hat, so
+      the face sits at ~20–50 % of the box: the box's top third alone would let a plate cover the face) */
+  function figRects(x, y, s, k, kw) {
+    var fh = s * (k || 1.1), fw = s * (kw || 1.2), bottom = y + s * 0.88, left = x + s / 2 - fw / 2;
+    return { fig: { left: left, top: bottom - fh, w: fw, h: fh }, head: { left: left + fw * 0.2, top: bottom - fh, w: fw * 0.6, h: fh * 0.55 } };
   }
+  /** platePlace(P, o) → [{left, top, w, h, compact, below, bad}] (board px, pure). Each plate goes next to ITS fighter, on the
+      side away from the opponent (the upper fighter's plate above it, the lower one's below), clamped inside the board, and
+      never over any fighter's head, either die, the other plate or another fight's plate still up; with no such spot close
+      enough the plate takes its compact one-line form; bad = the overlap that could not be avoided (0 in practice).
+      P = [{fig: rect, size: {w, h}, mini: {w, h} | null, opp: {x, y} (the opponent's figure centre), avoid: [rect] (this
+      plate only: where the beaten fighter falls / is knocked to)} × 2];
+      o = {W (board px), s (square px), heads: [rect], bodies: [rect], dice: [rect], avoid: [rect]}; rect = {left, top, w, h} */
+  function platePlace(P, o) {
+    o = o || {};
+    var W = o.W || 384, s = o.s || W / 8, g = PLATE.gap, step = Math.max(3, Math.round(s * 0.12));
+    var pad = o.pad != null ? o.pad : 2;                                             // sub-pixel safety: the DOM rounds, a plate never just touches
+    function grow(r) { return { left: r.left - pad, top: r.top - pad, w: r.w + 2 * pad, h: r.h + 2 * pad }; }
+    var raw0 = (o.heads || []).concat(o.dice || []).concat(o.avoid || []), bodies = o.bodies || [];
+    function clamp(q) { q.left = Math.round(Math.max(2, Math.min(W - q.w - 2, q.left))); q.top = Math.round(Math.max(1, Math.min(W - q.h - 1, q.top))); return q; }
+    function cands(F, z) {
+      var out = [], cx = F.left + F.w / 2, cy = F.top + F.h / 2, k, j;
+      var dxs = [0, -0.25 * z.w, 0.25 * z.w, -0.5 * z.w, 0.5 * z.w, -0.5 * s, 0.5 * s, -s, s];
+      for (k = 0; k <= 14; k++) for (j = 0; j < dxs.length; j++) {
+        out.push({ left: cx - z.w / 2 + dxs[j], top: F.top - g - z.h - k * step, w: z.w, h: z.h });
+        out.push({ left: cx - z.w / 2 + dxs[j], top: F.top + F.h + g + k * step, w: z.w, h: z.h });
+      }
+      var dys = [0, -0.3 * F.h, 0.3 * F.h, -0.5 * F.h, 0.5 * F.h];
+      for (k = 0; k <= 5; k++) for (j = 0; j < dys.length; j++) {
+        out.push({ left: F.left - g - z.w - k * step, top: cy - z.h / 2 + dys[j], w: z.w, h: z.h });
+        out.push({ left: F.left + F.w + g + k * step, top: cy - z.h / 2 + dys[j], w: z.w, h: z.h });
+      }
+      return out.map(clamp);
+    }
+    function score(q, p, hard) {                                                     // hard = the raw rects (the margin: grow())
+      var F = p.fig, fc = { x: F.left + F.w / 2, y: F.top + F.h / 2 }, qc = { x: q.left + q.w / 2, y: q.top + q.h / 2 };
+      var bad = 0, near = 0, k;
+      for (k = 0; k < hard.length; k++) { bad += overArea(q, hard[k]); near += overArea(q, grow(hard[k])); }
+      var ux = qc.x - fc.x, uy = qc.y - fc.y, d = Math.sqrt(ux * ux + uy * uy), cost = d / s;
+      if (p.opp) {
+        var vx = p.opp.x - fc.x, vy = p.opp.y - fc.y, vl = Math.sqrt(vx * vx + vy * vy) || 1, cos = d ? (ux * vx + uy * vy) / (d * vl) : 0;
+        if (cos > 0) cost += 1.2 * cos;                                              // towards the opponent: a plate faces away
+        var dOpp = Math.sqrt(Math.pow(qc.x - p.opp.x, 2) + Math.pow(qc.y - p.opp.y, 2));
+        if (dOpp < d) cost += 2;                                                     // never nearer the other fighter than its own
+      }
+      cost += 1.5 * overArea(q, F) / Math.max(1, F.w * F.h);                         // next to its fighter, not over it
+      for (k = 0; k < bodies.length; k++) cost += 0.4 * overArea(q, bodies[k]) / (s * s);
+      return { q: q, bad: bad, near: near, cost: cost };
+    }
+    /* a real overlap is the last resort; then a plate inside the 2 px margin; then the cost (distance, side, bodies) */
+    function rank(r) { return (r.bad ? 1e6 + r.bad * 100 : 0) + (r.near ? 1e3 + r.near : 0) + r.cost; }
+    function best(p, z, hard) {
+      var top = null;
+      cands(p.fig, z).forEach(function (q) { var r = score(q, p, hard); if (!top || rank(r) < rank(top)) top = r; });
+      return top;
+    }
+    function one(p, hard) {
+      if (!p || !p.size || !p.size.w) return null;
+      if (p.avoid && p.avoid.length) hard = hard.concat(p.avoid);
+      var full = best(p, p.size, hard), mini = p.mini && p.mini.w ? best(p, p.mini, hard) : null, pick = full;
+      var fb = full.bad * 100 + full.near, mb = mini ? mini.bad * 100 + mini.near : 0;
+      if (mini && ((fb && mb < fb) || (!fb && !mb && full.cost > PLATE.far && mini.cost + 0.4 < full.cost))) pick = mini;
+      return { left: Math.round(pick.q.left), top: Math.round(pick.q.top), w: pick.q.w, h: pick.q.h, compact: pick === mini,
+        below: pick.q.top > p.fig.top + p.fig.h / 2, bad: Math.round(pick.bad), near: Math.round(pick.near), rank: rank(pick) };
+    }
+    function run(order) {
+      var hard = raw0.slice(), res = [], tot = 0;
+      order.forEach(function (i) { var r = one(P[i], hard); res[i] = r || null; if (r) { hard.push({ left: r.left, top: r.top, w: r.w, h: r.h }); tot += r.rank; } });
+      return { res: res, tot: tot };
+    }
+    var A = run([0, 1]), B = (P || []).length > 1 ? run([1, 0]) : null, out = B && B.tot < A.tot ? B.res : A.res;
+    return out.map(function (r) { if (r) delete r.rank; return r; });
+  }
+  /** the plate's laid-out size, rounded up (getBoundingClientRect: fractional px; the plate is not transformed yet) */
+  function sizeOf(el) { var r = el.getBoundingClientRect ? el.getBoundingClientRect() : null; return r && r.width ? { w: Math.ceil(r.width), h: Math.ceil(r.height) } : (el.offsetWidth ? { w: el.offsetWidth + 1, h: el.offsetHeight + 1 } : null); }
   function plates(f, P, dA, dD, spots, big, totals, faces, fast) {
     if (!P || !spots || !spots[0] || !spots[1]) return;
-    var V = F.V, s = S(), Wd = W(), els = [], sizes = [], rows = [[P.att, dA, 'att', 0], [P.def, dD, 'def', 1]];
+    var V = F.V, s = S(), Wd = W(), els = [], rows = [[P.att, dA, 'att', f.attId], [P.def, dD, 'def', f.defId]];
     dA.classList.add('sm'); dD.classList.add('sm');
     rows.forEach(function (r) {
-      var pl = r[0]; if (!pl || !pl.name) { els.push(null); sizes.push({ w: 0, h: 0 }); return; }
+      var pl = r[0]; if (!pl || !pl.name) { els.push(null); return; }
       var el = h('div.ff-plate.' + (pl.tier || 'common'), { 'data-testid': 'ff-plate', 'data-tier': pl.tier || 'common', 'data-who': r[2], 'data-team': r[1].dataset.team || '' },
-        h('b.ff-plate-n', {}, pl.name), h('span.ff-plate-sep', {}, ' · '), h('span.ff-plate-p', {}, pl.power || T('sg.plate.power', { n: pl.n })));
+        h('b.ff-plate-n', {}, pl.name), h('span.ff-plate-sep', {}, ' · '), h('span.ff-plate-p', {}, pl.power || T('sg.plate.power', { n: pl.n })), h('span.ff-plate-v', {}, String(pl.n)));
       el.style.maxWidth = Math.round(Math.min(Wd * 0.46, s * 2.7)) + 'px';
       V.fxLayer.appendChild(el); f.els.push(el); els.push(el);
-      sizes.push({ w: el.offsetWidth || Math.round(s * 2), h: el.offsetHeight || 30 });
+      f.plateEls = f.plateEls || {}; f.plateEls[r[2]] = el;
       bindPlate(el, f, r[2], pl, totals, faces);
     });
+    // geometry (board px): every unit's figure and head, the dice of every live fight, the plates of other fights still up
+    var heads = [], bodies = [], figs = {};
+    Object.keys(V.units || {}).forEach(function (id) {
+      var u = V.units[id]; if (!u || !u.sqName || (u.el && u.el.classList && (u.el.classList.contains('ghost') || u.el.classList.contains('gone')))) return;
+      var xy = V.xy(u.sqName), st = u.el && u.el.style, k = st ? parseFloat(st.getPropertyValue('--k')) : NaN, kw = st ? parseFloat(st.getPropertyValue('--kw')) : NaN;
+      var fr = figRects(xy.x, xy.y, s, isNaN(k) ? 1.1 : k, isNaN(kw) ? 1.2 : kw);
+      figs[id] = fr.fig; heads.push(fr.head); bodies.push(fr.fig);
+      // a unit still dropping in (or walking) that is not in this fight: keep clear of the air above its square too
+      var moving = id !== f.attId && id !== f.defId && ((f.air && f.air.indexOf(id) >= 0) || (u.fig && u.fig.getAnimations && u.fig.getAnimations().some(function (an) { return an.playState === 'running'; })));
+      if (moving) heads.push({ left: fr.head.left, top: fr.head.top - s * 1.3, w: fr.head.w, h: fr.head.h + s * 1.3 });
+    });
+    var dz = Math.max(dA.offsetWidth || 0, Math.round(s * 0.46)) * 1.3 + 4, dice = [];
+    liveDice().forEach(function (p) { if (p) dice.push({ left: p.x - dz / 2, top: p.y - dz / 2, w: dz, h: dz }); });
     var avoid = Array.prototype.filter.call(V.fxLayer.querySelectorAll('.ff-plate'), function (x) { return els.indexOf(x) < 0; }).map(function (x) {
       return { left: parseFloat(x.style.left) || 0, top: parseFloat(x.style.top) || 0, w: x.offsetWidth, h: x.offsetHeight };
     });
-    var dz = Math.round(s * DIE_K * (big ? 1.28 : 1) * 1.25);
-    spots.forEach(function (p) { if (p) avoid.push({ left: p.x - dz / 2, top: p.y - dz / 2, w: dz, h: dz }); });   // a plate never covers either die
-    var pos = platePlace(spots, sizes, { W: Wd, die: dz, avoid: avoid });
+    var P2 = rows.map(function (r, i) {
+      var el = els[i]; if (!el) return null;
+      var fig = figs[r[3]] || (function () { var a = anchorOf(r[3]) || { x: spots[i].x, y: spots[i].y + s * 0.4 }; return figRects(a.x - s / 2, a.y, s, 1.1, 1.2).fig; })();
+      var size = sizeOf(el) || { w: Math.round(s * 2), h: 30 };
+      el.classList.add('compact');
+      var mini = sizeOf(el) || { w: Math.round(s * 1.8), h: 18 };
+      el.classList.remove('compact');
+      return { fig: fig, size: size, mini: mini, opp: null };
+    });
+    [0, 1].forEach(function (i) { var o2 = P2[1 - i] ? P2[1 - i].fig : figs[rows[1 - i][3]]; if (P2[i] && o2) P2[i].opp = { x: o2.left + o2.w / 2, y: o2.top + o2.h / 2 }; });
+    // the beaten fighter is knocked back (K.O.: it falls) away from the winner, at the result beat: its own plate fades then,
+    // the winner's plate keeps clear of that zone
+    var lose = f.winner === 'att' ? 1 : 0, win = 1 - lose, lf = P2[lose] ? P2[lose].fig : figs[rows[lose][3]];
+    if (P2[win] && lf && P2[win].opp) {
+      var dead = (f.kind === 'ko' && lose === 1) || (f.kind === 'backfire' && f.killedAtt && lose === 0);
+      var wc = { x: P2[win].fig.left + P2[win].fig.w / 2, y: P2[win].fig.top + P2[win].fig.h / 2 }, lc = P2[win].opp;
+      var vx = lc.x - wc.x, vy = lc.y - wc.y, vl = Math.sqrt(vx * vx + vy * vy) || 1, m = s * (dead ? 0.9 : 0.4);
+      var mx = vx / vl * m, my = vy / vl * m;
+      P2[win].avoid = [{ left: Math.min(lf.left, lf.left + mx) - (dead ? s * 0.3 : 0), top: Math.min(lf.top, lf.top + my), w: lf.w + Math.abs(mx) + (dead ? s * 0.6 : 0), h: lf.h + Math.abs(my) }];
+    }
+    var pos = platePlace(P2, { W: Wd, s: s, heads: heads, bodies: bodies, dice: dice, avoid: avoid });
     els.forEach(function (el, i) {
-      if (!el) return;
+      if (!el || !pos[i]) return;
       el.style.left = pos[i].left + 'px'; el.style.top = pos[i].top + 'px';
+      if (pos[i].compact) el.classList.add('compact');
       if (pos[i].below) el.classList.add('below');
-      if (!fast) anim(el, [{ opacity: 0, transform: 'scale(.7)' }, { opacity: 1, transform: 'scale(1.06)', offset: 0.6 }, { opacity: 1, transform: 'scale(1)' }], { duration: 220, easing: 'ease-out' });
+      if (!fast) anim(el, [{ opacity: 0, transform: 'scale(.8)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 200, easing: 'ease-out' });   // never larger than its laid-out box
     });
     if (rows.some(function (r) { return r[0] && r[0].tier === 'legendary'; })) snd('perfect');
+    plateGuard(els);
+  }
+  /** while a fight's plates are up, every frame: a fighter whose head reaches a plate (a recoil, a move-in, a tower's shot,
+      anything the placement could not foresee; its next frame extrapolated too) makes that plate go at once */
+  function plateGuard(els) {
+    if (typeof requestAnimationFrame !== 'function') return;
+    var live = (els || []).filter(Boolean), prev = {};
+    function tick() {
+      live = live.filter(function (el) { return !el._gone && el.isConnected !== false && el.getBoundingClientRect; });
+      var V = F.V; if (!live.length || !V || !V.units) return;
+      var hs = [];
+      Object.keys(V.units).forEach(function (id) {
+        var u = V.units[id], fg = u && (u.fig || (u.el && u.el.querySelector ? u.el.querySelector('.u-fig') : null));
+        if (!fg || !fg.getBoundingClientRect || (u.el && u.el.classList && u.el.classList.contains('ghost'))) return;
+        var r = fg.getBoundingClientRect(); if (!r.width) return;
+        var hd = { left: r.left + r.width * 0.2 - 1, top: r.top - 1, w: r.width * 0.6 + 2, h: r.height * 0.55 + 2 }, p = prev[id];
+        prev[id] = hd; hs.push(hd);
+        if (p && (p.left !== hd.left || p.top !== hd.top)) hs.push({ left: hd.left + (hd.left - p.left) * 2, top: hd.top + (hd.top - p.top) * 2, w: hd.w, h: hd.h });
+      });
+      live.forEach(function (el) {
+        var b = el.getBoundingClientRect(), r = { left: b.left, top: b.top, w: b.width, h: b.height };
+        if (hs.some(function (hd) { return overArea(r, hd) > 0; })) fadeOut([el], 0, true);
+      });
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
   }
   /** a long press on a plate: «к20 12 +2 = 14 · сильный приём (Башня)» under it for 2.6 s (it outlives the fight's fade) */
   function bindPlate(el, f, who, pl, totals, faces) {
@@ -1278,6 +1370,26 @@
     F.holds.forEach(function (hd) { hd.ids.forEach(function (id) { if (out.indexOf(id) < 0) out.push(id); }); });
     return out;
   }
+  /** plateDodge(id, o) (V6 Siege): a unit that lands / arrives while plates are up (a drop is not one of the fight's beats):
+      a live plate over its head (o.air: or over the air it drops through) fades at once — a plate never covers a fighter's
+      head. Returns how many plates went. */
+  function plateDodge(id, o) {
+    o = o || {};
+    var V = F.V; if (!V || !V.units || !dom()) return 0;
+    var u = V.units[id]; if (!u || !u.sqName) return 0;
+    var s = S(), xy = V.xy(u.sqName), st = u.el && u.el.style, k = st ? parseFloat(st.getPropertyValue('--k')) : NaN, kw = st ? parseFloat(st.getPropertyValue('--kw')) : NaN;
+    var hd = figRects(xy.x, xy.y, s, isNaN(k) ? 1.1 : k, isNaN(kw) ? 1.2 : kw).head, n = 0;
+    if (o.air) hd = { left: hd.left, top: hd.top - s * 1.3, w: hd.w, h: hd.h + s * 1.3 };
+    F.fights.forEach(function (f) {
+      if (!f.plateEls) return;
+      ['att', 'def'].forEach(function (w) {
+        var el = f.plateEls[w]; if (!el || el._gone) return;
+        var r = { left: parseFloat(el.style.left) || 0, top: parseFloat(el.style.top) || 0, w: el.offsetWidth, h: el.offsetHeight };
+        if (overArea(r, hd) > 0) { fadeOut([el], 0, true); n++; }
+      });
+    });
+    return n;
+  }
   function clear() {
     F.fights.slice().forEach(function (f) { if (f.sched) f.sched.kill(); release(f, false); });
     F.fights = []; F.holds = [];
@@ -1304,9 +1416,9 @@
   return { field: {
     attach: attach, detach: detach, attached: attached, fight: fight, cast: cast, drop: drop, float: float, scoreFly: scoreFly,
     quip: quip, banner: banner, countdown: countdown, tick: tick, emote: emote, kingHit: kingHit, threat: threat, shake: shake, streak: streak,
-    recruit: recruit, duel: duel, busyIds: busyIds, clear: clear, EMOTES: EMO,
+    recruit: recruit, duel: duel, busyIds: busyIds, clear: clear, plateDodge: plateDodge, EMOTES: EMO,
     _: { F: function () { return F; }, timeline: timeline, placeDice: placeDice, quipGate: quipGate, bannerQueue: bannerQueue, shakeGate: shakeGate, soundGate: soundGate,
       norm: norm, quipPri: quipPri, bubblePlace: bubblePlace, rectsHit: rectsHit, streakRate: streakRate, BANNER_PRI: BANNER_PRI, QUIP: QUIP, lockMs: lockMs, RT_T: RT_T, CLASSIC_T: CLASSIC_T, RT_BASE: RT_BASE, SPIN_MS: SPIN_MS, DUEL_T: DUEL_T, THREAT_MS: THREAT_MS, laneSquares: laneSquares, isCompact: isCompact, POOL_MAX: POOL_MAX,
-      platePlace: platePlace, plateRawText: plateRawText, PLATE: PLATE }
+      platePlace: platePlace, figRects: figRects, plateRawText: plateRawText, PLATE: PLATE }
   } };
 });

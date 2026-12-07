@@ -4,8 +4,8 @@
  *
  * Driver (as js/ui-rt.js): requestAnimationFrame, acc += min(dt, 250), at most 5 sim steps (100 ms each) per frame; paused while
  * the tab is hidden or a sheet is open. Every step's events go to boardField below → BC.field (js/ui-field.js): the two d20 over
- * the squares with the technique plates (BC.techniques), the attack lane and the dark-red target (a tower's shot lights its rook
- * line), drops, banners. Inputs are queued and fed to the next step, so the sim stays deterministic.
+ * the squares with the technique plates (BC.techniques), the attack lane and the dark-red target (a tower's shot lights its range:
+ * the ring around it + its rook lines), drops, banners. Inputs are queued and fed to the next step, so the sim stays deterministic.
  *
  * Layout, top to bottom (one size table: sizes(W, H)): top bar (⚑ surrender · clock + phase chip · towers ♜♜ and pieces eaten per
  * side · ☰) · enemy strip (its whole reserve + its elixir) · board side to side (own ranks 1–3 tinted, the lit deploy squares,
@@ -103,12 +103,19 @@
      ctx = {view, rs(), side, T, layer() (fx layer, board px), hooks: {pend(side, ms), pips(id, hpBefore, ms), alarm(kind),
      elixFloat(n), flashFoe(cls), pulseCard(cls), towerDown(e, delayMs), rangeOn(towerId | null)}}. */
   var EMOTE_KEY = { wp: 'gg', haha: 'haha', whoa: 'wow', bring: 'bring' };
+  /** fallGain(ev) → the elixir a fallen tower really gave (pure): sgElixir {reason: 'towerFall'}'s gained (the engine's own
+   *  count, 0 when the bar was already full), else its delta, else the knob (3) */
+  function fallGain(ev) {
+    if (ev && typeof ev.gained === 'number' && isFinite(ev.gained)) return Math.max(0, Math.round(ev.gained));
+    if (ev && typeof ev.delta === 'number' && isFinite(ev.delta)) return Math.max(0, Math.round(ev.delta));
+    var S6 = D() && D().SIEGE_V6; return (S6 && S6.TOWER && S6.TOWER.fallElixir) || 3;
+  }
   var RESULT_MS = 1320, IMPACT_MS = 1240;                          // the field's rt beats at the 2400 ms lock (RT_T.impact / .result)
   function boardField(ctx) {
     var Fd = BC.field, V = ctx.view, hk = ctx.hooks || {};
     var none = function () {};
     var calm = ctx.calm || beatTracker();
-    var hasFd = !!(Fd && Fd.attach);
+    var hasFd = !!(Fd && Fd.attach), gain = {}, air = {};           // air[id] = until when a dropped unit is still landing (ms)                      // gain[side] = the last tower fall's real elixir (sgElixir)
     if (hasFd) Fd.attach(V, { mode: 'rt', bottom: ME, crown: function (side) { return ctx.crown ? ctx.crown(side) : null; } });
     function call(name) { var f = hk[name]; if (typeof f === 'function') { try { f.apply(null, Array.prototype.slice.call(arguments, 1)); } catch (x) { /* a hook */ } } }
     function An() { return BC.anim || null; }
@@ -151,7 +158,12 @@
           var b = m.beat, late = lateOf(m.e), dur = b && b.durMs ? b.durMs : 1200, tail = (An() && An().T.walk.tailMs) || 100;
           walkUnit(m.e.id, m.e.from, b && b.actor === m.e.id ? b.path : null, m.e.to, dur - tail - late);
         });
+        if (hasFd && Fd.plateDodge) {                                  // a unit landing / arriving under a technique plate: the plate goes
+          (drops || []).forEach(function (e) { try { Fd.plateDodge(e.id, { air: true }); } catch (x) { /* field */ } });
+          (moved || []).forEach(function (m) { try { Fd.plateDodge(m.e.id); } catch (x) { /* field */ } });
+        }
         (drops || []).forEach(function (e) {
+          air[e.id] = Date.now() + Math.max(200, (e.landMs || 1200) - lateOf(e)) + 150;
           var u = unitOf(e.id), a = An(); if (!u || !a) return;
           var ms = Math.max(200, (e.landMs || 1200) - lateOf(e));
           try { a.deploy(u.fig, { ms: ms, sq: sqPx(), layer: layer(), at: feet(e.to) }); } catch (x) { /* anim */ }
@@ -176,7 +188,8 @@
           case 'rtFight': {
             call('rangeOn', null);
             if (hasFd) {
-              var pr = Fd.fight(e, { mode: 'rt', lateMs: late, state: rs && rs.s, plates: platesFor(e, rs), figs: false, quips: false });
+              var pr = Fd.fight(e, { mode: 'rt', lateMs: late, state: rs && rs.s, plates: platesFor(e, rs), figs: false, quips: false,
+                air: function () { var t = Date.now(); return Object.keys(air).filter(function (id) { if (air[id] > t) return true; delete air[id]; return false; }); } });
               if (pr && pr.then) pr.then(function (f) {
                 // a melee K.O. moved the attacker in: the field let go and the board snapped it; a short FLIP hop finishes the step
                 if (e.movedIn && e.kind === 'ko' && !e.ranged && f && sqOfId(e.attId) === e.to) walkUnit(e.attId, e.from, null, e.to, 380);
@@ -209,14 +222,17 @@
               crumble = reducedNow() ? 300 : (a.T.tower.shakeMs + a.T.tower.sinkMs);
               try { a.tower(figOf(e.id), 'down', { delay: dms, sq: sqPx(), layer: layer(), at: centre(e.sq) }); } catch (x) { /* anim */ }
             }
+            delete gain[e.side];
             call('towerDown', e, dms + crumble);
             setTimeout(function () {
+              var n = gain[e.side] != null ? gain[e.side] : fallGain(e);   // the sgElixir of this fall came right after it
               if (hasFd) {
                 Fd.shake(6, 320);
-                Fd.banner(e.side === ME ? 'towerLost' : 'towerDown', null, { text: T2(e.side === ME ? 'sg.b.towerLost' : 'sg.b.towerDown'), cls: 'kingFalls sg-tower', pri: 6, ms: 1400, cue: 'banner' });
+                var txt = e.side !== ME ? T2('sg.b.towerDown') : n > 0 ? T2('sg.b.towerLost', { n: n }) : T2('sg.b.towerLostFull');
+                Fd.banner(e.side === ME ? 'towerLost' : 'towerDown', null, { text: txt, cls: 'kingFalls sg-tower', pri: 6, ms: 1400, cue: 'banner' });
               }
               try { BC.app.sound('wxQuake'); BC.app.haptic && BC.app.haptic([60, 40, 90]); } catch (x) { /* audio */ }
-              if (e.side === ME) call('elixFloat', e.elixir || 3);
+              if (e.side === ME) call('elixFloat', n);
             }, dms + Math.round(crumble * 0.5));
             break;
           }
@@ -237,6 +253,7 @@
             if (e.phase === 'rush') Fd.banner('rush', null, { text: T2('sg.b.rush'), cls: 'double', pri: 4, ms: 1300, cue: 'phaseMayhem' });
             else if (e.phase === 'ot') Fd.banner('ot', null, { text: T2('sg.b.ot'), pri: 5, ms: 1500 });
             break;
+          case 'sgElixir': if (e.reason === 'towerFall') gain[e.side] = fallGain(e); break;
           case 'sgShot': break;                                       // the shot itself: rtFight's 'tower' attack (same fightId)
           case 'sgDeploy': if (e.side === FOE) call('flashFoe', e.cls); break;
           case 'sgReturn': if (e.side === ME) call('pulseCard', e.cls); break;
@@ -314,7 +331,7 @@
     if (!G() || !p.rs) { A().go('hub', {}, { replace: true }); return; }
     var rs = p.rs;
     S = { el: el, rs: rs, meta: p.meta || {}, queue: [], seq: 0, acc: 0, last: 0, raf: 0, selCls: null, selPiece: null, drag: null, done: false,
-      coachAt: 0, kingAlarmAt: -1e9, towerAlarmAt: -1e9, toastAt: 0, marks: {}, pend: { p1: 0, p2: 0 }, counted: false, lastTick: null,
+      coachAt: 0, tipAt: -1e9, tipCheck: -1e9, tipSeen: {}, tip: null, coachLast: 0, rangeT: 0, kingAlarmAt: -1e9, towerAlarmAt: -1e9, toastAt: 0, marks: {}, pend: { p1: 0, p2: 0 }, counted: false, lastTick: null,
       pips: {}, lag: {}, cards: {}, foeChips: {}, deployed: 0, staticAt: 0, idles: {}, focusIds: [], rubble: [], animPaused: false, calmKey: '', waitN: null, hurtKey: '',
       pilotLocal: A().settings.rtPilot !== false, pilotWant: null, pilotTries: 0, pilotSentTick: -1 };
     var root = h('div.sg.match', { 'data-testid': 'siege' });
@@ -620,15 +637,17 @@
       u.el.classList.toggle('sg-elig', !!ok);
     });
   }
-  /** a tower about to fire (the cue of its shot): its rook lines light up to the target; null clears */
+  /** a tower about to fire (the cue of its shot), or your tower tapped: its range lights up — the 8 squares around it and its
+   *  rook lines; null clears */
   function rangeOn(towerId) {
     if (!S) return;
     S.rangeEl.innerHTML = '';
+    clearTimeout(S.rangeT);
     if (!towerId) return;
     var x = pieceById(towerId); if (!x) return;
     var range = (D().SIEGE_V6 && D().SIEGE_V6.TOWER && D().SIEGE_V6.TOWER.range) || 3, L = towerLines(S.rs.s, x.sq, x.p.side, range), V = S.view;
-    L.sqs.forEach(function (q) {
-      var xy = V.xy(q), t = h('i.sg-range.' + (x.p.side === ME ? 'mine' : 'theirs'));
+    L.sqs.map(function (q) { return [q, 'line']; }).concat(L.ring.map(function (q) { return [q, 'ring']; })).forEach(function (qq) {
+      var q = qq[0], xy = V.xy(q), t = h('i.sg-range.' + qq[1] + '.' + (x.p.side === ME ? 'mine' : 'theirs'), { 'data-testid': 'sg-range' });
       t.style.left = xy.x + 'px'; t.style.top = xy.y + 'px'; t.style.width = t.style.height = V.sq + 'px';
       S.rangeEl.appendChild(t);
     });
@@ -688,12 +707,14 @@
     var fe = safe(function () { return G().elixir(rs, FOE); }, 0);
     if (S.foeElixN.textContent !== String(fe)) { S.foeElixN.textContent = fe; S.foeElixFill.style.width = (fe / max * 100) + '%'; }
   }
+  /** elixFloatText(n) → «+3», or «Эликсир полон» / "Elixir full" when a tower fall found the bar already full (n = 0) */
+  function elixFloatText(n) { return n > 0 ? '+' + n : T('sg.elixFull'); }
   function elixFloat(n) {
     if (!S) return;
-    var f = h('span.sg-elix-float.stroke-sm', '+' + n);
+    var full = !(n > 0), f = h('span.sg-elix-float.stroke-sm' + (full ? '.full' : ''), { 'data-testid': 'sg-elix-float' }, elixFloatText(n));
     S.elixRow.appendChild(f);
     setTimeout(function () { if (f.parentNode) f.parentNode.removeChild(f); }, 1500);
-    try { A().sound('elixir', { k: 4 }); } catch (e) { /* audio */ }
+    if (!full) { try { A().sound('elixir', { k: 4 }); } catch (e) { /* audio */ } }
   }
   function alarm(kind) {
     if (!S) return;
@@ -754,24 +775,81 @@
     });
     Object.keys(S.pips).forEach(function (id) { if (!seen[id]) { var r = S.pips[id]; if (r.el.parentNode) r.el.parentNode.removeChild(r.el); delete S.pips[id]; } });
   }
-  /** the tower range hint: a tower about to fire (≥ 80 % ready) at an enemy on its rook lines lights those lines (≤ 3, line of sight) */
+  /** the tower range hint (pure): a tower strikes every enemy on the 8 squares around it (ring) and along its rook lines (≤ range,
+   *  line of sight, the first piece stops a line). towerLines(s, sq, side, range) → {sqs: the line squares, ring: the ring squares
+   *  that are not on a line, all: both, hit: an enemy (not the King) stands in range} */
   function towerLines(s, sq, side, range) {
-    var N = s.size, cr = U().sqToCR(sq), out = [], hit = false;
+    var N = s.size, cr = U().sqToCR(sq), out = [], ring = [], hit = false, seen = {};
+    function enemy(p) { return p && p.side !== side && p.cls !== 'K'; }
     [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) {
       for (var k = 1; k <= range; k++) {
         var c = cr.c + d[0] * k, r = cr.r + d[1] * k; if (c < 0 || r < 0 || c >= N || r >= N) break;
         var q = U().crToSq(c, r), p = s.board[U().sqToIdx(q, N)];
-        out.push(q);
-        if (p) { if (p.side !== side && p.cls !== 'K') hit = true; break; }
+        out.push(q); seen[q] = true;
+        if (p) { if (enemy(p)) hit = true; break; }
       }
     });
-    return { sqs: out, hit: hit };
+    for (var dc = -1; dc <= 1; dc++) for (var dr = -1; dr <= 1; dr++) {
+      var c2 = cr.c + dc, r2 = cr.r + dr; if ((!dc && !dr) || c2 < 0 || r2 < 0 || c2 >= N || r2 >= N) continue;
+      var q2 = U().crToSq(c2, r2);
+      if (enemy(s.board[U().sqToIdx(q2, N)])) hit = true;
+      if (!seen[q2]) ring.push(q2);
+    }
+    return { sqs: out, ring: ring, all: out.concat(ring), hit: hit };
+  }
+  /* ---- the coach's contextual tips (after the first hints the coach still explains the towers): at most one every TIP.gap,
+     never while a fight is on (a tip on screen waits it out), each once a match, in both Auto and Manual (all four concern
+     what you do with your reserve and orders either way). coachTip(rs, seen, me) → the tip key due now, or null (pure). */
+  var TIP = { gap: 20000, ms: 5000, every: 400, order: ['low', 'ring', 'last', 'full'] };
+  function coachTip(rs, seen, me) {
+    var Gs = G(); if (!Gs || !rs || rs.over || rs.phase === 'count') return null;
+    me = me || ME; seen = seen || {};
+    var foe = other(me), mine = safe(function () { return Gs.towers(rs, me); }, []).filter(function (t) { return t.alive; });
+    var due = {
+      low: function () { return mine.some(function (t) { return t.hp === 1; }); },
+      ring: function () {
+        var s = rs.s, N = s.size;
+        return mine.some(function (t) {
+          if (!t.sq) return false;
+          var cr = U().sqToCR(t.sq);
+          for (var dc = -1; dc <= 1; dc++) for (var dr = -1; dr <= 1; dr++) {
+            var c = cr.c + dc, r = cr.r + dr; if ((!dc && !dr) || c < 0 || r < 0 || c >= N || r >= N) continue;
+            var p = s.board[U().sqToIdx(U().crToSq(c, r), N)];
+            if (p && p.side === foe && p.cls !== 'K' && !p.tower) return true;
+          }
+          return false;
+        });
+      },
+      last: function () { return safe(function () { return Gs.towers(rs, foe); }, []).filter(function (t) { return t.alive; }).length === 1; },
+      full: function () { var max = (D().SIEGE_V6 && D().SIEGE_V6.ELIXIR && D().SIEGE_V6.ELIXIR.max) || 10; return safe(function () { return Gs.elixir(rs, me); }, 0) >= max; }
+    };
+    for (var i = 0; i < TIP.order.length; i++) { var k = TIP.order[i]; if (!seen[k] && due[k]()) return 'sg.tip.' + k; }
+    return null;
+  }
+  /** the tip on the coach line now ('' = none): a due tip starts only after TIP.gap and outside a fight; a fight pauses it */
+  function tipNow(now, dt) {
+    var fight = !!(S.calm && S.calm.st.veil);
+    var tp = S.tip;
+    if (tp) {
+      if (fight) { tp.until += dt; return ''; }
+      if (now < tp.until) return tp.k;
+      S.tip = null;
+    }
+    if (fight || now - S.tipCheck < TIP.every) return '';
+    S.tipCheck = now;
+    if (now - S.tipAt < TIP.gap) return '';
+    var k = coachTip(S.rs, S.tipSeen, ME);
+    if (!k) return '';
+    S.tipSeen[k.slice(7)] = true; S.tipAt = now; S.tip = { k: k, until: now + TIP.ms };
+    return k;
   }
   function coach(now) {
     if (!S.coachAt) S.coachAt = now;
-    var rs = S.rs, k = '', v = null;
-    var cw = S.calm && S.calm.st.wait;
+    var rs = S.rs, k = '', v = null, dt = S.coachLast ? Math.min(250, now - S.coachLast) : 0;
+    S.coachLast = now;
+    var cw = S.calm && S.calm.st.wait, tip = tipNow(now, dt);
     if (cw && S.calm.st.side === ME && !S.selCls && !S.selPiece) k = 'sg.turn.wait';     // Manual: the engine waits for your order (≤ 3 s)
+    else if (tip && !S.selCls) k = tip;                                                   // a contextual tip (towers, elixir)
     else if (S.selCls) {
       var c = safe(function () { return G().costOf(rs, ME, S.selCls); }, null), el = safe(function () { return G().elixir(rs, ME); }, 0);
       if (c != null && c > el) { k = 'sg.coach.poor'; v = { n: c }; } else k = 'sg.coach.pick';
@@ -781,7 +859,7 @@
     if (rs.phase === 'count' && !S.selCls) k = '';
     if (rs.over) k = '';
     var txt = k ? T(k, v) : '';
-    if (S.coach.textContent !== txt) { S.coach.textContent = txt; S.coach.classList.toggle('on', !!txt); }
+    if (S.coach.textContent !== txt) { S.coach.textContent = txt; S.coach.classList.toggle('on', !!txt); S.coach.classList.toggle('tip', k.indexOf('sg.tip.') === 0); }
   }
   function reject(why) {
     var now = performance.now(); if (now - S.toastAt < 700) return; S.toastAt = now;
@@ -950,7 +1028,11 @@
       return;
     }
     if (q && q.side === ME) {
-      if (isStatic(q.id)) { var t = performance.now(); if (t - S.staticAt > 1500) { S.staticAt = t; A().toast(T('sg.static')); } return; }
+      if (isStatic(q.id)) {
+        var t = performance.now(); if (t - S.staticAt > 1500) { S.staticAt = t; A().toast(T('sg.static')); }
+        if (q.tower && !(S.calm && S.calm.st.kind === 'shot')) { rangeOn(q.id); S.rangeT = setTimeout(function () { if (S && !(S.calm && S.calm.st.kind === 'shot')) rangeOn(null); }, 1600); }
+        return;
+      }
       S.selPiece = q.id; decorate();
     }
   }
@@ -968,11 +1050,13 @@
   function howtoNode() {
     var grid = h('div.sg-mini', { 'aria-hidden': 'true' });
     for (var r = 3; r >= 0; r--) for (var c = 0; c < 8; c++) {
-      var g = r === 0 && (c === 2 || c === 6) ? '♜' : r === 0 && c === 4 ? '♚' : (r === 3 && (c === 1 || c === 5)) ? '' : '';
-      grid.appendChild(h('i' + ((r + c) % 2 ? '.lt' : '.dk') + (r <= 2 ? '.own' : '') + (r === 0 && (c === 2 || c === 6) ? '.tw' : ''), g));
+      var g = r === 0 && (c === 2 || c === 6) ? '♜' : r === 0 && c === 4 ? '♚' : '';
+      // the g-tower's range: the 8 squares around it (ring) + its line up the file (3 squares)
+      var ring = Math.abs(c - 6) <= 1 && r <= 1 && !(r === 0 && c === 6), line = c === 6 && r >= 2;
+      grid.appendChild(h('i' + ((r + c) % 2 ? '.lt' : '.dk') + (r <= 2 ? '.own' : '') + (r === 0 && (c === 2 || c === 6) ? '.tw' : '') + (ring ? '.rg' : '') + (line ? '.rl' : ''), g));
     }
     return h('div.sg-howto', { 'data-testid': 'sg-howto' },
-      h('div.sg-mini-wrap', grid, h('div.sg-mini-cap', T('sg.howto.d1'))),
+      h('div.sg-mini-wrap', grid, h('div.sg-mini-cap', T('sg.howto.d1')), h('div.sg-mini-cap.rg', T('sg.howto.d2'))),
       h('ol.sg-howto-l', [1, 2, 3, 4].map(function (k) { return h('li', T('sg.howto.' + k)); })));
   }
   function howto(first) {
@@ -1019,7 +1103,8 @@
     }, fast ? 0 : lead + 1700);
   }
 
-  return { siegeui: { screen: screen, howto: howto, _: { boardField: boardField, beatTracker: beatTracker, platesFor: platesFor, sizes: sizes, towerLines: towerLines, GLYPH: GLYPH,
+  return { siegeui: { screen: screen, howto: howto, _: { boardField: boardField, beatTracker: beatTracker, platesFor: platesFor, sizes: sizes, towerLines: towerLines, GLYPH: GLYPH, fallGain: fallGain, coachTip: coachTip, TIP: TIP,
+    elixFloatText: function (n) { return elixFloatText(n); },
     S: function () { return S; }, setS: function (x) { S = x; }, quit: function () { quit(); }, setPilot: function (on) { setPilot(on); }, pilotOn: function () { return pilotOn(); },
     tap: function (sq) { tap(sq); }, pickCard: function (cls) { pickCard(cls); }, howtoNode: howtoNode } } };
 });
