@@ -40,9 +40,9 @@
   var FONT = 'Rubik,Arial Black,system-ui,sans-serif';
   var INK = '#1B2A14';
   var PAL = {
-    p1: { c: '#3D7BF0', hi: '#9CC2FF', lo: '#2453B8', sh: '#0C2148' },
-    p2: { c: '#EE5544', hi: '#FFB2A6', lo: '#B5302A', sh: '#46100C' },
-    npc: { c: '#F3EAD3', hi: '#FFFFFF', lo: '#C9BC9A', sh: '#22200F' }
+    p1: { c: '#3D7BF0', hi: '#9CC2FF', lo: '#2453B8', sh: '#1A3C98' },   // sh = the team tint of the soft ground shadow
+    p2: { c: '#EE5544', hi: '#FFB2A6', lo: '#B5302A', sh: '#8E1E14' },
+    npc: { c: '#F3EAD3', hi: '#FFFFFF', lo: '#C9BC9A', sh: '#33363A' }
   };
   var GOLD = { c: '#FFC93C', hi: '#FFE89A', lo: '#D9961F', dk: '#A86A12', ink: '#6B4300' };
   var T = {   // day terrain + buildings (classes re-theme them at dusk)
@@ -96,6 +96,11 @@
   function f(v) { return String(Math.round(v * 10) / 10); }
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function Y(y) { return FH - y; }
+  /* the field's horizontal stretch (round 1: a phone wider than 60 : 100 fills its width): engine x maps to x · AX in the
+     viewBox ("0 0 600·AX 1000"); shapes (islands, figures, FX) keep their proportions, only positions spread */
+  var AX = 1;
+  function XS(x) { return x * AX; }
+  function setAspect(a) { a = +a; AX = isFinite(a) && a > 0 ? Math.max(0.8, Math.min(1.4, a)) : 1; return AX; }
   function sideOf(s) { return s === 'p2' ? 'p2' : s === 'npc' ? 'npc' : 'p1'; }
   function pal(s) { return PAL[sideOf(s)]; }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -222,11 +227,12 @@
       '<linearGradient id="' + bandA + '" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="' + PAL.p1.c + '" stop-opacity=".13" class="tr8-band-p1"/><stop offset="1" stop-color="' + PAL.p1.c + '" stop-opacity="0" class="tr8-band-p1"/></linearGradient>' +
       '<linearGradient id="' + bandB + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + PAL.p2.c + '" stop-opacity=".12" class="tr8-band-p2"/><stop offset="1" stop-color="' + PAL.p2.c + '" stop-opacity="0" class="tr8-band-p2"/></linearGradient>' +
       '</defs>';
-    var s = defs + '<rect width="600" height="1000" fill="url(#' + g + ')" class="tr8-grass"/>';
-    if (o.grid !== false) s += '<rect width="600" height="1000" fill="url(#' + tile + ')" opacity=".045" class="tr8-tiles tr8-grid"/>';
+    var FWX = f(600 * AX);
+    var s = defs + '<rect width="' + FWX + '" height="1000" fill="url(#' + g + ')" class="tr8-grass"/>';
+    if (o.grid !== false) s += '<rect width="' + FWX + '" height="1000" fill="url(#' + tile + ')" opacity=".045" class="tr8-tiles tr8-grid"/>';
     // base bands (unload zones): p1 bottom (y ≤ 160), p2 top — a soft tint that fades out, no edge line
-    s += '<rect x="0" y="' + Y(BAND) + '" width="600" height="' + BAND + '" fill="url(#' + bandA + ')" class="tr8-band"/>' +
-      '<rect x="0" y="0" width="600" height="' + BAND + '" fill="url(#' + bandB + ')" class="tr8-band"/>';
+    s += '<rect x="0" y="' + Y(BAND) + '" width="' + FWX + '" height="' + BAND + '" fill="url(#' + bandA + ')" class="tr8-band"/>' +
+      '<rect x="0" y="0" width="' + FWX + '" height="' + BAND + '" fill="url(#' + bandB + ')" class="tr8-band"/>';
     // a few decorative bushes / pebbles far from play spots (fixed, so the field is identical every match)
     s += bush(22, 300, 1) + bush(580, 700, 1.1) + bush(16, 735, 0.8) + bush(586, 285, 0.9) + bush(200, 640, 0.6) + bush(410, 360, 0.6) +
       pebble(195, 335) + pebble(405, 665) + pebble(250, 765, 0.8) + pebble(355, 230, 0.8);
@@ -236,22 +242,22 @@
       var cp = o.camps || {};
       s += camp('p1', cp.p1 || {}) + camp('p2', cp.p2 || {});
     }
-    s += '<rect width="600" height="1000" fill="url(#' + vig + ')" pointer-events="none"/>';
-    s += '<rect width="600" height="1000" fill="#1E1550" opacity="0" class="tr8-veil" pointer-events="none"/>';
+    s += '<rect width="' + FWX + '" height="1000" fill="url(#' + vig + ')" pointer-events="none"/>';
+    s += '<rect width="' + FWX + '" height="1000" fill="#1E1550" opacity="0" class="tr8-veil" pointer-events="none"/>';
     var w = o.width != null ? o.width : '100%', h = o.height != null ? o.height : '100%';
     return '<svg ' + XMLNS + ' class="tr8-svg tr8-field-svg' + (o.theme === 'dusk' ? ' tr8-dusk' : '') + '" width="' + w + '" height="' + h +
-      '" viewBox="0 0 600 1000" preserveAspectRatio="xMidYMid meet" role="img" aria-hidden="true">' + s + '</svg>';
+      '" viewBox="0 0 ' + FWX + ' 1000" preserveAspectRatio="xMidYMid meet" role="img" aria-hidden="true">' + s + '</svg>';
   }
   function bush(x, y, k) {
     k = k || 1;
-    return '<g class="tr8-deco" transform="translate(' + f(x) + ' ' + f(Y(y)) + ') scale(' + k + ')">' +
+    return '<g class="tr8-deco" transform="translate(' + f(XS(x)) + ' ' + f(Y(y)) + ') scale(' + k + ')">' +
       '<ellipse cx="1" cy="8" rx="17" ry="4.5" fill="' + INK + '" opacity=".14"/>' +
       '<circle cx="-7" cy="1" r="8.5" fill="#6CAA4A" class="tr8-bush"/><circle cx="7" cy="1" r="8" fill="#6CAA4A" class="tr8-bush"/>' +
       '<circle cx="0" cy="-4" r="10" fill="#7DBB55" class="tr8-bush2"/><circle cx="-3" cy="-8" r="4.2" fill="#FFFFFF" opacity=".16"/></g>';
   }
   function pebble(x, y, k) {
     k = k || 1;
-    return '<g class="tr8-deco" transform="translate(' + f(x) + ' ' + f(Y(y)) + ') scale(' + k + ')">' +
+    return '<g class="tr8-deco" transform="translate(' + f(XS(x)) + ' ' + f(Y(y)) + ') scale(' + k + ')">' +
       '<ellipse cx="1" cy="3.5" rx="8" ry="2.6" fill="' + INK + '" opacity=".14"/>' +
       '<path d="M-6 2.5 Q-7 -3 -1 -4.5 Q6 -5.5 6.5 0 Q6.5 3 3 3.5 Z" fill="#D7D1C2" class="tr8-rock"/><path d="M-3.5 -2.5 Q0 -4.5 3 -3" stroke="#FFFFFF" stroke-opacity=".55" stroke-width="1.4" fill="none" stroke-linecap="round"/></g>';
   }
@@ -310,7 +316,7 @@
    *  the owner's flag. No moat, no rings, no outlines. isl = { id: 'big'|'w'|'e', x, y, r, gold, max, owner } */
   function island(isl, o) {
     o = o || {};
-    var cx = isl.x, cy = Y(isl.y), r = isl.r, big = isl.id === 'big' || r >= 70, own = isl.owner || 'npc';
+    var cx = XS(isl.x), cy = Y(isl.y), r = isl.r, big = isl.id === 'big' || r >= 70, own = isl.owner || 'npc';
     var lvl = goldLevel(isl.gold, isl.max || (big ? 14 : 8));
     var rx = r + 20, ry = (r + 20) * 0.8, seed = big ? 1.3 : isl.id === 'w' ? 2.6 : 4.1;
     var sh = uid('s'), tg = uid('t');
@@ -422,7 +428,7 @@
    *  drawn here (HUD). */
   function camp(side, o) {
     o = o || {};
-    var sd = sideOf(side), p = pal(sd), cx = 300, cy = sd === 'p2' ? 80 : 980, hw = 44;
+    var sd = sideOf(side), p = pal(sd), cx = XS(300), cy = sd === 'p2' ? 80 : 980, hw = 44;
     var s = '<g class="tr8-camp tr8-' + sd + (o.cracked ? ' is-cracked' : '') + '">';
     s += nobori(cx - hw + 7, cy - 50, sd, 1, 1) + nobori(cx + hw - 7, cy - 50, sd, 1, -1);
     s += '<ellipse cx="' + f(cx + 3) + '" cy="' + f(cy + 11) + '" rx="' + (hw + 12) + '" ry="8" fill="' + INK + '" opacity=".18"/>' +
@@ -446,49 +452,67 @@
     return '<circle cx="' + f(x) + '" cy="' + f(y) + '" r="' + f(r) + '" fill="' + T.woodDk + '"/><circle cx="' + f(x) + '" cy="' + f(y) + '" r="' + f(r * 0.78) + '" fill="' + T.woodSh + '"/>' +
       '<path d="' + sp + '" stroke="' + T.woodHi + '" stroke-width="' + f(r * 0.17) + '" stroke-linecap="round"/><circle cx="' + f(x) + '" cy="' + f(y) + '" r="' + f(r * 0.26) + '" fill="' + T.woodHi + '"/>';
   }
+  /* colour helpers for the soft-shaded props (cart, draught animal, cannon): mix toward white / black */
+  function hx(c) { var n = parseInt(String(c).slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+  function mixC(c, to, t) { var a = hx(c), b = hx(to); return '#' + a.map(function (v, i) { var x = Math.round(v + (b[i] - v) * t); return (x < 16 ? '0' : '') + x.toString(16); }).join(''); }
+  function lit(c, t) { return mixC(c, '#FFFFFF', t); }
+  function drk(c, t) { return mixC(c, '#000000', t); }
+  /* a vertical light → dark gradient (top lit, bottom in shade): the props get the same soft 3D read as the painted figures */
+  function vgrad(id, c, up, dn) {
+    return '<linearGradient id="' + id + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + lit(c, up == null ? 0.28 : up) + '"/>' +
+      '<stop offset=".55" stop-color="' + c + '"/><stop offset="1" stop-color="' + drk(c, dn == null ? 0.32 : dn) + '"/></linearGradient>';
+  }
+  /* a soft radial body light (upper-left key light) for round shapes */
+  function rgrad(id, c) {
+    return '<radialGradient id="' + id + '" cx=".38" cy=".3" r=".78"><stop offset="0" stop-color="' + lit(c, 0.3) + '"/><stop offset=".6" stop-color="' + c + '"/>' +
+      '<stop offset="1" stop-color="' + drk(c, 0.34) + '"/></radialGradient>';
+  }
+  function contact(x, y, rx, a) { return '<ellipse cx="' + f(x) + '" cy="' + f(y) + '" rx="' + f(rx) + '" ry="' + f(Math.max(1, rx * 0.36)) + '" fill="#10180A" opacity="' + (a || 0.32) + '"/>'; }
   function oxShape(col, horn, x0) {
-    // a friendly side-view ox facing right, body centre ≈ (x0 + 10, 42)
-    var x = x0 || 40, dk = 'rgba(0,0,0,.18)';
-    return '<g class="tr8-ox">' +
-      '<rect x="' + f(x + 2) + '" y="44" width="3.6" height="13" rx="1.8" fill="' + col + '"/><rect x="' + f(x + 13.5) + '" y="44" width="3.6" height="13" rx="1.8" fill="' + col + '"/>' +
-      '<rect x="' + f(x + 2) + '" y="44" width="3.6" height="13" rx="1.8" fill="' + dk + '"/><rect x="' + f(x + 13.5) + '" y="44" width="3.6" height="13" rx="1.8" fill="' + dk + '"/>' +
-      '<path d="M' + f(x - 1) + ' 38 Q' + f(x - 4) + ' 42 ' + f(x - 3) + ' 47" stroke="' + col + '" stroke-width="1.8" fill="none" stroke-linecap="round"/>' +
-      '<ellipse cx="' + f(x + 10) + '" cy="41" rx="12" ry="8.2" fill="' + col + '"/>' +
-      '<path d="M' + f(x + 10) + ' 49.2 Q' + f(x + 21) + ' 49 ' + f(x + 22) + ' 41 Q' + f(x + 16) + ' 46 ' + f(x + 4) + ' 48 Z" fill="' + dk + '"/>' +
-      '<rect x="' + f(x + 5.5) + '" y="45" width="3.8" height="12.5" rx="1.9" fill="' + col + '"/><rect x="' + f(x + 17) + '" y="45" width="3.8" height="12.5" rx="1.9" fill="' + col + '"/>' +
-      '<ellipse cx="' + f(x + 24) + '" cy="38.5" rx="5.6" ry="5" fill="' + col + '"/>' +
-      '<ellipse cx="' + f(x + 27.4) + '" cy="41.2" rx="3.4" ry="2.6" fill="#E9BFA6"/>' +
-      '<path d="M' + f(x + 21.5) + ' 34.5 Q' + f(x + 19) + ' 29.5 ' + f(x + 22.5) + ' 27.5" stroke="' + (horn || '#F4ECD8') + '" stroke-width="2.2" fill="none" stroke-linecap="round"/>' +
-      '<ellipse cx="' + f(x + 19.6) + '" cy="36.4" rx="2.2" ry="1.3" fill="' + col + '" transform="rotate(-25 ' + f(x + 19.6) + ' 36.4)"/>' +
-      '<circle cx="' + f(x + 25) + '" cy="37" r="1" fill="#1B140F"/>' +
-      '<ellipse cx="' + f(x + 6) + '" cy="37.5" rx="6" ry="2.6" fill="#FFFFFF" opacity=".14"/></g>';
+    // a friendly side-view ox facing right, body centre ≈ (x0 + 10, 42); soft-shaded body, rim light along the back, hoof shadows
+    var x = x0 || 40, gB = uid('o'), gL = uid('o'), gH = uid('o'), dk = drk(col, 0.22);
+    var leg = function (lx, ly, h, fill) { return '<rect x="' + f(lx) + '" y="' + f(ly) + '" width="3.8" height="' + f(h) + '" rx="1.9" fill="' + fill + '"/>'; };
+    return '<g class="tr8-ox"><defs>' + rgrad(gB, col) + vgrad(gL, col, 0.12, 0.4) + rgrad(gH, col) + '</defs>' +
+      contact(x + 4, 57.4, 3.4) + contact(x + 15.5, 57.4, 3.4) + contact(x + 7.5, 58, 3.4) + contact(x + 19, 58, 3.4) +
+      leg(x + 2, 44, 13, dk) + leg(x + 13.5, 44, 13, dk) +
+      '<path d="M' + f(x - 1) + ' 38 Q' + f(x - 4) + ' 42 ' + f(x - 3) + ' 47" stroke="' + dk + '" stroke-width="1.8" fill="none" stroke-linecap="round"/>' +
+      '<ellipse cx="' + f(x + 10) + '" cy="41" rx="12.6" ry="8.6" fill="url(#' + gB + ')"/>' +
+      '<path d="M' + f(x + 1) + ' 36.4 Q' + f(x + 9) + ' 31.6 ' + f(x + 19.5) + ' 35.2" stroke="#FFF4E0" stroke-opacity=".55" stroke-width="1.5" fill="none" stroke-linecap="round"/>' +
+      leg(x + 5.5, 45, 12.5, 'url(#' + gL + ')') + leg(x + 17, 45, 12.5, 'url(#' + gL + ')') +
+      '<ellipse cx="' + f(x + 24.4) + '" cy="38.4" rx="6" ry="5.4" fill="url(#' + gH + ')"/>' +
+      '<ellipse cx="' + f(x + 28) + '" cy="41.3" rx="3.6" ry="2.7" fill="#EDC7AE"/><ellipse cx="' + f(x + 28.6) + '" cy="40.6" rx="1.6" ry=".8" fill="#FFFFFF" opacity=".45"/>' +
+      '<path d="M' + f(x + 21.5) + ' 34.5 Q' + f(x + 19) + ' 29.5 ' + f(x + 22.5) + ' 27.5" stroke="' + (horn || '#F4ECD8') + '" stroke-width="2.3" fill="none" stroke-linecap="round"/>' +
+      '<ellipse cx="' + f(x + 19.6) + '" cy="36.4" rx="2.3" ry="1.4" fill="' + dk + '" transform="rotate(-25 ' + f(x + 19.6) + ' 36.4)"/>' +
+      '<circle cx="' + f(x + 25.4) + '" cy="37" r="1.1" fill="#1B140F"/><circle cx="' + f(x + 25.7) + '" cy="36.6" r=".4" fill="#FFFFFF"/>' +
+      '<path d="M' + f(x + 22) + ' 34 Q' + f(x + 25) + ' 32.6 ' + f(x + 28.5) + ' 34.6" stroke="#FFF4E0" stroke-opacity=".5" stroke-width="1.1" fill="none" stroke-linecap="round"/></g>';
   }
   function elephantShape(x0) {
-    var x = x0 || 36, c = '#A3A0AA', d = '#8C8994';
-    return '<g class="tr8-elephant">' +
+    var x = x0 || 36, c = '#A9A6B2', d = '#8C8994', gB = uid('e'), gH = uid('e'), gL = uid('e');
+    return '<g class="tr8-elephant"><defs>' + rgrad(gB, c) + rgrad(gH, c) + vgrad(gL, c, 0.1, 0.38) + '</defs>' +
+      contact(x + 6, 57.4, 4.4) + contact(x + 20, 57.4, 4.4) + contact(x + 10, 58, 4.4) + contact(x + 24, 58, 4.4) +
       '<rect x="' + f(x + 3) + '" y="42" width="6" height="15" rx="3" fill="' + d + '"/><rect x="' + f(x + 17) + '" y="42" width="6" height="15" rx="3" fill="' + d + '"/>' +
       '<path d="M' + f(x - 1) + ' 36 Q' + f(x - 4) + ' 40 ' + f(x - 3) + ' 45" stroke="' + d + '" stroke-width="1.8" fill="none" stroke-linecap="round"/>' +
-      '<ellipse cx="' + f(x + 13) + '" cy="37" rx="15" ry="11.5" fill="' + c + '"/>' +
-      '<path d="M' + f(x + 13) + ' 48.5 Q' + f(x + 27) + ' 48 ' + f(x + 28) + ' 37 Q' + f(x + 20) + ' 45 ' + f(x + 2) + ' 45 Z" fill="rgba(0,0,0,.12)"/>' +
-      '<rect x="' + f(x + 7) + '" y="43" width="6.4" height="14.5" rx="3.2" fill="' + c + '"/><rect x="' + f(x + 21) + '" y="43" width="6.4" height="14.5" rx="3.2" fill="' + c + '"/>' +
+      '<ellipse cx="' + f(x + 13) + '" cy="37" rx="15" ry="11.5" fill="url(#' + gB + ')"/>' +
+      '<path d="M' + f(x + 2) + ' 31 Q' + f(x + 12) + ' 24 ' + f(x + 24) + ' 29" stroke="#FFFFFF" stroke-opacity=".45" stroke-width="1.5" fill="none" stroke-linecap="round"/>' +
+      '<rect x="' + f(x + 7) + '" y="43" width="6.4" height="14.5" rx="3.2" fill="url(#' + gL + ')"/><rect x="' + f(x + 21) + '" y="43" width="6.4" height="14.5" rx="3.2" fill="url(#' + gL + ')"/>' +
       '<path d="M' + f(x + 33) + ' 34 Q' + f(x + 37) + ' 42 ' + f(x + 35.5) + ' 50 Q' + f(x + 35) + ' 53.5 ' + f(x + 38) + ' 53" stroke="' + c + '" stroke-width="4.6" fill="none" stroke-linecap="round"/>' +
-      '<circle cx="' + f(x + 29) + '" cy="31" r="8.5" fill="' + c + '"/>' +
+      '<circle cx="' + f(x + 29) + '" cy="31" r="8.5" fill="url(#' + gH + ')"/>' +
       '<path d="M' + f(x + 31.5) + ' 39 Q' + f(x + 35) + ' 41.5 ' + f(x + 37.5) + ' 40" stroke="#F6F0E0" stroke-width="2.2" fill="none" stroke-linecap="round"/>' +
       '<ellipse cx="' + f(x + 24.5) + '" cy="33" rx="5.4" ry="7.4" fill="' + d + '"/>' +
       '<path d="M' + f(x + 22) + ' 23.5 Q' + f(x + 29) + ' 20.5 ' + f(x + 35) + ' 25 L' + f(x + 33) + ' 28 Q' + f(x + 28) + ' 25 ' + f(x + 23.5) + ' 27 Z" fill="#C7372D"/>' +
       '<circle cx="' + f(x + 29) + '" cy="23.4" r="1.5" fill="' + GOLD.c + '"/>' +
-      '<circle cx="' + f(x + 32.2) + '" cy="30" r="1" fill="#1B140F"/>' +
-      '<ellipse cx="' + f(x + 8) + '" cy="31" rx="7" ry="3" fill="#FFFFFF" opacity=".14"/></g>';
+      '<circle cx="' + f(x + 32.2) + '" cy="30" r="1.1" fill="#1B140F"/><circle cx="' + f(x + 32.5) + '" cy="29.6" r=".4" fill="#FFFFFF"/></g>';
   }
   function crewList(o, cu) {
     var L = Array.isArray(o.crew) && o.crew.length ? o.crew : CREW[cu] || CREW.jp;
     return L.map(function (a) { return /[./]/.test(a) ? (/^(https?:|data:|\/)/.test(a) ? a : base + a) : cut(a); });
   }
-  /* the cart, side view facing right: 4 passenger faces over the rail (o.men 0–4), the draught animal in front, a pennant */
+  /* the cart, side view facing right: 4 passenger faces over the rail (o.men 0–4) — big, each on a soft warm back-light so
+     the four read as four people, not one dark mass — the draught animal in front, a pennant (back units keep the team flag) */
   function cartG(o, side, mirror) {
     var cu = cultureOf(o.army || o.culture), men = o.men == null ? 4 : clamp(Math.round(num(o.men, 4)), 0, 4);
-    var IN = cu === 'in', body = IN ? '#C2402F' : cu === 'cn' ? T.wood : '#3E3330', trim = IN ? GOLD.c : cu === 'cn' ? T.woodSh : '#C9473A', rim = IN ? '#DE6A4E' : cu === 'cn' ? T.woodHi : '#5C4C47';
-    var bx0 = IN ? -1 : 2, bx1 = IN ? 33 : 37, s = '';
+    var IN = cu === 'in', body = IN ? '#C2402F' : cu === 'cn' ? T.wood : '#9A6A40', trim = IN ? GOLD.c : cu === 'cn' ? T.woodSh : '#C24A35', rim = IN ? '#E2785C' : cu === 'cn' ? T.woodHi : '#C9925C';
+    var bx0 = IN ? -1 : 2, bx1 = IN ? 33 : 37, s = '', gB = uid('c'), gW = uid('c');
     if (o.wrecked) {
       s += '<g class="tr8-wrecked-body" transform="rotate(10 20 50)">' +
         '<rect x="' + f(bx0) + '" y="38" width="' + f(bx1 - bx0) + '" height="14" rx="3" fill="' + body + '"/><rect x="' + f(bx0) + '" y="38" width="' + f(bx1 - bx0) + '" height="3" rx="1.5" fill="' + rim + '"/>' +
@@ -498,36 +522,70 @@
         '<g class="tr8-smoke"><circle cx="24" cy="30" r="6" fill="#9A968E" opacity=".5"/><circle cx="30" cy="22" r="4.6" fill="#B3AFA7" opacity=".42"/><circle cx="22" cy="16" r="3.4" fill="#CBC7BF" opacity=".36"/></g>';
       return s;
     }
-    s += pennant(bx0 + 3, 9, side, 0.9, mirror ? 1 : -1);
-    s += IN ? elephantShape(34) : oxShape(cu === 'cn' ? '#B88552' : '#5E4636', cu === 'cn' ? '#F6EEDA' : '#F1E7D2', 41);
+    s += '<defs>' + vgrad(gB, body, 0.22, 0.38) + '<radialGradient id="' + gW + '"><stop offset="0" stop-color="#FFF3D6" stop-opacity=".42"/><stop offset=".6" stop-color="#FFE7B8" stop-opacity=".12"/><stop offset="1" stop-color="#FFE7B8" stop-opacity="0"/></radialGradient></defs>';
+    s += contact(bx0 + 17, 58.6, 11, 0.3);
+    s += pennant(bx0 + 3, 4, side, 0.9, mirror ? 1 : -1);
+    s += IN ? elephantShape(34) : oxShape(cu === 'cn' ? '#B88552' : '#8A6248', cu === 'cn' ? '#F6EEDA' : '#F1E7D2', 41);
     s += '<path d="M' + f(bx1 - 1) + ' 45 L' + f(IN ? 40 : 45) + ' 42" stroke="' + T.woodDk + '" stroke-width="2.4" stroke-linecap="round"/>';
-    // passengers: back row (two, higher), front row (two)
-    var L = crewList(o, cu), spots = [[bx0 + 9.5, 27.5, 12.5], [bx0 + 24.5, 27, 12.5], [bx0 + 16.5, 31, 13.5], [bx0 + 30.5, 31.5, 13.5]];
+    // passengers: back row (two, higher), front row (two) — ~15 px heads on a warm back-light
+    var L = crewList(o, cu), spots = [[bx0 + 9, 24.5, 15], [bx0 + 26, 24, 15], [bx0 + 15.5, 29.5, 16], [bx0 + 31, 30, 16]];
     var order = [0, 1, 2, 3].slice(0, men);
-    order.forEach(function (i) { s += face(L[i % L.length], spots[i][0], spots[i][1], spots[i][2], mirror); });
-    s += '<rect x="' + f(bx0) + '" y="35" width="' + f(bx1 - bx0) + '" height="15" rx="3" fill="' + body + '"/>' +
+    order.forEach(function (i) {
+      var q = spots[i];
+      s += '<ellipse cx="' + f(q[0]) + '" cy="' + f(q[1] - q[2] * 0.12) + '" rx="' + f(q[2] * 0.62) + '" ry="' + f(q[2] * 0.66) + '" fill="url(#' + gW + ')"/>';
+      s += face(L[i % L.length], q[0], q[1], q[2], mirror);
+    });
+    s += '<rect x="' + f(bx0) + '" y="35" width="' + f(bx1 - bx0) + '" height="15" rx="3" fill="url(#' + gB + ')"/>' +
       '<rect x="' + f(bx0) + '" y="35" width="' + f(bx1 - bx0) + '" height="3" rx="1.5" fill="' + rim + '"/>' +
+      '<rect x="' + f(bx0 + 1.5) + '" y="35.6" width="' + f(bx1 - bx0 - 3) + '" height="1" rx=".5" fill="#FFFFFF" opacity=".35"/>' +
       '<rect x="' + f(bx0) + '" y="41" width="' + f(bx1 - bx0) + '" height="2.2" fill="' + trim + '"/>' +
-      '<rect x="' + f(bx0) + '" y="47" width="' + f(bx1 - bx0) + '" height="3" rx="1.5" fill="rgba(0,0,0,.16)"/>';
-    s += wheel(bx0 + 17, 50, 8.6);
+      '<rect x="' + f(bx0) + '" y="47" width="' + f(bx1 - bx0) + '" height="3" rx="1.5" fill="rgba(0,0,0,.18)"/>';
+    s += wheel(bx0 + 17, 50, 8.8) + '<path d="M' + f(bx0 + 10.2) + ' 46 A8 8 0 0 1 ' + f(bx0 + 17) + ' 41.6" stroke="#FFFFFF" stroke-opacity=".35" stroke-width="1.2" fill="none" stroke-linecap="round"/>';
     return s;
   }
-  /* the cannon, 3/4 from behind, muzzle pointing up-screen (p2: down), rotatable by o.angle around the axle */
+  /* a side wheel of the gun carriage seen in 3/4 top-down: a tall ellipse with spokes, a lit rim on the light side */
+  function wheel3q(x, y, rx, ry) {
+    var sp = '';
+    for (var i = 0; i < 4; i++) { var a = i * Math.PI / 4; sp += 'M' + f(x - Math.cos(a) * rx * 0.7) + ' ' + f(y - Math.sin(a) * ry * 0.78) + 'L' + f(x + Math.cos(a) * rx * 0.7) + ' ' + f(y + Math.sin(a) * ry * 0.78); }
+    return '<ellipse cx="' + f(x) + '" cy="' + f(y) + '" rx="' + f(rx) + '" ry="' + f(ry) + '" fill="' + T.woodDk + '"/>' +
+      '<ellipse cx="' + f(x) + '" cy="' + f(y) + '" rx="' + f(rx * 0.74) + '" ry="' + f(ry * 0.82) + '" fill="' + T.woodSh + '"/>' +
+      '<path d="' + sp + '" stroke="' + T.woodHi + '" stroke-width="1.3" stroke-linecap="round"/>' +
+      '<ellipse cx="' + f(x) + '" cy="' + f(y) + '" rx="' + f(rx * 0.3) + '" ry="' + f(ry * 0.22) + '" fill="#6E747C"/>' +
+      '<path d="M' + f(x - rx * 0.82) + ' ' + f(y + ry * 0.45) + 'A' + f(rx) + ' ' + f(ry) + ' 0 0 1 ' + f(x - rx * 0.2) + ' ' + f(y - ry * 0.95) + '" stroke="#FFE2B0" stroke-opacity=".55" stroke-width="1.1" fill="none" stroke-linecap="round"/>';
+  }
+  /* the cannon in 3/4 top-down: a tapered iron barrel (round-shaded, a lit stripe, reinforcing bands, the dark bore at the
+     muzzle) on a wooden carriage — a trail behind, an axle and two spoked wheels — rotated by o.angle (deg) around the axle;
+     0 = muzzle up-screen (p2: down). o.wrecked = the silenced / ruined look: the barrel slumps off the carriage, a wheel
+     lies flat, a wisp of smoke. */
   function cannonG(o, flip) {
-    var ang = clamp(num(o.angle, 0), -80, 80) + (flip ? 180 : 0), px = flip ? 28 : 38, py = 42, iron = '#454B55', ironHi = '#5B626D', ironDk = '#2B3036';
-    var s = '<g class="tr8-cannon-body" transform="rotate(' + f(ang) + ' ' + px + ' ' + py + ')">' +
-      '<rect x="' + f(px - 3) + '" y="' + f(py) + '" width="6" height="15" rx="2.6" fill="' + T.woodDk + '"/>' +
-      '<rect x="' + f(px - 13) + '" y="' + f(py - 2) + '" width="26" height="4.6" rx="2" fill="' + T.woodDk + '"/>' +
-      '<path d="M' + f(px - 6.6) + ' ' + f(py + 5) + 'Q' + f(px - 6.6) + ' ' + f(py + 10) + ' ' + f(px) + ' ' + f(py + 10) + 'Q' + f(px + 6.6) + ' ' + f(py + 10) + ' ' + f(px + 6.6) + ' ' + f(py + 5) + 'L' + f(px + 4.3) + ' ' + f(py - 24) + 'H' + f(px - 4.3) + 'Z" fill="' + iron + '"/>' +
-      '<path d="M' + f(px + 1.5) + ' ' + f(py + 9.8) + 'Q' + f(px + 6.6) + ' ' + f(py + 10) + ' ' + f(px + 6.6) + ' ' + f(py + 5) + 'L' + f(px + 4.3) + ' ' + f(py - 24) + 'H' + f(px + 1.2) + 'Z" fill="' + ironDk + '" opacity=".6"/>' +
-      '<rect x="' + f(px - 5.6) + '" y="' + f(py - 8) + '" width="11.2" height="2.4" rx="1.2" fill="' + ironHi + '"/>' +
-      '<rect x="' + f(px - 5.4) + '" y="' + f(py - 28) + '" width="10.8" height="5" rx="2" fill="' + ironHi + '"/>' +
-      '<ellipse cx="' + f(px) + '" cy="' + f(py - 27.6) + '" rx="3.2" ry="1.3" fill="#15181C"/>' +
-      '<path d="M' + f(px - 2.6) + ' ' + f(py + 6) + 'L' + f(px - 2) + ' ' + f(py - 21) + '" stroke="#FFFFFF" stroke-opacity=".28" stroke-width="1.6" stroke-linecap="round"/>' +
-      '<ellipse cx="' + f(px - 13) + '" cy="' + f(py) + '" rx="3.8" ry="9.2" fill="' + T.woodDk + '"/><ellipse cx="' + f(px - 13) + '" cy="' + f(py) + '" rx="2.3" ry="7.4" fill="' + T.wood + '"/>' +
-      '<ellipse cx="' + f(px + 13) + '" cy="' + f(py) + '" rx="3.8" ry="9.2" fill="' + T.woodDk + '"/><ellipse cx="' + f(px + 13) + '" cy="' + f(py) + '" rx="2.3" ry="7.4" fill="' + T.woodSh + '"/>';
-    if (o.reload) s += '<g class="tr8-smoke"><circle cx="' + f(px + 2) + '" cy="' + f(py - 33) + '" r="4.2" fill="#C9C5BD" opacity=".75"/><circle cx="' + f(px + 6) + '" cy="' + f(py - 39) + '" r="3.2" fill="#DAD6CF" opacity=".6"/><circle cx="' + f(px - 1) + '" cy="' + f(py - 42) + '" r="2.4" fill="#E7E4DE" opacity=".5"/></g>';
-    return s + '</g>';
+    var wr = !!o.wrecked, ang = clamp(num(o.angle, 0), -80, 80) + (flip ? 180 : 0);
+    var px = o.gunner === false || o.crew === 0 ? 32 : (flip ? 26 : 38), py = 42;
+    var gI = uid('k'), gT = uid('k'), iron = '#3F4650';
+    var defs = '<defs><linearGradient id="' + gI + '" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1D2127"/><stop offset=".28" stop-color="' + iron + '"/>' +
+      '<stop offset=".42" stop-color="#8E99A6"/><stop offset=".56" stop-color="#4E5661"/><stop offset="1" stop-color="#191C21"/></linearGradient>' + vgrad(gT, T.wood, 0.18, 0.4) + '</defs>';
+    var s = defs + contact(px, py + 13, 17, 0.26);
+    s += '<g class="tr8-cannon-body" transform="rotate(' + f(ang) + ' ' + px + ' ' + py + ')">';
+    // carriage: the trail (behind the axle), the axle, the two wheels
+    s += '<path d="M' + f(px - 6.5) + ' ' + f(py - 3) + 'L' + f(px + 6.5) + ' ' + f(py - 3) + 'L' + f(px + 3.6) + ' ' + f(py + 18) + 'Q' + f(px) + ' ' + f(py + 20.5) + ' ' + f(px - 3.6) + ' ' + f(py + 18) + 'Z" fill="url(#' + gT + ')"/>' +
+      '<path d="M' + f(px - 5) + ' ' + f(py - 2) + 'L' + f(px - 2.6) + ' ' + f(py + 17) + '" stroke="#FFE2B0" stroke-opacity=".35" stroke-width="1" stroke-linecap="round"/>' +
+      '<rect x="' + f(px - 15) + '" y="' + f(py - 2.4) + '" width="30" height="4.8" rx="2.2" fill="' + T.woodDk + '"/>';
+    if (wr) s += '<g transform="translate(' + f(px - 16) + ' ' + f(py + 4) + ') scale(1 .4)">' + wheel(0, 0, 8) + '</g>';
+    else s += wheel3q(px - 15.5, py, 4.6, 10.6);
+    s += wheel3q(px + 15.5, py, 4.6, 10.6);
+    // the barrel: breech knob, body tapering to the muzzle, bands, muzzle swell + bore
+    var bar = '<circle cx="' + f(px) + '" cy="' + f(py + 10.5) + '" r="3.2" fill="#2A2F36"/><circle cx="' + f(px - 1) + '" cy="' + f(py + 9.6) + '" r="1.1" fill="#9AA4B0" opacity=".7"/>' +
+      '<path d="M' + f(px - 7.6) + ' ' + f(py + 4) + 'Q' + f(px - 7.6) + ' ' + f(py + 9.4) + ' ' + f(px) + ' ' + f(py + 9.4) + 'Q' + f(px + 7.6) + ' ' + f(py + 9.4) + ' ' + f(px + 7.6) + ' ' + f(py + 4) +
+        'L' + f(px + 5) + ' ' + f(py - 25) + 'H' + f(px - 5) + 'Z" fill="url(#' + gI + ')"/>' +
+      '<rect x="' + f(px - 7.4) + '" y="' + f(py - 1.6) + '" width="14.8" height="2.6" rx="1.3" fill="url(#' + gI + ')"/>' +
+      '<rect x="' + f(px - 6.2) + '" y="' + f(py - 14.5) + '" width="12.4" height="2.2" rx="1.1" fill="url(#' + gI + ')"/>' +
+      '<rect x="' + f(px - 6.3) + '" y="' + f(py - 29.5) + '" width="12.6" height="5.4" rx="2.4" fill="url(#' + gI + ')"/>' +
+      '<ellipse cx="' + f(px) + '" cy="' + f(py - 29.6) + '" rx="6" ry="2.6" fill="#7C8692"/>' +
+      '<ellipse cx="' + f(px) + '" cy="' + f(py - 29.8) + '" rx="3.9" ry="1.7" fill="#0C0E11"/>';
+    s += wr ? '<g transform="rotate(28 ' + f(px) + ' ' + f(py + 6) + ') translate(3 4)">' + bar + '</g>' : bar;
+    if (o.reload && !wr) s += '<g class="tr8-smoke"><circle cx="' + f(px + 2) + '" cy="' + f(py - 35) + '" r="4.2" fill="#C9C5BD" opacity=".75"/><circle cx="' + f(px + 6) + '" cy="' + f(py - 41) + '" r="3.2" fill="#DAD6CF" opacity=".6"/><circle cx="' + f(px - 1) + '" cy="' + f(py - 44) + '" r="2.4" fill="#E7E4DE" opacity=".5"/></g>';
+    s += '</g>';
+    if (wr) s += '<g class="tr8-smoke"><circle cx="' + f(px + 3) + '" cy="' + f(py - 8) + '" r="5" fill="#8E8A83" opacity=".5"/><circle cx="' + f(px + 7) + '" cy="' + f(py - 16) + '" r="3.8" fill="#A9A59E" opacity=".42"/><circle cx="' + f(px + 3) + '" cy="' + f(py - 22) + '" r="2.6" fill="#C4C0B9" opacity=".36"/></g>';
+    return s;
   }
 
   /* ------------------------------------------------------------------ PIXEL: unit tokens */
@@ -549,16 +607,17 @@
   function tokenInner(o) {
     var type = o.type || 'foot', side = sideOf(o.side || (type === 'guard' ? 'npc' : 'p1')), p = pal(side), flip = side === 'p2';
     var sh = uid('s'), gl = uid('l'), body = '', shadow, rxS = 16, sx = 32;
-    var defs = '<defs>' + shadowDef(sh, p.sh, 0.44) + glowDef(gl) + '</defs>';
+    // round 1: foot / riders / guards carry no flag — team = a team-tinted soft ground shadow (+ enemy mirrored); neutral
+    // guards stand on a plain grey shadow. Only the back units (cart, cannon) and the Camps keep a pennant.
+    var defs = '<defs>' + shadowDef(sh, p.sh, side === 'npc' ? 0.4 : 0.55) + glowDef(gl) + '</defs>';
     var bk = flip ? 1 : -1;  // the figure's back side (cutouts face the viewer, turned a little to their left)
     if (type === 'foot' || type === 'general') {
       var H = type === 'general' ? 62 : 58, fg = figImg(unitArt(o), 32, GY, H, flip);
-      var pxx = 32 + bk * fg.w * 0.3;
-      body = (type === 'general' ? nobori(pxx, GY - H - 10, side, 0.95, bk) : pennant(pxx, GY - H - 4, side, 1, bk)) + fg.s;
-      rxS = clamp(fg.w * 0.4, 12, 20);
+      body = fg.s;
+      rxS = clamp(fg.w * 0.42, 13, 21);
     } else if (type === 'horse') {
       var fr = figImg(unitArt(o), 32, GY + 1, 66, flip);
-      body = pennant(32 + bk * fr.w * 0.26, GY - 66 - 4, side, 1, bk) + fr.s;
+      body = fr.s;
       rxS = clamp(fr.w * 0.46, 16, 27);
     } else if (type === 'guard') {
       var n = clamp(Math.round(num(o.men, 1)), 1, 4), main = artSrc(o), mi = NPC_CREW.indexOf(artName(main)), list = [];
@@ -567,7 +626,7 @@
         var src = i === 0 ? main : cut(NPC_CREW[(mi + i + NPC_CREW.length) % NPC_CREW.length]);
         list.push(figImg(src, spots[i][0], spots[i][1], n === 1 ? 54 : 46, o.facing === 'p2'));
       }
-      body = pennant(spots[0][0] - list[0].w * 0.3, spots[0][1] - (n === 1 ? 54 : 46) - 4, 'npc', 0.95, -1);
+      body = '';
       list.forEach(function (q) { body += q.s; });
       rxS = n === 1 ? 15 : 27;
     } else if (type === 'cart') {
@@ -578,8 +637,8 @@
       var gun = o.gunner === false || o.crew === 0 ? null : figImg(unitArt(o), flip ? 54 : 10, GY, 47, flip);
       body = '<g transform="translate(0 ' + (GY - 57) + ')">' + cannonG(o, flip) + '</g>';
       if (gun) body = pennant((flip ? 54 : 10) + bk * gun.w * 0.3, GY - 47 - 4, side, 0.9, bk) + body + gun.s;
-      else body += pennant(flip ? 44 : 20, GY - 36, side, 0.85, bk);
-      rxS = 24; sx = 32;
+      else if (!o.wrecked) body += pennant(flip ? 46 : 18, GY - 30, side, 0.85, bk);
+      rxS = 22; sx = 32;
     }
     shadow = '<ellipse class="tr8-shd" cx="' + f(sx) + '" cy="' + f(GY) + '" rx="' + f(rxS) + '" ry="' + f(Math.max(4.2, rxS * 0.3)) + '" fill="url(#' + sh + ')"/>';
     var glow = '<ellipse class="tr8-glow" cx="' + f(sx) + '" cy="' + f(GY) + '" rx="' + f(rxS + 9) + '" ry="' + f(rxS * 0.36 + 4) + '" fill="url(#' + gl + ')" opacity="' + (o.sel ? 1 : 0) + '"/>';
@@ -588,7 +647,6 @@
     var top = type === 'horse' ? GY - 52 : type === 'cart' ? GY - 40 : type === 'cannon' ? GY - 34 : GY - 46;
     if (o.gold > 0) marks += coin(type === 'cart' ? (flip ? 14 : 50) : 50, top, 7.4, o.gold);
     if (o.free) marks += swordsGlyph(type === 'cart' ? (flip ? 50 : 14) : 14, top, 0.62);
-    if (o.fresh) marks += sparkle(type === 'cart' ? 54 : 52, top + 16, 1);
     return { type: type, side: side, inner: defs + '<g class="tr8-ground">' + glow + shadow + '</g><g class="tr8-fig">' + body + '</g>' + marks };
   }
 
@@ -625,8 +683,8 @@
   function horseArt(o) { o = o || {}; var r = tokenInner(Object.assign({}, o, { type: 'horse' })), s = o.size || SIZE.horse;
     return svg(s, s, '0 0 64 64', 'tr8-svg tr8-horse-art tr8-' + r.side, r.inner, ' aria-hidden="true"'); }
   /** figure(o) — any unit figure without the token states (cards, shop, lists): same options as token() */
-  function figure(o) { o = o || {}; var r = tokenInner({ type: o.type, side: o.side, army: o.army, slot: o.slot, art: o.art, skin: o.skin, men: o.men, angle: o.angle }), s = o.size || 64;
-    return svg(s, s, '0 0 64 64', 'tr8-svg tr8-figure tr8-' + r.side, r.inner, ' aria-hidden="true"'); }
+  function figure(o) { o = o || {}; var r = tokenInner({ type: o.type, side: o.side, army: o.army, slot: o.slot, art: o.art, skin: o.skin, men: o.men, angle: o.angle, crew: o.crew, gunner: o.gunner, wrecked: o.wrecked }), s = o.size || 64;
+    return svg(o.w || s, o.h || s, o.vb || '0 0 64 64', 'tr8-svg tr8-figure tr8-' + r.side, r.inner, ' aria-hidden="true"'); }
 
   /** goldChip(n, o) — the carried-gold marker on its own (coin + number). */
   function goldChip(n, o) { o = o || {}; var s = o.size || 22; return svg(s, s, '0 0 24 24', 'tr8-svg tr8-goldchip', coin(12, 11.5, 10, n), ' aria-hidden="true"'); }
@@ -657,7 +715,7 @@
 
   /* ------------------------------------------------------------------ FIELD: command + aim FX */
   function seg(a, b) { var dx = b.x - a.x, dy = b.y - a.y; return Math.sqrt(dx * dx + dy * dy); }
-  function sp(pt) { return { x: num(pt.x, 0), y: Y(num(pt.y, 0)) }; }  // engine → svg
+  function sp(pt) { return { x: XS(num(pt.x, 0)), y: Y(num(pt.y, 0)) }; }  // engine → svg
 
   /** path(o) → FIELD '<g>' move path, minimal: a thin soft line up to this turn's reach, dots beyond, a small dot per turn,
    *  a small chevron. o = { points: [{x,y}…] (engine), reach (tenths per turn), side, attack: bool (coral + small crossed
@@ -792,7 +850,7 @@
     o = o || {};
     var inner = Array.isArray(frags) ? frags.join('') : String(frags || '');
     return '<svg ' + XMLNS + ' class="tr8-svg tr8-overlay" width="' + (o.width != null ? o.width : '100%') + '" height="' + (o.height != null ? o.height : '100%') +
-      '" viewBox="0 0 600 1000" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' + inner + '</svg>';
+      '" viewBox="0 0 ' + f(600 * AX) + ' 1000" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' + inner + '</svg>';
   }
 
   /* ------------------------------------------------------------------ PIXEL: badges, cursors, flyers, banners */
@@ -876,7 +934,7 @@
     token: token, guard: guard, figure: figure, cart: cartArt, cannon: cannonArt, horse: horseArt, goldChip: goldChip, sack: sack, chest: chest, pile: pile,
     ring: ring, badge: badge, cursor: cursor, coinFly: coinFly, stamp: stamp, banner: banner, shopIcon: shopIcon,
     // helpers
-    artFor: artFor, unitArt: unitArt, campSpot: campSpot, culture: cultureOf, setBase: setBase, getBase: getBase, el: el, toPx: toPx, Y: Y, accColor: accColor, goldLevel: goldLevel
+    artFor: artFor, unitArt: unitArt, campSpot: campSpot, culture: cultureOf, setBase: setBase, getBase: getBase, el: el, toPx: toPx, Y: Y, setAspect: setAspect, aspect: function () { return AX; }, accColor: accColor, goldLevel: goldLevel
   };
   return { art8: api };
 });

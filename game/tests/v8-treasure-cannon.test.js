@@ -183,8 +183,8 @@ test('the Camp loses 1 to a hit; a guard stack loses 1 (and pays the guard bount
   const c = hitWith(rs => { put(rs, 'p1:CN-L', 300, 800); }, 'p1:CN-L', 'camp:p2');
   assert.equal(c.rs.camps.p2.hp, X.HP.camp - 1);
   const g = hitWith(() => {}, 'p1:CN-L', 'gate:w');
-  assert.equal(TR.island(g.rs, 'w').guards.p1, 1);
-  assert.equal(TR.island(g.rs, 'w').guards.p2, 2);
+  assert.equal(TR.island(g.rs, 'w').guards.p1, 0);
+  assert.equal(TR.island(g.rs, 'w').guards.p2, 1);
   assert.equal(g.rs.stats.p1.guardsByCannon, 1);
   assert.ok(g.ev.some(e => e.t === 'bounty' && e.kind === 'guard' && e.gold === X.BOUNTY.guard));
 });

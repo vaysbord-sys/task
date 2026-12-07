@@ -49,7 +49,7 @@ test('lineup: one figure = one unit — 2 cannons (2 gunners each), 2 carts, 3 r
   assert.deepEqual(rs.elixir, { p1: X.ELIXIR.start, p2: X.ELIXIR.start + (X.ELIXIR.P2_BONUS || 0) });
   assert.equal(rs.islands.length, 3);
   assert.equal(TR.island(rs, 'big').gold, X.GOLD.big);
-  assert.deepEqual(rs.islands.map(i => i.guards.p1), [4, 2, 2], 'guards: big 4, small 2 each');
+  assert.deepEqual(rs.islands.map(i => i.guards.p1), [2, 1, 1], 'guards per gate: big 2+2, small 1+1 (totals 4 / 2 / 2)');
 });
 
 test('art keys: every unit names its cutout; JP horse riders, IN elephant riders; a cart lists 4 different passenger faces', () => {
@@ -164,7 +164,7 @@ test('standing orders persist across turns; a move order clears on arrival', () 
   ok(rs, { kind: 'attack', id: 'p1:H-L', target: 'gate:w' });
   pass(rs);
   const h = TR.unit(rs, 'p1:H-L');
-  if (h) assert.ok(!h.order || h.order.target === 'gate:w');
+  if (h) assert.ok(!h.order || h.order.target === 'gate:w' || h.order.kind === 'home', 'still on the gate, or (fort won) carrying the gold home');
 });
 
 test('formation: a group order keeps the offsets (dest = to + unit − centroid)', () => {
@@ -323,7 +323,7 @@ test('queries: shop (both currencies), targetsFor, pseudo, shim, result, value, 
   assert.ok(ts.some(t => t.target === 'gate:big'));
   assert.ok(ts.some(t => t.target === 'camp:p2' && t.reachable === false));
   assert.equal(TR.pseudo(rs, 'p1:K').general, true);
-  assert.equal(TR.pseudo(rs, 'gate:big:p1').guards, 4);
+  assert.equal(TR.pseudo(rs, 'gate:big:p1').guards, 2);
   assert.equal(TR.shim(rs).board.length, 34);
   assert.equal(TR.result(rs), null);
   assert.equal(TR.value(rs, 'p1'), TR.value(rs, 'p2'));

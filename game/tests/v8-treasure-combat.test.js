@@ -88,11 +88,11 @@ test('gates: guards fight as a stack, riders count 1, the gate cap, terrain big 
   const g = TR.island(rs, 'big').gates.p1;
   put(rs, 'p1:H-L', g.x, g.y - 60); put(rs, 'p1:F-L', 30, 30);
   let pv = TR.preview(rs, 'p1:H-L', 'gate:big');
-  assert.equal(pv.aF, 1); assert.equal(pv.dF, 4); assert.equal(pv.terrain, X.TERRAIN.big); assert.equal(pv.gate, true);
+  assert.equal(pv.aF, 1); assert.equal(pv.dF, 2); assert.equal(pv.terrain, X.TERRAIN.big); assert.equal(pv.gate, true);
   const w = TR.island(rs, 'w').gates.p1;
   put(rs, 'p1:H-L', w.x, w.y - 60);
   pv = TR.preview(rs, 'p1:H-L', 'gate:w');
-  assert.equal(pv.dF, 2); assert.equal(pv.terrain, X.TERRAIN.small);
+  assert.equal(pv.dF, 1); assert.equal(pv.terrain, X.TERRAIN.small);
   // the cap: a crowd at a gate counts at most CAP.gate
   const r2 = fresh(3);
   r2.purse.p1 = 99;

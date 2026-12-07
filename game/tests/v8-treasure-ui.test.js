@@ -209,6 +209,7 @@ test('V8 UI 11: wiring — index.html loads the art + screen scripts and both CS
   assert.ok(/\.tr8\.match/.test(css), 'overrides the shared .match padding');
   const js = read('js/ui-treasure.js');
   for (const id of ['tr-end', 'tr-wing-', 'tr-buy-', 'tr-buy-sheet', 'tr-pay-gold-', 'tr-pay-elixir-', 'tr-aim', 'tr-odds-p', 'tr-howto']) assert.ok(js.includes(id), 'testid ' + id);
-  assert.ok(/mode: 'rt'/.test(js) && /Fd\.fight\(/.test(js), 'every fight plays through the shared d20 dice');
+  assert.ok(/BC\.d20\.create\(/.test(js) && /tr-duel/.test(js), 'every fight plays through the shared d20 dice (the centred duel moment)');
+  assert.ok(/\.tr-duel/.test(css), 'the duel moment is styled');
   assert.ok(!/(Clash Royale|Royale|Supercell)/i.test(js + css), 'no commercial game names');
 });

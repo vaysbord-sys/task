@@ -399,12 +399,13 @@
       cn: { foot: ['china-pawn', 'china-bishop', 'china-rook', 'china-queen', 'china-pawn'], rider: ['china-knight'],
             gunner: ['china-pawn', 'china-pawn'], cart: 'cart-ox', cannon: 'cannon', mount: 'horse' }
     },
-    // shared islands, p1-facing values; gates / yards / guards are keyed by the side they face (p2 = mirrored y); gold and the
+    // shared islands, p1-facing values; gates / yards / guards are keyed by the side they face. guards = per gate: the owner's
+    // totals are big 4 and small 2 each (8 NPC figures on the map), split evenly over the two gates (p2 = mirrored y); gold and the
     // terrain bonus come from GOLD.big / GOLD.small and TERRAIN.big / TERRAIN.small so the sim can tune them
     ISLANDS: [
-      { id: 'big', x: 300, y: 500, r: 80, size: 'big',   guards: 4, gate: [300, 410], yard: [300, 460], flank: [[180, 500], [420, 500]] },
-      { id: 'w',   x: 90,  y: 500, r: 55, size: 'small', guards: 2, gate: [90, 435],  yard: [90, 455],  flank: [[15, 500], [180, 500]] },
-      { id: 'e',   x: 510, y: 500, r: 55, size: 'small', guards: 2, gate: [510, 435], yard: [510, 455], flank: [[420, 500], [585, 500]] }
+      { id: 'big', x: 300, y: 500, r: 80, size: 'big',   guards: 2, gate: [300, 410], yard: [300, 460], flank: [[180, 500], [420, 500]] },
+      { id: 'w',   x: 90,  y: 500, r: 55, size: 'small', guards: 1, gate: [90, 435],  yard: [90, 455],  flank: [[15, 500], [180, 500]] },
+      { id: 'e',   x: 510, y: 500, r: 55, size: 'small', guards: 1, gate: [510, 435], yard: [510, 455], flank: [[420, 500], [585, 500]] }
     ],
     CAMP:    { x: 300, y: 25 },
     SPAWN:   [[150, 130], [450, 130], [250, 130], [350, 130], [150, 40], [450, 40], [30, 130], [570, 130], [300, 110]],

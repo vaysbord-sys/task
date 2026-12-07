@@ -61,8 +61,7 @@
 .tr8-tok.is-sel .tr8-fig{ transform:translateY(-5px) scale(1.08); animation:tr8-float 1.8s ease-in-out 200ms infinite; }
 .tr8-tok.is-sel .tr8-shd{ transform:scale(.84); opacity:.7; }
 .tr8-tok.is-sel .tr8-glow{ opacity:1; }
-.tr8-tok.is-dim{ opacity:.5; }
-.tr8-tok.is-fresh .tr8-fig{ opacity:.72; }
+/* dim / fresh: the screen tints the token box (css/treasure.css: .tr-u.dim — saturate + brightness at full opacity; a fresh unit gets a tiny hourglass cue) */
 .tr8-tok.is-wrecked .tr8-fig{ opacity:.85; }
 .tr8-fresh-mark{ animation:tr8-twinkle 1.4s ease-in-out infinite; transform-box:fill-box; transform-origin:center; }
 .tr8-tok.is-carrying .tr8-coin{ animation:tr8-bob 1.6s ease-in-out infinite; transform-box:fill-box; transform-origin:center; }

@@ -654,22 +654,29 @@
       h('div.res-auto-t', kingPart, kingPart ? ' · ' : '', eatPart),
       h('div.res-auto-k', line2.join(' · ')));
   }
-  /** V8 «Сокровища»: the one-screen results block (testid res-treasure) — «Принесено золота 12 : 7 · Ставка 5 : 2» (you first),
-   *  «Боёв выиграно 6 · Ходов 14 · Замок: твой», then the progression line (+gold · +XP, a new level, a hero's moment) */
+  /** V8 «Сокровища»: the results block (testid res-treasure) — four clean stat chips (gold brought home you : foe, the Camps' lives,
+   *  fights won, the XP earned; the deciding one lit), then one quiet line (turns · castle) and the hero's moment. No outlined box. */
   function treasureBlock(g, v6) {
     var st = g.stats || {}, two = function (o) { o = o || {}; return (o.p1 != null ? o.p1 : 0) + ' : ' + (o.p2 != null ? o.p2 : 0); };
     var dec = { limitCamp: 'camp', camp: 'camp', limitGold: 'gold', limitCastle: 'castle' }[g.reason] || '';
     var own = g.castle === 'p1' ? T('tr.res.you') : g.castle === 'p2' ? T('tr.res.foe') : T('tr.res.nobody');
-    var line1 = h('div.res-auto-t',
-      h('span.res-tr-g' + (dec === 'gold' ? '.dec' : ''), { 'data-testid': 'res-tr-gold' }, '💰 ' + T('tr.res.banked') + ' ' + two(g.banked)), ' · ',
-      h('span.res-tr-c' + (dec === 'camp' ? '.dec' : ''), { 'data-testid': 'res-tr-camp' }, '❤ ' + T('tr.camp') + ' ' + two(g.campHp)));
-    var line2 = h('div.res-auto-k', T('tr.res.fights') + ' ' + (st.won || 0) + ' · ' + T('tr.res.turns') + ' ' + (g.round || 0) + ' · ',
+    var chip = function (cls, tid, label, val, on) {
+      return h('div.res-tr-chip.' + cls + (on ? '.dec' : ''), { 'data-testid': tid }, h('b', String(val)), h('small', label));
+    };
+    var xp = v6 && v6.reward ? v6.reward.xp || 0 : null;
+    var chips = h('div.res-tr-chips',
+      chip('res-tr-g', 'res-tr-gold', T('tr.res.banked'), two(g.banked), dec === 'gold'),
+      chip('res-tr-c', 'res-tr-camp', T('tr.camp'), two(g.campHp), dec === 'camp'),
+      chip('res-tr-w', 'res-tr-fights', T('tr.res.fights'), st.won || 0, false),
+      xp != null ? chip('res-tr-x', 'res-tr-xp', T('tr.res.xp'), '+' + xp, false) : null);
+    var line2 = h('div.res-auto-k.res-tr-line', T('tr.res.turns') + ' ' + (g.round || 0) + ' · ',
       h('span.res-tr-k' + (dec === 'castle' ? '.dec' : ''), { 'data-testid': 'res-tr-castle' }, T('tr.res.castle') + ': ' + own));
     var prog = null;
     if (v6 && v6.reward) {
-      var bits = [T('tr.res.reward', { gold: v6.reward.gold || 0, xp: v6.reward.xp || 0 })];
+      var bits = [T('tr.unload', { n: v6.reward.gold || 0 })];
       if (v6.levelUps && v6.levelUps.length) bits.push(T('tr.res.level', { n: v6.levelUps[v6.levelUps.length - 1] }));
-      prog = h('div.res-auto-k.res-tr-prog', { 'data-testid': 'res-tr-reward' }, bits.join(' · '));
+      prog = h('span.res-tr-prog', { 'data-testid': 'res-tr-reward' }, ' · ' + bits.join(' · '));
+      line2.appendChild(prog);
     }
     var hero = null, hs = st.heroes || {}, best = null;
     Object.keys(hs).forEach(function (slot) { var x = hs[slot]; if (x && x.moment && (!best || (x.kills || 0) > (best.x.kills || 0))) best = { slot: slot, x: x }; });
@@ -678,7 +685,7 @@
       try { var army = (A().progress.lastSetup || {}).army; var re = BC.data.ROSTER[g.army || army] && BC.data.ROSTER[g.army || army][best.slot]; if (re) nm = ui().TX(re.name); } catch (e) { /* roster */ }
       hero = h('div.res-auto-k.res-tr-hero', { 'data-testid': 'res-tr-hero' }, '⭐ ' + T('tr.res.hero', { name: nm, line: T('tr.moment.' + best.x.moment) }));
     }
-    return h('div.res-auto.res-treasure', { 'data-testid': 'res-treasure' }, line1, line2, prog, hero);
+    return h('div.res-treasure', { 'data-testid': 'res-treasure' }, chips, line2, hero);
   }
   var results = {};
   results.mount = function (el, p) {
@@ -792,6 +799,7 @@
       h('div.res-auto-k', T('rt.res.cards') + ' ' + (rtm.cards || 0) + ' · ' + T('rt.res.orders') + ' ' + (rtm.orders || 0) + ' · ' + T('rt.res.best') + ' ' + (rtm.best || 0) +
         ' · ' + T('rt.res.wasted') + ' ' + Math.round(rtm.wasted || 0))));
     if (sgm && !hot) info.appendChild(siegeBlock(sgm, s));                // V7 «Осада»: King ❤, material eaten; deploys, turns, King blows
+    if (trm) root.classList.add('res-trm');                     // V8: the title row clears the top-bar buttons
     if (trm && !hot) info.appendChild(treasureBlock(trm, r.meta && r.meta.v6));   // V8 «Сокровища»: gold home, fights, turns, castle, Camp ❤, reward
     root.appendChild(info);
     root.appendChild(podium);
