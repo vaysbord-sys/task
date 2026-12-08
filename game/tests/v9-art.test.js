@@ -8,6 +8,8 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const A = require(path.join(__dirname, '..', 'js', 'art-treasure.js')).art8;
+/* the whole suite runs in one process (tests/index.js): other files leave the module's stretch / asset base set — start clean */
+function fresh() { A.setAspect(1); A.setBase(''); }
 
 function wellFormed(str, label) {
   assert.equal(typeof str, 'string', label + ' returns a string');
@@ -56,6 +58,7 @@ function span(str) {
 }
 
 test('V9 art 1: the map areas are well-formed FIELD <g> fragments and valid inside overlay()', () => {
+  fresh();
   const frags = {
     forest: A.forest({ id: 'forest:p1', x: 300, y: 270, r: 62 }),
     forestWH: A.forest({ id: 'forest:p2', x: 300, y: 730, w: 140, h: 100 }),
@@ -74,6 +77,7 @@ test('V9 art 1: the map areas are well-formed FIELD <g> fragments and valid insi
 });
 
 test('V9 art 2: forest — 8–14 crowns seeded by id, sized by r / w×h, a canopy-only layer with the asked opacity', () => {
+  fresh();
   const ids = ['a', 'b', 'c', 'forest:p1', 'forest:p2', 'x', 'yy', 'zzz', 'q1', 'q2', 'q3', 'q4'];
   const counts = new Set();
   ids.forEach(id => {
@@ -105,6 +109,7 @@ test('V9 art 2: forest — 8–14 crowns seeded by id, sized by r / w×h, a cano
 });
 
 test('V9 art 3: village — 3–4 huts + a well, army flavours, owner pennant, capture ring', () => {
+  fresh();
   const huts = s => (s.match(/class="tr8-hut /g) || []).length;
   assert.equal(huts(A.village({ huts: 3 })), 3); assert.equal(huts(A.village({ huts: 4 })), 4);
   const seen = new Set(); ['a', 'b', 'c', 'd', 'e', 'f'].forEach(id => { const n = huts(A.village({ id })); assert.ok(n === 3 || n === 4); seen.add(n); });
@@ -130,6 +135,7 @@ test('V9 art 3: village — 3–4 huts + a well, army flavours, owner pennant, c
 });
 
 test('V9 art 4: rice field — 3–4 terraced beds with sprouts, a scarecrow, owner + capture like the village', () => {
+  fresh();
   const beds = s => (s.match(/class="tr8-paddy"/g) || []).length;
   assert.equal(beds(A.rice({ beds: 3 })), 3); assert.equal(beds(A.rice({ beds: 4 })), 4);
   const seen = new Set(); ['a', 'b', 'c', 'd', 'e', 'f'].forEach(id => { const n = beds(A.rice({ id })); assert.ok(n === 3 || n === 4); seen.add(n); });
@@ -149,6 +155,7 @@ test('V9 art 4: rice field — 3–4 terraced beds with sprouts, a scarecrow, ow
 });
 
 test('V9 art 5: laneLines — two faint dashed verticals at the thirds', () => {
+  fresh();
   const s = A.laneLines();
   assert.equal((s.match(/class="tr8-lane-line"/g) || []).length, 2);
   assert.ok(/data-x="200"/.test(s) && /data-x="400"/.test(s) && /M200 1000V0/.test(s) && /M400 1000V0/.test(s));
@@ -159,6 +166,7 @@ test('V9 art 5: laneLines — two faint dashed verticals at the thirds', () => {
 });
 
 test('V9 art 6: PIXEL resIcon / starBadge / whoosh — standalone svgs at the asked size', () => {
+  fresh();
   ['gold', 'bread', 'rice'].forEach(k => [16, 20, 24, 48].forEach(sz => {
     const s = A.resIcon(k, sz); isSvg(s, 'resIcon ' + k + sz, sz);
     assert.ok(s.indexOf('tr8-res--' + k) > 0 && s.indexOf('data-res="' + k + '"') > 0);
@@ -177,6 +185,7 @@ test('V9 art 6: PIXEL resIcon / starBadge / whoosh — standalone svgs at the as
 });
 
 test('V9 art 7: the tower shows a gunner on its platform behind the gun; the Ставка has ONE cannon at the General', () => {
+  fresh();
   ['p1', 'p2'].forEach(sd => [60, 540].forEach(x => {
     const y = sd === 'p2' ? 975 : 25, t = A.tower(sd, x, y, { army: 'tokugawa' });
     isG(t, 'tower ' + sd + x);
@@ -220,6 +229,7 @@ test('V9 art 7: the tower shows a gunner on its platform behind the gun; the С�
 });
 
 test('V9 art 8: the module stays cheap — no filters anywhere, V9 CSS classes scoped and re-themed at dusk', () => {
+  fresh();
   const js = fs.readFileSync(path.join(__dirname, '..', 'js', 'art-treasure.js'), 'utf8');
   const css = fs.readFileSync(path.join(__dirname, '..', 'css', 'treasure-art.css'), 'utf8');
   assert.ok(!/<filter|filter=|feGaussianBlur/.test(js), 'no SVG filters in the module');
