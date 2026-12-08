@@ -1,0 +1,406 @@
+/* V9 «Экономика и командование» on the screen (OWNER-FIX-2 ADDENDUM 29 §4–7; js/ui-treasure.js over tests/dom-shim.js):
+ * no flank widget, the lane lines, the bread / rice / gold HUD, GROUP cards in the deployment (dropGroup + the whoosh), live
+ * cards that toggle {kind:'auto'}, tap-to-select with the action list and a quip, double-tap commands (enemy → attack, ground →
+ * order stay with a flag, a held figure → release), merge → the General's star, the fog of the forests and their count badge.
+ * The V9 engine is built in parallel: these tests stand a small stand-in over the real engine for the new input kinds and
+ * state (dropGroup / auto / merge / release; rs.res / rs.areas / rs.spawn; TR.visible / TR.forestOf / TR.nextSpawn), and
+ * also check the screen's fallbacks on an engine that does not know them yet. */
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('path');
+const BASE = require('./load.js');
+const SHIM = require('./dom-shim.js');
+const TR = BASE.treasure;
+const X8 = BASE.data.TREASURE_V8;
+const ROOT = path.join(__dirname, '..');
+// the V9 knob is switched on per mount (and restored on done): `npm test` runs every test file in ONE process (tests/index.js)
+
+const FOREST = { id: 'f1', kind: 'forest', x: 300, y: 560, r: 90 };
+const AREAS = () => [Object.assign({}, FOREST), { id: 'v1', kind: 'village', x: 110, y: 430, r: 55, owner: 'p1' },
+  { id: 'r1', kind: 'rice', x: 490, y: 430, w: 120, h: 90, owner: null, capture: { side: 'p2', p: 0.4 } }];
+function inForest(rs, x, y) { return (rs.areas || []).filter(a => a.kind === 'forest' && Math.hypot(x - a.x, y - a.y) <= a.r)[0] || null; }
+
+/** a stand-in for the V9 engine over the real one: the new kinds are checked / applied here, everything else goes through */
+function v9Engine(log) {
+  const E = Object.assign({}, TR);
+  const KINDS = { dropGroup: 1, auto: 1, merge: 1, release: 1 };
+  E.check = function (rs, inp) { if (KINDS[inp.kind]) return null; return TR.check(rs, inp); };
+  E.apply = function (rs, inp) {
+    log.push(JSON.parse(JSON.stringify(inp)));
+    if (!KINDS[inp.kind]) return TR.apply(rs, inp);
+    const side = inp.side, out = [];
+    if (inp.kind === 'dropGroup') {
+      const mine = rs.units.filter(u => u.side === side && u.type === inp.type);
+      mine.forEach(u => { if (u.placed !== false) TR.unplace(rs, side, u.id); });
+      const ids = [];
+      mine.forEach(u => { const c = TR.nearestDrop(rs, side, null, { x: inp.x, y: inp.y }, { id: u.id }) || { x: inp.x, y: inp.y }; if (TR.place(rs, side, u.id, c.x, c.y).ok) ids.push(u.id); });
+      rs.spawn = rs.spawn || {}; rs.spawn[side] = rs.spawn[side] || {}; rs.spawn[side][inp.type] = { x: inp.x, y: inp.y };
+      out.push({ t: 'dropGroup', side, type: inp.type, ids, x: inp.x, y: inp.y });
+    } else if (inp.kind === 'auto') {
+      // (rs.auto is the engine's auto-march flag — a boolean — so this stand-in keeps the spawn switches in rs.spawnAuto)
+      rs.spawnAuto = rs.spawnAuto || {}; rs.spawnAuto[side] = rs.spawnAuto[side] || {}; rs.spawnAuto[side][inp.type] = !!inp.on;
+    } else if (inp.kind === 'merge') {
+      const g = 'g' + (rs.grpN = (rs.grpN || 0) + 1);
+      inp.ids.forEach(id => { const u = TR.unit(rs, id); u.group = g; u.star = false; });
+      const gen = inp.ids[0]; TR.unit(rs, gen).star = true;
+      out.push({ t: 'merge', side, ids: inp.ids.slice(), group: g, general: gen }, { t: 'general', side, id: gen, group: g });
+    } else if (inp.kind === 'release') {
+      inp.ids.forEach(id => { const u = TR.unit(rs, id); if (u) u.order = null; });
+    }
+    return { ok: true, events: out };
+  };
+  E.visible = function (rs, viewer, u) {
+    if (!u || u.side === viewer) return true;
+    const f = inForest(rs, u.x, u.y); if (!f) return true;
+    return rs.units.some(o => o.side === viewer && o.placed !== false && o.x != null && inForest(rs, o.x, o.y) === f);
+  };
+  E.forestOf = function (rs, x, y) { const f = inForest(rs, x, y); return f ? f.id : null; };
+  E.nextSpawn = function (rs, side) {
+    return { foot: { cost: { bread: 3 }, have: 2, pct: 0.66, eta: 1.5 }, archer: { cost: { rice: 4 }, have: 1, pct: 0.25, eta: 6 }, horse: { cost: { rice: 6 }, pct: 0.1 },
+      grenadier: { cost: { gold: 5 }, pct: 0 }, cannon: { cost: { gold: 8 }, pct: 1 } };
+  };
+  return E;
+}
+
+function mount(o) {
+  o = o || {};
+  const v9was = X8.V9;
+  if (o.v9 !== false) X8.V9 = Object.assign({}, v9was, { on: true });
+  const dom = SHIM.install({ width: 390, height: 844 });
+  const rect0 = dom.document._rect;                                    // a phone-sized field box (the shim's default is 80 × 100)
+  dom.document._rect = (el) => (el._cls().indexOf('tr-box') >= 0 ? { left: 6, top: 60, width: 378, height: 600 } : rect0(el));
+  const log = { toasts: [], inputs: [] };
+  const G = Object.assign({}, BASE);
+  G.treasure = o.legacy ? TR : v9Engine(log.inputs);
+  G.art8 = require(path.join(ROOT, 'js/art-treasure.js')).art8;
+  G.lines = require(path.join(ROOT, 'js/data-lines.js')).lines;
+  G.app = { settings: {}, progress: { hints: { treasureHowto2: true, treasureHowto: true, tr9ctl: 9 } }, sound() {}, haptic() {}, toast(t) { log.toasts.push(t); },
+    reducedMotion: () => true, speed: () => 'instant', saveProgress() {}, go() {} };
+  G.ui = { h: SHIM.h, T: (k, v) => { BASE.setLang('ru'); return BASE.t(k, v); }, lang: () => 'ru', icon: () => SHIM.h('i') };
+  G.match = { finishTreasure() {} };
+  const p = require.resolve(path.join(ROOT, 'js/ui-treasure.js')), keep = require.cache[p], gWas = global.BC;
+  delete require.cache[p]; global.BC = G;
+  let UI;
+  try { UI = require(p).treasureui; } finally { if (keep) require.cache[p] = keep; else delete require.cache[p]; if (gWas === undefined) delete global.BC; else global.BC = gWas; }
+  const X = UI._, clock = { t: 1000 };
+  X.setClock(() => clock.t);
+  const rs = TR.create({ seed: o.seed || 7, armies: { p1: 'tokugawa', p2: 'maurya' }, ai: { p1: null, p2: 'veteran' }, human: ['p1'], deployPhase: o.deploy === true });
+  rs.areas = AREAS();
+  rs.res = { p1: { gold: 7, bread: 12, rice: 3 }, p2: { gold: 5, bread: 5, rice: 5 } };
+  if (o.prep) o.prep(rs);
+  const el = dom.document.createElement('div'); dom.document.body.appendChild(el);
+  UI.screen.mount(el, { rs, meta: { opponent: 'veteran' } });
+  const S = X.S();
+  return { UI, X, V: X.v9, S, rs, dom, log, el, clock, q: (s) => el.querySelector(s), qa: (s) => el.querySelectorAll(s),
+    done() { try { UI.screen.unmount(); } finally { X.setClock(null); dom.restore(); X8.V9 = v9was; } } };
+}
+const own = (rs, type) => rs.units.filter(u => u.side === 'p1' && u.placed !== false && u.x != null && (!type || u.type === type) && u.type !== 'gunner' && u.type !== 'cannon');
+const foe = (rs) => rs.units.filter(u => u.side === 'p2' && u.placed !== false && u.x != null && u.type !== 'gunner');
+/** move a unit (engine + the screen's copy) and redraw */
+function put(M, id, x, y) {
+  const u = TR.unit(M.rs, id); u.x = x; u.y = y; M.S.ds = TR.clone(M.rs); M.X.renderAll(true);
+  Object.keys(M.S.dom).forEach(k => { const d = M.S.dom[k]; if (d.tx != null) { d.cx = d.tx; d.cy = d.ty; } });   // no glide in a test
+}
+/** a ground point with no figure near it (stage px apart from every token) */
+function emptyAt(M, y) {
+  for (let x = 40; x <= 560; x += 20) {
+    const p = M.X.px(x, y);
+    if (!Object.keys(M.S.dom).some(id => { const d = M.S.dom[id]; return Math.hypot(d.cx - p.x, d.cy - p.y) < 60; })) return { x, y };
+  }
+  return null;
+}
+
+test('V9 UI 1: the flank widget is gone in V9 (the field takes its row), lane lines at the thirds, the resource HUD replaces the elixir wallet', () => {
+  const M = mount();
+  try {
+    assert.equal(M.S.phase, 'live'); assert.ok(M.V.on(), 'V9 on');
+    assert.ok(M.q('[data-testid="treasure"]').classList.contains('v9'));
+    assert.equal(M.q('[data-testid="tr-flanks"]'), null, 'no flank widget');
+    assert.equal(M.S.flB, null);
+    assert.equal(M.q('[data-testid="tr-wallet"]'), null, 'no elixir wallet');
+    // the field grows into the flank row: a taller stage than the pre-V9 layout
+    const UIk = M.X.fit(390, 844, { v9: true }), old = M.X.fit(390, 844, {});
+    assert.equal(old.cmd - UIk.cmd, 42, 'the command bar loses the flank strip');
+    assert.equal(UIk.boxH - old.boxH, 42, 'the field grows into it');
+    const lanes = M.q('[data-testid="tr-lanes"]');
+    assert.ok(lanes, 'the lane layer');
+    const html = lanes.innerHTML;
+    assert.equal((html.match(/tr8-lane-line/g) || []).length, 2, 'two lane lines (BC.art8.laneLines)');
+    assert.match(html, /data-x="200"/); assert.match(html, /data-x="400"/);
+    assert.ok(M.q('[data-testid="tr-res"]'), 'resource HUD');
+    assert.ok(M.q('[data-testid="tr-mic-slot"]'), 'the top-bar mic stays');
+  } finally { M.done(); }
+});
+
+test('V9 UI 2: HUD counters — bread / rice / gold from rs.res, the +rate from the income, a held village marks bread', () => {
+  const M = mount();
+  try {
+    M.V.render();
+    assert.equal(M.q('[data-testid="tr-res-n-bread"]').textContent, '12');
+    assert.equal(M.q('[data-testid="tr-res-n-rice"]').textContent, '3');
+    assert.equal(M.q('[data-testid="tr-res-n-gold"]').textContent, '7');
+    assert.match(M.S.res9.bread.el.firstChild.innerHTML, /tr8-res--bread/, 'the bread icon (BC.art8.resIcon)');
+    assert.ok(M.q('[data-testid="tr-res-bread"]').classList.contains('held'), 'our village feeds bread');
+    assert.ok(!M.q('[data-testid="tr-res-rice"]').classList.contains('held'), 'the rice field is not ours');
+    // income (averaged over the last 6 s of battle time): +12 bread in 6 s → +2,0 per second, and the counter bumps
+    M.rs.t = 10000; M.V.render();
+    M.rs.t = 16000; M.rs.res.p1.bread = 24; M.clock.t += 1000; M.V.render();
+    assert.equal(M.q('[data-testid="tr-res-n-bread"]').textContent, '24');
+    assert.equal(M.q('[data-testid="tr-res-r-bread"]').textContent, '+2,0');
+    assert.ok(M.q('[data-testid="tr-res-bread"]').classList.contains('tick'), 'a subtle income tick');
+    assert.equal(M.q('[data-testid="tr-res-r-gold"]').textContent, '', 'no income → no rate');
+    assert.match(M.q('[data-testid="tr-res-bread"]').title, /Хлеб: 24/);
+  } finally { M.done(); }
+});
+
+test('V9 UI 3: deployment — GROUP cards (type ×N); dragging a group sends dropGroup, the group whooshes in staggered ~40 ms, a spawn marker', () => {
+  const M = mount({ deploy: true });
+  try {
+    assert.equal(M.S.phase, 'deploy');
+    const n = M.rs.units.filter(u => u.side === 'p1' && u.type === 'foot').length;
+    const card = M.q('[data-testid="tr-hand-foot"]');
+    assert.ok(card, 'the foot group card');
+    assert.ok(card.classList.contains('grp9'), 'a group card');
+    assert.equal(M.q('[data-testid="tr-hand-n-foot"]').textContent, '×' + n);
+    assert.equal(M.q('[data-testid="tr-flanks"]'), null);
+    // drop the group (the forgiving point of the rows): one dropGroup input, every foot figure on the field
+    const r = M.V.dropGroup('foot', 300, 90);
+    assert.ok(r && !r.legacy, 'the engine took dropGroup');
+    const dg = M.log.inputs.filter(i => i.kind === 'dropGroup');
+    assert.equal(dg.length, 1); assert.equal(dg[0].type, 'foot'); assert.equal(dg[0].side, 'p1');
+    assert.ok(Number.isFinite(dg[0].x) && Number.isFinite(dg[0].y));
+    assert.equal(r.ids.length, n, 'the whole group landed');
+    const w = M.V.whoosh();
+    assert.equal(w.length, n, 'each figure whooshes in');
+    assert.deepEqual(w.map(x => x.delay), w.map((x, i) => i * 40), 'staggered 40 ms');
+    assert.ok(M.q('[data-testid="tr-spm-foot"]'), 'the spawn marker');
+    assert.ok(card.classList.contains('placed'), 'the card reads «on the field»');
+    // the armed-card path: tap the card, tap a cell of your rows → the archers land there
+    M.X.handTap('archer'); M.X.cellTap(150, 120);
+    assert.equal(M.log.inputs.filter(i => i.kind === 'dropGroup' && i.type === 'archer').length, 1, 'tap card + tap cell → dropGroup');
+    assert.ok(M.q('[data-testid="tr-spm-archer"]'));
+  } finally { M.done(); }
+});
+
+test('V9 UI 4: deployment on an engine without dropGroup — the screen places the group figure by figure (fallback)', () => {
+  const M = mount({ deploy: true, legacy: true });
+  try {
+    const ids = M.rs.units.filter(u => u.side === 'p1' && u.type === 'archer').map(u => u.id);
+    const r = M.V.dropGroup('archer', 200, 80);
+    assert.ok(r && r.legacy, 'fallback');
+    ids.forEach(id => assert.notEqual(TR.unit(M.rs, id).placed, false, id + ' placed'));
+    assert.ok(M.q('[data-testid="tr-spm-archer"]'));
+  } finally { M.done(); }
+});
+
+test('V9 UI 5: live cards — cost + a ring to the next spawn, no manual drops; a tap toggles {kind:"auto"} and shows «Пауза»', () => {
+  const M = mount();
+  try {
+    M.V.render();
+    const tile = M.S.tileB.foot;
+    assert.ok(tile.classList.contains('sp9'));
+    assert.ok(M.q('[data-testid="tr-sp-cost-foot"]').innerHTML.indexOf('<b>3</b>') >= 0, 'cost 3 bread');
+    assert.equal(M.q('[data-testid="tr-sp-cost-foot"]').dataset.res, 'bread');
+    assert.equal(M.q('[data-testid="tr-sp-ring-foot"]').dataset.p, '0.65', 'the ring (pct, quantised)');
+    assert.ok(M.q('[data-testid="tr-sp-ring-cannon"]').classList.contains('full'));
+    assert.equal(tile.dataset.auto, 'on');
+    const r = M.V.cardTap('foot');
+    assert.deepEqual(r, { type: 'foot', on: false, legacy: false });
+    const a = M.log.inputs.filter(i => i.kind === 'auto');
+    assert.deepEqual(a.map(i => [i.type, i.on, i.side]), [['foot', false, 'p1']]);
+    assert.ok(tile.classList.contains('paused')); assert.equal(tile.dataset.auto, 'off');
+    assert.equal(M.q('[data-testid="tr-sp-off-foot"]').textContent, 'Пауза');
+    M.V.cardTap('foot');
+    assert.equal(tile.dataset.auto, 'on', 'tap again → on');
+    assert.equal(M.log.inputs.filter(i => i.kind === 'buy').length, 0, 'no manual drop');
+    // an engine spawn pops at the marker
+    const before = M.S.spPop9;
+    M.V.events([{ t: 'spawn', side: 'p1', type: 'foot', x: 300, y: 60 }]);
+    assert.equal(M.S.spPop9, before + 1);
+  } finally { M.done(); }
+});
+
+test('V9 UI 6: tap selects at once — lift, the action list (5 items ≥ 44 px), a quip; Отмена clears', () => {
+  const M = mount();
+  try {
+    const u = own(M.rs, 'foot')[0];
+    M.V.tapUnit(u.id);
+    const sel = M.S.sel.unit || (M.S.sel.ids || [])[0];
+    assert.ok(sel, 'selected');
+    assert.ok(M.S.dom[u.id].el.classList.contains('sel'), 'the selected look');
+    const menu = M.q('[data-testid="tr-act9"]');
+    assert.ok(menu, 'the action list');
+    const items = ['attack', 'hold', 'merge', 'release', 'cancel'].map(k => M.q('[data-testid="tr-act-' + k + '"]'));
+    items.forEach(b => assert.ok(b, 'item'));
+    assert.deepEqual(items.map(b => b.textContent), ['В атаку', 'Держать здесь', 'Объединить', 'Отпустить', 'Отмена']);
+    assert.equal(M.X.v9.V9U.itemH, 44);
+    const css = require('fs').readFileSync(path.join(ROOT, 'css/treasure.css'), 'utf8');
+    assert.match(css, /\.tr-act9-b\{[^}]*min-height:44px/, 'items ≥ 44 px');
+    const q = M.V.quip();
+    assert.ok(q && q.ev === 'cmdSelect' && q.text, 'a quip');
+    const L = require(path.join(ROOT, 'js/data-lines.js')).lines;
+    assert.ok(L.TREASURE_CMD.cmdSelect.length >= 25, '25+ select lines');
+    assert.ok(L.TREASURE_CMD.cmdSelect.some(p => p[1] === q.text), 'a RU select line');
+    // rate-limited: another tap at once says nothing new
+    M.V.deselect(); M.clock.t += 400; M.V.tapUnit(u.id);
+    assert.equal(M.V.quip().text, q.text, 'rate-limited');
+    M.V.do('cancel');
+    assert.equal(M.q('[data-testid="tr-act9"]'), null, 'Отмена closes the list');
+    assert.ok(!M.S.sel.unit && !(M.S.sel.ids && M.S.sel.ids.length));
+  } finally { M.done(); }
+});
+
+test('V9 UI 7: double-tap an enemy with a figure selected → attack it', () => {
+  const M = mount();
+  try {
+    const u = own(M.rs, 'foot')[0], e = foe(M.rs).filter(x => x.type !== 'cannon')[0];
+    put(M, e.id, Math.min(560, u.x + 40), u.y + 120);
+    M.V.tapUnit(u.id);
+    M.clock.t += 500;                                                  // a separate tap later
+    M.V.dblUnit(e.id);
+    const att = M.log.inputs.filter(i => (i.kind === 'order' && i.target === e.id) || (i.kind === 'attack' && i.target === e.id));
+    assert.ok(att.length >= 1, 'an attack order on the enemy: ' + JSON.stringify(M.log.inputs.slice(-3)));
+    assert.equal(M.V.quip().ev, 'cmdAttack');
+    assert.equal(M.q('[data-testid="tr-act9"]'), null, 'the list closes after the command');
+  } finally { M.done(); }
+});
+
+test('V9 UI 8: double-tap the ground → move there and hold (order stay) with a flag; double-tap the held figure → release', () => {
+  const M = mount();
+  try {
+    const u = own(M.rs, 'foot')[0];
+    M.V.tapUnit(u.id);
+    M.clock.t += 500;
+    const g = emptyAt(M, 320); assert.ok(g, 'an empty ground point');
+    M.V.dbl(g.x, g.y);
+    const ord = M.log.inputs.filter(i => i.kind === 'order' && i.stay === true);
+    assert.equal(ord.length, 1, 'order stay');
+    assert.ok(ord[0].ids.indexOf(u.id) >= 0);
+    assert.ok(Math.abs(ord[0].to.x - g.x) <= 12 && Math.abs(ord[0].to.y - g.y) <= 12, 'to the tapped point');
+    assert.ok(M.X.v9.held(TR.unit(M.rs, u.id)), 'held');
+    assert.equal(M.qa('[data-testid="tr-flag9"]').length, 1, 'a hold flag');
+    assert.equal(M.V.quip().ev, 'cmdHold');
+    // the double-tap window: 300 ms
+    assert.equal(M.X.v9.V9U.dblMs, 300);
+    M.clock.t += 600;
+    M.V.dblUnit(u.id);
+    const rel = M.log.inputs.filter(i => i.kind === 'release');
+    assert.equal(rel.length, 1, 'release'); assert.ok(rel[0].ids.indexOf(u.id) >= 0);
+    assert.ok(!M.X.v9.held(TR.unit(M.rs, u.id)), 'released');
+    assert.equal(M.qa('[data-testid="tr-flag9"]').length, 0, 'the flag goes');
+  } finally { M.done(); }
+});
+
+test('V9 UI 9: two taps further apart than 300 ms are two single taps (select, then a lone ground tap lets go)', () => {
+  const M = mount();
+  try {
+    const u = own(M.rs, 'foot')[0], g = emptyAt(M, 320);
+    M.V.tapUnit(u.id);
+    M.clock.t += 500; M.V.tap(g.x, g.y);
+    M.clock.t += 400; M.V.tap(g.x, g.y);                                // 400 ms > 300 ms: not a double
+    assert.equal(M.log.inputs.filter(i => i.kind === 'order').length, 0, 'no hold order');
+  } finally { M.done(); }
+});
+
+test('V9 UI 10: Объединить → tap another figure → merge: the General\'s star badge, his line, the group outline', () => {
+  const M = mount();
+  try {
+    const [a, b] = own(M.rs, 'foot');
+    M.V.tapUnit(a.id);
+    const mm = M.V.do('merge');
+    assert.equal(mm.kind, 'mergeMode');
+    assert.ok(M.q('[data-testid="tr-merge-hint"]'), 'the merge hint');
+    M.clock.t += 500; M.V.tapUnit(b.id);
+    const mg = M.log.inputs.filter(i => i.kind === 'merge');
+    assert.equal(mg.length, 1); assert.deepEqual(mg[0].ids.slice().sort(), [a.id, b.id].sort());
+    const gen = TR.unit(M.rs, a.id).star ? a.id : b.id;
+    assert.ok(M.q('[data-testid="tr-star-' + gen + '"]'), 'the star badge');
+    assert.ok(M.q('[data-testid="tr-star-' + gen + '"]').innerHTML.indexOf('svg') >= 0);
+    assert.ok(M.S.dom[a.id].el.classList.contains('g9') && M.S.dom[b.id].el.classList.contains('g9'), 'the group outline');
+    assert.equal(M.V.quip().ev, 'cmdGeneral', 'the General\'s line');
+  } finally { M.done(); }
+});
+
+test('V9 UI 11: merge on an engine without it → {kind:"group"} and a General picked by the screen (star badge anyway)', () => {
+  const M = mount({ legacy: true });
+  try {
+    const ids = own(M.rs, 'foot').slice(0, 2).map(u => u.id).concat(own(M.rs, 'horse').slice(0, 1).map(u => u.id));
+    const r = M.V.merge(ids);
+    assert.ok(r && r.legacy, 'fallback');
+    assert.ok(r.general, 'a General');
+    if (ids.length === 3) assert.equal(TR.unit(M.rs, r.general).type, 'horse', 'the most expensive leads');
+    assert.ok(M.q('[data-testid="tr-star-' + r.general + '"]'), 'the star badge');
+    // auto on the old engine: the card remembers
+    const c = M.V.cardTap('archer');
+    assert.ok(c && c.legacy && c.on === false);
+    assert.ok(M.S.tileB.archer.classList.contains('paused'));
+  } finally { M.done(); }
+});
+
+test('V9 UI 12: fog — an enemy in a forest none of yours stands in is not drawn; own figures in it wear the canopy look and the forest counts them', () => {
+  const M = mount();
+  try {
+    const e = foe(M.rs).filter(x => x.type !== 'cannon')[0];
+    put(M, e.id, FOREST.x, FOREST.y);
+    assert.equal(M.S.dom[e.id], undefined, 'hidden in the forest');
+    assert.equal(M.q('[data-testid="tr-fcount-f1"]').textContent, '', 'none of ours inside');
+    const [a, b] = own(M.rs, 'foot');
+    put(M, a.id, FOREST.x - 30, FOREST.y - 20);
+    put(M, b.id, FOREST.x + 30, FOREST.y + 10);
+    M.V.render();
+    assert.ok(M.S.dom[e.id], 'one of ours in the same forest sees him');
+    assert.ok(M.S.dom[a.id].el.classList.contains('canopy'), 'under the canopy');
+    assert.equal(M.q('[data-testid="tr-fcount-f1"]').textContent, '2', 'the count badge');
+    assert.ok(M.q('[data-testid="tr-fcount-f1"]').classList.contains('on'));
+    assert.match(M.q('[data-testid="tr-canopy9"]').innerHTML, /tr8-forest/, 'the forest tops over our figures (BC.art8.forest canopy)');
+  } finally { M.done(); }
+});
+
+test('V9 UI 13: the areas — BC.art8 forest / village / rice on the ground, owner tint, the capture ring', () => {
+  const M = mount();
+  try {
+    M.V.render();
+    const svg = M.S.areaSvg.innerHTML;
+    assert.match(svg, /tr8-forest/); assert.match(svg, /tr8-village/); assert.match(svg, /tr8-rice/);
+    assert.match(svg, /tr8-own-p1/, 'our village wears our colour');
+    assert.match(svg, /data-cap="40"/, 'the rice field capture ring at 40 %');
+    assert.equal(M.q('[data-testid="tr-area-v1"]').dataset.own, 'mine');
+    assert.match(M.q('[data-testid="tr-area-v1"]').title, /Деревня/);
+    M.rs.areas[2].owner = 'p2'; M.rs.areas[2].capture = null; M.S.ds = TR.clone(M.rs); M.V.render();
+    assert.equal(M.q('[data-testid="tr-area-r1"]').dataset.own, 'foe');
+    assert.match(M.S.areaSvg.innerHTML, /tr8-own-p2/);
+  } finally { M.done(); }
+});
+
+test('V9 UI 14: strings — every V9 key in EN + RU, RU without Latin; the command lines short', () => {
+  const src = require('fs').readFileSync(path.join(ROOT, 'js/ui-treasure.js'), 'utf8');
+  const keys = new Set((src.match(/'tr\.v9\.[a-zA-Z0-9_.]+'/g) || []).map(s => s.slice(1, -1)).filter(k => !k.endsWith('.')));
+  ['attack', 'hold', 'merge', 'release', 'cancel'].forEach(k => keys.add('tr.v9.act.' + k));
+  ['bread', 'rice', 'gold'].forEach(k => keys.add('tr.v9.res.' + k));
+  ['bread', 'rice'].forEach(k => keys.add('tr.v9.held.' + k));
+  ['forest', 'village', 'rice'].forEach(k => keys.add('tr.v9.area.' + k));
+  BASE.setLang('en'); const en = k => BASE.t(k); const EN = {}; keys.forEach(k => { EN[k] = en(k); });
+  BASE.setLang('ru'); const RU = {}; keys.forEach(k => { RU[k] = BASE.t(k); });
+  keys.forEach(k => {
+    assert.ok(EN[k] && EN[k] !== k, 'EN ' + k); assert.ok(RU[k] && RU[k] !== k, 'RU ' + k);
+    assert.ok(!/[A-Za-z]/.test(RU[k].replace(/\{\w+\}/g, '')), 'RU without Latin: ' + k);
+  });
+  const L = require(path.join(ROOT, 'js/data-lines.js')).lines;
+  L.TR_CMD_EVENTS.forEach(ev => L.TREASURE_CMD[ev].forEach(([e, r]) => {
+    assert.ok(e.length <= 36 && r.length <= 34, ev + ': ' + r);
+    assert.ok(!/[A-Za-z]/.test(r), 'RU without Latin: ' + r);
+  }));
+  assert.equal(L.trSay('cmdHold', 'x', 'ru').length > 0, true);
+});
+
+test('V9 UI 15: V9 off — the pre-V9 screen (flank widget, elixir wallet) stays', () => {
+  const was = X8.V9; X8.V9 = Object.assign({}, was, { on: false });
+  const M = mount({ v9: false });
+  try {
+    assert.ok(!M.V.on());
+    assert.ok(M.q('[data-testid="tr-flanks"]'), 'the flank widget');
+    assert.ok(M.q('[data-testid="tr-wallet"]'), 'the elixir wallet');
+    assert.equal(M.q('[data-testid="tr-lanes"]'), null);
+  } finally { M.done(); X8.V9 = was; }
+});

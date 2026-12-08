@@ -941,8 +941,38 @@
     return set.length ? txt(pair(set[hash(seed) % set.length]), lang) : '';
   }
   /** V8 Treasure: one event line as a string (event ∈ TR_EVENTS; seed picks the option); '' for an unknown event */
+  // ---------------------------------------------------------------------------------------------------------------
+  // BASH BATTLE V9 «Экономика и командование» (OWNER-FIX-2 ADDENDUM 29 §6): what a figure says when you take command of it —
+  // a tap that selects it (cmdSelect), the merged group's new General (cmdGeneral), and the replies to the orders «В атаку»
+  // (cmdAttack), «Держать здесь» (cmdHold), «Отпустить» (cmdRelease). [EN, RU], RU ≤ 34 and EN ≤ 36, RU without Latin;
+  // rate-limited by the screen (one select line every ~2.4 s).
+  // ---------------------------------------------------------------------------------------------------------------
+  var TR_CMD_EVENTS = ['cmdSelect', 'cmdGeneral', 'cmdAttack', 'cmdHold', 'cmdRelease'];
+  var TREASURE_CMD = {
+    cmdSelect: [['Yes, I\'m ready!', 'Да, я готов!'], ['At your command!', 'Слушаю, командир!'], ['Orders, sir?', 'Какие будут приказы?'],
+      ['Ready and waiting.', 'Готов и жду.'], ['Point me somewhere.', 'Покажите куда.'], ['Sword sharp, boots on.', 'Меч наточен, сапоги надеты.'],
+      ['I was born ready. Mostly.', 'Я родился готовым. Почти.'], ['Say the word!', 'Только скажите!'], ['Who, me? Yes, me!', 'Кто, я? Да, я!'],
+      ['Awaiting orders.', 'Жду приказа.'], ['Finally, some attention.', 'Наконец-то меня заметили.'], ['I\'m all ears. And armour.', 'Весь внимание. И в доспехах.'],
+      ['Where to, chief?', 'Куда идём, начальник?'], ['Ready to make history.', 'Готов войти в историю.'], ['Just finished my rice.', 'Как раз доел рис.'],
+      ['Yes? I\'m listening.', 'Да? Слушаю.'], ['Lead the way!', 'Ведите!'], ['I won\'t let you down.', 'Не подведу!'],
+      ['Let\'s do something brave.', 'Давайте сделаем что-то смелое.'], ['Here, sir! Present!', 'Здесь! На месте!'], ['My spear is itching.', 'Копьё так и чешется.'],
+      ['Tell me it\'s not uphill.', 'Только не в гору, прошу.'], ['Glory awaits, right?', 'Нас ждёт слава, да?'], ['I volunteer! Wait, for what?', 'Я доброволец! А куда?'],
+      ['Ready when you are.', 'Готов, когда скажете.'], ['Mother said I\'d be a hero.', 'Мама говорила: буду героем.'], ['Standing by!', 'На посту!'],
+      ['Command me, I\'m bored.', 'Командуйте, мне скучно.']],
+    cmdGeneral: [['Follow me, lads! I have a star!', 'За мной! У меня звезда!'], ['I lead now. Try to keep up.', 'Теперь веду я. Не отставать.'],
+      ['A star suits me, doesn\'t it?', 'Звезда мне к лицу, правда?'], ['General? Me? Finally!', 'Генерал? Я? Наконец-то!'],
+      ['Form up behind the shiny one.', 'Строиться за блестящим!'], ['One group, one plan: mine.', 'Один отряд, один план: мой.'],
+      ['I\'ve read a book on tactics.', 'Я читал книгу о тактике.'], ['Stay close, stay brave.', 'Держитесь рядом и смело.'],
+      ['This star means snacks for all.', 'Звезда — значит угощаю.'], ['Together we\'re a wall!', 'Вместе мы стена!']],
+    cmdAttack: [['Charge!', 'В атаку!'], ['For the banner!', 'За знамя!'], ['They won\'t know what hit them.', 'Они и не поймут, что было.'],
+      ['On my way!', 'Уже бегу!'], ['Finally, some action!', 'Наконец-то дело!'], ['Sharpened for this!', 'Ради этого и точил!']],
+    cmdHold: [['We hold here.', 'Стоим здесь.'], ['Not one step back.', 'Ни шагу назад.'], ['I\'ll plant my feet.', 'Врасту в землю.'],
+      ['This spot is ours.', 'Это место наше.'], ['Holding. Bring snacks.', 'Держим. Несите еду.'], ['Like a rock.', 'Как скала.']],
+    cmdRelease: [['Free at last!', 'Наконец свобода!'], ['Back to the fight!', 'Обратно в бой!'], ['My legs were asleep.', 'Ноги совсем затекли.'],
+      ['Off we go!', 'Пошли!'], ['Moving out!', 'Выдвигаемся!']]
+  };
   function trSay(event, seed, lang) {
-    var set = TREASURE[event] || TREASURE_FUN[event] || [];          // ADDENDUM 27 C: the comic battle-moment lines too
+    var set = TREASURE[event] || TREASURE_FUN[event] || TREASURE_CMD[event] || [];   // V9: the command replies too          // ADDENDUM 27 C: the comic battle-moment lines too
     return set.length ? txt(pair(set[hash(seed) % set.length]), lang) : '';
   }
   function norm(set) { var o = {}; Object.keys(set).forEach(function (k) { o[k] = set[k].map(pair); }); return o; }
@@ -987,5 +1017,5 @@
   return { lines: { KINDS: KINDS, EVENTS: EVENTS, LIMITS: LIMITS, HERO: HERO, CLASS: CLASS, GENERAL: GENERAL,
                     hero: hero, hasHero: hasHero, pick: pick, general: general, say: say, hash: hash,
                     TALK: TALK, TALK_KINDS: TALK_KINDS, TALK_MAX: TALK_MAX, talk: talk,
-                    TREASURE: TREASURE, TR_EVENTS: TR_EVENTS, TREASURE_FUN: TREASURE_FUN, TR_FUN_EVENTS: TR_FUN_EVENTS, trSay: trSay, TR_GEN: TR_GEN, TR_GEN_EVENTS: TR_GEN_EVENTS, trGen: trGen } };
+                    TREASURE: TREASURE, TR_EVENTS: TR_EVENTS, TREASURE_FUN: TREASURE_FUN, TR_FUN_EVENTS: TR_FUN_EVENTS, TREASURE_CMD: TREASURE_CMD, TR_CMD_EVENTS: TR_CMD_EVENTS, trSay: trSay, TR_GEN: TR_GEN, TR_GEN_EVENTS: TR_GEN_EVENTS, trGen: trGen } };
 });

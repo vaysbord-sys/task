@@ -80,12 +80,14 @@
 
   // ================================================================== pure helpers (exported in _)
   /** fit(W, H) → the size table: {desk, low, top, cmd, side, boxW, boxH, s (px per step), stageW, stageH, k (token scale)} */
-  function fit(W, H) {
+  function fit(W, H, o) {
     var desk = W >= 900 && H >= 560, low = !desk && H <= 700;
     // HUD r4: the top bar carries the two General widgets (face + kills + Camp + elixir); the command bar = the wallet strip +
     // one row of tall widgets (4 buy + End turn)
     // JUDGE §2.6: + the flank strip (36 px; 32 on a low phone) and its gap right above the cards — the cards keep their height
-    var top = desk ? 60 : (low ? 50 : 58), cmd = desk ? 0 : (low ? 116 + 36 : 148 + 42), side = desk ? 320 : 0;
+    // V9 (ADDENDUM 29 §7): the flank strip is gone — the field grows into its 36 / 42 px
+    var noFl = !!(o && o.v9);
+    var top = desk ? 60 : (low ? 50 : 58), cmd = desk ? 0 : (low ? 116 + (noFl ? 0 : 36) : 148 + (noFl ? 0 : 42)), side = desk ? 320 : 0;
     var boxW = desk ? W - side - 40 : W - 12, boxH = H - top - cmd - (desk ? 16 : 4);
     return scales(boxW, boxH, { desk: desk, low: low, top: top, cmd: cmd, side: side, boxW: boxW, boxH: boxH });
   }
@@ -383,10 +385,12 @@
       sel: { wing: null, type: 'all', unit: null }, ptr: null, lastTap: null, fireSel: null, ghosts: [], spoke: {}, fought: false,
       groundKey: '', laneT: 0, laneQ: [], laneNow: null, idleT: 0, lastInput: now(), banked0: { p1: rs.banked.p1, p2: rs.banked.p2 }, done: false, aimAngle: {}, wrecks: [], popIds: {},
       clk: { match: UIK().clockMs }, dep: null, fallen: {}, hidden: false,
-      flEmu: {}, flChg: {}, flHorn: {}, flW: {}, flSaid: {}, flMode: null, fan: null, assist: false };
+      flEmu: {}, flChg: {}, flHorn: {}, flW: {}, flSaid: {}, flMode: null, fan: null, assist: false,
+      // V9 (ADDENDUM 29): fixed for the whole match; the screen's own memory of what an older engine cannot keep yet
+      v9: v9On(rs), auto9: {}, spawn9: {}, star9: {}, genSaid9: {}, whoosh9Log: [], spPop9: 0 };
     // the voice mic's place in the top bar, beside ☰ (kept across buildTop rebuilds)
     S.micSlot = h('span.tr-mic-slot', { 'data-testid': 'tr-mic-slot' });
-    var root = h('div.tr8.match', { 'data-testid': 'treasure' });
+    var root = h('div.tr8.match' + (S.v9 ? '.v9' : ''), { 'data-testid': 'treasure' });
     S.root = root;
     el.appendChild(root);
     document.documentElement.classList.add('tr8-on');
@@ -405,7 +409,23 @@
     S.winL = h('div.tr-wins', { 'aria-hidden': 'true', 'data-testid': 'tr-wins' });   // the capturers' faces in the fort windows
     S.flL = h('div.tr-flL', { 'data-testid': 'tr-flL' });   // JUDGE §2.6: the flank banners, the enemy's command marks, capture rings
     // ADDENDUM 27 B: the Ставка + towers stand in S.tokL (renderStructs: depth-sorted with the figures)
-    [S.ground, S.winL, S.depL, S.planL, S.flL, S.tokL, S.aimL, S.fx, S.over, S.plate].forEach(function (x) { S.stage.appendChild(x); });
+    // V9: the areas (forest / village / rice field) and the lane lines lie on the ground; the spawn markers and the hold flags
+    // stand under the figures
+    var lay = [S.ground];
+    if (S.v9) {
+      S.areaL = h('div.tr-areas9', { 'aria-hidden': 'true', 'data-testid': 'tr-areas9' });
+      S.laneEl = h('div.tr-lanes9', { 'data-testid': 'tr-lanes' }); S.areaSvg = h('div.tr-areas9-svg'); S.areaB = {};
+      S.areaL.appendChild(S.laneEl); S.areaL.appendChild(S.areaSvg);
+      S.spawnL = h('div.tr-spawn9', { 'aria-hidden': 'true', 'data-testid': 'tr-spawn9' });
+      S.flagL = h('div.tr-flags9', { 'aria-hidden': 'true', 'data-testid': 'tr-flags9' });
+      S.canL = h('div.tr-canopy9', { 'aria-hidden': 'true', 'data-testid': 'tr-canopy9' });   // the forest tops over own figures inside
+      lay.push(S.areaL);
+    }
+    lay = lay.concat([S.winL, S.depL, S.planL, S.flL]);
+    if (S.v9) lay.push(S.spawnL, S.flagL);
+    lay = lay.concat([S.tokL]);
+    if (S.v9) lay.push(S.canL);
+    lay.concat([S.aimL, S.fx, S.over, S.plate]).forEach(function (x) { S.stage.appendChild(x); });
     S.box.appendChild(S.stage);
     S.coach = h('div.tr-coach', { 'data-testid': 'tr-coach', 'aria-live': 'polite' });
     root.appendChild(S.coach);           // r2: the message lane lives in the top bar row — never over the enemy Camp / General
@@ -456,6 +476,8 @@
     closeFan(); if (S.flPtr) clearTimeout(S.flPtr.holdT);
     try { if (BC.field && BC.field.detach) BC.field.detach(); } catch (e) { /* field */ }
     try { if (BC.anim) BC.anim.clear(); } catch (e) { /* anim */ }
+    clearTimeout(S.tap9T); clearTimeout(S.merge9T);                    // V9: the deferred deselect, the merge mode
+    try { ART().setAspect(1); } catch (e) { /* old art */ }            // the field's stretch belongs to this screen only
     document.documentElement.classList.remove('tr8-on');
     S = null;
   };
@@ -473,7 +495,7 @@
   /* ---------------------------------------------------------------- layout */
   function layout() {
     if (!S) return;
-    var W = window.innerWidth, H = window.innerHeight, z = fit(W, H), st = S.root.style;
+    var W = window.innerWidth, H = window.innerHeight, z = fit(W, H, { v9: S.v9 }), st = S.root.style;
     S.root.classList.toggle('desk', z.desk);
     S.root.classList.toggle('low', z.low);
     st.setProperty('--tr-top', z.top + 'px'); st.setProperty('--tr-cmd', z.cmd + 'px'); st.setProperty('--tr-side', z.side + 'px');
@@ -492,6 +514,7 @@
     S.groundKey = '';
     closeFan();
     renderAll(true); renderFlankField();
+    if (S.v9) v9Layout();
     if (measureTiles()) renderCmd();                                   // the buy widgets are redrawn at their new real size
   }
   function px(x, y) { return toStage(x, y, S.s, S.sx); }
@@ -501,7 +524,7 @@
   function view() {
     var V = {
       el: S.stage, fxLayer: S.fx, overlay: S.over, laneLayer: function () { return null; }, sq: 44, N: 9, H: 600, state: null, units: S.dom,
-      busyRects: function () { return structBoxes(); },               // merge pass: a figure's bubble never covers a tower / the Ставка
+      busyRects: function () { var b = structBoxes(); if (S && S.act9Box) b.push(S.act9Box); return b; },   // V9: never over the action list               // merge pass: a figure's bubble never covers a tower / the Ставка
       /* the top of the figure's head (the dice go above it; under the feet near the top edge) */
       anchor: function (id) {
         if (!S || id == null) return null;
@@ -636,7 +659,7 @@
       g.drops.title = sd === ME ? T('tr.elixirTip', { n: ex, cap: cap }) : T('tr.elixirFoe', { n: ex, cap: cap });
     });
     // the wallet strip (bottom, above the widgets): gold + elixir as numbers
-    if (S.goldEl) {
+    if (S.goldEl && !S.v9) {
       S.goldEl.innerHTML = icon('gold', 16) + '<small>' + T('tr.treasure') + '</small><b>' + S.ds.purse[ME] + '</b>';   // ADDENDUM 24: the treasure (scores), not money
       setText(S.elxCap, '/' + cap);
       S.wallet.title = T('tr.purse', { n: S.ds.purse[ME] }) + ' · ' + T('tr.elixirTip', { n: S.ds.elixir[ME], cap: cap });
@@ -943,8 +966,11 @@
     S.elxCap = h('small.tr-elxw-cap');
     S.elxW = h('span.tr-elxw', { 'data-testid': 'tr-elxw', role: 'meter', 'aria-label': T('tr.elixir'), 'aria-valuemin': '0' }, S.elxFill);
     S.elxEl = h('span.tr-w-elx', { 'data-testid': 'tr-elixir' }, h('span.tr-elxw-ic', { 'aria-hidden': 'true', html: icon('elixir', 14) }), S.elxW, S.elxN, S.elxCap);
-    S.wallet = h('button.tr-wallet', { type: 'button', 'data-testid': 'tr-wallet', 'aria-label': T('tr.elixir') + ' · ' + T('tr.treasure') }, S.elxEl, S.goldEl);
-    S.wallet.addEventListener('click', function () { sound('tap'); buySheet(); });
+    if (S.v9) S.wallet = buildRes9();                                  // V9: bread · rice · gold with their rates (no elixir, no buy sheet)
+    else {
+      S.wallet = h('button.tr-wallet', { type: 'button', 'data-testid': 'tr-wallet', 'aria-label': T('tr.elixir') + ' · ' + T('tr.treasure') }, S.elxEl, S.goldEl);
+      S.wallet.addEventListener('click', function () { sound('tap'); buySheet(); });
+    }
     S.shopRow = h('div.tr-shop', { role: 'group', 'aria-label': T('tr.shop'), 'data-testid': 'tr-shop' });
     S.shopRow.style.setProperty('--n', String(SHOP.length));   // ADDENDUM 20: 5 buy widgets (+ grenadier) and End turn, one row
     SHOP.forEach(function (t) {
@@ -956,9 +982,11 @@
         h('span.tr-tile-fill', { 'aria-hidden': 'true', 'data-testid': 'tr-fill-' + t }),   // ADDENDUM 24: how close the elixir is
         h('span.tr-tile-max', { 'aria-hidden': 'true', 'data-testid': 'tr-max-' + t }, T('tr.max')));   // design21 V2: at its cap
       tile.querySelector('.tr-tile-pic').innerHTML = buyTileHtml(t, null, false);
-      tile.addEventListener('pointerdown', function (e) { tileDown(e, t); });
+      if (S.v9) buildSpawnCard(tile, t);                                // V9: cost · progress ring to the next spawn · on / paused
+      tile.addEventListener('pointerdown', function (e) { if (!S || S.v9) return; tileDown(e, t); });
       tile.addEventListener('click', function (e) {
         e.preventDefault();
+        if (S && S.v9) { cardTap9(t); return; }                          // V9: a tap pauses / resumes this type's reinforcements
         if (!S || (S.tileDrag && (S.tileDrag.moved || S.tileDrag.held))) return;
         tapTile(t);
       });
@@ -1012,8 +1040,9 @@
     // owner: a reserved slot for the 3 flank commands (L / C / R) — a slim row just above the cards. Empty (and collapsed) until
     // the commands are built; when filled, the cards give up its height, never the field (the command bar keeps its size)
     S.flankRow = h('div.tr-flanks', { role: 'group', 'aria-label': T('tr.flanks'), 'data-testid': 'tr-flanks' });
-    c.appendChild(S.sumEl); c.appendChild(S.depBar); c.appendChild(S.flankRow); c.appendChild(S.row1); c.appendChild(S.wallet); c.appendChild(S.hintEl);
-    buildFlanks();
+    // V9 (ADDENDUM 29 §7): NO flank widget (buttons, menu, per-flank mics) — voice keeps the flank phrases through the top-bar mic
+    c.appendChild(S.sumEl); c.appendChild(S.depBar); if (!S.v9) c.appendChild(S.flankRow); c.appendChild(S.row1); c.appendChild(S.wallet); c.appendChild(S.hintEl);
+    if (!S.v9) buildFlanks(); else S.flB = null;
     S.tileWH = null; S.handWH = null;
   }
   var END_IC = '<svg class="tr-ic" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l7 7-7 7M12 5l7 7-7 7" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -1050,8 +1079,8 @@
     var A8g = ((K().ART || {})[culture(ME)] || {}).grenadier;
     var o = { type: t === 'gunner' || t === 'grenadier' ? 'foot' : t, side: ME, army: army(ME), name: T('tr.unit.' + t), label: T('tr.unit.' + t),
       art: t === 'grenadier' && A8g && A8g[0] ? 'assets/cut/' + A8g[0] + '.webp' : undefined,
-      gold: null,                                                       // ADDENDUM 24: elixir only on the card
-      elixir: row && row.priceElixir != null ? row.priceElixir : (PE[t] != null ? PE[t] : null),
+      gold: S && S.v9 ? '' : null,                                      // ADDENDUM 24: elixir only on the card (V9: the cost is an HTML chip)
+      elixir: S && S.v9 ? null : row && row.priceElixir != null ? row.priceElixir : (PE[t] != null ? PE[t] : null),
       locked: false, n: row && row.n > 1 ? row.n : undefined,
       w: full ? 116 : ((S && S.tileWH) ? S.tileWH.w : 72), h: full ? 150 : ((S && S.tileWH) ? S.tileWH.h : 100) };
     if (t === 'cannon' && S) { var gA = ((K().ART || {})[culture(ME)] || {}).gunner; if (gA && gA[0]) o.art = 'assets/cut/' + gA[0] + '.webp'; }   // the field gunner's figure
@@ -1080,13 +1109,22 @@
       S.endB.setAttribute('aria-disabled', String(waitAll));
       setText(S.endSub, waitAll ? T('tr.dep.needAll') : '');
       S.endB.title = waitAll ? T('tr.dep.needAll') : T('tr.dep.goTip');
-      S.hintEl.textContent = T('tr.dep.hint');
+      S.hintEl.textContent = T(S.v9 ? 'tr.v9.dep.hint' : 'tr.dep.hint');
       renderSum(); renderTop(); renderFlanks();
       return;
     }
     // ADDENDUM 22: no «End turn» in battle; the elixir is the slim bar under the cards
     if (S.endB.parentNode) S.endB.parentNode.removeChild(S.endB);
     S.cmd.classList.toggle('locked', !plan);
+    if (S.v9) {
+      // V9: no manual drops — the cards show the cost, the progress to the next spawn and the on / paused state
+      S.cmd.classList.remove('types-on');
+      SHOP.forEach(function (t) { var b = S.tileB[t]; if (b) b.disabled = !plan; });
+      renderSpawn9(); renderRes9();
+      S.hintEl.textContent = plan ? T('tr.v9.coach') : '';
+      renderSum(); renderTop();
+      return;
+    }
     S.cmd.classList.toggle('types-on', !!S.sel.wing && plan);
     if (S.sel.wing) {
       var cnt = typeCounts(rs, ME, S.sel.wing);
@@ -1176,6 +1214,7 @@
     var key = JSON.stringify(isl) + cracked + S.sw;
     renderWins();
     renderStructs();
+    if (S.v9) renderAreas9(force);
     if (!force && key === S.groundKey) return;
     // real time: a carrier loads gold every step — a change of the gold piles alone redraws the whole field at most every 1.5 s
     var skey = JSON.stringify(isl.map(function (i) { return [i.id, i.owner, i.x, i.y, i.wear, i.hp, i.rubble]; })) + cracked + S.sw, tg = clockNow();
@@ -1250,7 +1289,7 @@
         var key = Math.round(x.hp) + (x.down ? 'd' : '') + (x.shield ? 's' : '') + (fl[x.id] ? 'f' : '') + '|' + base;
         if (force || b.key !== key) {
           b.key = key;
-          try { b.el.innerHTML = a.structs([x], { flash: fl, img: img, part: pt === 'all' ? null : pt }); } catch (e) { console.warn('treasure structs', e); }
+          try { b.el.innerHTML = a.structs([x], { flash: fl, img: img, part: pt === 'all' ? null : pt, army: { p1: army('p1'), p2: army('p2') } }); } catch (e) { console.warn('treasure structs', e); }
         }
         var ft = depth ? a.structFoot(x) : null;
         var z = ft ? String(depthZ((pt === 'back' ? ft.back : ft.front) * k)) : '1';
@@ -1292,7 +1331,7 @@
   function playTowerShot(e, tok) {
     var x = structOfDs(e.id); if (!x) return;
     var tu = TR().unit(S.ds, e.target), tp = e.at || (tu ? { x: tu.x, y: tu.y } : null); if (!tp) return;
-    var a = ART(), top = { x: x.x, y: x.y + (x.side === 'p2' ? -1 : 1) * 40 }, from = px(top.x, top.y), to = px(tp.x, tp.y);
+    var a = ART(), top = muzzle9(a.towerGunAt, x) || { x: x.x, y: x.y + (x.side === 'p2' ? -1 : 1) * 40 }, from = px(top.x, top.y), to = px(tp.x, tp.y);
     sound(e.hit ? 'cannon' : 'cannonMiss');
     fxFrag(a.impact({ at: top, kind: 'smoke', scale: 0.6 }), 700);
     var ball = h('div.tr-ball.tr-ball-tw', { 'aria-hidden': 'true' });
@@ -1363,6 +1402,9 @@
   /** HQ FIX: the General strikes from his Ставка (generalStrike { side, target, at, hit }): a slash spark on the raider */
   function playGenStrike(e) {
     var tp = e.at || null, tu = TR().unit(S.ds, e.target); if (tu) tp = { x: tu.x, y: tu.y }; if (!tp) return;
+    // V9 art: the Ставка's own cannon at the General puffs at its muzzle (BC.art8.hqGunAt)
+    var hx = structOfDs('hq:' + e.side), mz = hx ? muzzle9(ART().hqGunAt, hx) : null;
+    if (mz) fxFrag(ART().impact({ at: mz, kind: 'smoke', scale: 0.45 }), 600);
     fxFrag(ART().impact({ at: tp, kind: e.hit ? 'hit' : 'miss', scale: 0.5 }), 600);
     var td = S.dom[e.target];
     if (e.hit && td && BC.anim) { try { BC.anim.hit(td.fig, { sq: td.size }); } catch (x) { /* anim */ } }
@@ -1452,9 +1494,11 @@
     if (plan && S.boxIds) S.boxIds.forEach(function (id) { boxSet[id] = 1; });
     // ADDENDUM 18: while deploying, a unit still in the hand is not on the field, and the enemy army stays under the veil
     var deploying = S.phase === 'deploy', veiled = deploying || !!S.veiled;
+    var v9 = !!S.v9, fog = v9 && !deploying;
     ds.units.forEach(function (u) {
       if (u.placed === false || u.x == null) return;
       if (veiled && u.side !== ME) return;
+      if (fog && u.side !== ME && !seen9(u)) return;                   // V9: an enemy hidden in a forest is not drawn at all
       var mine = u.side === ME, size = tokPx(u.type);
       var cann = u.type === 'cannon' ? u : (u.type === 'gunner' ? G.unit(ds, u.cannon) : null);
       var selNow = plan && mine && (sel.unit === u.id || (wingSet && wingSet[u.id]) || grpSet[u.id] || boxSet[u.id] || S.fireSel === u.id || (cann && (S.fireSel === cann.id || aimC === cann.id || sel.unit === cann.id || grpSet[cann.id])));
@@ -1467,6 +1511,15 @@
         // squad tag (engine u.group or the selected box squad), and the hold badge of a move order (u.order.hold turns left)
         grp: mine && u.type !== 'gunner' ? (u.group || (grpSet[u.id] ? 'sel' : null)) : null, gsel: !!(grpSet[u.id] || boxSet[u.id]),
         hold: mine && !deploying ? holdOf(G.unit(rs, u.id) || u) : null };
+      if (v9) {
+        // V9: the group General's star, the group outline, «under the canopy», the indefinite hold (a flag marks the point)
+        var ru = G.unit(rs, u.id) || u;
+        e.star = mine && u.type !== 'gunner' && starOf9(ru);
+        e.g9 = mine && u.type !== 'gunner' && ru.group ? ru.group : null;
+        e.canopy = fog && !!forestAt(u.x, u.y);
+        e.held = mine && held9(ru);
+        e.grp = null; e.hold = null;
+      }
       e.o.label = T('tr.unit.' + (u.type === 'gunner' ? 'gunner' : u.type));
       if (e.state === 'silenced') e.o.wrecked = true;                 // no gunners: the wreck look (a slumped barrel, a flat wheel)
       out.push(e);
@@ -1886,6 +1939,7 @@
       // not in this wing's order: tinted (saturate + brightness) at full opacity — never ghosted
       d.el.classList.toggle('dim', !!(e.o && e.o.dim));
       d.el.classList.toggle('gsel', !!e.gsel);                        // ADDENDUM 21: a member of the selected squad
+      if (S.v9) tok9(d, e);                                           // V9: star · group outline · canopy · held
       d.el.classList.toggle('fallen', !!e.fallen);                    // ADDENDUM 19: a fallen General stays, greyed, on his Camp
       d.el.classList.toggle('dep', !!e.dep);                          // ADDENDUM 18: a figure you may still move on the board
       d.el.classList.toggle('picked', !!(e.dep && S.dep && S.dep.pick === e.id));
@@ -1964,6 +2018,7 @@
       if (d.el.parentNode) d.el.parentNode.removeChild(d.el);
       delete S.dom[id];
     });
+    if (S.v9 && S.act9Id && !S.dom[S.act9Id]) menuHide9();          // V9: the figure the list belonged to is gone
     S.V.state = shimState();
   }
   /** ADDENDUM 21: the standing orders, drawn quietly — a short dotted line from the figure toward its target / cell (never a
@@ -1988,8 +2043,8 @@
           if (!rings[o.target]) { rings[o.target] = 1; frags.push(targetRing(tp || { x: u.x, y: u.y }, te, kind + ' stand' + (quiet ? ' q' : ''))); }
         } else if (o.to) {
           var c = cellOf(o.to);
-          frags.push(dots(from, vb(c), 'tr-dot mine' + (quiet ? ' q' : ''), 120));
-          frags.push(cellRect(c, 'tr-reach held' + (quiet ? ' q' : '')));
+          frags.push(dots(from, vb(S.v9 ? o.to : c), 'tr-dot mine' + (quiet ? ' q' : ''), 120));
+          if (!S.v9) frags.push(cellRect(c, 'tr-reach held' + (quiet ? ' q' : '')));   // V9: a flag marks the hold point instead
         } else if (o.kind === 'loop') {
           var isl = G.island(rs, o.island); if (isl) frags.push(dots(from, vb(isl.yards[ME]), 'tr-dot mine q', 120));
         }
@@ -1998,6 +2053,7 @@
     (S.ghosts || []).forEach(function (g) { frags.push(A8.path({ points: g.points, reach: 0, side: g.side, ghost: true })); });
     if (S.preview) frags = frags.concat(S.preview);
     S.planL.innerHTML = frags.length ? A8.overlay(frags) : '';
+    if (S.v9) renderFlags9();
   }
 
   /* ---------------------------------------------------------------- pointer input */
@@ -2062,6 +2118,7 @@
     if (S.phase !== 'live') { skip(); return; }
     if (S.ptr) return;
     if (S.opill && e.target && S.opill.contains && S.opill.contains(e.target)) return;   // «Снять приказ» handles its own tap
+    if (S.act9 && e.target && S.act9.contains && S.act9.contains(e.target)) return;      // V9: the action list handles its own tap
     var p = local(e), own = hitAt(p, 'own'), any = hitAt(p, 'any');
     quiet();
     S.ptr = { id: e.pointerId, x0: p.x, y0: p.y, x: p.x, y: p.y, t0: now(), own: own, any: any, mode: 'down', holdT: 0 };
@@ -2107,6 +2164,7 @@
     S.aimL.innerHTML = ''; hidePlate(); renderTokens(); renderPlan();
   }
   function tap(P) {
+    if (S.v9) { tap9(P); return; }                                     // V9: select / double-tap commands (ADDENDUM 29 §6)
     var any = P.any, t = now();
     if (S.buySel && S.phase === 'live') {
       // ADDENDUM 27 A1: a tap in your half lands on the nearest free cell of your rows (further up it disarms the card)
@@ -2508,6 +2566,7 @@
     var ids = boxPick(boxRect(P));
     if (S.boxEl) { S.boxEl.className = 'tr-boxsel'; if (S.boxEl.parentNode) S.boxEl.parentNode.removeChild(S.boxEl); }
     S.boxIds = null; S.boxKey = '';
+    if (S.v9) return box9(ids);                                        // V9: the lasso selects (or, while merging, merges)
     return makeGroup(ids);
   }
   /** a box selection becomes a squad: {kind:'group', ids} when the engine has squads (u.group = 'g<n>'), else a UI squad —
@@ -2737,10 +2796,12 @@
       var oid = inp.ids || (inp.id != null ? [inp.id] : []);
       Object.keys(S.flEmu).forEach(function (w) { var em = S.flEmu[w]; if (em && em.ids) em.ids = em.ids.filter(function (id) { return oid.indexOf(id) < 0; }); });
     }
-    if (inp.kind === 'order' || inp.kind === 'attack' || inp.kind === 'stop' || inp.kind === 'group' || inp.kind === 'ungroup') {
+    if (inp.kind === 'order' || inp.kind === 'attack' || inp.kind === 'stop' || inp.kind === 'group' || inp.kind === 'ungroup' ||
+        inp.kind === 'merge' || inp.kind === 'release' || inp.kind === 'auto') {
       sound('tap');
       S.ds = TR().clone(S.rs);
       if (inp.kind === 'attack' || inp.kind === 'order') S.sel.unit = null;
+      if (S.v9 && res.events && res.events.length) rtEvents(res.events.filter(function (e) { return e && V9_EV[e.t]; }));
       renderAll(); renderCmd();
       return res;
     }
@@ -2879,7 +2940,7 @@
   /** coins fly from a point on the field to the gold pill */
   function coinFly(x, y, n, kind) {
     if (!S || typeof document === 'undefined') return;
-    var r0 = S.stage.getBoundingClientRect(), tgt = kind === 'elixir' ? S.elxEl : S.goldEl, r1 = tgt.getBoundingClientRect();
+    var r0 = S.stage.getBoundingClientRect(), tgt = S.v9 && S.res9 ? S.res9.gold.el : kind === 'elixir' ? S.elxEl : S.goldEl, r1 = tgt.getBoundingClientRect();
     var c = h('div.tr-coin', { 'aria-hidden': 'true' }); c.innerHTML = icon(kind === 'elixir' ? 'elixir' : 'gold', 22) + (n > 1 ? '<b>' + n + '</b>' : '');
     document.body.appendChild(c);
     var x0 = r0.left + x - 11, y0 = r0.top + y - 11, x1 = r1.left + 12, y1 = r1.top + r1.height / 2 - 11;
@@ -2978,7 +3039,7 @@
       if (dep && S.phase === 'deploy') {
         // ADDENDUM 18: while you deploy, your General gives a tactical hint in his own voice, and (the first matches) says how
         var hs0 = hints();
-        if ((hs0.tr8deploy | 0) < 3) { hs0.tr8deploy = (hs0.tr8deploy | 0) + 1; saveP(); genSay(ME, T('tr.dep.hint'), 4200, 3, 'dephint'); }
+        if ((hs0.tr8deploy | 0) < 3) { hs0.tr8deploy = (hs0.tr8deploy | 0) + 1; saveP(); genSay(ME, T(S.v9 ? 'tr.v9.dep.hint' : 'tr.dep.hint'), 4200, 3, 'dephint'); }
         voice(ME, 'deploy', 3);
         return;
       }
@@ -2988,7 +3049,7 @@
   }
   /** the first matches: your General says how the real-time battle works (no per-turn budget any more) */
   function battleCoach() {
-    if (!S) return;
+    if (!S || S.v9) return;                                            // V9: v9Coach says tap / double-tap instead of drag
     var hs = hints();
     if ((hs.tr8rt | 0) < 3) {
       hs.tr8rt = (hs.tr8rt | 0) + 1; saveP();
@@ -3076,6 +3137,7 @@
       html += '<div class="tr-dep-pre" style="width:' + sz + 'px;height:' + sz + 'px;transform:translate(' + Math.round(p.x - sz / 2) + 'px,' + Math.round(p.y - sz / 2) + 'px)">' + depFigure(dr.type, sz, hv.cell.x) + '</div>';
     }
     S.depL.innerHTML = html;
+    if (S.v9) renderSpawnMarks9();
   }
   /** a figure of your army for the drag ghost / the snap preview (a cannon without its gunner, facing inward like on the field) */
   function depFigure(type, sz, x) {
@@ -3129,11 +3191,25 @@
     var bandH = Math.round(clamp(((S.handWH || {}).h || 100) * 0.22, 20, 32));
     types.forEach(function (t) {
       var b = S.handB[t], n = hd[t] | 0, pic = b.querySelector('.tr-tile-pic');
+      if (S.v9) {
+        // V9: a GROUP card — the whole type (×N) drops at once; once on the field it can be dropped again (it moves the group)
+        var tot = groupCount9(t), on9 = tot > 0 && !n;
+        b.classList.toggle('off', !tot);
+        b.classList.toggle('grp9', true);
+        b.classList.toggle('placed', on9);
+        b.dataset.n = String(tot);
+        b.setAttribute('aria-pressed', String(!!(S.dep && S.dep.sel === t)));
+        b.setAttribute('aria-label', T('tr.unit.' + t) + ' ×' + tot + ' · ' + T(on9 ? 'tr.v9.onField' : 'tr.v9.group'));
+        b.title = T('tr.unit.' + t) + ' ×' + tot + ' · ' + T('tr.v9.dropTip');
+        setText(b.querySelector('.tr-hand-n'), '×' + tot);
+        setText(b.querySelector('.tr-hand-free'), T(on9 ? 'tr.v9.onField' : 'tr.v9.group'));
+      } else {
       b.classList.toggle('off', !n);
       b.setAttribute('aria-pressed', String(!!(S.dep && S.dep.sel === t)));
       b.setAttribute('aria-label', T('tr.unit.' + t) + ' ×' + n + ' · ' + T('tr.dep.free'));
       b.title = T('tr.unit.' + t) + ' · ' + T('tr.info.' + t);
       setText(b.querySelector('.tr-hand-n'), '×' + n);
+      }
       b.querySelector('.tr-hand-free').style.height = bandH + 'px';
       var tk = S.handWH ? S.handWH.w + 'x' + S.handWH.h : '-';
       if (pic && pic.dataset.k !== tk) { pic.dataset.k = tk; pic.innerHTML = handTileHtml(t); }
@@ -3150,7 +3226,7 @@
   }
   function handTap(t) {
     if (!S || S.phase !== 'deploy') return;
-    if (!(handOf()[t] > 0)) { depReject({ src: 'hand', type: t }, 'none'); return; }
+    if (!(S.v9 ? groupCount9(t) > 0 : handOf()[t] > 0)) { depReject({ src: 'hand', type: t }, 'none'); return; }
     sound('tap');
     S.dep.pick = null;
     S.dep.sel = S.dep.sel === t ? null : t;
@@ -3160,14 +3236,14 @@
   /** a press on a hand widget: a tap selects it (handTap), a drag carries one of its figures onto the board */
   function handDown(e, t) {
     if (!S || S.phase !== 'deploy' || !S.dep) return;
-    var D = { src: 'hand', type: t, id: null, x0: e.clientX, y0: e.clientY, pid: e.pointerId, moved: false, lift: e.pointerType === 'mouse' ? 18 : 44 };
+    var D = { src: 'hand', type: t, id: null, x0: e.clientX, y0: e.clientY, pid: e.pointerId, moved: false, lift: e.pointerType === 'mouse' ? 18 : 44, group: !!S.v9 };
     S.dep.press = D;
     var mv = function (ev) {
       if (ev.pointerId !== D.pid || !S || !S.dep) return;
       var dx = ev.clientX - D.x0, dy = ev.clientY - D.y0;
       if (!D.moved && !D.dead && Math.sqrt(dx * dx + dy * dy) > UIK().dragPx * 1.2) {
-        D.id = unitOfType(t);
-        if (!D.id) { D.dead = true; depReject(D, 'none'); return; }
+        D.id = D.group ? null : unitOfType(t);
+        if (D.group ? !(groupCount9(t) > 0) : !D.id) { D.dead = true; depReject(D, 'none'); return; }
         D.moved = true; depDragStart(D);
       }
       if (D.moved) depDragMove(ev.clientX, ev.clientY);
@@ -3187,7 +3263,8 @@
     if (typeof document !== 'undefined' && document.body) {
       D.ghost = h('div.tr-dep-ghost', { 'aria-hidden': 'true' });
       D.ghost.style.width = sz + 'px'; D.ghost.style.height = sz + 'px';
-      D.ghost.innerHTML = depFigure(D.type, sz, D.src === 'board' ? (TR().unit(S.rs, D.id) || {}).x : 300);
+      if (D.group) { var gn = Math.min(groupCount9(D.type), 5); D.ghost.classList.add('squad'); D.ghost.setAttribute('data-n', String(gn)); D.ghost.innerHTML = squadGhost(D.type, sz, gn); }
+      else D.ghost.innerHTML = depFigure(D.type, sz, D.src === 'board' ? (TR().unit(S.rs, D.id) || {}).x : 300);
       document.body.appendChild(D.ghost);
     }
     haptic(8);
@@ -3215,6 +3292,7 @@
     // the lifted figure (not the finger under it) decides: your bottom row borders the command bar, the finger sits below it
     var fx = cx, fy = cy - (D.lift || 0);
     if (overBar(fx, fy)) return { strip: true };
+    if (D.group) { var gc = dropPt9(depFrom(D), fieldAt(fx, fy), D.type); return gc ? { cell: gc, why: null } : { why: 'taken' }; }   // V9: the group's point
     return depDrop(depFrom(D), fieldAt(fx, fy), D.id);
   }
   /** where a deployment drag started, in engine tenths: the dragged figure's cell, else the widget under the finger */
@@ -3251,6 +3329,7 @@
     depDragEnd(null, false);
     if (t.strip) { if (D.src === 'board') depUnplace(D.id); return; }   // over the cards: back in the hand / cancelled
     if (t.why) { depReject(D, t.why); return; }
+    if (D.group) { dropGroup9(D.type, t.cell); return; }              // V9: the whole group jumps in
     depPlaceAt(D.id, t.cell);
   }
   function depDragEnd(t, cancel) {
@@ -3347,6 +3426,16 @@
       renderTokens(); renderHand(); renderDeploy();
       return;
     }
+    if (S.v9 && S.dep.sel && !S.dep.pick) {
+      // V9: an armed group card, then a tap on the field — the group drops at the nearest point of your rows
+      var gp = fromStage(P.x, P.y, S.s, S.sx);
+      if (!TR().snapCell(ME, gp.x, gp.y) && !nearZone(gp)) { depReject({ src: 'hand', type: S.dep.sel }, 'zone'); return; }
+      var gsel = S.dep.sel, gc = dropPt9(null, gp, gsel);
+      if (!gc) { depReject({ src: 'hand', type: gsel }, 'taken'); return; }
+      S.dep.sel = null;
+      dropGroup9(gsel, gc);
+      return;
+    }
     var c = depCellAt(P.x, P.y, S.dep.pick || (S.dep.sel ? unitOfType(S.dep.sel) : null));
     if (S.dep.pick || S.dep.sel) {
       var id = S.dep.pick || unitOfType(S.dep.sel);
@@ -3355,7 +3444,7 @@
       depPlaceAt(id, c.cell);
       return;
     }
-    if (c.cell && !hints().tr8deptap) { hints().tr8deptap = true; saveP(); showCoach(T('tr.dep.hint'), 'dephint'); }
+    if (c.cell && !hints().tr8deptap) { hints().tr8deptap = true; saveP(); showCoach(T(S.v9 ? 'tr.v9.dep.hint' : 'tr.dep.hint'), 'dephint'); }
   }
   /** «В бой!» (ADDENDUM 21: only once the whole hand is on the field — no countdown, no auto deploy): beginBattle, the veil
       lifts, the enemy appears row by row, your General reacts — then your first turn. → a promise (the tests wait for it) */
@@ -3677,7 +3766,7 @@
   /** banners on the field, the enemy's command marks on the top edge, the storm horn rings, the fort capture rings */
   function renderFlankField() {
     if (!S || !S.flL) return;
-    var rs = S.rs, on = (S.phase === 'live' || S.phase === 'over') && !!S.flMode, out = [], tn = clockNow();
+    var rs = S.rs, on = (S.phase === 'live' || S.phase === 'over') && !!S.flMode && !S.v9, out = [], tn = clockNow();   // V9: no flank banners
     if (on) {
       var LX = lanes().x, my = function (y) { return ME === 'p1' ? y : 1000 - y; };
       WINGS.forEach(function (w) {
@@ -3966,11 +4055,12 @@
     S.assist = hs.flankAssist != null ? !!hs.flankAssist : (hs.flankBattles | 0) <= 3;
     applyAssist();
     S.flMode = flankMode(S.rs);
-    if (!hs.tr8flank && S.flMode) {
+    if (!hs.tr8flank && S.flMode && !S.v9) {
       S.flCoach = true;
       var me0 = S; setTimeout(function () { if (S === me0 && S.flCoach) genSay(ME, T('tr.flank.coach'), 4200, 2, 'flank'); }, 2600);
     }
     renderAll(); renderCmd(); renderFlankField();
+    if (S.v9) { renderSpawnMarks9(); v9Coach(); }
     loopStart();
     idleArm();
   }
@@ -4024,7 +4114,7 @@
     renderTokens();
     renderStructs();
     if (S.rs.units.some(function (u) { return u.side === ME && u.order; }) || S.preview || S.planL.innerHTML) renderPlan();
-    if (chrome) { renderTop(); renderCmd(); renderWins(); renderFlankField(); }
+    if (chrome) { renderTop(); renderCmd(); renderWins(); renderFlankField(); if (S.v9) { renderAreas9(); renderSpawnMarks9(); } }
     else renderElixir();
   }
   /** the events of a tick, played as they arrive. A shot's or a fight's losses wait for the ball to land / the dice to settle (the
@@ -4034,6 +4124,7 @@
     var tok = S.tok, delay = 0, killer = null;
     evs.forEach(function (e, i) {
       if (e) { try { liveFun(e); } catch (x) { /* liveliness */ } }  // ADDENDUM 27 C: comic moments, the standoff clock
+      if (e && S.v9 && V9_EV[e.t]) { try { event9(e); } catch (x) { console.warn('treasure v9 event', x); } return; }
       if (!e || RT_SKIP[e.t]) return;
       if (FL_EV[e.t]) { try { flankEvent(e); } catch (x) { console.warn('treasure flank event', x); } return; }
       // design21 V2 canister: a splash (its own event, or a shot carrying splash: [ids]) → a small burst at each one hit, when the
@@ -4199,6 +4290,7 @@
   }
   /** the slim elixir bar under the cards (owner): the number and a thin fill that grows continuously, one segment per elixir */
   function renderElixir() {
+    if (S && S.v9) { if (S.phase === 'live' || S.phase === 'over') { renderRes9(); renderSpawn9(); } return; }
     if (!S || !S.elxW) return;
     var cap = (K().ELIXIR || {}).cap || 10, v = +((S.rs.elixir || {})[ME]) || 0, n = Math.floor(v + 1e-6);
     setText(S.elxN, String(n));
@@ -4969,6 +5061,723 @@
     return sh;
   }
 
+  /* ================================================================== V9 «Экономика и командование» (OWNER-FIX-2 ADDENDUM 29 §4–7)
+     Behind TREASURE_V8.V9.on (S.v9, fixed at mount; V9.on = false keeps every older path above). The screen of the redesign:
+       §7 no flank widget — the field grows into its row; faint lane lines split the field into thirds; the HUD shows bread /
+          rice / gold with their income rates (a subtle bump on each income tick) instead of the elixir bar;
+       §4 the deployment hand is GROUP cards (type ×N): drag one onto the field → {kind:'dropGroup', side, type, x, y} at the
+          nearest point of your rows (forgiving: the drag ray onto the zone) — the whole group jumps in with a «whoosh» (figures
+          drop from above, a dust ring, staggered ~40 ms); that point becomes the type's spawn marker;
+       §5 live cards never drop: each shows its resource cost, a ring to its next spawn (TR.nextSpawn) and on / paused; a tap
+          toggles {kind:'auto', side, type, on}; a spawn pops at its marker;
+       §6 TAP an own figure / group → selected at once (lift + light pool, group outline), a quip, a compact action list
+          (В атаку / Держать здесь / Объединить / Отпустить / Отмена; ≥ 44 px items). DOUBLE-TAP (≤ 300 ms; the second tap
+          upgrades the first, nothing waits) an enemy → attack; the ground → move there and hold (a flag marks the point);
+          a held figure → {kind:'release'}. «Объединить» → tap others (or a lasso) → {kind:'merge', ids}: the group General's
+          star badge, his cool line, the group outline;
+       §2 the areas: forest / village / rice field (BC.art8 builders when present), capture rings and owner tint; enemies a
+          forest hides from you (TR.visible) are not drawn; own figures in a forest wear a translucent «under canopy» look and
+          the forest shows how many of yours are inside.
+     Engine contract (another agent builds it): every V9 input is checked first — an engine that answers 'input' / 'unknown'
+     (or 'phase' for dropGroup while deploying) does not know it yet and the screen falls back (dropGroup → one place per
+     figure, auto → the card's own memory, merge → {kind:'group'} + a local star, release → {kind:'stop'}). State read with
+     care: rs.res, rs.areas, rs.spawn, rs.auto, u.star, u.group; helpers TR.visible / TR.forestOf / TR.nextSpawn when present. */
+  var V9U = { dblMs: 300, dblPx: 46, quipGapMs: 2400, mergeMs: 7000, whooshMs: 440, staggerMs: 40, rateMs: 6000, tickGapMs: 450, menuW: 156, itemH: 44 };
+  var V9_RES = ['bread', 'rice', 'gold'];
+  var V9_ACTS = ['attack', 'hold', 'merge', 'release', 'cancel'];
+  var V9_EV = { dropGroup: 1, spawn: 1, merge: 1, general: 1, income: 1 };
+  var V9_COST_RES = { foot: 'bread', archer: 'rice', horse: 'rice', grenadier: 'gold', cannon: 'gold' };
+  var V9_AREA_RES = { village: 'bread', rice: 'rice' };
+  var V9_RANK = { cannon: 5, horse: 4, archer: 3, grenadier: 2, foot: 1, gunner: 0 };
+  var V9_TINT = { p1: '#3D7BF0', p2: '#E5483A' };
+  /** is V9 on for this match? (the knob, real time, and no per-match opt-out) */
+  function v9On(rs) {
+    var V = K().V9;
+    if (!V || !V.on || !rs) return false;
+    var c = rs.cfg || {};
+    return c.rt !== false && c.v9 !== false && rs.v9 !== false;
+  }
+  /** send a V9 input → {ok, res} | {ok:false, why} | {ok:false, legacy:true} (the engine does not know this kind yet) */
+  function input9(inp, direct) {
+    var G = TR(), full = Object.assign({ side: ME }, inp), why;
+    try { why = G.check(S.rs, full); } catch (e) { why = 'input'; }
+    if (why === 'input' || why === 'unknown' || (why === 'phase' && inp.kind === 'dropGroup' && S.rs.phase === 'deploy')) return { ok: false, legacy: true, why: why };
+    if (why != null) return { ok: false, why: why };
+    var res = direct ? G.apply(S.rs, full) : act(full);
+    return res && res.ok ? { ok: true, res: res } : { ok: false, why: (res && res.why) || 'input' };
+  }
+  function uniq(a) { var o = {}, out = []; (a || []).forEach(function (x) { if (x != null && !o[x]) { o[x] = 1; out.push(x); } }); return out; }
+  function resOf9(side) { var r = S && S.rs && S.rs.res; return r && r[side] ? r[side] : null; }
+  /** a type's reinforcements on? rs.spawnAuto[side][type] or rs.auto[side][type] when rs.auto is an object (it is the engine's
+      boolean auto-march flag today), else the card's own memory */
+  function autoOn9(t) {
+    var R = S.rs, a = (R.spawnAuto && R.spawnAuto[ME]) || (R.auto && typeof R.auto === 'object' ? R.auto[ME] : null);
+    if (a && a[t] != null) return !!a[t];
+    return S.auto9[t] !== false;
+  }
+  function spawnOf9(side, t) { var sp = S.rs.spawn && S.rs.spawn[side]; return (sp && sp[t] && sp[t].x != null ? sp[t] : null) || (side === ME ? S.spawn9[t] || null : null); }
+  function nextSpawn9() { var G = TR(); try { return typeof G.nextSpawn === 'function' ? G.nextSpawn(S.rs, ME) || {} : {}; } catch (e) { return {}; } }
+  /** a type's spawn cost {res, n}: TR.nextSpawn's cost, else the COST knob ({res: n} or a plain number on the type's resource) */
+  function cost9(t, ns) {
+    var c = ns && ns[t] && ns[t].cost, C = (K().V9 && K().V9.COST) || K().COST || {}, src = c || C[t];
+    if (src && typeof src === 'object') { var k = V9_RES.filter(function (x) { return src[x] > 0; })[0] || Object.keys(src).filter(function (x) { return src[x] > 0; })[0]; if (k) return { res: k, n: src[k] }; }
+    if (typeof src === 'number') return { res: V9_COST_RES[t] || 'gold', n: src };
+    return { res: V9_COST_RES[t] || 'gold', n: null };
+  }
+  /** may you see this unit? (TR.visible: a forest hides it unless one of yours is inside the same forest) */
+  function seen9(u) {
+    var G = TR(); if (!u || u.side === ME || typeof G.visible !== 'function') return true;
+    try { return G.visible(S.ds, ME, u) !== false; } catch (e) { return true; }
+  }
+  function areas9() { return (S && S.ds && S.ds.areas) || (S && S.rs && S.rs.areas) || []; }
+  function inArea9(a, x, y) {
+    if (a.r != null) { var dx = x - a.x, dy = y - a.y; return dx * dx + dy * dy <= a.r * a.r; }
+    return Math.abs(x - a.x) <= (a.w || 0) / 2 && Math.abs(y - a.y) <= (a.h || 0) / 2;
+  }
+  /** the id of the forest at an engine point (TR.forestOf when the engine has it, else the areas' geometry) or null */
+  function forestAt(x, y) {
+    var G = TR(), f = null;
+    if (typeof G.forestOf === 'function') {
+      try { f = G.forestOf(S.ds, x, y); } catch (e) { f = null; }
+      return f == null || f === false ? null : typeof f === 'object' ? (f.id != null ? f.id : 'forest') : String(f);
+    }
+    areas9().forEach(function (a) { if (f == null && a.kind === 'forest' && inArea9(a, x, y)) f = a.id; });
+    return f;
+  }
+  /** an indefinite hold (V9: an order with stay) */
+  function held9(u) {
+    var o = u && u.order; if (!o) return false;
+    return !!(o.stay || o.kind === 'hold' || o.hold === Infinity || o.holdMs === Infinity);
+  }
+  /** the group General: u.star from the engine, else the screen's own pick for an engine group (an older engine) */
+  function starOf9(u) { return !!(u && (u.star || (u.group && S.star9[u.group] === u.id))); }
+  function groupCount9(t) { var n = 0; (S.rs.units || []).forEach(function (u) { if (u.side === ME && u.type === t) n++; }); return n; }
+  function centroid9(ids) {
+    var G = TR(), x = 0, y = 0, n = 0;
+    ids.forEach(function (id) { var u = G.unit(S.rs, id); if (u && u.x != null) { x += u.x; y += u.y; n++; } });
+    return n ? { x: Math.round(x / n), y: Math.round(y / n) } : null;
+  }
+
+  /* ---------------------------------------------------------------- §7 + §2: the ground — lane lines, the three areas */
+  function laneLines9() {
+    var a = ART(), AXv = S.ax || 1;
+    if (typeof a.laneLines === 'function') { try { var s = a.laneLines({ ax: AXv }); if (s) return /^\s*<svg/.test(s) ? s : a.overlay([s]); } catch (e) { /* fallback */ } }
+    return a.overlay(lanes().cut.map(function (x) {
+      return '<path class="tr-lane9" d="M' + (x * AXv).toFixed(1) + ' 10V990" stroke="#FFFFFF" stroke-opacity=".17" stroke-width="2.6" stroke-linecap="round" fill="none"/>';
+    }));
+  }
+  /** an art muzzle point (FIELD svg units, BC.art8.towerGunAt / hqGunAt) → engine coords; null without the builder */
+  function muzzle9(fn, x) {
+    if (typeof fn !== 'function' || !x) return null;
+    try { var m = fn(x.side, x.x, x.y); if (!m || !isFinite(m.x)) return null; return { x: m.x / (S.ax || 1), y: 1000 - m.y }; } catch (e) { return null; }
+  }
+  /** the art builders' options for an area: its geometry, the holder, the capture ring (0..1 in the captor's colour), the army */
+  function areaOpts9(a) {
+    var c = a.kind === 'forest' ? null : captureOf(S.rs, a), o = { id: a.id, x: a.x, y: a.y, owner: a.owner || null, theme: S.theme };
+    if (a.r != null) o.r = a.r; if (a.w != null) o.w = a.w; if (a.h != null) o.h = a.h;
+    if (c && c.p > 0 && c.p < 1) { o.capture = Math.round(c.p * 20) / 20; o.capSide = c.side; }
+    if (a.kind === 'village') o.army = army(a.owner === 'p1' || a.owner === 'p2' ? a.owner : ME);
+    return o;
+  }
+  function areaDims(a) { return { rx: a.r != null ? a.r : (a.w || 120) / 2, ry: a.r != null ? a.r : (a.h || 120) / 2 }; }
+  /** one area's art in field viewBox units: BC.art8.forest / village / rice when present, else a simple fallback */
+  function areaFrag9(a) {
+    var A8 = ART(), fn = A8 && A8[a.kind];
+    if (typeof fn === 'function') { try { var s = fn.call(A8, areaOpts9(a)); if (s) return '<g class="tr-area9-art" data-area="' + a.id + '">' + s + '</g>'; } catch (e) { /* fallback */ } }
+    var AXv = S.ax || 1, cx = a.x * AXv, cy = 1000 - a.y, d = areaDims(a), rx = d.rx * AXv, ry = d.ry, own = V9_TINT[a.owner] || null, g = '';
+    var r1 = function (v) { return (Math.round(v * 10) / 10).toFixed(1); };
+    if (a.kind === 'forest') {
+      g += '<ellipse cx="' + r1(cx) + '" cy="' + r1(cy + ry * 0.12) + '" rx="' + r1(rx) + '" ry="' + r1(ry * 0.92) + '" fill="#2E5E22" opacity=".42"/>';
+      [[-0.5, -0.35], [0.05, -0.55], [0.55, -0.3], [-0.65, 0.12], [-0.12, -0.05], [0.42, 0.15], [-0.35, 0.5], [0.2, 0.55], [0.7, 0.55]].forEach(function (p, i) {
+        var x = cx + p[0] * rx * 0.82, y = cy + p[1] * ry * 0.8, cr = Math.min(rx, ry) * (0.3 + (i % 3) * 0.04);
+        g += '<ellipse cx="' + r1(x) + '" cy="' + r1(y + cr * 0.55) + '" rx="' + r1(cr * 0.9) + '" ry="' + r1(cr * 0.32) + '" fill="#1B3A12" opacity=".35"/>' +
+          '<circle cx="' + r1(x) + '" cy="' + r1(y) + '" r="' + r1(cr) + '" fill="' + (i % 2 ? '#2F7A2B' : '#3A8C33') + '"/>' +
+          '<circle cx="' + r1(x - cr * 0.28) + '" cy="' + r1(y - cr * 0.3) + '" r="' + r1(cr * 0.45) + '" fill="#5DB04C" opacity=".55"/>';
+      });
+    } else if (a.kind === 'village') {
+      g += '<ellipse cx="' + r1(cx) + '" cy="' + r1(cy) + '" rx="' + r1(rx) + '" ry="' + r1(ry * 0.85) + '" fill="#C9AE72" opacity=".5"/>';
+      if (own) g += '<ellipse cx="' + r1(cx) + '" cy="' + r1(cy) + '" rx="' + r1(rx) + '" ry="' + r1(ry * 0.85) + '" fill="none" stroke="' + own + '" stroke-opacity=".75" stroke-width="3"/>';
+      [[-0.45, -0.2], [0.35, -0.3], [-0.05, 0.3]].forEach(function (p) {
+        var x = cx + p[0] * rx, y = cy + p[1] * ry, w = Math.min(rx, ry) * 0.5, hh = w * 0.62;
+        g += '<ellipse cx="' + r1(x) + '" cy="' + r1(y + hh * 0.55) + '" rx="' + r1(w * 0.62) + '" ry="' + r1(hh * 0.22) + '" fill="#2A1C0E" opacity=".25"/>' +
+          '<rect x="' + r1(x - w / 2) + '" y="' + r1(y - hh * 0.4) + '" width="' + r1(w) + '" height="' + r1(hh * 0.9) + '" rx="2" fill="#EAD7AA"/>' +
+          '<path d="M' + r1(x - w * 0.62) + ' ' + r1(y - hh * 0.36) + 'L' + r1(x) + ' ' + r1(y - hh * 1.05) + 'L' + r1(x + w * 0.62) + ' ' + r1(y - hh * 0.36) + 'Z" fill="' + (own || '#9C6B3E') + '"/>' +
+          '<rect x="' + r1(x - w * 0.1) + '" y="' + r1(y + hh * 0.05) + '" width="' + r1(w * 0.2) + '" height="' + r1(hh * 0.45) + '" fill="#6B4A2A"/>';
+      });
+    } else {
+      var w2 = rx, h2 = ry * 0.85, rr = r1(Math.min(w2, h2) * 0.3);
+      g += '<rect x="' + r1(cx - w2) + '" y="' + r1(cy - h2) + '" width="' + r1(w2 * 2) + '" height="' + r1(h2 * 2) + '" rx="' + rr + '" fill="#79B85A" opacity=".85"/>';
+      for (var k = 1; k < 6; k++) { var yy = cy - h2 + k * h2 * 2 / 6; g += '<path d="M' + r1(cx - w2 * 0.86) + ' ' + r1(yy) + 'H' + r1(cx + w2 * 0.86) + '" stroke="#A9DB7C" stroke-width="3" stroke-linecap="round" opacity=".85"/>'; }
+      g += '<rect x="' + r1(cx - w2) + '" y="' + r1(cy - h2) + '" width="' + r1(w2 * 2) + '" height="' + r1(h2 * 2) + '" rx="' + rr + '" fill="none" stroke="' + (own || '#5E8F44') + '" stroke-opacity="' + (own ? '.8' : '.5') + '" stroke-width="' + (own ? 3 : 2) + '"/>';
+    }
+    return '<g class="tr-area9-art tr-area9-' + a.kind + '" data-area="' + a.id + '">' + g + '</g>';
+  }
+  /** the lane lines, the areas (redrawn when an owner changes), their capture rings, owner tint and the forest count badges */
+  function renderAreas9(force) {
+    if (!S || !S.areaL) return;
+    var list = areas9(), lk = (S.ax || 1) + '|' + S.sw;
+    if (force || S.laneK !== lk) { S.laneK = lk; S.laneEl.innerHTML = laneLines9(); }
+    var artCap = typeof ART().village === 'function';               // BC.art8 draws the capture ring itself
+    var key = lk + '|' + list.map(function (a) { var o = artCap ? areaOpts9(a) : {}; return a.id + ':' + a.kind + ':' + (a.owner || '') + ':' + a.x + ',' + a.y + ':' + (o.capture || '') + (o.capSide || ''); }).join(',');
+    if (force || S.areaKey !== key) { S.areaKey = key; S.areaSvg.innerHTML = list.length ? ART().overlay(list.map(areaFrag9)) : ''; }
+    // own figures per forest (no gunners: they belong to their gun)
+    var cnt = {};
+    if (S.phase !== 'deploy') (S.ds.units || []).forEach(function (u) {
+      if (u.side !== ME || u.placed === false || u.x == null || u.type === 'gunner' || !(u.hp == null || u.hp > 0)) return;
+      var f = forestAt(u.x, u.y); if (f != null) cnt[f] = (cnt[f] || 0) + 1;
+    });
+    var seenA = {};
+    list.forEach(function (a) {
+      seenA[a.id] = 1;
+      var B = S.areaB[a.id];
+      if (!B) {
+        B = S.areaB[a.id] = { el: h('div.tr-area9', { 'data-area': a.id, 'data-kind': a.kind, 'data-testid': 'tr-area-' + a.id }), cap: h('div.tr-acap9', { 'data-testid': 'tr-acap-' + a.id }), n: h('i.tr-fcount', { 'data-testid': 'tr-fcount-' + a.id }) };
+        B.el.appendChild(B.cap); if (a.kind === 'forest') B.el.appendChild(B.n);
+        S.areaL.appendChild(B.el);
+      }
+      var p = px(a.x, a.y), d = areaDims(a), w = Math.round(d.rx * 2 / 10 * (S.sx || S.s)), hh = Math.round(d.ry * 2 / 10 * S.s), l = Math.round(p.x - w / 2), tp = Math.round(p.y - hh / 2);
+      var st = l + ',' + tp + ',' + w + ',' + hh;
+      if (B.st !== st) { B.st = st; B.el.style.left = l + 'px'; B.el.style.top = tp + 'px'; B.el.style.width = w + 'px'; B.el.style.height = hh + 'px'; }
+      var own = a.owner === ME ? 'mine' : a.owner === FOE ? 'foe' : '';
+      if ((B.el.dataset.own || '') !== own || !B.el.title) { B.el.dataset.own = own; B.el.title = T('tr.v9.area.' + a.kind) + (own === 'mine' ? ' · ' + T('tr.v9.ours') : own === 'foe' ? ' · ' + T('tr.v9.theirs') : ''); }
+      var c = a.kind === 'forest' || artCap ? null : captureOf(S.rs, a), ck = c && c.p > 0 && c.p < 1 ? (c.side === ME ? 'mine' : 'foe') + ':' + c.p.toFixed(2) : '';
+      if (B.ck !== ck) {
+        B.ck = ck; B.cap.className = 'tr-acap9' + (ck ? ' on ' + ck.split(':')[0] : '');
+        if (ck) B.cap.style.setProperty('--p', ck.split(':')[1]);
+      }
+      if (a.kind === 'forest') {
+        var n = cnt[a.id] || 0;
+        if (B.nv !== n) { B.nv = n; setText(B.n, n ? String(n) : ''); B.n.classList.toggle('on', n > 0); B.n.title = n ? T('tr.v9.forest', { n: n }) : ''; }
+      }
+    });
+    renderCanopy9(list, cnt);
+    Object.keys(S.areaB).forEach(function (id) { if (!seenA[id]) { var B = S.areaB[id]; if (B.el.parentNode) B.el.parentNode.removeChild(B.el); delete S.areaB[id]; } });
+  }
+  /** the translucent forest tops (BC.art8.forest with o.canopy) laid over the figures — only forests with own figures inside */
+  function renderCanopy9(list, cnt) {
+    if (!S.canL) return;
+    var A8 = ART(), fs = list.filter(function (a) { return a.kind === 'forest' && cnt[a.id] > 0; });
+    var key = (S.ax || 1) + '|' + S.sw + '|' + fs.map(function (a) { return a.id; }).join(',');
+    if (S.canK === key) return;
+    S.canK = key;
+    if (!fs.length || typeof A8.forest !== 'function') { S.canL.innerHTML = ''; return; }
+    try { S.canL.innerHTML = A8.overlay(fs.map(function (a) { return A8.forest(Object.assign(areaOpts9(a), { canopy: 0.42 })); })); } catch (e) { S.canL.innerHTML = ''; }
+  }
+  function v9Layout() { if (!S || !S.v9) return; S.laneK = ''; S.areaKey = ''; S.canK = ''; renderAreas9(true); renderSpawnMarks9(true); renderFlags9(true); if (S.act9Id) menuPlace9(); }
+
+  /* ---------------------------------------------------------------- §7: the resource HUD (bread · rice · gold) */
+  function resIcon9(k, sz) {
+    var a = ART(), s = sz || 16;
+    if (typeof a.resIcon === 'function') { try { var r = a.resIcon(k, s); if (r) return r; } catch (e) { /* fallback */ } }
+    if (k === 'gold') return icon('gold', s);
+    if (k === 'bread') return '<svg class="tr-ic tr-ic-bread" width="' + s + '" height="' + s + '" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.6 12.4Q2 6.4 10 5.6Q18 6.4 17.4 12.4Q17 15 10 15Q3 15 2.6 12.4Z" fill="#B8742A"/><path d="M3.4 11.4Q3.4 7 10 6.6Q16.6 7 16.6 11.4Q15.6 13.6 10 13.6Q4.4 13.6 3.4 11.4Z" fill="#E7A24E"/>' +
+      '<path d="M6.6 8.4l1.6 2.4M9.6 7.8l1.6 2.6M12.6 8.2l1.4 2.4" stroke="#FFE2A8" stroke-width="1.5" stroke-linecap="round"/></svg>';
+    if (k === 'rice') return '<svg class="tr-ic tr-ic-rice" width="' + s + '" height="' + s + '" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.4 10.4H17.6Q17 16.4 10 16.6Q3 16.4 2.4 10.4Z" fill="#3D7BF0"/><path d="M3.4 10.6Q4 7 7 7.4Q8.4 4.8 10.6 5.6Q13 4.6 14 7.2Q16.6 7 16.6 10.6Z" fill="#FFFFFF"/>' +
+      '<circle cx="7.4" cy="8.8" r=".8" fill="#E5E1D2"/><circle cx="11" cy="7.6" r=".8" fill="#E5E1D2"/><circle cx="13.6" cy="9.2" r=".8" fill="#E5E1D2"/><path d="M4.6 12.4H15.4" stroke="#9FC2FF" stroke-width="1.2" stroke-linecap="round"/></svg>';
+    return '';
+  }
+  function buildRes9() {
+    S.res9 = {};
+    var wrap = h('div.tr-wallet.tr-res9', { 'data-testid': 'tr-res', role: 'group', 'aria-label': T('tr.v9.res') });
+    V9_RES.forEach(function (k) {
+      var n = h('b.tr-res-n', { 'data-testid': 'tr-res-n-' + k }), r = h('small.tr-res-r', { 'data-testid': 'tr-res-r-' + k });
+      var src = h('i.tr-res-src', { 'data-testid': 'tr-res-src-' + k, 'aria-hidden': 'true' });
+      var el = h('span.tr-res', { 'data-res': k, 'data-testid': 'tr-res-' + k }, h('span.tr-res-ic', { 'aria-hidden': 'true', html: resIcon9(k, 17) }), n, r, src);
+      S.res9[k] = { el: el, n: n, r: r, src: src, v: null, tk: -1e9 };
+      wrap.appendChild(el);
+    });
+    return wrap;
+  }
+  /** income per second for each resource: the engine's own (TR.income) when it has one, else the positive changes of rs.res
+      over the last few seconds of battle time (spending never shows as a negative rate) */
+  function rates9(r, t) {
+    var G = TR(), out = { bread: 0, rice: 0, gold: 0 };
+    if (typeof G.income === 'function') { try { var ir = G.income(S.rs, ME); if (ir) { V9_RES.forEach(function (k) { out[k] = +ir[k] || 0; }); return out; } } catch (e) { /* measure */ } }
+    var R = S.rate9 || (S.rate9 = { last: null, hist: [] });
+    if (R.last && t > R.lastT) {
+      var d = {}; V9_RES.forEach(function (k) { d[k] = Math.max(0, (+r[k] || 0) - (+R.last[k] || 0)); });
+      R.hist.push({ t: t, d: d });
+    }
+    if (!R.last || t !== R.lastT) { R.last = { bread: +r.bread || 0, rice: +r.rice || 0, gold: +r.gold || 0 }; R.lastT = t; if (R.t0 == null) R.t0 = t; }
+    while (R.hist.length && R.hist[0].t < t - V9U.rateMs) R.hist.shift();
+    var span = Math.min(V9U.rateMs, t - R.t0) / 1000;
+    if (span >= 1) R.hist.forEach(function (x) { V9_RES.forEach(function (k) { out[k] += x.d[k] / span; }); });
+    return out;
+  }
+  function fmtRate9(v) { var s = v >= 10 ? String(Math.round(v)) : (Math.round(v * 10) / 10).toFixed(1); return lang() === 'ru' ? s.replace('.', ',') : s; }
+  /** which resources a held area feeds you now (village → bread, rice field → rice) */
+  function heldRes9() { var o = {}; areas9().forEach(function (a) { if (a.owner === ME && V9_AREA_RES[a.kind]) o[V9_AREA_RES[a.kind]] = a.kind; }); return o; }
+  function renderRes9() {
+    if (!S || !S.res9) return;
+    var r = resOf9(ME) || {}, t = typeof S.rs.t === 'number' ? S.rs.t : (S.live ? S.live.ms : 0), rt = rates9(r, t), hd = heldRes9(), tn = clockNow();
+    V9_RES.forEach(function (k) {
+      var R = S.res9[k], v = Math.max(0, Math.floor((+r[k] || 0) + 1e-6));
+      if (R.v !== v) {
+        var up = R.v != null && v > R.v; R.v = v; setText(R.n, String(v));
+        // a subtle bump on an income tick (at most every tickGapMs; CSS drops it under reduced motion)
+        if (up && tn - R.tk >= V9U.tickGapMs) { R.tk = tn; R.el.classList.remove('tick'); void R.el.offsetWidth; R.el.classList.add('tick'); }
+      }
+      setText(R.r, rt[k] >= 0.05 ? '+' + fmtRate9(rt[k]) : '');
+      var hk = hd[k] || '';
+      if ((R.el.dataset.held || '') !== hk) { R.el.dataset.held = hk; R.el.classList.toggle('held', !!hk); R.src.innerHTML = hk ? areaGlyph9(hk) : ''; }
+      var tip = T('tr.v9.res.' + k) + ': ' + v + (rt[k] >= 0.05 ? ' · ' + T('tr.v9.rate', { r: fmtRate9(rt[k]) }) : '') + (hk ? ' · ' + T('tr.v9.held.' + k) : '');
+      if (R.el.title !== tip) { R.el.title = tip; R.el.setAttribute('aria-label', tip); }
+    });
+  }
+  function areaGlyph9(kind) {
+    if (kind === 'village') return '<svg class="tr-ic" width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><path d="M1.6 6L6 2l4.4 4V10.6H1.6Z" fill="currentColor"/><rect x="5" y="7.4" width="2" height="3.2" fill="#140A33" opacity=".5"/></svg>';
+    return '<svg class="tr-ic" width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 11V3.4M6 5.4Q3.4 4.6 3 2.4M6 7.2Q8.6 6.4 9 4.2M6 9Q3.6 8.4 3.2 6.4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>';
+  }
+
+  /* ---------------------------------------------------------------- §5: the live cards (no manual drops) */
+  function buildSpawnCard(tile, t) {
+    var ring = h('span.tr-sp-ring', { 'data-testid': 'tr-sp-ring-' + t, 'aria-hidden': 'true' }, h('i.tr-sp-ring-i'));
+    var cost = h('span.tr-sp-cost', { 'data-testid': 'tr-sp-cost-' + t });
+    var off = h('span.tr-sp-off', { 'data-testid': 'tr-sp-off-' + t, 'aria-hidden': 'true' }, h('span.tr-sp-off-ic', { html: PAUSE_IC }), h('span.tr-sp-off-l', T('tr.v9.paused')));
+    tile.appendChild(ring); tile.appendChild(cost); tile.appendChild(off);
+    tile.classList.add('sp9');
+    (S.sp9 = S.sp9 || {})[t] = { ring: ring, cost: cost, off: off, k: '', p: '' };
+  }
+  function renderSpawn9() {
+    if (!S || !S.sp9) return;
+    var ns = nextSpawn9();
+    SHOP.forEach(function (t) {
+      var b = S.tileB[t], P = S.sp9[t]; if (!b || !P) return;
+      var on = autoOn9(t), c = cost9(t, ns), it = ns[t] || {}, pct = +it.pct || 0;
+      if (pct > 1.0001) pct /= 100;
+      pct = clamp(pct, 0, 1);
+      var ck = c.res + ':' + (c.n == null ? '' : c.n);
+      if (P.k !== ck) { P.k = ck; P.cost.dataset.res = c.res; P.cost.innerHTML = resIcon9(c.res, 13) + (c.n != null ? '<b>' + c.n + '</b>' : ''); }
+      var pk = String(Math.round(pct * 40) / 40);
+      if (P.p !== pk) { P.p = pk; P.ring.style.setProperty('--p', pk); P.ring.dataset.p = pk; }
+      P.ring.classList.toggle('full', pct >= 1);
+      b.classList.toggle('paused', !on);
+      b.dataset.auto = on ? 'on' : 'off';
+      b.setAttribute('aria-pressed', String(on));
+      var eta = it.eta != null && isFinite(it.eta) ? Math.max(0, Math.ceil(it.eta > 200 ? it.eta / 1000 : it.eta)) : null;
+      var tip = T('tr.unit.' + t) + ' · ' + T('tr.v9.res.' + c.res) + (c.n != null ? ' ' + c.n : '') + (on && eta != null ? ' · ' + T('tr.v9.eta', { s: eta }) : '') + ' · ' + T(on ? 'tr.v9.card.on' : 'tr.v9.card.off');
+      if (b.title !== tip) { b.title = tip; b.setAttribute('aria-label', tip); }
+    });
+  }
+  /** a tap on a live card: pause / resume that type's reinforcements */
+  function cardTap9(t) {
+    if (!S || S.phase !== 'live' || S.rs.over) return null;
+    var on = !autoOn9(t), r = input9({ kind: 'auto', type: t, on: on });
+    if (!r.ok && !r.legacy) { sound('miss'); if (r.why) toast(T('tr.reject.' + r.why)); return null; }
+    S.auto9[t] = on;                                                   // the card's own memory (an older engine keeps nothing)
+    if (r.legacy) sound('tap');
+    haptic(8);
+    var b = S.tileB[t]; if (b) pulse(b);
+    renderSpawn9();
+    return { type: t, on: on, legacy: !!r.legacy };
+  }
+
+  /* ---------------------------------------------------------------- §4 + §5: spawn markers, the whoosh, the spawn pop */
+  function renderSpawnMarks9(force) {
+    if (!S || !S.spawnL) return;
+    var M = (S.spM9 = S.spM9 || {}), seenT = {};
+    SHOP.forEach(function (t) {
+      var sp = spawnOf9(ME, t); if (!sp) return;
+      seenT[t] = 1;
+      var m = M[t];
+      if (!m) {
+        m = M[t] = { el: h('div.tr-spm', { 'data-type': t, 'data-testid': 'tr-spm-' + t, title: T('tr.unit.' + t) + ' · ' + T('tr.v9.spawn') }), k: '' };
+        m.el.innerHTML = '<i class="tr-spm-dot"></i><span class="tr-spm-pic">' + spawnPic9(t) + '</span>';
+        S.spawnL.appendChild(m.el);
+      }
+      var p = px(sp.x, sp.y), k = Math.round(p.x) + ',' + Math.round(p.y);
+      if (force || m.k !== k) { m.k = k; m.el.style.transform = 'translate(' + Math.round(p.x) + 'px,' + Math.round(p.y) + 'px)'; }
+    });
+    Object.keys(M).forEach(function (t) { if (!seenT[t]) { if (M[t].el.parentNode) M[t].el.parentNode.removeChild(M[t].el); delete M[t]; } });
+  }
+  function spawnPic9(t) {
+    var A8 = (K().ART || {})[culture(ME)] || {}, fA = ART().footArt || function (n) { return n; }, rA = ART().riderArt || function (n) { return n; }, base = ART().getBase() + 'assets/cut/';
+    var name = t === 'horse' ? rA((A8.rider || [])[0] || 'jp-rider') : t === 'archer' ? fA((A8.archer || [])[0] || 'jp-archer') : t === 'grenadier' ? fA((A8.grenadier || A8.foot || [])[0] || 'jp-dark-samurai') :
+      t === 'cannon' ? fA((A8.gunner || [])[0] || 'jp-ashigaru') : fA((A8.foot || [])[0] || 'jp-ashigaru');
+    return '<img alt="" draggable="false" src="' + base + name + '.webp">';
+  }
+  /** the group drops in: each figure falls from above with a dust ring, staggered (nearest the point first) */
+  function whoosh9(ids, at) {
+    var G = TR();
+    ids = ids.filter(function (id) { var u = G.unit(S.rs, id); return !!(u && u.x != null); });
+    ids.sort(function (a, b) { return dist(G.unit(S.rs, a), at) - dist(G.unit(S.rs, b), at) || (a < b ? -1 : 1); });
+    var quiet = S.fast || reduced(), me = S;
+    ids.forEach(function (id, i) {
+      var delay = i * V9U.staggerMs, d = S.dom[id];
+      S.whoosh9Log.push({ id: id, delay: delay });
+      if (!d || !d.fig || quiet) return;
+      try {
+        d.fig.animate([{ transform: 'translateY(-' + Math.round(d.size * 2.2) + 'px) scale(.82)', opacity: 0 }, { transform: 'translateY(0) scale(1.06,.9)', opacity: 1, offset: 0.72 },
+          { transform: 'translateY(-3px) scale(.98,1.03)', offset: 0.86 }, { transform: 'none', opacity: 1 }], { duration: V9U.whooshMs, delay: delay, easing: 'cubic-bezier(.45,.05,.55,.95)', fill: 'backwards' });
+      } catch (e) { /* no WAAPI */ }
+      setTimeout(function () {
+        if (S !== me || !S.over || !S.dom[id]) return;
+        var dd = S.dom[id], A8 = ART(), art = typeof A8.whoosh === 'function', sz = Math.round(dd.size * (art ? 1.5 : 1.25)), ring = h('i.tr-dust9' + (art ? '.art' : ''), { 'aria-hidden': 'true' });
+        if (art) {
+          // BC.art8.whoosh: a 64-px box whose ground point is (32, 40) — set on the figure's feet; css .tr8-whoosh.is-run animates it
+          try { ring.innerHTML = String(A8.whoosh(sz)).replace('tr8-whoosh"', 'tr8-whoosh is-run"'); } catch (x) { /* art */ }
+          ring.style.left = Math.round(dd.cx - sz / 2) + 'px'; ring.style.top = Math.round(dd.cy + dd.size * 0.42 - sz * 40 / 64) + 'px'; ring.style.width = sz + 'px'; ring.style.height = sz + 'px';
+        } else { ring.style.left = Math.round(dd.cx - sz / 2) + 'px'; ring.style.top = Math.round(dd.cy + dd.size * 0.38 - sz * 0.2) + 'px'; ring.style.width = sz + 'px'; ring.style.height = Math.round(sz * 0.4) + 'px'; }
+        S.over.appendChild(ring);
+        setTimeout(function () { if (ring.parentNode) ring.parentNode.removeChild(ring); }, 620);
+      }, delay + Math.round(V9U.whooshMs * 0.7));
+    });
+    if (ids.length && !quiet) sound('dust');
+    return ids.length;
+  }
+  /** a spawn: a small pop at the type's spawn marker (the figure itself pops in on its own) */
+  function spawnPop9(e) {
+    var sp = e.x != null ? { x: e.x, y: e.y } : spawnOf9(e.side, e.type); if (!sp || !S.over) return;
+    S.spPop9++;
+    var m = S.spM9 && S.spM9[e.type]; if (m && m.el) pulse(m.el);
+    if (S.fast || reduced()) return;
+    var p = px(sp.x, sp.y), ring = h('i.tr-sppop9', { 'aria-hidden': 'true' });
+    ring.style.left = Math.round(p.x) + 'px'; ring.style.top = Math.round(p.y) + 'px';
+    S.over.appendChild(ring);
+    setTimeout(function () { if (ring.parentNode) ring.parentNode.removeChild(ring); }, 650);
+  }
+
+  /* ---------------------------------------------------------------- §4: dropping a group in the deployment */
+  /** the forgiving point of your rows for a group of type t released at `to` (dragged from `from`): the drag ray onto the zone
+      (TR.nearestDrop, the group's own cells counting as free), else `to` clamped into your rows */
+  function dropPt9(from, to, t) {
+    var G = TR(), ign = (S.rs.units || []).filter(function (u) { return u.side === ME && (u.type === t || (t === 'cannon' && u.type === 'gunner')); }).map(function (u) { return u.id; }), c = null;
+    try { if (typeof G.nearestDrop === 'function') c = G.nearestDrop(S.rs, ME, from, to, { ignore: ign }); } catch (e) { c = null; }
+    if (!c && to && isFinite(to.x) && isFinite(to.y)) {
+      var D = K().DEPLOY || { cell: 50, rows: 4 }, z = D.rows * D.cell, half = D.cell / 2;
+      var y = ME === 'p2' ? clamp(to.y, 1000 - z + half, 1000 - half) : clamp(to.y, half, z - half);
+      try { c = G.snapCell(ME, clamp(to.x, half, 600 - half), y); } catch (e) { c = null; }
+    }
+    return c ? { x: c.x, y: c.y } : null;
+  }
+  /** the engine has no dropGroup yet: one place per figure, nearest the point first (the group's cells freed first) */
+  function dropLegacy9(t, c) {
+    var G = TR(), ids = S.rs.units.filter(function (u) { return u.side === ME && u.type === t; }).map(function (u) { return u.id; }), out = [], n = 0;
+    ids.forEach(function (id) { var u = G.unit(S.rs, id); if (u && u.placed !== false) { var r = G.unplace(S.rs, ME, id); if (r && r.events) out = out.concat(r.events); } });
+    ids.forEach(function (id) {
+      var cc = null;
+      try { cc = G.nearestDrop(S.rs, ME, null, c, { id: id }); } catch (e) { cc = null; }
+      cc = cc || c;
+      var r = G.place(S.rs, ME, id, cc.x, cc.y);
+      if (r && r.ok) { n++; out = out.concat(r.events || []); }
+    });
+    return n ? out : null;
+  }
+  function dropGroup9(t, c) {
+    if (!S || S.phase !== 'deploy' || !c) return null;
+    var r = input9({ kind: 'dropGroup', type: t, x: c.x, y: c.y }, true), evs;
+    if (r.legacy) { evs = dropLegacy9(t, c); if (!evs) { depReject({ src: 'hand', type: t }, 'taken'); return null; } }
+    else if (!r.ok) { depReject({ src: 'hand', type: t }, r.why); return null; }
+    else evs = r.res.events || [];
+    S.spawn9[t] = { x: c.x, y: c.y };
+    var ids = [];
+    evs.forEach(function (e) { if (e && e.t === 'dropGroup' && e.ids) ids = ids.concat(e.ids); });
+    if (!ids.length) ids = S.rs.units.filter(function (u) { return u.side === ME && (u.type === t || (t === 'cannon' && u.type === 'gunner')) && u.placed !== false; }).map(function (u) { return u.id; });
+    ids = uniq(ids);
+    haptic(12);
+    S.dep.pick = null;
+    depChanged();
+    whoosh9(ids, c);
+    renderSpawnMarks9();
+    return { ids: ids, at: c, legacy: !!r.legacy };
+  }
+
+  /* ---------------------------------------------------------------- §6: control — select, the action list, double-taps */
+  var ACT9_IC = {
+    attack: '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M3 3l9 9M17 3l-9 9" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M10 13l-3 3M10 13l3 3M4.6 14.6l1.8 1.8M15.4 14.6l-1.8 1.8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
+    hold: '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M5 18.2V2.4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M6 3h9.4l-2.4 3.4 2.4 3.4H6z" fill="currentColor"/></svg>',
+    merge: '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M10 2.2l1.9 3.9 4.3.6-3.1 3 .7 4.3L10 12l-3.8 2 .7-4.3-3.1-3 4.3-.6z" fill="currentColor"/><circle cx="4" cy="16.6" r="1.8" fill="currentColor"/><circle cx="10" cy="17.4" r="1.8" fill="currentColor"/><circle cx="16" cy="16.6" r="1.8" fill="currentColor"/></svg>',
+    release: '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M10 17V4M5 8.6L10 3.6l5 5" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    cancel: '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>'
+  };
+  /** the selection's own living figures (a squad, or one figure) */
+  function selIds9() {
+    var G = TR(), ids = S.sel.ids && S.sel.ids.length ? S.sel.ids : S.sel.unit ? [S.sel.unit] : [];
+    return ids.filter(function (id) { var u = G.unit(S.rs, id); return u && u.side === ME && u.placed !== false && !(u.hp != null && u.hp <= 0); });
+  }
+  function select9(own, quiet) {
+    var cid = cannonOf(own), id = cid || own.id, ids = groupIds(S.rs, id);
+    S.sel.wing = null; S.fireSel = null; S.aimL.innerHTML = '';
+    if (ids.length > 1) { S.sel.ids = ids; S.sel.unit = null; } else { S.sel.unit = id; S.sel.ids = null; }
+    sound('tap'); haptic(6);
+    renderAll(); renderCmd();
+    if (!quiet) quip9(id, 'cmdSelect');                                // the line first (its bubble finds a free spot), then the list
+    menu9(id);
+    return ids;
+  }
+  function deselect9() {
+    if (!S) return;
+    clearTimeout(S.tap9T); S.tap9T = 0;
+    S.sel.unit = null; S.sel.ids = null; S.sel.group = null; S.fireSel = null; S.merge9 = null;
+    if (S.aimL) S.aimL.innerHTML = '';
+    menuHide9(); mergeHint9(false);
+    renderAll(); renderCmd();
+  }
+  function menu9(id) {
+    menuHide9();
+    var d = S.dom[id]; if (!d) return null;
+    var el = h('div.tr-act9', { role: 'menu', 'data-testid': 'tr-act9', 'aria-label': T('tr.v9.orders') });
+    var heldNow = selIds9().some(function (x) { return held9(TR().unit(S.rs, x)); });
+    V9_ACTS.forEach(function (k) {
+      var b = h('button.tr-act9-b.a-' + k, { type: 'button', role: 'menuitem', 'data-act': k, 'data-testid': 'tr-act-' + k },
+        h('span.tr-act9-ic', { 'aria-hidden': 'true', html: ACT9_IC[k] }), h('span.tr-act9-l', T('tr.v9.act.' + k)));
+      if (k === 'release' && heldNow) b.classList.add('hot');
+      b.addEventListener('click', function (e) { if (e && e.stopPropagation) e.stopPropagation(); do9(k); });
+      el.appendChild(b);
+    });
+    ['pointerdown', 'pointerup', 'pointermove'].forEach(function (k) { el.addEventListener(k, function (e) { if (e && e.stopPropagation) e.stopPropagation(); }); });
+    S.stage.appendChild(el); S.act9 = el; S.act9Id = id;
+    menuPlace9();
+    return el;
+  }
+  /** beside the figure (right of it, or left when the right edge is near), vertically centred on it, inside the stage */
+  function menuPlace9() {
+    var el = S.act9, d = S.dom[S.act9Id]; if (!el || !d) return;
+    var W = V9U.menuW, H = V9_ACTS.length * (V9U.itemH + 2) + 10, sw = S.sw || 360, sh = S.sh || 600;
+    var x = d.cx + d.size * 0.42 + 8;
+    if (x + W > sw - 4) x = d.cx - d.size * 0.42 - 8 - W;
+    x = clamp(x, 4, Math.max(4, sw - W - 4));
+    var y = clamp(d.cy - d.size * 0.35, 4, Math.max(4, sh - H - 4));   // from the figure's chest down: its head and line stay clear
+    el.style.left = Math.round(x) + 'px'; el.style.top = Math.round(y) + 'px'; el.style.width = W + 'px';
+    S.act9Box = { l: x, t: y, r: x + W, b: y + H, x: x, y: y, w: W, h: H, left: x, top: y, right: x + W, bottom: y + H, width: W, height: H };
+  }
+  function menuHide9() { if (S && S.act9) { if (S.act9.parentNode) S.act9.parentNode.removeChild(S.act9); S.act9 = null; } if (S) { S.act9Id = null; S.act9Box = null; } }
+  function do9(k) {
+    if (!S || S.phase !== 'live' || S.rs.over) return null;
+    var ids = selIds9();
+    if (k === 'cancel' || !ids.length) { sound('tap'); deselect9(); return { kind: 'cancel' }; }
+    if (k === 'attack') return attack9(ids, null);
+    if (k === 'hold') { var c = centroid9(ids); return c ? hold9(ids, c) : null; }
+    if (k === 'release') return release9(ids);
+    if (k === 'merge') { if (ids.length >= 2) return merge9(ids); mergeMode9(ids); return { kind: 'mergeMode', ids: ids }; }
+    return null;
+  }
+  /** attack: the given target, else the nearest enemy you can see; nobody in sight → off to auto (they advance anyway) */
+  function attack9(ids, target) {
+    var lead = ids[0];
+    if (!target) {
+      var c = centroid9(ids), best = null, bd = Infinity;
+      if (c) S.ds.units.forEach(function (u) {
+        if (u.side === ME || (u.side !== 'p1' && u.side !== 'p2') || u.placed === false || !S.dom[u.id] || S.dom[u.id].dying) return;
+        var dd = dist(u, c); if (dd < bd) { bd = dd; best = u.id; }
+      });
+      target = best;
+    }
+    if (!target) return release9(ids);
+    var td = S.dom[dispId(target, ME)], tgE = td ? td.e : null;
+    var hv = tgE && tgE.kind === 'gate' ? { kind: 'fort', island: tgE.island } : { kind: 'attack', target: target };
+    var inps = dropInputs(S.rs, ids, lead, hv), ok = 0;
+    inps.forEach(function (inp) { if (act(inp)) ok++; });
+    if (!ok) return null;
+    quip9(lead, 'cmdAttack', true);
+    haptic(10);
+    deselect9();
+    return { kind: 'attack', ids: ids, target: target, inputs: inps };
+  }
+  /** move there and HOLD until released (V9: order stay = an indefinite hold); a flag marks the point */
+  function hold9(ids, at) {
+    var to = { x: clamp(Math.round(at.x), 20, 580), y: clamp(Math.round(at.y), 20, 980) };
+    var r = act({ kind: 'order', ids: ids.slice(), to: to, stay: true });
+    if (!r) return null;
+    quip9(ids[0], 'cmdHold', true);
+    haptic(10);
+    deselect9();
+    renderPlan();
+    return { kind: 'hold', ids: ids, to: to };
+  }
+  function release9(ids) {
+    var r = input9({ kind: 'release', ids: ids.slice() }), legacy = false;
+    if (r.legacy) {
+      legacy = true;
+      var ord = ids.filter(function (id) { var u = TR().unit(S.rs, id); return !!(u && u.order); });
+      if (ord.length && !act({ kind: 'stop', ids: ord })) return null;
+    } else if (!r.ok) { sound('miss'); if (r.why) toast(T('tr.reject.' + r.why)); return null; }
+    quip9(ids[0], 'cmdRelease', true);
+    toast(T('tr.v9.released'));
+    deselect9();
+    renderPlan();
+    return { kind: 'release', ids: ids, legacy: legacy };
+  }
+  function mergeMode9(ids) {
+    S.merge9 = { ids: ids.slice(), t: clockNow() };
+    menuHide9();
+    mergeHint9(true);
+    clearTimeout(S.merge9T);
+    var me = S; S.merge9T = setTimeout(function () { if (S === me && S.merge9) { S.merge9 = null; mergeHint9(false); renderTokens(); } }, V9U.mergeMs);
+    if (S.merge9T && S.merge9T.unref) S.merge9T.unref();
+    renderAll();
+  }
+  function mergeHint9(on) {
+    if (!S) return;
+    if (!on) { if (S.mh9 && S.mh9.parentNode) S.mh9.parentNode.removeChild(S.mh9); S.mh9 = null; return; }
+    if (!S.mh9) {
+      S.mh9 = h('div.tr-mh9', { 'data-testid': 'tr-merge-hint', role: 'status' }, h('span.tr-mh9-ic', { 'aria-hidden': 'true', html: ACT9_IC.merge }), h('span.tr-mh9-t', T('tr.v9.mergeHint')));
+      var done = h('button.tr-mh9-b', { type: 'button', 'data-testid': 'tr-merge-done' }, T('tr.v9.done'));
+      done.addEventListener('click', function (e) { if (e && e.stopPropagation) e.stopPropagation(); deselect9(); });
+      ['pointerdown', 'pointerup'].forEach(function (k) { S.mh9.addEventListener(k, function (e) { if (e && e.stopPropagation) e.stopPropagation(); }); });
+      S.mh9.appendChild(done);
+    }
+    if (S.mh9.parentNode !== S.stage) S.stage.appendChild(S.mh9);
+  }
+  /** the most expensive member leads (the screen's pick for an engine without u.star): cannon › horse › archer › grenadier › foot */
+  function pickGeneral9(ids) {
+    var G = TR(), best = null, bv = -1;
+    ids.slice().sort().forEach(function (id) { var u = G.unit(S.rs, id); if (!u) return; var c = cost9(u.type, null), v = (V9_RANK[u.type] || 0) * 100 + (c.n || 0); if (v > bv) { bv = v; best = id; } });
+    return best;
+  }
+  function merge9(ids) {
+    var G = TR();
+    ids = uniq(ids).filter(function (id) { var u = G.unit(S.rs, id); return u && u.side === ME && u.type !== 'gunner' && u.placed !== false; });
+    if (ids.length < 2) { sound('miss'); toast(T('tr.v9.mergeMore')); return null; }
+    var r = input9({ kind: 'merge', ids: ids }), grp = null, legacy = false, gen = null;
+    if (r.legacy) {
+      legacy = true;
+      var g = act({ kind: 'group', ids: ids });
+      if (!g) return null;
+      (g.events || []).forEach(function (ev) { if (ev.t === 'group' && ev.group) grp = ev.group; });
+      if (grp) { gen = pickGeneral9(ids); S.star9[grp] = gen; }
+    } else if (!r.ok) { sound('miss'); if (r.why) toast(T('tr.reject.' + r.why)); return null; }
+    else (r.res.events || []).forEach(function (ev) { if ((ev.t === 'merge' || ev.t === 'group') && ev.group) grp = ev.group; if (ev.t === 'general' && ev.id) gen = ev.id; if (ev.t === 'merge' && ev.general) gen = ev.general; });
+    if (!gen) ids.forEach(function (id) { var u = G.unit(S.rs, id); if (u && u.star) gen = id; });
+    if (!grp) { var u0 = G.unit(S.rs, ids[0]); grp = (u0 && u0.group) || null; }
+    S.ds = G.clone(S.rs);
+    S.sel.ids = ids; S.sel.unit = null; S.sel.group = grp;
+    if (S.merge9) S.merge9.ids = ids.slice();
+    renderAll(); renderCmd();
+    if (gen) generalSay9(gen);
+    haptic(14);
+    return { kind: 'merge', ids: ids, group: grp, general: gen, legacy: legacy };
+  }
+  function generalSay9(id) {
+    if (!id || S.genSaid9[id]) return;
+    S.genSaid9[id] = 1;
+    quip9(id, 'cmdGeneral', true);
+    var d = S.dom[id]; if (d && d.star9) pulse(d.star9);
+  }
+  /** the lasso (a drag on the ground): while merging it merges; otherwise it selects those figures (the list opens) */
+  function box9(ids) {
+    ids = (ids || []).slice();
+    if (S.merge9) return ids.length ? merge9(S.merge9.ids.concat(ids)) : null;
+    if (!ids.length) { deselect9(); return null; }
+    if (ids.length === 1) { var d = S.dom[ids[0]]; if (d) select9(d.e); return { ids: ids, group: null }; }
+    S.sel.ids = ids; S.sel.unit = null; S.fireSel = null;
+    sound('tap'); haptic(10);
+    renderAll(); renderCmd();
+    quip9(ids[0], 'cmdSelect');
+    menu9(ids[0]);
+    return { ids: ids, group: null };
+  }
+  /** one tap (V9): an own figure is selected at once; a second tap within dblMs at the same spot upgrades it to a command */
+  function tap9(P) {
+    var t = clockNow(), p = { x: P.x, y: P.y }, L = S.tap9, own = P.own, any = P.any;
+    var dbl = !!(L && t - L.t <= V9U.dblMs && Math.abs(p.x - L.x) <= V9U.dblPx && Math.abs(p.y - L.y) <= V9U.dblPx);
+    clearTimeout(S.tap9T); S.tap9T = 0;
+    if (dbl) { S.tap9 = null; double9(P); return; }
+    S.tap9 = { t: t, x: p.x, y: p.y, id: any ? any.id : null };
+    if (own) {
+      if (S.merge9) { var ids = groupIds(S.rs, cannonOf(own) || own.id); merge9(S.merge9.ids.concat(ids)); return; }   // merging: it joins
+      select9(own);
+      return;
+    }
+    if (!(S.sel.unit || (S.sel.ids && S.sel.ids.length) || S.merge9)) return;
+    // the ground (or an enemy) with something selected: a possible second tap decides; a lone tap on the ground lets go
+    var tgt = hitAt(p, 'target');
+    if (tgt) { targetHint9(tgt); return; }                            // a first tap on an enemy: marked, the second attacks
+    var me = S;
+    S.tap9T = setTimeout(function () { if (S === me && S.tap9T) { S.tap9T = 0; deselect9(); } }, V9U.dblMs + 20);
+    if (S.tap9T && S.tap9T.unref) S.tap9T.unref();
+    ripple9(p);
+  }
+  function double9(P) {
+    var p = { x: P.x, y: P.y }, ids = selIds9(), G = TR(), own = P.own || hitAt(p, 'own');
+    if (own) {
+      var grp = groupIds(S.rs, cannonOf(own) || own.id);
+      if (grp.some(function (x) { return held9(G.unit(S.rs, x)); })) return release9(grp);   // a held figure / group → released
+      if (!ids.length) select9(own, true);
+      return null;                                                      // the first tap selected it already
+    }
+    var tgt = hitAt(p, 'target');
+    if (tgt && ids.length) return attack9(ids, targetOf(tgt));
+    if (tgt) { if (tgt.kind === 'unit') openCard(tgt); return null; }
+    if (ids.length) return hold9(ids, fromStage(p.x, p.y, S.s, S.sx));
+    return null;
+  }
+  function targetHint9(tgt) {
+    var d = S.dom[tgt.id]; if (!d) return;
+    d.el.classList.add('tg9');
+    setTimeout(function () { try { d.el.classList.remove('tg9'); } catch (e) { /* gone */ } }, 420);
+  }
+  function ripple9(p) {
+    if (!S.over || S.fast || reduced()) return;
+    var r = h('i.tr-rip9', { 'aria-hidden': 'true' }); r.style.left = Math.round(p.x) + 'px'; r.style.top = Math.round(p.y) + 'px';
+    S.over.appendChild(r); setTimeout(function () { if (r.parentNode) r.parentNode.removeChild(r); }, 420);
+  }
+  /** a figure's V9 marks: the General's star, the group outline (its colour), «under the canopy», held, merging */
+  function tok9(d, e) {
+    var on = !!e.star;
+    if (!!d.star9 !== on) {
+      if (on) {
+        var a = ART(), sz = Math.round(clamp(e.size * 0.42, 15, 24)), html = '';
+        if (typeof a.starBadge === 'function') { try { html = a.starBadge(sz) || ''; } catch (x) { html = ''; } }
+        d.star9 = h('i.tr-star9', { 'data-testid': 'tr-star-' + e.id, title: T('tr.v9.star'), html: html || icon('star', sz) });
+        d.el.appendChild(d.star9);
+      } else { if (d.star9.parentNode) d.star9.parentNode.removeChild(d.star9); d.star9 = null; }
+    }
+    var g = e.g9 || '';
+    if ((d.el.dataset.g9 || '') !== g) { d.el.dataset.g9 = g; d.el.classList.toggle('g9', !!g); if (g) d.el.style.setProperty('--gc', grpColor(g)); }
+    d.el.classList.toggle('canopy', !!e.canopy);
+    d.el.classList.toggle('held9', !!e.held);
+    d.el.classList.toggle('merge9', !!(S.merge9 && e.side === ME && S.merge9.ids.indexOf(e.id) >= 0));
+  }
+  /** the hold flags: one per point your held figures stand for */
+  function renderFlags9(force) {
+    if (!S || !S.flagL) return;
+    var pts = [], seenK = {};
+    if (S.phase === 'live' || S.phase === 'over') S.rs.units.forEach(function (u) {
+      if (u.side !== ME || u.type === 'gunner' || !held9(u)) return;
+      var at = u.order.to || { x: u.x, y: u.y }, k = Math.round(at.x / 30) + ',' + Math.round(at.y / 30);
+      if (seenK[k]) return; seenK[k] = 1; pts.push(at);
+    });
+    var key = pts.map(function (q) { var p = px(q.x, q.y); return Math.round(p.x) + ',' + Math.round(p.y); }).join('|');
+    if (!force && S.flagK === key) return;
+    S.flagK = key;
+    S.flagL.innerHTML = '';
+    pts.forEach(function (q, i) {
+      var p = px(q.x, q.y), f = h('div.tr-flag9', { 'data-testid': 'tr-flag9', 'data-i': String(i), title: T('tr.v9.flag') });
+      f.innerHTML = '<svg viewBox="0 0 24 32" width="30" height="40" aria-hidden="true"><ellipse cx="6" cy="30" rx="5" ry="1.6" fill="#000" opacity=".25"/><path d="M6 30V3" stroke="#3A2A18" stroke-width="2.2" stroke-linecap="round"/>' +
+        '<path class="tr-flag9-c" d="M7 3.4h13l-3.4 4.6L20 12.6H7z" fill="' + V9_TINT[ME] + '"/><path d="M7 3.4h13l-1.4 1.9H7z" fill="#FFFFFF" opacity=".28"/></svg>';
+      f.style.transform = 'translate(' + Math.round(p.x - 8) + 'px,' + Math.round(p.y - 40) + 'px)';
+      S.flagL.appendChild(f);
+    });
+  }
+  /** a quick line from the selected figure (rate-limited; a command reply or a new General speaks anyway) */
+  function quip9(id, ev, force) {
+    if (!S || id == null || !BC.lines || !BC.lines.trSay) return null;
+    var t = clockNow(), Q = S.q9 || (S.q9 = { t: -1e9, n: 0 });
+    if (!force && t - Q.t < V9U.quipGapMs) return null;
+    Q.n++;
+    var text = BC.lines.trSay(ev, S.rs.cfg.seed + ':' + ev + ':' + Q.n + ':' + id, lang());
+    if (!text) return null;
+    Q.t = t;
+    var shown = false;
+    try { if (BC.field && BC.field.quip) shown = !!BC.field.quip(id, text, { talk: true, kind: 'tr-cmd', pri: ev === 'cmdGeneral' ? 4 : 3, ms: ev === 'cmdGeneral' ? 2600 : 1800, side: ME, edge: 8 }); } catch (e) { shown = false; }
+    S.lastQuip9 = { id: id, ev: ev, text: text, shown: shown };
+    return text;
+  }
+  /** the V9 engine events: a group dropped, a spawn, a merge, a new General (income: the HUD reads rs.res) */
+  function event9(e) {
+    if (e.t === 'spawn') { if (e.side === ME) { if (e.id) S.popIds[e.id] = 1; spawnPop9(e); } return; }
+    if (e.t === 'general') { if (e.side === ME && e.id) generalSay9(e.id); return; }
+    if (e.t === 'merge') { if (e.side === ME && e.general) generalSay9(e.general); return; }
+    if (e.t === 'dropGroup' && e.side === ME && S.phase === 'deploy' && e.ids && e.x != null) whoosh9(e.ids, { x: e.x, y: e.y });
+  }
+  function v9Coach() {
+    var hs = hints();
+    if ((hs.tr9ctl | 0) >= 3) return;
+    hs.tr9ctl = (hs.tr9ctl | 0) + 1; saveP();
+    var me = S; setTimeout(function () { if (S === me && S.phase === 'live') genSay(ME, T('tr.v9.coach'), 4200, 2, 'v9'); }, 1800);
+  }
+
   /** tests: drag your figure `id` onto a target figure (to = its id) or an engine point (to = {x, y}) through the real drag
       code; → {hv, reach, label} of the drop (null when the drag did not start) */
   function testDrag(id, to, y) {
@@ -5025,6 +5834,19 @@
     menuGeom: menuGeom, MENU_CMDS: MENU_CMDS, menuLabel: menuLabel, micState: micState, captureOf: captureOf, x2Of: x2Of, flankUnitIds: flankUnitIds,
     // design21 V2 «Пика и картечь»: the squad card, per-type caps, the canister splash
     capWhy: capWhy, splashIds: splashIds, splashAt: function (ids) { return splashAt(ids); }, squadGhost: function (t, sz, n) { return squadGhost(t, sz, n); },
+    // V9 «Экономика и командование» (ADDENDUM 29): the real handlers at engine points
+    v9: {
+      on: function () { return !!(S && S.v9); }, V9U: V9U, cost: cost9, held: held9, seen: function (u) { return S ? seen9(u) : true; }, forestAt: function (x, y) { return S ? forestAt(x, y) : null; },
+      tap: function (x, y) { if (!S) return; var p = px(x, y), own = hitAt(p, 'own'), any = hitAt(p, 'any'); tap({ x: p.x, y: p.y, own: own, any: any || own }); },
+      tapUnit: function (id) { var d = S && S.dom[id]; if (d) tap({ x: d.cx, y: d.cy, own: d.e.side === ME ? d.e : null, any: d.e }); },
+      dblUnit: function (id) { var d = S && S.dom[id]; if (!d) return; var P = { x: d.cx, y: d.cy, own: d.e.side === ME ? d.e : null, any: d.e }; tap(P); tap(P); },
+      dbl: function (x, y) { if (!S) return; var p = px(x, y), own = hitAt(p, 'own'), any = hitAt(p, 'any'), P = { x: p.x, y: p.y, own: own, any: any || own }; tap(P); tap(P); },
+      menu: function () { return S ? S.act9 : null; }, do: function (k) { return do9(k); }, cardTap: function (t) { return cardTap9(t); },
+      dropGroup: function (t, x, y) { return S ? dropGroup9(t, dropPt9(null, { x: x, y: y }, t)) : null; }, dropPt: function (t, x, y) { return S ? dropPt9(null, { x: x, y: y }, t) : null; },
+      merge: function (ids) { return merge9(ids); }, select: function (id) { var d = S && S.dom[id]; return d ? select9(d.e) : null; }, deselect: function () { deselect9(); },
+      render: function () { if (!S) return; renderAreas9(true); renderRes9(); renderSpawn9(); renderSpawnMarks9(true); renderFlags9(true); },
+      events: function (evs) { if (S) rtEvents(evs); }, quip: function () { return S ? S.lastQuip9 : null; }, whoosh: function () { return S ? S.whoosh9Log.slice() : []; }
+    },
     flank: {
       tap: function (lane) { return S ? toggleFan(lane) : null; }, swipe: function (lane, dy) { return S ? flGesture(lane, dy, true) : null; },
       long: function (lane) { return S ? flankSelect(lane) : null; }, pick: function (cmd) { return pickFan(cmd); }, all: function () { fanAll(); },
