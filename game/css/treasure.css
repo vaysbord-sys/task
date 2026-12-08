@@ -965,3 +965,104 @@ html[data-motion="reduced"] .tr8.live .tr-st .tr8-hq-shield .tr8-hq-dome{ animat
 .tr-float.tr-shieldcap.hqopen.ours{ color:#FFFFFF; background:rgba(150,28,20,.95); }
 .tr-float.tr-shieldcap.hqopen:not(.ours){ background:rgba(20,92,48,.94); color:#FFFFFF; }
 .tr-float.tr-shieldcap.hqopen small{ font:800 11px/1 var(--f-ui); opacity:.92; }
+
+/* ==================================================================== V9 «Экономика и командование» (ADDENDUM 29 §4–7)
+   .tr8.v9 only: no flank widget (the field takes its row), no elixir; the resource HUD, group / live cards, the action list,
+   the areas, the hold flags. Solid lines only; animations on transform / opacity, all dropped under reduced motion. */
+.tr8.v9 .tr-flanks, .tr8.v9 .tr-drops, .tr8.v9 .tr-cost.elx{ display:none !important; }
+/* the ground: lane lines + the areas (under the figures, never hit-testable) */
+.tr-areas9, .tr-lanes9, .tr-areas9-svg, .tr-canopy9, .tr-spawn9, .tr-flags9{ position:absolute; inset:0; pointer-events:none; }
+.tr-lanes9 > svg, .tr-areas9-svg > svg, .tr-canopy9 > svg{ position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
+.tr-canopy9{ z-index:2; }
+.tr-area9{ position:absolute; pointer-events:none; }
+.tr-acap9{ position:absolute; inset:-6%; border-radius:50%; opacity:0; --p:0; --c:#3D7BF0;
+  background:conic-gradient(var(--c) calc(var(--p) * 360deg), rgba(255,255,255,.16) 0); -webkit-mask:radial-gradient(closest-side, transparent 84%, #000 86%); mask:radial-gradient(closest-side, transparent 84%, #000 86%); }
+.tr-acap9.on{ opacity:.9; } .tr-acap9.foe{ --c:#E5483A; }
+.tr-fcount{ position:absolute; right:6%; top:2%; min-width:20px; height:20px; padding:0 5px; border-radius:10px; display:none; align-items:center; justify-content:center;
+  background:rgba(16,30,12,.86); color:#CFF5B8; font:900 12px/1 var(--f-display); font-style:normal; box-shadow:0 0 0 2px rgba(120,200,90,.55); font-variant-numeric:tabular-nums; }
+.tr-fcount.on{ display:inline-flex; }
+
+/* the resource HUD: bread · rice · gold with +rate (replaces the elixir wallet) */
+.tr-wallet.tr-res9{ cursor:default; justify-content:space-around; gap:8px; padding:0 10px; }
+.tr-wallet.tr-res9:active{ transform:none; }
+.tr-res{ display:inline-flex; align-items:center; gap:4px; white-space:nowrap; transform-origin:50% 60%; }
+.tr-res-ic{ display:inline-flex; } .tr-res-ic svg{ display:block; width:17px; height:17px; }
+.tr-res-n{ font:900 15px/1 var(--f-display); font-variant-numeric:tabular-nums; min-width:1.4em; }
+.tr-res[data-res="gold"] .tr-res-n{ color:#FFE08A; } .tr-res[data-res="bread"] .tr-res-n{ color:#FFD7A0; } .tr-res[data-res="rice"] .tr-res-n{ color:#E4EEFF; }
+.tr-res-r{ font:800 10.5px/1 var(--f-ui); color:#9BE58A; opacity:.9; }
+.tr-res-src{ display:none; color:#9BE58A; } .tr-res.held .tr-res-src{ display:inline-flex; }
+.tr-res.tick{ animation:tr-res-tick .42s var(--ease-out, ease-out); }
+@keyframes tr-res-tick{ 0%{ transform:none; } 35%{ transform:translateY(-2px) scale(1.08); } 100%{ transform:none; } }
+
+/* the deployment hand: GROUP cards (type ×N) */
+.tr8.v9 .tr-htile.grp9 .tr-hand-n{ min-width:30px; }
+.tr8.v9 .tr-htile.grp9.placed{ box-shadow:inset 0 0 0 2px rgba(155,229,138,.75), 0 3px 0 #070B20; }
+
+/* live cards: the resource cost, a ring to the next spawn, on / paused (a tap toggles) */
+.tr-tile.sp9{ touch-action:manipulation; }
+.tr-sp-ring{ position:absolute; right:4px; top:4px; width:22px; height:22px; border-radius:50%; --p:0; pointer-events:none;
+  background:conic-gradient(#9BE58A calc(var(--p) * 360deg), rgba(255,255,255,.18) 0); }
+.tr-sp-ring-i{ position:absolute; inset:4px; border-radius:50%; background:rgba(8,10,34,.85); }
+.tr-sp-ring.full{ background:conic-gradient(#FFE08A 360deg, #FFE08A 0); }
+/* the cost lies over the card's price band (the art's empty gold band in V9), tinted by its resource */
+.tr-sp-cost{ position:absolute; left:0; right:0; bottom:0; height:21%; min-height:18px; border-radius:0 0 14px 14px; display:flex; align-items:center; justify-content:center; gap:4px; pointer-events:none;
+  background:linear-gradient(180deg, #2B3566, #161C40); box-shadow:inset 0 1.5px 0 rgba(255,255,255,.28); color:#fff; font:900 14px/1 var(--f-display); white-space:nowrap; font-variant-numeric:tabular-nums; }
+.tr-sp-cost[data-res="gold"]{ background:linear-gradient(180deg, #FFD95C, #E6A21E); color:#4A2A00; }
+.tr-sp-cost[data-res="bread"]{ background:linear-gradient(180deg, #E9A35A, #B5682A); color:#3A1A00; }
+.tr-sp-cost[data-res="rice"]{ background:linear-gradient(180deg, #7FA8F5, #3D6BD0); }
+.tr-sp-cost svg{ width:14px; height:14px; display:block; }
+.tr-sp-off{ position:absolute; inset:0; display:none; flex-direction:column; align-items:center; justify-content:center; gap:3px; pointer-events:none;
+  background:rgba(10,12,30,.55); color:#fff; font:800 11px/1 var(--f-ui); }
+.tr-sp-off-ic svg{ width:16px; height:16px; }
+.tr-tile.sp9.paused .tr-sp-off{ display:flex; }
+.tr-tile.sp9.paused .tr-tile-pic{ filter:saturate(.3) brightness(.75); }
+.tr-tile.sp9.paused .tr-sp-ring{ opacity:.45; }
+
+/* spawn markers, the whoosh dust, the spawn pop, the ground ripple */
+.tr-spm{ position:absolute; left:0; top:0; width:0; height:0; pointer-events:none; z-index:0; }
+.tr-spm-dot{ position:absolute; left:-15px; top:-7px; width:30px; height:14px; border-radius:50%; border:2px solid rgba(255,255,255,.55); background:rgba(61,123,240,.22); }
+.tr-spm-pic{ position:absolute; left:-9px; top:-26px; width:18px; height:22px; opacity:.7; }
+.tr-spm-pic img{ width:100%; height:100%; object-fit:contain; object-position:center bottom; }
+.tr-dust9{ position:absolute; pointer-events:none; border-radius:50%; background:radial-gradient(closest-side, rgba(242,234,214,.75), rgba(242,234,214,0)); animation:tr-dust9 .56s ease-out forwards; }
+.tr-dust9.art{ background:none; animation:none; }
+.tr-dust9.art svg{ display:block; width:100%; height:100%; overflow:visible; }
+@keyframes tr-dust9{ 0%{ opacity:.95; transform:scale(.4); } 100%{ opacity:0; transform:scale(1.35); } }
+.tr-sppop9, .tr-rip9{ position:absolute; width:44px; height:20px; margin:-10px 0 0 -22px; border-radius:50%; pointer-events:none; border:3px solid rgba(255,255,255,.85); animation:tr-pop9 .6s ease-out forwards; }
+.tr-rip9{ width:30px; height:14px; margin:-7px 0 0 -15px; border-width:2px; animation-duration:.4s; }
+@keyframes tr-pop9{ 0%{ opacity:1; transform:scale(.3); } 100%{ opacity:0; transform:scale(1.6); } }
+
+/* selected figure: lift + a light pool under it; group outline in its colour; under the canopy; held; joining a merge */
+.tr8.v9 .tr-u.sel::before{ content:''; position:absolute; left:-18%; right:-18%; bottom:-10%; height:34%; border-radius:50%; pointer-events:none;
+  background:radial-gradient(closest-side, rgba(255,246,200,.62), rgba(255,246,200,0)); }
+.tr8.v9 .tr-u.g9 .tr-u-art{ filter:drop-shadow(0 0 1.5px var(--gc, #fff)) drop-shadow(0 0 1.5px var(--gc, #fff)); }
+.tr8.v9 .tr-u.canopy .tr-u-fig{ opacity:.62; }
+.tr8.v9 .tr-u.merge9 .tr-u-fig{ transform:translateY(-3px); }
+.tr8.v9 .tr-u.tg9 .tr-u-art{ filter:brightness(1.35) drop-shadow(0 0 3px #FF6B5B); }
+.tr-star9{ position:absolute; left:50%; top:-48%; transform:translateX(-50%); display:block; pointer-events:none; z-index:3; line-height:0; }
+.tr-star9 svg{ display:block; filter:drop-shadow(0 1px 1px rgba(0,0,0,.45)); }
+.tr-flag9{ position:absolute; left:0; top:0; width:30px; height:40px; pointer-events:none; transform-origin:8px 40px; filter:drop-shadow(0 1px 1px rgba(0,0,0,.35)); }
+.tr-flag9 svg{ display:block; overflow:visible; }
+.tr-flag9 .tr-flag9-c{ transform-box:fill-box; transform-origin:0 50%; animation:tr-flag9 1.6s ease-in-out infinite alternate; }
+@keyframes tr-flag9{ from{ transform:scaleX(1); } to{ transform:scaleX(.88) skewY(3deg); } }
+
+/* the compact action list beside the figure (items ≥ 44 px) */
+.tr-act9{ position:absolute; z-index:1400; display:flex; flex-direction:column; gap:2px; padding:5px; border-radius:14px; background:rgba(16,10,44,.95);
+  box-shadow:0 8px 22px rgba(0,0,0,.4); animation:tr-act9-in .14s var(--ease-out, ease-out); }
+@keyframes tr-act9-in{ from{ opacity:0; transform:scale(.94); } to{ opacity:1; transform:none; } }
+.tr-act9-b{ min-height:44px; display:flex; align-items:center; gap:9px; padding:0 12px 0 9px; border:0; border-radius:10px; background:transparent; color:#fff; cursor:pointer;
+  font:800 14px/1.1 var(--f-ui); text-align:left; touch-action:manipulation; }
+.tr-act9-b:hover, .tr-act9-b:focus-visible{ background:rgba(255,255,255,.1); outline:none; }
+.tr-act9-b:active{ background:rgba(255,255,255,.16); }
+.tr-act9-ic{ display:inline-flex; width:22px; justify-content:center; flex:none; }
+.tr-act9-b.a-attack .tr-act9-ic{ color:#FF8A7A; } .tr-act9-b.a-hold .tr-act9-ic{ color:#7FB2FF; } .tr-act9-b.a-merge .tr-act9-ic{ color:#FFD36A; }
+.tr-act9-b.a-release .tr-act9-ic{ color:#9BE58A; } .tr-act9-b.a-cancel{ color:rgba(255,255,255,.7); }
+.tr-act9-b.hot{ background:rgba(155,229,138,.14); }
+.tr-mh9{ position:absolute; left:50%; top:10px; transform:translateX(-50%); z-index:1400; display:flex; align-items:center; gap:8px; padding:4px 4px 4px 12px; border-radius:22px;
+  background:rgba(16,10,44,.95); color:#fff; font:800 13px/1 var(--f-ui); white-space:nowrap; box-shadow:0 6px 16px rgba(0,0,0,.35); }
+.tr-mh9-ic{ color:#FFD36A; display:inline-flex; }
+.tr-mh9-b{ min-height:44px; min-width:64px; padding:0 14px; border:0; border-radius:18px; background:#FFB531; color:#3A2000; font:900 14px/1 var(--f-display); cursor:pointer; }
+
+@media (prefers-reduced-motion: reduce){
+  .tr-res.tick, .tr-dust9, .tr-sppop9, .tr-rip9, .tr-act9, .tr-flag9 .tr-flag9-c{ animation:none !important; }
+  .tr-dust9, .tr-sppop9, .tr-rip9{ display:none; }
+}
