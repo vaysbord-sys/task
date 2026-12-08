@@ -37,7 +37,7 @@ const mk = (seed) => TR.create({ seed: seed || 5, armies: { p1: 'tokugawa', p2: 
 test('V8 UI 1: fit — phone keeps the field tall with a compact top bar and a thumb-zone command bar; desktop puts a side panel', () => {
   const ph = X.fit(390, 844);
   assert.equal(ph.desk, false); assert.equal(ph.low, false);
-  assert.ok(ph.top <= 60 && ph.cmd <= 150, 'compact bars (the General widgets up top, the wallet strip + one widget row below)');
+  assert.ok(ph.top <= 60 && ph.cmd <= 192, 'compact bars (the General widgets up top; the flank strip, one widget row and the wallet strip below)');
   assert.ok(ph.stageH >= 0.75 * 844 - ph.top, 'the field covers most of the phone');
   assert.ok(ph.stageW <= 390, 'no horizontal overflow');
   const lo = X.fit(360, 640);
@@ -320,7 +320,7 @@ test('V8 BASH BATTLE: one manual mode — renamed, wing toggle gone, action-budg
   assert.ok(!/S\.shopRow\.appendChild\(S\.elxW\)/.test(js) && !/S\.shopRow\.appendChild\(S\.endB\)/.test(js), 'owner: the 5 fighter cards fill the row (no elixir / End widget in it)');
   assert.ok(/S\.wallet = h\('button\.tr-wallet'[^\n]*S\.elxEl, S\.goldEl\)/.test(js) && /c\.appendChild\(S\.row1\); c\.appendChild\(S\.wallet\)/.test(js), 'the slim elixir + Казна line sits UNDER the cards');
   assert.ok(/\.tr-elxw\{[^}]*height:7px/.test(css) && /repeating-linear-gradient\(90deg[^)]*var\(--cap/.test(css) && /scaleX\(/.test(js), 'a thin elixir bar, one segment per elixir, filling by scaleX');
-  assert.ok(/'tr-flanks'/.test(js) && /\.tr-flanks:empty\{ display:none; \}/.test(css) && /\.tr-flanks\{[^}]*repeat\(3,/.test(css), 'a reserved slot for the 3 flank commands');
+  assert.ok(/'tr-flanks'/.test(js) && /\.tr-flanks\.on\{ display:grid; \}/.test(css) && /\.tr-flanks\{[^}]*repeat\(3,/.test(css) && /c\.appendChild\(S\.flankRow\); c\.appendChild\(S\.row1\)/.test(js), 'the flank strip (3 thirds) right above the cards, shown once it has commands');
   assert.ok(!/function endTurn\(/.test(js) && !/kind: 'endTurn' \}\)\.events/.test(js.slice(0, js.indexOf('var ENG = {'))), 'no turn machinery on the screen (outside the engine adapter)');
   assert.ok(!/S\.wingRow/.test(js) && !/S\.row2 = /.test(js), 'no wing row / second row in the command bar');
   // ADDENDUM 17: the action-budget chip strip is gone — the budget reads on the board (spent figures dimmed)
@@ -376,8 +376,12 @@ test('UI-FIXES #3: every army\'s General has his own short voice for every battl
   const js = read('js/ui-treasure.js'), css = read('css/treasure.css');
   for (const ev of ['start', 'kill', 'loss', 'bigWon', 'bigLost', 'gold', 'ownGenFell', 'foeGenFell', 'clock']) assert.ok(js.includes("'" + ev + "'"), 'the screen voices ' + ev);
   assert.ok(/genSay\(ME, text, ms \|\| 3400, 2/.test(js), 'coach hints are spoken by your General');
-  assert.ok(/\.tr-gsay\{ position:absolute; top:50%; left:46px;/.test(css), 'the bubble sits over the bar, beside the face — not under the widget over the army');
+  assert.ok(/\.tr-gsay\{ position:absolute; top:50%; left:46px;/.test(css), 'desktop: the bubble sits over the bar, beside the face');
   assert.ok(/-webkit-line-clamp:3/.test(css) && /max-width:min\(calc\(100% - 50px\)/.test(css), 'three short lines at most, inside its own widget (never over the clock)');
+  // V2 polish (owner screenshots): on a phone the bubble covered the widget's chips → it hangs in its own lane under the widget,
+  // clamped, two lines, and steps aside for a pill banner
+  assert.ok(/\.tr8:not\(\.desk\) \.tr-gsay\{ top:calc\(100% \+ 5px\); left:2px; max-width:min\(calc\(100% \+ 34px\), 230px\)/.test(css), 'phone: under its widget, clamped');
+  assert.ok(/\.tr8:not\(\.desk\) \.tr-gsay \.tr-gsay-t\{ -webkit-line-clamp:2; \}/.test(css) && /\.tr8\.lane-pill \.tr-gsay\.on\{ opacity:0; \}/.test(css));
 });
 
 test('UI-FIXES #2/#6: the gun group carries ONE flag (the gunner\'s); the gunner has a linstock; the cannon tile frames the gun', () => {
@@ -390,4 +394,105 @@ test('UI-FIXES #2/#6: the gun group carries ONE flag (the gunner\'s); the gunner
   const m = /translate\(([-\d.]+) ([-\d.]+)\) scale\(([\d.]+)\)/.exec(t);
   assert.ok(m && +m[3] * 38 >= 68 * 0.6, 'the gun spans ≥ 60 % of the tile width');
   assert.ok(/tr8-linstock/.test(t), 'the tile gunner holds his linstock');
+});
+
+/* ---------------------------------------------------------------- JUDGE §2.6 «Фланги»: the flank strip's pure helpers */
+test('V8 flank UI 1: swipe mapping — up = attack (storm when already attacking), down = retreat, a short move = nothing (the fan)', () => {
+  assert.equal(X.swipeCmd('hold', -40), 'attack');
+  assert.equal(X.swipeCmd('attack', -40), 'storm');
+  assert.equal(X.swipeCmd('storm', -40), 'attack');
+  assert.equal(X.swipeCmd('attack', 40), 'retreat');
+  assert.equal(X.swipeCmd('hold', 10), null); assert.equal(X.swipeCmd('hold', -10), null);
+  assert.deepEqual(X.FLANK_CMDS, ['hold', 'attack', 'storm', 'bombard', 'retreat'], 'the owner\'s five, in his order');
+});
+
+test('V8 flank UI 2: the fan — 5 discs above the strip (never over the cards), inside a 360 px screen for every third, chips under the arc', () => {
+  for (const W of [360, 390, 430]) {
+    const base = 500, third = W / 3;
+    for (let i = 0; i < 3; i++) {
+      const sp = X.fanSpots(third * (i + 0.5), base, W);
+      assert.equal(sp.items.length, 5);
+      sp.items.forEach((it, k) => {
+        assert.ok(it.x - 31 >= 0 && it.x + 31 <= W, W + ' ' + i + ' ' + it.cmd + ' x inside: ' + it.x);
+        assert.ok(it.y - 26 >= sp.top - 1, 'within the fan box');
+        assert.ok(it.y + 26 + 18 < base - 28, 'disc + caption above the chips, the chips above the strip (' + it.y + ')');
+        if (k) assert.ok(it.x - sp.items[k - 1].x >= 62, 'discs never overlap');
+      });
+      assert.ok(sp.chips.y + 28 <= base, 'the chips end above the strip top');
+    }
+  }
+  assert.ok(X.fanSpots(60, 500, 360).cx > 60, 'the left third\'s fan shifts right to stay on screen');
+});
+
+test('V8 flank UI 3: power per lane (own vs enemy, hp share), capture progress, double elixir', () => {
+  const rs = mk(9);
+  if (rs.phase === 'deploy') { TR.autoDeploy(rs, 'p1'); TR.autoDeploy(rs, 'p2'); TR.apply(rs, { kind: 'begin' }); }
+  // the engine's TR.flankPower counts only the foes within reach of our front (FLANK power radius): at the start nobody is in
+  // contact → foe 0, a big ratio; the UI passes it through
+  for (const l of ['L', 'C', 'R']) {
+    const p = X.flankPower(rs, 'p1', l);
+    assert.ok(p.own > 0 && p.foe >= 0 && p.ratio > 0, l + ' our flank has power at the start');
+    if (typeof TR.flankPower === 'function') { const e = TR.flankPower(rs, 'p1', l); assert.equal(p.own, e.own); assert.equal(p.foe, e.foe); }
+  }
+  // the fallback (no TR.flankPower): Σ type weight × hp share of everyone standing in the lane
+  const G0 = Object.assign(ns('ru'), { treasure: Object.assign({}, TR, { flankPower: undefined }) });
+  const XF = fresh('js/ui-treasure.js', 'treasureui', G0)._;
+  for (const l of ['L', 'C', 'R']) { const p = XF.flankPower(rs, 'p1', l); assert.ok(p.own > 0 && p.foe > 0, l + ' both armies stand in every lane'); }
+  const C0 = XF.flankPower(rs, 'p1', 'C');
+  rs.units.filter(u => u.side === 'p2' && TR.laneOf(u.x) === 'C').forEach(u => { u.hp = 0; });
+  const C1 = XF.flankPower(rs, 'p1', 'C');
+  assert.equal(C1.foe, 0); assert.equal(C1.own, C0.own); assert.ok(C1.ratio > 5, 'no enemy left there = far ahead');
+  assert.deepEqual(X.captureOf(rs, { id: 'w', capture: { side: 'p1', p: 0.4 } }), { side: 'p1', p: 0.4 });
+  assert.equal(X.captureOf(rs, { id: 'e' }), null);
+  assert.equal(X.captureOf(rs, { id: 'e', capture: { side: 'npc', p: 1 } }), null);
+  const late = K.ELIXIR.late;
+  try {
+    delete K.ELIXIR.late;
+    assert.equal(X.x2Of({}, 30000), false, 'no ELIXIR.late → never');
+    assert.equal(X.x2Of({ elixirMul: 2 }, 200000), true, 'the engine\'s own flag wins');
+    K.ELIXIR.late = { ms: 60000, mul: 2 };
+    assert.equal(X.x2Of({}, 59000), true); assert.equal(X.x2Of({}, 61000), false); assert.equal(X.x2Of({}, 0), false);
+  } finally { if (late === undefined) delete K.ELIXIR.late; else K.ELIXIR.late = late; }
+});
+
+test('V8 flank UI 4: feature detect — today\'s engine has no flank input; a stub with the §2.2 helpers is seen as the engine', () => {
+  const rs = mk(9);
+  const today = TR.check(rs, { kind: 'flank', side: 'p1', lane: 'C', cmd: 'hold' });
+  if (today === 'input' || today === 'phase') {
+    assert.equal(X.flankEngine(rs), false, 'TR.check(…{kind:"flank"}) is "input" / "phase" today');
+    assert.equal(X.flankMode(rs), null, 'no engine and no voice emulation → no strip');
+  }
+  const UI2 = fresh('js/ui-treasure.js', 'treasureui', Object.assign(ns('ru'), { treasure: Object.assign({}, TR, { flankOf: () => ({ cmd: 'hold', line: 300, since: 0 }) }) }));
+  assert.equal(UI2._.flankEngine(rs), true);
+  assert.equal(UI2._.flankStateOf(rs, 'p1', 'L', {}).cmd, 'hold');
+  const G3 = Object.assign(ns('ru'), { treasure: Object.assign({}, TR, { flankOf: undefined, FLANK_CMDS: undefined, check: (r, i) => (i.kind === 'flank' ? 'input' : TR.check(r, i)) }) });
+  G3.voice = { flankPlan() { return { inputs: [] }; } };
+  assert.equal(fresh('js/ui-treasure.js', 'treasureui', G3)._.flankMode(rs), 'emu', 'no engine flank → the voice executor\'s emulation');
+});
+
+test('V8 flank UI 5: strings — every flank / x2 / capture / helper key in EN + RU, RU without Latin letters, the owner\'s exact lines; icons for the 5 commands', () => {
+  const keys = ['tr.flank.L', 'tr.flank.C', 'tr.flank.R', 'tr.flank.all', 'tr.flank.backQ', 'tr.flank.stormQ', 'tr.flank.coach', 'tr.flank.sel', 'tr.flank.tip', 'tr.flank.enemy',
+    'tr.flank.personal', 'tr.flank.waver', 'tr.x2', 'tr.x2sub', 'tr.capture', 'tr.rally', 'tr.assist', 'tr.assist.on', 'tr.assist.off', 'tr.fortPts'];
+  ['L', 'C', 'R', 'all'].forEach(l => keys.push('tr.flank.name.' + l));
+  X.FLANK_CMDS.forEach(c => { keys.push('tr.flank.cmd.' + c, 'tr.flank.short.' + c, 'tr.flank.say.' + c); });
+  for (const k of keys) {
+    assert.ok(EN[k], 'EN ' + k); assert.ok(RU[k], 'RU ' + k);
+    assert.ok(!/[A-Za-z]/.test(RU[k].replace(/\{\w+\}/g, '')), 'RU without Latin: ' + k + ' = ' + RU[k]);
+    assert.ok(!/[\u{1F300}-\u{1FAFF}☀-➿]/u.test(RU[k] + EN[k]), 'no emoji: ' + k);
+  }
+  const t = (k, v) => { BASE.setLang('ru'); return BASE.t(k, v); };
+  try {
+    assert.deepEqual(['L', 'C', 'R'].map(l => t('tr.flank.' + l)), ['Левый', 'Центр', 'Правый']);
+    assert.equal(t('tr.flank.all'), 'Все фланги');
+    assert.deepEqual(X.FLANK_CMDS.map(c => t('tr.flank.cmd.' + c)), ['Держать линию', 'Атаковать', 'Штурм замка', 'Обстрел', 'Отступить']);
+    assert.equal(t('tr.flank.say.hold', { f: t('tr.flank.name.L') }), 'Левый фланг — держать линию!');
+    assert.equal(t('tr.flank.say.storm', { f: t('tr.flank.name.C') }), 'Центр — на штурм!');
+    assert.equal(t('tr.flank.waver', { f: t('tr.flank.name.R') }), 'Правый фланг дрогнул!');
+    assert.equal(t('tr.x2'), 'Двойной эликсир'); assert.equal(t('tr.rally'), 'Знамя поднято!'); assert.equal(t('tr.assist'), 'Помощник');
+  } finally { BASE.setLang('en'); }
+  const A8 = require(path.join(ROOT, 'js/art-treasure.js')).art8;
+  X.FLANK_CMDS.forEach(c => { const s = A8.flankIcon(c, 20); assert.ok(/^<svg[^>]+viewBox="0 0 24 24"/.test(s) && /currentColor/.test(s), c); });
+  assert.equal(A8.flankIcon('advance', 20), A8.flankIcon('attack', 20)); assert.equal(A8.flankIcon('nope'), '');
+  const css = read('css/treasure.css');
+  for (const c of ['.tr-flanks.on', '.tr-fl-bar', '.tr-fan-b', '.tr-fan-chip', '.tr-flb', '.tr-fle', '.tr-cap', '.tr-pp', '.tr-w-elx.x2', '.tr-mic-slot']) assert.ok(css.includes(c), c);
 });

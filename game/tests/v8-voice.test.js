@@ -21,6 +21,9 @@ function battle(seed, armies) {
 }
 const RS = battle();
 const CTX = { names: V.namesOf(RS, 'p1') };
+// the emulation path (an engine without the JUDGE §2.2 flank input): check() answers 'input' for { kind: 'flank' }, no helpers
+const EMU = Object.assign({}, TR, { flankOf: undefined, FLANK_CMDS: undefined,
+  check(r0, inp) { if (inp && inp.kind === 'flank') return 'input'; return TR.check(r0, inp); } });
 const brief = (list) => list && list.map(i => [i.cmd, i.scope, i.target || null]);
 
 /* ---------------------------------------------------------------- 1. parser */
@@ -44,6 +47,15 @@ const CASES = [
   ['лучнику слева стрелять', 'ru', [['bombard', { lane: 'L', type: 'archer' }, null]]],
   ['пехота назад', 'ru', [['retreat', { type: 'foot' }, null]]],
   ['пехотинцы отступить', 'ru', [['retreat', { type: 'foot' }, null]]],
+  // ADDENDUM 26: the infantry card is «Копейщик» (EN Spearman); the old words still work
+  ['копейщики назад', 'ru', [['retreat', { type: 'foot' }, null]]],
+  ['копейщик стоять', 'ru', [['hold', { type: 'foot' }, null]]],
+  ['копейщиков в атаку', 'ru', [['attack', { type: 'foot' }, null]]],
+  ['пехотинец вперёд', 'ru', [['advance', { type: 'foot' }, null]]],
+  ['spearmen hold', 'en', [['hold', { type: 'foot' }, null]]],
+  ['spearman attack', 'en', [['attack', { type: 'foot' }, null]]],
+  ['infantry retreat', 'en', [['retreat', { type: 'foot' }, null]]],
+  ['foot hold', 'en', [['hold', { type: 'foot' }, null]]],
   ['конница справа отход', 'ru', [['retreat', { lane: 'R', type: 'horse' }, null]]],
   ['всадники в атаку', 'ru', [['attack', { type: 'horse' }, null]]],
   ['гренадер на левом фланге штурм', 'ru', [['storm', { lane: 'L', type: 'grenadier' }, null]]],
@@ -140,7 +152,7 @@ const lane = (u) => TR.laneOf(u.x);
 test('voice 3: executor — hold = a move order onto each unit\'s own spot (the flank\'s third only); stop / advance clear orders', () => {
   const rs = battle();
   const before = {}; rs.units.forEach(u => { before[u.id] = { x: u.x, y: u.y }; });
-  const [p] = run(rs, 'правый фланг встать');
+  const [p] = run(rs, 'правый фланг встать', 'ru', EMU);
   assert.equal(p.inputs.length, 1); assert.equal(p.inputs[0].kind, 'order'); assert.ok(p.inputs[0].to && !p.inputs[0].target);
   const right = rs.units.filter(u => u.side === 'p1' && u.type !== 'gunner' && u.type !== 'cannon' && lane(u) === 'R');
   assert.ok(right.length >= 2);
@@ -148,15 +160,21 @@ test('voice 3: executor — hold = a move order onto each unit\'s own spot (the 
   right.forEach(u => { assert.equal(u.order.kind, 'move'); assert.ok(Math.abs(u.order.to.x - before[u.id].x) <= 1 && Math.abs(u.order.to.y - before[u.id].y) <= 1, u.id + ' holds its own spot'); });
   rs.units.filter(u => u.side === 'p1' && lane(u) !== 'R').forEach(u => assert.equal(u.order, null, u.id + ' untouched'));
   assert.equal(p.label, 'Правый фланг: держать линию'.replace('Правый фланг', BASE.t('vc.lane.R')).replace('держать линию', BASE.t('vc.cmd.hold')));
-  const [s] = run(rs, 'правый фланг отмена');
+  const [s] = run(rs, 'правый фланг отмена', 'ru', EMU);
   assert.equal(s.inputs[0].kind, 'stop'); right.forEach(u => assert.equal(u.order, null));
-  const [a] = run(rs, 'вперёд');
+  const [a] = run(rs, 'вперёд', 'ru', EMU);
   assert.equal(a.inputs[0].kind, 'stop', 'advance = auto-march (clears holds)');
+  // the real engine (flank layer): the same phrase is ONE flank input; the hold lives in rs.flank, no unit order
+  const rs2 = battle();
+  const [q] = run(rs2, 'правый фланг встать');
+  assert.deepEqual(q.inputs, [{ kind: 'flank', lane: 'R', cmd: 'hold' }]);
+  assert.equal(rs2.flank.p1.R.cmd, 'hold');
+  rs2.units.filter(u => u.side === 'p1').forEach(u => assert.equal(u.order, null, u.id + ' no personal order'));
 });
 
 test('voice 4: executor — attack: the nearest foe in each unit\'s lane (or the named target); storm = gate:big (cannons fort:big); bombard = weapons only', () => {
   let rs = battle();
-  const [a] = run(rs, 'центр в атаку');
+  const [a] = run(rs, 'центр в атаку', 'ru', EMU);
   assert.ok(a.inputs.length >= 1 && a.inputs.every(i => i.kind === 'order' && typeof i.target === 'string'));
   a.ids.forEach(id => { const u = TR.unit(rs, id), e = TR.unit(rs, u.order.target); assert.equal(u.order.kind, 'attack'); assert.equal(lane(u), 'C'); assert.equal(e.side, 'p2'); assert.equal(lane(e), 'C', 'a foe in the same lane'); });
   rs = battle();
@@ -167,14 +185,14 @@ test('voice 4: executor — attack: the nearest foe in each unit\'s lane (or the
   const [l] = run(rs, 'левый лучник атакует левую пушку');
   assert.deepEqual(l.ids, ['p1:A-L']); assert.equal(TR.unit(rs, 'p1:A-L').order.target, 'p2:CN-L');
   rs = battle();
-  const [st] = run(rs, 'все штурм');
+  const [st] = run(rs, 'все штурм', 'ru', EMU);
   assert.ok(st.ids.length >= 10);
   st.ids.forEach(id => { const u = TR.unit(rs, id); assert.equal(u.order.target, u.type === 'cannon' ? 'fort:big' : 'gate:big', id); });
   rs = battle();
   const [lf] = run(rs, 'взять левую крепость');
   lf.ids.forEach(id => { const u = TR.unit(rs, id); assert.ok(/:w$/.test(u.order.target), id + ' → the west fort'); });
   rs = battle();
-  const [b] = run(rs, 'огонь');
+  const [b] = run(rs, 'огонь', 'ru', EMU);
   assert.ok(b.ids.length >= 4);
   b.ids.forEach(id => { const u = TR.unit(rs, id); assert.ok(u.type === 'cannon' || u.type === 'archer', 'weapons only'); assert.equal(u.order.kind, 'attack'); assert.equal(lane(TR.unit(rs, u.order.target)), lane(u), 'the best target in its own lane'); });
   rs = battle();
@@ -196,23 +214,34 @@ test('voice 5: executor — retreat to the own rows in the same lane; empty scop
   rs.units = rs.units.filter(u => !(u.side === 'p1' && u.type === 'grenadier'));
   const p = V.plan(rs, 'p1', V.parse('гренадеры в атаку', 'ru', CTX)[0], TR);
   assert.equal(p.inputs.length, 0); assert.equal(p.why, 'none');
-  // a future engine that knows { kind: 'flank', lane, cmd }: whole-flank scopes go through it, typed / named ones do not
+  // the engine that knows { kind: 'flank', lane, cmd } (JUDGE §2.2): whole-flank scopes go through it (no target: the flank
+  // command has none), typed / named ones and an attack AT a target do not (voice 15 covers the rest)
   rs = battle();
   const calls = [];
   const G = Object.assign({}, TR, { check(r0, inp) { if (inp.kind === 'flank') { calls.push(inp); return null; } return TR.check(r0, inp); } });
-  const pf = V.plan(rs, 'p1', V.parse('левый фланг в атаку на замок', 'ru', CTX)[0], G);
-  assert.deepEqual(pf.inputs, [{ kind: 'flank', lane: 'L', cmd: 'attack', target: 'gate:big' }]);
+  const pf = V.plan(rs, 'p1', V.parse('левый фланг в атаку', 'ru', CTX)[0], G);
+  assert.deepEqual(pf.inputs, [{ kind: 'flank', lane: 'L', cmd: 'attack' }]);
+  assert.deepEqual(pf.flank, { lane: 'L', cmd: 'attack', engine: true });
+  const pc = V.plan(rs, 'p1', V.parse('левый фланг в атаку на замок', 'ru', CTX)[0], G);
+  assert.ok(pc.inputs.length && pc.inputs.every(i => i.kind !== 'flank'), 'an attack at the castle stays personal orders');
   const pt = V.plan(rs, 'p1', V.parse('лучники слева огонь', 'ru', CTX)[0], G);
   assert.ok(pt.inputs.every(i => i.kind !== 'flank'), 'a type on a flank still maps onto per-unit orders');
-  assert.ok(TR.check(rs, { kind: 'flank', side: 'p1', lane: 'L', cmd: 'hold' }) === 'input', 'today\'s engine has no flank command (the feature test reads why input)');
+  const today = TR.check(rs, { kind: 'flank', side: 'p1', lane: 'L', cmd: 'hold' });
+  if (today === 'input') assert.equal(V.flankOk(rs, 'p1', TR), false, 'today\'s engine has no flank command (the feature test reads why input)');
+  const dep = TR.create({ seed: 7, armies: { p1: 'tokugawa', p2: 'maurya' }, ai: { p1: null, p2: 'veteran' }, human: ['p1'], deployPhase: true });
+  if (typeof TR.flankOf !== 'function' && !TR.FLANK_CMDS) assert.equal(V.flankOk(dep, 'p1', TR), false, '«phase» during the deployment proves nothing');
 });
 
 test('voice 6: execute(api) applies the plan through api.apply (the screen\'s act) and reports what ran', () => {
   const rs = battle(), got = [];
-  const api = { rs: () => rs, side: 'p1', apply: (inp) => { got.push(inp); return TR.apply(rs, Object.assign({ side: 'p1' }, inp)); } };
+  const api = { rs: () => rs, side: 'p1', TR: EMU, apply: (inp) => { got.push(inp); return TR.apply(rs, Object.assign({ side: 'p1' }, inp)); } };
   const p = V.execute(api, V.parse('левый фланг стоять', 'ru', CTX)[0]);
   assert.equal(got.length, 1); assert.equal(p.applied, 1);
   assert.ok(rs.units.filter(u => u.side === 'p1' && u.type !== 'cannon' && u.type !== 'gunner' && lane(u) === 'L').every(u => u.order && u.order.kind === 'move'));
+  // the real engine: one flank input through the same api.apply
+  const rs2 = battle(), got2 = [];
+  const p2 = V.execute({ rs: () => rs2, side: 'p1', apply: (inp) => { got2.push(inp); return TR.apply(rs2, Object.assign({ side: 'p1' }, inp)); } }, V.parse('левый фланг стоять', 'ru', CTX)[0]);
+  assert.equal(p2.applied, 1); assert.deepEqual(got2, [{ kind: 'flank', lane: 'L', cmd: 'hold' }]); assert.equal(rs2.flank.p1.L.cmd, 'hold');
 });
 
 /* ---------------------------------------------------------------- 3. interim / final dedupe */
@@ -326,7 +355,7 @@ test('voice 10: UI — an interim result runs the order at once (caption + flash
     assert.equal(M.applied.length, 0);
     assert.equal(M.q('[data-testid="vc-cap"]').textContent, 'правый фланг', 'the live caption shows what is heard');
     r.onresult(result([[['правый фланг встать', 'правый фланг вставать'], false]]));
-    assert.equal(M.applied.length, 1); assert.equal(M.applied[0].kind, 'order');
+    assert.equal(M.applied.length, 1); assert.equal(M.applied[0].kind, 'flank', 'the real engine: one flank input'); assert.equal(M.rs.flank.p1.R.cmd, 'hold');
     const cap = M.q('[data-testid="vc-cap"]');
     assert.equal(cap.textContent, 'Правый фланг: держать линию'); assert.equal(cap.getAttribute('data-kind'), 'cmd');
     assert.ok(M.box.querySelector('.vc-flash.vc-lane-R'), 'the right third flashes');
@@ -426,12 +455,15 @@ test('voice 13: the battle screen mounts the mic on its field (BC.voice.attach),
     UI.screen.mount(el, { rs, meta: { opponent: 'veteran' } });
     const S = X.S();
     const mic = el.querySelector('[data-testid="vc-mic"]');
-    assert.ok(mic, 'the mic button'); assert.ok(S.box.contains(mic), 'on the field box');
+    assert.ok(mic, 'the mic button');
+    assert.ok(S.top.contains(mic) && !S.box.contains(mic), 'in the top bar (beside ☰), off the field: it covered enemy figures');
+    assert.ok(mic.classList.contains('vc-mic-bar'));
+    const kids = S.top.children, at = kids.indexOf(S.micSlot);
+    assert.ok(mic.parentNode === S.micSlot && at >= 0 && at <= 1 && kids[at + 1] === S.gen.p1.el, 'first in the bar, right after the menu button (when there is one)');
     assert.equal(G.voice.state(), 'asking', 'remembered on → listening starts with the live battle');
     const r = Rec.made[Rec.made.length - 1]; r.onstart();
     r.onresult(result([[['левый фланг стоять'], false]]));
-    const left = S.rs.units.filter(u => u.side === 'p1' && u.type !== 'cannon' && u.type !== 'gunner' && TR.laneOf(u.x) === 'L');
-    assert.ok(left.length && left.every(u => u.order && u.order.kind === 'move'), 'the left flank holds (through act → ENG.input)');
+    assert.equal(S.rs.flank.p1.L.cmd, 'hold', 'the left flank holds (through act → ENG.input → the engine flank command)');
     UI.screen.unmount();
     assert.equal(el.querySelector('[data-testid="vc"]'), null); assert.equal(G.voice.state(), 'detached');
   } finally { try { UI.screen.unmount(); } catch (e) { /* done */ } X.setClock(null); delete global.localStorage; dom.restore(); }
@@ -445,7 +477,8 @@ test('voice 14: wiring — index.html loads css/voice.css and js/voice.js (after
   assert.ok(html.indexOf('js/ui-treasure.js') < html.indexOf('js/voice.js'));
   const ui = fs.readFileSync(path.join(ROOT, 'js/ui-treasure.js'), 'utf8');
   const hook = ui.split('\n').filter(l => /BC\.voice/.test(l));
-  assert.ok(hook.length >= 2 && hook.length <= 3, 'attach + detach only');
+  assert.ok(hook.length >= 2 && hook.length <= 5, 'attach + detach + the shared flank emulation only');
+  assert.ok(/BC\.voice\.flankPlan\(/.test(ui), 'the flank strip reuses the voice executor\'s emulation (no second copy)');
   const src = fs.readFileSync(path.join(ROOT, 'js/voice.js'), 'utf8');
   const keys = new Set((src.match(/'vc\.[\w.]+'/g) || []).map(s => s.slice(1, -1)));
   ['vc.cmd.', 'vc.lane.', 'vc.type.', 'vc.tgt.', 'vc.tgtLane.'].forEach(pfx => {
@@ -462,6 +495,52 @@ test('voice 14: wiring — index.html loads css/voice.css and js/voice.js (after
     assert.ok(!/[A-Za-z]/.test(I.DICT.ru[k]), 'RU without Latin: ' + k + ' = ' + I.DICT.ru[k]);
   }
   const css = fs.readFileSync(path.join(ROOT, 'css/voice.css'), 'utf8');
-  for (const c of ['.vc-mic', '.vc-ring', '.vc-cap', '.vc-sheet', '.vc-flash', 'width:44px', 'prefers-reduced-motion']) assert.ok(css.includes(c), c);
+  for (const c of ['.vc-mic', '.vc-ring', '.vc-cap', '.vc-sheet', '.vc-flash', 'width:44px', 'prefers-reduced-motion', '.vc-mic.vc-mic-bar']) assert.ok(css.includes(c), c);
   assert.ok(!/[\u{1F300}-\u{1FAFF}☀-➿]/u.test(src + css), 'no emoji');
+});
+
+/* ---------------------------------------------------------------- 4. whole-flank orders → the §2.2 flank input */
+/** an engine stand-in that accepts { kind: 'flank', side, lane, cmd } (JUDGE §2.2) and keeps rs.flank */
+function flankEngine() {
+  const calls = [];
+  const G = Object.assign({}, TR, {
+    FLANK_CMDS: ['hold', 'attack', 'storm', 'bombard', 'retreat'],
+    check(rs, inp) { if (inp && inp.kind === 'flank') return ['L', 'C', 'R', 'all'].includes(inp.lane) && G.FLANK_CMDS.includes(inp.cmd) ? null : 'cmd'; return TR.check(rs, inp); },
+    apply(rs, inp) {
+      if (!inp || inp.kind !== 'flank') return TR.apply(rs, inp);
+      const why = G.check(rs, inp); if (why) return { ok: false, why, events: [] };
+      calls.push(inp); rs.flank = rs.flank || { p1: {}, p2: {} };
+      (inp.lane === 'all' ? ['L', 'C', 'R'] : [inp.lane]).forEach(l => { rs.flank[inp.side][l] = { cmd: inp.cmd, line: null, since: 0 }; });
+      return { ok: true, events: [{ t: 'flank', side: inp.side, lane: inp.lane, cmd: inp.cmd, by: 'input' }] };
+    },
+    flankOf(rs, side, lane) { return (rs.flank && rs.flank[side] && rs.flank[side][lane]) || { cmd: 'attack', line: null, since: 0 }; }
+  });
+  G.calls = calls;
+  return G;
+}
+test('voice 15: whole-flank orders → the flank input (hold persists in the engine: no 8 s move order); all flanks → lane "all"; advance = attack; typed / named / targeted scopes stay personal; the screen hears every flank order', () => {
+  const G = flankEngine(), rs = battle();
+  const p = (txt) => V.plan(rs, 'p1', V.parse(txt, 'ru', CTX)[0], G);
+  assert.deepEqual(p('правый фланг встать').inputs, [{ kind: 'flank', lane: 'R', cmd: 'hold' }]);
+  assert.deepEqual(p('все назад').inputs, [{ kind: 'flank', lane: 'all', cmd: 'retreat' }]);
+  assert.deepEqual(p('центр вперёд').inputs, [{ kind: 'flank', lane: 'C', cmd: 'attack' }], '«вперёд» is the attack alias');
+  assert.deepEqual(p('левый фланг на штурм').inputs, [{ kind: 'flank', lane: 'L', cmd: 'storm' }]);
+  assert.deepEqual(p('центр огонь').inputs, [{ kind: 'flank', lane: 'C', cmd: 'bombard' }]);
+  assert.ok(p('пушки справа огонь по левой пушке').inputs.every(i => i.kind !== 'flank'), 'a type + a unit target: personal');
+  assert.ok(p('правый фланг отмена').inputs.every(i => i.kind === 'stop'), 'stop clears personal orders (back to the flank command)');
+  // execute through the screen's apply: the order lands in rs.flank, no unit order is given, api.onFlank hears it
+  const heard = [];
+  const api = { rs: () => rs, side: 'p1', TR: G, apply: (inp) => G.apply(rs, Object.assign({ side: 'p1' }, inp)), onFlank: (l, c, plan) => heard.push([l, c, plan.flank.engine]) };
+  const r = V.execute(api, V.parse('левый фланг держать линию', 'ru', CTX)[0]);
+  assert.equal(r.applied, 1); assert.deepEqual(G.calls[G.calls.length - 1], { kind: 'flank', lane: 'L', cmd: 'hold', side: 'p1' });
+  assert.equal(rs.flank.p1.L.cmd, 'hold', 'the hold persists as the flank\'s command');
+  assert.ok(rs.units.filter(u => u.side === 'p1' && lane(u) === 'L').every(u => !u.order), 'no temporary move orders');
+  assert.deepEqual(heard, [['L', 'hold', true]]);
+  // the shared emulation (no engine): flankPlan gives today's inputs, lane 'all' = the three lanes; the screen still hears it
+  const rs2 = battle(), heard2 = [];
+  const fp = V.flankPlan(rs2, 'p1', 'all', 'hold', EMU);
+  assert.ok(fp.inputs.length === 3 && fp.inputs.every(i => i.kind === 'order' && i.to), 'one hold-in-place order per lane');
+  assert.equal(fp.flank.engine, false);
+  V.execute({ rs: () => rs2, side: 'p1', TR: EMU, apply: (inp) => TR.apply(rs2, Object.assign({ side: 'p1' }, inp)), onFlank: (l, c) => heard2.push([l, c]) }, V.parse('правый фланг встать', 'ru', CTX)[0]);
+  assert.deepEqual(heard2, [['R', 'hold']]);
 });

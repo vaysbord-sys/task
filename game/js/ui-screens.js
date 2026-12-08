@@ -703,7 +703,17 @@
       row('gold', T('tr.res.sGold'), pt(sc.p1, 'gold'), pt(sc.p2, 'gold')),
       row('kills', T('tr.res.sKills', { a: sc.p1.kills || 0, b: sc.p2.kills || 0 }), pt(sc.p1, 'kills'), pt(sc.p2, 'kills')),
       row('general', T('tr.res.sGen'), pt(sc.p1, 'general') ? '+' + pt(sc.p1, 'general') : '—', pt(sc.p2, 'general') ? '+' + pt(sc.p2, 'general') : '—'),
+      fortRow(sc, row),
       row('total', T('tr.res.sTotal'), sc.p1.total, sc.p2.total, 'tot'));
+  }
+  /** design21 §3 SCORE.fort: «Форты к гонгу» — the points for the forts (+5) and the castle (+8) each side held at the whistle;
+   *  only when the match counts them (score.points.fort present) */
+  function fortRow(sc, row) {
+    var f = function (s) { var p = s && s.points; return p && typeof p.fort === 'number' ? p.fort : null; };
+    var a = f(sc.p1), b = f(sc.p2);
+    if (a == null && b == null) return null;
+    var cell = function (v) { return v ? '+' + v : '—'; };
+    return row('fort', T('tr.res.sFort'), cell(a), cell(b));
   }
   var results = {};
   results.mount = function (el, p) {

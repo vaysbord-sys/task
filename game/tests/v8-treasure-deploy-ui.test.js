@@ -28,10 +28,11 @@ function ns(lang, log, o) {
   if (o.ai) { G.ai = Object.assign({}, BASE.ai, { treasure: o.ai }); G.aitreasure = o.ai; }
   G.art8 = require(path.join(ROOT, 'js/art-treasure.js')).art8;
   G.lines = require(path.join(ROOT, 'js/data-lines.js')).lines;
-  G.app = { settings: {}, progress: { hints: { treasureHowto2: true, treasureHowto: true } }, sound() {}, haptic() {},
+  G.app = { settings: {}, progress: { hints: Object.assign({ treasureHowto2: true, treasureHowto: true }, o.hints || {}) }, sound() {}, haptic() {},
     toast(t) { log.toasts.push(t); }, reducedMotion: () => true, speed: () => 'instant', saveProgress() {}, go(r) { log.go.push(r); } };
   G.ui = { h: SHIM.h, T: (k, v) => { BASE.setLang(lang); return BASE.t(k, v); }, lang: () => lang, icon: () => SHIM.h('i') };
   G.match = { finishTreasure(rs) { log.finished.push(rs.over); } };
+  if (o.voice) G.voice = fresh('js/voice.js', 'voice', G);           // the voice executor (its flank emulation)
   return G;
 }
 function mount(o) {
@@ -639,5 +640,339 @@ test('Owner: the capturer\'s face pops up in the castle / fort window; a change 
     assert.ok(/@keyframes tr-peek-in\{[^}]*translateY/.test(css) && /prefers-reduced-motion: reduce\)\{ \.tr-win-face/.test(css), 'transform-only pop, reduced motion respected');
     const winRule = /\.tr-win\{[^}]*\}/.exec(css)[0];
     assert.ok(!/box-shadow|border:/.test(winRule), 'no separate frame on the face box (the frame is the building\'s own, thin)');
+  } finally { M.done(); }
+});
+
+/* ---------------------------------------------------------------- JUDGE §2.6 «Фланги»: the flank strip on the battle screen */
+/** a stand-in for the §2.2 engine: accepts { kind: 'flank', side, lane, cmd }, keeps rs.flank, answers TR.flankOf, emits the events */
+function flankTR() {
+  const calls = [];
+  const G = Object.assign({}, TR, {
+    FLANK_CMDS: ['hold', 'attack', 'storm', 'bombard', 'retreat'],
+    check(rs, inp) {
+      if (inp && inp.kind === 'flank') {
+        if (rs.over) return 'over'; if (rs.phase === 'deploy') return 'phase';
+        if (['L', 'C', 'R', 'all'].indexOf(inp.lane) < 0) return 'lane';
+        return G.FLANK_CMDS.indexOf(inp.cmd) < 0 ? 'cmd' : null;
+      }
+      return TR.check(rs, inp);
+    },
+    apply(rs, inp) {
+      if (!inp || inp.kind !== 'flank') return TR.apply(rs, inp);
+      const why = G.check(rs, inp); if (why) return { ok: false, why, events: [{ t: 'reject', why }] };
+      calls.push(inp);
+      const side = inp.side || 'p1', evs = [];
+      rs.flank = rs.flank || { p1: {}, p2: {} };
+      (inp.lane === 'all' ? ['L', 'C', 'R'] : [inp.lane]).forEach(l => {
+        rs.flank[side][l] = { cmd: inp.cmd, line: inp.cmd === 'hold' ? 360 : null, since: rs.t || 0 };
+        evs.push({ t: 'flank', side, lane: l, cmd: inp.cmd, line: rs.flank[side][l].line, by: 'input' });
+        if (inp.cmd === 'storm') evs.push({ t: 'flankHorn', side, lane: l });
+      });
+      return { ok: true, events: evs };
+    },
+    flankOf(rs, side, lane) { const f = rs.flank && rs.flank[side] && rs.flank[side][lane]; return f || { cmd: 'attack', line: null, since: 0 }; }
+  });
+  G.calls = calls;
+  return G;
+}
+
+/** an engine WITHOUT the §2.2 flank input (the fallback / emulation paths): no helpers, check() answers 'input' for it */
+function noFlankTR() {
+  return Object.assign({}, TR, { flankOf: undefined, FLANK_CMDS: undefined, flankUnits: undefined, flankPower: undefined,
+    check(rs, inp) { if (inp && inp.kind === 'flank') return 'input'; return TR.check(rs, inp); } });
+}
+
+test('V8 flank 1: fallback — no flank engine and no voice emulation: the strip stays hidden; the command bar reserves its height for the cards', () => {
+  const M = mount({ deploy: false, w: 360, h: 640, tr: noFlankTR() });
+  try {
+    const row = M.q('[data-testid="tr-flanks"]');
+    assert.ok(row, 'the reserved row exists'); assert.equal(M.X.flankMode(M.S.rs), null);
+    assert.equal(row.classList.contains('on'), false, 'hidden: nothing to command');
+    assert.equal(M.X.flank.tap('L'), null, 'no fan either');
+    assert.equal(M.X.fit(360, 640).cmd, 152, 'low phone: 116 + the 36 px strip slot');
+  } finally { M.done(); }
+});
+
+test('V8 flank 2: emulated (today\'s engine): the strip shows 3 thirds; tap → a fan of 5 → tap = the command through order inputs (2 taps); swipes; long press selects the flank', () => {
+  const M = mount({ deploy: false, voice: true, w: 360, h: 640, tr: noFlankTR() });
+  try {
+    const S = M.S, X = M.X, row = M.q('[data-testid="tr-flanks"]');
+    assert.equal(X.flankMode(S.rs), 'emu');
+    assert.ok(row.classList.contains('on'), 'the strip is shown in battle');
+    for (const l of ['L', 'C', 'R']) {
+      const b = M.q('[data-testid="tr-fl-' + l + '"]');
+      assert.ok(b && b.getAttribute('data-cmd') === 'attack', l + ': the default command «Атаковать»');
+      assert.ok(M.q('[data-testid="tr-fl-bar-' + l + '"]'), l + ': its power bar');
+    }
+    assert.deepEqual(['L', 'C', 'R'].map(l => M.q('[data-testid="tr-fl-' + l + '"] .tr-fl-nm').textContent), ['Левый', 'Центр', 'Правый']);
+    // tap 1: the fan
+    X.flank.tap('L');
+    const fan = M.q('[data-testid="tr-fan"]');
+    assert.ok(fan && S.fan && S.fan.lane === 'L', 'the fan opens over the left third');
+    assert.deepEqual(['hold', 'attack', 'storm', 'bombard', 'retreat'].map(c => !!M.q('[data-testid="tr-fan-' + c + '"]')), [true, true, true, true, true]);
+    assert.ok(M.q('[data-testid="tr-fan-attack"]').classList.contains('cur'), 'the current command is highlighted');
+    assert.ok(M.q('[data-testid="tr-fan-all"]') && M.q('[data-testid="tr-fan-assist"]'), '«Все фланги» + «Помощник» chips');
+    assert.ok(!S.cmd.contains(fan), 'the fan lives over the field, not inside the command bar');
+    // tap 2: «Держать линию» → the left flank's mobile units get a hold-in-place order
+    X.flank.pick('hold');
+    assert.equal(S.fan, null, 'the fan closes');
+    const left = S.rs.units.filter(u => u.side === 'p1' && u.hp > 0 && TR.mobile(u) && TR.laneOf(u.x) === 'L');
+    assert.ok(left.length && left.every(u => u.order && u.order.kind === 'move'), 'the left flank holds');
+    assert.equal(X.flank.state('L').cmd, 'hold');
+    assert.equal(M.q('[data-testid="tr-fl-L"]').getAttribute('data-cmd'), 'hold', 'the strip shows it');
+    assert.ok(left.every(u => !M.q('[data-testid="tr-pp-' + u.id + '"]')), 'the flank\'s own orders are no «личный приказ»');
+    assert.ok(S.flL.innerHTML.includes('data-testid="tr-flb-L"'), 'a banner on the field for the left lane');
+    // swipe down on the right third = retreat (orders home), swipe up on the centre = attack
+    X.flank.swipe('R', 40);
+    assert.equal(X.flank.state('R').cmd, 'retreat');
+    S.rs.units.filter(u => u.side === 'p1' && u.hp > 0 && TR.mobile(u) && TR.laneOf(u.x) === 'R').forEach(u => assert.ok(u.order && u.order.to && u.order.to.y <= 125, u.id + ' goes home'));
+    X.flank.swipe('L', -40);
+    assert.equal(S.fan, null);
+    // a personal drag order wears the pip
+    const one = left[0];
+    X.act({ kind: 'order', ids: [one.id], to: { x: one.x, y: one.y + 50 }, one: true });
+    X.renderAll();
+    assert.ok(M.q('[data-testid="tr-pp-' + one.id + '"]'), 'a dragged figure wears the «личный приказ» pip');
+    // long press = the whole flank as the selected squad
+    const r = X.flank.long('C');
+    const mid = S.rs.units.filter(u => u.side === 'p1' && u.hp > 0 && TR.mobile(u) && TR.laneOf(u.x) === 'C').map(u => u.id).sort();
+    assert.ok(r && (S.sel.ids || [S.sel.unit]).slice().sort().join() === mid.join(), 'the centre flank is selected for drag orders');
+  } finally { M.done(); }
+});
+
+test('V8 flank 3: the §2.2 engine (stub): fan → { kind: "flank", side: "p1", lane, cmd }; «Все фланги» → lane "all"; swipe up twice = attack then storm; enemy marks, horn ring, x2', () => {
+  const tr = flankTR();
+  const M = mount({ deploy: false, tr, w: 390, h: 844 });
+  try {
+    const S = M.S, X = M.X;
+    assert.equal(X.flankMode(S.rs), 'engine');
+    X.flank.tap('C'); X.flank.pick('hold');
+    assert.deepEqual(tr.calls[0], { kind: 'flank', lane: 'C', cmd: 'hold', side: 'p1' }, 'exactly the contract input');
+    assert.equal(S.rs.flank.p1.C.cmd, 'hold'); assert.equal(M.q('[data-testid="tr-fl-C"]').getAttribute('data-cmd'), 'hold');
+    X.flank.tap('R'); X.flank.all(); assert.ok(S.fan.all, 'the scope chip arms «Все фланги»');
+    assert.ok(['L', 'C', 'R'].every(l => M.q('[data-testid="tr-fl-' + l + '"]').classList.contains('all')), 'all three thirds light up');
+    X.flank.pick('retreat');
+    assert.deepEqual(tr.calls[1], { kind: 'flank', lane: 'all', cmd: 'retreat', side: 'p1' });
+    X.flank.swipe('L', -40); X.flank.swipe('L', -40);
+    assert.deepEqual(tr.calls.slice(2).map(c => c.cmd), ['attack', 'storm'], 'swipe up = attack, again = storm');
+    assert.ok(S.flL.innerHTML.includes('data-testid="tr-horn-L"'), 'the storm horn ring (flankHorn event)');
+    // the enemy's commands on the top edge
+    S.rs.flank.p2 = { L: { cmd: 'storm' }, C: { cmd: 'hold' }, R: { cmd: 'advance' } };
+    X.flank.render();
+    for (const [l, c] of [['L', 'storm'], ['C', 'hold'], ['R', 'attack']]) assert.ok(new RegExp('data-lane="' + l + '" data-cmd="' + c + '" data-testid="tr-fle-' + l + '"').test(S.flL.innerHTML), 'enemy ' + l + ' ' + c);
+    // an auto switch (storm → hold) shows; a parting strike floats its loss
+    X.flank.events([{ t: 'flank', side: 'p1', lane: 'L', cmd: 'hold', by: 'auto' }]);
+    S.rs.flank.p1.L = { cmd: 'hold', line: 300 };
+    X.flank.render(); assert.equal(M.q('[data-testid="tr-fl-L"]').getAttribute('data-cmd'), 'hold');
+    // a capture ring from the engine's capture progress
+    const w = S.rs.islands.find(i => i.id === 'w'); w.capture = { side: 'p1', p: 0.5 };
+    X.flank.render(); assert.ok(S.flL.innerHTML.includes('data-testid="tr-cap-w"') && S.flL.innerHTML.includes('--p:0.50'));
+    delete w.capture;
+    // «Двойной эликсир»: a banner, the root and the elixir bar turn gold
+    X.flank.x2(true);
+    assert.ok(S.root.classList.contains('x2') && S.elxEl.classList.contains('x2'));
+    assert.ok(M.log.toasts.includes('Двойной эликсир'), 'the banner');
+    // a rejected flank input is refused quietly through act (no crash), the deploy phase hides the strip
+    assert.equal(X.flank.cmd('Q', 'hold'), null);
+  } finally { M.done(); }
+});
+
+test('V8 flank 4: deploy hides the strip; «Помощник» is on for the first 3 battles (cfg.assist), the first battle pulses the strip, the chip toggles it', () => {
+  const M = mount({ deploy: true, voice: true });
+  try {
+    const S = M.S, X = M.X;
+    assert.equal(S.phase, 'deploy');
+    assert.equal(M.q('[data-testid="tr-flanks"]').classList.contains('on'), false, 'no flank strip while deploying');
+    X.auto(); X.go();
+  } finally { M.done(); }
+  const M2 = mount({ deploy: false, voice: true });
+  try {
+    const S = M2.S, X = M2.X;
+    assert.equal(S.assist, true, 'battle 1: the helper is on'); assert.equal(S.rs.cfg.assist.p1, true, 'handed to the engine as cfg.assist.p1');
+    assert.ok(M2.q('[data-testid="tr-flanks"]').classList.contains('coach'), 'the first battle pulses the strip');
+    X.flank.tap('C'); X.flank.assist();
+    assert.equal(S.assist, false); assert.equal(S.rs.cfg.assist.p1, false);
+    assert.equal(M2.q('[data-testid="tr-fan-assist"]').getAttribute('aria-pressed'), 'false');
+    X.flank.pick('hold');
+    assert.equal(M2.q('[data-testid="tr-flanks"]').classList.contains('coach'), false, 'the pulse ends with the first command');
+  } finally { M2.done(); }
+  const M3 = mount({ deploy: false, voice: true, hints: { flankBattles: 3, tr8flank: true } });
+  try {
+    assert.equal(M3.S.assist, false, 'battle 4: off by default'); assert.equal(M3.S.rs.cfg.assist.p1, false);
+    assert.equal(M3.q('[data-testid="tr-flanks"]').classList.contains('coach'), false, 'no first-battle pulse any more');
+  } finally { M3.done(); }
+});
+
+/* ---------------------------------------------------------------- design21 V2 «Пика и картечь» (ADDENDUM 26): the UI side */
+const RUD = BASE.i18n.DICT.ru, END = BASE.i18n.DICT.en;
+/** an engine whose shop rows carry the squad card's n (TREASURE_V8.SQUAD = { foot: 2 } → row.n) — the stand-in until it lands */
+function squadTR(n) {
+  return Object.assign({}, TR, { shop(rs, side) { return TR.shop(rs, side).map(r => (r.unit === 'foot' ? Object.assign({}, r, { n: n || 2 }) : r)); } });
+}
+const laneRecs = (S) => [S.laneNow].concat(S.laneQ || []).filter(Boolean);
+const clearLane = (S) => { S.laneQ = []; S.laneNow = null; };
+
+test('V2 UI 1: the infantry is «Копейщик» (EN Spearman) everywhere the player reads it; forts are never «остров»', () => {
+  assert.equal(RUD['tr.unit.foot'], 'Копейщик'); assert.equal(END['tr.unit.foot'], 'Spearman');
+  assert.equal(RUD['tr.type.foot'], 'Копейщики'); assert.equal(RUD['vc.type.foot'], 'Копейщики');
+  for (const k of Object.keys(RUD)) {
+    if (!/^(tr|vc)\./.test(k)) continue;
+    assert.ok(!/Пехотин|пехотин/.test(RUD[k]), 'no «пехотинец» left: ' + k + ' = ' + RUD[k]);
+    assert.ok(!/остров/i.test(RUD[k]), 'a fort is not an island: ' + k + ' = ' + RUD[k]);
+    assert.ok(!/Footman|footman/.test(END[k] || ''), 'EN: ' + k);
+  }
+  assert.equal(RUD['tr.island.w'], 'Западный форт'); assert.equal(RUD['tr.island.e'], 'Восточный форт');
+  const M = mount({ deploy: false });
+  try {
+    assert.equal(M.q('[data-testid="tr-buy-foot"] .tr-tile-nm').textContent, 'Копейщик');
+    assert.ok(/aria-label="Копейщик"/.test(M.q('[data-testid="tr-buy-foot"] .tr-tile-pic').innerHTML), 'the card art is labelled «Копейщик»');
+  } finally { M.done(); }
+});
+
+test('V2 UI 2: the squad card — a row with n > 1 shows «×2» on the art (two figures), the ghost carries n figures; no n → a plain card', () => {
+  const A8 = require(path.join(ROOT, 'js/art-treasure.js')).art8;
+  const sq = A8.buyTile({ type: 'foot', side: 'p1', army: 'tokugawa', name: 'Копейщик', gold: null, elixir: 1, n: 2, w: 72, h: 100 });
+  const one = A8.buyTile({ type: 'foot', side: 'p1', army: 'tokugawa', name: 'Копейщик', gold: null, elixir: 1, w: 72, h: 100 });
+  assert.ok(/class="tr8-squad" data-n="2"/.test(sq) && sq.includes('×2'), 'the ×2 badge on the art');
+  assert.equal((sq.match(/<image /g) || []).length, 2, 'two spearmen on a squad card');
+  assert.ok(!/tr8-squad/.test(one) && (one.match(/<image /g) || []).length === 1, 'a plain card: one figure, no badge');
+  let M = mount({ deploy: false, tr: squadTR(2) });
+  try {
+    const foot = M.q('[data-testid="tr-buy-foot"]'), horse = M.q('[data-testid="tr-buy-horse"]');
+    assert.equal(foot.dataset.n, '2'); assert.ok(/tr8-squad/.test(foot.querySelector('.tr-tile-pic').innerHTML) && foot.querySelector('.tr-tile-pic').innerHTML.includes('×2'));
+    assert.ok(foot.title.includes('×2') && foot.title.includes('Отряд из 2'), 'the tip says one card places 2: ' + foot.title);
+    assert.equal(horse.dataset.n, '1'); assert.ok(!/tr8-squad/.test(horse.querySelector('.tr-tile-pic').innerHTML), 'other cards stay plain');
+    const r = M.X.shopRows(M.rs, 'p1').find(x => x.unit === 'foot'); assert.equal(r.n, 2);
+    const g = M.X.squadGhost('foot', 40, 2);
+    assert.equal((g.match(/class="tr-ghost-fig"/g) || []).length, 2, 'the drag ghost shows both figures');
+    assert.equal((M.X.squadGhost('foot', 40, 1).match(/tr-ghost-fig/g) || []).length, 0, 'one figure: the plain ghost');
+  } finally { M.done(); }
+  M = mount({ deploy: false });
+  try {
+    if (!TR.shop(M.rs, 'p1').some(r => r.n > 1)) {
+      assert.equal(M.q('[data-testid="tr-buy-foot"]').dataset.n, '1', 'no .n on the engine rows → a plain card');
+      assert.ok(!/tr8-squad/.test(M.q('[data-testid="tr-buy-foot"] .tr-tile-pic').innerHTML));
+    }
+  } finally { M.done(); }
+});
+
+test('V2 UI 3: per-type caps — a card at its cap greys out with «макс» (even while the elixir is short); a tap explains; the army limit greys all', () => {
+  const M = mount({ deploy: false });
+  try {
+    const S = M.S, X = M.X, K8 = BASE.data.TREASURE_V8, lim = ((K8.CAPS || {}).type || {}).archer;
+    if (lim == null) return;                                           // no per-type caps in this engine
+    // room in the army: three spearmen fell (the total limit would grey every card)
+    const gone = S.rs.units.filter(u => u.side === 'p1' && u.type === 'foot').slice(0, 3).map(u => u.id);
+    S.rs.units = S.rs.units.filter(u => gone.indexOf(u.id) < 0); S.ds = TR.clone(S.rs);
+    let guard = 0;
+    while (S.rs.units.filter(u => u.side === 'p1' && u.type === 'archer' && u.hp > 0).length < lim && guard++ < 10) {
+      S.rs.elixir.p1 = 10; const c = X.ENG.cells().filter(z => z.free)[0];
+      assert.ok(X.act(X.ENG.buy('archer', 'elixir', c)), 'buy an archer');
+    }
+    S.rs.elixir.p1 = 0; X.renderAll();                                 // short of elixir too: the cap still shows
+    const tile = M.q('[data-testid="tr-buy-archer"]');
+    assert.ok(tile.classList.contains('cap'), 'the archer card is at its cap');
+    assert.equal(M.q('[data-testid="tr-max-archer"]').textContent, 'макс');
+    assert.ok(tile.title.includes(RUD['tr.reject.typeCap']), tile.title);
+    assert.ok(!M.q('[data-testid="tr-buy-horse"]').classList.contains('cap'), 'the other cards are not');
+    assert.equal(X.capWhy(S.rs, 'p1', 'archer', null), 'typeCap');
+    clearLane(S); X.tapTile('archer');
+    assert.ok(M.log.toasts.includes(RUD['tr.reject.typeCap']), 'the tap says why: ' + M.log.toasts.join(' | '));
+    // the engine's own reasons: typeCap passes through, 'cap' below the type limit = the army limit, none → null
+    assert.equal(X.capWhy(S.rs, 'p1', 'horse', { whyElixir: 'typeCap' }), 'typeCap');
+    assert.equal(X.capWhy(S.rs, 'p1', 'horse', { why: 'cap', whyElixir: 'cap' }), 'cap');
+    assert.equal(X.capWhy(S.rs, 'p1', 'horse', { whyElixir: 'elixir' }), null);
+    assert.equal(X.capWhy(S.rs, 'p1', 'cannon', { whyElixir: 'cannonCap' }), 'cannonCap');
+    for (const k of ['tr.reject.typeCap', 'tr.reject.cap', 'tr.reject.side', 'tr.reject.lane', 'tr.reject.cmd', 'tr.max', 'tr.squad', 'tr.res.sFort']) {
+      assert.ok(RUD[k] && END[k], k); assert.ok(!/[A-Za-z]/.test(RUD[k].replace(/\{\w+\}/g, '')), 'RU without Latin: ' + k);
+    }
+    const css = require('fs').readFileSync(path.join(ROOT, 'css/treasure.css'), 'utf8');
+    assert.ok(/\.tr-tile\.cap \.tr-tile-max/.test(css) && /\.tr-tile\.bt\.cap \.tr-tile-pic/.test(css) && /grayscale\(1\)/.test(css), 'grey + the mark');
+  } finally { M.done(); }
+});
+
+test('V2 UI 4: fort points at the gong (SCORE.fort) — the battle-end banner and the results table «Форты к гонгу»', () => {
+  const M = mount({ deploy: false });
+  try {
+    const S = M.S;
+    S.rs.rt = true;                                                    // the real-time match (the game creates it with rt: true)
+    S.rs.islands.forEach(i => { i.rubble = false; i.owner = i.id === 'e' ? 'p2' : 'p1'; });
+    const a = TR.score(S.rs, 'p1').points.fort, b = TR.score(S.rs, 'p2').points.fort;
+    clearLane(S);
+    TR.apply(S.rs, { kind: 'timeUp' });
+    M.clock.add(40);                                                   // the loop sees the match is over
+    assert.equal(S.phase, 'over');
+    if ((BASE.data.TREASURE_V8.SCORE || {}).fort) assert.ok(a === 13 && b === 5, 'forts 5 + castle 8 : fort 5 → ' + a + ' : ' + b);
+    if (a || b) {
+      const rec = laneRecs(S).find(r => r.sub && r.sub.indexOf('Форты') >= 0);
+      assert.ok(rec && rec.sub.includes('Форты к гонгу: +' + a + ' : +' + b), 'the banner: ' + JSON.stringify(laneRecs(S)));
+    }
+    // the shared results screen (js/ui-screens.js): a «Форты к гонгу» row; none when the match does not count forts
+    const log = { toasts: [], go: [], finished: [] };
+    const selfWas = Object.getOwnPropertyDescriptor(global, 'self');
+    global.self = { BC: ns('ru', log) };
+    let SC; try { SC = fresh('js/ui-screens.js', 'screens', global.self.BC); } finally { if (selfWas) Object.defineProperty(global, 'self', selfWas); else delete global.self; }
+    const g = { score: { p1: { gold: 0, kills: 0, general: 0, forts: 2, total: 13, points: { gold: 0, kills: 0, general: 0, fort: 13 } },
+      p2: { gold: 0, kills: 0, general: 0, forts: 1, total: 5, points: { gold: 0, kills: 0, general: 0, fort: 5 } } } };
+    const tb = SC.scoreTable(g), row = tb.querySelector('[data-testid="res-tr-s-fort"]');
+    assert.ok(row, 'the fort row'); assert.equal(row.querySelector('.res-tr-sl').textContent, 'Форты к гонгу');
+    assert.equal(row.querySelector('b.me').textContent, '+13'); assert.equal(row.querySelector('b.foe').textContent, '+5');
+    const kids = [...tb.children].map(e => e.getAttribute('data-testid'));
+    assert.ok(kids.indexOf('res-tr-s-fort') === kids.indexOf('res-tr-s-total') - 1, 'just above the total');
+    const old = { score: { p1: { gold: 3, kills: 1, general: 0, total: 5, points: { gold: 3, kills: 2, general: 0 } }, p2: { gold: 0, kills: 0, general: 0, total: 0, points: { gold: 0, kills: 0, general: 0 } } } };
+    assert.equal(SC.scoreTable(old).querySelector('[data-testid="res-tr-s-fort"]'), null, 'no SCORE.fort → no row');
+    // ui-app.finishTreasure hands the engine's score (with points.fort) to the results
+    const js = require('fs').readFileSync(path.join(ROOT, 'js/ui-app.js'), 'utf8');
+    assert.ok(/score: o\.score \|\|/.test(js));
+  } finally { M.done(); }
+});
+
+test('V2 UI 5: the canister splash — a «splash» event or a shot with splash: [ids] → a small short burst at each figure hit', () => {
+  const M = mount({ deploy: false });
+  try {
+    const S = M.S, X = M.X;
+    const foes = S.rs.units.filter(u => u.side === 'p2' && u.type === 'foot').slice(0, 3).map(u => u.id);
+    assert.deepEqual(X.splashIds({ t: 'splash', ids: foes }), foes);
+    assert.deepEqual(X.splashIds({ t: 'splash', targets: [{ id: foes[0] }] }), [foes[0]]);
+    assert.deepEqual(X.splashIds({ t: 'fire', cannon: 'p1:CN-L', splash: [foes[1], { id: foes[2] }] }), [foes[1], foes[2]]);
+    assert.equal(X.splashIds({ t: 'fire', cannon: 'p1:CN-L' }), null); assert.equal(X.splashIds({ t: 'splash', ids: [] }), null);
+    X.rtEvents([{ t: 'splash', by: 'p1:CN-L', ids: foes.slice(0, 2) }]);
+    const b = S.over.querySelectorAll('.tr-splash');
+    assert.equal(b.length, 2, 'one burst per figure hit');
+    assert.ok(S.over.querySelector('[data-testid="tr-splash-' + foes[0] + '"]'));
+    const px = parseFloat(b[0].style.width); assert.ok(px >= 16 && px <= 34, 'small: ' + px);
+    X.splashAt(['nobody']);
+    assert.equal(S.over.querySelectorAll('.tr-splash').length, 2, 'an unknown id draws nothing');
+    const css = require('fs').readFileSync(path.join(ROOT, 'css/treasure.css'), 'utf8');
+    assert.ok(/@keyframes tr-splash\{/.test(css) && /\.tr-splash\{[^}]*animation:tr-splash \.5s/.test(css) && /prefers-reduced-motion: reduce\)\{ \.tr-splash/.test(css), 'short, transform / opacity, reduced motion respected');
+  } finally { M.done(); }
+});
+
+test('V2 UI 6: polish — a fort taken / lost is a compact pill at the top of the field («форт», ~1.5 s), the bubbles step aside; the real flank engine drives the strip', () => {
+  const calls = [];
+  const spy = Object.assign({}, TR, { apply(rs, inp) { calls.push(inp); return TR.apply(rs, inp); } });
+  const M = mount({ deploy: false, tr: spy });
+  try {
+    const S = M.S, X = M.X;
+    clearLane(S);
+    const isl = S.rs.islands.find(i => i.id === 'e'); isl.owner = 'p2'; S.ds = TR.clone(S.rs);
+    X.rtEvents([{ t: 'capture', island: 'e', side: 'p2', by: null, fight: false }]);
+    assert.equal(S.banner.textContent, 'Восточный форт: потерян');
+    assert.ok(S.banner.classList.contains('pill') && S.banner.classList.contains('foe'), S.banner.className);
+    assert.equal(S.laneNow.ms, 1500);
+    assert.ok(S.root.classList.contains('lane-pill'), 'the Generals\' bubbles step aside');
+    const css = require('fs').readFileSync(path.join(ROOT, 'css/treasure.css'), 'utf8');
+    assert.ok(/\.tr8 > \.tr-banner\.pill\{ top:calc\(var\(--tr-top, 58px\) \+ 8px\); min-height:0; max-width:60%;/.test(css), 'near the top edge, ≤ 60 % wide');
+    // the real §2.2 engine: the strip sends { kind: 'flank' }; no contact yet → a calm full bar; «Помощник» is a logged input
+    if (typeof TR.flankOf === 'function') {
+      assert.equal(X.flankMode(S.rs), 'engine');
+      X.flank.tap('C'); X.flank.pick('hold');
+      assert.equal(S.rs.flank.p1.C.cmd, 'hold'); assert.equal(M.q('[data-testid="tr-fl-C"]').getAttribute('data-cmd'), 'hold');
+      const pw = X.flankPower(S.rs, 'p1', 'L');
+      if (pw.foe === 0) assert.equal(M.q('[data-testid="tr-fl-bar-L"]').dataset.tone, 'clear');
+      X.flank.tap('L'); X.flank.assist();
+      assert.ok(calls.some(c => c.kind === 'assist' && c.side === 'p1' && c.on === S.assist), 'the helper toggle is the engine input: ' + JSON.stringify(calls.filter(c => c.kind === 'assist')));
+      assert.equal(S.rs.cfg.assist.p1, S.assist);
+    }
   } finally { M.done(); }
 });

@@ -963,6 +963,32 @@
       '<ellipse cx="0" cy="2" rx="10" ry="3.6" fill="' + INK + '" opacity=".28"/>' + flagShape(0, 0, o.side, 1.5, 'tr8-big-flag') + '</g>';
   }
 
+  /** JUDGE §2.6 «Фланги»: the five flank command icons, one 24 × 24 glyph each in currentColor (the strip, the fan, the field
+   *  banners, the enemy's command marks). flankIcon(cmd, size, cls?) → '<svg …>'; 'advance' draws as 'attack'; unknown → ''. */
+  var FLANK_ICON = {
+    // Держать линию: a shield with a bar across (the line)
+    hold: '<path d="M12 2.6l7.6 2.9v5.6c0 4.8-3.2 8.6-7.6 10.4C7.6 19.7 4.4 15.9 4.4 11.1V5.5z" fill="currentColor" opacity=".28"/>' +
+      '<path d="M12 2.6l7.6 2.9v5.6c0 4.8-3.2 8.6-7.6 10.4C7.6 19.7 4.4 15.9 4.4 11.1V5.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>' +
+      '<path d="M7.4 11.6h9.2" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>',
+    // Атаковать: two chevrons up the field
+    attack: '<path d="M5.4 12.4L12 5.8l6.6 6.6M5.4 19L12 12.4l6.6 6.6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>',
+    // Штурм замка: a battlemented tower with a pennant
+    storm: '<path d="M5 21.4V10.6h2.4V8.2h2.4v2.4h1.2V8.2h2v2.4h1.2V8.2h2.4v2.4H19v10.8z" fill="currentColor"/>' +
+      '<path d="M10.2 21.4v-3.6a1.8 1.8 0 0 1 3.6 0v3.6z" fill="#140A33" opacity=".55"/><path d="M12 7.8V2.2" stroke="currentColor" stroke-width="1.6"/>' +
+      '<path d="M12.3 2.4h5.2l-1.5 1.7 1.5 1.7h-5.2z" fill="currentColor"/>',
+    // Обстрел: a cannonball with a burst
+    bombard: '<circle cx="11" cy="13" r="6" fill="currentColor"/><circle cx="9" cy="11" r="1.7" fill="#fff" opacity=".45"/>' +
+      '<path d="M17 7l2.6-2.6M19 10.6h3M14 4.4V1.6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+    // Отступить: two chevrons back home
+    retreat: '<path d="M5.4 5L12 11.6 18.6 5M5.4 11.6L12 18.2l6.6-6.6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>'
+  };
+  function flankIcon(cmd, size, cls) {
+    var g = FLANK_ICON[cmd === 'advance' ? 'attack' : cmd];
+    if (!g) return '';
+    var s = size || 22;
+    return '<svg ' + XMLNS + ' class="tr-flic' + (cls ? ' ' + cls : '') + '" width="' + s + '" height="' + s + '" viewBox="0 0 24 24" aria-hidden="true">' + g + '</svg>';
+  }
+
   /** overlay(fragments, o) → wraps FIELD '<g>' fragments into an '<svg viewBox="0 0 600 1000">' that sits exactly over the
    *  field svg (pointer-events: none). */
   function overlay(frags, o) {
@@ -1056,6 +1082,12 @@
       s += '<rect x="0" y="' + f(topH - capH) + '" width="' + f(w) + '" height="' + f(capH) + '" fill="#0A0C18" opacity=".6"/>' +
         txt(w / 2, topH - capH / 2 + fs * 0.36, fs, '#F2EEFF', o.name, { ls: '.01em' });
     }
+    // design21 V2: the squad card's «×2» — a small dark pill on the art, top left (one card places n figures)
+    if (num(o.n, 1) > 1) {
+      var bs = Math.round(clamp(w * 0.17, 10, 15)), bh = bs + 7, bw = bs * (String(o.n).length * 0.62 + 0.9) + 8;
+      s += '<g class="tr8-squad" data-n="' + esc(o.n) + '"><rect x="4" y="4" width="' + f(bw) + '" height="' + f(bh) + '" rx="' + f(bh / 2) + '" fill="#0A0C18" opacity=".78"/>' +
+        txt(4 + bw / 2, 4 + bh / 2 + bs * 0.36, bs, '#FFD36B', '×' + o.n, {}) + '</g>';
+    }
     // OWNER-FIX-2 ADDENDUM 24: gold: null → an elixir-only band (purple, a drop + the price, centred) — troops cost elixir only
     var band = '<path d="M0 ' + topH + 'H' + f(w) + 'V' + f(h - rr) + 'Q' + f(w) + ' ' + f(h) + ' ' + f(w - rr) + ' ' + f(h) + 'H' + rr + 'Q0 ' + f(h) + ' 0 ' + f(h - rr) + 'Z"';
     if (o.gold === null && o.elixir != null) {
@@ -1113,8 +1145,14 @@
         '<g transform="translate(' + f(gx) + ' ' + f(gy) + ') scale(' + f(k) + ')">' + gun + '</g>';
     }
     var src = unitArt({ type: type, army: army, slot: slot, art: o.art }), K2 = TILE_FIG[type] || TILE_FIG.foot, adj = TILE_ADJ[artName(src)] || [1, 0];
-    var p = headPlace(src, w / 2, ph, K2[0] * adj[0], K2[1] + adj[1]);
-    var pic = '<image href="' + esc(src) + '" x="' + f(p.x) + '" y="' + f(p.y) + '" width="' + f(p.w) + '" height="' + f(p.h) + '" preserveAspectRatio="none"/>';
+    // design21 V2 squad card (o.n > 1): a second comrade stands a step behind, left and a little smaller, the leader in front
+    var sq = num(o.n, 1) > 1, pic = '';
+    if (sq) {
+      var pb = headPlace(src, w * 0.24, ph, K2[0] * adj[0] * 0.84, K2[1] + adj[1] + 0.05);
+      pic += '<image class="tr8-squad-2" href="' + esc(src) + '" x="' + f(pb.x) + '" y="' + f(pb.y) + '" width="' + f(pb.w) + '" height="' + f(pb.h) + '" preserveAspectRatio="none" opacity=".82"/>';
+    }
+    var p = headPlace(src, sq ? w * 0.64 : w / 2, ph, K2[0] * adj[0] * (sq ? 0.94 : 1), K2[1] + adj[1]);
+    pic += '<image href="' + esc(src) + '" x="' + f(p.x) + '" y="' + f(p.y) + '" width="' + f(p.w) + '" height="' + f(p.h) + '" preserveAspectRatio="none"/>';
     if (type === 'archer' && !hasBow(src)) pic += bowGlyph(w * 0.74, ph * 0.62, ph * 0.66, 1);
     return pic;
   }
@@ -1175,6 +1213,7 @@
     // pixel space
     token: token, guard: guard, figure: figure, cart: cartArt, cannon: cannonArt, horse: horseArt, goldChip: goldChip, sack: sack, chest: chest, pile: pile,
     ring: ring, badge: badge, cursor: cursor, coinFly: coinFly, stamp: stamp, banner: banner, shopIcon: shopIcon, buyTile: buyTile, portrait: portrait, peek: peek, winGeom: winGeom,
+    flankIcon: flankIcon, FLANK_ICON: FLANK_ICON,
     // helpers
     artFor: artFor, unitArt: unitArt, riderArt: riderArt, footArt: footArt, campSpot: campSpot, culture: cultureOf, setBase: setBase, getBase: getBase, el: el, toPx: toPx, Y: Y, setAspect: setAspect, aspect: function () { return AX; }, accColor: accColor, goldLevel: goldLevel
   };

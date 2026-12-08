@@ -11,8 +11,11 @@
  *      Flanks are the 3 equal vertical thirds of the field (x 0–200 / 200–400 / 400–600 = BC.treasure.laneOf).
  *      ctx.names = [{ id, parts: [normalised name words] }] (namesOf(rs, side) builds it from BC.data.ROSTER for the living units).
  *   2. EXECUTOR: plan(rs, side, intent, TR?) → { inputs: [engine input], ids, lane, label } — maps an intent onto the CURRENT
- *      engine inputs (order / attack / stop); when the engine accepts { kind: 'flank', lane, cmd } (feature-detected through
- *      TR.check) a whole-flank scope uses it instead. execute(api, intent) applies the plan through api.apply.
+ *      engine inputs (order / attack / stop); when the engine accepts the JUDGE §2.2 { kind: 'flank', lane, cmd } (feature-detected:
+ *      TR.flankOf / TR.FLANK_CMDS, or TR.check answering something other than 'input') a whole-flank scope (one lane or «все», no
+ *      type, no names, no attack target) sends it instead — so «правый фланг встать» is a lasting hold, not an 8 s move order.
+ *      flankPlan(rs, side, lane, cmd, TR?) is the same mapping for ONE flank command and the emulation the screen's flank strip
+ *      shares until the engine lands. execute(api, intent) applies the plan through api.apply and tells api.onFlank(lane, cmd).
  *   3. RECOGNIZER + UI: attach(api) / detach(). Web Speech API (SpeechRecognition / webkitSpeechRecognition), continuous, interim
  *      results, 3 alternatives; a command runs as soon as an INTERIM result holds a complete clause (makeTracker dedupes so the
  *      final result does not fire it again, and upgrades it when a target arrives later). A round mic button on the field, the
@@ -22,7 +25,8 @@
  *
  *   api (given by js/ui-treasure.js) = { rs(): state, side: 'p1', apply(input) → result, toast(text), lang() → 'ru'|'en',
  *        root: screen element, box?: field box, stage?: 60 × 100 stage, paused?() → true while hidden / menu / deploy / over,
- *        names?: ctx.names, Recognition?: a constructor (tests) }
+ *        names?: ctx.names, Recognition?: a constructor (tests), micHost?: where the mic button goes (the battle screen's top bar,
+ *        beside the menu button), onFlank?(lane, cmd, plan): a whole-flank order went out }
  */
 (function (root, factory) {
   var api = factory(root.BC || {});
@@ -359,11 +363,69 @@
     var n = nearestFoeIn(rs, side, w, lane) || nearestFoeIn(rs, side, w, null);
     return n ? n.id : null;
   }
+  /** does the engine know the JUDGE §2.2 flank input { kind: 'flank', side, lane, cmd, line? }? Its helpers (TR.flankOf /
+      TR.FLANK_CMDS) say so; else check() must answer something other than 'input' — 'phase' / 'over' come before the kind is
+      read, so they prove nothing (no flank command then) */
   function flankOk(rs, side, G) {
-    try { return G.check(rs, { kind: 'flank', side: side, lane: 'C', cmd: 'hold' }) !== 'input'; } catch (e) { return false; }
+    G = G || TRg();
+    if (!G || !rs) return false;
+    if (typeof G.flankOf === 'function' || Array.isArray(G.FLANK_CMDS)) return true;
+    try { var w = G.check(rs, { kind: 'flank', side: side, lane: 'C', cmd: 'hold' }); return w !== 'input' && w !== 'phase' && w !== 'over'; } catch (e) { return false; }
   }
-  /** plan(rs, side, intent, TR?) → { inputs, ids, lane, label, why } — the engine inputs that carry out one intent */
+  var FLANK_CMD = { hold: 'hold', attack: 'attack', advance: 'attack', storm: 'storm', bombard: 'bombard', retreat: 'retreat' };
+  /** a whole-flank intent (one lane or all, no type, no names) whose verb is a flank command → { lane: 'L'|'C'|'R'|'all', cmd };
+      an attack AT a named target (a unit, a fort) stays personal orders: the flank command has no target */
+  function flankScope(intent) {
+    var sc = (intent && intent.scope) || {}, cmd = FLANK_CMD[intent && intent.cmd];
+    if (!cmd || sc.type || (sc.ids && sc.ids.length)) return null;
+    if (!sc.lane && !sc.all) return null;
+    var t = intent.target;
+    // a named target (a unit, «левую крепость», «замок») stays personal orders: the flank command carries none, and «все: взять
+    // левую крепость» must not become «все фланги: штурм» of their own lane forts
+    if (t && t.kind !== 'nearest') return null;
+    return { lane: sc.lane || 'all', cmd: cmd };
+  }
+  /** flankPlan(rs, side, lane, cmd, TR?) → a plan (as plan()) for ONE flank command — the screen's flank strip and the voice share
+      it: the engine's { kind: 'flank', lane, cmd } when it has one; until then the emulation through today's order / attack /
+      stop inputs (lane 'all' = the three lanes one by one). plan.flank = { lane, cmd, engine } */
+  function flankPlan(rs, side, lane, cmd, G) {
+    G = G || TRg();
+    cmd = FLANK_CMD[cmd] || cmd;
+    var out = { inputs: [], ids: [], lane: lane, cmd: cmd, label: '', why: null, flank: { lane: lane, cmd: cmd, engine: false } };
+    if (!rs || !G || !FLANK_CMD[cmd] || ['L', 'C', 'R', 'all'].indexOf(lane) < 0) { out.why = 'none'; return out; }
+    out.label = label({ cmd: cmd, scope: lane === 'all' ? { all: true } : { lane: lane } }, rs, side);
+    if (flankOk(rs, side, G)) {
+      var inp = { kind: 'flank', lane: lane, cmd: cmd };
+      if (G.check(rs, Object.assign({ side: side }, inp)) == null) {
+        out.inputs.push(inp); out.flank.engine = true;
+        out.ids = scopeUnits(rs, side, lane === 'all' ? { all: true } : { lane: lane }).map(function (u) { return u.id; });
+      } else out.why = 'none';
+      return out;
+    }
+    (lane === 'all' ? LANES : [lane]).forEach(function (ln) {
+      var p = emulate(rs, side, { cmd: cmd, scope: { lane: ln } }, G);
+      out.inputs = out.inputs.concat(p.inputs); out.ids = out.ids.concat(p.ids);
+    });
+    if (!out.inputs.length) out.why = 'none';
+    return out;
+  }
+  /** plan(rs, side, intent, TR?) → { inputs, ids, lane, label, why, flank? } — the engine inputs that carry out one intent */
   function plan(rs, side, intent, G) {
+    G = G || TRg();
+    // a whole flank / all flanks: the engine's flank command when it exists (JUDGE §2.4: the verbs map 1:1 onto cmd)
+    var fs = rs && G && intent ? flankScope(intent) : null;
+    if (fs && flankOk(rs, side, G)) {
+      var fp = flankPlan(rs, side, fs.lane, fs.cmd, G);
+      fp.label = label(intent, rs, side); fp.lane = intent.scope.lane || null; fp.cmd = intent.cmd;
+      if (fp.inputs.length) return fp;
+    }
+    var out = emulate(rs, side, intent, G);
+    if (fs && out.inputs.length) out.flank = { lane: fs.lane, cmd: fs.cmd, engine: false };
+    return out;
+  }
+  /** the emulation of an intent through today's order / attack / stop inputs (also what a flank command does until the engine
+      knows it) */
+  function emulate(rs, side, intent, G) {
     G = G || TRg();
     var out = { inputs: [], ids: [], lane: intent && intent.scope ? intent.scope.lane || null : null, label: intent ? label(intent, rs, side) : '', cmd: intent ? intent.cmd : null, why: null };
     if (!rs || !G || !intent) { out.why = 'none'; return out; }
@@ -372,13 +434,6 @@
     if (!us.length) { out.why = 'none'; return out; }
     var push = function (inp) { if (G.check(rs, Object.assign({ side: side }, inp)) == null) { out.inputs.push(inp); return true; } return false; };
     var ids = function (list) { return list.map(function (u) { return u.id; }); };
-    // a whole flank (no type, no names) through the engine's flank command when it exists
-    if (sc.lane && !sc.type && !sc.ids && flankOk(rs, side, G)) {
-      var fin = { kind: 'flank', lane: sc.lane, cmd: cmd };
-      var ft = targetOf(rs, side, tgt, us, sc); if (ft) fin.target = ft;
-      if (cmd === 'storm' && !fin.target) fin.target = 'gate:big';
-      if (push(fin)) { out.ids = ids(us); return out; }
-    }
     var mob = us.filter(isMobile), guns = us.filter(function (u) { return u.type === 'cannon'; });
     var orderAt = function (list, target) {
       if (!list.length || !target) return [];
@@ -448,6 +503,8 @@
     var okIds = [];
     p.inputs.forEach(function (inp) { var r = null; try { r = api.apply(inp); } catch (e) { r = null; } if (r && r.ok !== false) okIds.push(inp); });
     p.applied = okIds.length;
+    // the screen hears of a whole-flank order: its flank strip, banner and shout follow the voice exactly like a tap
+    if (p.flank && p.applied && typeof api.onFlank === 'function') { try { api.onFlank(p.flank.lane, p.flank.cmd, p); } catch (e) { /* screen */ } }
     return p;
   }
 
@@ -556,6 +613,8 @@
       C.root.appendChild(C.btn);
     }
     if (host) host.appendChild(C.root);
+    // the mic may live elsewhere: the battle screen puts it in its top bar beside the menu button (on the field it covered enemy figures)
+    if (C.btn && api.micHost) { C.btn.classList.add('vc-mic-bar'); api.micHost.appendChild(C.btn); }
     C.onKey = function (e) {
       if (!C || !e || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       var k = String(e.key || '').toLowerCase();
@@ -580,6 +639,7 @@
     if (c.rec) { try { c.rec.onend = null; c.rec.abort(); } catch (e) { /* stopped */ } }
     if (c.sheet && c.sheet.parentNode) c.sheet.parentNode.removeChild(c.sheet);
     if (c.root && c.root.parentNode) c.root.parentNode.removeChild(c.root);
+    if (c.btn && c.btn.parentNode) c.btn.parentNode.removeChild(c.btn);
   }
   function paused() {
     if (!C) return true;
@@ -761,6 +821,7 @@
 
   var V = {
     parse: parse, plan: plan, execute: execute, label: label, namesOf: namesOf, makeTracker: makeTracker,
+    flankPlan: flankPlan, flankOk: flankOk, flankScope: flankScope, FLANK_CMD: FLANK_CMD,
     attach: attach, detach: detach, tap: function () { tap(); }, enable: function () { on(); }, disable: function () { off(); },
     state: function () { return C ? C.state : 'detached'; }, enabled: function () { return !!(C && C.enabled); },
     supported: function () { return !!Ctor(null); }, debug: debug, opts: OPTS, VOCAB: VOCAB, LOCALE: LOCALE, PREF: PREF,
