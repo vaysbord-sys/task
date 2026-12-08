@@ -122,7 +122,7 @@ test('both sides act at any time (no turn check); elixir fills continuously at E
 
 test('buy at a dropped cell: snapped into the own deploy zone (rows 1–3), else "zone"; a taken cell → the nearest free one; wing from x', () => {
   const rs = rt(7, { auto: false });
-  rs.purse.p1 = 40; rs.purse.p2 = 40;
+  rs.elixir.p1 = 40; rs.elixir.p2 = 40;   // ADDENDUM 24: real-time buys are elixir-only
   assert.equal(why(rs, { kind: 'buy', unit: 'foot', x: 300, y: 500 }), 'zone');
   assert.equal(why(rs, { kind: 'buy', unit: 'foot', side: 'p2', x: 300, y: 100 }), 'zone', 'p2 deploys at the top');
   let ev = ok(rs, { kind: 'buy', unit: 'foot', x: 560, y: 10 });
@@ -358,4 +358,52 @@ test('determinism: the same inputs give the same state; a buySpot is a valid zon
   assert.equal(TR.hash(a), TR.hash(b));
   const s = AIT.buySpot(a, 'p2', 'foot', 'veteran', () => 0.5);
   assert.ok(s && s.y >= 850, JSON.stringify(s));
+});
+
+// ---------------------------------------------------------------- real-time tuning pass: hold fire, waves
+test('hold fire while aiming: { kind:"aim", on } stops a weapon\'s own fire; a manual fire still works; it lets go after TIME.aimHoldMs', () => {
+  const rs = rt(41);
+  put(rs, 'p2:F-CR', 80, 400); TR.unit(rs, 'p2:F-CR').hp = 5000;
+  assert.equal(why(rs, { kind: 'aim', cannon: 'p1:CN-L', on: 'yes' }), 'input');
+  assert.equal(why(rs, { kind: 'aim', cannon: 'p2:CN-L', on: true, side: 'p1' }), 'unit');
+  assert.equal(why(rs, { kind: 'aim', cannon: 'p1:F-L', on: true }), 'unit');
+  const ev = ok(rs, { kind: 'aim', cannon: 'p1:CN-L', on: true });
+  const a = ev.find(e => e.t === 'aim');
+  assert.equal(a.on, true); assert.equal(a.untilT, rs.t + X.TIME.aimHoldMs);
+  assert.ok(TR.heldFire(rs, TR.unit(rs, 'p1:CN-L')));
+  // held: no automatic shot of that gun while the hold lasts
+  let auto = 0;
+  for (let t = 0; t < X.TIME.aimHoldMs - 200; t += 100) tick(rs, 100).forEach(e => { if (e.t === 'fire' && e.cannon === 'p1:CN-L' && e.auto) auto++; });
+  assert.equal(auto, 0, 'no auto fire while held');
+  // a manual shot works and restarts the hold
+  const f = ok(rs, { kind: 'fire', cannon: 'p1:CN-L', target: 'p2:F-CR', q: 0.6 }).find(e => e.t === 'fire');
+  assert.ok(f && !f.auto);
+  assert.equal(TR.unit(rs, 'p1:CN-L').holdT, rs.t + X.TIME.aimHoldMs);
+  // released by hand → it fires on its own again after the reload
+  TR.holdFire(rs, 'p1:CN-L', false);
+  assert.ok(!TR.heldFire(rs, TR.unit(rs, 'p1:CN-L')));
+  const hit = until(rs, e2 => e2.some(e => e.t === 'fire' && e.cannon === 'p1:CN-L' && e.auto), X.CANNON.reloadMs + 2000);
+  assert.ok(hit, 'auto fire resumes');
+  // never stuck: a hold with no shot lets go by itself after aimHoldMs
+  TR.holdFire(rs, 'p1:CN-L', true);
+  tick(rs, X.TIME.aimHoldMs);
+  assert.ok(!TR.heldFire(rs, TR.unit(rs, 'p1:CN-L')));
+});
+
+test('auto-march waves: idle melee units wait at the rally line, then the lane goes together (event wave)', () => {
+  const W = X.AUTO.wave;
+  const rs = rt(42);
+  const hit = until(rs, e2 => e2.some(e => e.t === 'wave' && e.side === 'p1'), 20000);
+  assert.ok(hit, 'a wave is released');
+  const w = hit.events.find(e => e.t === 'wave' && e.side === 'p1');
+  assert.ok(['L', 'C', 'R'].indexOf(w.lane) >= 0 && w.ids.length >= 1);
+  // a released unit walks at its wave's slowest pace
+  rs.units.filter(u => u.wave && !u.order && !u.group).forEach(u => {
+    const mates = rs.units.filter(o => o.wave === u.wave && o.side === u.side && !o.order);
+    const slow = Math.min.apply(null, mates.map(o => X.SPEED[o.type])) * X.TIME.stepMs / 1000;
+    assert.ok(Math.abs(TR.paceOf(rs, u) - slow) < 1e-9, u.id);
+  });
+  // the knob off (y 0): no waves
+  const y0 = W.y; W.y = 0;
+  try { const r3 = rt(42); assert.equal(until(r3, e2 => e2.some(e => e.t === 'wave'), 8000), null); } finally { W.y = y0; }
 });

@@ -20,7 +20,12 @@
  *   shots, then orders (`one: true`) and groups — never endTurn. Idle units are left to the engine's auto-march; the jobs are
  *   DEFEND, INTERCEPT, sacks, RECREW, SCREEN, LOAD, HOLD the castle, RALLY (veteran / warlord gather before pushing), WAIT (a bad
  *   fight → hold). The assault posture waits for AI.BRAIN.assaultMs of battle time unless desperate. Every input is validated on
- *   a clone (0 rejects). In the turn mode plan() still ends with endTurn. */
+ *   a clone (0 rejects). In the turn mode plan() still ends with endTurn.
+ * REAL-TIME TUNING PASS: behind the own rally line (AUTO.wave) no AI strikes a fort / the Camp (its lane's wave does); with
+ *   elixir-only buying (ADDENDUM 24) veteran / warlord save for the unit they want (danger → foot; grenadiers when out-muscled;
+ *   archerKeep archers; warlord: grenadiers against ≥ counterHorse enemy riders, a cannon while under CAPS.cannons; else a
+ *   rider); the rookie wishes for a random type (BRAIN.rookieBuy weights) each plan and buys it when it can, strikes only at a
+ *   real win chance ≥ rookieWin and holds instead of an automatic charge below rookieWait. */
 (function (root, factory) {
   var api = factory(root.BC || (typeof require === 'function' ? requireAll() : {}));
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -67,10 +72,13 @@
     vGren: 1.5, grenShot: 1.2, grenKeep: 2, grenNeed: 1.1, heavyBuy: 3, fortShot: 0.12, fortHeld: 2.5,
     // ADDENDUM 21 (auto-march): holdFort = units that garrison the own castle; waitWin = an idle unit whose automatic charge wins
     // less often than this (and loses on EV) holds its ground instead (0 = off); groupLane = group each lane's idle melee units
-    holdFort: { rookie: 0, veteran: 1, warlord: 1 }, waitWin: 0.35, groupLane: { rookie: 0, veteran: 0, warlord: 1 },
+    holdFort: { rookie: 1, veteran: 1, warlord: 1 }, waitWin: 0.35, groupLane: { rookie: 0, veteran: 0, warlord: 1 },
     // ADDENDUM 22 (real time): rally = gather reinforcements at home while our army power < rally × the enemy's; rallyN = how many
     // gathered in one lane release the push; rallyY = the rally row (distance from the own edge)
-    rally: { rookie: 0, veteran: 0.8, warlord: 0.9 }, rallyN: 3, rallyY: 220, assaultMs: 150000
+    rally: { rookie: 0.7, veteran: 0.8, warlord: 0.9 }, rallyN: 3, rallyY: 220, assaultMs: 150000,
+    // real-time ladder pass: rookieWin = the least real win chance (helpers counted) of a rookie strike; rookieWait = a rookie's idle
+    // unit holds instead of an automatic charge below this win chance (the veteran's WAIT uses waitWin)
+    rookieWin: 0.5, rookieWait: 0.3, rookieStop: 0.35, counterHorse: 4, grenMax: 4, warCannon: 1, rookieBuy: { foot: 1, horse: 2, archer: 1, grenadier: 2, cannon: 0.5 }
   };
   /** a weight that may be given per level ({ rookie, veteran, warlord }) or as one number */
   function lv(v, level) { return v && typeof v === 'object' ? (v[level] || 0) : (v || 0); }
@@ -128,9 +136,10 @@
     var ev = pv.hitsDef * vDef + pv.win * winB - pv.hitsAtt * w.vOwn * vPerHit(u, w);
     var ok;
     if (level === 'rookie') {
-      // rookie: attacks when its own force is at least the target's own force (helpers ignored)
+      // rookie: attacks when its own force is at least the target's own force (helpers ignored) — and, in real time, only when the
+      // real odds (helpers counted) reach rookieWin: a careless commander, not a suicidal one
       var tF = T.kind === 'unit' ? TR().power(T.u, false) : T.kind === 'gate' ? (T.isl.owner === 'npc' ? T.isl.guards[side] : pv.dF) : K().POWER.general;
-      ok = pv.aF >= tF;
+      ok = pv.aF >= tF && (!rs.rt || pv.win >= w.rookieWin);
     } else {
       var p = AI().attackP[level];
       var gp = T.kind !== 'unit' ? w.gateWin[level] : p;
@@ -285,8 +294,20 @@
     var X = K(), P = X.PRICE, PE = X.PRICE_ELIXIR, foe = other(side), w = W();
     var purse = function () { return rs.purse[side]; };
     if (level === 'rookie') {
+      var RW = rs.rt ? w.rookieBuy : null, guard = 0;
+      if (RW) {
+        // real time: each plan the rookie wishes for a random type (rookieBuy weights) per currency and buys it if it can — it
+        // saves up without a plan, wastes no money on fixed habits, and picks its lane at random (buySpot)
+        (TR().canBuy(rs, side, 'foot', 'gold') === 'pay' ? ['elixir'] : ['gold', 'elixir']).forEach(function (pay) {
+          if (rnd() < w.rookieStop) return;
+          var tot = 0; TR().TYPES.forEach(function (t) { tot += RW[t] || 0; });
+          var r0 = rnd() * tot, wish = 'foot';
+          for (var ti = 0; ti < TR().TYPES.length; ti++) { r0 -= RW[TR().TYPES[ti]] || 0; if (r0 < 0) { wish = TR().TYPES[ti]; break; } }
+          if (!TR().canBuy(rs, side, wish, pay)) push({ kind: 'buy', unit: wish, pay: pay });
+        });
+        return;
+      }
       // a random affordable unit, now and then (gold or elixir)
-      var guard = 0;
       while (guard++ < 6) {
         if (rnd() < 0.35) break;
         var aff = [];
@@ -310,6 +331,26 @@
      *  at least grenNeed × ours) */
     var meleeF = function (s2) { var f = 0; TR().unitsOf(rs, s2).forEach(function (u) { if (TR().mobile(u)) f += TR().power(u, true); }); return f; };
     var danger = theirs.some(function (u) { return TR().mobile(u) && dist(u, rs.camps[side]) < (level === 'warlord' ? w.defendRW : w.defendR) + 50; });
+    // OWNER-FIX-2 ADDENDUM 24: real-time battles buy with ELIXIR only (BC.treasure.canBuy(rs, side, t, 'gold') → 'pay') — the
+    // same priorities on the elixir bar; with nothing urgent the AI saves for the unit it wants instead of spamming footmen
+    if (TR().canBuy(rs, side, 'foot', 'gold') === 'pay') {
+      var bar = function () { return rs.elixir[side]; }, ex = 0;
+      var lanePw = function (s2, type) { var n = 0; TR().unitsOf(rs, s2).forEach(function (u) { if (u.type === type && TR().onField(u)) n++; }); return n; };
+      while (ex++ < 4) {
+        var want;
+        if (danger) want = 'foot';
+        else if (level === 'warlord' && lanePw(foe, 'horse') >= w.counterHorse && grens() < w.grenMax) want = 'grenadier';   // counter-buy: heavy foot v cavalry
+        else if (P.grenadier && grens() < w.grenKeep && meleeF(foe) >= w.grenNeed * meleeF(side)) want = 'grenadier';
+        else if (archers() < w.archerKeep) want = 'archer';
+        else if (level === 'warlord' && cannons < K().CAPS.cannons && w.warCannon) want = 'cannon';
+        else if (w.heavyBuy && grens() < w.heavyBuy) want = 'grenadier';
+        else want = 'horse';
+        if (bar() - (danger ? 0 : lv(w.elixirKeep, level)) < PE[want]) break;
+        if (!push({ kind: 'buy', unit: want, pay: 'elixir' })) break;
+        if (want === 'cannon') cannons++;
+      }
+      return;
+    }
     // elixir first (it only trickles in, and the unit cap would waste it): a rider (a footman when the Camp is in danger) once it
     // can, keeping elixirKeep in reserve
     var e = 0;
@@ -364,9 +405,12 @@
     return dist(e, foeCamp) < dist(u, foeCamp) + 40;
   }
   function chooseStrikes(rs, side, level, jitter, pos) {
-    var w = W(), list = [];
+    var w = W(), list = [], WV = rs.rt ? (K().AUTO || {}).wave : null, H = K().FIELD.h;
     attackers(rs, side).forEach(function (u) {
+      // AUTO.wave: behind the own rally line a unit leaves forts / the Camp to its lane's wave (no lone rider rushing a fort)
+      var behind = WV && WV.y > 0 && (side === 'p2' ? H - u.y : u.y) < WV.y - WV.tol;
       candTargets(rs, side, u).forEach(function (t) {
+        if (behind && (t.indexOf('gate:') === 0 || t.indexOf('camp:') === 0)) return;
         if (pos && pos.assault && !assaultTarget(rs, side, u, t)) return;
         var e = evalAttack(rs, u.id, t, level, pos && pos.assault);
         if (e && e.ok && e.ev > w.minEv) list.push({ id: u.id, target: t, ev: jitter(e.ev) });
@@ -628,13 +672,14 @@
       }
     }
     // WAIT (veteran / warlord): an idle unit whose automatic charge would be a bad fight holds its ground this turn
-    if (level !== 'rookie' && w.waitWin > 0) {
+    var waitK = level === 'rookie' ? (rs.rt ? w.rookieWait : 0) : w.waitWin;
+    if (waitK > 0) {
       idle.forEach(function (u) {
         if (assign[u.id] || u.order) return;
         var a = TR()._.autoAction(rs, u);
         if (!a || a.kind !== 'fight' || risky[a.target]) return;
         var e = evalAttack(rs, u.id, a.target, level);
-        if (e && !e.ok && e.pv.win < w.waitWin && e.ev < 0) take(u, pt(u.x, u.y), 'wait');
+        if (e && !e.ok && e.pv.win < waitK && e.ev < 0) take(u, pt(u.x, u.y), 'wait');
       });
     }
     // emit: orders (skip when the unit already has the same one), then stop every order no job asks for (→ auto-march)
