@@ -25,10 +25,13 @@
  * Players (p1 / p2): rookie | veteran | warlord | footOnly (a veteran that buys only foot) | grenOnly (only grenadiers) | spam (only
  * archers and cannons). The AI never reads the dice seed; seeds are base + k × 7919.
  * design21 flank-layer policies: idle (no input at all: the default flank command «Атаковать» only) | cards (the veteran's buys only,
- * never an order or a flank command) | flank (cards + BC.ai.treasure.flankPlan at the veteran cadence: no personal orders) |
+ * never an order or a flank command) | flank (cards + BC.ai.treasure.flankPlan at the veteran cadence, style 'player' = the
+ * FLANK.ai.player block: «Атаковать» + «Обстрел» in own forts; no personal orders) |
  * flankLazy (the same, re-decided only every 10 s) | fortHold (cards + every flank «Атаковать» until its fort is ours, then
  * «Держать»; never storms) | assist (cards + cfg.assist on: engine auto-retreat + BC.ai.treasure.assist auto-deploy).
- * Extra counters: flank command changes per side (flank events by input), capture completions, rookie survival seconds. */
+ * Extra counters: flank command changes per side (flank events by input), capture completions, rookie survival seconds; tuning
+ * round 2 STALL: battle time with a lane where opposing figures stand (moved < 20 in 1 s) within 150 of each other and no fight /
+ * shot (stall.pct) or no melee fight (stall.meleePct) touched that lane for 4 s. */
 'use strict';
 const path = require('path');
 const fs = require('fs');
@@ -90,7 +93,7 @@ function policy(name) {
   // design21 flank-layer policies (see the header)
   const cards = (rs, side) => AIT.plan(rs, side, 'veteran').filter(x => x.kind === 'buy');
   if (name === 'cards') return cards;
-  if (name === 'flank') return (rs, side) => AIT.flankPlan(rs, side, 'veteran').concat(cards(rs, side));
+  if (name === 'flank') return (rs, side) => AIT.flankPlan(rs, side, 'veteran', null, false, 'player').concat(cards(rs, side));
   if (name === 'flankLazy') return (rs, side) => AIT.flankPlan(rs, side, 'veteran', 10000).concat(cards(rs, side));
   if (name === 'fortHold') return (rs, side) => {
     const out = [];
@@ -139,6 +142,11 @@ function play(seed, p1, p2, o) {
   const mapGold0 = rs.islands.reduce((s, i) => s + i.gold, 0);
   let rejects = 0, fights = 0, guard = 0, goldBy12 = null, maxUnits = 0, leader = 0, leadChanges = 0, firstFight = null, flips = 0, captures = 0, lateLead = null, stale = 0;
   const cmds = { p1: 0, p2: 0 };
+  // tuning round 2 STALL metric: battle seconds in which some lane has opposing mobile figures within STALL_R of each other and no
+  // fight / shot touched that lane in the last STALL_MS ("armies standing next to each other")
+  const lastAct = { L: -1e9, C: -1e9, R: -1e9 }, lastMelee = { L: -1e9, C: -1e9, R: -1e9 };
+  let stallMs = 0, stallMeleeMs = 0, prevPos = null, curPos = null;
+  const laneAt = id => { const u = typeof id === 'string' ? TR.unit(rs, id) : null; return u ? TR.laneOf(u.x) : null; };
   const ms = [], timeline = [];
   const hpLoss = { cannon: 0, archer: 0, fight: 0 };
   const forts = { hits: 0, destroyed: [], blocked: 0 };
@@ -149,7 +157,8 @@ function play(seed, p1, p2, o) {
     if (!r.ok) { rejects++; if (o.verbose) console.error('reject', seed, rs.t, side, JSON.stringify(inp), r.why); return; }
     for (const e of r.events) {
       if (e.t === 'generalFall') fall[e.side] = Math.round(rs.t / 1000);
-      if (e.t === 'fight') { fights++; if (firstFight == null) firstFight = rs.t; }
+      if (e.t === 'fight') { fights++; if (firstFight == null) firstFight = rs.t; const l = laneAt(e.att); if (l) lastAct[l] = lastMelee[l] = rs.t; const l2 = laneAt(e.def); if (l2) lastAct[l2] = lastMelee[l2] = rs.t; }
+      if (e.t === 'fire') { const l = laneAt(e.cannon); if (l) lastAct[l] = rs.t; const l2 = laneAt(e.target); if (l2) lastAct[l2] = rs.t; }
       if (e.t === 'damage' && e.by === 'cannon') hpLoss.cannon += e.dmg || 0;
       if (e.t === 'damage' && e.by === 'archer') hpLoss.archer += e.dmg || 0;
       if (e.t === 'casualty') hpLoss.fight += e.dmg || 0;
@@ -194,18 +203,35 @@ function play(seed, p1, p2, o) {
       if (l) leader = l;
     }
     maxUnits = Math.max(maxUnits, rs.units.length);
+    if (rs.t % 1000 === 0) { prevPos = curPos; curPos = {}; rs.units.forEach(u => { curPos[u.id] = [u.x, u.y]; }); }
+    if (!rs.over && stallAt(rs, lastAct, prevPos)) stallMs += step;
+    if (!rs.over && stallAt(rs, lastMelee, prevPos)) stallMeleeMs += step;
     if (rs.round === 13 && goldBy12 == null) goldBy12 = mapGold0 - rs.islands.reduce((s, i) => s + i.gold, 0);
     if (!rs.over && clockMs && rs.t >= clockMs) feed(null, { kind: 'timeUp' }, TR.apply(rs, { kind: 'timeUp' }));
   }
   if (goldBy12 == null) goldBy12 = mapGold0 - rs.islands.reduce((s, i) => s + i.gold, 0);
-  return { rs, rejects, ms, fights, hpLoss, goldBy12, cfg, maxUnits, templates, fall, timeline, leadChanges, forts, firstFight, flips, captures, cmds, lateLead, stale };
+  return { rs, stallMs, stallMeleeMs, rejects, ms, fights, hpLoss, goldBy12, cfg, maxUnits, templates, fall, timeline, leadChanges, forts, firstFight, flips, captures, cmds, lateLead, stale };
 }
 
+const STALL_R = 150, STALL_MS = 4000, STALL_STILL = 20;
+/** is some lane stalled now: opposing mobile figures within STALL_R of each other, BOTH standing (moved < STALL_STILL in the
+ *  last second: a rider riding past an archer is not a stall), no fight (/ shot) in that lane for STALL_MS? */
+function stallAt(rs, lastAct, prev) {
+  if (!prev) return false;
+  const still = u => { const p = prev[u.id]; return !!p && Math.hypot(u.x - p[0], u.y - p[1]) < STALL_STILL; };
+  for (const l of ['L', 'C', 'R']) {
+    if (rs.t - lastAct[l] < STALL_MS) continue;
+    const a = rs.units.filter(u => TR.onField(u) && TR.mobile(u) && u.hp > 0 && TR.laneOf(u.x) === l && still(u));
+    const p1 = a.filter(u => u.side === 'p1'), p2 = a.filter(u => u.side === 'p2');
+    if (p1.some(u => p2.some(v => Math.hypot(u.x - v.x, u.y - v.y) <= STALL_R))) return true;
+  }
+  return false;
+}
 /** the compact per-game record every report aggregates (also what a worker thread sends back) */
 function record(r, p1, p2) {
   const rs = r.rs, ov = rs.over;
   const rec = { seed: r.cfg.seed, p1, p2, over: !!ov, winner: ov ? ov.winner : null, reason: ov ? ov.reason : null, round: ov ? ov.round : null,
-    fights: r.fights, fall: r.fall, firstFight: r.firstFight, flips: r.flips, captures: r.captures, cmds: r.cmds, lateLead: r.lateLead, stale: r.stale,
+    fights: r.fights, stall: r.stallMs, stallMelee: r.stallMeleeMs, fall: r.fall, firstFight: r.firstFight, flips: r.flips, captures: r.captures, cmds: r.cmds, lateLead: r.lateLead, stale: r.stale,
     figs: { p1: rs.units.filter(u => u.side === 'p1' && TR.onField(u) && TR.mobile(u)).length, p2: rs.units.filter(u => u.side === 'p2' && TR.onField(u) && TR.mobile(u)).length },
     secs: ov ? Math.round(rs.t / 1000) : null, hp: r.hpLoss, leadChanges: r.leadChanges, goldBy12: r.goldBy12, maxUnits: r.maxUnits,
     rejects: r.rejects, msMed: med(r.ms), msMax: Math.max.apply(null, r.ms), templates: r.templates, forts: { hits: r.forts.hits, destroyed: r.forts.destroyed.length, blocked: r.forts.blocked },
@@ -279,6 +305,9 @@ function aggregate(recs, p1, p2) {
     survive120: { p1: r1(fin.filter(x => !(x.reason === 'wipe' && x.winner === 'p2' && x.secs < 120)).length / N * 100), p2: r1(fin.filter(x => !(x.reason === 'wipe' && x.winner === 'p1' && x.secs < 120)).length / N * 100) },
     lateComeback: r1(fin.filter(x => x.lateLead && x.winner && x.winner !== x.lateLead).length / Math.max(1, fin.filter(x => x.lateLead).length) * 100),
     fights: { median: med(fin.map(x => x.fights)), p90: pct(fin.map(x => x.fights), 0.9) },
+    // tuning round 2: stalled battle time (share of all battle time, %) and seconds per match (median)
+    stall: { pct: r1(fin.reduce((a, x) => a + (x.stall || 0), 0) / Math.max(1, fin.reduce((a, x) => a + (x.secs || 0) * 1000, 0)) * 100), secs: med(fin.map(x => Math.round((x.stall || 0) / 1000))),
+      meleePct: r1(fin.reduce((a, x) => a + (x.stallMelee || 0), 0) / Math.max(1, fin.reduce((a, x) => a + (x.secs || 0) * 1000, 0)) * 100) },
     firstGold: { p1: med(S(s => s.firstGold, 'p1')), p2: med(S(s => s.firstGold, 'p2')) }, firstBuy: { p1: med(S(s => s.firstBuy, 'p1')), p2: med(S(s => s.firstBuy, 'p2')) },
     lootBuyBy8: { p1: r1(S(s => s.lootBy8 ? 1 : 0, 'p1').reduce((a, b) => a + b, 0) / N * 100), p2: r1(S(s => s.lootBy8 ? 1 : 0, 'p2').reduce((a, b) => a + b, 0) / N * 100) },
     goldBy12: { median: med(fin.map(x => x.goldBy12)), pct: r1(med(fin.map(x => x.goldBy12)) / (D.TREASURE_V8.GOLD.big + 2 * D.TREASURE_V8.GOLD.small) * 100) },
@@ -474,6 +503,7 @@ async function fun(n, jobs, o) {
   ok('time', 'first melee contact (median s)', vv.firstFight + ' s', vv.firstFight >= 6 && vv.firstFight <= 10, '6–10 s');
   ok('time', 'match length (median / max s)', vv.secs.median + ' / ' + vv.secs.max + ' s', vv.secs.max <= D.TREASURE_V8.TIME.clockMs / 1000, '≤ the 5:00 clock');
   ok('time', 'forts change hands (flips per match)', vv.fortFlips.perMatch + ' (' + vv.fortFlips.anyPct + ' % of matches)', vv.fortFlips.anyPct >= 50, '≥ 50 % of matches');
+  ok('fights', 'stalled battle time (lanes with armies ≤ 150 apart, no fight / shot for 4 s)', vv.stall.pct + ' % (median ' + vv.stall.secs + ' s; no MELEE for 4 s: ' + vv.stall.meleePct + ' %)', vv.stall.pct <= 5, '≤ 5 %');
   ok('fights', 'cannon share of HP losses', vv.cannonShare + ' %', vv.cannonShare >= 15 && vv.cannonShare <= 25, '15–25 %');
   ok('fights', 'archer share of HP losses', vv.archerShare + ' %', vv.archerShare > 5 && vv.archerShare <= 30, '5–30 % (meaningful, not dominant)');
   ok('fights', 'melee share of HP losses (report)', vv.meleeShare + ' %', true, 'report');
@@ -567,7 +597,7 @@ async function head(n, jobs) {
     row('flank-only v veteran (both seats)', both(P.kv, P.vk), 2 * h, '40–50'),
     row('cards-only v veteran (both seats)', both(P.cv, P.vc), 2 * h, '≤ flank − 10'),
     row('P1 share of decisive (mirror)', vv.p1ShareDecisive, vv.n, '45–55')];
-  return { n, rows, extra: { fights: vv.fights.median, flips: vv.fortFlips.perMatch, archerShare: vv.archerShare, margin: vv.margin.relMedian, ends: vv.ends,
+  return { n, rows, extra: { stall: vv.stall, fights: vv.fights.median, flips: vv.fortFlips.perMatch, archerShare: vv.archerShare, margin: vv.margin.relMedian, ends: vv.ends,
     fallRound: vv.generalFall.round, cmds: vv.cmds, destroyed: vv.forts.destroyedPct, kvEnds: P.kv.ends, vkEnds: P.vk.ends, kvFall: P.kv.generalFall, vkFall: P.vk.generalFall,
     rejects: Object.keys(P).reduce((s, k) => s + P[k].rejects, 0) }, seconds: r1((now() - t0) / 1000) };
 }
@@ -686,4 +716,4 @@ if (wt && !wt.isMainThread && wt.workerData && wt.workerData.specs) {
   wt.parentPort.postMessage(res);
 } else if (require.main === module) cli();
 
-module.exports = { play, sim, gates, tune, head, policy, templates, fun, logMatch, merge, loadParams, applyParams, aggregate, record, ownerPatterns };
+module.exports = { play, sim, gates, tune, head, pairings, policy, templates, fun, logMatch, merge, loadParams, applyParams, aggregate, record, ownerPatterns };

@@ -276,3 +276,50 @@ test('AI flankPlan anti-twitch: a command is kept ≥ minKeepMs (a retreat excep
   rs.t = 4000 + X.FLANK.ai.minKeepMs - 1000;
   assert.ok(AIT.flankPlan(rs, 'p2', 'veteran', null, true).every(i => i.cmd === 'retreat'));
 });
+
+test('anti-stall (tuning round 2): a scripted mutual «Держать» face to face resolves into a fight within ~10 s', () => {
+  const screen = F.screen, stall = F.stall;
+  const run = (on) => {
+    F.screen = 1;                       // the holding rows' engage zone = CONTACT: 120 apart, neither row charges by itself
+    F.stall = on ? stall : null;
+    try {
+      const rs = rt(3);
+      only(rs, ['p1:F-L', 'p2:F-L']);
+      rs.islands.forEach(i => { i.rubble = true; });
+      ok(rs, { kind: 'flank', side: 'p1', lane: 'L', cmd: 'hold', line: 440 });
+      ok(rs, { kind: 'flank', side: 'p2', lane: 'L', cmd: 'hold', line: 440 });
+      put(rs, 'p1:F-L', 100, 440); put(rs, 'p2:F-L', 100, 560);
+      let fightT = null, breaks = 0;
+      for (let i = 0; i < 120 && fightT == null && !rs.over; i++) {
+        const evs = tick(rs);
+        if (evs.some(e => e.t === 'stallBreak')) breaks++;
+        if (evs.some(e => e.t === 'fight')) fightT = rs.t;
+      }
+      return { fightT, breaks };
+    } finally { F.screen = screen; F.stall = stall; }
+  };
+  assert.ok(stall && stall.ms > 0, 'FLANK.stall is on by default');
+  assert.equal(run(false).fightT, null, 'without the breaker the two rows stand 120 apart for 12 s');
+  const r = run(true);
+  assert.ok(r.breaks >= 1, 'a stallBreak event');
+  assert.ok(r.fightT != null && r.fightT <= 10000, 'a fight within 10 s: ' + r.fightT);
+});
+
+test('contact always fights (tuning round 2): an attacking unit in melee contact fights even at bad local odds', () => {
+  const rs = rt(4);
+  only(rs, ['p1:F-L', 'p2:F-L', 'p2:H-L', 'p2:F-C']);
+  rs.islands.forEach(i => { i.rubble = true; });
+  put(rs, 'p1:F-L', 100, 400);
+  put(rs, 'p2:F-L', 100, 470);
+  rs.units.filter(u => u.side === 'p2' && u.id !== 'p2:F-L').forEach((u, i) => put(rs, u.id, 120 + 20 * i, 500));
+  assert.equal(TR._.chargeOk ? TR._.chargeOk(rs, TR.unit(rs, 'p1:F-L'), TR.unit(rs, 'p2:F-L')) : false, false, 'outnumbered locally');
+  const a = TR.flankAction(rs, 'p1:F-L');
+  assert.equal(a.kind, 'fight', JSON.stringify(a));
+});
+
+test('AI.aimHold (tuning round 2): the veteran holds a weapon that reloads before its next plan, then fires it aimed', () => {
+  assert.ok(X.AI.aimHold && X.AI.aimHold.veteran && !X.AI.aimHold.rookie);
+  let man = 0, auto = 0;
+  S.play(1, 'veteran', 'idle', { clockMs: 60000, onEvents(rs, side, inp, evs) { evs.forEach(e => { if (e.t === 'fire' && e.cannon.slice(0, 2) === 'p1') { if (e.auto) auto++; else man++; } }); } });
+  assert.ok(man >= 0.3 * (man + auto) && man >= 3, 'veteran shots are aimed (round 1: ~1 % of them): ' + man + ' aimed / ' + auto + ' automatic');
+});
