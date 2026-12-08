@@ -595,3 +595,335 @@ test('voice 16: the artifact «dictation» backend — partial → interim resul
   assert.deepEqual(e4, ['unsupported']);
   V._.setDict(null);
 });
+
+/* ---------------------------------------------------------------- 5. ADDENDUM 28: «все в атаку», flank shift, «дальше», voice deploy */
+/** the real-time game the screen plays (rs.rt: squad cards, both sides act at any time); dep = still in the deployment */
+function rtBattle(dep) {
+  const rs = TR.create({ seed: 7, rt: true, armies: { p1: 'tokugawa', p2: 'maurya' }, ai: { p1: null, p2: 'veteran' }, human: ['p1'], deployPhase: true });
+  if (dep) return rs;
+  TR.autoDeploy(rs, 'p1'); TR.autoDeploy(rs, 'p2');
+  assert.ok(TR.apply(rs, { kind: 'begin' }).ok);
+  return rs;
+}
+const say = (rs, txt, lang, lane, side) => { const its = V.parse(txt, lang, { names: CTX.names, lane: lane || undefined }); assert.ok(its && its.length, '«' + txt + '» parses'); return { it: its[0], p: V.plan(rs, side || 'p1', its[0]) }; };
+const runP = (rs, p, side) => p.inputs.map(i => { const r = TR.apply(rs, Object.assign({ side: side || 'p1' }, i)); assert.ok(r.ok, JSON.stringify(i) + ' → ' + r.why); return r; });
+// [phrase, lang, held flank | null, expected [[cmd, scope, target, count?]]]
+const A28 = [
+  // 1. everyone attacks (a held flank does not narrow «все»)
+  ['Все в атаку', 'ru', null, [['attack', { all: true }, null]]],
+  ['всем атаковать', 'ru', null, [['attack', { all: true }, null]]],
+  ['все вперёд', 'ru', null, [['advance', { all: true }, null]]],
+  ['в атаку все', 'ru', null, [['attack', { all: true }, null]]],
+  ['все в атаку', 'ru', 'L', [['attack', { all: true }, null]]],
+  ['everyone attack', 'en', null, [['attack', { all: true }, null]]],
+  ['everybody charge', 'en', 'R', [['attack', { all: true }, null]]],
+  // 2. a flank moves over to another lane
+  ['Левый фланг, переходи на правый', 'ru', null, [['shift', { lane: 'L' }, { kind: 'lane', lane: 'R' }]]],
+  ['левый фланг на правый', 'ru', null, [['shift', { lane: 'L' }, { kind: 'lane', lane: 'R' }]]],
+  ['левые — на правый фланг', 'ru', null, [['shift', { lane: 'L' }, { kind: 'lane', lane: 'R' }]]],
+  ['центр, на левый', 'ru', null, [['shift', { lane: 'C' }, { kind: 'lane', lane: 'L' }]]],
+  ['правый фланг, перейди в центр', 'ru', null, [['shift', { lane: 'R' }, { kind: 'lane', lane: 'C' }]]],
+  ['левый фланг к правому', 'ru', null, [['shift', { lane: 'L' }, { kind: 'lane', lane: 'R' }]]],
+  ['на правый фланг', 'ru', 'L', [['shift', { lane: 'L' }, { kind: 'lane', lane: 'R' }]]],
+  ['идите на левый', 'ru', 'C', [['shift', { lane: 'C' }, { kind: 'lane', lane: 'L' }]]],
+  ['правый фланг на левый', 'ru', 'C', [['shift', { lane: 'R' }, { kind: 'lane', lane: 'L' }]]],   // the phrase's flank beats the held one
+  ['лучники в центр', 'ru', 'L', [['shift', { lane: 'L', type: 'archer' }, { kind: 'lane', lane: 'C' }]]],
+  ['left flank, move to the right', 'en', null, [['shift', { lane: 'L' }, { kind: 'lane', lane: 'R' }]]],
+  ['left flank to the right', 'en', null, [['shift', { lane: 'L' }, { kind: 'lane', lane: 'R' }]]],
+  ['shift the left flank to the right', 'en', null, [['shift', { lane: 'L' }, { kind: 'lane', lane: 'R' }]]],
+  ['centre to the left', 'en', null, [['shift', { lane: 'C' }, { kind: 'lane', lane: 'L' }]]],
+  // the place «на правом фланге» / «в центре» is no destination
+  ['лучников на правом фланге в атаку', 'ru', null, [['attack', { lane: 'R', type: 'archer' }, null]]],
+  ['центр в центре стоять', 'ru', null, [['hold', { lane: 'C' }, null]]],
+  // 3. push past the forts (the flank's storm); «вперёд» alone stays the attack
+  ['дальше', 'ru', 'L', [['push', { lane: 'L' }, null]]],
+  ['вперёд дальше', 'ru', 'C', [['push', { lane: 'C' }, null]]],
+  ['проходите дальше', 'ru', 'R', [['push', { lane: 'R' }, null]]],
+  ['идите дальше за замок', 'ru', 'L', [['push', { lane: 'L' }, { kind: 'castle' }]]],
+  ['командую дальше', 'ru', null, [['push', { all: true }, null]]],
+  ['продолжайте', 'ru', null, [['push', { all: true }, null]]],
+  ['левый фланг, дальше', 'ru', null, [['push', { lane: 'L' }, null]]],
+  ['центр, продолжайте', 'ru', 'R', [['push', { lane: 'C' }, null]]],
+  ['вперёд', 'ru', 'C', [['advance', { lane: 'C' }, null]]],
+  ['go further', 'en', 'L', [['push', { lane: 'L' }, null]]],
+  ['keep going', 'en', null, [['push', { all: true }, null]]],
+  ['right flank, carry on', 'en', null, [['push', { lane: 'R' }, null]]],
+  ['continue', 'en', 'C', [['push', { lane: 'C' }, null]]],
+  // 4. voice deploy: the type, the count, the lane (a held flank when none is said; the phrase's lane beats it)
+  ['Деплой лучников на левый фланг', 'ru', null, [['deploy', { type: 'archer' }, { kind: 'lane', lane: 'L' }, 1]]],
+  ['выставь двух копейщиков в центр', 'ru', null, [['deploy', { type: 'foot' }, { kind: 'lane', lane: 'C' }, 2]]],
+  ['пушку на правый', 'ru', null, [['deploy', { type: 'cannon' }, { kind: 'lane', lane: 'R' }, 1]]],
+  ['всадника налево', 'ru', null, [['deploy', { type: 'horse' }, { kind: 'lane', lane: 'L' }, 1]]],
+  ['поставь три лучника направо', 'ru', null, [['deploy', { type: 'archer' }, { kind: 'lane', lane: 'R' }, 3]]],
+  ['выставь 2 гренадера на левый', 'ru', null, [['deploy', { type: 'grenadier' }, { kind: 'lane', lane: 'L' }, 2]]],
+  ['бомбиста в центр', 'ru', null, [['deploy', { type: 'grenadier' }, { kind: 'lane', lane: 'C' }, 1]]],
+  ['орудие на левый фланг', 'ru', 'R', [['deploy', { type: 'cannon' }, { kind: 'lane', lane: 'L' }, 1]]],
+  ['выставь конницу', 'ru', 'R', [['deploy', { type: 'horse' }, { kind: 'lane', lane: 'R' }, 1]]],
+  ['стрелка на правый', 'ru', null, [['deploy', { type: 'archer' }, { kind: 'lane', lane: 'R' }, 1]]],
+  ['пехотинца в центр', 'ru', null, [['deploy', { type: 'foot' }, { kind: 'lane', lane: 'C' }, 1]]],
+  ['кавалерию налево', 'ru', null, [['deploy', { type: 'horse' }, { kind: 'lane', lane: 'L' }, 1]]],
+  ['deploy archers left', 'en', null, [['deploy', { type: 'archer' }, { kind: 'lane', lane: 'L' }, 1]]],
+  ['deploy two spearmen in the centre', 'en', null, [['deploy', { type: 'foot' }, { kind: 'lane', lane: 'C' }, 2]]],
+  ['place a cannon on the right', 'en', null, [['deploy', { type: 'cannon' }, { kind: 'lane', lane: 'R' }, 1]]],
+  ['cannon to the right', 'en', null, [['deploy', { type: 'cannon' }, { kind: 'lane', lane: 'R' }, 1]]],
+  ['deploy 3 riders right', 'en', null, [['deploy', { type: 'horse' }, { kind: 'lane', lane: 'R' }, 3]]],
+  ['deploy a cavalry to the left', 'en', 'C', [['deploy', { type: 'horse' }, { kind: 'lane', lane: 'L' }, 1]]],
+  ['deploy a grenadier', 'en', 'L', [['deploy', { type: 'grenadier' }, { kind: 'lane', lane: 'L' }, 1]]],
+  ['deploy foot', 'en', null, [['deploy', { type: 'foot' }, { kind: 'lane', lane: 'C' }, 1]]],
+];
+test('voice 17 (ADDENDUM 28): the parser — «все в атаку», «левый фланг на правый», «дальше», «выставь двух копейщиков в центр», RU + EN, held flank vs the flank said', () => {
+  for (const [t, lang, held, want] of A28) {
+    const got = V.parse(t, lang, { names: CTX.names, lane: held || undefined });
+    assert.deepEqual(got && got.map(i => i.count ? [i.cmd, i.scope, i.target || null, i.count] : [i.cmd, i.scope, i.target || null]), want, (held || '-') + ' «' + t + '»');
+  }
+  // a lone destination without troops (no flank said, none held) is nobody's order; chatter stays chatter
+  assert.equal(V.parse('на правый', 'ru', CTX), null);
+  assert.equal(V.parse('он пошёл на правый берег реки и смотрел вдаль', 'ru', CTX), null);
+  // the old orders are unchanged: «пушки пли», «отмена приказа», "cancel"
+  assert.deepEqual(brief(V.parse('пушки пли', 'ru', CTX)), [['bombard', { type: 'cannon' }, null]]);
+  assert.deepEqual(brief(V.parse('отмена приказа', 'ru', CTX)), [['stop', { all: true }, null]]);
+  assert.deepEqual(brief(V.parse('cancel', 'en', CTX)), [['stop', { all: true }, null]]);
+});
+
+test('voice 18 (ADDENDUM 28): «все в атаку» / "everyone attack" → the attack on all three flanks of the real engine', () => {
+  for (const [t, lang, held] of [['Все в атаку', 'ru'], ['всем атаковать', 'ru'], ['все вперёд', 'ru'], ['в атаку все', 'ru'], ['все в атаку', 'ru', 'L'], ['everyone attack', 'en'], ['everybody charge', 'en', 'R']]) {
+    const rs = rtBattle();
+    runP(rs, V.flankPlan(rs, 'p1', 'all', 'hold'));
+    assert.ok(['L', 'C', 'R'].every(l => rs.flank.p1[l].cmd === 'hold'));
+    const { p } = say(rs, t, lang, held);
+    assert.deepEqual(p.inputs, [{ kind: 'flank', lane: 'all', cmd: 'attack' }], t);
+    runP(rs, p);
+    assert.ok(['L', 'C', 'R'].every(l => rs.flank.p1[l].cmd === 'attack'), t + ': every flank attacks');
+  }
+});
+
+test('voice 19 (ADDENDUM 28): «левый фланг, переходи на правый» → the engine flank cmd shift: the free mobile figures join MY right lane (guns stay), the flank keeps its command; every pair; p2 mirrored', () => {
+  const mob = (rs, side, w) => rs.units.filter(u => u.side === side && u.hp > 0 && u.placed !== false && u.wing === w && u.type !== 'cannon' && u.type !== 'gunner').map(u => u.id);
+  for (const [t, lang, held, from, to] of [
+    ['Левый фланг, переходи на правый', 'ru', null, 'L', 'R'], ['левый фланг на правый', 'ru', null, 'L', 'R'], ['левые — на правый фланг', 'ru', null, 'L', 'R'],
+    ['центр, на левый', 'ru', null, 'C', 'L'], ['правый фланг, перейди в центр', 'ru', null, 'R', 'C'], ['на правый фланг', 'ru', 'C', 'C', 'R'],
+    ['правый фланг на левый', 'ru', 'C', 'R', 'L'], ['left flank, move to the right', 'en', null, 'L', 'R'], ['centre to the left', 'en', null, 'C', 'L']]) {
+    const rs = rtBattle();
+    const movers = mob(rs, 'p1', from), guns = rs.units.filter(u => u.side === 'p1' && u.wing === from && (u.type === 'cannon' || u.type === 'gunner')).map(u => u.id);
+    const cmd0 = rs.flank.p1[from].cmd;
+    const { p } = say(rs, t, lang, held);
+    assert.deepEqual(p.inputs, [{ kind: 'flank', lane: from, cmd: 'shift', to }], t);
+    assert.deepEqual(p.ids.slice().sort(), movers.slice().sort(), t + ': the free mobile figures');
+    const ev = runP(rs, p)[0].events.filter(e => e.t === 'shift');
+    assert.equal(ev.length, 1); assert.equal(ev[0].lane, from); assert.equal(ev[0].to, to); assert.deepEqual(ev[0].ids.slice().sort(), movers.slice().sort());
+    movers.forEach(id => assert.equal(TR.unit(rs, id).wing, to, t + ': ' + id + ' joined ' + to));
+    guns.forEach(id => assert.equal(TR.unit(rs, id).wing, from, t + ': ' + id + ' (a gun) stays'));
+    assert.equal(rs.flank.p1[from].cmd, cmd0, 'the flank keeps its command for what stays');
+    assert.deepEqual(mob(rs, 'p1', from), [], 'nobody mobile left on ' + from);
+    assert.ok(/Left flank|Centre|Right flank|Левый|Центр|Правый/.test(p.label));
+  }
+  // the engine validates: one flank (not 'all'), another lane, never during the deployment; the input is logged and replays
+  const rs = rtBattle();
+  assert.equal(TR.check(rs, { kind: 'flank', side: 'p1', lane: 'all', cmd: 'shift', to: 'R' }), 'lane');
+  assert.equal(TR.check(rs, { kind: 'flank', side: 'p1', lane: 'L', cmd: 'shift', to: 'L' }), 'to');
+  assert.equal(TR.check(rs, { kind: 'flank', side: 'p1', lane: 'L', cmd: 'shift' }), 'to');
+  assert.equal(TR.check(rs, { kind: 'flank', side: 'p1', lane: 'L', cmd: 'shift', to: 'X' }), 'to');
+  assert.equal(TR.check(rtBattle(true), { kind: 'flank', side: 'p1', lane: 'L', cmd: 'shift', to: 'R' }), 'phase');
+  assert.ok(TR.FLANK_CMDS.indexOf('shift') < 0, 'not a lasting flank command (the strip and its menu are unchanged)');
+  runP(rs, say(rs, 'левый фланг на правый', 'ru').p);
+  for (let i = 0; i < 5; i++) TR.apply(rs, { kind: 'tick', ms: BASE.data.TREASURE_V8.TIME.stepMs });
+  const re = TR.replay(rs.cfg, rs.log);
+  assert.equal(TR.hash(re), TR.hash(rs), 'replays');
+  // «все на левый»: the centre and the right join the left; nobody free → no order
+  const ra = rtBattle(), pa = say(ra, 'все на левый', 'ru').p;
+  assert.deepEqual(pa.inputs, [{ kind: 'flank', lane: 'C', cmd: 'shift', to: 'L' }, { kind: 'flank', lane: 'R', cmd: 'shift', to: 'L' }]);
+  runP(ra, pa);
+  assert.equal(say(ra, 'центр на левый', 'ru').p.why, 'none', 'the centre has no free mobile figure left');
+  // a part of a flank («лучники в центр»): personal moves into that lane
+  const rb = rtBattle(), pb = say(rb, 'лучники в центр', 'ru', 'L').p;
+  assert.ok(pb.inputs.length === 1 && pb.inputs[0].kind === 'order' && pb.inputs[0].to.x >= 200 && pb.inputs[0].to.x <= 400, JSON.stringify(pb.inputs));
+  assert.ok(pb.ids.every(id => TR.unit(rb, id).type === 'archer'));
+  // p2 speaks from his end of the field: his left is the engine's right
+  const r2 = rtBattle(), p2 = say(r2, 'левый фланг на правый', 'ru', null, 'p2').p;
+  assert.deepEqual(p2.inputs, [{ kind: 'flank', lane: 'R', cmd: 'shift', to: 'L' }]);
+  runP(r2, p2, 'p2');
+  assert.deepEqual(mob(r2, 'p2', 'R'), []);
+});
+
+test('voice 20 (ADDENDUM 28): «дальше» / «продолжайте» / "go further" → the flank storm (past the forts, objective = the enemy structure); «вперёд» with a flank = attack', () => {
+  for (const [t, lang, held, lane] of [['дальше', 'ru', 'L', 'L'], ['вперёд дальше', 'ru', 'C', 'C'], ['проходите дальше', 'ru', 'R', 'R'], ['идите дальше за замок', 'ru', 'L', 'L'],
+    ['командую дальше', 'ru', null, 'all'], ['продолжайте', 'ru', null, 'all'], ['левый фланг, дальше', 'ru', 'R', 'L'], ['центр, продолжайте', 'ru', 'R', 'C'],
+    ['go further', 'en', 'L', 'L'], ['keep going', 'en', null, 'all'], ['right flank, carry on', 'en', null, 'R']]) {
+    const rs = rtBattle();
+    const { p } = say(rs, t, lang, held);
+    assert.deepEqual(p.inputs, [{ kind: 'flank', lane, cmd: 'storm' }], t);
+    runP(rs, p);
+    (lane === 'all' ? ['L', 'C', 'R'] : [lane]).forEach(l => {
+      assert.equal(rs.flank.p1[l].cmd, 'storm', t);
+      assert.ok(/^(gate|camp|fort):/.test(rs.flank.p1[l].objective || ''), t + ': objective ' + rs.flank.p1[l].objective);
+    });
+  }
+  const rs = rtBattle();
+  assert.deepEqual(say(rs, 'вперёд', 'ru', 'C').p.inputs, [{ kind: 'flank', lane: 'C', cmd: 'attack' }]);
+  // without the engine's flank input: personal orders on the enemy Camp
+  const e = V.plan(rs, 'p1', V.parse('левый фланг дальше', 'ru', CTX)[0], EMU);
+  assert.ok(e.inputs.length && e.inputs.every(i => (i.target || '') === 'camp:p2'), JSON.stringify(e.inputs));
+});
+
+test('voice 21 (ADDENDUM 28): voice deploy in the battle → elixir cards on the lane\'s third of MY zone (melee front row, archers / cannons back row); counts, caps and the cards\' refusals', () => {
+  const D = BASE.data.TREASURE_V8.DEPLOY, front = D.rows * D.cell - D.cell / 2, back = D.cell / 2;
+  const freeIn = (rs, l) => TR.deployCells(rs, 'p1').filter(c => c.free && TR.laneOf(c.x) === l);
+  for (const [t, lang, held, type, l] of [['Деплой лучников на левый фланг', 'ru', null, 'archer', 'L'], ['пушку на правый', 'ru', null, 'cannon', 'R'], ['всадника налево', 'ru', null, 'horse', 'L'],
+    ['бомбиста в центр', 'ru', null, 'grenadier', 'C'], ['выставь конницу', 'ru', 'R', 'horse', 'R'], ['deploy archers left', 'en', null, 'archer', 'L'],
+    ['place a cannon on the right', 'en', null, 'cannon', 'R'], ['deploy a grenadier', 'en', 'L', 'grenadier', 'L'], ['пушку на левый', 'ru', 'R', 'cannon', 'L']]) {
+    const rs = rtBattle(); rs.elixir.p1 = 10;
+    const cells = freeIn(rs, l), ys = cells.map(c => c.y), want = type === 'archer' || type === 'cannon' ? Math.min.apply(null, ys) : Math.max.apply(null, ys);
+    const { p } = say(rs, t, lang, held);
+    assert.equal(p.inputs.length, 1, t);
+    const b = p.inputs[0];
+    assert.equal(b.kind, 'buy'); assert.equal(b.unit, type); assert.equal(b.pay, 'elixir');
+    assert.equal(TR.laneOf(b.x), l, t + ': in that lane'); assert.equal(b.y, want, t + ': row'); assert.ok(cells.some(c => c.x === b.x && c.y === b.y), t + ': a free cell');
+    const ev = runP(rs, p)[0].events.filter(e => e.t === 'buy')[0];
+    assert.equal(ev.unit, type); assert.equal(ev.lane, l); assert.equal(TR.unit(rs, ev.id).wing, l);
+  }
+  assert.ok(back < front);
+  // «двух копейщиков» = one squad card (SQUAD.foot = 2); «три лучника» = three cards, cut by the elixir / the per-type cap
+  let rs = rtBattle(); rs.elixir.p1 = 10;
+  let r = say(rs, 'выставь двух копейщиков в центр', 'ru').p;
+  assert.equal(r.inputs.length, Math.ceil(2 / TR.squadN(rs, 'foot')));
+  const bev = runP(rs, r)[0].events.filter(e => e.t === 'buy')[0];
+  assert.equal(bev.n, 2); bev.ids.forEach(id => assert.equal(TR.laneOf(TR.unit(rs, id).x), 'C'));
+  rs = rtBattle(); rs.elixir.p1 = 6;
+  r = say(rs, 'поставь три лучника направо', 'ru').p;
+  assert.equal(r.inputs.length, 2, 'the elixir pays for two (3 each)');
+  assert.notDeepEqual([r.inputs[0].x, r.inputs[0].y], [r.inputs[1].x, r.inputs[1].y], 'two different cells');
+  runP(rs, r); assert.ok(rs.elixir.p1 < 1);
+  rs = rtBattle(); rs.elixir.p1 = 40;
+  r = say(rs, 'deploy 3 riders right', 'en').p;
+  const room = BASE.data.TREASURE_V8.CAPS.type.horse - rs.units.filter(u => u.side === 'p1' && u.type === 'horse' && u.placed !== false && u.hp > 0).length;
+  assert.equal(r.inputs.length, Math.min(3, room), 'capped by the per-type cap');
+  // refusals: the same reason the cards give (tr.reject.*), nothing applied
+  rs = rtBattle(); rs.elixir.p1 = 0;
+  r = say(rs, 'пушку на правый', 'ru').p;
+  assert.deepEqual(r.inputs, []); assert.equal(r.why, 'elixir'); assert.equal(r.msg, 'tr.reject.elixir');
+  BASE.setLang('ru'); assert.equal(BASE.t(r.msg), 'Не хватает эликсира');
+  rs = rtBattle(); rs.elixir.p1 = 40;
+  while (rs.units.filter(u => u.side === 'p1' && u.type === 'cannon' && u.hp > 0).length < BASE.data.TREASURE_V8.CAPS.cannons) runP(rs, say(rs, 'пушку на правый', 'ru').p);
+  r = say(rs, 'cannon to the right', 'en').p;
+  assert.equal(r.why, 'cannonCap'); assert.equal(r.msg, 'tr.reject.cannonCap');
+  // p2: his left = the engine's right, his zone at the top
+  rs = rtBattle(); rs.elixir.p2 = 10;
+  r = say(rs, 'лучника налево', 'ru', null, 'p2').p;
+  assert.equal(r.inputs.length, 1); assert.equal(TR.laneOf(r.inputs[0].x), 'R'); assert.equal(r.inputs[0].y, 1000 - back);
+  runP(rs, r, 'p2');
+});
+
+test('voice 22 (ADDENDUM 28): voice deploy during the deployment → the hand\'s figures of that type placed on that lane (through api.place); none left → «Все такие уже на поле»', () => {
+  const D = BASE.data.TREASURE_V8.DEPLOY, front = D.rows * D.cell - D.cell / 2, back = D.cell / 2;
+  let rs = rtBattle(true);
+  let r = say(rs, 'лучника на левый фланг', 'ru').p;
+  assert.equal(r.inputs.length, 1); assert.equal(r.inputs[0].kind, 'place');
+  assert.equal(TR.unit(rs, r.inputs[0].id).type, 'archer'); assert.equal(TR.laneOf(r.inputs[0].x), 'L'); assert.equal(r.inputs[0].y, back);
+  runP(rs, r);
+  assert.equal(TR.unit(rs, r.inputs[0].id).placed, true); assert.equal(TR.unit(rs, r.inputs[0].id).wing, 'L');
+  r = say(rs, 'выставь двух копейщиков в центр', 'ru').p;
+  assert.equal(r.inputs.length, 2);
+  r.inputs.forEach(i => { assert.equal(TR.unit(rs, i.id).type, 'foot'); assert.equal(TR.laneOf(i.x), 'C'); assert.equal(i.y, front); });
+  assert.notEqual(r.inputs[0].x, r.inputs[1].x);
+  runP(rs, r);
+  r = say(rs, 'deploy a cannon to the right', 'en').p;
+  assert.equal(r.inputs.length, 1); runP(rs, r);
+  const cn = TR.unit(rs, r.inputs[0].id);
+  assert.equal(cn.type, 'cannon'); assert.equal(TR.laneOf(cn.x), 'R');
+  // every grenadier of the hand placed → the deploy strip's line
+  while (TR.hand(rs, 'p1').grenadier > 0) runP(rs, say(rs, 'гренадера налево', 'ru').p);
+  r = say(rs, 'гренадера налево', 'ru').p;
+  assert.deepEqual(r.inputs, []); assert.equal(r.msg, 'tr.dep.none');
+  // execute: the placement goes through the screen's api.place (depPlaceAt there), other inputs through api.apply
+  rs = rtBattle(true);
+  const placed = [], applied = [];
+  const ex = V.execute({ rs: () => rs, side: 'p1', apply: (i) => { applied.push(i); return { ok: true }; },
+    place: (id, x, y) => { placed.push([id, x, y]); return TR.place(rs, 'p1', id, x, y); } }, V.parse('всадника налево', 'ru', CTX)[0]);
+  assert.equal(ex.applied, 1); assert.equal(applied.length, 0); assert.equal(placed.length, 1);
+  assert.equal(TR.unit(rs, placed[0][0]).type, 'horse'); assert.equal(TR.unit(rs, placed[0][0]).placed, true);
+});
+
+/** one final result at index idx (the browser keeps the earlier ones in results[0 … idx - 1]) */
+const fin = (text, idx) => { const results = []; const r = [{ transcript: text, confidence: 0.9 }]; r.isFinal = true; results[idx] = r; for (let k = 0; k < idx; k++) results[k] = results[k] || Object.assign([{ transcript: '' }], { isFinal: true }); return { resultIndex: idx, results }; };
+test('voice 23 (ADDENDUM 28): the recognizer keeps listening in the deployment — a deploy order runs there, other orders wait for the battle; a refused deploy toasts the card\'s reason', () => {
+  const dom = SHIM.install({ width: 390, height: 844 });
+  const store = { 'bc1.voice': 'on' }; global.localStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } };
+  BASE.setLang('ru');
+  let rs = rtBattle(true);
+  const toasts = [], placed = [], applied = [];
+  const root = dom.document.createElement('div'); dom.document.body.appendChild(root);
+  const R = fakeRec();
+  const api = { rs: () => rs, side: 'p1', apply: (i) => { applied.push(i); return TR.apply(rs, Object.assign({ side: 'p1' }, i)); }, toast: t => toasts.push(t),
+    place: (id, x, y) => { placed.push(id); return TR.place(rs, 'p1', id, x, y); }, lang: () => 'ru', root, box: root, Recognition: R,
+    paused: (dep) => rs.phase === 'deploy' && !dep };
+  try {
+    V.attach(api);
+    assert.equal(R.made.length, 1, 'the remembered mic starts in the deployment too');
+    const rec = R.made[0]; rec.onstart();
+    rec.onresult(fin('левый фланг стоять', 0));
+    assert.equal(applied.length + placed.length, 0, 'not a deploy order: waits for the battle');
+    rec.onresult(fin('лучника на левый фланг', 1));
+    assert.equal(placed.length, 1); assert.equal(TR.unit(rs, placed[0]).type, 'archer');
+    // the battle: no elixir → the card's line in a toast and the caption
+    rs = rtBattle(); rs.elixir.p1 = 0;
+    rec.onresult(fin('пушку на правый', 2));
+    assert.deepEqual(toasts, ['Не хватает эликсира']);
+    assert.equal(root.querySelector('[data-testid="vc-cap"]').textContent, 'Не хватает эликсира');
+    rs.elixir.p1 = 10;
+    rec.onresult(fin('пушку на правый', 3));
+    assert.equal(applied.filter(i => i.kind === 'buy' && i.unit === 'cannon').length, 1);
+  } finally { V.detach(); dom.restore(); delete global.localStorage; }
+});
+
+function screenNs(log) {
+  const G = Object.assign({}, BASE);
+  G.art8 = require(path.join(ROOT, 'js/art-treasure.js')).art8;
+  G.lines = require(path.join(ROOT, 'js/data-lines.js')).lines;
+  G.app = { settings: {}, progress: { hints: { treasureHowto2: true, treasureHowto: true } }, sound() {}, haptic() {}, toast(t) { log.toasts.push(t); },
+    reducedMotion: () => true, speed: () => 'instant', saveProgress() {}, go() {} };
+  G.ui = { h: SHIM.h, T: (k, v) => { BASE.setLang('ru'); return BASE.t(k, v); }, lang: () => 'ru', icon: () => SHIM.h('i') };
+  G.match = { finishTreasure() {} };
+  return G;
+}
+test('voice 24 (ADDENDUM 28): the battle screen — in the deployment «лучника на левый фланг» places an archer of the hand on the left third (depPlaceAt); in the battle «левый фланг на правый» → the engine shift and the toast «Левый фланг переходит: Правый фланг»', () => {
+  const dom = SHIM.install({ width: 390, height: 844 });
+  const log = { toasts: [] };
+  const G = screenNs(log);
+  const Rec = fakeRec();
+  dom.window.webkitSpeechRecognition = Rec; global.window.webkitSpeechRecognition = Rec;
+  G.voice = fresh('js/voice.js', 'voice', G);
+  const UI = fresh('js/ui-treasure.js', 'treasureui', G);
+  const X = UI._;
+  let t = 1000; X.setClock(() => t);
+  const store = { 'bc1.voice': 'on' }; global.localStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
+  const el = dom.document.createElement('div'); dom.document.body.appendChild(el);
+  try {
+    const rs = rtBattle(true); TR.autoDeploy(rs, 'p2');
+    UI.screen.mount(el, { rs, meta: { opponent: 'veteran' } });
+    let S = X.S();
+    assert.equal(S.phase, 'deploy');
+    assert.ok(Rec.made.length >= 1, 'the remembered mic listens in the deployment');
+    let r = Rec.made[Rec.made.length - 1]; r.onstart();
+    const hand0 = TR.hand(S.rs, 'p1').archer;
+    r.onresult(result([[['лучника на левый фланг'], true]]));
+    assert.equal(TR.hand(S.rs, 'p1').archer, hand0 - 1, 'one archer left the hand');
+    const a = S.rs.units.filter(u => u.side === 'p1' && u.type === 'archer' && u.placed !== false);
+    assert.equal(a.length, 1); assert.equal(TR.laneOf(a[0].x), 'L'); assert.equal(a[0].y, BASE.data.TREASURE_V8.DEPLOY.cell / 2, 'the back row');
+    // a flank order waits for the battle
+    r.onresult(result([[['лучника на левый фланг'], true], [['левый фланг стоять'], true]]));
+    assert.ok(!S.rs.log.some(i => i.kind === 'flank'));
+    UI.screen.unmount();
+    // the battle: the shift goes out through act(), the engine's shift event toasts
+    const rs2 = rtBattle();
+    UI.screen.mount(el, { rs: rs2, meta: { opponent: 'veteran' } });
+    S = X.S();
+    r = Rec.made[Rec.made.length - 1]; r.onstart();
+    log.toasts.length = 0;
+    r.onresult(result([[['левый фланг на правый'], true]]));
+    assert.ok(S.rs.log.some(i => i.kind === 'flank' && i.cmd === 'shift' && i.lane === 'L' && i.to === 'R'), 'the engine got the shift');
+    assert.ok(S.rs.units.filter(u => u.side === 'p1' && u.wing === 'L').every(u => u.type === 'cannon' || u.type === 'gunner'));
+    const said = log.toasts.concat([el.textContent || '']).join(' | ');
+    assert.ok(/Левый фланг переходит: Правый фланг/.test(said), said.slice(0, 300));
+    UI.screen.unmount();
+  } finally { try { UI.screen.unmount(); } catch (e) { /* done */ } X.setClock(null); delete global.localStorage; dom.restore(); }
+});
