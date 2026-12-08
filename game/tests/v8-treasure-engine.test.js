@@ -167,10 +167,10 @@ test('rejects: every why the engine can give', () => {
   ['budget', 'crew', 'elixir'].forEach(w => assert.ok(TR.WHYS.indexOf(w) >= 0));
 });
 
-test('manual action budget: move 1 rider, 2 infantry, 1 archer per turn; over-budget is rejected; stop frees it; cannons never move', () => {
+test('manual action budget: move 2 riders, 2 infantry, 1 archer per turn; over-budget is rejected; stop frees it; cannons never move', () => {
   const rs = fresh(37);
   const b0 = TR.budget(rs, 'p1');
-  assert.deepEqual([b0.move.horse.cap, b0.move.foot.cap, b0.move.archer.cap], [1, 2, 1]);
+  assert.deepEqual([b0.move.horse.cap, b0.move.foot.cap, b0.move.archer.cap], [2, 2, 1]); // ADDENDUM 20 judge: horse 1 → 2
   assert.deepEqual(b0.fire, { cannon: 1, archer: 1 });
   // two infantry are fine; a third is over budget
   ok(rs, { kind: 'order', ids: ['p1:F-L'], to: { x: 90, y: 300 } });
@@ -180,9 +180,10 @@ test('manual action budget: move 1 rider, 2 infantry, 1 archer per turn; over-bu
   assert.equal(TR.canAct(rs, 'p1:F-CR'), false);
   assert.equal(TR.canAct(rs, 'p1:F-L'), true, 're-ordering an already-moved unit is free');
   ok(rs, { kind: 'order', ids: ['p1:F-L'], to: { x: 95, y: 320 } }); // re-order: still free
-  // one rider, one archer
+  // two riders, one archer
   ok(rs, { kind: 'order', ids: ['p1:H-L'], to: { x: 120, y: 300 } });
-  assert.equal(why(rs, { kind: 'order', ids: ['p1:H-CL'], to: { x: 300, y: 300 } }), 'budget');
+  ok(rs, { kind: 'order', ids: ['p1:H-CL'], to: { x: 300, y: 300 } });
+  assert.equal(why(rs, { kind: 'order', ids: ['p1:H-CR'], to: { x: 420, y: 300 } }), 'budget');
   ok(rs, { kind: 'order', ids: ['p1:A-L'], to: { x: 210, y: 300 } });
   assert.equal(why(rs, { kind: 'order', ids: ['p1:A-R'], to: { x: 390, y: 300 } }), 'budget');
   // stop frees the budget again

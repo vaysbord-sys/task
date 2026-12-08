@@ -40,11 +40,11 @@ test('HP model: a cannonball takes ½ of a footman, ⅓ of a horse, ½ of an arc
   assert.equal(frac('cannon', 'general'), 0.25);
   assert.equal(frac('cannon', 'grenadier'), 0.25);
   ['foot', 'horse', 'archer', 'general', 'grenadier', 'gunner', 'cannon'].forEach(t => assert.ok(TR.dmgPts('cannon', t) < TR.hpMax(t), t + ' survives one ball'));
-  // the same 100-point scale for melee and arrows: today's hit counts kept (foot 1, rider / grenadier 2, General 3)
+  // the same 100-point scale for melee and arrows: foot 1, rider / grenadier 2, General 2 (ADDENDUM 20 judge: melee general 34 → 50)
   assert.equal(TR.hitsToKill('melee', 'foot'), 1);
   assert.equal(TR.hitsToKill('melee', 'horse'), 2);
   assert.equal(TR.hitsToKill('melee', 'grenadier'), 2);
-  assert.equal(TR.hitsToKill('melee', 'general'), 3);
+  assert.equal(TR.hitsToKill('melee', 'general'), 2);
   assert.equal(TR.hitsToKill('cannon', 'foot'), 2);
   assert.equal(TR.hitsToKill('cannon', 'horse'), 3);
   assert.equal(TR.hitsToKill('cannon', 'general'), 4);

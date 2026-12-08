@@ -1,7 +1,7 @@
 'use strict';
 /* V8 «Сокровища» / Treasure — combat (js/treasure.js): the d20 bonus table, exact odds (400-cell enumeration), nat 20 / nat 1 /
    clash, casualties 1 + floor(m / 5) capped at 4, the narrow-win cost; one figure = one unit: riders (2 hits, power 2 in the
-   open) and the spear wall, riders count 1 at gates and the Camp, the gate cap, terrain (the Camp loses its bonus at SUDDEN),
+   open) and the spear wall, riders count POWER.riderBlocked (1.5 since the ADDENDUM 20 judge) at gates and the Camp, the gate cap, terrain (the Camp loses its bonus at SUDDEN),
    joiners; every fight event carries both sides in full for the dice animation (units with art and power, force, bonus,
    terrain, the individual d20 roll and total, the result); the kill bounty; a cart destroyed in melee offloads its 4
    passengers; a gate win (enter, capture, the far guards surrender), the walk-in into an empty fort, and retreat. */
@@ -70,13 +70,13 @@ test('fight events: both sides in full for the dice (units, force, bonus, terrai
   assert.ok(narrow > 0);
 });
 
-test('riders: 2 hits, one figure; power 2 in the open; the spear wall (≥ 3 foot defending in the open) blocks them to 1', () => {
+test('riders: 2 hits, one figure; power 2 in the open; the spear wall (≥ 3 foot defending in the open) blocks them to POWER.riderBlocked', () => {
   const rs = fresh(1);
   only(rs, ['p1:H-CL', 'p2:F-L', 'p2:F-CR', 'p2:F-R']);
   put(rs, 'p1:H-CL', 300, 400); put(rs, 'p2:F-CR', 300, 460); put(rs, 'p2:F-L', 240, 480); put(rs, 'p2:F-R', 360, 480);
   assert.equal(TR.men(TR.unit(rs, 'p1:H-CL')), 1);
   let pv = TR.preview(rs, 'p1:H-CL', 'p2:F-CR');
-  assert.equal(pv.spear, true); assert.equal(pv.aF, 1); assert.equal(pv.dF, 3);
+  assert.equal(pv.spear, true); assert.equal(pv.aF, X.POWER.riderBlocked); assert.equal(pv.dF, 3);
   put(rs, 'p2:F-L', 30, 900); put(rs, 'p2:F-R', 570, 900);
   pv = TR.preview(rs, 'p1:H-CL', 'p2:F-CR');
   assert.equal(pv.spear, false); assert.equal(pv.aF, 2); assert.equal(pv.dF, 1);
@@ -90,7 +90,7 @@ test('gates: an enemy-held fort is defended by its holders, the gate cap, terrai
   const g = big.gates.p1;
   put(rs, 'p1:H-L', g.x, g.y - 60);
   let pv = TR.preview(rs, 'p1:H-L', 'gate:big');
-  assert.equal(pv.aF, 1); assert.ok(pv.dF >= 2); assert.equal(pv.terrain, X.TERRAIN.big); assert.equal(pv.gate, true);
+  assert.equal(pv.aF, X.POWER.riderBlocked); assert.ok(pv.dF >= 2); assert.equal(pv.terrain, X.TERRAIN.big); assert.equal(pv.gate, true);
   const w = TR.island(rs, 'w'); w.owner = 'p2'; put(rs, 'p2:F-L', w.x, w.y);
   put(rs, 'p1:H-L', w.gates.p1.x, w.gates.p1.y - 60);
   pv = TR.preview(rs, 'p1:H-L', 'gate:w');
@@ -104,13 +104,13 @@ test('gates: an enemy-held fort is defended by its holders, the gate cap, terrai
   assert.ok(p2.aF <= X.CAP.gate);
 });
 
-test('the Camp: the General + helpers, riders count 1, camp terrain until SUDDEN, then campLate', () => {
+test('the Camp: the General + helpers, riders count POWER.riderBlocked, camp terrain until SUDDEN, then campLate', () => {
   const rs = fresh(3);
   only(rs, ['p1:H-L', 'p2:CN-L']);
   const cp = rs.camps.p2;
   put(rs, 'p1:H-L', cp.x, cp.y - 70);
   let pv = TR.preview(rs, 'p1:H-L', 'camp:p2');
-  assert.equal(pv.aF, 1); assert.equal(pv.dF, X.POWER.general); assert.equal(pv.terrain, X.TERRAIN.camp);
+  assert.equal(pv.aF, X.POWER.riderBlocked); assert.equal(pv.dF, X.POWER.general); assert.equal(pv.terrain, X.TERRAIN.camp);
   rs.round = X.TURNS.sudden;
   pv = TR.preview(rs, 'p1:H-L', 'camp:p2');
   assert.equal(pv.terrain, X.TERRAIN.campLate);

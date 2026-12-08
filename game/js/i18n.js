@@ -1645,7 +1645,7 @@
     ['tr.moment.underdog', 'won against the odds', 'победил вопреки шансам'],
     ['tr.moment.nat20', 'rolled a natural 20', 'выбросил двадцать'],
     ['tr.howto.title', 'How to play BASH BATTLE', 'Как играть в BASH BATTLE'],
-    ['tr.howto.1', 'Each turn: move 1 rider, 2 foot, 1 archer.', 'За ход: 1 всадник, 2 пехоты, 1 лучник.'],
+    ['tr.howto.1', 'Each turn: move 2 riders, 2 foot, 1 archer.', 'За ход: 2 всадника, 2 пехоты, 1 лучник.'],
     ['tr.howto.2', 'Walk into a castle: the gold rides home.', 'Зайди в замок: золото едет домой.'],
     ['tr.howto.3', 'Gold and elixir buy troops. Kills pay a bounty.', 'Золото и эликсир — на войска. За победы — награда.'],
     ['tr.howto.4', 'Cannon and archer each fire one shot a turn.', 'Пушка и лучник бьют по разу за ход.'],
