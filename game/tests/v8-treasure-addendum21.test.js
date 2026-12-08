@@ -24,7 +24,8 @@ test('knobs: budget off, lanes, hold, time, speeds (units / s), fight period, re
   assert.deepEqual(X.LANES, { L: 100, C: 300, R: 500 });
   assert.ok(X.HOLD.ms >= 6000 && X.HOLD.ms <= 10000 && X.HOLD.turns >= 1);
   assert.equal(X.TIME.stepMs, 100);
-  assert.ok(X.TIME.capMs > X.TIME.clockMs && X.TIME.capMs <= 400000);
+  // ADDENDUM 27 B: the cap leaves room for the two 1-minute overtimes (5:00 + 2 × 1:00 + slack)
+  assert.ok(X.TIME.capMs > X.TIME.clockMs + 2 * X.STRUCT.ot.ms && X.TIME.capMs <= X.TIME.clockMs + 2 * X.STRUCT.ot.ms + 60000);
   ['horse', 'foot', 'archer', 'grenadier', 'cannon'].forEach(t => assert.ok(X.SPEED[t] > 0, t));
   assert.ok(X.SPEED.horse > X.SPEED.foot && X.SPEED.foot > X.SPEED.cannon);
   assert.ok(X.FIGHT.periodMs > 0 && X.ARCHER.reloadMs > 0 && X.CANNON.reloadMs > X.ARCHER.reloadMs);
@@ -127,14 +128,16 @@ test('buy at a dropped cell: snapped into the own deploy zone (rows 1–3), else
   assert.equal(why(rs, { kind: 'buy', unit: 'foot', side: 'p2', x: 300, y: 100 }), 'zone', 'p2 deploys at the top');
   let ev = ok(rs, { kind: 'buy', unit: 'foot', x: 560, y: 10 });
   let b = ev.find(e => e.t === 'buy');
-  assert.deepEqual([b.x, b.y, b.lane], [550, 25, 'R']);
+  // ADDENDUM 27 B: the corner cell (550, 25) is the right tower's — the drop lands on the nearest free cell of that wing
+  assert.notDeepEqual([b.x, b.y], [550, 25]);
+  assert.ok(Math.hypot(b.x - 560, b.y - 10) <= 100 && b.lane === 'R', JSON.stringify(b));
   const u = TR.unit(rs, b.id);
-  assert.deepEqual([u.x, u.y, u.wing], [550, 25, 'R']);
+  assert.deepEqual([u.x, u.y, u.wing], [b.x, b.y, 'R']);
   // a taken cell (the right cannon's) → the nearest free cell
   ev = ok(rs, { kind: 'buy', unit: 'foot', x: 550, y: 125 });
   b = ev.find(e => e.t === 'buy');
   assert.notDeepEqual([b.x, b.y], [550, 125]);
-  assert.ok(Math.hypot(b.x - 550, b.y - 125) <= 75);
+  assert.ok(Math.hypot(b.x - 550, b.y - 125) <= 150, JSON.stringify(b));   // ADDENDUM 27 B: (550, 25) is the tower's — the free ring is wider
   // p2 mirrored
   ev = ok(rs, { kind: 'buy', unit: 'horse', side: 'p2', x: 290, y: 880 });
   b = ev.find(e => e.t === 'buy');
@@ -309,10 +312,10 @@ test('reach(): tile-cell centres within ~previewMs of travel (a fresh state has 
   assert.ok(wp.secs > 0);
 });
 
-test('time: timeUp → points; the battle-time cap ends a match ("limit"); a wipe ends it at once', () => {
+test('time: timeUp → the tower count / overtime (ADDENDUM 27 B); the battle-time cap ends a match ("limit"); no wipe ending while the Ставка stands', () => {
   const rs = rt(19, { auto: false });
   ok(rs, { kind: 'timeUp' });
-  assert.ok(rs.over); assert.ok(['time', 'draw'].indexOf(rs.over.reason) >= 0, rs.over.reason);
+  assert.ok(!rs.over && rs.ot && rs.ot.n === 1, '0–0 towers → overtime 1');
   const r2 = rt(19, { auto: false });
   r2.t = X.TIME.capMs - 200;
   tick(r2, 1000);
@@ -323,8 +326,8 @@ test('time: timeUp → points; the battle-time cap ends a match ("limit"); a wip
   r3.units.find(u => u.id === 'p2:F-R').hp = 1;
   put(r3, 'p2:F-R', 300, 300); put(r3, 'p1:F-CL', 300, 230);
   ok(r3, { kind: 'attack', id: 'p1:F-CL', target: 'p2:F-R' });
-  const hit = until(r3, () => r3.over, 10000);
-  assert.ok(hit); assert.equal(r3.over.reason, 'wipe'); assert.equal(r3.over.winner, 'p1');
+  const hit = until(r3, () => !TR.unit(r3, 'p2:F-R'), 10000);
+  assert.ok(hit, 'the last foe falls'); assert.ok(!r3.over, 'a wiped army keeps its Ставка: the battle goes on');
 });
 
 test('AI in real time: valid plans at any time (no endTurn), buys land in the own zone; a whole match replays exactly from its log', () => {

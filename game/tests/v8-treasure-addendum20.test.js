@@ -49,7 +49,9 @@ test('HP model: a cannonball takes ½ of a footman, ⅓ of a horse, ½ of an arc
   assert.equal(TR.hitsToKill('cannon', 'foot'), 2);
   assert.equal(TR.hitsToKill('cannon', 'horse'), 3);
   assert.equal(TR.hitsToKill('cannon', 'general'), 4);
-  assert.equal(TR.hitsToKill('archer', 'foot'), 5);   // real-time pass: an arrow takes 20 % (arrows every 3 s)
+  // ADDENDUM 27 B (owner): arrows every 3.5 s, each weaker than before (was 20 % → 5 hits; now 16 % → 7)
+  assert.equal(TR.hitsToKill('archer', 'foot'), Math.ceil(100 / X.DAMAGE.archer.foot));
+  assert.ok(TR.hitsToKill('archer', 'foot') > TR.hitsToKill('cannon', 'foot'), 'an arrow hurts less than a ball');
   assert.equal(TR.hpMax('horse'), X.HP.rider); assert.equal(TR.hpMax('general'), X.HP.camp);
   // the General (Camp) starts on the same scale
   assert.equal(fresh(1).camps.p1.hp, 100);
@@ -365,7 +367,7 @@ test('sim: the fun report has every FUN / COMPETITIVE target row and the owner-p
   const S = require('../tools/treasure-sim.js');
   const r = await S.fun(2, 1, { perSeat: 1, templates: false });   // fast mode: a loaded host must still finish the suite
   const names = r.rows.map(x => x.metric).join(' | ');
-  ['melee fights per match', 'cannon share', 'archer share', 'wipe-outs', 'blowouts', 'General falls', 'fells him first wins', 'lead change',
+  ['melee fights per match', 'cannon share', 'archer share', 'a tower / the Ставка falls', 'overtime reached', 'blowouts',   // ADDENDUM 27 B: no wipe-outs 'General falls', 'fells him first wins', 'lead change',
     'P1 share of decisive, default', 'P1 share of decisive, both deploy', 'warlord v rookie', 'veteran v rookie', 'warlord v veteran',
     'every deploy template', 'foot-only', 'grenadier-only', 'spam', 'grenadiers bought', 'fort destroyed', 'rejected'].forEach(k =>
     assert.ok(names.indexOf(k) >= 0, 'row ' + k));

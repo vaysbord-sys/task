@@ -16,10 +16,12 @@ test('veteran mirror (40 seeds): finishes on the clock, no rejects, decisive, ec
   const r = S.sim(40, 'veteran', 'veteran', 1);
   assert.equal(r.rejects, 0);
   assert.equal(r.unfinished, 0);
-  // ADDENDUM 22: real time — no match runs past the 5:00 clock (TIME.clockMs of battle time)
-  assert.ok(r.secs.max <= D.TIME.clockMs / 1000 + 1, 'max seconds ' + r.secs.max);
+  // ADDENDUM 22 / 27 B: real time — no match runs past the 5:00 clock plus the two 1-minute overtimes
+  assert.ok(r.secs.max <= (D.TIME.clockMs + 2 * D.STRUCT.ot.ms) / 1000 + 1, 'max seconds ' + r.secs.max);
   assert.equal(r.ends.limit, 0, 'the safety cap never bites');
-  assert.ok(r.ends.time + r.ends.wipe + r.ends.rout + r.ends.draw === 100, 'only clock / wipe-out / rout endings ' + JSON.stringify(r.ends));
+  // ADDENDUM 27 B: the Ставка destroyed / more towers at 5:00 / the first structure in an overtime / points after the overtimes
+  assert.ok(Math.abs(r.ends.hq + r.ends.towers + r.ends.otTower + r.ends.points + r.ends.draw - 100) < 0.5, 'only the STAGE B endings ' + JSON.stringify(r.ends));
+  assert.equal(r.ends.wipe + r.ends.time, 0, 'no wipe-out / plain clock ending');
   assert.ok(r.ends.draw <= 10, 'draws ' + r.ends.draw);
   // ±3 σ of a 40-game share (σ ≈ 8): seed noise alone spans 30–70 (tuning pass: 72.5 on these seeds, 46 % on 160 other seeds)
   assert.ok(r.p1ShareDecisive >= 25 && r.p1ShareDecisive <= 75, 'P1 share ' + r.p1ShareDecisive);

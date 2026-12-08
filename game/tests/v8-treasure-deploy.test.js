@@ -37,10 +37,12 @@ test('deployCells: 11 × 4 cells a side (x = 50k, y = 25 / 75 / 125 / 175, p2 mi
   const rs = dep(2);
   for (const s of ['p1', 'p2']) {
     const cs = TR.deployCells(rs, s), ys = s === 'p1' ? [25, 75, 125, 175] : [975, 925, 875, 825];
-    assert.equal(cs.length, 43);
+    // ADDENDUM 27 B: the two back-corner cells are the towers' (the Ставка stands on the General's cell) → 11 × 4 − 1 − 2 = 41 of 44
+    const N = 11 * ys.length - 1 - (rs.structs ? 2 : 0);
+    assert.equal(cs.length, N); assert.equal(N, 41);
     cs.forEach(c => { assert.equal(c.x % 50, 0); assert.ok(c.x >= 50 && c.x <= 550); assert.ok(ys.indexOf(c.y) >= 0); assert.equal(c.free, true); });
     assert.ok(!cs.some(c => c.x === 300 && c.y === ys[0]), 'the General\'s cell is not offered');
-    assert.equal(new Set(cs.map(cellKey)).size, 43);
+    assert.equal(new Set(cs.map(cellKey)).size, N);
   }
   TR.place(rs, 'p1', 'F-L', 150, 125);
   assert.equal(TR.deployCells(rs, 'p1').find(c => c.x === 150 && c.y === 125).free, false);
@@ -65,7 +67,7 @@ test('place: snaps to the nearest cell centre; zone / taken / phase / unknown er
   assert.equal(TR.place(rs, 'p1', 'p2:F-L', 250, 125).why, 'unknown', 'not the own unit');
   assert.equal(TR.unit(rs, 'p1:F-CL').placed, false, 'a refused place changes nothing');
   // edge columns: x 10 → 50, x 590 → 550; y 149 → row 3
-  assert.deepEqual([TR.place(rs, 'p1', 'H-L', 10, 10).x, TR.place(rs, 'p1', 'H-R', 590, 149).x, TR.unit(rs, 'p1:H-R').y], [50, 550, 125]);
+  assert.deepEqual([TR.place(rs, 'p1', 'H-L', 10, 60).x, TR.place(rs, 'p1', 'H-R', 590, 149).x, TR.unit(rs, 'p1:H-R').y], [50, 550, 125]);
   // moving a placed unit = the same call; its old cell frees up; its own cell is fine
   r = TR.place(rs, 'p1', 'p1:F-L', 450, 75);
   assert.deepEqual([r.ok, r.x, r.y], [true, 450, 75]);
@@ -104,7 +106,8 @@ test('a cannon brings its gunner: behind if free, else beside; it may take its g
   assert.ok(TR.place(rs, 'p1', 'G-L', 50, 125).ok);
   // no free neighbour at all → the place still succeeds, the gunner waits in the hand; autoDeploy finds it a cell
   const r2 = dep(5);
-  [['F-L', 50, 25], ['F-CL', 150, 25], ['F-CR', 50, 75], ['F-R', 100, 75], ['A-L', 150, 75]].forEach(p => assert.ok(TR.place(r2, 'p1', p[0], p[1], p[2]).ok));
+  // ADDENDUM 27 B: (50, 25) is the left tower's cell — never free, so no footman needs to stand there
+  [['F-CL', 150, 25], ['F-CR', 50, 75], ['F-R', 100, 75], ['A-L', 150, 75]].forEach(p => assert.ok(TR.place(r2, 'p1', p[0], p[1], p[2]).ok));
   const rc = TR.place(r2, 'p1', 'CN-L', 100, 25);
   assert.equal(rc.ok, true);
   assert.equal(TR.unit(r2, 'p1:G-L').placed, false, 'no room: the gunner stays in the hand');

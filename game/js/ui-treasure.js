@@ -404,7 +404,8 @@
     S.depL = h('div.tr-dep', { 'aria-hidden': 'true', 'data-testid': 'tr-dep' });   // ADDENDUM 18: the deployment cells
     S.winL = h('div.tr-wins', { 'aria-hidden': 'true', 'data-testid': 'tr-wins' });   // the capturers' faces in the fort windows
     S.flL = h('div.tr-flL', { 'data-testid': 'tr-flL' });   // JUDGE §2.6: the flank banners, the enemy's command marks, capture rings
-    [S.ground, S.winL, S.depL, S.planL, S.flL, S.tokL, S.aimL, S.fx, S.over, S.plate].forEach(function (x) { S.stage.appendChild(x); });
+    S.stL = h('div.tr-structs', { 'aria-hidden': 'true', 'data-testid': 'tr-structs' });   // ADDENDUM 27 B: the Ставка + towers
+    [S.ground, S.stL, S.winL, S.depL, S.planL, S.flL, S.tokL, S.aimL, S.fx, S.over, S.plate].forEach(function (x) { S.stage.appendChild(x); });
     S.box.appendChild(S.stage);
     S.coach = h('div.tr-coach', { 'data-testid': 'tr-coach', 'aria-live': 'polite' });
     root.appendChild(S.coach);           // r2: the message lane lives in the top bar row — never over the enemy Camp / General
@@ -680,6 +681,12 @@
       // ADDENDUM 22: real time — the 5:00 clock alone (no «whose turn» line)
       var ms = Math.max(0, S.clk.match);
       setText(S.chipNum, fmtClock(ms));
+      // ADDENDUM 27 B: an overtime shows its minute with a small «ОТ1» / «ОТ2» line under the clock
+      el.classList.toggle('ot', !!rs.ot);
+      if (rs.ot) {
+        if (!S.chipOt || !S.chipOt.parentNode) { S.chipOt = h('span.tr-turn-w.tr-ot-tag', { 'data-testid': 'tr-ot' }); el.appendChild(S.chipOt); }
+        setText(S.chipOt, T('tr.ot.chip', { n: rs.ot.n }) + ' · ×' + rs.ot.mul);
+      } else if (S.chipOt && S.chipOt.parentNode) { S.chipOt.parentNode.removeChild(S.chipOt); S.chipOt = null; }
       el.classList.toggle('late', ms <= U.lateMs);
       el.setAttribute('aria-label', T('tr.clock', { t: fmtClock(ms) }));
       el.title = T('tr.clock', { t: fmtClock(ms) });
@@ -730,6 +737,14 @@
     if (S.phase === 'deploy') return;                                  // ADDENDUM 21: no deployment time limit
     if (S.phase !== 'live') return;
     if (rs.over) { endMatch(); return; }                               // over from outside the tick (a surrender, a time-up input)
+    // ADDENDUM 27 B: an overtime runs on the ENGINE's clock (rs.ot.endT); the engine starts the next one / ends the match itself
+    if (rs.ot) {
+      liveStep(dt);
+      if (!S || S.done) return;
+      if (S.rs.ot) S.clk.match = Math.max(0, S.rs.ot.endT - S.rs.t);
+      if (S.chipNum) { var os = Math.ceil(S.clk.match / 1000); if (S.chipSec !== os) { S.chipSec = os; renderChip(); } }
+      return;
+    }
     // ADDENDUM 22: the battle is REAL TIME — the 5:00 runs, the engine ticks, the events play as they come
     S.clk.match -= dt;
     if (S.clk.match <= 60000) voiceClock();
@@ -757,12 +772,20 @@
     dropGesture();
     if (S.shopSheet) { try { S.shopSheet.close(); } catch (e) { /* gone */ } }
     S.tok = {};                                                       // anything still playing stops here
-    try { TR().timeUp(S.rs); } catch (e) { console.warn('treasure timeUp', e); }
+    var tev = [];
+    try { tev = TR().timeUp(S.rs) || []; } catch (e) { console.warn('treasure timeUp', e); }
     S.ds = TR().clone(S.rs);
     renderAll();
-    banner(T('tr.timeUpB'), 'warn', 1400);
     sound('banner');
-    if (S.rs.over) endMatch();
+    if (S.rs.over) { banner(T('tr.timeUpB'), 'warn', 1400); endMatch(); return; }
+    // ADDENDUM 27 B: an even tower count at 5:00 → overtime 1 (×2 elixir, the first structure destroyed wins); the battle goes on
+    if (S.rs.ot) {
+      S.clk.match = Math.max(0, S.rs.ot.endT - S.rs.t);
+      tev.forEach(function (e) { if (e && e.t === 'overtime') one(e, tev, 0, S.tok, { rt: true }); });
+      renderChip();
+      return;
+    }
+    banner(T('tr.timeUpB'), 'warn', 1400);
   }
   /* ---------------------------------------------------------------- the Generals' voice (UI-FIXES #3)
      A General speaks from his HUD widget: the bubble lies OVER the top bar, beside his face (never over the army on the field,
@@ -1108,13 +1131,14 @@
     var isl = ds.islands.map(function (i) { return { id: i.id, x: i.x, y: i.y, r: i.r, gold: i.gold, max: i.id === 'big' ? (G.big || 12) : (G.small || 6), owner: i.owner }; });
     var key = JSON.stringify(isl) + cracked + S.sw;
     renderWins();
+    renderStructs();
     if (!force && key === S.groundKey) return;
     // real time: a carrier loads gold every step — a change of the gold piles alone redraws the whole field at most every 1.5 s
     var skey = JSON.stringify(isl.map(function (i) { return [i.id, i.owner, i.x, i.y]; })) + cracked + S.sw, tg = clockNow();
     if (!force && skey === S.groundSKey && S.groundT && tg - S.groundT < 1500) return;
     S.groundKey = key; S.groundSKey = skey; S.groundT = tg;
     var inLayer = !!(ART().island && ART().bldFoot);
-    S.ground.innerHTML = ART().field({ theme: S.theme || 'day', grid: true, islands: inLayer ? [] : isl, camps: { p1: { cracked: cracked }, p2: { cracked: cracked } } });
+    S.ground.innerHTML = ART().field({ theme: S.theme || 'day', grid: true, islands: inLayer ? [] : isl, camps: ds.structs ? false : { p1: { cracked: cracked }, p2: { cracked: cracked } } });
     if (inLayer) renderBlds(isl);
   }
   /* the castle and the forts stand IN the figures' layer, each at the depth of its foot line (ART().bldFoot): a figure whose feet
@@ -1143,6 +1167,85 @@
       var z = String(depthZ(ART().bldFoot(i) * k));
       if (b.el.style.zIndex !== z) b.el.style.zIndex = z;
     });
+  }
+  /* ---------------------------------------------------------------- ADDENDUM 27 STAGE B: the structures
+     Each side's Ставка (back centre, palisade ring, the General stands in front of the tent) and its two cannon towers (back
+     left / right) on their own layer over the ground and under the figures. Redrawn only when a structure's hp / state changes
+     (or the stage resizes, or a hit flash starts / ends). The damage states, the HP bar while damaged and the rubble of a
+     destroyed one come from ART().structs. */
+  function structRows(ds) {
+    var out = [];
+    if (!ds || !ds.structs) return out;
+    ['p1', 'p2'].forEach(function (sd) {
+      var c = ds.structs[sd]; if (!c) return;
+      [c.hq, c.L, c.R].forEach(function (x) { if (x) out.push({ id: x.id, kind: x.kind, side: x.side, x: x.x, y: x.y, hp: x.hp, hpMax: x.hpMax, down: !!x.down }); });
+    });
+    return out;
+  }
+  function renderStructs(force) {
+    if (!S || !S.stL) return;
+    var L = structRows(S.ds), fl = S.stFlash || {};
+    if (!L.length) { if (S.stL.innerHTML) S.stL.innerHTML = ''; S.stKey = ''; return; }
+    var key = L.map(function (x) { return x.id + ':' + Math.round(x.hp) + (x.down ? 'd' : '') + (fl[x.id] ? 'f' : ''); }).join('|') + '|' + S.sw + '|' + (S.ax || 1);
+    if (!force && key === S.stKey) return;
+    S.stKey = key;
+    try { S.stL.innerHTML = ART().structs(L, { flash: fl, img: (UIK().structImg || null) }); } catch (e) { console.warn('treasure structs', e); }
+  }
+  /** a structure took a hit: a short flash (the class drops after ~0.3 s), a small «−N» over it, a dust puff */
+  function structFlash(id, ms) {
+    if (!S) return;
+    var me = S; S.stFlash = S.stFlash || {}; S.stFlash[id] = 1; renderStructs();
+    setTimeout(function () { if (S !== me || !S.stFlash) return; delete S.stFlash[id]; renderStructs(); }, ms || 320);
+  }
+  function structOfDs(id) {
+    var ds = S && S.ds; if (!ds || !ds.structs) return null;
+    var m = /^(hq|tower):(p[12])(?::([LR]))?$/.exec(String(id || '')); if (!m) return null;
+    var c = ds.structs[m[2]]; return c ? (m[1] === 'hq' ? c.hq : c[m[3]]) : null;
+  }
+  function structSync(e) {
+    var x = structOfDs(e.id); if (!x) return null;
+    if (e.hp != null) x.hp = e.hp;
+    if (e.t === 'towerDown' || e.t === 'hqDown') { x.hp = 0; x.down = true; }
+    return x;
+  }
+  /** a tower's own cannon fired (towerFire { id, target, at, hit }): a ball from the tower's top to the target, an impact puff */
+  function playTowerShot(e, tok) {
+    var x = structOfDs(e.id); if (!x) return;
+    var tu = TR().unit(S.ds, e.target), tp = e.at || (tu ? { x: tu.x, y: tu.y } : null); if (!tp) return;
+    var a = ART(), top = { x: x.x, y: x.y + (x.side === 'p2' ? -1 : 1) * 40 }, from = px(top.x, top.y), to = px(tp.x, tp.y);
+    sound(e.hit ? 'cannon' : 'cannonMiss');
+    fxFrag(a.impact({ at: top, kind: 'smoke', scale: 0.6 }), 700);
+    var ball = h('div.tr-ball.tr-ball-tw', { 'aria-hidden': 'true' });
+    S.over.appendChild(ball);
+    var ms = S.fast || instant() ? 60 : Math.round(520 * AM()), lift = Math.min(60, Math.abs(to.y - from.y) * 0.25 + 20);
+    if (ball.animate && !reduced()) {
+      ball.animate([{ transform: 'translate(' + from.x + 'px,' + from.y + 'px) scale(.8)' },
+        { transform: 'translate(' + ((from.x + to.x) / 2) + 'px,' + ((from.y + to.y) / 2 - lift) + 'px) scale(1.2)', offset: 0.5 },
+        { transform: 'translate(' + to.x + 'px,' + to.y + 'px) scale(.9)' }], { duration: ms, easing: 'linear', fill: 'forwards' });
+    }
+    wait(ms).then(function () {
+      if (ball.parentNode) ball.parentNode.removeChild(ball);
+      if (!alive(tok)) return;
+      var aim = { x: tp.x + (e.hit ? 0 : ((e.roll % 7) - 3) * 9), y: tp.y + (e.hit ? 0 : ((e.roll % 5) - 2) * 9) };
+      fxFrag(a.impact({ at: aim, kind: e.hit ? 'hit' : 'miss', scale: 0.6 }), 700);
+      var td = S.dom[e.target];
+      if (e.hit && td && BC.anim) { try { BC.anim.hit(td.fig, { sq: td.size }); } catch (x2) { /* anim */ } }
+    });
+  }
+  /** a structure destroyed: a big burst + dust, the field shakes, the banner (yours lost / the enemy's felled) */
+  function structFell(e) {
+    var x = structSync(e); renderStructs(true);
+    if (x) {
+      var a = ART();
+      fxFrag(a.impact({ at: { x: x.x, y: x.y + 8 }, kind: 'hit', scale: 1.6 }), 1100);
+      fxFrag(a.impact({ at: { x: x.x - 14, y: x.y - 4 }, kind: 'smoke', scale: 1.3 }), 1300);
+      fxFrag(a.impact({ at: { x: x.x + 16, y: x.y + 2 }, kind: 'smoke', scale: 1.1 }), 1300);
+    }
+    try { BC.field.shake && BC.field.shake(e.side === ME ? 6 : 4, 260); } catch (x3) { /* field */ }
+    sound('banner');
+    var mine = e.side === ME, k = e.t === 'hqDown' ? (mine ? 'tr.st.hqLost' : 'tr.st.hqWon') : (mine ? 'tr.st.towerLost' : 'tr.st.towerWon');
+    var sub = e.t === 'towerDown' && TR().towersFelled ? T('tr.st.count', { a: TR().towersFelled(S.rs, ME), b: TR().towersFelled(S.rs, FOE) }) : null;
+    banner(T(k), mine ? 'loss' : 'win', 1600, sub);
   }
   /* ---------------------------------------------------------------- owner: the capturer's face in the castle / fort window
      A fort or the castle held by a side shows, in a small arched window framed in that side's colour, the FACE of whoever took
@@ -3778,6 +3881,7 @@
     if (!S) return;
     S.ds = TR().clone(S.rs);
     renderTokens();
+    renderStructs();
     if (S.rs.units.some(function (u) { return u.side === ME && u.order; }) || S.preview || S.planL.innerHTML) renderPlan();
     if (chrome) { renderTop(); renderCmd(); renderWins(); renderFlankField(); }
     else renderElixir();
@@ -3800,11 +3904,13 @@
         if (e.t === 'splash') return;
       }
       if (e.t === 'fire') { killer = e.cannon; try { playShot([e], tok); } catch (x) { /* fx */ } delay = Math.max(delay, S.fast || instant() ? 0 : Math.round(560 * AM())); return; }
+      // ADDENDUM 27 B: a tower's own cannon — the ball flies first, its target's loss lands with it
+      if (e.t === 'towerFire') { killer = null; try { playTowerShot(e, tok); } catch (x) { /* fx */ } delay = Math.max(delay, S.fast || instant() ? 0 : Math.round(520 * AM())); return; }
       if (e.t === 'fight') {
         killer = (e.result || e.winner) === 'def' ? e.def : e.att;
         delay = Math.max(delay, S.fast || instant() || reduced() ? 0 : Math.round(820 * AM()));
       }
-      if (delay && (e.t === 'casualty' || e.t === 'damage' || e.t === 'routed' || e.t === 'bounty')) {
+      if (delay && (e.t === 'casualty' || e.t === 'damage' || e.t === 'routed' || e.t === 'bounty' || e.t === 'towerHit' || e.t === 'towerDown' || e.t === 'hqDown')) {
         var kid = e.t === 'damage' ? e.target : e.id, kd = e.killed && S.dom[kid], who = killer;
         if (kd) kd.dying = true;                                      // keep the figure until its K.O. plays
         setTimeout(function () { if (!S || S.tok !== tok) return; if (kd) kd.dying = false; S.killer = who; try { one(e, evs, i + 1, tok, { rt: true }); } catch (x) { console.warn('treasure event', x); } S.killer = null; syncView(false); }, delay);
@@ -4199,7 +4305,28 @@
       }
       case 'walls': renderGround(true); banner(T('tr.walls'), 'warn', 1400); sound('banner'); var wq2 = quipFor(e); if (wq2) say(wq2, ME); return wait(560);
       case 'drums': banner(T('tr.drums'), 'warn', 1400); sound('banner'); voiceClock(); return wait(560);
-      case 'overtime': banner(T('tr.overtime'), 'warn', 1400); sound('banner'); return wait(560);
+      case 'overtime': {
+        // ADDENDUM 27 B: the real-time overtime { n, mul, endT } — «Овертайм: эликсир ×2» (then ×3); the clock shows its minute
+        if (e.mul) {
+          if (S.rs.ot) S.clk.match = Math.max(0, S.rs.ot.endT - S.rs.t);
+          banner(T('tr.ot.b', { m: e.mul }), 'warn', 1800, T('tr.ot.s'));
+          if (S.root) { S.root.classList.add('tr-ot'); S.root.dataset.ot = String(e.n || 1); }
+          renderChip(); sound('banner'); return null;
+        }
+        banner(T('tr.overtime'), 'warn', 1400); sound('banner'); return wait(560);
+      }
+      case 'overtimeEnd': return null;
+      case 'towerHit': {
+        var sx = structSync(e); if (!sx) return null;
+        structFlash(e.id);
+        d = px(sx.x, sx.y + (sx.side === 'p2' ? -1 : 1) * 20);
+        if (e.dmg) floatText(d.x, d.y - 18, '−' + e.dmg, 'dmg mini');
+        if (e.weapon !== 'cannon') fxFrag(ART().impact({ at: { x: sx.x + ((e.hp | 0) % 5 - 2) * 6, y: sx.y }, kind: 'smoke', scale: 0.5 }), 600);
+        if (e.side === ME && e.weapon === 'cannon') { try { BC.field.shake && BC.field.shake(2, 120); } catch (x) { /* field */ } }
+        sound('hit');
+        return null;
+      }
+      case 'towerDown': case 'hqDown': structFell(e); return null;
       case 'generalFall': return playGeneralFall(e, tok);
       case 'routed': {
         // ADDENDUM 19: the routed third of a fallen General's army (ids[]) runs off the field; a single routed id is a unit the
@@ -4626,9 +4753,19 @@
     var rs = S.rs, o = rs.over || {}, won = o.winner === ME, fast = instant();
     var tok = S.tok = {};
     var rk = o.reason === 'wipe' && o.winner && !won ? 'wipeLost' : (o.reason || 'surrender');
+    // ADDENDUM 27 B: a structure's fall ended it — show the rubble now (its own event's FX may still be queued) and burst it
+    if (rs.structs) {
+      S.ds = TR().clone(rs); renderStructs(true);
+      if (o.reason === 'hq' || o.reason === 'otTower') {
+        var fell = structRows(S.ds).filter(function (x) { return x.down; }).sort(function (a, b) { return (rs.structs[b.side][b.kind === 'hq' ? 'hq' : b.id.slice(-1)].downT || 0) - (rs.structs[a.side][a.kind === 'hq' ? 'hq' : a.id.slice(-1)].downT || 0); })[0];
+        if (fell) { fxFrag(ART().impact({ at: { x: fell.x, y: fell.y + 8 }, kind: 'hit' }), 1100); fxFrag(ART().impact({ at: { x: fell.x - 12, y: fell.y }, kind: 'smoke' }), 1300); }
+        try { BC.field.shake && BC.field.shake(6, 300); } catch (x) { /* field */ }
+      }
+    }
     var txt = T('tr.reason.' + rk), sc = o.score || {};
     // ADDENDUM 19: a match decided by points says the score under the reason
-    var sub = (o.reason === 'time' || o.reason === 'limit' || o.reason === 'draw') && sc.p1 && sc.p2 ? T('tr.ptsVs', { a: sc[ME].total, b: sc[FOE].total }) : null;
+    var sub = (o.reason === 'time' || o.reason === 'limit' || o.reason === 'draw' || o.reason === 'points') && sc.p1 && sc.p2 ? T('tr.ptsVs', { a: sc[ME].total, b: sc[FOE].total }) : null;
+    if (o.towers && (o.reason === 'towers' || o.reason === 'otTower')) sub = T('tr.st.count', { a: o.towers[ME] || 0, b: o.towers[FOE] || 0 });
     // JUDGE §3 SCORE.fort: the forts held at the whistle score — shown with the result when the variant counts them
     var fp = function (sd) { var x = sc[sd] || {}; return +((x.points || {}).fort || 0) || 0; };
     if ((K().SCORE || {}).fort && sc.p1 && sc.p2 && (fp(ME) || fp(FOE))) sub = (sub ? sub + ' · ' : '') + T('tr.fortPts', { a: fp(ME), b: fp(FOE) });

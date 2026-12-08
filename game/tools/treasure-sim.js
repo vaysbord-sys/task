@@ -140,6 +140,7 @@ function play(seed, p1, p2, o) {
   const clockMs = o.clockMs != null ? o.clockMs : T.clockMs;
   const fall = { p1: null, p2: null };   // battle second each General fell
   const mapGold0 = rs.islands.reduce((s, i) => s + i.gold, 0);
+  let whistled = false, structHits = 0, firstTowerT = null;
   let rejects = 0, fights = 0, guard = 0, goldBy12 = null, maxUnits = 0, leader = 0, leadChanges = 0, firstFight = null, flips = 0, captures = 0, lateLead = null, stale = 0;
   const cmds = { p1: 0, p2: 0 };
   // tuning round 2 STALL metric: battle seconds in which some lane has opposing mobile figures within STALL_R of each other and no
@@ -164,6 +165,8 @@ function play(seed, p1, p2, o) {
       if (e.t === 'casualty') hpLoss.fight += e.dmg || 0;
       if (e.t === 'fortHit') { forts.hits++; if (e.blocked) forts.blocked++; }
       if (e.t === 'fortDestroyed') forts.destroyed.push(e.island);
+      if (e.t === 'towerHit') structHits++;
+      if ((e.t === 'towerDown' || e.t === 'hqDown') && firstTowerT == null) firstTowerT = rs.t;
       if (e.t === 'capture') { captures++; if (owner[e.island] && owner[e.island] !== 'npc' && owner[e.island] !== e.side) flips++; owner[e.island] = e.side; }
       if (e.t === 'flank' && e.by === 'input') cmds[e.side]++;
       if (e.t === 'x2') { const a = TR.score(rs, 'p1').total, b = TR.score(rs, 'p2').total; lateLead = a > b ? 'p1' : a < b ? 'p2' : null; }
@@ -207,10 +210,11 @@ function play(seed, p1, p2, o) {
     if (!rs.over && stallAt(rs, lastAct, prevPos)) stallMs += step;
     if (!rs.over && stallAt(rs, lastMelee, prevPos)) stallMeleeMs += step;
     if (rs.round === 13 && goldBy12 == null) goldBy12 = mapGold0 - rs.islands.reduce((s, i) => s + i.gold, 0);
-    if (!rs.over && clockMs && rs.t >= clockMs) feed(null, { kind: 'timeUp' }, TR.apply(rs, { kind: 'timeUp' }));
+    // ADDENDUM 27 STAGE B: the whistle once — an even tower count starts the overtimes, which the engine runs and ends itself
+    if (!rs.over && clockMs && rs.t >= clockMs && !whistled) { whistled = true; feed(null, { kind: 'timeUp' }, TR.apply(rs, { kind: 'timeUp' })); }
   }
   if (goldBy12 == null) goldBy12 = mapGold0 - rs.islands.reduce((s, i) => s + i.gold, 0);
-  return { rs, stallMs, stallMeleeMs, rejects, ms, fights, hpLoss, goldBy12, cfg, maxUnits, templates, fall, timeline, leadChanges, forts, firstFight, flips, captures, cmds, lateLead, stale };
+  return { rs, structHits, firstTowerT, stallMs, stallMeleeMs, rejects, ms, fights, hpLoss, goldBy12, cfg, maxUnits, templates, fall, timeline, leadChanges, forts, firstFight, flips, captures, cmds, lateLead, stale };
 }
 
 const STALL_R = 150, STALL_MS = 4000, STALL_STILL = 20;
@@ -236,6 +240,9 @@ function record(r, p1, p2) {
     secs: ov ? Math.round(rs.t / 1000) : null, hp: r.hpLoss, leadChanges: r.leadChanges, goldBy12: r.goldBy12, maxUnits: r.maxUnits,
     rejects: r.rejects, msMed: med(r.ms), msMax: Math.max.apply(null, r.ms), templates: r.templates, forts: { hits: r.forts.hits, destroyed: r.forts.destroyed.length, blocked: r.forts.blocked },
     score: ov ? { p1: ov.score.p1.total, p2: ov.score.p2.total } : null,
+    // ADDENDUM 27 STAGE B: enemy towers each side felled, the overtime reached (0 / 1 / 2), the Ставка destroyed, structure hits
+    towers: ov && ov.towers ? ov.towers : { p1: 0, p2: 0 }, ot: ov && ov.ot ? ov.ot : 0, hqDown: !!(ov && ov.reason === 'hq'),
+    structHits: r.structHits, firstTowerT: r.firstTowerT,
     castle: rs.stats.p1.captures.island + rs.stats.p2.captures.island > 0 && (rs.islands.find(i => i.id === 'big').owner !== 'npc' || rs.castleChangedAt != null),
     side: {} };
   ['p1', 'p2'].forEach(s => {
@@ -280,7 +287,7 @@ function aggregate(recs, p1, p2) {
   });
   const dec = wins.p1 + wins.p2;
   const reasonsPct = {}; Object.keys(reasons).forEach(k => { reasonsPct[k] = r1(reasons[k] / N * 100); });
-  const ends = { wipe: 0, time: 0, limit: 0, rout: 0, draw: 0, other: 0 };
+  const ends = { wipe: 0, time: 0, limit: 0, rout: 0, draw: 0, hq: 0, towers: 0, otTower: 0, points: 0, other: 0 };
   Object.keys(reasons).forEach(k => { const c = reasons[k]; if (ends[k] != null) ends[k] += c; else if (/^limit/.test(k)) ends.limit += c; else ends.other += c; });
   Object.keys(ends).forEach(k => { ends[k] = r1(ends[k] / N * 100); });
   const S = (f, s) => fin.map(x => f(x.side[s]));
@@ -324,6 +331,14 @@ function aggregate(recs, p1, p2) {
     leadChange: { atLeastOne: r1(lead1 / N * 100), median: med(leads) },
     forts: { destroyedPct: r1(fortsAny / N * 100), hitsPerMatch: r1(fin.reduce((a, x) => a + x.forts.hits, 0) / N), blockedPerMatch: r1(fin.reduce((a, x) => a + x.forts.blocked, 0) / N) },
     grenadierBought: r1(grenAny / N * 100),
+    // ADDENDUM 27 STAGE B: towers felled per match, matches with a structure destroyed (a tower or the Ставка, any time), overtime
+    // reached (1+ / 2), the Ставка destroyed (the win), the first structure's fall (median s), structure hits per match
+    structs: { towersPerMatch: r1(fin.reduce((a, x) => a + x.towers.p1 + x.towers.p2, 0) / N),
+      anyPct: r1(fin.filter(x => x.towers.p1 + x.towers.p2 > 0 || x.hqDown).length / N * 100),
+      regularPct: r1(fin.filter(x => x.firstTowerT != null && x.firstTowerT <= D.TREASURE_V8.TIME.clockMs).length / N * 100),
+      otPct: r1(fin.filter(x => x.ot >= 1).length / N * 100), ot2Pct: r1(fin.filter(x => x.ot >= 2).length / N * 100),
+      hqPct: r1(fin.filter(x => x.hqDown).length / N * 100), firstS: med(fin.filter(x => x.firstTowerT != null).map(x => Math.round(x.firstTowerT / 1000))),
+      hitsPerMatch: r1(fin.reduce((a, x) => a + (x.structHits || 0), 0) / N) },
     guardsByCannon: r1(gbc / Math.max(1, gk) * 100),
     castle: r1(castle / N * 100), rejects, unfinished: recs.length - fin.length,
     aiMs: { median: r1(med(recs.map(x => x.msMed))), max: r1(Math.max.apply(null, recs.map(x => x.msMax))) }
@@ -501,13 +516,16 @@ async function fun(n, jobs, o) {
   ok('fights', 'melee fights per match (median)', vv.fights.median, vv.fights.median >= 18 && vv.fights.median <= 30, '18–30');
   // ADDENDUM 22: real time
   ok('time', 'first melee contact (median s)', vv.firstFight + ' s', vv.firstFight >= 6 && vv.firstFight <= 10, '6–10 s');
-  ok('time', 'match length (median / max s)', vv.secs.median + ' / ' + vv.secs.max + ' s', vv.secs.max <= D.TREASURE_V8.TIME.clockMs / 1000, '≤ the 5:00 clock');
+  ok('time', 'match length (median / max s)', vv.secs.median + ' / ' + vv.secs.max + ' s', vv.secs.max <= (D.TREASURE_V8.TIME.clockMs + 2 * ((D.TREASURE_V8.STRUCT || {}).ot || { ms: 0 }).ms) / 1000, '≤ 5:00 + the two overtimes');
   ok('time', 'forts change hands (flips per match)', vv.fortFlips.perMatch + ' (' + vv.fortFlips.anyPct + ' % of matches)', vv.fortFlips.anyPct >= 50, '≥ 50 % of matches');
   ok('fights', 'stalled battle time (lanes with armies ≤ 150 apart, no fight / shot for 4 s)', vv.stall.pct + ' % (median ' + vv.stall.secs + ' s; no MELEE for 4 s: ' + vv.stall.meleePct + ' %)', vv.stall.pct <= 5, '≤ 5 %');
   ok('fights', 'cannon share of HP losses', vv.cannonShare + ' %', vv.cannonShare >= 15 && vv.cannonShare <= 25, '15–25 %');
   ok('fights', 'archer share of HP losses', vv.archerShare + ' %', vv.archerShare > 5 && vv.archerShare <= 30, '5–30 % (meaningful, not dominant)');
   ok('fights', 'melee share of HP losses (report)', vv.meleeShare + ' %', true, 'report');
-  ok('endings', 'wipe-outs', vv.ends.wipe + ' %', vv.ends.wipe >= 35 && vv.ends.wipe <= 60, '35–60 % (the rest by the 5:00 clock)');
+  // ADDENDUM 27 STAGE B: no wipe-out ending any more (a wiped army keeps its Ставка) — the towers / overtime rows replace it
+  ok('endings', 'a tower / the Ставка falls in the 5:00', vv.structs.regularPct + ' % (any time ' + vv.structs.anyPct + ' %, towers/match ' + vv.structs.towersPerMatch + ', first at ' + vv.structs.firstS + ' s)', vv.structs.regularPct >= 40 && vv.structs.regularPct <= 70, '40–70 %');
+  ok('endings', 'overtime reached / overtime 2', vv.structs.otPct + ' % / ' + vv.structs.ot2Pct + ' %', vv.structs.otPct >= 20 && vv.structs.otPct <= 40, '20–40 %');
+  ok('endings', 'end reasons hq / towers / otTower / points (report)', [vv.ends.hq, vv.ends.towers, vv.ends.otTower, vv.ends.points].join(' / '), true, 'report');
   ok('endings', 'time-outs / draws (report)', vv.ends.time + ' % / ' + vv.ends.draw + ' %', vv.ends.draw <= 5, 'draws ≤ 5 %');
   ok('endings', 'median |score margin| / total score', vv.margin.relMedian + ' % (margin ' + vv.margin.median + ')', vv.margin.relMedian <= 20, '≤ 20 %');
   ok('endings', 'blowouts (winner > 3× loser score)', vv.margin.blowout3x + ' %', vv.margin.blowout3x <= 10, '≤ 10 %');
@@ -589,7 +607,12 @@ async function head(n, jobs) {
   const row = (name, v, k, target) => ({ metric: name, value: v, pm: sd(v, k), n: k, target });
   const rows = [
     row('cannon share of HP losses', vv.cannonShare, vv.n, '18–28'),
-    row('wipe-outs', vv.ends.wipe, vv.n, '25–45'),
+    row('a tower falls in the 5:00 (matches)', vv.structs.regularPct, vv.n, '40–70'),
+    row('a tower falls any time (incl. OT)', vv.structs.anyPct, vv.n, 'report'),
+    row('overtime reached', vv.structs.otPct, vv.n, '20–40'),
+    row('overtime 2 reached', vv.structs.ot2Pct, vv.n, 'report'),
+    row('the Ставка destroyed (hq wins)', vv.structs.hqPct, vv.n, 'report'),
+    row('stalled battle time %', vv.stall.pct, vv.n, '≤ 5'),
     row('the General falls (any)', vv.generalFall.any, vv.n, '20–35'),
     row('feller wins', vv.generalFall.fellerWon, nf, '65–85'),
     row('grenadiers bought (mirror)', vv.grenadierBought, vv.n, '25–75'),
@@ -597,7 +620,7 @@ async function head(n, jobs) {
     row('flank-only v veteran (both seats)', both(P.kv, P.vk), 2 * h, '40–50'),
     row('cards-only v veteran (both seats)', both(P.cv, P.vc), 2 * h, '≤ flank − 10'),
     row('P1 share of decisive (mirror)', vv.p1ShareDecisive, vv.n, '45–55')];
-  return { n, rows, extra: { stall: vv.stall, fights: vv.fights.median, flips: vv.fortFlips.perMatch, archerShare: vv.archerShare, margin: vv.margin.relMedian, ends: vv.ends,
+  return { n, rows, extra: { structs: vv.structs, stall: vv.stall, fights: vv.fights.median, flips: vv.fortFlips.perMatch, archerShare: vv.archerShare, margin: vv.margin.relMedian, ends: vv.ends,
     fallRound: vv.generalFall.round, cmds: vv.cmds, destroyed: vv.forts.destroyedPct, kvEnds: P.kv.ends, vkEnds: P.vk.ends, kvFall: P.kv.generalFall, vkFall: P.vk.generalFall,
     rejects: Object.keys(P).reduce((s, k) => s + P[k].rejects, 0) }, seconds: r1((now() - t0) / 1000) };
 }

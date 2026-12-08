@@ -109,9 +109,9 @@ test('storm: the horn, the fort first, then the Camp; a taken fort turns the fla
   assert.equal(isl.owner, 'p1');
   assert.ok(ev.some(e => e.t === 'flank' && e.by === 'auto' && e.cmd === F.storm.afterFort));
   assert.equal(rs.flank.p1.L.cmd, 'hold');
-  // with the fort ours a storm goes straight for the enemy Camp
+  // with the fort ours a storm goes straight for the lane's enemy tower (ADDENDUM 27 B; was the enemy Camp)
   ok(rs, { kind: 'flank', side: 'p1', lane: 'L', cmd: 'storm' });
-  assert.equal(rs.flank.p1.L.objective, 'camp:p2');
+  assert.equal(rs.flank.p1.L.objective, 'tower:p2:L');
 });
 
 test('bombard: with nothing to shoot the flank goes back to «Держать» after idleMs', () => {

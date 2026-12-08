@@ -514,6 +514,145 @@
     return s + '</g></g>';
   }
 
+  /* ------------------------------------------------------------------ FIELD: the Ставка and the cannon towers (ADDENDUM 27 B)
+     Placeholder vector art (stylised, flat fills + the same soft shading as the props; no filters). Real bitmap art can come
+     later: pass o.img (a path under assets/, e.g. 'assets/struct/tower-p1.webp') and the builder draws that image in the
+     same box instead of the vector body — the damage marks, the HP bar and the destroyed state stay on top.
+     Every builder is FIELD space: engine (x, y) of the structure's centre, drawn centred there (the body rises up-screen a
+     little; the far side's structures stay mostly on the field). States: 'ok' (hp > 2/3), 'hit' (cracks, a broken crenel /
+     torn cloth), 'low' (hp ≤ 1/3: a lean, smoke), 'down' (a rubble / burnt heap, a fallen flag). The HP bar shows only while
+     damaged and not destroyed. o = { hp, hpMax, down, img, flash (a hit flash class), lane } */
+  var FAR_IN = 30;
+  function structState(o) {
+    if (o.down) return 'down';
+    var p = o.hpMax > 0 ? o.hp / o.hpMax : 1;
+    return p > 2 / 3 ? 'ok' : p > 1 / 3 ? 'hit' : 'low';
+  }
+  function structBar(cx, top, w, o, side) {
+    if (o.down || !(o.hpMax > 0) || o.hp >= o.hpMax) return '';
+    var p = Math.max(0, Math.min(1, o.hp / o.hpMax)), c = p > 0.5 ? ACC.good : p > 0.25 ? ACC.mid : ACC.bad;
+    return '<g class="tr8-st-hp" data-hp="' + Math.round(o.hp) + '"><rect x="' + f(cx - w / 2 - 1.5) + '" y="' + f(top - 1.5) + '" width="' + f(w + 3) + '" height="8" rx="4" fill="' + INK + '" opacity=".55"/>' +
+      '<rect x="' + f(cx - w / 2) + '" y="' + f(top) + '" width="' + f(w) + '" height="5" rx="2.5" fill="#FFFFFF" opacity=".25"/>' +
+      '<rect x="' + f(cx - w / 2) + '" y="' + f(top) + '" width="' + f(Math.max(1, w * p)) + '" height="5" rx="2.5" fill="' + c + '"/>' +
+      '<rect x="' + f(cx - w / 2) + '" y="' + f(top) + '" width="3" height="5" rx="1.5" fill="' + pal(side).c + '"/></g>';
+  }
+  function smoke(cx, cy, k) {
+    return '<g class="tr8-st-smoke" opacity=".55"><circle cx="' + f(cx) + '" cy="' + f(cy) + '" r="' + f(6 * k) + '" fill="#6B6B6B"/>' +
+      '<circle cx="' + f(cx + 5 * k) + '" cy="' + f(cy - 7 * k) + '" r="' + f(5 * k) + '" fill="#8A8A8A"/><circle cx="' + f(cx - 2 * k) + '" cy="' + f(cy - 13 * k) + '" r="' + f(4 * k) + '" fill="#A5A5A5"/></g>';
+  }
+  function flagPole(x, base, h, side, d, fallen) {
+    var p = pal(side);
+    if (fallen) return '<g class="tr8-st-flag is-fallen"><path d="M' + f(x) + ' ' + f(base) + 'l' + f(d * h * 0.9) + ' ' + f(-h * 0.25) + '" stroke="' + T.pole + '" stroke-width="2" stroke-linecap="round"/>' +
+      '<path d="M' + f(x + d * h * 0.55) + ' ' + f(base - h * 0.16) + 'l' + f(d * 10) + ' ' + f(-3) + 'l' + f(-d * 2) + ' 7z" fill="' + p.lo + '" opacity=".8"/></g>';
+    return '<g class="tr8-st-flag"><path d="M' + f(x) + ' ' + f(base) + 'V' + f(base - h) + '" stroke="' + T.pole + '" stroke-width="2" stroke-linecap="round"/>' +
+      '<g class="tr8-pennant-cloth tr8-flutter"><path d="M' + f(x) + ' ' + f(base - h + 1) + 'q' + f(d * 7) + ' -3 ' + f(d * 14) + ' 1q' + f(-d * 3) + ' 4 0 9q' + f(-d * 7) + ' -3 ' + f(-d * 14) + ' -1z" fill="' + p.c + '" class="tr8-team-fill"/>' +
+      '<path d="M' + f(x) + ' ' + f(base - h + 1) + 'q' + f(d * 7) + ' -3 ' + f(d * 14) + ' 1l' + f(-d * 1) + ' 2q' + f(-d * 7) + ' -3 ' + f(-d * 13) + ' 0z" fill="' + p.hi + '" opacity=".8"/></g>' +
+      '<circle cx="' + f(x) + '" cy="' + f(base - h - 1) + '" r="2" fill="' + GOLD.c + '"/></g>';
+  }
+  function rubble(cx, cy, w, side, burnt) {
+    var c = burnt ? '#5A4636' : T.stoneSh, c2 = burnt ? '#3E3026' : '#BBAA8C';
+    return '<g class="tr8-st-rubble"><ellipse cx="' + f(cx) + '" cy="' + f(cy + 6) + '" rx="' + f(w * 0.62) + '" ry="' + f(w * 0.2) + '" fill="' + INK + '" opacity=".22"/>' +
+      '<path d="M' + f(cx - w * 0.5) + ' ' + f(cy + 6) + 'q' + f(w * 0.12) + ' ' + f(-w * 0.3) + ' ' + f(w * 0.3) + ' ' + f(-w * 0.26) + 'l' + f(w * 0.1) + ' ' + f(-w * 0.14) + 'l' + f(w * 0.22) + ' ' + f(w * 0.08) +
+        'q' + f(w * 0.24) + ' ' + f(-w * 0.04) + ' ' + f(w * 0.38) + ' ' + f(w * 0.32) + 'z" fill="' + c + '"/>' +
+      '<path d="M' + f(cx - w * 0.22) + ' ' + f(cy - 2) + 'h' + f(w * 0.16) + 'v' + f(w * 0.12) + 'h' + f(-w * 0.16) + 'z M' + f(cx + w * 0.08) + ' ' + f(cy + 1) + 'h' + f(w * 0.18) + 'v' + f(w * 0.1) + 'h' + f(-w * 0.18) + 'z" fill="' + c2 + '"/>' +
+      '<path d="M' + f(cx - w * 0.36) + ' ' + f(cy + 2) + 'l' + f(w * 0.34) + ' ' + f(-w * 0.18) + 'M' + f(cx + w * 0.02) + ' ' + f(cy - 4) + 'l' + f(w * 0.3) + ' ' + f(w * 0.14) + '" stroke="' + T.woodDk + '" stroke-width="3" stroke-linecap="round"/>' +
+      smoke(cx + w * 0.1, cy - w * 0.25, 0.8) + '</g>';
+  }
+  function cracks(cx, cy, k) {
+    return '<g class="tr8-st-cracks" fill="none" stroke="#4A3A2A" stroke-width="' + f(1.4 * k) + '" stroke-linecap="round" stroke-linejoin="round" opacity=".75">' +
+      '<path d="M' + f(cx - 6 * k) + ' ' + f(cy - 10 * k) + 'l' + f(3 * k) + ' ' + f(5 * k) + 'l' + f(-3 * k) + ' ' + f(4 * k) + 'l' + f(4 * k) + ' ' + f(5 * k) + '"/>' +
+      '<path d="M' + f(cx + 7 * k) + ' ' + f(cy - 4 * k) + 'l' + f(-3 * k) + ' ' + f(4 * k) + 'l' + f(3 * k) + ' ' + f(3 * k) + '"/></g>';
+  }
+  /** tower(side, x, y, o) → FIELD '<g>': a stone-footed wooden watchtower with a small cannon on its top, the team pennant */
+  function tower(side, x, y, o) {
+    o = o || {};
+    // the far (p2) side's structures stand a little further in (as its General does, CAMP_SPOT): the body rises up-screen, so
+    // drawn on its own back edge most of it would leave the field under the top bar
+    var sd = sideOf(side), p = pal(sd), st = structState(o), cx = XS(x), cy = Y(y) + (sideOf(side) === 'p2' ? FAR_IN : 0), sh = uid('s'), wg = uid('w'), sg = uid('g');
+    var d = x < 300 ? 1 : -1;                                      // the gun points toward the field centre
+    var lean = st === 'low' ? ' transform="rotate(' + (-4 * d) + ' ' + f(cx) + ' ' + f(cy + 18) + ')"' : '';
+    var s = '<g class="tr8-struct tr8-tower tr8-' + sd + ' is-' + st + (o.flash ? ' is-flash' : '') + '" data-id="' + esc(o.id || ('tower:' + sd)) + '" data-state="' + st + '">' +
+      '<defs>' + shadowDef(sh, p.sh, 0.4) + vgrad(wg, T.wood) + vgrad(sg, T.stone, 0.2, 0.2) + '</defs>' +
+      '<ellipse cx="' + f(cx) + '" cy="' + f(cy + 20) + '" rx="30" ry="9" fill="url(#' + sh + ')"/>';
+    if (st === 'down') return s + rubble(cx, cy + 10, 44, sd, false) + flagPole(cx - 6, cy + 14, 22, sd, d, true) + '</g>';
+    if (o.img) return s + '<image href="' + esc(o.img) + '" x="' + f(cx - 30) + '" y="' + f(cy - 42) + '" width="60" height="66" preserveAspectRatio="xMidYMax meet"/>' +
+      (st !== 'ok' ? cracks(cx, cy, 1) : '') + (st === 'low' ? smoke(cx + 8, cy - 40, 1) : '') + structBar(cx, sd === 'p2' ? cy + 26 : cy - 50, 40, o, sd) + '</g>';
+    s += '<g class="tr8-st-body"' + lean + '>' +
+      // stone footing
+      '<path d="M' + f(cx - 20) + ' ' + f(cy + 20) + 'L' + f(cx - 17) + ' ' + f(cy + 6) + 'H' + f(cx + 17) + 'L' + f(cx + 20) + ' ' + f(cy + 20) + 'Z" fill="url(#' + sg + ')" class="tr8-stone"/>' +
+      '<path d="M' + f(cx - 18) + ' ' + f(cy + 13) + 'H' + f(cx + 18) + 'M' + f(cx - 6) + ' ' + f(cy + 6) + 'V' + f(cy + 13) + 'M' + f(cx + 8) + ' ' + f(cy + 13) + 'V' + f(cy + 20) + '" stroke="' + T.stoneSh + '" stroke-width="1.2"/>' +
+      // wooden legs and braces
+      '<path d="M' + f(cx - 14) + ' ' + f(cy + 7) + 'L' + f(cx - 11) + ' ' + f(cy - 22) + 'M' + f(cx + 14) + ' ' + f(cy + 7) + 'L' + f(cx + 11) + ' ' + f(cy - 22) + '" stroke="' + T.woodSh + '" stroke-width="4.5" stroke-linecap="round"/>' +
+      '<path d="M' + f(cx - 13) + ' ' + f(cy + 4) + 'L' + f(cx + 12) + ' ' + f(cy - 18) + 'M' + f(cx + 13) + ' ' + f(cy + 4) + 'L' + f(cx - 12) + ' ' + f(cy - 18) + '" stroke="' + T.wood + '" stroke-width="2.6" stroke-linecap="round"/>' +
+      // the platform with a plank parapet
+      '<rect x="' + f(cx - 19) + '" y="' + f(cy - 30) + '" width="38" height="10" rx="2" fill="url(#' + wg + ')" class="tr8-wood"/>' +
+      '<path d="M' + f(cx - 19) + ' ' + f(cy - 25) + 'H' + f(cx + 19) + '" stroke="' + T.woodDk + '" stroke-width="1" opacity=".5"/>' +
+      (st === 'ok' ? '<path d="M' + f(cx - 17) + ' ' + f(cy - 30) + 'v-5h6v5M' + f(cx + 11) + ' ' + f(cy - 30) + 'v-5h6v5" fill="' + T.woodHi + '"/>'
+        : '<path d="M' + f(cx + 11) + ' ' + f(cy - 30) + 'v-5h6v5" fill="' + T.woodHi + '"/><path d="M' + f(cx - 17) + ' ' + f(cy - 30) + 'l3 -3l3 3" fill="' + T.woodSh + '"/>') +
+      // the cannon on top (a dark barrel on a little carriage), pointing toward the field centre
+      '<g class="tr8-st-gun"><rect x="' + f(cx - 7) + '" y="' + f(cy - 37) + '" width="14" height="6" rx="2" fill="' + T.woodSh + '"/>' +
+      '<path d="M' + f(cx - 3 * d) + ' ' + f(cy - 41) + 'L' + f(cx + 15 * d) + ' ' + f(cy - 45) + 'L' + f(cx + 16 * d) + ' ' + f(cy - 40) + 'L' + f(cx - 3 * d) + ' ' + f(cy - 35) + 'Z" fill="#3A3F47"/>' +
+      '<circle cx="' + f(cx - 3 * d) + '" cy="' + f(cy - 38) + '" r="4.2" fill="#2B2F35"/><circle cx="' + f(cx + 15.5 * d) + '" cy="' + f(cy - 42.5) + '" r="1.6" fill="#15181C"/>' +
+      '<circle cx="' + f(cx - 5) + '" cy="' + f(cy - 31) + '" r="2.6" fill="' + T.woodDk + '"/><circle cx="' + f(cx + 5) + '" cy="' + f(cy - 31) + '" r="2.6" fill="' + T.woodDk + '"/></g>' +
+      // a team band on the platform
+      '<rect x="' + f(cx - 19) + '" y="' + f(cy - 22) + '" width="38" height="3" fill="' + p.c + '" class="tr8-team-fill" opacity=".9"/>' +
+      (st !== 'ok' ? cracks(cx, cy - 4, 1) : '') + '</g>' +
+      flagPole(cx - 16 * d, cy - 30, 22, sd, -d, false) +
+      (st === 'low' ? smoke(cx + 6 * d, cy - 46, 1) : '');
+    return s + structBar(cx, sd === 'p2' ? cy + 26 : cy - 58, 40, o, sd) + '</g>';   // the far side's bar under it (on the field)
+  }
+  /** hq(side, x, y, o) → FIELD '<g>': the Ставка — a team pavilion (tent) inside a ring of wooden palisade stakes with two
+   *  fluttering team flags; the General's token stands in front of the tent (campSpot) */
+  function hq(side, x, y, o) {
+    o = o || {};
+    var sd = sideOf(side), p = pal(sd), st = structState(o), cx = XS(x), cy = Y(y) + (sideOf(side) === 'p2' ? FAR_IN : 0), sh = uid('s'), tg = uid('t');
+    var s = '<g class="tr8-struct tr8-hq tr8-' + sd + ' is-' + st + (o.flash ? ' is-flash' : '') + '" data-id="' + esc(o.id || ('hq:' + sd)) + '" data-state="' + st + '">' +
+      '<defs>' + shadowDef(sh, p.sh, 0.38) + vgrad(tg, p.c, 0.3, 0.25) + '</defs>' +
+      '<ellipse cx="' + f(cx) + '" cy="' + f(cy + 8) + '" rx="54" ry="22" fill="url(#' + sh + ')"/>' +
+      // trodden ground inside the ring
+      '<ellipse cx="' + f(cx) + '" cy="' + f(cy + 4) + '" rx="44" ry="17" fill="' + T.sand + '" opacity=".55" class="tr8-sand"/>';
+    if (st === 'down') return s + rubble(cx, cy + 2, 60, sd, true) + flagPole(cx - 30, cy + 8, 26, sd, 1, true) + flagPole(cx + 30, cy + 8, 26, sd, -1, true) + '</g>';
+    // the back half of the palisade ring (behind the tent)
+    var stakes = function (from, to, front) {
+      var out = '';
+      for (var a = from; a <= to; a += 1) {
+        var t = a / 14 * Math.PI, sx = cx + Math.cos(t) * 46, sy = cy + 4 + Math.sin(t) * 18;
+        if ((st !== 'ok' && (a === 3 || a === 9)) || (st === 'low' && (a === 5 || a === 11 || a === 16))) continue;   // broken stakes
+        var hgt = front ? 13 : 11;
+        out += '<path d="M' + f(sx - 2.6) + ' ' + f(sy) + 'V' + f(sy - hgt) + 'l2.6 -3.4l2.6 3.4V' + f(sy) + 'Z" fill="' + (front ? T.wood : T.woodSh) + '" class="tr8-wood"/>';
+      }
+      return out;
+    };
+    s += '<g class="tr8-st-body">' + stakes(14, 28, false);
+    if (o.img) s += '<image href="' + esc(o.img) + '" x="' + f(cx - 32) + '" y="' + f(cy - 40) + '" width="64" height="50" preserveAspectRatio="xMidYMax meet"/>';
+    else s +=
+      // the pavilion: a pitched roof over a cloth wall, team-coloured, a gold finial and a dark door flap
+      '<path d="M' + f(cx - 24) + ' ' + f(cy + 4) + 'V' + f(cy - 12) + 'H' + f(cx + 24) + 'V' + f(cy + 4) + 'Z" fill="#F3EAD3"/>' +
+      '<path d="M' + f(cx - 24) + ' ' + f(cy - 12) + 'H' + f(cx + 24) + 'V' + f(cy - 8) + 'H' + f(cx - 24) + 'Z" fill="' + p.lo + '" opacity=".7"/>' +
+      '<path d="M' + f(cx - 30) + ' ' + f(cy - 11) + 'Q' + f(cx - 10) + ' ' + f(cy - 20) + ' ' + f(cx) + ' ' + f(cy - 34) + 'Q' + f(cx + 10) + ' ' + f(cy - 20) + ' ' + f(cx + 30) + ' ' + f(cy - 11) + 'Z" fill="url(#' + tg + ')" class="tr8-team-fill"/>' +
+      '<path d="M' + f(cx) + ' ' + f(cy - 34) + 'V' + f(cy - 11) + 'M' + f(cx - 15) + ' ' + f(cy - 17) + 'L' + f(cx - 13) + ' ' + f(cy - 11) + 'M' + f(cx + 15) + ' ' + f(cy - 17) + 'L' + f(cx + 13) + ' ' + f(cy - 11) + '" stroke="' + p.hi + '" stroke-width="1.2" opacity=".7"/>' +
+      '<path d="M' + f(cx - 6) + ' ' + f(cy + 4) + 'V' + f(cy - 6) + 'Q' + f(cx) + ' ' + f(cy - 10) + ' ' + f(cx + 6) + ' ' + f(cy - 6) + 'V' + f(cy + 4) + 'Z" fill="' + T.open + '"/>' +
+      '<circle cx="' + f(cx) + '" cy="' + f(cy - 36) + '" r="2.6" fill="' + GOLD.c + '"/>' +
+      (st !== 'ok' ? '<path d="M' + f(cx + 10) + ' ' + f(cy - 22) + 'l6 4l-3 3l5 3" stroke="' + p.lo + '" stroke-width="2" fill="none" stroke-linecap="round"/>' + cracks(cx - 14, cy - 2, 0.8) : '');
+    // the front half of the ring (in front of the tent) and the two flags on the ring
+    s += stakes(0, 14, true) + '</g>' +
+      flagPole(cx - 40, cy + 2, 30, sd, 1, false) + flagPole(cx + 40, cy + 2, 30, sd, -1, false) +
+      (st === 'low' ? smoke(cx + 16, cy - 30, 1.1) : '');
+    return s + structBar(cx, sd === 'p2' ? cy + 30 : cy - 50, 52, o, sd) + '</g>';
+  }
+  /** structs(list, o) → '<svg viewBox>' the same box as field(): every structure of `list` ({ id, kind 'hq'|'tower', side, x, y,
+   *  hp, hpMax, down, img? }), the far ones first; o = { flash: { id: true }, img: { 'hq:p1': path, … } | fn(s) } */
+  function structs(list, o) {
+    o = o || {};
+    var L = (list || []).slice().sort(function (a, b) { return b.y - a.y; }), s = '';
+    L.forEach(function (S) {
+      var img = S.img || (typeof o.img === 'function' ? o.img(S) : o.img && o.img[S.id]) || null;
+      var so = { id: S.id, hp: S.hp, hpMax: S.hpMax, down: !!S.down, img: img, flash: !!(o.flash && o.flash[S.id]) };
+      s += S.kind === 'hq' ? hq(S.side, S.x, S.y, so) : tower(S.side, S.x, S.y, so);
+    });
+    var FWX = f(600 * AX), w = o.width != null ? o.width : '100%', h = o.height != null ? o.height : '100%';
+    return '<svg ' + XMLNS + ' class="tr8-svg tr8-structs-svg" width="' + w + '" height="' + h + '" viewBox="0 0 ' + FWX + ' 1000" preserveAspectRatio="xMidYMid meet" overflow="visible" aria-hidden="true">' + s + '</svg>';
+  }
   /* where the General figure stands on its Camp (engine coords), for a General token of SIZE.general·k px: the figures are
      drawn in 3/4 view (they rise up-screen from their feet), so the far Camp's General stands a little further in */
   var CAMP_SPOT = { p1: { x: 300, y: 38 }, p2: { x: 300, y: 920 } };   // r2: the enemy General a step lower — its head stays on the field
@@ -1252,7 +1391,7 @@
   var api = {
     VERSION: 3, SIZE: SIZE, PAL: PAL, ISLANDS: ISLANDS, CROP: CROP, NPC_SKIN: NPC_SKIN, RIDER: RIDER, ARCHER: ARCHER, CREW: CREW,
     // field space
-    field: field, island: island, bldFoot: bldFoot, camp: camp, path: path, rings: rings, aim: aim, reticle: reticle, impact: impact, ball: ball, flag: flag, overlay: overlay,
+    field: field, island: island, bldFoot: bldFoot, camp: camp, tower: tower, hq: hq, structs: structs, structState: structState, path: path, rings: rings, aim: aim, reticle: reticle, impact: impact, ball: ball, flag: flag, overlay: overlay,
     // pixel space
     token: token, tokenParts: tokenParts, guard: guard, figure: figure, cart: cartArt, cannon: cannonArt, horse: horseArt, goldChip: goldChip, sack: sack, chest: chest, pile: pile,
     ring: ring, badge: badge, cursor: cursor, coinFly: coinFly, stamp: stamp, banner: banner, shopIcon: shopIcon, buyTile: buyTile, portrait: portrait, peek: peek, winGeom: winGeom,

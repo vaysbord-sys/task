@@ -306,11 +306,25 @@ test('V8 live UI 3 (ADDENDUM 22): the 5:00 battle clock (mm:ss, red in the last 
     assert.equal(chip().textContent, '0:31'); assert.ok(!M.q('.tr-turn').classList.contains('late'));
     M.X.advance(1000);
     assert.equal(chip().textContent, '0:30'); assert.ok(M.q('.tr-turn').classList.contains('late'), 'red in the last 30 s');
-    if (!M.rs.over) M.X.advance(14000);
-    if (!M.rs.over) M.X.advance(14000);
-    if (!M.rs.over) { assert.ok(M.S.clk.match <= 2000); M.X.advance(5000); }
-    assert.ok(M.rs.over, 'timeUp ends the match');
-    if (M.S.clk.match === 0) { assert.equal(M.rs.over.reason === 'time' || M.rs.over.reason === 'draw', true); assert.ok(M.rs.over.score && M.rs.over.score.p1 && M.rs.over.score.p2, 'the score travels with the result'); }
+    if (!M.rs.over && !M.rs.ot) M.X.advance(14000);
+    if (!M.rs.over && !M.rs.ot) M.X.advance(14000);
+    if (!M.rs.over && !M.rs.ot) { assert.ok(M.S.clk.match <= 2000); M.X.advance(5000); }
+    // ADDENDUM 27 B: an even tower count at 5:00 → overtime 1 (the clock shows its minute, the battle goes on) — unless a side
+    // destroyed more towers (then timeUp ends it by «towers»)
+    if (!M.rs.over) {
+      assert.ok(M.rs.ot && M.rs.ot.n === 1, 'overtime 1');
+      assert.equal(M.S.phase, 'live');
+      assert.ok(/^[01]:\d\d$/.test(chip().textContent), 'the overtime clock: ' + chip().textContent);
+      const tag = M.q('[data-testid="tr-ot"]'); assert.ok(tag && /1/.test(tag.textContent) && /×2/.test(tag.textContent), 'the «ОТ1 · ×2» line');
+      M.X.advance(500);
+      assert.ok(!M.rs.over, 'the overtime runs');
+      // the first structure destroyed ends it
+      const T = M.rs.structs.p2.L; TR._.structHit(M.rs, T, 'p1', null, 'cannon', T.hp + 1, []);
+      M.X.advance(200);
+    }
+    assert.ok(M.rs.over, 'the match ends');
+    assert.ok(['towers', 'otTower', 'hq', 'points'].indexOf(M.rs.over.reason) >= 0, M.rs.over.reason);
+    assert.ok(M.rs.over.score && M.rs.over.score.p1 && M.rs.over.score.p2, 'the score travels with the result');
     assert.equal(M.S.phase, 'over');
     await new Promise(r => setTimeout(r, 300));
     assert.equal(M.log.finished.length, 1, 'the normal end-of-match flow (finishTreasure)');
@@ -921,6 +935,9 @@ test('V2 UI 4: fort points at the gong (SCORE.fort) — the battle-end banner an
     const a = TR.score(S.rs, 'p1').points.fort, b = TR.score(S.rs, 'p2').points.fort;
     clearLane(S);
     TR.apply(S.rs, { kind: 'timeUp' });
+    // ADDENDUM 27 B: 0–0 towers → the overtimes; run the second one out at once → the points decide (the forts score)
+    if (!S.rs.over && S.rs.ot) { S.rs.ot.n = 2; S.rs.ot.endT = S.rs.t; TR.apply(S.rs, { kind: 'tick', ms: 100 }); }
+    assert.ok(S.rs.over && S.rs.over.reason === 'points', 'points after the overtimes');
     M.clock.add(40);                                                   // the loop sees the match is over
     assert.equal(S.phase, 'over');
     if ((BASE.data.TREASURE_V8.SCORE || {}).fort) assert.ok(a === 13 && b === 5, 'forts 5 + castle 8 : fort 5 → ' + a + ' : ' + b);
@@ -1047,5 +1064,38 @@ test('Cleanup 2: the fallen General — a grey medallion with the morale-down ba
     assert.equal(mor.dataset.k, 'flag'); assert.equal(mor.title, 'Знамя поднято!');
     const css = require('fs').readFileSync(path.join(ROOT, 'css/treasure.css'), 'utf8');
     assert.ok(/\.tr-gen\.fallen \.tr-gen-face::after\{/.test(css) && /\.tr-gen\.fallen\.rallied \.tr-morale\{/.test(css), 'the mourning band, the green badge');
+  } finally { M.done(); }
+});
+
+test('ADDENDUM 27 B UI: the Ставка + towers are drawn for both sides; a hit flashes and shows its HP bar, a fall shows the rubble and the banner; the overtime banner', async () => {
+  const M = mount({ deploy: false });
+  try {
+    const S = M.S, layer = () => M.q('[data-testid="tr-structs"]');
+    S.rs.rt = true;                                                    // the real-time match (the game creates it with rt: true)
+    S.ds = TR.clone(M.rs); M.X.renderAll(true);
+    assert.ok(layer(), 'the structures layer');
+    assert.equal(layer().innerHTML.split('class="tr8-struct ').length - 1, 6, 'two sides × (the Ставка + 2 towers)');
+    assert.ok(/data-id="hq:p1"/.test(layer().innerHTML) && /data-id="tower:p2:R"/.test(layer().innerHTML));
+    // a hit → the flash class + the HP bar (the engine's own events through the live event path)
+    const T = M.rs.structs.p2.L, out = [];
+    TR._.structHit(M.rs, T, 'p1', null, 'cannon', 40, out);
+    M.X.rtEvents(out);
+    assert.ok(/data-id="tower:p2:L" data-state="(ok|hit)"/.test(layer().innerHTML));
+    assert.ok(/tr8-tower[^"]*is-flash/.test(layer().innerHTML), 'the hit flash');
+    assert.ok(/tr8-st-hp/.test(layer().innerHTML), 'the HP bar while damaged');
+    await new Promise(r => setTimeout(r, 400));
+    assert.ok(!/is-flash/.test(layer().innerHTML), 'the flash ends');
+    // the fall
+    const out2 = []; TR._.structHit(M.rs, T, 'p1', null, 'cannon', 999, out2);
+    M.X.rtEvents(out2);
+    assert.ok(/data-id="tower:p2:L" data-state="down"/.test(layer().innerHTML), 'the rubble');
+    assert.ok(M.log.toasts.some(t => /Вражеская башня разрушена/.test(t)), 'the banner: ' + JSON.stringify(M.log.toasts.slice(-3)));
+    // 1–1 at the whistle → overtime 1: «Овертайм: эликсир ×2», the battle goes on
+    const out3 = []; TR._.structHit(M.rs, M.rs.structs.p1.R, 'p2', null, 'cannon', 999, out3); M.X.rtEvents(out3);
+    S.clk.match = 50; M.X.advance(100);
+    assert.ok(M.rs.ot && M.rs.ot.n === 1 && !M.rs.over);
+    for (let k = 0; k < 60 && !M.log.toasts.some(t => t === 'Овертайм: эликсир ×2'); k++) { await new Promise(r => setTimeout(r, 100)); M.clock.add(100); }   // the lane shows one line at a time
+    assert.ok(M.log.toasts.some(t => t === 'Овертайм: эликсир ×2'), 'the overtime banner: ' + JSON.stringify(M.log.toasts.slice(-4)));
+    assert.equal(S.phase, 'live');
   } finally { M.done(); }
 });
