@@ -1041,7 +1041,7 @@
       case 'flank': doFlank(rs, side, input, out); break;
       case 'assist': rs.cfg.assist = Object.assign({}, rs.cfg.assist); rs.cfg.assist[input.side] = input.on; ev(rs, out, { t: 'assist', side: input.side, on: input.on }); break;
       case 'crew': doCrew(rs, side, input.cannon, input.id, out); break;
-      case 'auto': rs.auto[input.side][input.type] = input.on; ev(rs, out, { t: 'auto', side: input.side, type: input.type, on: input.on }); break;
+      case 'auto': rs.spawnAuto[input.side][input.type] = input.on; ev(rs, out, { t: 'auto', side: input.side, type: input.type, on: input.on }); break;
       case 'merge': doMerge(rs, input.side, input.ids, out); break;
       case 'release': doRelease(rs, input.side, input.ids, out); break;
       case 'aim': doAim(rs, unit(rs, input.cannon != null ? input.cannon : input.id), input.on, out); break;
@@ -3461,7 +3461,8 @@
    *   figure per side per step — and spawns at that type's spawn point rs.spawn[side][type] (the free zone cell nearest it,
    *   TR.nearestDrop; no point: the centre of the zone's front row, V9.spawnY); a full zone waits. A spawned figure joins its
    *   type's deployment group while that group stands. Event { t:'spawn', side, type, id, cost, res, x, y, lane, gunners, group,
-   *   have }. rs.auto[side][type] (default true) = that type is enabled: input { kind:'auto', side, type, on } (event auto).
+   *   have }. rs.spawnAuto[side][type] (default true; all false in a match made with cfg.auto false — the scripted tests) = that
+   *   type is enabled: input { kind:'auto', side, type, on } (event auto). rs.auto stays the auto-march boolean.
    *   TR.nextSpawn(rs, side) → { type: { cost, res, have, pct, eta (s; null = never at this rate / off / capped), on, why
    *   (null | 'off' | 'cap' | 'typeCap' | 'cannonCap'), next (its resource buys it next) } }. A manual buy → why 'auto'.
    *   AREAS rs.areas = [{ id: 'forest:p1' | 'village:p1' | 'rice:p1' | … p2, kind: 'forest' | 'village' | 'rice', side (whose
@@ -3504,7 +3505,7 @@
     var V = V9K(), st = (V.res || {}).start || {};
     rs.res = { p1: mkRes(st), p2: mkRes(st) };
     rs.inc = { p1: mkRes(), p2: mkRes() };
-    if (rs.auto) { rs.auto = {}; SIDES.forEach(function (s) { rs.auto[s] = {}; TYPES.forEach(function (t) { rs.auto[s][t] = true; }); }); }
+    rs.spawnAuto = {}; SIDES.forEach(function (s) { rs.spawnAuto[s] = {}; TYPES.forEach(function (t) { rs.spawnAuto[s][t] = !!rs.auto; }); });
     rs.spawn = { p1: {}, p2: {} };
     rs.groups = { p1: {}, p2: {} };
     rs.autoLast = { p1: {}, p2: {} };
@@ -3630,7 +3631,7 @@
     });
   }
   // ---- auto-reinforcements
-  function autoOn(rs, side, type) { return !!(rs.auto && typeof rs.auto === 'object' && rs.auto[side] && rs.auto[side][type] !== false); }
+  function autoOn(rs, side, type) { return !!(rs.spawnAuto && rs.spawnAuto[side] && rs.spawnAuto[side][type] !== false); }
   /** the caps a new figure of `type` would break: 'cannonCap' | 'typeCap' | 'cap' | null (the buy rules) */
   function capWhy(rs, side, type) {
     var X = K(), mine = unitsOf(rs, side);
@@ -3655,7 +3656,7 @@
   /** one figure per side per step: of each resource's next type (queueOf) the affordable ones, the cheapest first; a tie on
    *  price goes to the type that spawned least recently (rs.autoLast[side].seq), then TYPES order */
   function autoSpawns(rs, out) {
-    if (!rs.auto || typeof rs.auto !== 'object' || rs.over) return;
+    if (!rs.spawnAuto || rs.over) return;
     SIDES.forEach(function (side) {
       var best = null, bn = Infinity, seq = (rs.autoLast[side] || {}).seq || {};
       var older = function (a, b) { var x = seq[a] || 0, y = seq[b] || 0; return x !== y ? x < y : TYPES.indexOf(a) < TYPES.indexOf(b); };
@@ -3760,7 +3761,7 @@
   function v9Why(rs, input) {
     if (!rs.v9 || !rs.groups) return 'phase';
     if (SIDES.indexOf(input.side) < 0) return 'input';
-    if (input.kind === 'auto') return TYPES.indexOf(input.type) >= 0 && typeof input.on === 'boolean' && rs.auto && typeof rs.auto === 'object' ? null : 'input';
+    if (input.kind === 'auto') return TYPES.indexOf(input.type) >= 0 && typeof input.on === 'boolean' && rs.spawnAuto ? null : 'input';
     if (rs.phase === 'deploy') return 'phase';
     if (!Array.isArray(input.ids) || !input.ids.length) return 'unit';
     for (var i = 0; i < input.ids.length; i++) { var u = unit(rs, input.ids[i]); if (!u || u.side !== input.side) return 'unit'; }
@@ -4189,7 +4190,7 @@
       rs.flank || null, [rs.camps.p1.rallied ? 1 : 0, rs.camps.p2.rallied ? 1 : 0],
       rs.structs ? SIDES.map(function (sd) { return structList(rs, sd, true).map(function (S) { return S.hp + (S.down ? 'x' : '') + (S.firedT == null ? '' : '@' + S.firedT); }).join(','); }) : null,
       rs.ot ? [rs.ot.n, rs.ot.endT] : null,
-      rs.v9 ? [rs.res, rs.auto, rs.spawn, rs.groups, rs.autoLast, (rs.areas || []).map(function (a) { return [a.id, a.owner, a.capture ? a.capture.side + a.capture.since : '']; }),
+      rs.v9 ? [rs.res, rs.spawnAuto, rs.spawn, rs.groups, rs.autoLast, (rs.areas || []).map(function (a) { return [a.id, a.owner, a.capture ? a.capture.side + a.capture.since : '']; }),
         rs.units.filter(function (u) { return u.star; }).map(function (u) { return u.id; })] : null]);
     var h = 0x811C9DC5 >>> 0;
     for (var i = 0; i < str.length; i++) h = RNG().hash32(h, str.charCodeAt(i), i & 0xFFFF);

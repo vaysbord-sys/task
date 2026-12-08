@@ -344,12 +344,12 @@
     var theirs = rs.units.filter(function (u) { return u.side === foe && TR().onField(u); });
     var cnt = function (L, t) { return L.filter(function (u) { return u.type === t; }).length; };
     // 1. reinforcement toggles
-    if (level !== 'rookie' && rs.auto && typeof rs.auto === 'object') {
+    if (level !== 'rookie' && rs.spawnAuto) {
       var want = {
         grenadier: !(cnt(mine, 'cannon') < (C.cannons || 3) && cnt(mine, 'grenadier') >= 1 && cnt(theirs, 'grenadier') + cnt(theirs, 'horse') < 3),
         archer: !(cnt(theirs, 'horse') >= cnt(mine, 'archer') + 2)
       };
-      Object.keys(want).forEach(function (t) { if ((rs.auto[side][t] !== false) !== want[t]) push({ kind: 'auto', type: t, on: want[t] }); });
+      Object.keys(want).forEach(function (t) { if ((rs.spawnAuto[side][t] !== false) !== want[t]) push({ kind: 'auto', type: t, on: want[t] }); });
     }
     var free = function (u) { return TR().mobile(u) && TR().onField(u) && !busy[u.id] && u.type !== 'archer' && !TR().carrying(u) && !(u.order && u.order.kind === 'attack') && u.hp > 0; };
     // 2. village / rice field (at most V9.ai.jobs[level] capture jobs at a time)

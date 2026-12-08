@@ -27,7 +27,9 @@ test('V9 knobs and the match state: resources, areas, spawn points, auto toggles
   assert.equal(TR.v9on(rs), true);
   assert.deepEqual(rs.res.p1, V.res.start);
   assert.deepEqual(rs.spawn, { p1: {}, p2: {} });
-  assert.equal(rs.auto.p1.foot, true);
+  assert.equal(rs.spawnAuto.p1.foot, true);
+  assert.equal(rs.auto, true, 'rs.auto stays the auto-march boolean');
+  assert.equal(rt(1, { auto: false }).spawnAuto.p1.foot, false, 'cfg.auto false: no reinforcements until switched on');
   assert.equal(rs.areas.length, 6);
   // geometry: forest in the centre, village to the side's RIGHT, rice field to its LEFT; p2 mirrored; clear of the deploy zone and
   // of the fort detour rings; owners: village / rice field the half's side, forest nobody
@@ -127,7 +129,7 @@ test('V9 reinforcements: the auto toggle stops a type; nextSpawn reports cost / 
   zero(rs, 'p2'); allOff(rs, 'p2');
   const r = TR.apply(rs, { kind: 'auto', side: 'p1', type: 'foot', on: false });
   assert.ok(r.ok && r.events.some(e => e.t === 'auto' && e.type === 'foot' && e.on === false));
-  assert.equal(rs.auto.p1.foot, false);
+  assert.equal(rs.spawnAuto.p1.foot, false);
   assert.equal(why(rs, { kind: 'auto', side: 'p1', type: 'dragon', on: false }), 'input');
   rs.res.p1 = { gold: 0, bread: 9, rice: 0 };
   assert.ok(!tick(rs, 3).some(e => e.t === 'spawn' && e.side === 'p1'), 'foot off: bread piles up');
