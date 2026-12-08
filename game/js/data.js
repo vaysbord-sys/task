@@ -513,7 +513,9 @@
                      siege: 1.3, siegeLate: 1, siegeLateMs: 90000, defendR: 200, defendPw: 2,
                      // round 2: player = the sim's flank-only player (flankPlan style 'player'; no personal jobs back it up): «Атаковать» everywhere,
                      // «Обстрел» whenever it stands in its own fort with a target, never «Держать» / «Отступить» / «Штурм» (measured best, n = 120)
-                     player: { hold: 0, adv: 0, ret: 0, bombardHold: 1, storm: 99, stormArmy: 99, stormLate: 99 } },
+                     // merge pass: siegeAny = the flank-only player storms on through an enemy-held lane fort to the tower when its
+                     // lane out-weighs every enemy there by this ratio (FLANK.ai.player only; 0 / absent = off)
+                     player: { hold: 0, adv: 0, ret: 0, bombardHold: 1, storm: 99, stormArmy: 99, stormLate: 99, siegeAny: 1.5 } },
                assist: { autoRetreat: 0.55, autoDeployCapMs: 2000 } },
     PASSENGERS: 4,
     // two currencies: gold (looting + kill bounty) and elixir (a slow passive trickle). Order cannon > archer > rider > infantry.
@@ -615,8 +617,10 @@
     // hit %, damage = CANNON.dmgRt / DAMAGE.cannon × pct %, splash like CANNON.splash. ot = the overtimes after an even 5:00
     // (B2): ms each, elixir mul per overtime. targetBonus = hit % a cannon adds against a structure (a big target).
     STRUCT:  { hq: { x: 300, y: 25, r: 40, hp: 300, generalAt: 0.5 },
-               tower: { L: { x: 50, y: 25 }, R: { x: 550, y: 25 }, r: 30, hp: 140 },
-               gun: { range: 230, reloadMs: 4000, hit: 65, pct: 100, splash: { r: 35, pct: 50 } },
+               // merge pass (sim): tower hp 140 → 110 (a tower fell in 59 % of 5:00s, the overtime came in 43–50 %), gun range
+               // 230 → 270 (the corner towers now also cover the Ставка at the back centre, 250 away — it fell to raids in 16 %)
+               tower: { L: { x: 50, y: 25 }, R: { x: 550, y: 25 }, r: 30, hp: 110 },
+               gun: { range: 270, reloadMs: 4000, hit: 65, pct: 100, splash: { r: 35, pct: 50 } },
                dmg: { melee: { foot: 10, archer: 5, horse: 10, grenadier: 24, gunner: 5 }, cannon: 20 },
                targetBonus: 10, ot: { ms: 60000, mul: [2, 3] } },
     // a bought figure stands at home (inside FIELD.band) on the first spot clear of the own figures by SPACING: at the start the

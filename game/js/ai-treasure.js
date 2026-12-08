@@ -359,7 +359,9 @@
       // tuning pass (ai.bombardHold): a standing flank — a hold, or an attack that already sits in its own fort — shoots with
       // «Обстрел» (focused, better-aimed fire) whenever the lane has a target for it
       // (ADDENDUM 27 B: with the structures in play an attack past its own fort marches on the enemy tower — it is not parked)
-      if (A.bombardHold && level !== 'rookie' && (cmd === 'hold' || (cmd === 'attack' && ours && !(TR().structOn && TR().structOn(rs)))) && TR()._.bombardTarget(rs, side, lane)) cmd = 'bombard';
+      // (merge pass, ai.bombardOurs: the flank-only player — no personal jobs aim its shots — still parks in its own fort and shoots
+      // with «Обстрел» until the siege below sends it on)
+      if (A.bombardHold && level !== 'rookie' && (cmd === 'hold' || (cmd === 'attack' && ours && (A.bombardOurs || !(TR().structOn && TR().structOn(rs))))) && TR()._.bombardTarget(rs, side, lane)) cmd = 'bombard';
       // tuning round 2 (ai.lateFortMs): forts score only when held at the whistle — in the last lateFortMs a standing flank that
       // does not own its standing lane fort goes for it («Атаковать») instead of holding the line behind it
       if (A.lateFortMs && cmd === 'hold' && !ours && melee >= 1 && t >= K().TIME.clockMs - A.lateFortMs) cmd = 'attack';
@@ -374,6 +376,9 @@
         var lateS = !!rs.ot || t >= K().TIME.clockMs - (A.siegeLateMs || 0), noStorm = level === 'rookie' && t < (A.rookieNoStormMs || 0);
         var behindT = TR().towersFelled(rs, side) < TR().towersFelled(rs, foe);
         if (cmd !== 'retreat' && ours && melee >= 1 && !noStorm && sr >= (lateS || behindT ? A.siegeLate : A.siege)) cmd = 'storm';
+        // merge pass (ai.siegeAny): a flank that clearly out-weighs everything the enemy has in its lane storms on through the
+        // lane fort to the tower even before the fort is ours (the flank-only player's way to turn a won lane into a tower)
+        else if (A.siegeAny && cmd !== 'retreat' && !ours && melee >= (A.minMelee || 1) && !noStorm && sr >= A.siegeAny) cmd = 'storm';
       }
       var mine = TR().structOn && TR().structOn(rs) ? TR().laneStruct(rs, side, lane) : null, defendL = false;
       if (mine && A.defendR && cmd !== 'storm') {
