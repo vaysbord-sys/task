@@ -1162,13 +1162,15 @@
   function renderGround(force) {
     var ds = S.ds, lateR = (K().TURNS || {}).sudden || 11, G = K().GOLD || {};
     var cracked = S.rs.round >= lateR;
-    var isl = ds.islands.map(function (i) { return { id: i.id, x: i.x, y: i.y, r: i.r, gold: i.gold, max: i.id === 'big' ? (G.big || 12) : (G.small || 6), owner: i.owner }; });
+    // owner, after Stage B: + the fort's wear (FORTS.wear) / cannon hp for its wear bar, and rubble once it is destroyed
+    var isl = ds.islands.map(function (i) { return { id: i.id, x: i.x, y: i.y, r: i.r, gold: i.gold, max: i.id === 'big' ? (G.big || 12) : (G.small || 6), owner: i.owner,
+      wear: i.wear || 0, wearMax: i.wearMax || 0, hp: i.hp, hpMax: i.hpMax, rubble: !!i.rubble }; });
     var key = JSON.stringify(isl) + cracked + S.sw;
     renderWins();
     renderStructs();
     if (!force && key === S.groundKey) return;
     // real time: a carrier loads gold every step — a change of the gold piles alone redraws the whole field at most every 1.5 s
-    var skey = JSON.stringify(isl.map(function (i) { return [i.id, i.owner, i.x, i.y]; })) + cracked + S.sw, tg = clockNow();
+    var skey = JSON.stringify(isl.map(function (i) { return [i.id, i.owner, i.x, i.y, i.wear, i.hp, i.rubble]; })) + cracked + S.sw, tg = clockNow();
     if (!force && skey === S.groundSKey && S.groundT && tg - S.groundT < 1500) return;
     S.groundKey = key; S.groundSKey = skey; S.groundT = tg;
     var inLayer = !!(ART().island && ART().bldFoot);
@@ -1299,6 +1301,26 @@
       var td = S.dom[e.target];
       if (e.hit && td && BC.anim) { try { BC.anim.hit(td.fig, { sq: td.size }); } catch (x2) { /* anim */ } }
     });
+  }
+  /** owner, after Stage B: a fort / the castle worn (or shot) to rubble — dust, a shake, the banner «Форт разрушен! +5» (the
+      points go to the side that landed the last blow: ours / the enemy's) */
+  function fortRazed(e) {
+    var ds = S.ds, ri = TR().island(ds, e.island);
+    if (ri) { ri.rubble = true; ri.bonus = 0; ri.capture = null; }
+    if (S.capBy) delete S.capBy[e.island];
+    renderGround(true); renderWins();
+    if (ri) {
+      var a = ART();
+      fxFrag(a.impact({ at: { x: ri.x, y: ri.y + 10 }, kind: 'hit', scale: ri.id === 'big' ? 1.8 : 1.4 }), 1100);
+      fxFrag(a.impact({ at: { x: ri.x - 18, y: ri.y }, kind: 'smoke', scale: 1.3 }), 1300);
+      fxFrag(a.impact({ at: { x: ri.x + 18, y: ri.y + 6 }, kind: 'smoke', scale: 1.1 }), 1300);
+    }
+    try { BC.field.shake && BC.field.shake(4, 220); } catch (x) { /* field */ }
+    sound('banner');
+    var mine = e.side === ME, big = e.island === 'big', pts = e.pts | 0;
+    var txt = T(big ? 'tr.fort.razedBig' : 'tr.fort.razed') + (pts ? ' +' + pts : '');
+    banner(txt, (mine ? 'mine' : 'foe') + ' pill', 1700, pts ? T(mine ? 'tr.fort.razedOurs' : 'tr.fort.razedTheirs') : null);
+    return wait(300);
   }
   /** a structure destroyed: a big burst + dust, the field shakes, the banner (yours lost / the enemy's felled) */
   function structFell(e) {
@@ -4276,6 +4298,13 @@
         var q = quipFor(e); if (q) say(q, e.side);
         return wait(650);
       }
+      case 'fortWear': {
+        // owner, after Stage B (FORTS.wear): one more battle at the fort — its wear bar loses a bit
+        var wi = G.island(ds, e.island); if (wi) { wi.wear = e.wear; renderGround(); }
+        return null;
+      }
+      case 'fortHit': { var hi2 = G.island(ds, e.island); if (hi2 && e.hp != null) { hi2.hp = e.hp; renderGround(); } return null; }
+      case 'fortDestroyed': return fortRazed(e);
       case 'surrender': {
         var si = G.island(ds, e.island), gid = null;
         if (si) { ['p1', 'p2'].forEach(function (sd) { if (si.guards[sd] > 0 && S.dom['gate:' + si.id + ':' + sd]) gid = 'gate:' + si.id + ':' + sd; }); }

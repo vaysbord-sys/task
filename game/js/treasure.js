@@ -177,7 +177,7 @@
   var EVENTS = ['turnStart', 'turnEnd', 'order', 'move', 'zoc', 'buy', 'fire', 'damage', 'fight', 'casualty', 'retreat', 'enter',
     'capture', 'surrender', 'wreck', 'load', 'unload', 'drop', 'pickup', 'campHit', 'walls', 'drums', 'overtime',
     'routed', 'over', 'reject', 'bounty', 'elixir', 'crew', 'anchored', 'silenced', 'cannonWreck', 'generalFall', 'place', 'unplace',
-    'deployed', 'timeUp', 'fortHit', 'splash', 'fortDestroyed', 'hold', 'group', 'ungroup', 'wave', 'aim',
+    'deployed', 'timeUp', 'fortHit', 'splash', 'fortDestroyed', 'fortWear', 'hold', 'group', 'ungroup', 'wave', 'aim',
     // design21 flank layer + shared code
     'flank', 'flankHorn', 'flankArrive', 'parting', 'captureStart', 'capturing', 'captureStop', 'x2', 'moraleEnd', 'assist', 'stallBreak',
     // ADDENDUM 27 STAGE B: the Ставка and the cannon towers
@@ -336,6 +336,12 @@
   }
 
   // ---------------------------------------------------------------- create
+  /** FORTS.wear (real time): the wear a fort takes before it falls (small / big; 0 = no wear) */
+  function wearK() { var W = (K().FORTS || {}).wear; return W && W.on !== false ? W : null; }
+  function wearOf(big) { var W = wearK(); return W ? (big ? W.big : W.small) || 0 : 0; }
+  /** GOLD.on false (owner, after Stage B): gold-taking is paused in the real-time battle — the forts hold no gold */
+  function goldOn() { return (K().GOLD || {}).on !== false; }
+  function pauseGold(rs) { if (!goldOn()) rs.islands.forEach(function (isl) { isl.gold = 0; }); }
   function mkIsland(row, side) {
     var X = K(), H = X.FIELD.h;
     var big = row.size === 'big';
@@ -344,6 +350,8 @@
       id: row.id, x: row.x, y: row.y, r: row.r, gold: big ? X.GOLD.big : X.GOLD.small, owner: 'npc',
       // ADDENDUM 15/20: structural HP (cannon hits); at 0 the fort is rubble (passable, no shelter / cover / terrain)
       hp: fhp, hpMax: fhp, rubble: false,
+      // owner, after Stage B (FORTS.wear, real time): the battles fought at the fort wear it down — at wearMax it is rubble
+      wear: 0, wearMax: wearOf(big),
       guards: { p1: row.guards, p2: row.guards }, bonus: big ? X.TERRAIN.big : X.TERRAIN.small,
       gates: { p1: pt(row.gate[0], row.gate[1]), p2: pt(row.gate[0], H - row.gate[1]) },
       yards: { p1: pt(row.yard[0], row.yard[1]), p2: pt(row.yard[0], H - row.yard[1]) },
@@ -361,7 +369,7 @@
       general: 0, routedByFall: 0,
       // ADDENDUM 20: HP points dealt by cannon / arrows / melee (all on the HP scale), fort hits / forts destroyed by this side,
       // shots that a fort blocked
-      hpCannon: 0, hpArcher: 0, hpFight: 0, fortHits: 0, fortsDestroyed: 0, blocked: 0 };
+      hpCannon: 0, hpArcher: 0, hpFight: 0, fortHits: 0, fortsDestroyed: 0, razePts: 0, blocked: 0 };
   }
   // ---------------------------------------------------------------- art keys (the UI draws one cutout per unit)
   function culture(army) { var X = K(); return (X.CULTURE && X.CULTURE[army]) || 'jp'; }
@@ -438,6 +446,9 @@
     SIDES.forEach(function (s) {
       BC.data.treasureLineup(s).forEach(function (row) { rs.units.push(dressUnit(rs, mkUnit(rs, row, s, rs.nextUid++))); });
     });
+    // GOLD.on false: a real-time match (cfg.rt, or a deployment that begins one) starts with empty forts; doBegin / the first tick
+    // empty them too (a match created without either turns real time there)
+    if (rs.rt || (c.deployPhase && cfg.rt !== false)) pauseGold(rs);
     SIDES.forEach(function (s) { rs.units.forEach(function (u) { if (u.side === s) hero(rs, s, u.slot); }); });
     rs.units.forEach(function (u) { u.wing = laneOf(u.x); });          // ADDENDUM 21: the lane comes from the x
     rs.units.forEach(function (u) { u.group = null; });
@@ -1229,11 +1240,40 @@
     isl.hp = Math.max(0, isl.hp - 1);
     rs.stats[side].fortHits++;
     ev(rs, out, { t: 'fortHit', island: isl.id, side: side, by: cid, hp: isl.hp, hpMax: isl.hpMax, blocked: !!blockedShot });
-    if (isl.hp <= 0) {
-      isl.rubble = true; isl.bonus = 0;
-      rs.stats[side].fortsDestroyed++;
-      ev(rs, out, { t: 'fortDestroyed', island: isl.id, side: side, by: cid, owner: isl.owner });
-    }
+    if (isl.hp <= 0) raze(rs, isl, side, cid, 'cannon', out);
+  }
+  /** a fort falls to RUBBLE (cannon hp 0 or FORTS.wear full): passable, no shelter / cover / terrain, no capture, no fort points,
+   *  its guards gone; in real time with FORTS.wear the side that landed the last blow scores wear.pts (stats.razePts) */
+  function raze(rs, isl, side, by, cause, out) {
+    if (isl.rubble) return;
+    isl.rubble = true; isl.bonus = 0;
+    var W = rs.rt ? wearK() : null, pts = W && W.pts && (side === 'p1' || side === 'p2') ? (isl.id === 'big' ? W.pts.big : W.pts.small) || 0 : 0;
+    if (W) { isl.guards.p1 = 0; isl.guards.p2 = 0; }
+    if (isl.capture) { ev(rs, out, { t: 'captureStop', island: isl.id, side: isl.capture.side }); isl.capture = null; }
+    if (side === 'p1' || side === 'p2') { rs.stats[side].fortsDestroyed++; rs.stats[side].razePts = (rs.stats[side].razePts || 0) + pts; }
+    var e = { t: 'fortDestroyed', island: isl.id, side: side, by: by, owner: isl.owner };
+    if (W) { e.cause = cause; e.pts = pts; }
+    ev(rs, out, e);
+  }
+  /** FORTS.wear (real time): a melee engagement starts near fort isl (w = 1; a storm on its gate: stormW) — at wearMax it falls */
+  function wearFort(rs, isl, side, w, by, out) {
+    if (!rs.rt || !isl || isl.rubble || !(isl.wearMax > 0) || !wearK()) return;
+    isl.wear = Math.round(((isl.wear || 0) + w) * 10) / 10;
+    ev(rs, out, { t: 'fortWear', island: isl.id, side: side, wear: isl.wear, of: isl.wearMax });
+    if (isl.wear >= isl.wearMax - 1e-9) raze(rs, isl, side, by, 'wear', out);
+  }
+  /** the fight that just started (attacker att v defender id defId at point p, a gate storm when gate) wears the fort it is fought
+   *  at — once per engagement: the same attacker on the same defender again within wear.gapMs is the same battle */
+  function fightWear(rs, att, defId, p, gateIsl, out) {
+    var W = rs.rt ? wearK() : null;
+    if (!W) return;
+    var same = att.engWith === defId && att.engT != null && rs.t - att.engT <= (W.gapMs || 0);
+    att.engWith = defId; att.engT = rs.t;
+    if (same) return;
+    if (gateIsl) return wearFort(rs, gateIsl, att.side, W.stormW || 1, att.id, out);
+    var best = null, bd = Infinity;
+    rs.islands.forEach(function (isl) { var d = dist(p, isl); if (!isl.rubble && d <= isl.r + (W.r || 0) && d < bd - 1e-9) { bd = d; best = isl; } });
+    if (best) wearFort(rs, best, att.side, 1, att.id, out);
   }
   /** HP points a hit of weapon `by` takes from unit u (cannon damage reduced to FORTS.shelter % inside a standing fort) */
   function shotDmg(rs, by, u) {
@@ -1714,6 +1754,7 @@
       ev(rs, out, { t: 'surrender', island: isl.id, side: 'npc', guards: g });
     } else isl.guards[foe] = 0;
     if (isl.id === 'big') rs.castleChangedAt = rs.ply;
+    isl.ownT = rs.t || 0;                              // FLANK.push: an attack pushes on once the fort has been held push.ms
     rs.stats[side].captures.island++;
     if (by) moment(rs, side, by.slot, 'island');
     ev(rs, out, { t: 'capture', island: isl.id, side: side, by: by ? by.id : null, fight: !!fought });
@@ -1784,6 +1825,9 @@
       killedAtt: [], killedDef: [], defWiped: false, wrecked: false });
     stA.fights++; hero(rs, side, att.slot).fights++;
     if (defSide !== 'npc') rs.stats[P.foe].fights++;
+    // owner, after Stage B (FORTS.wear): a new engagement at a fort wears it (a storm on its gate / its holders: stormW)
+    if (P.mainKind !== 'camp') fightWear(rs, att, defId, P.main ? pt((att.x + P.main.x) / 2, (att.y + P.main.y) / 2) : pt(att.x, att.y),
+      P.mainKind === 'guards' || (P.gate && P.island) ? P.island : null, out);
     if (winner === 'att') { stA.won++; hero(rs, side, att.slot).won++; att.wins = (att.wins || 0) + 1; if (defSide !== 'npc') rs.stats[P.foe].lost++; if (pw <= 0.3) moment(rs, side, att.slot, 'underdog'); }
     else if (winner === 'def') { stA.lost++; if (defSide !== 'npc') rs.stats[P.foe].won++; }
     else { stA.clashes++; if (defSide !== 'npc') rs.stats[P.foe].clashes++; }
@@ -2478,7 +2522,8 @@
     if (f.pushT != null && F.stall) { var pe = nearestFoe(rs, u, (F.stall.r || 150) + 100); if (pe) return { kind: 'fight', target: pe.id }; }
     // design21 tuning pass (FLANK.loot { r, chase }): a flank member picks up a gold sack lying within loot.r of it and runs down
     // an enemy gold carrier within loot.chase (on even terms) — the haul the veteran's personal jobs did by hand
-    var LT = F.loot;
+    // (GOLD.on false — owner, after Stage B: no looting / hauling in the real-time battle)
+    var gl = goldOn() || !rs.rt, LT = gl && F.loot;
     if (LT && !capt && (cmd === 'attack' || cmd === 'hold' || cmd === 'storm') && !(f.hornT > rs.t)) {   // «Захватить форт» does not stop to loot
       var near = null, nd2 = Infinity;
       if (capacity(u) > 0) rs.sacks.forEach(function (sk) { var d2 = dist(u, sk); if (d2 <= (LT.r || 0) && d2 < nd2 - 1e-9) { nd2 = d2; near = sk; } });
@@ -2489,12 +2534,15 @@
     }
     // tuning round 2 (FLANK.haul { r }): under a standing / advancing command a held own fort with gold left gets ONE loader — the
     // flank's nearest free carrier within haul.r walks into the yard (loads() fills it and sends it home), as the veteran's LOAD job
-    var HL = F.haul;
+    var HL = gl && F.haul;
     if (HL && HL.r && (cmd === 'attack' || cmd === 'hold' || cmd === 'bombard') && capacity(u) > 0) {
       var hi = haulFort(rs, u, HL.r);
       if (hi) return { kind: 'post', to: pt(hi.yards[side].x, hi.yards[side].y) };
     }
-    if (cmd === 'hold' || cmd === 'bombard' || (cmd === 'attack' && fortOurs(rs, side, isl))) {
+    // owner, after Stage B (FLANK.push): an attack that holds its lane fort (push.ms; rubble at once) pushes on to the lane's
+    // enemy tower / the Ставка — only its garrison (push.keep melee figures) stays in the fort
+    var pushT = cmd === 'attack' && !capt ? pushTarget(rs, u, isl) : null;
+    if (cmd === 'hold' || cmd === 'bombard' || (cmd === 'attack' && fortOurs(rs, side, isl) && !pushT)) {
       post = flankPost(rs, u, f, cmd);
       if (cmd === 'bombard' && u.type === 'horse') {
         var gun = null;
@@ -2513,7 +2561,7 @@
       if (e && (dist(u, e) <= K().CONTACT || chargeOk(rs, u, e))) return { kind: 'fight', target: e.id };
       if (e && !capt) return { kind: 'wait', target: e.id };      // the wave closes up before it charges (no one-by-one arrival);
       // a capture does not stop for an enemy it cannot charge: it marches on to the fort (and fights only on contact)
-      var t = f.objective || (isl ? 'gate:' + isl.id : null);
+      var t = pushT || f.objective || (isl ? 'gate:' + isl.id : null);
       if (!t) return null;
       var rp = rallyPoint(rs, u);
       if (rp) return rp.wait ? { kind: 'wait', target: t } : { kind: 'rally', target: t, to: rp };
@@ -2551,6 +2599,26 @@
     if (e && (dist(u, e) <= K().CONTACT || chargeOk(rs, u, e, (F.engage || {}).storm || 1))) return { kind: 'fight', target: e.id };
     if (e) return { kind: 'wait', target: e.id };
     return { kind: 'march', target: obj };
+  }
+  /** FLANK.push: the structure an attacking melee figure u pushes on to (null: it stays) — structures in play, its lane fort ours
+   *  (held push.ms) or rubble, the lane not out-weighed (flankPower ratio ≥ push.ratio), at least push.min melee figures besides
+   *  the garrison, and u is not one of that garrison (the push.keep own melee figures nearest the fort) */
+  function pushTarget(rs, u, isl) {
+    var PS = FK().push, side = u.side;
+    if (!PS || PS.on === false || !structOn(rs) || !isl || !fortOurs(rs, side, isl)) return null;
+    if (!isl.rubble && rs.t - (isl.ownT || 0) < (PS.ms || 0)) return null;
+    var tg = stormStruct(rs, side, laneOfUnit(u));
+    if (!tg || !targetLive(rs, side, tg)) return null;
+    if (PS.ratio && flankPower(rs, side, laneOfUnit(u)).ratio < PS.ratio) return null;   // a losing lane holds its fort
+    var mel = flankMembers(rs, side, laneOfUnit(u)).filter(function (o) { return mobile(o) && o.type !== 'archer' && !carrying(o) && !o.order; });
+    var kp = isl.rubble ? 0 : PS.keep || 0;
+    if (PS.min && mel.length < PS.min + kp) return null;                 // too few to push: the lane waits for its cards
+    if (kp > 0) {
+      var ds = function (o) { return dist(o, isl); };
+      var keep = mel.filter(function (o) { return o.type !== 'horse'; }).sort(function (a, b) { return ds(a) - ds(b) || a.uid - b.uid; }).slice(0, kp);
+      if (keep.indexOf(u) >= 0) return null;
+    }
+    return tg;
   }
   /** FLANK.haul: the lane fort u should walk into to load its gold (null: none) — the fort is ours, holds gold, and no own free
    *  carrier stands inside; u is the flank's nearest free carrier (no order, not fighting, room to carry) within r of the yard */
@@ -2723,7 +2791,10 @@
       if (f.objective !== 'gate:' + isl.id) return;
       if (f.cmd === 'storm') {
         ev(rs, out, { t: 'flankArrive', side: side, lane: lane, cmd: 'storm', objective: f.objective });
-        setFlank(rs, side, lane, (FK().storm || {}).afterFort || 'hold', null, 'auto', out);
+        var af = (FK().storm || {}).afterFort || 'hold', nx = af === 'push' && structOn(rs) ? stormStruct(rs, side, lane) : null;
+        // owner, after Stage B (afterFort 'push'): the storm goes straight on to the lane's enemy tower / the Ставка
+        if (nx) { f.objective = nx; ev(rs, out, { t: 'flank', side: side, lane: lane, cmd: 'storm', line: f.line, objective: nx, by: 'auto' }); }
+        else setFlank(rs, side, lane, af === 'push' ? 'hold' : af, null, 'auto', out);
       } else if ((f.cmd === 'attack' || f.cmd === 'capture') && !f.arrived) { f.arrived = true; ev(rs, out, { t: 'flankArrive', side: side, lane: lane, cmd: f.cmd, objective: f.objective }); }
     });
   }
@@ -2734,7 +2805,7 @@
     var ms = captureMs(rs);
     if (!ms) return;
     rs.islands.forEach(function (isl) {
-      if (rs.over) return;
+      if (rs.over || isl.rubble) return;            // rubble (owner, after Stage B): nothing left to capture
       var n = { p1: 0, p2: 0 }, first = { p1: null, p2: null };
       rs.units.forEach(function (u) { if (onField(u) && mobile(u) && alive(u) && inside(u, isl)) { n[u.side]++; if (!first[u.side]) first[u.side] = u; } });
       var s = n.p1 && !n.p2 ? 'p1' : n.p2 && !n.p1 ? 'p2' : null;
@@ -2749,6 +2820,7 @@
   /** a fort whose defenders are gone: taken at once (turn mode / captureMs 0), else the capture timer starts (updateCaptures) */
   function takeFort(rs, isl, side, by, fought, out) {
     var ms = captureMs(rs);
+    if (isl.rubble && rs.rt && wearK()) return;      // owner, after Stage B: rubble is never captured
     if (!ms) return capture(rs, isl, side, by, fought, out);
     if (isl.owner === side || (isl.capture && isl.capture.side === side)) return;
     isl.capture = { side: side, since: rs.t, p: 0 };
@@ -2773,7 +2845,7 @@
    * the fight cooldowns that ran out end (acted / helped), then each side resolves (resolveSide: fire → moves → fights → hold
    * → loads; the order of the two sides alternates step by step), then the wipe check and the battle-time safety cap. */
   function doTick(rs, ms, out) {
-    if (!rs.rt) { rs.rt = true; rs.t = rs.t || 0; rs.acc = 0; rs.stepN = rs.stepN || 0; }
+    if (!rs.rt) { rs.rt = true; rs.t = rs.t || 0; rs.acc = 0; rs.stepN = rs.stepN || 0; pauseGold(rs); }
     var step = TM().stepMs;
     rs.acc = (rs.acc || 0) + ms;
     while (rs.acc >= step - 1e-9 && !rs.over) { rs.acc -= step; stepOnce(rs, out); }
@@ -3171,7 +3243,9 @@
       var v = typeof SF === 'number' ? SF : (isl.id === 'big' ? SF.big : SF.small) || 0;
       if (v) { pts.fort += v; nf++; }
     });
-    var res = { gold: rs.banked[side], kills: st.kills, general: st.general ? 1 : 0, forts: nf, total: pts.gold + pts.kills + pts.general + pts.fort, points: pts };
+    // owner, after Stage B (FORTS.wear.pts): the forts this side razed (it landed the last blow)
+    if (st.razePts) pts.razed = st.razePts;
+    var res = { gold: rs.banked[side], kills: st.kills, general: st.general ? 1 : 0, forts: nf, total: pts.gold + pts.kills + pts.general + pts.fort + (pts.razed || 0), points: pts };
     // ADDENDUM 27 STAGE B (real time): towers = enemy towers this side destroyed, hq = it destroyed the enemy Ставка (they decide
     // before the points; the total stays gold + kills + General + forts)
     if (structOn(rs)) { res.towers = towersFelled(rs, side); res.hq = !!rs.structs[other(side)].hq.down; }
@@ -3410,7 +3484,7 @@
     rs.units.forEach(function (u) { delete u.placed; units[u.side].push({ id: u.id, x: u.x, y: u.y }); });
     rs.phase = 'plan'; rs.round = 1; rs.side = 'p1'; rs.ply = 0;
     if (rs.flank) rs.flank = blankFlank();           // design21 §2.2: every flank starts on the default command
-    if (rs.cfg.rt !== false) { rs.rt = true; rs.t = 0; rs.acc = 0; rs.stepN = 0; }   // ADDENDUM 22: the battle runs in real time
+    if (rs.cfg.rt !== false) { rs.rt = true; rs.t = 0; rs.acc = 0; rs.stepN = 0; pauseGold(rs); }   // ADDENDUM 22: the battle runs in real time
     ev(rs, out, { t: 'deployed', units: units, rt: !!rs.rt });
   }
   function deployApply(rs, input) {
@@ -3499,7 +3573,7 @@
         u.gunners ? u.gunners.join('|') : '', u.cannon || '', u.art || '', u.group || '', u.wave || '', u.ordered ? 1 : 0, u.clearT == null ? '' : u.clearT].join(',');
     });
     var str = JSON.stringify([rs.round, rs.side, rs.k, rs.rt ? rs.t : 0, rs.purse, rs.banked, rs.elixir, [rs.camps.p1.hp, rs.camps.p2.hp],
-      rs.islands.map(function (i) { return [i.id, i.gold, i.owner, i.guards.p1, i.guards.p2, i.hp, i.rubble ? 1 : 0, i.capture ? i.capture.side + i.capture.since : '']; }), rs.sacks, units, rs.over ? [rs.over.winner, rs.over.reason] : null,
+      rs.islands.map(function (i) { return [i.id, i.gold, i.owner, i.guards.p1, i.guards.p2, i.hp, i.rubble ? 1 : 0, i.capture ? i.capture.side + i.capture.since : '', i.wear || 0]; }), rs.sacks, units, rs.over ? [rs.over.winner, rs.over.reason] : null,
       rs.flank || null, [rs.camps.p1.rallied ? 1 : 0, rs.camps.p2.rallied ? 1 : 0],
       rs.structs ? SIDES.map(function (sd) { return structList(rs, sd, true).map(function (S) { return S.hp + (S.down ? 'x' : '') + (S.firedT == null ? '' : '@' + S.firedT); }).join(','); }) : null,
       rs.ot ? [rs.ot.n, rs.ot.endT] : null]);
@@ -3553,7 +3627,8 @@
       decidePoints: decidePoints, moraleFight: moraleFight, moraleShot: moraleShot, occupant: occupant, gunnerCell: gunnerCell,
       autoAction: autoAction, orderTargetOk: orderTargetOk, normTarget: normTarget, nearestFoe: nearestFoe, canShootNow: canShootNow,
       flankPost: flankPost, bombardTarget: bombardTarget, setFlank: setFlank, updateCaptures: updateCaptures, laneFort: laneFort, riderEdge: riderEdge, shotDmg: shotDmg, splash: splash,
-      structHit: structHit, structFire: structFire, decideTime: decideTime, startOvertime: startOvertime, overtimeStep: overtimeStep, stormStruct: stormStruct }
+      structHit: structHit, structFire: structFire, decideTime: decideTime, startOvertime: startOvertime, overtimeStep: overtimeStep, stormStruct: stormStruct,
+      resolveFight: resolveFight, fightWear: fightWear, wearFort: wearFort, raze: raze, pushTarget: pushTarget, flankAction: flankAction, takeFort: takeFort }
   };
   return { treasure: API };
 });

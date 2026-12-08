@@ -400,9 +400,23 @@
     // shape, no sand ramps. Only a soft contact shadow so the building reads as an object standing in the open field.
     s += '<defs>' + shadowDef(sh, INK, 0.28) + '</defs>';
     s += '<ellipse cx="' + f(cx) + '" cy="' + f(cy + (big ? 30 : 20)) + '" rx="' + f(big ? 60 : 40) + '" ry="' + f(big ? 13 : 9) + '" fill="url(#' + sh + ')"/>';
+    // owner, after Stage B (FORTS.wear): a destroyed fort / castle is a heap of rubble — passable, no flag, no window
+    if (isl.rubble) return s + rubble(cx, cy + (big ? 16 : 14), big ? 96 : 64, own, false) + '</g>';
     if (big) s += castle(cx, cy + 10, own, lvl);
     else s += fort(cx, cy + 12, own, lvl);
-    return s + '</g>';
+    return s + fortWear(isl, cx, bldFoot(isl) + 5, big) + '</g>';
+  }
+  /** fortWear(isl, cx, y, big) → the thin wear bar under a fort (FORTS.wear: the battles fought at it; cannon hits too) — what is
+   *  left of it in notches (castle 6, fort 5), shown once it is worn at all; '' while untouched */
+  function fortWear(isl, cx, y, big) {
+    var a = isl.wearMax > 0 ? clamp(num(isl.wear, 0) / isl.wearMax, 0, 1) : 0, b = isl.hpMax > 0 ? clamp(1 - num(isl.hp, isl.hpMax) / isl.hpMax, 0, 1) : 0;
+    var used = Math.max(a, b);
+    if (!(used > 0)) return '';
+    var n = big ? 6 : 5, left = 1 - used, on = left <= 0 ? 0 : Math.max(1, Math.ceil(left * n - 1e-9)), w = big ? 10 : 8, gap = 2, tot = n * w + (n - 1) * gap, x0 = cx - tot / 2;
+    var col = left > 0.5 ? '#9BEA7A' : left > 0.25 ? '#FFD45E' : '#FF7B66';
+    var g = '<g class="tr8-fort-wear" data-wear="' + Math.round(used * 100) + '"><rect x="' + f(x0 - 3) + '" y="' + f(y - 2.5) + '" width="' + f(tot + 6) + '" height="9" rx="4.5" fill="#13210D" opacity=".62"/>';
+    for (var i = 0; i < n; i++) g += '<rect x="' + f(x0 + i * (w + gap)) + '" y="' + f(y) + '" width="' + f(w) + '" height="4" rx="2" fill="' + (i < on ? col : '#FFFFFF') + '"' + (i < on ? ' class="tr8-wear-on"' : ' opacity=".2" class="tr8-wear-off"') + '/>';
+    return g + '</g>';
   }
   function flagShape(x, y, side, k, cls) {
     var p = pal(side), npc = sideOf(side) === 'npc';

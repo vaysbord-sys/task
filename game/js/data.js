@@ -424,7 +424,13 @@
     // 50 most balls hit sheltered gate holders for little (cannon share 18 %); 75 still cuts a ball by a quarter (share ≈ 21 %).
     // captureMs (design21 §3, real time): a fort changes owner only after this long with the capturer's units inside and no living
     // enemy unit inside (events captureStart / capturing / captureStop, state isl.cap = { side, t0 }); 0 = instant (the old rule)
-    FORTS:   { hp: { big: 15, small: 10 }, shelter: 75, targetBonus: 10, blockOwn: true, block: true, captureMs: 3000 },
+    // wear (owner, after Stage B; real time only): forts are only captured and WORN DOWN — every melee engagement that starts
+    // within the fort's r + wear.r adds 1 (a gate storm on the fort: stormW); at small / big the fort falls to RUBBLE (passable, no
+    // capture, no shelter, no fort points) and the side that landed the last one scores pts (small / big). Cannon fort hits keep
+    // their own hp above. gapMs = an attacker fighting the same foe again within it is the same engagement (no new wear).
+    // on: false = no wear (the forts stand unless cannons break them)
+    FORTS:   { hp: { big: 15, small: 10 }, shelter: 75, targetBonus: 10, blockOwn: true, block: true, captureMs: 3000,
+               wear: { on: true, small: 15, big: 30, stormW: 1.5, r: 40, gapMs: 3000, pts: { small: 5, big: 10 } } },
     GUNNER:  { dx: 0, dy: -50, per: 1 }, // one gunner per cannon, standing one tile row BEHIND the gun (toward the own edge; ADDENDUM 13/17)
     CARRY:   { foot: 1, rider: 2, archer: 0, grenadier: 1, cart: 6 }, // archers are ranged support: they carry no gold
     // BASH BATTLE manual per-turn ACTION BUDGET (the only control scheme). fire: at most one shot per cannon and per archer
@@ -485,8 +491,16 @@
     // is losing harder; see TR.helpLane)
     FLANK:   { enabled: true, cmds: ['hold', 'attack', 'storm', 'bombard', 'retreat', 'capture', 'help'], alias: { advance: 'attack' }, default: 'attack',
                capture: { aggro: 90 },
+               // push (owner, after Stage B; real time with the structures): «Атаковать» takes the lane fort and, once it has held it
+               // ms (a rubble fort at once), pushes on to the lane's enemy tower / the Ставка instead of parking in the fort
+               // (keep = melee figures that stay in the fort as its garrison; min = the lane needs this many more melee figures to
+               // push — fewer wait for the cards; ratio = an optional flankPower ratio the lane needs, 0 / absent = none);
+               // on: false = the old park-in-the-fort attack. «Штурм» that took its fort goes on to the structure too
+               // (storm.afterFort 'push'); «Захватить» still holds. Sim (n = 60 flank-only v veteran): min 3 → 26.7 % (no min:
+               // 8 %, the lanes trickled into the tower guns one by one), min 4 → 17 %, + ratio 1 → 22 %
+               push: { on: true, ms: 4000, keep: 1, min: 3 },
                lineY: 360, lineMin: 150, lineMax: 480, homeY: 150, leash: 100, reserveBack: 50, shooterBack: 75, screen: 50, pace: 75, reach: 120,
-               storm: { hornMs: 3000, gatherR: 100, diveR: 100, afterFort: 'hold', abort: 0.6, abortR: 200 }, bombard: { q: 0.4, sweetD: 440, archerD: 300, idleMs: 3000 },   // round 2: q 0.3 → 0.4 (an «Обстрел» lane fires at q 0.9, above the veteran's aimed 0.7)
+               storm: { hornMs: 3000, gatherR: 100, diveR: 100, afterFort: 'push', abort: 0.6, abortR: 200 }, bombard: { q: 0.4, sweetD: 440, archerD: 300, idleMs: 3000 },   // round 2: q 0.3 → 0.4 (an «Обстрел» lane fires at q 0.9, above the veteran's aimed 0.7)
                retreat: { speedMul: 1.25, ms: 4000, parting: -3, then: 'hold' }, join: { pair: 2, catchUpMul: 1.2 }, power: { r: 260 },
                // tuning pass: engage = no piecemeal charge (a flank member charges when its local power ≥ k × the target's, storm k × storm);
                // storm.abort = a charge that falls under abort × the defenders within abortR of the objective turns to hold; bombard.q 0.1 → 0.3;
@@ -515,7 +529,9 @@
                      // «Обстрел» whenever it stands in its own fort with a target, never «Держать» / «Отступить» / «Штурм» (measured best, n = 120)
                      // merge pass: siegeAny = the flank-only player storms on through an enemy-held lane fort to the tower when its
                      // lane out-weighs every enemy there by this ratio (FLANK.ai.player only; 0 / absent = off)
-                     player: { hold: 0, adv: 0, ret: 0, bombardHold: 1, storm: 99, stormArmy: 99, stormLate: 99, siegeAny: 1.5 } },
+                     // owner pass: siegeMin = at least this many melee figures of the lane storm a structure (the player stormed its towers
+                     // with 3 figures at 0:20 and lost them to the tower guns: flank-only 8 → 27 % with FLANK.push.min 3)
+                     player: { hold: 0, adv: 0, ret: 0, bombardHold: 1, storm: 99, stormArmy: 99, stormLate: 99, siegeAny: 1.5, siegeMin: 4 } },
                assist: { autoRetreat: 0.55, autoDeployCapMs: 2000 } },
     PASSENGERS: 4,
     // two currencies: gold (looting + kill bounty) and elixir (a slow passive trickle). Order cannon > archer > rider > infantry.
@@ -529,7 +545,10 @@
     // late = «Двойной эликсир» (design21 §3): the fill × mul in the last ms of the 5:00 clock (TIME.clockMs); event elixirLate once
     ELIXIR:  { start: 3, per: 1, cap: 10, P2_BONUS: 0, perSec: 0.3, late: { ms: 60000, mul: 2 } },   // V2: start 3, cap 10 // P2_BONUS: extra start elixir for the side that moves second (turn mode)
     BOUNTY:  { foot: 1, horse: 1, archer: 1, grenadier: 1, gunner: 1, guard: 1, cannon: 2, cart: 2 }, // gold per kill (into the purse, not banked)
-    GOLD:    { start: 3, big: 12, small: 6, P2_BONUS: 0 }, // ADDENDUM 20 judge: P2_BONUS 1 → 0 (deploy-phase P1 share 42 → 48 %)
+    // on (owner, after Stage B): false PAUSES gold-taking in the real-time battle — the forts start empty (no load / carry / haul,
+    // no FLANK.loot / FLANK.haul, no AI LOAD job, no gold-in-forts goal); the score runs on kills, forts held, razed forts, the
+    // General and the towers. true = the old looting game. The turn mode (no real time) keeps its gold.
+    GOLD:    { on: false, start: 3, big: 12, small: 6, P2_BONUS: 0 }, // ADDENDUM 20 judge: P2_BONUS 1 → 0 (deploy-phase P1 share 42 → 48 %)
     // type (design21 §3): per-type limit of own mobile figures on the field (a buy over it → why 'cap'); judge V1 values
     CAPS:    { units: 15, cannons: 3, type: { foot: 8, archer: 5, horse: 5, grenadier: 3 } },   // V2 caps // units = mobile figures a side may BUY up to (the lineup has 14 with 2 grenadiers: room for 2 buys)
     // ADDENDUM 20: START.grenadier = grenadiers in the starting lineup / deployment hand (0..5): the first n grenadier rows of LINEUP

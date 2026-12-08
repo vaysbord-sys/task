@@ -95,7 +95,7 @@ test('retreat: the parting strike, then «Держать» by itself', () => {
   }
 });
 
-test('storm: the horn, the fort first, then the Camp; a taken fort turns the flank to «Держать»', () => {
+test('storm: the horn, the fort first, then the structure; a taken fort sends the storm on (storm.afterFort push)', () => {
   const rs = rt();
   let ev = ok(rs, { kind: 'flank', side: 'p1', lane: 'L', cmd: 'storm' });
   assert.equal(rs.flank.p1.L.objective, 'gate:w');
@@ -107,11 +107,23 @@ test('storm: the horn, the fort first, then the Camp; a taken fort turns the fla
   rs.t = 1000; TR._.updateCaptures(rs, ev = []);
   rs.t = 1000 + X.FORTS.captureMs; TR._.updateCaptures(rs, ev = []);
   assert.equal(isl.owner, 'p1');
-  assert.ok(ev.some(e => e.t === 'flank' && e.by === 'auto' && e.cmd === F.storm.afterFort));
-  assert.equal(rs.flank.p1.L.cmd, 'hold');
+  // owner, after Stage B: the storm does not stop in the fort — it goes straight on to the lane's enemy tower
+  assert.equal(F.storm.afterFort, 'push');
+  assert.ok(ev.some(e => e.t === 'flank' && e.by === 'auto' && e.cmd === 'storm' && e.objective === 'tower:p2:L'));
+  assert.equal(rs.flank.p1.L.cmd, 'storm');
+  assert.equal(rs.flank.p1.L.objective, 'tower:p2:L');
   // with the fort ours a storm goes straight for the lane's enemy tower (ADDENDUM 27 B; was the enemy Camp)
   ok(rs, { kind: 'flank', side: 'p1', lane: 'L', cmd: 'storm' });
   assert.equal(rs.flank.p1.L.objective, 'tower:p2:L');
+  // the old rule behind the knob: afterFort 'hold' turns a storm that took its fort into «Держать»
+  const keep = F.storm.afterFort; F.storm.afterFort = 'hold';
+  try {
+    const r2 = rt(); ok(r2, { kind: 'flank', side: 'p1', lane: 'L', cmd: 'storm' });
+    const i2 = TR.island(r2, 'w'); only(r2, ['p1:F-L']); put(r2, 'p1:F-L', i2.x, i2.y);
+    r2.t = 1000; TR._.updateCaptures(r2, ev = []); r2.t = 1000 + X.FORTS.captureMs; TR._.updateCaptures(r2, ev = []);
+    assert.ok(ev.some(e => e.t === 'flank' && e.by === 'auto' && e.cmd === 'hold'));
+    assert.equal(r2.flank.p1.L.cmd, 'hold');
+  } finally { F.storm.afterFort = keep; }
 });
 
 test('bombard: with nothing to shoot the flank goes back to «Держать» after idleMs', () => {

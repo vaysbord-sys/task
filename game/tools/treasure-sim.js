@@ -150,7 +150,11 @@ function play(seed, p1, p2, o) {
   const laneAt = id => { const u = typeof id === 'string' ? TR.unit(rs, id) : null; return u ? TR.laneOf(u.x) : null; };
   const ms = [], timeline = [];
   const hpLoss = { cannon: 0, archer: 0, fight: 0 };
-  const forts = { hits: 0, destroyed: [], blocked: 0 };
+  const forts = { hits: 0, destroyed: [], blocked: 0, razed: [], wear: 0 };
+  // owner, after Stage B — the PUSH metrics: every battle second, the share of each side's mobile figures within CENTRE_R of the
+  // field's centre line (the fort line, y 500) and past it on the enemy side (own y > PAST_Y); reach = a figure of the side got
+  // to own y ≥ REACH_Y (the enemy back third); sHits = enemy structure hits by side
+  const push = { n: 0, centre: 0, past: 0, reach: { p1: false, p2: false }, sHits: { p1: 0, p2: 0 } };
   const owner = {}; rs.islands.forEach(i => { owner[i.id] = i.owner; });
   const next = { p1: 0, p2: 0 }, lv = { p1: levelOf(p1), p2: levelOf(p2) };
   const maxSteps = Math.ceil((T.capMs + 2 * step) / step);
@@ -164,7 +168,9 @@ function play(seed, p1, p2, o) {
       if (e.t === 'damage' && e.by === 'archer') hpLoss.archer += e.dmg || 0;
       if (e.t === 'casualty') hpLoss.fight += e.dmg || 0;
       if (e.t === 'fortHit') { forts.hits++; if (e.blocked) forts.blocked++; }
-      if (e.t === 'fortDestroyed') forts.destroyed.push(e.island);
+      if (e.t === 'fortDestroyed') { forts.destroyed.push(e.island); if (e.cause === 'wear') forts.razed.push(Math.round(rs.t / 1000)); }
+      if (e.t === 'fortWear') forts.wear++;
+      if (e.t === 'towerHit' && (e.bySide === 'p1' || e.bySide === 'p2')) push.sHits[e.bySide]++;
       if (e.t === 'towerHit') structHits++;
       if ((e.t === 'towerDown' || e.t === 'hqDown') && firstTowerT == null) firstTowerT = rs.t;
       if (e.t === 'capture') { captures++; if (owner[e.island] && owner[e.island] !== 'npc' && owner[e.island] !== e.side) flips++; owner[e.island] = e.side; }
@@ -207,6 +213,11 @@ function play(seed, p1, p2, o) {
     }
     maxUnits = Math.max(maxUnits, rs.units.length);
     if (rs.t % 1000 === 0) { prevPos = curPos; curPos = {}; rs.units.forEach(u => { curPos[u.id] = [u.x, u.y]; }); }
+    if (rs.t % 1000 === 0 && !rs.over) rs.units.forEach(u => {
+      if (!TR.onField(u) || !TR.mobile(u) || !(u.hp > 0)) return;
+      const oy = u.side === 'p1' ? u.y : D.TREASURE_V8.FIELD.h - u.y;
+      push.n++; if (Math.abs(u.y - D.TREASURE_V8.FIELD.h / 2) <= CENTRE_R) push.centre++; if (oy > PAST_Y) push.past++; if (oy >= REACH_Y) push.reach[u.side] = true;
+    });
     if (!rs.over && stallAt(rs, lastAct, prevPos)) stallMs += step;
     if (!rs.over && stallAt(rs, lastMelee, prevPos)) stallMeleeMs += step;
     if (rs.round === 13 && goldBy12 == null) goldBy12 = mapGold0 - rs.islands.reduce((s, i) => s + i.gold, 0);
@@ -214,8 +225,9 @@ function play(seed, p1, p2, o) {
     if (!rs.over && clockMs && rs.t >= clockMs && !whistled) { whistled = true; feed(null, { kind: 'timeUp' }, TR.apply(rs, { kind: 'timeUp' })); }
   }
   if (goldBy12 == null) goldBy12 = mapGold0 - rs.islands.reduce((s, i) => s + i.gold, 0);
-  return { rs, structHits, firstTowerT, stallMs, stallMeleeMs, rejects, ms, fights, hpLoss, goldBy12, cfg, maxUnits, templates, fall, timeline, leadChanges, forts, firstFight, flips, captures, cmds, lateLead, stale };
+  return { rs, structHits, firstTowerT, stallMs, stallMeleeMs, rejects, ms, fights, hpLoss, goldBy12, cfg, maxUnits, templates, fall, timeline, leadChanges, forts, firstFight, flips, captures, cmds, lateLead, stale, push };
 }
+const CENTRE_R = 120, PAST_Y = 580, REACH_Y = 700;
 
 const STALL_R = 150, STALL_MS = 4000, STALL_STILL = 20;
 /** is some lane stalled now: opposing mobile figures within STALL_R of each other, BOTH standing (moved < STALL_STILL in the
@@ -238,7 +250,8 @@ function record(r, p1, p2) {
     fights: r.fights, stall: r.stallMs, stallMelee: r.stallMeleeMs, fall: r.fall, firstFight: r.firstFight, flips: r.flips, captures: r.captures, cmds: r.cmds, lateLead: r.lateLead, stale: r.stale,
     figs: { p1: rs.units.filter(u => u.side === 'p1' && TR.onField(u) && TR.mobile(u)).length, p2: rs.units.filter(u => u.side === 'p2' && TR.onField(u) && TR.mobile(u)).length },
     secs: ov ? Math.round(rs.t / 1000) : null, hp: r.hpLoss, leadChanges: r.leadChanges, goldBy12: r.goldBy12, maxUnits: r.maxUnits,
-    rejects: r.rejects, msMed: med(r.ms), msMax: Math.max.apply(null, r.ms), templates: r.templates, forts: { hits: r.forts.hits, destroyed: r.forts.destroyed.length, blocked: r.forts.blocked },
+    rejects: r.rejects, msMed: med(r.ms), msMax: Math.max.apply(null, r.ms), templates: r.templates, forts: { hits: r.forts.hits, destroyed: r.forts.destroyed.length, blocked: r.forts.blocked, razed: r.forts.razed.length, firstRaze: r.forts.razed.length ? r.forts.razed[0] : null },
+    push: r.push ? { n: r.push.n, centre: r.push.centre, past: r.push.past, reach: r.push.reach, sHits: r.push.sHits } : null,
     score: ov ? { p1: ov.score.p1.total, p2: ov.score.p2.total } : null,
     // ADDENDUM 27 STAGE B: enemy towers each side felled, the overtime reached (0 / 1 / 2), the Ставка destroyed, structure hits
     towers: ov && ov.towers ? ov.towers : { p1: 0, p2: 0 }, ot: ov && ov.ot ? ov.ot : 0, hqDown: !!(ov && ov.reason === 'hq'),
@@ -329,7 +342,18 @@ function aggregate(recs, p1, p2) {
     accuracy: { shots: med(both(s => s.shots)), hitRate: r1(both(s => s.hits).reduce((a, b) => a + b, 0) / Math.max(1, both(s => s.shots).reduce((a, b) => a + b, 0)) * 100) },
     margin: { median: med(mm), relMedian: r1(med(rel) * 100), blowout3x: r1(blow.filter(v => v > 3).length / Math.max(1, blow.length) * 100) },
     leadChange: { atLeastOne: r1(lead1 / N * 100), median: med(leads) },
-    forts: { destroyedPct: r1(fortsAny / N * 100), hitsPerMatch: r1(fin.reduce((a, x) => a + x.forts.hits, 0) / N), blockedPerMatch: r1(fin.reduce((a, x) => a + x.forts.blocked, 0) / N) },
+    forts: { destroyedPct: r1(fortsAny / N * 100), hitsPerMatch: r1(fin.reduce((a, x) => a + x.forts.hits, 0) / N), blockedPerMatch: r1(fin.reduce((a, x) => a + x.forts.blocked, 0) / N),
+      // owner, after Stage B (FORTS.wear): forts worn to rubble per match, matches with one, the first one (median s)
+      razedPerMatch: r1(fin.reduce((a, x) => a + (x.forts.razed || 0), 0) / N), razedPct: r1(fin.filter(x => x.forts.razed > 0).length / N * 100),
+      firstRazeS: med(fin.filter(x => x.forts.firstRaze != null).map(x => x.forts.firstRaze)) },
+    // owner, after Stage B — the PUSH: % of figure-seconds within 120 of the centre line / past the fort line (own y > 580); the
+    // matches where both sides got a figure to the enemy back third (own y ≥ 700) and both hit an enemy structure
+    push: (function () {
+      const ps = fin.filter(x => x.push && x.push.n), n2 = Math.max(1, ps.length), sum = k => ps.reduce((a, x) => a + x.push[k], 0), nn = Math.max(1, sum('n'));
+      return { centrePct: r1(sum('centre') / nn * 100), pastPct: r1(sum('past') / nn * 100),
+        reachBothPct: r1(ps.filter(x => x.push.reach.p1 && x.push.reach.p2).length / n2 * 100),
+        hitBothPct: r1(ps.filter(x => x.push.sHits.p1 > 0 && x.push.sHits.p2 > 0).length / n2 * 100) };
+    })(),
     grenadierBought: r1(grenAny / N * 100),
     // ADDENDUM 27 STAGE B: towers felled per match, matches with a structure destroyed (a tower or the Ставка, any time), overtime
     // reached (1+ / 2), the Ставка destroyed (the win), the first structure's fall (median s), structure hits per match
@@ -619,9 +643,15 @@ async function head(n, jobs) {
     row('veteran v rookie (both seats)', both(P.vr, P.rv), 2 * h, '65–85'),
     row('flank-only v veteran (both seats)', both(P.kv, P.vk), 2 * h, '40–50'),
     row('cards-only v veteran (both seats)', both(P.cv, P.vc), 2 * h, '≤ flank − 10'),
-    row('P1 share of decisive (mirror)', vv.p1ShareDecisive, vv.n, '45–55')];
+    row('P1 share of decisive (mirror)', vv.p1ShareDecisive, vv.n, '45–55'),
+    // owner, after Stage B: the troops go past the fort line (the mirror)
+    row('figures within 120 of the centre line %', vv.push.centrePct, vv.n, 'modest (≤ 30)'),
+    row('figures past the fort line %', vv.push.pastPct, vv.n, 'report'),
+    row('both sides reach the enemy back third', vv.push.reachBothPct, vv.n, '≥ 80'),
+    row('both sides hit an enemy structure', vv.push.hitBothPct, vv.n, '≥ 80'),
+    row('a fort worn to rubble (matches)', vv.forts.razedPct, vv.n, 'report')];
   return { n, rows, extra: { structs: vv.structs, stall: vv.stall, fights: vv.fights.median, flips: vv.fortFlips.perMatch, archerShare: vv.archerShare, margin: vv.margin.relMedian, ends: vv.ends,
-    fallRound: vv.generalFall.round, cmds: vv.cmds, destroyed: vv.forts.destroyedPct, kvEnds: P.kv.ends, vkEnds: P.vk.ends, kvFall: P.kv.generalFall, vkFall: P.vk.generalFall,
+    fallRound: vv.generalFall.round, cmds: vv.cmds, destroyed: vv.forts.destroyedPct, razed: { perMatch: vv.forts.razedPerMatch, firstS: vv.forts.firstRazeS }, push: vv.push, kvPush: P.kv.push, kvEnds: P.kv.ends, vkEnds: P.vk.ends, kvFall: P.kv.generalFall, vkFall: P.vk.generalFall,
     rejects: Object.keys(P).reduce((s, k) => s + P[k].rejects, 0) }, seconds: r1((now() - t0) / 1000) };
 }
 function printFun(r) {

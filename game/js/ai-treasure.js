@@ -375,10 +375,13 @@
       if (SG && A.siege) {
         var lateS = !!rs.ot || t >= K().TIME.clockMs - (A.siegeLateMs || 0), noStorm = level === 'rookie' && t < (A.rookieNoStormMs || 0);
         var behindT = TR().towersFelled(rs, side) < TR().towersFelled(rs, foe);
-        if (cmd !== 'retreat' && ours && melee >= 1 && !noStorm && sr >= (lateS || behindT ? A.siegeLate : A.siege)) cmd = 'storm';
+        // (owner pass, ai.siegeMin: a structure is stormed by at least this many melee figures of the lane — no 3-man charges
+        // into the tower guns at 0:20)
+        var smin = Math.max(1, A.siegeMin || 1);
+        if (cmd !== 'retreat' && ours && melee >= smin && !noStorm && sr >= (lateS || behindT ? A.siegeLate : A.siege)) cmd = 'storm';
         // merge pass (ai.siegeAny): a flank that clearly out-weighs everything the enemy has in its lane storms on through the
         // lane fort to the tower even before the fort is ours (the flank-only player's way to turn a won lane into a tower)
-        else if (A.siegeAny && cmd !== 'retreat' && !ours && melee >= (A.minMelee || 1) && !noStorm && sr >= A.siegeAny) cmd = 'storm';
+        else if (A.siegeAny && cmd !== 'retreat' && !ours && melee >= Math.max(smin, A.minMelee || 1) && !noStorm && sr >= A.siegeAny) cmd = 'storm';
       }
       var mine = TR().structOn && TR().structOn(rs) ? TR().laneStruct(rs, side, lane) : null, defendL = false;
       if (mine && A.defendR && cmd !== 'storm') {

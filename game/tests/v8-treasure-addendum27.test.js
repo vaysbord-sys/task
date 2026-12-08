@@ -80,18 +80,23 @@ test('A3 capture: a real flank command (not an alias) — the lane fort as objec
   assert.ok(TR.FLANK_CMDS.indexOf('capture') >= 0 && TR.FLANK_CMDS.indexOf('help') >= 0);
   assert.deepEqual(['L', 'C', 'R'].map(l => { const r = rt(4); ok(r, { kind: 'flank', side: 'p1', lane: l, cmd: 'capture' }); return [r.flank.p1[l].cmd, r.flank.p1[l].objective]; }),
     [['capture', 'gate:w'], ['capture', 'gate:big'], ['capture', 'gate:e']]);
-  // a sack lies by the road: «Атаковать» picks it up (FLANK.loot), «Захватить форт» marches on to the fort
-  const act = {};
-  for (const cmd of ['attack', 'capture']) {
+  // a sack lies by the road: «Атаковать» picks it up (FLANK.loot — with the looting game on, GOLD.on), «Захватить форт» marches
+  // on to the fort
+  const act = {}, goldWas = X.GOLD.on;
+  const look = cmd => {
     const rs = rt(4);
     only(rs, ['p1:F-L', 'p2:F-C']);
     put(rs, 'p1:F-L', 100, 400); put(rs, 'p2:F-C', 500, 900);
     rs.sacks.push({ id: 'sk9', x: 130, y: 420, gold: 3 });
     ok(rs, { kind: 'flank', side: 'p1', lane: 'L', cmd });
-    act[cmd] = TR.flankAction(rs, 'p1:F-L');
-  }
+    return TR.flankAction(rs, 'p1:F-L');
+  };
+  X.GOLD.on = true;
+  try { for (const cmd of ['attack', 'capture']) act[cmd] = look(cmd); } finally { X.GOLD.on = goldWas; }
   assert.equal(act.attack.kind, 'post', 'attack loots');
   assert.deepEqual([act.capture.kind, act.capture.target], ['march', 'gate:w'], 'capture heads for the fort');
+  // owner, after Stage B: gold-taking paused (GOLD.on false) — the attack walks past the sack to its fort
+  if (goldWas === false) assert.deepEqual([look('attack').kind, look('attack').target], ['march', 'gate:w'], 'no looting while the gold is paused');
   assert.ok(X.FLANK.capture && X.FLANK.capture.aggro > 0, 'FLANK.capture.aggro: its engage radius');
   // contact still fights
   const rs = rt(4);
