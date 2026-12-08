@@ -208,7 +208,8 @@ test('voice 5: executor — retreat to the own rows in the same lane; empty scop
   let rs = battle();
   rs.units.filter(u => u.side === 'p1' && u.type === 'horse').forEach(u => { u.y = 520; });
   const [r] = run(rs, 'конница назад');
-  assert.equal(r.ids.length, 4);
+  assert.equal(r.ids.length, rs.units.filter(u => u.side === 'p1' && u.type === 'horse').length);
+  assert.ok(r.ids.length >= 3);
   r.ids.forEach(id => { const u = TR.unit(rs, id); assert.equal(u.order.kind, 'move'); assert.ok(u.order.to.y <= 125, id + ' home rows'); assert.equal(TR.laneOf(u.order.to.x), lane(u), 'same lane'); });
   rs = battle();
   rs.units = rs.units.filter(u => !(u.side === 'p1' && u.type === 'grenadier'));

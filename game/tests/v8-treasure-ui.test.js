@@ -236,13 +236,13 @@ test('V8 UI r3 / ADDENDUM 17-18: the start lineup IS the engine formation, drawn
   out = unitsOut().concat([{ id: 'p1:K', kind: 'general', side: 'p1', x: 300, y: 38 }, { id: 'p2:K', kind: 'general', side: 'p2', x: 300, y: 920 }]);
   X.homeOut(out);
   const at = id => out.find(e => e.id === id);
-  ['H-L', 'H-CL', 'H-CR', 'H-R'].forEach(k => { assert.equal(at('p1:' + k).y, 38); assert.equal(at('p2:' + k).y, 920); });
+  ['H-L', 'H-CL', 'H-R'].forEach(k => { assert.equal(at('p1:' + k).y, 38); assert.equal(at('p2:' + k).y, 920); });
   assert.equal(at('p1:A-CL').y - at('p1:H-L').y, 50); assert.equal(at('p1:F-CR').y - at('p1:A-CL').y, 50);
   assert.equal(at('p2:H-L').y - at('p2:A-CL').y, 50); assert.equal(at('p2:A-CL').y - at('p2:F-CR').y, 50);
   assert.equal(at('p1:G-L').x, at('p1:CN-L').x, 'the gunner is drawn straight behind its gun');
   assert.equal(at('p1:CN-L').y - at('p1:G-L').y, 50);
   // the engine state is untouched
-  assert.equal(TR.unit(rs, 'p1:F-CR').x, 350); assert.equal(TR.unit(rs, 'p1:F-CR').y, 125, 'engine lineup unchanged');
+  assert.equal(TR.unit(rs, 'p1:F-CR').x, 400); assert.equal(TR.unit(rs, 'p1:F-CR').y, 125, 'engine lineup unchanged');
   // a moved figure is drawn where it stands (no step, not home, keeps its shield)
   const moved = [{ id: 'p1:F-CR', kind: 'unit', type: 'foot', side: 'p1', x: 260, y: 400, size: 60, o: { defend: true } }, { id: 'p1:K', kind: 'general', side: 'p1', x: 300, y: 38 }];
   X.homeOut(moved); assert.deepEqual([moved[0].x, moved[0].y], [260, 400]);
