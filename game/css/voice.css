@@ -78,3 +78,8 @@
 /* not available in this browser / view: the button stays (dimmed) and explains where voice orders work */
 .vc-mic[data-state="unsupported"] svg{ opacity:.45; }
 .vc-mic[data-state="unsupported"]::after{ content:"?"; position:absolute; right:2px; bottom:2px; width:14px; height:14px; border-radius:7px; background:#5A4A8A; color:#fff; font:700 10px/14px system-ui,sans-serif; text-align:center; }
+/* free-form orders (js/voice-ai.js): while Claude reads a phrase the mic's ring turns slowly, the caption says «думаю…» */
+.vc-mic[data-ai="thinking"] .vc-ring{ opacity:1; border:2px dashed rgba(255,255,255,.85); border-radius:50%; animation:vc-think 1s linear infinite; }
+.vc-cap[data-kind="think"]{ opacity:.85; font-style:italic; }
+@keyframes vc-think{ to{ transform:rotate(360deg); } }
+@media (prefers-reduced-motion: reduce){ .vc-mic[data-ai="thinking"] .vc-ring{ animation:none; } }

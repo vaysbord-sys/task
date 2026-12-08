@@ -219,7 +219,7 @@
     if (/^[0-9]+$/.test(w)) return +w > 0 && +w < 10 ? { cat: 'num', val: +w } : null;
     for (i = 0; i < Ts.length; i++) if ((r = classify1(w, Ts[i], false))) return r;
     if ((r = nameHit(w, names))) return r;
-    if (w.length >= 5) for (i = 0; i < Ts.length; i++) if ((r = classify1(w, Ts[i], true))) return r;
+    if (w.length >= 5) for (i = 0; i < Ts.length; i++) if ((r = classify1(w, Ts[i], true))) { r.fz = true; return r; }   // fz: only a fuzzy match (js/voice-ai.js: unsure)
     return null;
   }
 
@@ -1115,6 +1115,10 @@
       if (holdFeed(i, alts, !!r.isFinal, t0)) continue;       // ADDENDUM 27 A4: words spoken while a flank button is held
       if (!r.isFinal) caption(alts[0], 'heard');
       var ctx = { names: (C.api.names && (typeof C.api.names === 'function' ? C.api.names() : C.api.names)) || namesOf(C.api.rs(), C.api.side || 'p1') };
+      // free-form speech (js/voice-ai.js): an unsure phrase waits for its final words and goes to Claude; a confident one runs here
+      var rt = AI() ? AI().route(alts, !!r.isFinal, gameLang(), ctx, C.tracker.done()[String(i)]) : 'local';
+      if (rt === 'wait') continue;
+      if (rt === 'ai') { aiAsk(alts, ctx, t0, freeFallback(i, alts, ctx, t0)); continue; }
       var run = C.tracker.feed(i, alts, !!r.isFinal, gameLang(), ctx);
       if (r.isFinal) {
         // how much sooner the interim run was than waiting for this final result
@@ -1124,9 +1128,10 @@
       run.forEach(function (it) { fire(it, t0, i, !!r.isFinal); });
     }
   }
-  function fire(it, t0, idx, isFinal) {
-    if (!C || paused(it.cmd === 'deploy')) return;
+  function fire(it, t0, idx, isFinal, say) {
+    if (!C || paused(it.cmd === 'deploy')) return null;
     var p = execute(C.api, it);
+    if (p.applied) { try { if (AIx() && AIx().remember) AIx().remember(it, p); } catch (e) { /* history */ } }
     var t1 = nowMs();
     debug.execAt = t1; debug.procMs = Math.round((t1 - t0) * 10) / 10; debug.last = p.label;
     // speech end → action (the browser's speechend; negative / null when the order ran while the player was still talking)
@@ -1140,10 +1145,54 @@
       var m = p.msg ? T(p.msg) : T('vc.none');
       caption(m, 'miss');
       if (p.msg) { try { C.api.toast(m); } catch (e) { /* none */ } }
-      return;
+      return p;
     }
-    caption(p.label, 'cmd');
+    caption(say || p.label, 'cmd');
     flash(p);
+    return p;
+  }
+  /* ---------------------------------------------------------------- free-form speech: BC.voiceAI (js/voice-ai.js)
+     AI() = the module when a call can go out now (else the keyword path runs exactly as before). aiAsk sends one phrase, shows
+     the thinking state on the mic (data-ai) and the caption, then runs the validated intents through fire() (the caption = the
+     model's short `say`), or the fallback (the keyword parse) when Claude is unavailable, refused, slow or made nothing valid. */
+  var AIMOD = null;   // _.setAI(mod): pinned by tests / a native shell; else BC.voiceAI
+  function AIx() { return AIMOD || BC.voiceAI || (typeof global !== 'undefined' && global.BC && global.BC.voiceAI) || null; }
+  function AI() { var a = AIx(); try { return a && a.active && a.active() ? a : null; } catch (e) { return null; } }
+  function thinking(d, lane) {
+    if (!C) return;
+    C.thinking = Math.max(0, (C.thinking || 0) + d);
+    var on = C.thinking > 0 ? 'thinking' : '';
+    if (C.root) C.root.setAttribute('data-ai', on);
+    if (C.btn) C.btn.setAttribute('data-ai', on);
+    if (d > 0) caption((lane ? T('vc.lane.' + lane) + ': ' : '') + T('vc.ai.think'), 'think');
+    else if (!on && C.cap && C.cap.getAttribute('data-kind') === 'think') caption(C.state === 'listening' ? T('vc.listening') : '', 'heard');
+  }
+  function aiAsk(alts, ctx, t0, fallback) {
+    var ai = AI(); if (!ai || !C) { fallback(null); return; }
+    var api = C.api, c0 = C;
+    thinking(1, ctx && ctx.lane);
+    ai.ask({ text: alts[0], lang: gameLang(), ctx: ctx, rs: api.rs && api.rs(), rsNow: function () { return api.rs && api.rs(); }, side: api.side || 'p1', G: api.TR })
+      .then(function (res) {
+        if (!C || C !== c0) return;
+        thinking(-1);
+        if (!res || res.fallback) { fallback(res); return; }
+        if (res.clarify && !res.intents.length) { caption(res.clarify, 'miss'); try { api.toast(res.clarify); } catch (e) { /* none */ } return; }
+        var n = 0;
+        res.intents.forEach(function (it) { var p = fire(it, t0, -1, true, res.say); if (p && p.inputs.length) n++; });
+        if (!n) fallback(res);
+      });
+  }
+  /** the free-talk fallback: the keyword parse of the final words (as before Claude), else «not understood» */
+  function freeFallback(i, alts, ctx, t0) {
+    return function (res) {
+      if (!C) return;
+      var run = C.tracker.feed(i, alts, true, gameLang(), ctx);
+      if (run.length) { run.forEach(function (it) { fire(it, t0, i, true); }); return; }
+      if (res && res.why === 'empty') return;                 // Claude: not an order (chatter the open mic heard)
+      var m = res && res.msg ? T(res.msg) : T('vc.ai.miss');
+      caption(m, 'miss');
+      if (res && res.msg) { try { C.api.toast(m); } catch (e) { /* none */ } }
+    };
   }
   /* ---------------------------------------------------------------- ADDENDUM 27 A4: hold-to-talk per flank
      holdStart(lane): while a flank button is held, the words that arrive belong to that flank (parse ctx.lane) and wait;
@@ -1161,7 +1210,7 @@
   }
   function holdClear() {
     if (!C || !C.hold) return;
-    clearTimeout(C.hold.graceT);
+    clearTimeout(C.hold.graceT); clearTimeout(C.hold.aiT);
     C.holdIdx = C.holdIdx || {};
     Object.keys(C.hold.idx).forEach(function (k) { C.holdIdx[k] = 1; });
     C.hold = null;
@@ -1170,9 +1219,25 @@
   function holdRun(alts, t0, isFinal) {
     var H = C.hold; if (!H) return 0;
     var ctx = { names: (C.api.names && (typeof C.api.names === 'function' ? C.api.names() : C.api.names)) || namesOf(C.api.rs(), C.api.side || 'p1'), lane: H.lane };
+    // free-form speech: an unsure phrase goes to Claude once (a partial at the release waits a moment for its final words)
+    if (H.ai) return 0;
+    var rt = AI() && !Object.keys(H.done).length ? AI().route(alts, isFinal, gameLang(), ctx, null) : 'local';
+    var send = function (al) { H.ai = true; clearTimeout(H.aiT); aiAsk(al, ctx, t0, function () { holdLocal(H, al, t0, true, ctx); }); };
+    if (rt === 'ai') { send(alts); return 0; }
+    if (rt === 'wait') {
+      clearTimeout(H.aiT);
+      H.aiT = setTimeout(function () { if (C && !H.ai && H.last && !Object.keys(H.done).length) send(H.last.alts); }, AIx().opts.holdWaitMs);
+      if (H.aiT && H.aiT.unref) H.aiT.unref();
+      return 0;
+    }
+    clearTimeout(H.aiT);
+    return holdLocal(H, alts, t0, isFinal, ctx);
+  }
+  function holdLocal(H, alts, t0, isFinal, ctx) {
+    if (!C) return 0;
     var list = null;
     for (var a = 0; a < alts.length; a++) { list = parse(alts[a], gameLang(), ctx); if (list && list.length) break; }
-    if (!list) { if (isFinal && !Object.keys(H.done).length) caption(T('vc.none'), 'miss'); return 0; }
+    if (!list) { if (isFinal && !Object.keys(H.done).length) caption(T(H.ai ? 'vc.ai.miss' : 'vc.none'), 'miss'); return 0; }
     var n = 0;
     list.forEach(function (it, k) { var sg = sig(it); if (H.done[k] === sg) return; H.done[k] = sg; n++; fire(it, t0, -1, true); });
     return n;
@@ -1282,11 +1347,13 @@
     // says why voice is unavailable / blocked here (the dimmed mic's tap)
     holdStart: function (lane) { return holdStart(lane); }, holdEnd: function (lane, cancel) { return holdEnd(lane, cancel); },
     holding: function () { return C && C.hold && !C.hold.released ? C.hold.lane : null; }, running: function () { return !!(C && C.running); },
+    // free-form speech (js/voice-ai.js): a Claude call is out for a phrase (the mic's data-ai="thinking")
+    thinking: function () { return !!(C && C.thinking > 0); },
     explain: function () { if (C) openSheet(C.state === 'denied' ? 'denied' : 'unsupported'); },
     supported: function () { return !!Ctor(null); }, debug: debug, opts: OPTS, VOCAB: VOCAB, LOCALE: LOCALE, PREF: PREF,
     _: { norm: norm, words: words, lev: lev, classify: classify, scopeUnits: scopeUnits, targetOf: targetOf, sig: sig, ctl: function () { return C; },
       sync: function () { sync(); }, onResult: function (e) { onResult(e); }, openSheet: function (k) { openSheet(k); },
-      DictRec: DictRec, setDict: function (d) { DICT = d; DICT_P = null; DICT_NOLANG = false; } }
+      DictRec: DictRec, setDict: function (d) { DICT = d; DICT_P = null; DICT_NOLANG = false; }, setAI: function (m) { AIMOD = m || null; } }
   };
   return { voice: V };
 });
