@@ -412,7 +412,7 @@
     // Play-test retune: [0.7, 1.3] / ±5 left too little room for skill once a ball no longer kills outright (veteran lost to the
     // rookie); [0.5, 1.5] / ±8 makes a clean release worth ~+50 % — at the sweet spot a perfect release still stops at CANNON.cap.
     // ADDENDUM 20 judge: [0.4, 1.6] / ±10 — release quality carries the skill ladder; q = 0.5 is still the bare curve, cap 90.
-    AIM:     { q: 0.5, mul: [0.4, 1.6], add: [-10, 10] },
+    AIM:     { q: 0.5, mul: [0.4, 1.6], add: [-10, 10], aiAuto: false },   // tuning pass aiAuto false: every side's AUTOMATIC shots use AIM.q (the AI's aimed shots keep AI.aim)
     // OWNER-FIX-2 ADDENDUM 15/20 FORTS: a cannon shot whose line (gun → target point) crosses a STANDING fort / castle footprint
     // (not the fort the target stands in / is, not the one the gun stands in) hits that fort instead (always; the nearest along the
     // line): fort HP −1 (hp: small 10, castle 15 hits). At 0 the fort is RUBBLE: passable for everyone, no shelter / cover, no
@@ -480,15 +480,21 @@
     // (cfg.assist[side]) auto-retreat ratio and the elixir-full ms before an auto-deploy. Identical to design21 V1/V2/V3.json.
     FLANK:   { enabled: true, cmds: ['hold', 'attack', 'storm', 'bombard', 'retreat'], alias: { advance: 'attack' }, default: 'attack',
                lineY: 360, lineMin: 150, lineMax: 480, homeY: 150, leash: 100, reserveBack: 50, shooterBack: 75, screen: 50, pace: 75, reach: 120,
-               storm: { hornMs: 3000, gatherR: 100, diveR: 100, afterFort: 'hold' }, bombard: { q: 0.1, sweetD: 440, archerD: 300, idleMs: 3000 },
+               storm: { hornMs: 3000, gatherR: 100, diveR: 100, afterFort: 'hold', abort: 0.6, abortR: 200 }, bombard: { q: 0.3, sweetD: 440, archerD: 300, idleMs: 3000 },
                retreat: { speedMul: 1.25, ms: 4000, parting: -3, then: 'hold' }, join: { pair: 2, catchUpMul: 1.2 }, power: { r: 260 },
-               ai: { ret: 0.55, hold: 0.8, adv: 1.25, storm: 1.8, stormArmy: 0.8, stormLate: 0.6, minMelee: 3,
+               // tuning pass: engage = no piecemeal charge (a flank member charges when its local power ≥ k × the target's, storm k × storm);
+               // storm.abort = a charge that falls under abort × the defenders within abortR of the objective turns to hold; bombard.q 0.1 → 0.3;
+               // loot = a flank member picks up a sack within r and runs down an enemy carrier within chase
+               engage: { r: 110, k: 1, storm: 0.8 }, loot: { r: 150, chase: 200 },
+               // tuning pass: ret 0.55 → 0.35, hold 0.8 → 0.7, adv 1.25 → 0.9, minMelee 3 → 1, stick 0.15 → 0 (the AI's flanks attack unless clearly
+               // out-powered: the side lanes, with 2 melee figures, never attacked); bombardHold 0 = a standing flank does not switch to «Обстрел»
+               ai: { ret: 0.35, hold: 0.7, adv: 0.9, storm: 1.8, stormArmy: 0.8, stormLate: 0.6, minMelee: 1, bombardHold: 0,
                      every: { rookie: 12000, veteran: 4000, warlord: 2000 }, minKeepMs: 20000, rookieNoStormMs: 120000,   // V2 pass: minKeepMs 6000 → 12000 (40 command changes a match → 10–30)
                      // stormKeep = a storm under way goes on while the flank out-weighs the lane's defenders by this; stormGate = a
                      // flank this much stronger storms an enemy-held lane fort's gate (0 = off: sim no gain)
                      // stick = hysteresis: an attacking flank keeps attacking down to r ≥ hold + stick; holdHere = an AI hold
                      // stops at the flank's front instead of walking back to lineY (sim: both 0 / off measured best)
-                     stick: 0.15, stormKeep: 1, stormGate: 0, holdHere: false },
+                     stick: 0, stormKeep: 1, stormGate: 0, holdHere: false },
                assist: { autoRetreat: 0.55, autoDeployCapMs: 2000 } },
     PASSENGERS: 4,
     // two currencies: gold (looting + kill bounty) and elixir (a slow passive trickle). Order cannon > archer > rider > infantry.
@@ -605,7 +611,9 @@
                // scores, comebacks); fortShot 0.12 → 0.2: forts get chipped (≥ 0.22 exposes a same-turn fort double-target reject).
                // real-time pass: assaultValue 1.3 → 1.15 and assaultMs 150 → 90 s (pushes for the Camp happen); fortShot 0.2 → 0.08 (guns pounded walls instead of men: cannon share 8 % → ~20 %); rookieStop = the
                // chance a rookie skips its buy wish in a plan
-               BRAIN: { heavyBuy: 1, elixirKeep: { veteran: 0 }, assaultValue: 1.05, assaultMs: 90000, fortShot: 0.08, rookieStop: 0.1,
+               // tuning pass: heavyBuyRt 0 (real time; turn mode keeps heavyBuy 1), grenKeep 2 → 1, grenNeedRt 4 (real time: a grenadier only when out-muscled 4:1; it was bought in every match),
+               // swarmFoot 8, capFallback without the grenadier
+               BRAIN: { heavyBuy: 1, heavyBuyRt: 0, grenKeep: 1, grenNeedRt: 4, swarmFoot: 8, capFallback: ['horse', 'archer', 'foot'], elixirKeep: { veteran: 0 }, assaultValue: 1.05, assaultMs: 90000, fortShot: 0.08, rookieStop: 0.1,
                        rookieBuy: { foot: 1, horse: 3, archer: 0.5, grenadier: 2, cannon: 0.3 } } },
     UI:      { tokenPx: { foot: 44, horse: 52, archer: 44, grenadier: 48, cannon: 40, gunner: 40, camp: 64, gate: 36 }, hitPx: 48, dragPx: 8, dblMs: 300,
                holdMs: 200, pull: [20, 110], aimRange: [100, 666], aimDeg: 70, snap: 50, marchMs: 1200, aiMaxMs: 2500,

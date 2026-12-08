@@ -1868,6 +1868,9 @@
   /** the release quality of an automatic shot: AIM.q for a human side; for an AI side (cfg.ai[side] = level) the middle of
    *  that level's AI.aim range, so the level ladder holds when its weapons fire on their own between two AI plans */
   function autoQ(rs, side) {
+    // design21 tuning pass: AIM.aiAuto false — an automatic (unaimed) shot is the engine's, not the brain's hand: every side's
+    // auto fire uses AIM.q (the AI's own aimed shots keep its AI.aim range); before, the AI's auto shots used its level's mean
+    if (rs.rt && (K().AIM || {}).aiAuto === false) return qOf(null);   // real time only (turn mode keeps the old rule)
     var lv = rs.cfg.ai && rs.cfg.ai[side], A = K().AI && K().AI.aim && K().AI.aim[lv];
     return A ? Math.round((A[0] + A[1]) * 50) / 100 : qOf(null);
   }
@@ -2175,7 +2178,8 @@
       .sort(function (a, b) { return (a.type === 'grenadier' ? 0 : 1) - (b.type === 'grenadier' ? 0 : 1) || a.uid - b.uid; });
     var i = Math.max(0, mates.indexOf(u)), back = role === 'horse' ? (F.reserveBack || 50) : role === 'archer' ? (F.shooterBack || 75) : 0;
     var lineY = cmd === 'retreat' ? (F.homeY || 150) : f.line;
-    var atFort = cmd !== 'retreat' && cmd !== 'bombard' && isl && (isl.owner === side || (cmd === 'attack' && isl.rubble));
+    // (tuning pass: a bombarding flank whose lane fort is ours and standing keeps its row inside the fort — the guns shoot over it)
+    var atFort = cmd !== 'retreat' && isl && (cmd !== 'bombard' || (isl.owner === side && !isl.rubble)) && (isl.owner === side || (cmd === 'attack' && isl.rubble));
     if (atFort) {
       var fy = my(side, isl.y);
       if (role === 'row' && !isl.rubble) {
@@ -2214,6 +2218,26 @@
       if (dist(e, u.type === 'horse' ? u : post) <= R && dist(e, u) < bd - 1e-9) { bd = dist(e, u); best = e; }
     });
     return best;
+  }
+  /** design21 tuning pass (FLANK.engage { r, k, storm }): the local balance of a charge — Σ power × hp share of the own mobile
+   *  figures within r of u (u included) v the foe's within r of e; a foe holding a standing fort counts × (1 + its terrain / 10),
+   *  one near its standing General × (1 + home / 10). A flank member under attack / storm / hold starts a fight only when
+   *  own ≥ k × foe (storm: k × engage.storm), the target is already fighting or it is a gunner (or an archer a rider runs down);
+   *  otherwise it waits for its mates (no piecemeal charges). No knob: always true. */
+  function chargeOk(rs, u, e, mul) {
+    var G = FK().engage, X = K();
+    if (!G || !G.k || !e || !mobile(e) || inFight(e)) return true;
+    if (e.type === 'gunner' || (u.type === 'horse' && e.type === 'archer')) return true;
+    var R = G.r || 110, own = 0, foe = 0, pw = function (o) { return (power(o, true) || 0) * o.hp / hpMax(o.type); };
+    rs.units.forEach(function (o) {
+      if (!onField(o) || !mobile(o) || !alive(o) || carrying(o)) return;
+      if (o.side === u.side && dist(o, u) <= R) own += pw(o);
+      else if (o.side === e.side && dist(o, e) <= R) foe += pw(o);
+    });
+    var isl = islandAt(rs, e);
+    if (isl && !isl.rubble && isl.owner === e.side) foe *= 1 + (isl.bonus || 0) / 10;
+    else if (X.TERRAIN && X.TERRAIN.home && rs.camps[e.side] && !rs.camps[e.side].fallen && dist(e, rs.camps[e.side]) <= (X.TERRAIN.homeR || 220)) foe *= 1 + X.TERRAIN.home / 10;
+    return own >= G.k * (mul || 1) * foe - 1e-9;
   }
   function standOrWalk(u, post, mul) { return dist(u, post) <= 6 ? { kind: 'stand' } : { kind: 'post', to: post, mul: mul || 1 }; }
   /** flankAction(rs, u) → what an idle unit (no order) does under its flank's command (pure): { kind: 'fight' | 'march' | 'rally' |
@@ -2263,6 +2287,17 @@
     }
     // melee: foot / grenadier / horse
     var post, e;
+    // design21 tuning pass (FLANK.loot { r, chase }): a flank member picks up a gold sack lying within loot.r of it and runs down
+    // an enemy gold carrier within loot.chase (on even terms) — the haul the veteran's personal jobs did by hand
+    var LT = F.loot;
+    if (LT && (cmd === 'attack' || cmd === 'hold' || cmd === 'storm') && !(f.hornT > rs.t)) {
+      var near = null, nd2 = Infinity;
+      if (capacity(u) > 0) rs.sacks.forEach(function (sk) { var d2 = dist(u, sk); if (d2 <= (LT.r || 0) && d2 < nd2 - 1e-9) { nd2 = d2; near = sk; } });
+      if (near && !nearestFoe(rs, u, K().CONTACT)) return { kind: 'post', to: pt(near.x, near.y) };
+      var cr = null, cd = Infinity;
+      rs.units.forEach(function (c) { if (c.side === foe && onField(c) && c.gold > 0 && dist(u, c) <= (LT.chase || 0) && dist(u, c) < cd - 1e-9) { cd = dist(u, c); cr = c; } });
+      if (cr && chargeOk(rs, u, cr)) return { kind: 'fight', target: cr.id };
+    }
     if (cmd === 'hold' || cmd === 'bombard' || (cmd === 'attack' && fortOurs(rs, side, isl))) {
       post = flankPost(rs, u, f, cmd);
       if (cmd === 'bombard' && u.type === 'horse') {
@@ -2271,12 +2306,14 @@
         if (gun) { var ge = nearestFoe(rs, gun, (F.storm || {}).diveR || 100); if (ge) return { kind: 'fight', target: ge.id }; }
       }
       e = holdFight(rs, u, post);
-      if (e) return { kind: 'fight', target: e.id };
+      // a held line lets a stronger enemy come on (it stays the defender): it charges out only on even terms
+      if (e && (dist(u, e) <= K().CONTACT || chargeOk(rs, u, e))) return { kind: 'fight', target: e.id };
       return standOrWalk(u, post);
     }
     e = nearestFoe(rs, u, aggroOf(rs, u));
     if (cmd === 'attack') {
-      if (e) return { kind: 'fight', target: e.id };
+      if (e && chargeOk(rs, u, e)) return { kind: 'fight', target: e.id };
+      if (e) return { kind: 'wait', target: e.id };      // the wave closes up before it charges (no one-by-one arrival)
       var t = f.objective || (isl ? 'gate:' + isl.id : null);
       if (!t) return null;
       var rp = rallyPoint(rs, u);
@@ -2312,7 +2349,8 @@
         if (dv) return { kind: 'march', target: dv.id };
       } else if (paced(rs, u)) return { kind: 'wait', target: obj };
     } else if (paced(rs, u)) return { kind: 'wait', target: obj };
-    if (e) return { kind: 'fight', target: e.id };
+    if (e && chargeOk(rs, u, e, (F.engage || {}).storm || 1)) return { kind: 'fight', target: e.id };
+    if (e) return { kind: 'wait', target: e.id };
     return { kind: 'march', target: obj };
   }
   /** the storm horn's gathering point: the centroid of the flank's mobile figures (its banner with none) */
@@ -2376,6 +2414,22 @@
           }
           if (!f.arrived && f.objective && f.objective.indexOf('camp:') === 0 && idle.some(function (u) { return mobile(u) && dist(u, rs.camps[foe]) <= K().CONTACT; })) {
             f.arrived = true; ev(rs, out, { t: 'flankArrive', side: side, lane: lane, cmd: 'storm', objective: f.objective });
+          }
+          // design21 tuning pass (FLANK.storm.abort): once the charge is under way (checked once a second), a storm whose flank
+          // falls under abort × the defenders within abortR of its objective (fort / home terrain counted) turns to «Держать»
+          // instead of dying piecemeal at the gate
+          var ST = F.storm || {};
+          if (ST.abort && f.hornT == null && f.objective && rs.t % 1000 === 0 && !rs.over) {
+            var op = targetPoint(rs, side, f.objective), own = 0, def = 0, R2 = ST.abortR || 200;
+            var pw2 = function (o) { return (power(o, true) || 0) * o.hp / hpMax(o.type); };
+            if (op) {
+              idle.forEach(function (u) { if (mobile(u)) own += pw2(u); });
+              rs.units.forEach(function (e) { if (e.side === foe && onField(e) && mobile(e) && alive(e) && dist(e, op) <= R2) def += pw2(e); });
+              var oi = f.objective.indexOf('gate:') === 0 ? island(rs, f.objective.slice(5)) : null;
+              if (oi && !oi.rubble && oi.owner === foe) def *= 1 + (oi.bonus || 0) / 10;
+              else if (f.objective.indexOf('camp:') === 0 && K().TERRAIN.home) def *= 1 + K().TERRAIN.home / 10;
+              if (def > 0 && own < ST.abort * def) setFlank(rs, side, lane, 'hold', null, 'auto', out);
+            }
           }
         } else if (f.cmd === 'bombard') {
           if (!targetLive(rs, side, f.objective)) f.objective = bombardTarget(rs, side, lane);
