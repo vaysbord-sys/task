@@ -1686,6 +1686,7 @@
     ['tr.reason.wipeLost', 'Your army is wiped out', 'Твоё войско уничтожено'],
     // ADDENDUM 27 STAGE B: the Ставка, the towers, the overtimes, the new end reasons
     ['tr.reason.hq', 'The enemy HQ is destroyed', 'Вражеская Ставка разрушена'],
+    ['tr.reason.hqLost', 'Our HQ has fallen', 'Наша Ставка пала'],
     ['tr.reason.towers', 'Time is up: more towers destroyed', 'Время вышло: больше разрушенных башен'],
     ['tr.reason.otTower', 'Overtime: the first tower fell', 'Овертайм: первая башня пала'],
     ['tr.reason.points', 'After overtime: more points win', 'После овертайма: победа по очкам'],

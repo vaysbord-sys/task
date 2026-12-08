@@ -861,7 +861,8 @@
     var sgm = r.meta && r.meta.siege && typeof r.meta.siege === 'object' ? r.meta.siege : null;   // V6 «Осада»: its own reasons
     if (sgm && sgm.reason) reason = 'sg.reason.' + sgm.reason;
     var trm = r.meta && r.meta.treasure && typeof r.meta.treasure === 'object' ? r.meta.treasure : null;   // V8 «Сокровища»: its own reasons
-    if (trm && trm.reason) reason = 'tr.reason.' + (trm.reason === 'wipe' && !won && !draw ? 'wipeLost' : trm.reason);   // ADDENDUM 19: your army wiped out
+    // (merge pass: a lost Ставка reads «Наша Ставка пала», not «Вражеская Ставка разрушена»)
+    if (trm && trm.reason) reason = 'tr.reason.' + (trm.reason === 'wipe' && !won && !draw ? 'wipeLost' : trm.reason === 'hq' && !won && !draw ? 'hqLost' : trm.reason);   // ADDENDUM 19: your army wiped out
     var info = h('div.res-info',
       h('div.res-reason', { 'data-testid': 'res-reason' }, T(reason)),
       !won && !draw && !hot && over.reason === 'regicide' ? h('div.res-coach.stroke-sm', T(sgm ? 'sg.res.kingTip' : 'res.guardKing')) : null,   // Siege: no «!» marks there; the tip names the royal guard

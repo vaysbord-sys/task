@@ -4857,7 +4857,7 @@
     renderCmd();
     var rs = S.rs, o = rs.over || {}, won = o.winner === ME, fast = instant();
     var tok = S.tok = {};
-    var rk = o.reason === 'wipe' && o.winner && !won ? 'wipeLost' : (o.reason || 'surrender');
+    var rk = o.reason === 'wipe' && o.winner && !won ? 'wipeLost' : o.reason === 'hq' && o.winner && !won ? 'hqLost' : (o.reason || 'surrender');
     // ADDENDUM 27 B: a structure's fall ended it — show the rubble now (its own event's FX may still be queued) and burst it
     if (rs.structs) {
       S.ds = TR().clone(rs); renderStructs(true);
