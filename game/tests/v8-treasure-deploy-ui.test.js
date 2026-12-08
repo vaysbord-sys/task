@@ -1,8 +1,9 @@
-/* V8 «Сокровища» — OWNER-FIX-2 ADDENDUM 18 / 19 on the screen (js/ui-treasure.js, mounted over a tiny fake DOM, tests/dom-shim.js):
- * the deployment (the hand of free widgets, tap a widget then a cell, move / take back a figure, «Как обычно», the hidden enemy
- * behind the veil, «В бой!» and the 30 s countdown → beginBattle), the clocks with an injected time source (the 5:00 battle clock
- * → timeUp → the end of match by points; the 15 s turn timer → passTurn; paused while the app is hidden or the menu is open; the
- * enemy's turn costs a flat charge), the points on the General widgets and the results breakdown (js/ui-screens.js). */
+/* V8 «Сокровища» / BASH BATTLE on the screen (js/ui-treasure.js, mounted over a tiny fake DOM, tests/dom-shim.js):
+ * the deployment (ADDENDUM 18 / 21: the hand of free widgets, tap a widget then a cell, move / take back a figure, the lanes, the
+ * hidden enemy behind the veil, «В бой!» only with the whole army placed, no countdown), the REAL-TIME battle (ADDENDUM 22: the
+ * loop ticks the engine with the real dt, paused while hidden or under the menu; the 5:00 clock → timeUp → points; no turn timer,
+ * no End widget — the elixir bar; the cards dragged onto your rows → buy at a cell; the dice on the field; drag commands and box
+ * squads → engine inputs), the points on the General widgets and the results breakdown (js/ui-screens.js). */
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -20,8 +21,11 @@ function fresh(file, key, BCns) {
     if (gWas === undefined) delete global.BC; else global.BC = gWas;
   }
 }
-function ns(lang, log) {
+function ns(lang, log, o) {
+  o = o || {};
   const G = Object.assign({}, BASE);
+  if (o.tr) G.treasure = o.tr;                                         // an engine spy / a real-time engine stand-in
+  if (o.ai) { G.ai = Object.assign({}, BASE.ai, { treasure: o.ai }); G.aitreasure = o.ai; }
   G.art8 = require(path.join(ROOT, 'js/art-treasure.js')).art8;
   G.lines = require(path.join(ROOT, 'js/data-lines.js')).lines;
   G.app = { settings: {}, progress: { hints: { treasureHowto2: true, treasureHowto: true } }, sound() {}, haptic() {},
@@ -34,7 +38,7 @@ function mount(o) {
   o = o || {};
   const dom = SHIM.install({ width: o.w || 390, height: o.h || 844 });
   const log = { toasts: [], go: [], finished: [] };
-  const UI = fresh('js/ui-treasure.js', 'treasureui', ns(o.lang || 'ru', log));
+  const UI = fresh('js/ui-treasure.js', 'treasureui', ns(o.lang || 'ru', log, o));
   const X = UI._;
   let t = 1000; X.setClock(() => t);
   const rs = TR.create({ seed: o.seed || 7, armies: { p1: 'tokugawa', p2: 'maurya' }, ai: { p1: null, p2: 'veteran' }, human: ['p1'], deployPhase: o.deploy !== false });
@@ -49,9 +53,9 @@ function mount(o) {
 }
 const left = (hd) => Object.keys(hd).reduce((n, k) => n + (hd[k] | 0), 0);
 const tick = () => new Promise(r => setTimeout(r, 0));
-async function settle(M, ms) { const end = Date.now() + (ms || 3000); while (Date.now() < end) { await new Promise(r => setTimeout(r, 15)); if (M.S.phase === 'plan' || M.S.phase === 'over') return; } }
+async function settle(M, ms) { const end = Date.now() + (ms || 3000); while (Date.now() < end) { await new Promise(r => setTimeout(r, 15)); if (M.S.phase === 'live' || M.S.phase === 'over') return; } }
 
-test('V8 deploy UI 1: the match opens in the deployment — free hand widgets per type, «В бой!», the countdown ring, the veil, the cells', () => {
+test('V8 deploy UI 1: the match opens in the deployment — free hand widgets per type, «В бой!» waiting for the whole army (no countdown, no «Как обычно»), the veil, the cells', () => {
   const M = mount();
   try {
     assert.equal(M.rs.phase, 'deploy'); assert.equal(M.S.phase, 'deploy');
@@ -67,8 +71,12 @@ test('V8 deploy UI 1: the match opens in the deployment — free hand widgets pe
     assert.ok(M.q('[data-testid="tr-cmd"]').classList.contains('deploy'));
     const end = M.q('[data-testid="tr-end"]') || M.S.endB;
     assert.ok(end.classList.contains('go')); assert.ok(end.textContent.indexOf('В бой!') >= 0);
-    assert.equal(M.q('[data-testid="tr-dep-auto"]').textContent, 'Как обычно');
-    assert.equal(M.q('[data-testid="tr-dep-left"]').textContent, '30', 'the 30 s ring in the turn chip');
+    // ADDENDUM 21: no «Как обычно», no 30 s ring — the chip counts the figures still to place; «В бой!» waits, with the hint
+    assert.ok(!M.q('[data-testid="tr-dep-auto"]'), 'no «Как обычно» chip');
+    assert.ok(!M.el.querySelector('.tr-ring'), 'no countdown ring');
+    assert.equal(M.q('[data-testid="tr-dep-left"]').textContent, String(left(hd)), 'the chip counts what is left to place');
+    assert.ok(end.classList.contains('wait') && end.getAttribute('aria-disabled') === 'true', '«В бой!» is disabled while the hand is not empty');
+    assert.equal(M.q('[data-testid="tr-end-sub"]').textContent, 'Расставь всё войско');
     const veil = M.q('[data-testid="tr-veil"]'); assert.ok(veil && veil.classList.contains('on'));
     assert.ok(veil.textContent.indexOf('Противник расставляет войска') === 0);
     // the enemy deployed at once, hidden: placed in the engine, not drawn
@@ -135,7 +143,7 @@ test('V8 deploy UI 3: a custom formation (all riders on the left flank) survives
     const at = riders.map(u => [u.x, u.y]);
     assert.ok(riders.every(u => u.x < 300), 'all riders on the left');
     await M.X.go();
-    assert.equal(M.rs.phase, 'plan', 'beginBattle'); assert.equal(M.S.phase, 'plan');
+    assert.equal(M.rs.phase, 'plan', 'beginBattle'); assert.equal(M.S.phase, 'live', 'the live battle');
     assert.deepEqual(riders.map(u => [u.x, u.y]), at, 'the formation kept');
     assert.ok(!M.q('[data-testid="tr-veil"]'), 'the veil is gone');
     assert.ok(Object.keys(M.S.dom).some(id => M.S.dom[id].e.side === 'p2'), 'the enemy army revealed');
@@ -147,80 +155,239 @@ test('V8 deploy UI 3: a custom formation (all riders on the left flank) survives
   } finally { M.done(); }
 });
 
-test('V8 deploy UI 4: the 30 s deployment countdown at 0 → beginBattle (the engine places what is left); nothing to buy while deploying', async () => {
+test('V8 deploy UI 4 (ADDENDUM 21): no deployment time limit and no auto deploy — «В бой!» starts the battle only with the whole hand placed', async () => {
   const M = mount();
   try {
-    assert.ok(left(M.X.hand()) > 0);
-    M.X.advance(10000);
-    assert.equal(M.q('[data-testid="tr-dep-left"]').textContent, '20');
-    assert.equal(M.TR_buy = TR.canBuy(M.rs, 'p1', 'foot'), 'phase', 'the engine sells nothing while deploying');
-    for (let i = 0; i < 25; i++) M.clock.add(1000);                  // the real ticker: 1 s steps (a throttled tab is capped at 1 s)
-    assert.notEqual(M.rs.phase, 'deploy', 'time up → beginBattle');
+    const n0 = left(M.X.hand());
+    assert.ok(n0 > 0);
+    for (let i = 0; i < 90; i++) M.clock.add(1000);                  // 90 s of the real ticker: nothing happens by itself
+    assert.equal(M.rs.phase, 'deploy', 'no countdown: still deploying'); assert.equal(M.S.phase, 'deploy');
+    assert.equal(left(M.X.hand()), n0, 'nothing placed automatically');
+    assert.equal(TR.canBuy(M.rs, 'p1', 'foot'), 'phase', 'the engine sells nothing while deploying');
+    // «В бой!» with cards left: refused, the hint shows, the hand shakes
+    M.log.toasts.length = 0;
+    await M.X.go();
+    assert.equal(M.rs.phase, 'deploy', '«В бой!» refused with cards in the hand');
+    assert.ok(M.log.toasts.indexOf('Расставь всё войско') >= 0, 'the reason shows');
+    M.S.endB.click();
+    assert.equal(M.rs.phase, 'deploy', 'a tap on the waiting button does not start either');
+    // place every card (one by one through the deploy handlers): the button lights, then starts the battle
+    let id;
+    while ((id = (M.rs.units.find(u => u.side === 'p1' && u.placed === false && u.type !== 'gunner') || {}).id)) {
+      const c = TR.deployCells(M.rs, 'p1').find(c => c.free && TR.check(M.rs, { kind: 'place', side: 'p1', id, x: c.x, y: c.y }) == null);
+      assert.ok(c, 'a free cell for ' + id); M.X.place(id, c.x, c.y);
+    }
+    assert.equal(left(M.X.hand()), 0);
+    assert.ok(!M.S.endB.classList.contains('wait') && M.S.endB.getAttribute('aria-disabled') === 'false', '«В бой!» lit');
+    assert.ok(M.S.endB.classList.contains('ready'), 'and glowing');
+    assert.equal(M.q('[data-testid="tr-end-sub"]').textContent, '');
+    await M.X.go();
+    assert.notEqual(M.rs.phase, 'deploy', 'beginBattle');
     await settle(M);
-    assert.equal(M.S.phase, 'plan');
-    assert.ok(M.rs.units.filter(u => u.side === 'p1').every(u => u.placed !== false), 'the rest placed by the engine');
+    assert.equal(M.S.phase, 'live');
   } finally { M.done(); }
 });
 
-test('V8 clock UI 1: the 15 s turn timer → passTurn; the 5:00 runs in real time (animations too) and pauses while hidden or under the menu', async () => {
+test('V8 deploy UI 5 (ADDENDUM 21): the three lanes on the deploy rows — bands, labels, chevrons; a placed figure shows its lane arrow', () => {
+  const M = mount();
+  try {
+    const dep = M.q('[data-testid="tr-dep"]');
+    for (const w of ['L', 'C', 'R']) {
+      assert.ok(new RegExp('tr-lane-band lane-' + w).test(dep.innerHTML), 'band ' + w);
+      assert.ok(new RegExp('tr-lane-chev lane-' + w).test(dep.innerHTML), 'chevrons ' + w);
+    }
+    assert.ok(/data-testid="tr-lane-L"[^>]*>Левый фланг</.test(dep.innerHTML), 'RU left flank label');
+    assert.ok(/data-testid="tr-lane-C"[^>]*>Центр</.test(dep.innerHTML), 'RU centre label');
+    assert.ok(/data-testid="tr-lane-R"[^>]*>Правый фланг</.test(dep.innerHTML), 'RU right flank label');
+    assert.equal(M.X.laneOf(100), 'L'); assert.equal(M.X.laneOf(199), 'L'); assert.equal(M.X.laneOf(200), 'C');
+    assert.equal(M.X.laneOf(400), 'C'); assert.equal(M.X.laneOf(401), 'R'); assert.equal(M.X.laneOf(550), 'R');
+    // a figure placed on each flank carries the arrow of its lane
+    const free = TR.deployCells(M.rs, 'p1').filter(c => c.free);
+    const picks = { L: free.find(c => c.x < 200), C: free.find(c => c.x >= 200 && c.x <= 400), R: free.find(c => c.x > 400) };
+    const foot = M.rs.units.filter(u => u.side === 'p1' && u.type === 'foot' && u.placed === false);
+    ['L', 'C', 'R'].forEach((w, i) => {
+      const u = foot[i], c = picks[w]; assert.ok(u && c, 'a footman and a ' + w + ' cell');
+      const r = M.X.place(u.id, c.x, c.y); assert.ok(r && r.ok, 'placed ' + r.why);
+      const ar = M.q('[data-testid="tr-lane-ar-' + u.id + '"]');
+      assert.ok(ar && ar.classList.contains('lane-' + w), u.id + ' arrow up the ' + w + ' lane');
+      assert.equal(M.S.dom[u.id].el.dataset.lane, w);
+    });
+    // no lane arrows once the battle starts
+    M.X.auto();
+    return M.X.go().then(() => settle(M)).then(() => {
+      assert.ok(!M.el.querySelector('.tr-lane-ar'), 'arrows only while deploying');
+      assert.ok(!M.el.querySelector('.tr-lane-l'), 'lane labels only while deploying');
+    }).finally(() => M.done());
+  } catch (e) { M.done(); throw e; }
+});
+
+test('V8 live UI 1 (ADDENDUM 22): real time — no turn timer, no End widget; the 5:00 runs and pauses while hidden or under the menu', async () => {
   const M = mount({ deploy: false });
   try {
-    assert.equal(M.S.phase, 'plan'); assert.equal(M.rs.side, 'p1');
+    assert.equal(M.S.phase, 'live'); assert.ok(M.S.raf, 'the requestAnimationFrame loop runs');
+    assert.equal(M.S.clk.turn, undefined, 'no turn timer');
+    assert.ok(!M.q('[data-testid="tr-shop"] [data-testid="tr-end"]'), 'no «End turn» widget in battle');
+    assert.ok(M.q('[data-testid="tr-shop"] [data-testid="tr-elxw"]'), 'the elixir bar in its place');
+    assert.ok(!M.q('.tr-end-bar.on'), 'no turn bar');
+    assert.ok(!M.q('.tr-turn-w'), 'no «whose turn» line under the clock');
     M.clock.add(800); M.clock.add(800);
-    assert.ok(M.S.clk.turn < 15000 && M.S.clk.match < 300000);
+    assert.ok(M.S.clk.match <= 300000 - 1600, 'the 5:00 runs: ' + M.S.clk.match);
     // hidden app: no time passes
-    M.dom.setHidden(true); const t0 = M.S.clk.turn;
+    M.dom.setHidden(true); const m0 = M.S.clk.match;
     for (let i = 0; i < 30; i++) M.clock.add(1000);
-    assert.equal(M.S.clk.turn, t0, 'paused while hidden'); assert.equal(M.X.paused(), true);
+    assert.equal(M.S.clk.match, m0, 'paused while hidden'); assert.equal(M.X.paused(), true);
     M.dom.setHidden(false); assert.equal(M.X.paused(), false);
     // the menu (a .layer sheet) pauses too; the buy sheet does not
     const lay = M.dom.document.createElement('div'); lay.className = 'layer'; M.dom.document.body.appendChild(lay);
-    assert.equal(M.X.paused(), true); lay.className = 'layer tr-buy-sheet'; assert.equal(M.X.paused(), false); lay.remove();
-    const round0 = M.rs.round;
-    M.X.advance(16000);
-    assert.notEqual(M.S.phase, 'plan', 'the turn passed');
-    assert.ok(M.log.toasts.some(t => /врем|ход/i.test(t)), 'a toast says why');
-    assert.ok(M.rs.side === 'p2' || M.rs.round > round0, 'passTurn');
-    const m0 = M.S.clk.match, turn0 = M.S.clk.turn, ph0 = M.S.phase;
-    // owner: the 5:00 is real time — playback and the enemy's turn eat it too; the 15 s turn timer stays yours only
-    for (let i = 0; i < 5; i++) M.clock.add(1000);
-    assert.ok(M.S.clk.match <= m0 - 4000, 'animations and the enemy turn run the real-time clock ' + (m0 - M.S.clk.match));
-    if (ph0 !== 'plan' && M.S.phase !== 'plan') assert.equal(M.S.clk.turn, turn0, 'the turn timer runs only on your turn');
+    assert.equal(M.X.paused(), true);
+    const m1 = M.S.clk.match; M.clock.add(1000); assert.equal(M.S.clk.match, m1, 'paused under the menu');
+    lay.className = 'layer tr-buy-sheet'; assert.equal(M.X.paused(), false); lay.remove();
     assert.equal(M.X.UIK().animMul, 0.5, 'every animation plays twice as fast');
-    await settle(M, 8000);
+    for (const k of ['tr.coach.card', 'tr.cmd.hold', 'tr.cmd.holdLeft', 'tr.coach.shop']) {
+      const ru = BASE.i18n.DICT.ru[k]; assert.ok(ru && BASE.i18n.DICT.en[k], k);
+      assert.ok(!/[A-Za-z]/.test(ru.replace(/\{[a-zA-Z]+\}/g, '')), 'RU without Latin: ' + k);
+    }
   } finally { M.done(); }
 });
 
-test('V8 clock UI 1b: the clock hitting 0 during the enemy turn lets the animation finish, then the match ends by points', async () => {
-  const M = mount({ deploy: false });
+test('V8 live UI 2 (ADDENDUM 22): the loop ticks the engine with the real dt (big gaps clamped), never while hidden; the enemy thinks on its own', async () => {
+  const steps = [], seen = [];
+  const tr = Object.assign({}, TR, { step(rs, ms) { steps.push(ms); return []; } });
+  const M = mount({ deploy: false, tr, ai: { think(rs, side) { seen.push(side); return []; } } });
   try {
-    M.X.endTurn();
-    assert.notEqual(M.S.phase, 'plan');
-    M.S.clk.match = 500; M.X.advance(800);
-    assert.equal(M.S.clk.match, 0);
-    assert.ok(!M.rs.over || M.rs.over.reason === 'time', 'no cut mid-animation');
-    await settle(M, 12000);
-    assert.ok(M.rs.over, 'the match ended at the turn change ' + M.S.phase + ' ' + M.S.clkDue); assert.ok(['time', 'draw'].indexOf(M.rs.over.reason) >= 0, 'by the clock: ' + M.rs.over.reason);
+    assert.equal(M.S.rt, true, 'a real-time engine is detected (step)');
+    M.clock.add(100);
+    assert.deepEqual(steps, [100], 'tick called with the frame dt');
+    M.clock.add(10); assert.equal(steps.length, 1, 'tiny slices accumulate');
+    M.clock.add(30); assert.equal(steps[1], 40, 'then go in one tick');
+    M.clock.add(5000); assert.ok(steps[2] <= M.X.RT0.maxTickMs, 'a long gap is clamped: ' + steps[2]);
+    M.dom.setHidden(true); const n = steps.length;
+    for (let i = 0; i < 10; i++) M.clock.add(500);
+    assert.equal(steps.length, n, 'no tick while hidden');
+    M.dom.setHidden(false);
+    for (let i = 0; i < 4; i++) M.clock.add(500);
+    assert.ok(seen.length >= 1 && seen.every(s => s === 'p2'), 'the enemy decides in real time (AI.think)');
+    // the frames themselves drive it: a frame with time passed ticks
+    const k = steps.length; M.clock.now(); await new Promise(r => setTimeout(r, 5));
+    assert.equal(steps.length, k, 'no time passed, no tick');
   } finally { M.done(); }
 });
 
-test('V8 clock UI 2: the 5:00 battle clock (mm:ss, red in the last 30 s) at 0 → timeUp → the end of match by points', async () => {
+test('V8 live UI 3 (ADDENDUM 22): the 5:00 battle clock (mm:ss, red in the last 30 s) at 0 → timeUp → the end of match by points', async () => {
   const M = mount({ deploy: false });
   try {
     const chip = () => M.q('[data-testid="tr-clock"]');
     assert.equal(chip().textContent, '5:00');
-    M.S.clk.match = 31000; M.S.clk.turn = 15000; M.X.advance(500);
-    assert.equal(chip().textContent, '0:31'); assert.ok(!chip().parentNode.classList.contains('late') && !M.q('.tr-turn').classList.contains('late'));
+    M.S.clk.match = 31000; M.X.advance(500);
+    assert.equal(chip().textContent, '0:31'); assert.ok(!M.q('.tr-turn').classList.contains('late'));
     M.X.advance(1000);
     assert.equal(chip().textContent, '0:30'); assert.ok(M.q('.tr-turn').classList.contains('late'), 'red in the last 30 s');
-    M.S.clk.turn = 15000; M.X.advance(14000); M.S.clk.turn = 15000; M.X.advance(14000);
-    assert.ok(M.S.clk.match <= 2000);
-    M.S.clk.turn = 15000; M.X.advance(5000);
-    assert.ok(M.rs.over, 'timeUp ends the match'); assert.equal(M.rs.over.reason === 'time' || M.rs.over.reason === 'draw', true);
-    assert.ok(M.rs.over.score && M.rs.over.score.p1 && M.rs.over.score.p2, 'the score travels with the result');
+    if (!M.rs.over) M.X.advance(14000);
+    if (!M.rs.over) M.X.advance(14000);
+    if (!M.rs.over) { assert.ok(M.S.clk.match <= 2000); M.X.advance(5000); }
+    assert.ok(M.rs.over, 'timeUp ends the match');
+    if (M.S.clk.match === 0) { assert.equal(M.rs.over.reason === 'time' || M.rs.over.reason === 'draw', true); assert.ok(M.rs.over.score && M.rs.over.score.p1 && M.rs.over.score.p2, 'the score travels with the result'); }
     assert.equal(M.S.phase, 'over');
     await new Promise(r => setTimeout(r, 300));
     assert.equal(M.log.finished.length, 1, 'the normal end-of-match flow (finishTreasure)');
+  } finally { M.done(); }
+});
+
+test('V8 live UI 4 (ADDENDUM 22): a card dragged onto your rows lights the zone and buys there ({kind:buy, unit, pay, x, y}); tap card + tap cell works too', () => {
+  const inputs = [];
+  const tr = Object.assign({}, TR, { apply(rs, inp) { if (inp && inp.kind === 'buy') inputs.push(inp); return TR.apply(rs, inp); } });
+  const M = mount({ deploy: false, tr });
+  try {
+    M.rs.purse.p1 = 99; M.S.ds = TR.clone(M.rs); M.X.renderAll();
+    const tile = M.q('[data-testid="tr-buy-foot"]'); assert.ok(tile);
+    const c = TR.deployCells(M.rs, 'p1').filter(c => c.free).sort((a, b) => b.y - a.y)[0]; assert.ok(c, 'a free cell');
+    const p = M.X.px(c.x, c.y), lift = 40, top = 60;
+    tile.dispatchEvent({ type: 'pointerdown', clientX: 100, clientY: 780, pointerId: 3, pointerType: 'touch', bubbles: true });
+    M.dom.document.dispatchEvent({ type: 'pointermove', clientX: 120, clientY: 700, pointerId: 3 });
+    M.dom.document.dispatchEvent({ type: 'pointermove', clientX: p.x, clientY: p.y + top + lift, pointerId: 3 });
+    const dep = M.q('[data-testid="tr-dep"]');
+    assert.ok(dep.classList.contains('on') && dep.classList.contains('zone'), 'the deploy zone lights while the card is held');
+    assert.ok(!dep.classList.contains('broke'), 'green: you can pay for it');
+    assert.ok(/tr-cell hover ok/.test(dep.innerHTML), 'the cell under the finger shows green');
+    M.dom.document.dispatchEvent({ type: 'pointerup', clientX: p.x, clientY: p.y + top + lift, pointerId: 3 });
+    assert.equal(inputs.length, 1, 'one buy');
+    assert.equal(inputs[0].unit, 'foot'); assert.equal(inputs[0].x, c.x); assert.equal(inputs[0].y, c.y); assert.ok(inputs[0].pay);
+    assert.ok(!dep.classList.contains('on'), 'the zone goes dark after the drop');
+    // tap the card, then tap a cell
+    M.rs.purse.p1 = 99; M.S.ds = TR.clone(M.rs); M.X.renderAll();
+    M.X.tapTile('archer');
+    assert.equal(M.S.buySel, 'archer'); assert.equal(M.q('[data-testid="tr-buy-archer"]').getAttribute('aria-pressed'), 'true');
+    assert.ok(dep.classList.contains('armed'), 'the zone waits for the square');
+    const c2 = TR.deployCells(M.rs, 'p1').filter(c => c.free).sort((a, b) => a.x - b.x)[0];
+    M.X.tapGround(c2.x, c2.y);
+    assert.equal(inputs.length, 2); assert.equal(inputs[1].unit, 'archer'); assert.equal(inputs[1].x, c2.x); assert.equal(inputs[1].y, c2.y);
+    assert.equal(M.S.buySel, null);
+    // a tap outside your rows puts the card down
+    M.X.tapTile('foot'); M.X.tapGround(300, 500);
+    assert.equal(M.S.buySel, null); assert.equal(inputs.length, 2, 'no buy off your rows');
+    // a card you cannot pay for: refused with the reason, nothing armed
+    M.rs.purse.p1 = 0; M.rs.elixir.p1 = 0; M.S.ds = TR.clone(M.rs); M.X.renderAll();
+    M.X.tapTile('cannon');
+    assert.equal(M.S.buySel, null); assert.ok(M.q('[data-testid="tr-buy-cannon"]').classList.contains('nope'), 'the card shakes: not affordable');
+  } finally { M.done(); }
+});
+
+test('V8 live UI 5 (ADDENDUM 21/22): the dice roll on the field beside each fighter (non-blocking, several at once); the winner glows, the loser dims', async () => {
+  const M = mount({ deploy: false });
+  try {
+    const a = M.rs.units.find(u => u.side === 'p1' && u.type === 'foot'), b = M.rs.units.find(u => u.side === 'p2' && u.type === 'foot');
+    const c = M.rs.units.filter(u => u.side === 'p1' && u.type === 'foot')[1], d = M.rs.units.filter(u => u.side === 'p2' && u.type === 'foot')[1];
+    const e1 = { t: 'fight', att: a.id, def: b.id, attSide: 'p1', defSide: 'p2', faces: [17, 4], totals: { att: 18, def: 4 }, result: 'att' };
+    const e2 = { t: 'fight', att: d.id, def: c.id, attSide: 'p2', defSide: 'p1', faces: [9, 12], totals: { att: 9, def: 12 }, result: 'def' };
+    const r1 = M.X.dice(e1), r2 = M.X.dice(e2);
+    const dice = M.el.querySelectorAll('.tr-fdie');
+    assert.equal(dice.length, 4, 'two dice per fight, both fights at once');
+    assert.ok(!M.q('.tr-duel'), 'no blocking panel');
+    for (const x of dice) assert.ok(/--dz:\s*(2[6-9]|3[0-2])px/.test(x.style.cssText || '') || /^(2[6-9]|3[0-2])px$/.test(x.style.getPropertyValue ? x.style.getPropertyValue('--dz') : ''), 'small: 26–32 px');
+    r1.result(); r2.result();
+    const att1 = r1.els.find(x => x.i === 0).el, def1 = r1.els.find(x => x.i === 1).el;
+    assert.ok(att1.classList.contains('win') && def1.classList.contains('lose'), 'the winner glows, the loser dims');
+    assert.ok(/tr-fdie-n">17</.test(att1.innerHTML) && /=18</.test(att1.innerHTML), 'the rolled face on the die, the total beside');
+    assert.ok(r2.els.find(x => x.i === 1).el.classList.contains('win'));
+    r1.gone(); r2.gone();
+    await new Promise(r => setTimeout(r, 200));
+    assert.equal(M.el.querySelectorAll('.tr-fdie').length, 0, 'gone after their moment');
+  } finally { M.done(); }
+});
+
+test('V8 live UI 6 (ADDENDUM 21/22): drag commands → engine inputs (enemy = attack, ground = order + hold, itself = cancel); a box makes a squad', () => {
+  const inputs = [];
+  const tr = Object.assign({}, TR, { apply(rs, inp) { if (inp && ['order', 'attack', 'group', 'stop'].indexOf(inp.kind) >= 0) inputs.push(inp); return TR.apply(rs, inp); } });
+  const M = mount({ deploy: false, tr });
+  try {
+    const me = M.rs.units.find(u => u.side === 'p1' && u.type === 'foot');
+    // drop on itself = cancel, no input
+    const r0 = M.X.drag(me.id, { x: me.x, y: me.y });
+    assert.ok(r0, 'the drag starts'); assert.equal(r0.hv.kind, 'cancel'); assert.equal(inputs.length, 0);
+    // the ground: move + hold — {kind:'order', ids, to}
+    const cell = { x: me.x + 100, y: me.y + 450 };          // far enough from the figure on the shim's tiny stage
+    const r1 = M.X.drag(me.id, cell);
+    assert.ok(r1.reach && r1.reach.length > 0, 'the reach cells show');
+    assert.equal(r1.hv.kind, 'move'); assert.ok(/Встать здесь/.test(r1.label), 'the hover label: ' + r1.label);
+    const o = inputs.find(i => i.kind === 'order'); assert.ok(o, 'an order input');
+    assert.deepEqual(o.ids, [me.id]); assert.ok(o.to && typeof o.to.x === 'number' && typeof o.to.y === 'number', 'to a cell');
+    // an enemy: attack with a target
+    const foe = M.rs.units.find(u => u.side === 'p2' && u.type === 'foot');
+    const hv = M.X.hoverOf(M.rs, me.id, { kind: 'unit', id: foe.id, side: 'p2', type: 'foot' }, { x: foe.x, y: foe.y }, null);
+    assert.equal(hv.kind, me.type === 'archer' ? 'shoot' : 'attack');
+    const ins = M.X.dropInputs(M.rs, [me.id], me.id, hv);
+    assert.ok(ins.length === 1 && (ins[0].kind === 'attack' ? ins[0].target === foe.id : ins[0].target === foe.id), 'attack → target ' + JSON.stringify(ins));
+    // the hold badge: a drawn pause icon + seconds left
+    assert.equal(M.X.holdOf({ order: { kind: 'move', holdMs: 7200 } }), 8);
+    assert.equal(M.X.holdOf({ order: { kind: 'move', holdMs: 0 } }), null);
+    // a box on the ground around two of your foot → a squad
+    const two = M.rs.units.filter(u => u.side === 'p1' && u.type !== 'gunner' && u.type !== 'cannon').slice(0, 3);
+    const xs = two.map(u => u.x), ys = two.map(u => u.y);
+    const g = M.X.box(Math.min(...xs) - 30, Math.min(...ys) - 30, Math.max(...xs) + 30, Math.max(...ys) + 120);   // the body point sits above the feet
+    assert.ok(g && g.ids && g.ids.length >= 2, 'the box picks a squad');
+    assert.ok(M.S.sel.ids && M.S.sel.ids.length >= 2, 'the squad is selected');
+    M.X.tapGround(300, 500);
+    assert.ok(!M.S.sel.ids, 'a tap on empty ground deselects');
   } finally { M.done(); }
 });
 

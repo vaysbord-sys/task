@@ -213,8 +213,9 @@ test('V8 UI 11: wiring — index.html loads the art + screen scripts and both CS
   assert.ok(/\.tr8\.match/.test(css), 'overrides the shared .match padding');
   const js = read('js/ui-treasure.js');
   for (const id of ['tr-end', 'tr-wing-', 'tr-buy-', 'tr-buy-sheet', 'tr-pay-gold-', 'tr-pay-elixir-', 'tr-aim', 'tr-odds-p', 'tr-howto']) assert.ok(js.includes(id), 'testid ' + id);
-  assert.ok(/BC\.d20\.create\(/.test(js) && /tr-duel/.test(js), 'every fight plays through the shared d20 dice (the centred duel moment)');
-  assert.ok(/\.tr-duel/.test(css), 'the duel moment is styled');
+  // ADDENDUM 21/22: a fight rolls small d20 dice ON THE FIELD beside each fighter — never a centred blocking panel
+  assert.ok(/function fieldDice\(e, fv\)/.test(js) && /'tr-fdie-'/.test(js) && !/BC\.d20\.create\(/.test(js) && !/'div\.tr-duel/.test(js), 'fights roll on the field');
+  assert.ok(/\.tr-fdie\{/.test(css) && !/\.tr-duel\{/.test(css), 'the field dice are styled; the duel panel is gone');
   assert.ok(!/(Clash Royale|Royale|Supercell)/i.test(js + css), 'no commercial game names');
 });
 
@@ -292,12 +293,12 @@ test('V8 UI r3: the attack odds pill is compact — "You N vs M" stays together 
   assert.ok(/\.tr-vsg\{[^}]*white-space:nowrap/.test(css), 'the count never splits across lines');
 });
 
-test('V8 UI r3: the duel panel hushes live bubbles; wreck notices go to the lane, not over the crew', () => {
+test('V8 UI r3 / ADDENDUM 22: the field dice never hush live bubbles (fights come every second); wreck notices go to the lane, not over the crew', () => {
   const js = read('js/ui-treasure.js'), fld = read('js/ui-field.js');
   assert.ok(/function hush\(\) \{ F\.bubbles\.slice\(\)\.forEach\(function \(b\) \{ dropBubble\(b, true\); \}\); \}/.test(fld), 'field exposes hush (drops at once)');
   assert.ok(/hush: hush/.test(fld), 'hush exported');
-  const duel = js.slice(js.indexOf('function duel(e, fv)'), js.indexOf("var row = h('div.tr-duel-row')"));
-  assert.ok(/BC\.field\.hush\(\)/.test(duel), 'the duel hushes bubbles before it opens');
+  const dice = js.slice(js.indexOf('function fieldDice(e, fv)'), js.indexOf('function bumpKills(e)'));
+  assert.ok(dice.length > 200 && !/hush/.test(dice), 'the small on-field dice leave the speech bubbles alone');
   assert.ok(/toast\(T\('tr\.wreck'\)\)/.test(js) && /toast\(T\('tr\.cannonWreck'\)\)/.test(js), 'wreck notices in the message lane');
   assert.ok(!/floatText\([^;]*tr\.(wreck|cannonWreck)/.test(js), 'no wreck label floating over the offloaded crew');
 });
@@ -309,13 +310,14 @@ test('V8 BASH BATTLE: one manual mode — renamed, wing toggle gone, action-budg
   assert.equal(EN['play.treasure'], 'BASH BATTLE');
   assert.equal(RU['play.treasure'], 'BASH BATTLE');
   assert.ok(/BASH BATTLE/.test(EN['tr.howto.title']) && /BASH BATTLE/.test(RU['tr.howto.title']), 'how-to title carries the brand');
-  // the wing segmented control is not in the command bar (HUD r4: End turn is the 5th widget of the buy row)
-  assert.ok(/S\.shopRow\.appendChild\(S\.endB\)/.test(js), 'End turn = the far-right widget of the one widget row');
+  // the wing segmented control is not in the command bar; ADDENDUM 22: no «End turn» in battle — the elixir bar takes its place
+  assert.ok(/S\.shopRow\.appendChild\(S\.elxW\)/.test(js) && !/S\.shopRow\.appendChild\(S\.endB\)/.test(js), 'the elixir bar = the far-right widget of the one widget row');
+  assert.ok(!/function endTurn\(/.test(js) && !/kind: 'endTurn' \}\)\.events/.test(js.slice(0, js.indexOf('var ENG = {'))), 'no turn machinery on the screen (outside the engine adapter)');
   assert.ok(!/S\.wingRow/.test(js) && !/S\.row2 = /.test(js), 'no wing row / second row in the command bar');
   // ADDENDUM 17: the action-budget chip strip is gone — the budget reads on the board (spent figures dimmed)
   assert.ok(!/'tr-budget'/.test(js) && !/function buildBudget\(/.test(js) && !/\.tr-budget\{/.test(css), 'no budget chip strip');
-  assert.ok(/G\.canAct\(rs, u\.id\)/.test(js) && /G\.canFire\(rs, u\.id\)/.test(js), 'the board state reads the engine budget (canAct / canFire)');
-  assert.ok(/classList\.toggle\('spent'/.test(js) && /\.tr-u\.spent \.tr-u-art\{/.test(css), 'spent figures are dimmed on the board');
+  // ADDENDUM 21: no per-turn budget at all — no spent figures on the board
+  assert.ok(!/G\.canAct\(rs, u\.id\)/.test(js) && !/classList\.toggle\('spent'/.test(js) && !/\.tr-u\.spent/.test(css), 'no spent / budget UI');
   // the shop offers the five BASH BATTLE unit types (cannon, archer, rider, grenadier — ADDENDUM 20 —, infantry) and no cart
   assert.ok(/var SHOP = \['cannon', 'archer', 'horse', 'grenadier', 'foot'\]/.test(js), 'shop types are cannon/archer/horse/grenadier/foot');
   // price-split buy tiles use the art buyTile
@@ -323,26 +325,9 @@ test('V8 BASH BATTLE: one manual mode — renamed, wing toggle gone, action-budg
   assert.ok(/\.tr-tile\.bt /.test(css) && /\.tr-card\.bt /.test(css), 'price-split tile / card styles present');
   // status + fight: the token carries rank/wounded/defend, and the duel figure asks for the HP bar (o.fight)
   assert.ok(/o\.rank = TR\(\)\.rankOf/.test(js) && /o\.wounded = /.test(js) && /o\.defend = /.test(js), 'tokens carry rank/wounded/defend');
-  assert.ok(/tokenOpts\(fu, \{ size: fsz, fight: true \}\)/.test(js), 'the duel figure renders with the HP bar (o.fight)');
   // character card from the top, tap anywhere to close
   assert.ok(/tr-cc-top/.test(js) && /\.cc-layer\.tr-cc-top/.test(css), 'card slides in from the top');
   assert.ok(/addEventListener\('pointerdown', tapClose/.test(js), 'a single tap anywhere closes the card');
-});
-
-test('V8 HUD r4: the per-turn action budget reads on the board — ready figures stay bright, spent ones dim (readyNow)', () => {
-  const rs = mk(7);
-  assert.equal(rs.side, 'p1');
-  const mine = rs.units.filter(u => u.side === 'p1');
-  mine.filter(u => u.type === 'foot' || u.type === 'horse' || u.type === 'archer' || u.type === 'cannon')
-    .forEach(u => assert.ok(X.readyNow(rs, u), u.id + ' can act at the start of the turn'));
-  const foot = mine.filter(u => u.type === 'foot'), cap = K.BUDGET.move.foot;
-  assert.ok(foot.length > cap, 'more footmen than the foot budget');
-  for (let i = 0; i < cap; i++) { const r = TR.apply(rs, { kind: 'order', ids: [foot[i].id], to: { x: foot[i].x, y: foot[i].y + 60 } }); assert.ok(r.ok, 'order ' + r.why); }
-  foot.forEach(u => assert.equal(X.readyNow(rs, u), false, u.id + ' is spent (ordered, or the foot moves are used up)'));
-  const horse = mine.find(u => u.type === 'horse');
-  assert.ok(X.readyNow(rs, horse), 'other types keep their own budget');
-  const g = mine.find(u => u.type === 'gunner');
-  if (g) assert.equal(X.readyNow(rs, g), X.readyNow(rs, TR.unit(rs, g.cannon)), 'a gunner follows its gun');
 });
 
 test('V8 HUD r4: top = ☰ + two General widgets (face, kills, Camp, elixir droplets) + the round; bottom = wallet strip + one widget row', () => {
@@ -366,30 +351,7 @@ test('V8 HUD r4: top = ☰ + two General widgets (face, kills, Camp, elixir drop
   // bottom: the wallet strip (gold + elixir, opens the buy sheet) and the tiles drawn at their measured size
   assert.ok(/'tr-wallet'/.test(js) && /\.tr-wallet\{/.test(css), 'wallet strip');
   assert.ok(/function measureTiles\(/.test(js) && /S\.tileWH\.w/.test(js), 'buy tiles drawn at the real widget size');
-  assert.ok(/grid-template-columns:repeat\(var\(--n, 5\), minmax\(0, 1fr\)\) minmax\(0, 1\.22fr\)/.test(css) && /S\.shopRow\.style\.setProperty\('--n', String\(SHOP\.length\)\)/.test(js), 'every buy widget (5 with the grenadier) + a wider End turn in one row');
-});
-
-test('UI-FIXES #1: only figures that truly cannot act are spent; an ordered one stays re-orderable; the toast names the type budget', () => {
-  const rs = mk(7);
-  rs.manual = true;
-  const horses = rs.units.filter(u => u.side === 'p1' && u.type === 'horse');
-  const HB = K.BUDGET.move.horse;   // the judge's balance set: 2 riders a turn
-  assert.ok(horses.length > HB && HB >= 1);
-  horses.forEach(u => assert.equal(X.spentWhy(rs, u), null, u.id + ' ready at the start'));
-  for (let i = 0; i < HB; i++) {
-    const r = TR.apply(rs, { kind: 'order', ids: [horses[i].id], to: { x: horses[i].x, y: horses[i].y + 200 } });
-    assert.ok(r.ok, 'order ' + r.why);
-  }
-  assert.equal(X.spentWhy(rs, horses[0]), null, 'the ordered rider may be re-ordered: not dimmed (its end marker shows)');
-  horses.slice(HB).forEach(u => assert.equal(X.spentWhy(rs, u), 'budget', u.id + ' — the rider budget is used'));
-  const foot = rs.units.find(u => u.side === 'p1' && u.type === 'foot');
-  assert.equal(X.spentWhy(rs, foot), null, 'other types keep their budget (no false «no actions left»)');
-  assert.equal(X.spentText(horses[HB], 'budget'), RU['tr.spent.horse'].replace('{n}', String(HB)));
-  assert.ok(new RegExp('Всадник уже ходил — ' + HB + ' за ход').test(X.spentText(horses[HB], 'budget')));
-  for (const t of ['horse', 'foot', 'archer']) { assert.ok(EN['tr.spent.' + t] && RU['tr.spent.' + t] && !/[A-Za-z]/.test(RU['tr.spent.' + t].replace(/\{n\}/g, '')), t); assert.ok(RU['tr.gc.used.' + t]); }
-  const js = read('js/ui-treasure.js'), css = read('css/treasure.css');
-  assert.ok(/end: 'dot', quiet: !only\[u\.id\]/.test(js), 'every own standing order draws its path + end dot');
-  assert.ok(/\.tr-u\.spent \.tr-u-art\{ filter:saturate\(0\) brightness\(\.8\); opacity:\.9;/.test(css), 'spent = grey, not ghostly');
+  assert.ok(/grid-template-columns:repeat\(var\(--n, 5\), minmax\(0, 1fr\)\) minmax\(0, 1\.22fr\)/.test(css) && /S\.shopRow\.style\.setProperty\('--n', String\(SHOP\.length\)\)/.test(js), 'every buy card (5 with the grenadier) + the wider elixir bar in one row');
 });
 
 test('UI-FIXES #3: every army\'s General has his own short voice for every battle event; bubbles lie over the top bar beside the face', () => {
