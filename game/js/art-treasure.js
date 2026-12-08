@@ -5,7 +5,9 @@
  * game's FULL-BODY cutout figures (assets/cut/*.webp) standing on a soft blurred ground shadow — no portrait circles, no
  * coloured rings, no outlines around figures or forts, no moats, no dashed lines, no "men" badges. Team identity = a small
  * team-coloured pennant on the figure's back + enemy figures mirrored + a faint team tint in the shadow. Selection = lift and
- * scale (CSS) + a soft light pool under the feet. HP shows only when wounded (a tiny 2–4 segment bar under the feet).
+ * scale (CSS) + a soft light pool under the feet. The token's own HP bar (a tiny 2–4 segment bar) shows only when wounded in a
+ * fight; ADDENDUM 27 C: the field screen draws its own always-on thin HP bar under every figure (HTML, css/treasure-life.css)
+ * and lays the head flag's cloth over the token as its own HTML box (tokenParts + o.flagLayer) so it flutters cheaply.
  * Cavalry = rider figures (Japanese horse riders, Indian elephant riders). Carts = a minimal ox (JP/CN) or elephant (IN)
  * cart with 4 small faces of 4 different infantry peeking over the rail. Cannons = a minimal cannon + one infantry gunner.
  * Cannon aim = one thin faint line + a small reticle with a single %, optional faint ticks at 1/3 · 1/2 · 2/3.
@@ -201,16 +203,34 @@
      the TOP, over the head (blue = you, red = enemy). As in the first iteration / «правки 2». The caller passes `by` = the
      helmet-top y; the staff foot drops into the upper back and the flag sits above the head. A touch to the side so the staff
      runs beside the head, not across the face. */
-  function headFlag(cx, by, side, k) {
-    k = k || 1; var p = pal(side), sd = sideOf(side), dir = sd === 'p2' ? 1 : -1;
-    var px = cx + dir * 3.5 * k, topY = by - 12 * k, footY = by + 22 * k;
-    var cw = 12 * k, ch = 9 * k, notch = 3 * k;
+  function headFlagGeo(cx, by, side, k) {
+    k = k || 1; var sd = sideOf(side), dir = sd === 'p2' ? 1 : -1;
+    return { side: sd, dir: dir, k: k, px: cx + dir * 3.5 * k, topY: by - 12 * k, footY: by + 22 * k, cw: 12 * k, ch: 9 * k, notch: 3 * k };
+  }
+  /* ADDENDUM 27 C: noCloth = the pole and its gold knob only — the cloth is then drawn by clothHtml() as its own small HTML box,
+     so the screen can flutter it on the compositor (no animation runs inside a token SVG during the live battle) */
+  function headFlag(cx, by, side, k, noCloth) {
+    var g = headFlagGeo(cx, by, side, k), p = pal(side), sd = g.side, dir = g.dir;
+    var px = g.px, topY = g.topY, footY = g.footY, cw = g.cw, ch = g.ch, notch = g.notch;
+    k = g.k;
     return '<g class="tr8-headflag tr8-' + sd + '">' +
       '<path d="M' + f(px) + ' ' + f(footY) + 'V' + f(topY) + '" stroke="' + T.pole + '" stroke-width="' + f(1.8 * k) + '" stroke-linecap="round"/>' +
-      '<circle cx="' + f(px) + '" cy="' + f(topY - 0.8 * k) + '" r="' + f(1.9 * k) + '" fill="' + GOLD.c + '"/>' +
+      '<circle cx="' + f(px) + '" cy="' + f(topY - 0.8 * k) + '" r="' + f(1.9 * k) + '" fill="' + GOLD.c + '"/>' + (noCloth ? '' :
       '<g class="tr8-pennant-cloth">' +
       '<path d="M' + f(px) + ' ' + f(topY + 0.6 * k) + 'h' + f(dir * cw) + 'v' + f(ch) + 'l' + f(-dir * notch) + ' ' + f(-ch * 0.32) + 'l' + f(-dir * (cw - notch)) + ' ' + f(ch * 0.32) + 'Z" fill="' + p.c + '" class="tr8-team-fill"/>' +
-      '<path d="M' + f(px) + ' ' + f(topY + 0.6 * k) + 'h' + f(dir * cw) + 'v' + f(2.8 * k) + 'h' + f(-dir * cw) + 'Z" fill="' + p.hi + '" opacity=".85"/></g></g>';
+      '<path d="M' + f(px) + ' ' + f(topY + 0.6 * k) + 'h' + f(dir * cw) + 'v' + f(2.8 * k) + 'h' + f(-dir * cw) + 'Z" fill="' + p.hi + '" opacity=".85"/></g>') + '</g>';
+  }
+  /** clothHtml(geo) → the head flag's cloth as a small absolutely placed HTML box (percent of the 64 × 64 token box) holding its
+      own tiny SVG; the pole edge is its transform origin (class is-l when the cloth flies to the left). ADDENDUM 27 C. */
+  function clothHtml(g) {
+    if (!g) return '';
+    var p = pal(g.side), cw = g.cw, ch = g.ch, n = g.notch, k = g.k, x0 = g.dir > 0 ? g.px : g.px - cw, y0 = g.topY + 0.6 * k;
+    var pc = function (v) { return String(Math.round(v / 64 * 10000) / 100) + '%'; };
+    var inner = '<path d="M0 0h' + f(cw) + 'v' + f(ch) + 'l' + f(-n) + ' ' + f(-ch * 0.32) + 'l' + f(-(cw - n)) + ' ' + f(ch * 0.32) + 'Z" fill="' + p.c + '" class="tr8-team-fill"/>' +
+      '<path d="M0 0h' + f(cw) + 'v' + f(2.8 * k) + 'h' + f(-cw) + 'Z" fill="' + p.hi + '" opacity=".85"/>';
+    if (g.dir < 0) inner = '<g transform="translate(' + f(cw) + ' 0) scale(-1 1)">' + inner + '</g>';
+    return '<i class="tr8-cloth tr8-' + g.side + (g.dir < 0 ? ' is-l' : '') + '" aria-hidden="true" style="left:' + pc(x0) + ';top:' + pc(y0) + ';width:' + pc(cw) + ';height:' + pc(ch) + '">' +
+      '<svg ' + XMLNS + ' viewBox="0 0 ' + f(cw) + ' ' + f(ch) + '" preserveAspectRatio="none">' + inner + '</svg></i>';
   }
   /* rank chevrons (OWNER-FIX-2 #9, same idea as the earlier modes' meta chevrons): n small stacked ‹ marks, gold on a dark
      tab, pinned low under the feet. Minimal. */
@@ -745,7 +765,11 @@
       rxS = 24; sx = 32;
       if (crewed) { flagBy = GY - 40; flagX = 32 - cdir * 20; }
     }
-    if (flagBy != null && side !== 'npc') body = headFlag(flagX != null ? flagX : sx, flagBy, side, type === 'horse' ? 1 : 0.92) + body;
+    var flagGeo = null;
+    if (flagBy != null && side !== 'npc') {
+      flagGeo = headFlagGeo(flagX != null ? flagX : sx, flagBy, side, type === 'horse' ? 1 : 0.92);
+      body = headFlag(flagX != null ? flagX : sx, flagBy, side, type === 'horse' ? 1 : 0.92, !!o.flagLayer) + body;
+    }
     shadow = '<ellipse class="tr8-shd" cx="' + f(sx) + '" cy="' + f(GY) + '" rx="' + f(rxS) + '" ry="' + f(Math.max(4.2, rxS * 0.3)) + '" fill="url(#' + sh + ')"/>';
     var glow = '<ellipse class="tr8-glow" cx="' + f(sx) + '" cy="' + f(GY) + '" rx="' + f(rxS + 9) + '" ry="' + f(rxS * 0.36 + 4) + '" fill="url(#' + gl + ')" opacity="' + (o.sel ? 1 : 0) + '"/>';
     var marks = '';
@@ -759,7 +783,7 @@
     if (o.defend) marks += shieldMark(type === 'cart' ? 12 : 18, top + 2, side, 0.95);
     if (o.gold > 0) marks += coin(type === 'cart' ? (flip ? 14 : 50) : 50, top, 7.4, o.gold);
     if (o.free) marks += swordsGlyph(type === 'cart' ? (flip ? 50 : 14) : 14, top, 0.62);
-    return { type: type, side: side, inner: defs + '<g class="tr8-ground">' + glow + shadow + '</g><g class="tr8-fig">' + body + '</g>' + marks };
+    return { type: type, side: side, flag: flagGeo, inner: defs + '<g class="tr8-ground">' + glow + shadow + '</g><g class="tr8-fig">' + body + '</g>' + marks };
   }
 
   /** token(o) → PIXEL '<svg>' for one unit, a full figure on a soft shadow.
@@ -769,7 +793,10 @@
    *        gold (carried: a small coin), sel (lift + light pool), free (engaged: tiny swords), fresh (sparkle, faded),
    *        dim, reload (cannon smoke), gunner: false | crew: 0 (silenced cannon: no gunner), crew: [art…] (cart faces),
    *        captured, wrecked (cart), angle (cannon barrel, deg), label (aria) } */
-  function token(o) {
+  function token(o) { return tokenParts(o).svg; }
+  /** tokenParts(o) → { svg, cloth }: token(o), plus — with o.flagLayer — the head flag's cloth as its own HTML box (clothHtml)
+   *  that the screen lays over the SVG (the SVG then carries the pole only). ADDENDUM 27 C: flags flutter on the compositor. */
+  function tokenParts(o) {
     o = o || {};
     var r = tokenInner(o), size = o.size || SIZE[r.type] || 44;
     var cls = 'tr8-svg tr8-tok tr8-tok--' + r.type + ' tr8-' + r.side;
@@ -777,7 +804,7 @@
     if (o.gold > 0) cls += ' is-carrying'; if (o.wrecked) cls += ' is-wrecked';
     if (o.hp != null && o.hpMax && num(o.hp, 0) < num(o.hpMax, 0)) cls += ' is-hurt';
     var label = o.label ? ' role="img" aria-label="' + esc(o.label) + '"' : ' aria-hidden="true"';
-    return svg(size, size, '0 0 64 64', cls, r.inner, ' data-type="' + r.type + '" data-side="' + r.side + '"' + label);
+    return { svg: svg(size, size, '0 0 64 64', cls, r.inner, ' data-type="' + r.type + '" data-side="' + r.side + '"' + label), cloth: o.flagLayer ? clothHtml(r.flag) : '' };
   }
 
   /** guard(o) → the gate guards: 1–4 NPC figures standing together (the count IS the number of figures).
@@ -1213,7 +1240,7 @@
     // field space
     field: field, island: island, camp: camp, path: path, rings: rings, aim: aim, reticle: reticle, impact: impact, ball: ball, flag: flag, overlay: overlay,
     // pixel space
-    token: token, guard: guard, figure: figure, cart: cartArt, cannon: cannonArt, horse: horseArt, goldChip: goldChip, sack: sack, chest: chest, pile: pile,
+    token: token, tokenParts: tokenParts, guard: guard, figure: figure, cart: cartArt, cannon: cannonArt, horse: horseArt, goldChip: goldChip, sack: sack, chest: chest, pile: pile,
     ring: ring, badge: badge, cursor: cursor, coinFly: coinFly, stamp: stamp, banner: banner, shopIcon: shopIcon, buyTile: buyTile, portrait: portrait, peek: peek, winGeom: winGeom,
     flankIcon: flankIcon, FLANK_ICON: FLANK_ICON,
     // helpers

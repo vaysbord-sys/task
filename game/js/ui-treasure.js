@@ -35,6 +35,7 @@
   function TR() { return BC.treasure; }
   function AI() { return (BC.ai && BC.ai.treasure) || BC.aitreasure || null; }
   function ART() { return BC.art8; }
+  function LIFE() { return BC.trlife || (typeof global !== 'undefined' && global.BC && global.BC.trlife) || null; }   // ADDENDUM 27 C (js/ui-treasure-life.js)
   function h() { return BC.ui.h.apply(null, arguments); }
   function K() { return (BC.data && BC.data.TREASURE_V8) || {}; }
   var UI0 = { tokenPx: { foot: 40, archer: 41, grenadier: 44, horse: 46, cart: 78, cannon: 56, gunner: 38, general: 48, gate: 56, sack: 34, wreck: 70 }, hitPx: 48, dragPx: 8, dblMs: 320,
@@ -195,7 +196,7 @@
     if (c.free) o.free = true;
     if (c.fresh) o.fresh = true;
     if (c.dim) o.dim = true;
-    if (c.fight) { o.fight = true; }                                // HP bar shows only during a duel (OWNER-FIX-2 #3/#9)
+    if (c.fight) { o.fight = true; }                                // the token's own segment bar in a duel; ADDENDUM 27 C: the field draws an always-on thin bar (renderHp)
     // status icons (OWNER-FIX-2 #9): chevrons by wins, red droplet when wounded, shield while defending
     try { var rs = S && S.rs; o.rank = TR().rankOf(u.wins || 0); o.wounded = !!TR().wounded(rs, u); if (rs) o.defend = !!TR().defending(rs, u); } catch (e) { /* art defaults */ }
     return o;
@@ -1486,7 +1487,77 @@
     var a = ART();
     if (e.kind === 'gate') return a.guard(e.o);
     if (e.kind === 'sack') return a.sack(e.o);
+    // ADDENDUM 27 C: the head flag's cloth rides over the token as its own HTML box (it flutters on the compositor)
+    if (a.tokenParts && (e.kind === 'unit' || e.kind === 'general')) { var tp = a.tokenParts(Object.assign({}, e.o, { flagLayer: true })); return tp.svg + tp.cloth; }
     return a.token(e.o);
+  }
+  /* ---------------------------------------------------------------- ADDENDUM 27 C: liveliness (facing, breath, HP bar, fight FX,
+     comic bubbles) — the pure parts and the tiny FX live in js/ui-treasure-life.js (BC.trlife) */
+  /** may this figure turn to face where it goes / whom it fights? (not a gun, its gunner beside it, a General, a guard, a sack) */
+  function canFace(e) { return !!e && e.kind === 'unit' && e.type !== 'cannon' && e.type !== 'gunner'; }
+  /** the HP bar fill of a drawn entity (0..1) or null (no bar): every unit and the General; a cannon and its gunner share one
+      bar on the gun (one gunner expected: a dead gunner shows as the missing part) */
+  function hpOf(e) {
+    var L = LIFE(); if (!L || !e || !e.o) return null;
+    if (e.kind === 'general') return e.fallen ? null : L.hpFrac(e.o.hp, e.o.hpMax);
+    if (e.kind !== 'unit' || e.type === 'gunner') return null;
+    if (e.type === 'cannon') {
+      var gs = S.ds.units.filter(function (g) { return g.type === 'gunner' && g.cannon === e.id; }), list = [[e.o.hp, e.o.hpMax]], gm = hpMax('gunner');
+      gs.forEach(function (g) { list.push([g.hp, gm]); });
+      for (var i = gs.length; i < Math.max(1, (K().GUNNER || {}).per || 1); i++) list.push([0, gm]);
+      return L.groupFrac(list);
+    }
+    return L.hpFrac(e.o.hp, e.o.hpMax);
+  }
+  function renderHp(d, e) {
+    var f = hpOf(e);
+    if (f == null) { if (d.hp) { if (d.hp.parentNode) d.hp.parentNode.removeChild(d.hp); d.hp = null; d.hpF = null; } return; }
+    if (!d.hp) {
+      d.hp = h('i.tr-hp', { 'data-testid': 'tr-hp-' + e.id, 'aria-hidden': 'true' });
+      d.hpFill = h('i.tr-hp-f'); d.hpW = h('i.tr-hp-w');
+      d.hp.appendChild(d.hpFill); d.hp.appendChild(d.hpW); d.el.appendChild(d.hp);
+    }
+    if (d.hpF === f) return;
+    var drop = d.hpF != null && f < d.hpF;
+    d.hpF = f;
+    d.hpFill.style.transform = 'scaleX(' + f + ')';
+    d.hp.classList.toggle('full', f >= 1);
+    d.hp.dataset.f = String(f);
+    if (drop && d.hpW.animate && !reduced() && !S.fast) { try { d.hpW.animate([{ opacity: 0 }, { opacity: 0.95, offset: 0.25 }, { opacity: 0 }], { duration: 280, easing: 'ease-out' }); } catch (x) { /* no WAAPI */ } }
+  }
+  /** turn figure d toward screen x for a while (a melee foe, a shot's target): forced through the hysteresis */
+  function faceToward(d, x, ms) {
+    if (!d || !canFace(d.e) || x == null) return;
+    var dx = x - d.cx; if (Math.abs(dx) < 2) return;
+    d.flock = { dir: dx < 0 ? -1 : 1, until: now() + (ms || ((LIFE() || {}).FACE || {}).lockMs || 1400) };
+  }
+  /** the unit vector pointing from figure `from` to figure d (a knock-back / a fall goes that way); a plain sideways fall without one */
+  function awayFrom(d, from) {
+    if (!d) return { x: 1, y: 0 };
+    if (!from || from === d) return { x: d.flip ? 1 : -1, y: 0.2 };     // falls backwards, away from where it faces
+    var x = d.cx - from.cx, y = d.cy - from.cy, l = Math.sqrt(x * x + y * y);
+    return l > 0.5 ? { x: x / l, y: y / l } : { x: 1, y: 0 };
+  }
+  /** a fight's small FX: a dust puff at a charging rider's feet at once; at the contact (tImp ms) a small white star between the
+      two fighters, nearer the defender. Skipped when fast / reduced. */
+  function fightFx(e, dA, dD, tImp) {
+    var L = LIFE(); if (!L || !S || !S.over || S.fast || reduced() || !dA) return;
+    var tok = S.tok, uA = dA.e;
+    if (uA && uA.type === 'horse') L.dust(S.over, dA.cx, dA.cy - dA.size * 0.06, dA.size * 0.9, dD ? (dD.cx > dA.cx ? 1 : -1) : 0);
+    if (!dD) return;
+    setTimeout(function () {
+      if (!S || S.tok !== tok) return;
+      var x = dA.cx + (dD.cx - dA.cx) * 0.62, y = dA.cy + (dD.cy - dA.cy) * 0.62 - Math.min(dA.size, dD.size) * 0.42;
+      L.spark(S.over, x, y, clamp(Math.min(dA.size, dD.size) * 0.5, 12, 24));
+    }, Math.max(0, tImp - 20));
+  }
+  /** one frame of facing for figure d at time t (no DOM read: the smoothed engine motion, or a fight / shot lock) */
+  function faceFrame(d, t) {
+    var L = LIFE(); if (!L || !d.fst || !canFace(d.e)) return;
+    var lk = d.flock && d.flock.until > t ? d.flock : null;
+    var dir = lk ? L.faceStep(d.fst, lk.dir, t, { force: true }) : L.faceStep(d.fst, L.moveWant(d.mvx || 0, d.mvy || 0), t);
+    var fl = dir !== d.fbase;
+    if (fl !== !!d.flip) { d.flip = fl; d.el.classList.toggle('flip', fl); }
   }
   function renderTokens() {
     if (!S) return;
@@ -1496,12 +1567,23 @@
       var d = S.dom[e.id];
       if (!d) {
         var art = h('div.tr-u-art');
-        var fig = h('div.tr-u-fig', art);
+        // ADDENDUM 27 C: fig (walk bob, lift, actions) › face (the facing flip) › bre (the idle breath) › art
+        var bre = h('div.tr-u-bre', art), face = h('div.tr-u-face', bre);
+        var fig = h('div.tr-u-fig', face);
         var el = h('div.tr-u', { 'data-id': e.id, 'data-kind': e.kind, 'data-type': e.type, 'data-side': e.side, 'data-testid': 'tr-u-' + e.id }, fig);
         d = { el: el, fig: fig, art: art, img: fig, key: '', id: e.id, cue: null, isNew: true };
+        var LF = LIFE();
+        if (LF) {
+          var ph = LF.phase(e.id);
+          el.style.setProperty('--bd', ph.bd + 'ms'); el.style.setProperty('--bdl', ph.bdl + 'ms');
+          el.style.setProperty('--fd', ph.fd + 'ms'); el.style.setProperty('--fdl', ph.fdl + 'ms');
+          d.fbase = e.side === 'p2' ? -1 : 1; d.fst = LF.faceInit(d.fbase); d.mvx = 0; d.mvy = 0;
+        }
         S.dom[e.id] = d; S.tokL.appendChild(el);
       }
       var p = px(e.x, e.y);
+      // ADDENDUM 27 C: the smoothed on-screen motion (each engine sync) that the facing reads
+      if (d.tx != null && !d.isNew) { d.mvx = (d.mvx || 0) * 0.6 + (p.x - d.tx); d.mvy = (d.mvy || 0) * 0.6 + (p.y - d.ty); }
       // ADDENDUM 22: in the live battle a known figure glides to its new spot (glide(), every frame); a new one, the deployment
       // and the end screen snap
       var gl = S.raf && (S.phase === 'live' || S.phase === 'over') && d.cx != null && !d.isNew && !S.fast && d.size === e.size;
@@ -1512,6 +1594,7 @@
       d.el.dataset.type = e.type;
       var key = JSON.stringify(e.o);
       if (key !== d.key) { d.key = key; d.art.innerHTML = svgFor(e); }
+      renderHp(d, e);                                                 // ADDENDUM 27 C: the always-on thin HP bar
       d.el.classList.toggle('mine', e.side === ME);
       d.el.classList.toggle('sel', !!(e.o && e.o.sel));
       // not in this wing's order: tinted (saturate + brightness) at full opacity — never ghosted
@@ -2402,6 +2485,7 @@
     if (!c || !tp) { S.ds = G.clone(S.rs); renderAll(); return Promise.resolve(); }
     var a = ART(), from = px(c.x, c.y), to = px(tp.x, tp.y);
     S.shotSide = c.side;
+    faceToward(S.dom[c.id], to.x);                                  // ADDENDUM 27 C: an archer turns to its target
     S.aimAngle[c.id] = aimAng(c, tp);
     renderTokens();
     sound(f.hit ? 'cannon' : 'cannonMiss');
@@ -2526,12 +2610,17 @@
     var sd = side || (String(q.id).indexOf('gate:') === 0 ? 'npc' : String(q.id).slice(0, 2));
     var tq = clockNow(), sp0 = (S.spoke = S.spoke || {});
     if (sp0[sd] != null && tq - sp0[sd] < UIK().sayGapMs) return false;
+    // ADDENDUM 27 C: a comic line (q.fun) waits its turn — one bubble every ~5 s on the whole field, the same moment not again
+    // within ~15 s (BC.trlife.funGate); every bubble that shows (the rule quips too) counts for that gap
+    var LF = LIFE(), fst = (S.funSt = S.funSt || { last: null, ev: {} });
+    if (q.fun && LF && !LF.funGate(fst, tq, q.event)) return false;
+    var mark = function () { S.spoke[sd] = tq; if (LF) LF.funMark(fst, tq, q.fun ? q.event : null); };
     // HUD r4: a General speaks from his HUD widget (face + bubble up top), not from the tiny figure on the Camp
     var gen = /^p[12]:K$/.test(String(q.id)) ? String(q.id).slice(0, 2) : null;
     if (gen) {
       var gt = BC.lines.trSay(q.event, S.rs.cfg.seed + ':' + S.rs.ply + ':' + q.event + ':' + q.id, lang());
-      if (!gt || !genSay(gen, gt)) return false;
-      S.spoke[sd] = tq;
+      if (!gt || !(q.fun ? genSay(gen, gt, null, 1) : genSay(gen, gt))) return false;   // a comic line is chatter (pri 1)
+      mark();
       return true;
     }
     if (!S.dom[q.id]) return false;
@@ -2545,9 +2634,52 @@
     var text = BC.lines.trSay(q.event, S.rs.cfg.seed + ':' + S.rs.ply + ':' + q.event + ':' + q.id, lang());
     if (!text) return false;
     var ok = false;
-    try { ok = !!BC.field.quip(q.id, text, { talk: true, kind: 'tr', pri: 3, ms: 2600, side: sd === 'npc' ? null : sd, edge: 8 }); } catch (e) { ok = false; }
-    if (ok) S.spoke[sd] = tq;
+    try { ok = !!BC.field.quip(q.id, text, { talk: true, kind: q.fun ? 'tr-fun' : 'tr', pri: q.pri || 3, ms: 2600, side: sd === 'npc' ? null : sd, edge: 8 }); } catch (e) { ok = false; }
+    if (ok) mark();
     return ok;
+  }
+  /** ADDENDUM 27 C: a battle event's comic line, if it earns one (BC.trlife.funFor; the bubble rate limit is in say()) */
+  function funSay(e) {
+    var L = LIFE(); if (!L || !S || S.phase !== 'live' || S.fast) return false;
+    var q = L.funFor(e, { has: function (id) { return !!S.dom[id] && !S.dom[id].dying && !S.dom[id].gone; }, front: laneFront });
+    return q ? say(q) : false;
+  }
+  /** a live event's liveliness: melee and hits reset the standoff clock; a charge horn, a lane wave and a retreat speak at once;
+      a small fort's capture speaks once its banner has gone (a duel won speaks from playFight, a cannonball that hurt from one()) */
+  function liveFun(e) {
+    var Lv = S && S.live; if (!Lv) return;
+    if (e.t === 'fight' || e.t === 'damage' || e.t === 'casualty') Lv.clash = Lv.ms;
+    if (e.t === 'flankHorn' || e.t === 'wave' || e.t === 'retreat') funSay(e);
+    else if (e.t === 'capture' && e.island !== 'big') { var tk = S.tok; setTimeout(function () { if (S && S.tok === tk) funSay(e); }, 1700); }
+  }
+  /** the front-most figure of `side` in lane L (the one nearest the enemy edge) — who shouts the charge */
+  function laneFront(side, lane) {
+    var best = null, bv = -1e9;
+    S.ds.units.forEach(function (u) {
+      if (u.side !== side || u.type === 'cannon' || u.type === 'gunner' || !S.dom[u.id] || (lane && lane !== 'all' && laneOf(u.x) !== lane)) return;
+      var v = side === 'p1' ? u.y : -u.y; if (v > bv) { bv = v; best = u.id; }
+    });
+    return best;
+  }
+  /** once a second in the live battle: a long quiet (no melee, no hit) earns a standoff remark from a figure near the front; an
+      enemy too close to a General makes him fret (his HUD widget speaks) */
+  function funTick() {
+    var L = LIFE(), Lv = S && S.live; if (!L || !Lv || S.rs.over) return;
+    var B = L.BUBBLE;
+    if (Lv.ms - (Lv.funChk || 0) < B.checkMs) return;
+    Lv.funChk = Lv.ms;
+    if (Lv.clash == null) Lv.clash = 0;
+    if (Lv.ms >= B.firstMs && Lv.ms - Lv.clash >= B.standoffMs) {
+      var best = null, bd = 1e9;
+      S.ds.units.forEach(function (u) { if (u.type === 'cannon' || u.type === 'gunner' || !S.dom[u.id]) return; var dd = Math.abs(u.y - 500); if (dd < bd) { bd = dd; best = u.id; } });
+      if (best && say({ event: 'standoff', id: best, pri: 2, fun: true })) Lv.clash = Lv.ms;
+    }
+    var GD = (Lv.genD = Lv.genD || {});
+    ['p1', 'p2'].forEach(function (sd) {
+      var c = S.rs.camps && S.rs.camps[sd]; if (!c || c.fallen || (GD[sd] != null && Lv.ms - GD[sd] < B.dangerGapMs)) return;
+      var near = S.rs.units.some(function (u) { return u.side !== sd && (u.side === 'p1' || u.side === 'p2') && dist(u, c) <= B.dangerR; });
+      if (near && say({ event: 'genDanger', id: sd + ':K', pri: 2, fun: true })) GD[sd] = Lv.ms;
+    });
   }
   function firstWords() {
     if (!S || !BC.lines || !BC.lines.say || !BC.field || !BC.field.quip) return;
@@ -3474,6 +3606,7 @@
       }
     }
     if (evs.length) rtEvents(evs);
+    try { funTick(); } catch (x) { /* liveliness */ }               // ADDENDUM 27 C: the standoff / General-in-danger remarks
     L.sync += dt; L.chrome += dt;
     if (evs.length || L.sync >= RT0.syncMs) { L.sync = 0; syncView(L.chrome >= RT0.chromeMs || evs.length > 0); if (L.chrome >= RT0.chromeMs) L.chrome = 0; }
     if (S.rs.over && S.phase === 'live') endMatch();
@@ -3494,6 +3627,7 @@
   function rtEvents(evs) {
     var tok = S.tok, delay = 0, killer = null;
     evs.forEach(function (e, i) {
+      if (e) { try { liveFun(e); } catch (x) { /* liveliness */ } }  // ADDENDUM 27 C: comic moments, the standoff clock
       if (!e || RT_SKIP[e.t]) return;
       if (FL_EV[e.t]) { try { flankEvent(e); } catch (x) { console.warn('treasure flank event', x); } return; }
       // design21 V2 canister: a splash (its own event, or a shot carrying splash: [ids]) → a small burst at each one hit, when the
@@ -3527,6 +3661,7 @@
     var k = 1 - Math.exp(-dt / RT0.glideMs);
     Object.keys(S.dom).forEach(function (id) {
       var d = S.dom[id]; if (d.tx == null || d.dying) return;
+      faceFrame(d, t);                                                // ADDENDUM 27 C: face where it goes / whom it fights
       var dx = d.tx - d.cx, dy = d.ty - d.cy, far = Math.abs(dx) + Math.abs(dy);
       if (far < 0.35) {
         if (far > 0) { d.cx = d.tx; d.cy = d.ty; placeTok(d); }
@@ -3536,7 +3671,6 @@
       d.cx += dx * k; d.cy += dy * k; placeTok(d);
       var mv = far > 1.5;
       if (mv !== !!d.walking) { d.walking = mv; d.el.classList.toggle('walk', mv); }
-      if (dx > 0.8 || dx < -0.8) { var fl = dx < 0; if (fl !== !!d.flip) { d.flip = fl; d.el.classList.toggle('face-l', fl); } }
     });
   }
   /** a token at its display spot (transform only; the depth order follows the foot line) */
@@ -3751,6 +3885,7 @@
         var tu = G.unit(ds, tg);
         if (!tu) { if (e.killed && S.dom[tg]) { removeUnit(tg, true); voiceKill(tg); } return null; }
         tu.hp = e.hp;
+        if (!e.killed) funSay(e);                                     // ADDENDUM 27 C: a cannonball that hurt (BC.trlife.funFor)
         if (e.killed) { removeUnit(tg, true); voiceKill(tg); }
         return null;
       }
@@ -3970,9 +4105,10 @@
     if (!d || d.gone) return;
     d.gone = true;                                                    // ADDENDUM 22: a K.O. plays once (a hit and its casualty can both report it)
     S.lastDead = S.lastDead || {}; S.lastDead[id] = { x: d.cx, y: d.cy };
+    d.el.classList.add('ko');                                  // ADDENDUM 27 C: the HP bar goes with the fall
     if (anim && !d.ko && BC.anim && !S.fast) {
       d.dying = true;
-      try { BC.anim.ko(d.fig, { sq: d.size, away: 1 }); } catch (e) { /* anim */ }
+      try { BC.anim.ko(d.fig, { sq: d.size, away: awayFrom(d, S.killer ? S.dom[S.killer] : null) }); } catch (e) { /* anim */ }
       setTimeout(function () { if (d.el.parentNode) d.el.parentNode.removeChild(d.el); if (S && S.dom[id] === d) delete S.dom[id]; }, 520);
     } else if (d.ko && !S.fast) {
       d.dying = true;
@@ -4098,7 +4234,7 @@
     S.fought = true;
     var q = quipFor(e);
     var defId = dispId(e.def, e.attSide);
-    if (S.fast || instant() || typeof document === 'undefined') { bumpKills(e); if (q) say(q); voiceFight(e); return null; }
+    if (S.fast || instant() || typeof document === 'undefined') { bumpKills(e); if (q) say(q); else funSay(e); voiceFight(e); return null; }
     var fv = fightView(e), dl = null;
     var dA = S.dom[e.att], dD = S.dom[defId];
     var joins = (e.joinA || []).concat(e.joinD || []);
@@ -4106,6 +4242,10 @@
     if (dA) dA.el.classList.add('tr-fighting'); if (dD) dD.el.classList.add('tr-fighting');
     try { dl = fieldDice(e, fv); } catch (x) { console.warn('treasure dice', x); dl = null; }
     var tImp = dl ? dl.resultMs : 300;
+    // ADDENDUM 27 C: the two fighters turn to face each other; a rider's charge kicks up a low dust puff; at the contact a small
+    // white impact star between them (no numbers)
+    if (dA && dD) { faceToward(dA, dD.cx, tImp + 900); faceToward(dD, dA.cx, tImp + 900); }
+    fightFx(e, dA, dD, tImp);
     if (BC.anim && dA) {
       var vx = dD ? dD.cx - dA.cx : 0, vy = dD ? dD.cy - dA.cy : -1, L = Math.sqrt(vx * vx + vy * vy) || 1;
       try { BC.anim.attack(dA.fig, dD ? dD.fig : null, 'melee', { contactAt: tImp, vec: { x: vx / L, y: vy / L }, sq: dA.size }); } catch (x) { /* anim */ }
@@ -4117,12 +4257,17 @@
       if (!alive(tok)) return;
       var A2 = BC.anim;
       if (A2 && !S.fast) {
-        (e.killedDef || []).concat(e.killedAtt || []).forEach(function (id) { var dk = S.dom[dispId(id, e.attSide)] || S.dom[id]; if (dk) { dk.ko = true; try { A2.ko(dk.fig, { sq: dk.size, away: 1 }); } catch (x) { /* anim */ } } });
+        (e.killedDef || []).concat(e.killedAtt || []).forEach(function (id) {
+          var dk = S.dom[dispId(id, e.attSide)] || S.dom[id]; if (!dk) return;
+          dk.ko = true; dk.el.classList.add('ko');
+          try { A2.ko(dk.fig, { sq: dk.size, away: awayFrom(dk, dk === dA ? dD : dA) }); } catch (x) { /* anim */ }
+        });
         var hurt = (e.result || e.winner) === 'att' ? dD : (e.result || e.winner) === 'def' ? dA : null;
-        if (hurt && !hurt.ko) { try { A2.hit(hurt.fig, { sq: hurt.size }); } catch (x) { /* anim */ } }
+        // the loser is knocked back a little away from the winner, with the brief white flash (BC.anim.hit)
+        if (hurt && !hurt.ko) { try { A2.hit(hurt.fig, { sq: hurt.size, from: awayFrom(hurt, hurt === dA ? dD : dA) }); } catch (x) { /* anim */ } }
       }
       bumpKills(e);
-      if (q) say(q);
+      if (q) say(q); else funSay(e);                                // ADDENDUM 27 C: no rule quip → maybe «Следующий!»
       voiceFight(e);
       return wait(260);
     });

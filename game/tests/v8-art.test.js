@@ -113,7 +113,8 @@ test('V8 art 3: figures — riders mounted, p2 mirrored, ONE gunner, back-banner
   // ONE gunner beside the barrel (ADDENDUM 2 §8), 0 when silenced
   assert.equal((A.token({ type: 'cannon', army: 'tokugawa', slot: 'B1' }).match(/<image /g) || []).length, 1, 'a crewed cannon shows ONE gunner');
   assert.equal((A.token({ type: 'cannon', gunner: false }).match(/<image /g) || []).length, 0, 'silenced: no gunner');
-  // HP bar fight-only; wounded at rest = a red droplet, not a bar
+  // the TOKEN's own segment bar is fight-only (wounded at rest = a red droplet); ADDENDUM 27 C: the field screen adds its own
+  // always-on thin HTML bar under every figure (tests/v8-treasure-life.test.js), so the token never draws a second one at rest
   assert.ok(A.token({ type: 'horse', hp: 2, hpMax: 2, fight: true }).indexOf('tr8-hp') < 0, 'no bar at full hp even in a fight');
   assert.ok(A.token({ type: 'horse', hp: 1, hpMax: 2, fight: true }).indexOf('tr8-hp') > 0, 'bar when wounded AND fighting');
   assert.ok(A.token({ type: 'horse', hp: 1, hpMax: 2 }).indexOf('tr8-hp') < 0, 'OWNER-FIX-2 #3: no HP bar at rest');

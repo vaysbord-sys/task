@@ -743,6 +743,45 @@
   };
 
   // ---------------------------------------------------------------------------------------------------------------
+  // BASH BATTLE (OWNER-FIX-2 ADDENDUM 27 C «liveliness»): short comic lines over the figures at battle moments — a charge,
+  // a cannonball that hurt, a duel won, a retreat, a small fort taken, a long standoff, a General with the enemy too close.
+  // Culturally neutral (samurai, Indian and Chinese armies alike), [EN, RU], 4 per event, RU ≤ 34 and EN ≤ 36 so a tiny
+  // bubble holds them in two lines, RU without Latin. Spoken through the same trSay / field quip path as TREASURE (rate
+  // limited by BC.trlife.funGate: one bubble every ~5 s at most).
+  // ---------------------------------------------------------------------------------------------------------------
+  var TR_FUN_EVENTS = ['charge', 'cannonHit', 'duelWon', 'flee', 'fortTaken', 'standoff', 'genDanger'];
+  var TREASURE_FUN = {
+    charge: [['Forward! Hold my sandals!', 'Вперёд! Подержите сандалии!'],
+      ['Charge! Then lunch.', 'В атаку! А потом обед.'],
+      ['Last one there cleans the stables!', 'Последний чистит конюшни!'],
+      ['My horse is braver than me.', 'Мой конь храбрее меня.']],
+    cannonHit: [['Who ordered the iron ball?', 'Кто заказывал чугунный шар?'],
+      ['Ow. That was not rice.', 'Ай. Это был не рис.'],
+      ['My ears ring in two keys.', 'В ушах звенит на два голоса.'],
+      ['Missed me! Mostly.', 'Мимо! Почти.']],
+    duelWon: [['Next! No pushing.', 'Следующий! Не толпитесь.'],
+      ['I trained for this. Twice.', 'Я к этому готовился. Дважды.'],
+      ['Put that in the chronicle.', 'Запишите это в летопись.'],
+      ['That\'s all? I just woke up.', 'И всё? Я только проснулся.']],
+    flee: [['Tactical sprint!', 'Тактический бег!'],
+      ['I left the kettle on!', 'Я забыл снять чайник!'],
+      ['Not fleeing. Advancing backwards.', 'Не бегу. Наступаю назад.'],
+      ['Mother said: come home alive.', 'Мама велела вернуться живым.']],
+    fortTaken: [['Our fort now. Wipe your feet.', 'Форт наш. Ноги вытирайте.'],
+      ['Nice view. Bad previous owners.', 'Вид отличный. Хозяева — так себе.'],
+      ['Raise the flag! Right way up.', 'Флаг поднять! Правильной стороной.'],
+      ['Dibs on the window spot.', 'Чур, я сплю у окна.']],
+    standoff: [['Are we fighting or posing?', 'Мы воюем или позируем?'],
+      ['After you. No, after you.', 'Только после вас. Нет, после вас.'],
+      ['Staring contest. I\'m winning.', 'Игра в гляделки. Я веду.'],
+      ['Wake me when it starts.', 'Разбудите, когда начнётся.']],
+    genDanger: [['Guards? Anybody? Hello?', 'Стража? Кто-нибудь? Ау?'],
+      ['I\'m the General. Hit someone else!', 'Я полководец. Бейте других!'],
+      ['Too close! I\'m thinking here!', 'Слишком близко! Я тут думаю!'],
+      ['This was not in my plan.', 'Этого в моём плане не было.']]
+  };
+
+  // ---------------------------------------------------------------------------------------------------------------
   // BASH BATTLE (V8): the two Generals' own voice, spoken from their HUD widgets (UI-FIXES #3). Per army, in character,
   // ironic, historically flavoured; short (RU ≤ 46, EN ≤ 50) so a bubble stays within two lines beside the face.
   // Events (from the speaker's side): start · kill (we felled one) · loss (we lost one) · bigWon / bigLost (a big melee) ·
@@ -903,7 +942,7 @@
   }
   /** V8 Treasure: one event line as a string (event ∈ TR_EVENTS; seed picks the option); '' for an unknown event */
   function trSay(event, seed, lang) {
-    var set = TREASURE[event] || [];
+    var set = TREASURE[event] || TREASURE_FUN[event] || [];          // ADDENDUM 27 C: the comic battle-moment lines too
     return set.length ? txt(pair(set[hash(seed) % set.length]), lang) : '';
   }
   function norm(set) { var o = {}; Object.keys(set).forEach(function (k) { o[k] = set[k].map(pair); }); return o; }
@@ -948,5 +987,5 @@
   return { lines: { KINDS: KINDS, EVENTS: EVENTS, LIMITS: LIMITS, HERO: HERO, CLASS: CLASS, GENERAL: GENERAL,
                     hero: hero, hasHero: hasHero, pick: pick, general: general, say: say, hash: hash,
                     TALK: TALK, TALK_KINDS: TALK_KINDS, TALK_MAX: TALK_MAX, talk: talk,
-                    TREASURE: TREASURE, TR_EVENTS: TR_EVENTS, trSay: trSay, TR_GEN: TR_GEN, TR_GEN_EVENTS: TR_GEN_EVENTS, trGen: trGen } };
+                    TREASURE: TREASURE, TR_EVENTS: TR_EVENTS, TREASURE_FUN: TREASURE_FUN, TR_FUN_EVENTS: TR_FUN_EVENTS, trSay: trSay, TR_GEN: TR_GEN, TR_GEN_EVENTS: TR_GEN_EVENTS, trGen: trGen } };
 });
