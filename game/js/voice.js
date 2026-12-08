@@ -579,8 +579,66 @@
   function Ctor(api) {
     if (api && api.Recognition !== undefined) return api.Recognition;
     var w = typeof window !== 'undefined' ? window : null;
+    // inside the claude.ai artifact viewer the page is framed without microphone access: the platform's own «dictation»
+    // capability holds the mic and hands us the words (partial + final), so it replaces the Web Speech API there
+    if (w && w.claude && typeof w.claude.use === 'function') { dictInit(); return DICT === false ? null : DictRec; }
     return w ? (w.SpeechRecognition || w.webkitSpeechRecognition || null) : null;
   }
+  /* ---------------------------------------------------------------- the artifact «dictation» backend
+     DictRec mimics the slice of SpeechRecognition that start() uses (lang, onstart / onresult / onerror / onend / onspeechend,
+     start(), abort()). onPartial → an interim result, onFinal → a final one (one alternative); errors map to the Web Speech
+     codes the controller already handles, plus 'needs-tap' (a start without the player's tap: switch off, keep the pref). */
+  var DICT = null, DICT_P = null;   // null = still asking, false = not offered here, else the namespace
+  function dictInit() {
+    if (DICT_P) return DICT_P;
+    try {
+      DICT_P = window.claude.use('dictation').then(function (d) {
+        DICT = d || false;
+        if (!d && C && C.R === DictRec) { C.R = null; setState('unsupported'); if (C.btn && C.btn.parentNode) C.btn.parentNode.removeChild(C.btn); }
+        return d;
+      }, function () { DICT = false; return null; });
+    } catch (e) { DICT = false; DICT_P = { then: function () {} }; }
+    return DICT_P;
+  }
+  function DictRec() { this.lang = 'en-US'; this.continuous = true; this.interimResults = true; this.maxAlternatives = 1; this._idx = 0; this._un = []; this._live = false; }
+  DictRec.prototype._emit = function (text, isFinal) {
+    if (!this.onresult) return;
+    var item = { 0: { transcript: text }, length: 1, isFinal: !!isFinal }, results = [];
+    results[this._idx] = item;
+    this.onresult({ resultIndex: this._idx, results: results });
+  };
+  DictRec.prototype._clean = function () { this._un.forEach(function (u) { try { u(); } catch (e) { /* gone */ } }); this._un = []; this._live = false; };
+  DictRec.prototype._fail = function (er) { var self = this; self._clean(); if (self.onerror) self.onerror({ error: er }); if (self.onend) self.onend(); };
+  DictRec.prototype.start = function () {
+    var self = this, d = DICT;
+    if (!d) { setTimeout(function () { self._fail(d === false ? 'unsupported' : 'needs-tap'); }, 0); return; }
+    self._live = true;
+    self._un.push(d.onPartial(function (e) { var t = String((e && e.text) || '').trim(); if (t) self._emit(t, false); }));
+    self._un.push(d.onFinal(function (e) {
+      var t = String((e && e.text) || '').trim(); if (!t) return;
+      if (self.onspeechend) self.onspeechend();
+      self._emit(t, true); self._idx++;
+    }));
+    self._un.push(d.onState(function (e) {
+      if (!self._live) return;
+      if (e.state === 'listening') { if (self.onstart) self.onstart(); return; }
+      if (e.state !== 'idle') return;
+      var r = e.reason;
+      if (r === 'not_granted') self._fail('not-allowed');
+      else if (r === 'unavailable') self._fail('unsupported');
+      else if (r === 'dismissed' || r === 'hidden' || r === 'viewer_stopped' || r === 'no_gesture' || r === 'stopped') self._fail('needs-tap');
+      else { self._clean(); if (self.onend) self.onend(); }   // time_limit / rate_limited / upstream_error: the controller restarts
+    }));
+    var lang = String(self.lang || 'en').slice(0, 2);
+    var pr; try { pr = d.start({ language: lang }); } catch (e) { pr = null; }
+    if (pr && pr.catch) pr.catch(function (err) {
+      if (!self._live) return;
+      var c = err && err.code;
+      self._fail(c === 'not_granted' ? 'not-allowed' : c === 'unavailable' ? 'unsupported' : c === 'rate_limited' || c === 'upstream_error' ? 'network' : 'needs-tap');
+    });
+  };
+  DictRec.prototype.abort = function () { var d = DICT; this._clean(); try { if (d && d.stop) d.stop(); } catch (e) { /* stopped */ } };
+  DictRec.prototype.stop = DictRec.prototype.abort;
   function el(tag, cls, attrs, text) {
     var e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -693,6 +751,8 @@
         C.enabled = false; C.running = false; setState('denied');
         if (C.userAsked) openSheet('denied');
       } else if (er === 'audio-capture') { C.enabled = false; setState('off'); try { C.api.toast(T('vc.noMic')); } catch (x) { /* none */ } }
+      else if (er === 'needs-tap') { C.enabled = false; C.running = false; setState('off'); }          // dictation: start again from a tap
+      else if (er === 'unsupported') { C.enabled = false; C.running = false; C.R = null; setState('unsupported'); if (C.btn && C.btn.parentNode) C.btn.parentNode.removeChild(C.btn); }
       // no-speech / aborted / network: the end handler restarts while enabled
     };
     r.onend = function () {
@@ -826,7 +886,8 @@
     state: function () { return C ? C.state : 'detached'; }, enabled: function () { return !!(C && C.enabled); },
     supported: function () { return !!Ctor(null); }, debug: debug, opts: OPTS, VOCAB: VOCAB, LOCALE: LOCALE, PREF: PREF,
     _: { norm: norm, words: words, lev: lev, classify: classify, scopeUnits: scopeUnits, targetOf: targetOf, sig: sig, ctl: function () { return C; },
-      sync: function () { sync(); }, onResult: function (e) { onResult(e); }, openSheet: function (k) { openSheet(k); } }
+      sync: function () { sync(); }, onResult: function (e) { onResult(e); }, openSheet: function (k) { openSheet(k); },
+      DictRec: DictRec, setDict: function (d) { DICT = d; DICT_P = null; } }
   };
   return { voice: V };
 });

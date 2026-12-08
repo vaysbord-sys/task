@@ -545,3 +545,42 @@ test('voice 15: whole-flank orders → the flank input (hold persists in the eng
   V.execute({ rs: () => rs2, side: 'p1', TR: EMU, apply: (inp) => TR.apply(rs2, Object.assign({ side: 'p1' }, inp)), onFlank: (l, c) => heard2.push([l, c]) }, V.parse('правый фланг встать', 'ru', CTX)[0]);
   assert.deepEqual(heard2, [['R', 'hold']]);
 });
+
+test('voice 16: the artifact «dictation» backend — partial → interim result, final → final result, refusals map to the controller codes', async () => {
+  const DR = V._.DictRec;
+  const hs = {};
+  let started = null, stopped = 0;
+  const fake = {
+    onPartial: h => { hs.p = h; return () => { hs.p = null; }; },
+    onFinal: h => { hs.f = h; return () => { hs.f = null; }; },
+    onState: h => { hs.s = h; return () => { hs.s = null; }; },
+    start: o => { started = o; return Promise.resolve(); },
+    stop: () => { stopped++; return Promise.resolve(); },
+  };
+  V._.setDict(fake);
+  const r = new DR(); r.lang = 'ru-RU';
+  const got = []; let began = 0, ended = 0, errs = [];
+  r.onresult = e => { const it = e.results[e.resultIndex]; got.push([e.resultIndex, it[0].transcript, it.isFinal]); };
+  r.onstart = () => { began++; }; r.onend = () => { ended++; }; r.onerror = e => errs.push(e.error);
+  r.start();
+  assert.deepEqual(started, { language: 'ru' });
+  hs.s({ state: 'listening' }); assert.equal(began, 1);
+  hs.p({ text: 'правый фланг' }); hs.p({ text: 'правый фланг держать' }); hs.f({ text: ' правый фланг держать' });
+  hs.p({ text: 'левый' }); hs.p({ text: '' });
+  assert.deepEqual(got, [[0, 'правый фланг', false], [0, 'правый фланг держать', false], [0, 'правый фланг держать', true], [1, 'левый', false]]);
+  hs.s({ state: 'idle', reason: 'viewer_stopped' });
+  assert.deepEqual(errs, ['needs-tap']); assert.equal(ended, 1);
+  // a refusal → the denied path; not offered → unsupported
+  const r2 = new DR(); const e2 = []; r2.onerror = e => e2.push(e.error); r2.onend = () => {};
+  r2.start(); hs.s({ state: 'idle', reason: 'not_granted' });
+  const r3 = new DR(); r3.onerror = e => e2.push(e.error); r3.onend = () => {};
+  r3.start(); hs.s({ state: 'idle', reason: 'unavailable' });
+  assert.deepEqual(e2, ['not-allowed', 'unsupported']);
+  r3.abort(); assert.ok(stopped >= 1);
+  // dictation not offered at all (claude.use resolved null)
+  V._.setDict(false);
+  const r4 = new DR(); const e4 = []; r4.onerror = e => e4.push(e.error); r4.onend = () => {};
+  r4.start(); await new Promise(res => setTimeout(res, 5));
+  assert.deepEqual(e4, ['unsupported']);
+  V._.setDict(null);
+});
