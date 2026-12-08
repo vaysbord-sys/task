@@ -949,7 +949,13 @@
     // UI-FIXES #6: YOUR gunner stands nearer the viewer than its gun (it is drawn in front of it), so straight behind it covers
     // the wheel — it steps back-and-aside to the breech (the outer side, away from the muzzle). The enemy's gunner stands behind
     // its gun on screen (drawn under it) and stays straight behind.
-    var aside = function (g) { var dir = (g.c.o && g.c.o.dir) || (g.c.x < 300 ? 1 : -1); g.e.x = g.c.x - dir * g.c.size * 0.44 * ex; };
+    // a gun in the edge column has no room on its outer side: then the gunner steps to the inner side (never off the field)
+    var aside = function (g) {
+      var dir = (g.c.o && g.c.o.dir) || (g.c.x < 300 ? 1 : -1), step = g.c.size * 0.44 * ex, hw = g.e.size * 0.4 * ex;
+      var x = g.c.x - dir * step;
+      if (x < hw || x > 600 - hw) x = g.c.x + dir * step;
+      g.e.x = clamp(x, hw, 600 - hw);
+    };
     home.forEach(function (g) { if (g.e.side === ME) aside(g); });
     // the whole group (gun + its gunner) stays on the field: a gun by the edge is drawn a little inward
     var done = {}, ey = 10 / S.s;
