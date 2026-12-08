@@ -636,13 +636,36 @@
     // cannon per ball (archers never hurt structures). gun = the tower's cannon: range from the tower centre, reloadMs, a flat
     // hit %, damage = CANNON.dmgRt / DAMAGE.cannon × pct %, splash like CANNON.splash. ot = the overtimes after an even 5:00
     // (B2): ms each, elixir mul per overtime. targetBonus = hit % a cannon adds against a structure (a big target).
-    STRUCT:  { hq: { x: 300, y: 25, r: 40, hp: 300, generalAt: 0.5 },
+    // V9 (ADDENDUM 29 §3): hq.gun = the Ставка's own cannon (V9 only) — the tower gun (STRUCT.gun) with these keys overriding it
+    STRUCT:  { hq: { x: 300, y: 25, r: 40, hp: 300, generalAt: 0.5, gun: { range: 250, reloadMs: 5000, hit: 60 } },
                // merge pass (sim): tower hp 140 → 110 (a tower fell in 59 % of 5:00s, the overtime came in 43–50 %), gun range
                // 230 → 270 (the corner towers now also cover the Ставка at the back centre, 250 away — it fell to raids in 16 %)
                tower: { L: { x: 50, y: 25 }, R: { x: 550, y: 25 }, r: 30, hp: 110 },
                gun: { range: 270, reloadMs: 4000, hit: 65, pct: 100, splash: { r: 35, pct: 50 } },
                dmg: { melee: { foot: 10, archer: 5, horse: 10, grenadier: 24, gunner: 5 }, cannon: 20 },
                targetBonus: 10, ot: { ms: 60000, mul: [2, 3] } },
+    // OWNER-FIX-2 ADDENDUM 29 — V9 «Экономика и командование» (real time only; js/treasure.js V9 section). on = the default of
+    // cfg.v9 (a match created with cfg.v9 false plays the V8 rules: elixir buys, no areas / fog). Resources rs.res[side] =
+    // { gold, bread, rice } (start, capped at cap). income per SECOND: base trickle of each; village = bread to the owner of a
+    // village, rice = rice to the owner of a rice field; fort = gold per standing central fort held (small / the castle);
+    // kill = gold to the killer by victim type; capture = the gold bonus for taking a fort. The ×2 last minute (ELIXIR.late) and
+    // the overtimes (STRUCT.ot.mul) multiply the continuous income. COST (below) = the price of one figure in ONE resource.
+    // areas (own coordinates, p2 mirrored in y AND x: the village is on each side's RIGHT): y = the band mid-way between the
+    // back structures and the fort line (clear of the deploy zone y ≤ 200 and of the fort detour rings y ≥ 400); forest at x,
+    // village at 300 + dx, rice field at 300 − dx; r = radius. spawnY = the fallback spawn row (own y) of a type with no
+    // spawn point; group = merged-group formation (back = the General's slot behind the centre, gap = the slot spacing,
+    // cohesion = a member farther than this from its group's centre walks back to it). ai = js/ai-treasure.js V9 thresholds.
+    // Tuning (tools/treasure-sim.js v9): ~1 reinforcement per 6–8 s per side at baseline.
+    V9:      { on: true,
+               res: { start: { gold: 2, bread: 2, rice: 2 }, cap: 30 },
+               income: { base: { gold: 0.04, bread: 0.09, rice: 0.07 }, village: 0.09, rice: 0.07, fort: { small: 0.03, big: 0.05 },
+                         kill: { foot: 0.4, archer: 0.4, gunner: 0.4, horse: 0.8, grenadier: 0.8, cannon: 1.2 }, capture: { small: 1, big: 2 } },
+               areas: { y: 280, forest: { x: 300, r: 60 }, village: { dx: 180, r: 50 }, rice: { dx: 180, r: 50 }, captureMs: 3000 },
+               spawnY: 175,
+               group: { back: 45, gap: 55, cohesion: 140 },
+               ai: { captureR: 420, mergeMin: 3, mergeR: 160, groupsMax: 2, guardMs: 15000 } },
+    COST:    { foot: { res: 'bread', n: 2 }, archer: { res: 'rice', n: 2 }, horse: { res: 'rice', n: 3 },
+               grenadier: { res: 'gold', n: 3 }, cannon: { res: 'gold', n: 4 } },
     // a bought figure stands at home (inside FIELD.band) on the first spot clear of the own figures by SPACING: at the start the
     // three tile rows at the own edge are full, so first the two back corners, then the gaps just ahead of row 3, then the
     // front flanks; a bought cannon takes a flank emplacement of row 3 first

@@ -167,7 +167,8 @@
   var KINDS = ['horse', 'foot', 'archer', 'grenadier', 'cannon', 'gunner'];  // every unit type on the field (BASH BATTLE: no carts)
   var PAYS = ['gold', 'elixir'];
   var WHYS = ['turn', 'over', 'unit', 'fresh', 'fired', 'carrying', 'acted', 'target', 'reload', 'moved', 'range', 'gold', 'elixir',
-    'cap', 'cannonCap', 'crew', 'anchored', 'budget', 'input', 'phase', 'zone', 'taken', 'unknown', 'hand', 'pay', 'typeCap'];   // (the flank whys side / lane / cmd stay out: a malformed program input, no player toast)
+    'cap', 'cannonCap', 'crew', 'anchored', 'budget', 'input', 'phase', 'zone', 'taken', 'unknown', 'hand', 'pay', 'typeCap',
+    'auto'];   // V9: a manual buy is refused ('auto': reinforcements deploy themselves)   // (the flank whys side / lane / cmd stay out: a malformed program input, no player toast)
   // ADDENDUM 19: wipe (all enemy troops destroyed), time (the 5:00 clock ran out: points), limit (the round safety cap: points),
   // draw (equal points and kills), rout (no mobile troop and no money for one), surrender. The older reasons ('camp' and the
   // 'limit*' tie-break chain) no longer occur; they stay listed for old saves / texts.
@@ -183,7 +184,9 @@
     // design21 flank layer + shared code
     'flank', 'flankHorn', 'flankArrive', 'parting', 'captureStart', 'capturing', 'captureStop', 'x2', 'moraleEnd', 'assist', 'stallBreak',
     // ADDENDUM 27 STAGE B: the Ставка and the cannon towers
-    'towerHit', 'towerDown', 'hqDown', 'towerFire', 'overtimeEnd'];
+    'towerHit', 'towerDown', 'hqDown', 'towerFire', 'overtimeEnd',
+    // ADDENDUM 29 V9: resources, auto-reinforcements, deployment groups, merged groups and their General, village / rice field
+    'income', 'spawn', 'dropGroup', 'auto', 'merge', 'general', 'release', 'areaStart', 'areaCapturing', 'areaStop', 'areaCapture'];
   var DEPLOY_KINDS = { place: 1, unplace: 1, autoDeploy: 1, begin: 1 };
   var CANNON_STATES = ['ready', 'silenced'];                    // one gunner per cannon: ready (gunner alive) or silenced
   var LETTER = { foot: 'F', horse: 'H', archer: 'A', grenadier: 'GR', cannon: 'CN', gunner: 'G' };
@@ -371,7 +374,10 @@
       general: 0, routedByFall: 0,
       // ADDENDUM 20: HP points dealt by cannon / arrows / melee (all on the HP scale), fort hits / forts destroyed by this side,
       // shots that a fort blocked
-      hpCannon: 0, hpArcher: 0, hpFight: 0, fortHits: 0, fortsDestroyed: 0, razePts: 0, blocked: 0 };
+      hpCannon: 0, hpArcher: 0, hpFight: 0, fortHits: 0, fortsDestroyed: 0, razePts: 0, blocked: 0,
+      // ADDENDUM 29 V9: resources earned (by resource / by source) and spent, auto-spawns, merges, forest ambush kills, areas taken
+      earn: { gold: 0, bread: 0, rice: 0 }, earnBy: { base: 0, area: 0, fort: 0, kill: 0, capture: 0 }, resSpent: { gold: 0, bread: 0, rice: 0 },
+      spawns: 0, merges: 0, ambush: 0, areaCaptures: 0 };
   }
   // ---------------------------------------------------------------- art keys (the UI draws one cutout per unit)
   function culture(army) { var X = K(); return (X.CULTURE && X.CULTURE[army]) || 'jp'; }
@@ -445,6 +451,9 @@
       // overtime state (null, then { n: 1 | 2, mul, startT, endT })
       structs: mkStructs(), ot: null
     };
+    // ADDENDUM 29 V9 (cfg.v9, default TREASURE_V8.V9.on; the rules run in real time only — v9on(rs))
+    rs.v9 = cfg.v9 !== undefined ? !!cfg.v9 : !!(X.V9 && X.V9.on);
+    if (rs.v9 && X.V9) v9Init(rs, cfg);
     SIDES.forEach(function (s) {
       BC.data.treasureLineup(s).forEach(function (row) { rs.units.push(dressUnit(rs, mkUnit(rs, row, s, rs.nextUid++))); });
     });
@@ -817,6 +826,7 @@
     var t = normTarget(u, target), T = parseTarget(rs, t);
     if (!T) return false;
     if (u.type === 'cannon') return crewed(rs, u) && fireTargetOk(rs, u.side, T, u);
+    if (T.kind === 'unit' && !visible(rs, u.side, T.unit)) return false;   // V9 fog: an unseen figure cannot be named
     return attackTargetOk(rs, u.side, T);
   }
   function fireWhy(rs, side, cid, target) {
@@ -838,6 +848,7 @@
     // ADDENDUM 15/20: a standing fort the side does not own is a cannon target (chip its HP)
     if (T && T.kind === 'fort') return !!weap && weap.type === 'cannon' && !T.island.rubble && T.island.owner !== side;
     if (!attackTargetOk(rs, side, T)) return false;
+    if (T.kind === 'unit' && !visible(rs, side, T.unit)) return false;   // V9 fog: no shot at a figure hidden in a forest
     if (T.kind === 'gate') {
       if (weap && weap.type === 'archer') return false; // archers strike units only, never gates / camp
       var isl = T.island;
@@ -949,12 +960,15 @@
     if (!input || typeof input !== 'object') return 'input';
     var side = inputSide(rs, input);
     if (rs.over) return 'over';
+    if (input.kind === 'dropGroup') return dropWhy(rs, input);      // V9: deployment (a whole type group) or a live spawn point
+    if (input.kind === 'auto') return v9Why(rs, input);             // V9: a reinforcement type on / paused (deployment too)
     if (DEPLOY_KINDS[input.kind]) return deployWhy(rs, input);
     if (rs.phase === 'deploy') return 'phase';                     // nothing but deployment until beginBattle
     if (input.kind === 'timeUp') return null;
     if (input.kind === 'tick') return typeof input.ms === 'number' && isFinite(input.ms) && input.ms > 0 ? null : 'input';
     if (input.kind === 'flank') return flankWhy(rs, input);          // design21 §2.2: never 'turn', no cooldown for anyone
     if (input.kind === 'assist') return (input.side === 'p1' || input.side === 'p2') && typeof input.on === 'boolean' ? null : 'input';   // §2.7 «Помощник» toggle (logged → replays)
+    if (input.kind === 'auto' || input.kind === 'merge' || input.kind === 'release') return v9Why(rs, input);   // V9 control inputs
     if (side !== rs.side && !rs.rt) return 'turn';      // ADDENDUM 22: in real time both sides act at any time
     switch (input.kind) {
       case 'order': {
@@ -990,7 +1004,7 @@
         // ADDENDUM 16/20: the power-meter release quality, optional, a number in [0, 1]
         if (input.q != null && !(typeof input.q === 'number' && input.q >= 0 && input.q <= 1)) return 'input';
         return fireWhy(rs, side, input.cannon, input.target);
-      case 'buy': return buyWhy(rs, side, input.unit, input.pay, input);
+      case 'buy': return v9on(rs) ? 'auto' : buyWhy(rs, side, input.unit, input.pay, input);   // V9: no manual card deploy
       case 'crew': return crewWhy(rs, side, input.cannon, input.id);
       case 'aim': {
         // HOLD FIRE while the player aims: { aim, cannon (or id), on } — an own cannon / archer
@@ -1009,6 +1023,7 @@
     var why = check(rs, input), out = [];
     if (why) return { ok: false, why: why, events: [{ t: 'reject', why: why, input: input, ply: rs.ply }] };
     if (DEPLOY_KINDS[input.kind]) return deployApply(rs, input);
+    if (input.kind === 'dropGroup') { var dout = []; rs.log.push(clone(input)); doDropGroup(rs, input, dout); return { ok: true, events: dout, why: null }; }
     var side = inputSide(rs, input);
     var logged = Object.assign({}, input, { side: side });
     rs.log.push(clone(logged));
@@ -1024,6 +1039,9 @@
       case 'flank': doFlank(rs, side, input, out); break;
       case 'assist': rs.cfg.assist = Object.assign({}, rs.cfg.assist); rs.cfg.assist[input.side] = input.on; ev(rs, out, { t: 'assist', side: input.side, on: input.on }); break;
       case 'crew': doCrew(rs, side, input.cannon, input.id, out); break;
+      case 'auto': rs.auto[input.side][input.type] = input.on; ev(rs, out, { t: 'auto', side: input.side, type: input.type, on: input.on }); break;
+      case 'merge': doMerge(rs, input.side, input.ids, out); break;
+      case 'release': doRelease(rs, input.side, input.ids, out); break;
       case 'aim': doAim(rs, unit(rs, input.cannon != null ? input.cannon : input.id), input.on, out); break;
       case 'endTurn': endTurn(rs, out); break;   // a no-op in real time
       case 'surrender': finish(rs, other(side), 'surrender', out); break;
@@ -1090,8 +1108,10 @@
     if (target == null) {
       var act = allCannon ? us : us.filter(mobile);
       markMoved(rs, act);
+      var slots = v9on(rs) ? groupSlots(rs, side, act, to) : {};
       formation(rs, ids, to).forEach(function (f) {
         var u = unit(rs, f.id);
+        if (slots[f.id]) f.to = slots[f.id];             // V9: a merged group's formation slot
         u.order = { kind: 'move', to: f.to }; u.ordered = true; u.clearT = null;
         if (stay) u.order.stay = true;              // ADDENDUM 27 «займите …»: it holds HOLD.stayMs on arrival
         ev(rs, out, { t: 'order', id: u.id, order: clone(u.order) });
@@ -1114,6 +1134,7 @@
   function doGroup(rs, side, ids, out) {
     var us = ids.map(function (id) { return unit(rs, id); }).filter(function (u) { return u && u.side === side && mobile(u) && onField(u); });
     var g = 'g' + (++rs.groupN[side]), cx = 0;
+    if (rs.groups && rs.groups[side]) us.forEach(function (u) { if (u.group) leaveGroup(rs, u, out); });
     us.forEach(function (u) { cx += u.x; });
     var lane = laneOf(cx / us.length);
     us.forEach(function (u) { u.group = g; u.wing = lane; });
@@ -1121,7 +1142,8 @@
   }
   function doUngroup(rs, side, g, out) {
     var ids = [];
-    rs.units.forEach(function (u) { if (u.side === side && u.group === g) { u.group = null; ids.push(u.id); } });
+    rs.units.forEach(function (u) { if (u.side === side && u.group === g) { u.group = null; if (u.star) u.star = false; ids.push(u.id); } });
+    if (rs.groups && rs.groups[side]) delete rs.groups[side][g];
     ev(rs, out, { t: 'ungroup', side: side, group: g, ids: ids });
   }
 
@@ -1371,6 +1393,11 @@
   /** a unit at 0 hp leaves the field: the killer's bounty, then a cart offloads its passengers, a cannon is wrecked (its gunners
    *  walk on as infantry), anything else is removed (its gold drops as a sack) */
   function killUnit(rs, u, killer, by, out) {
+    if (killer && v9on(rs) && (killer === 'p1' || killer === 'p2') && typeof by === 'string') {
+      // V9: a kill from a forest the victim's side could not see into = an ambush (stats.ambush)
+      var ku = unit(rs, by);
+      if (ku && ku.side === killer && forestOf(rs, ku.x, ku.y) && !visible(rs, u.side, ku)) rs.stats[killer].ambush++;
+    }
     if (killer) bounty(rs, killer, u.type, 1, u.id, out);
     if (killer && u.type === 'cannon') rs.stats[killer].cannonsWrecked++;
     if (u.type === 'cart') return wreck(rs, u, out);
@@ -1395,6 +1422,11 @@
   /** gold for a kill: BOUNTY[kind] × n into the killer's purse (not banked) */
   function bounty(rs, side, kind, n, from, out) {
     if (side !== 'p1' && side !== 'p2') return;
+    if (v9on(rs)) {                                    // V9: a kill pays gold into rs.res by victim type (V9.income.kill)
+      var kg = (((V9K().income || {}).kill || {})[kind] || 0) * (n || 1);
+      if (kg > 0) { var got = earn(rs, side, 'gold', kg, 'kill'); ev(rs, out, { t: 'bounty', side: side, gold: got, kind: kind, n: n || 1, from: from, res: clone(rs.res[side]) }); }
+      return;
+    }
     var g = ((K().BOUNTY || {})[kind] || 0) * (n || 1);
     if (g <= 0) return;
     rs.purse[side] += g; rs.stats[side].bounty += g;
@@ -1758,6 +1790,10 @@
     if (isl.id === 'big') rs.castleChangedAt = rs.ply;
     isl.ownT = rs.t || 0;                              // FLANK.push: an attack pushes on once the fort has been held push.ms
     rs.stats[side].captures.island++;
+    if (v9on(rs) && (side === 'p1' || side === 'p2') && prev !== side) {   // V9: taking a fort pays a gold bonus
+      var CB = V9K().income.capture || {};
+      earn(rs, side, 'gold', (isl.id === 'big' ? CB.big : CB.small) || 0, 'capture');
+    }
     if (by) moment(rs, side, by.slot, 'island');
     ev(rs, out, { t: 'capture', island: isl.id, side: side, by: by ? by.id : null, fight: !!fought });
     isl.capture = null;
@@ -1926,6 +1962,7 @@
   function holdLeft(a, b) {
     var u = b !== undefined ? (typeof b === 'string' ? unit(a, b) : b) : a;
     if (!holding(u)) return 0;
+    if (u.order.forever) return Infinity;                            // V9: held until released
     return u.order.holdMs != null ? u.order.holdMs : u.order.hold;
   }
   function groupOf(rs, u) {
@@ -2000,10 +2037,11 @@
     });
   }
   function nearestFoe(rs, u, R) {
-    var best = null, bd = Infinity;
+    var best = null, bd = Infinity, C = K().CONTACT;
     rs.units.forEach(function (e) {
       if (e.side === u.side || !onField(e)) return;
       var d = dist(u, e);
+      if (d > C && !visible(rs, u.side, e)) return;                  // V9 fog: a hidden figure is fought only in contact
       if (d <= R && d < bd - 1e-9) { bd = d; best = e; }
     });
     return best;
@@ -2131,7 +2169,11 @@
     // a move order that got there (or can get no further: a wall / an enemy's zone of control) holds the spot HOLD.turns turns
     if (kind0 === 'move' && (dist(w.to, od.dest) <= 10 || (!w.moved && (w.stop === 'zoc' || w.stop === 'wall')))) {
       arrived[u.uid] = 1;
-      if (rs.rt) {
+      if (rs.rt && u.order.stay && v9on(rs)) {
+        // V9: a double-tapped field point holds INDEFINITELY (order.forever) until { kind:'release' } or a new order
+        u.order.holdMs = 0; u.order.forever = true;
+        ev(rs, out, { t: 'hold', id: u.id, leftMs: null, forever: true, arrived: true });
+      } else if (rs.rt) {
         u.order.holdMs = u.order.stay && (K().HOLD || {}).stayMs ? K().HOLD.stayMs : (K().HOLD || {}).ms != null ? K().HOLD.ms : 8000;
         ev(rs, out, { t: 'hold', id: u.id, leftMs: u.order.holdMs, arrived: true });
       } else {
@@ -2445,6 +2487,7 @@
     var best = null, bd = Infinity;
     rs.units.forEach(function (e) {
       if (e.side === u.side || !onField(e)) return;
+      if (dist(e, u) > X.CONTACT && !visible(rs, u.side, e)) return;   // V9 fog
       if (dist(e, u.type === 'horse' ? u : post) <= R && dist(e, u) < bd - 1e-9) { bd = dist(e, u); best = e; }
     });
     return best;
@@ -2871,10 +2914,12 @@
       add *= LT.mul || 1;
       if (rs.elixirMul === 1 && (LT.mul || 1) !== 1) { rs.elixirMul = LT.mul; ev(rs, out, { t: 'x2', ms: LT.ms, mul: LT.mul, endT: T.clockMs }); }
     }
-    SIDES.forEach(function (s) {
+    var V9 = v9on(rs);
+    if (!V9) SIDES.forEach(function (s) {                 // V9: elixir is gone (the fields stay, untouched)
       rs.elixir[s] = Math.min(E.cap, Math.round((rs.elixir[s] + add) * 1000) / 1000);
       if (rs.fullT) rs.fullT[s] = rs.elixir[s] >= E.cap - 1e-9 ? (rs.fullT[s] == null ? rs.t : rs.fullT[s]) : null;
     });
+    if (V9) v9Step(rs, out);                              // income, the merged groups' Generals, auto-reinforcements
     // MORALE.ms: the banner is raised ms after the General's fall (event moraleEnd)
     var MS = (X.MORALE || {}).ms;
     if (MS > 0) SIDES.forEach(function (s) {
@@ -2892,6 +2937,7 @@
     var order = RNG().hash32((rs.diceSeed ^ 0x51DE) >>> 0, rs.stepN, 7) & 1 ? ['p1', 'p2'] : ['p2', 'p1'];
     for (var i = 0; i < 2 && !rs.over; i++) resolveSide(rs, order[i], out);
     if (!rs.over) updateCaptures(rs, out);
+    if (!rs.over && V9) updateAreas(rs, out);            // V9: the village / rice field capture timers
     rs.cmd = [];
     if (!rs.over) wipeCheck(rs, out);
     if (!rs.over && structOn(rs)) overtimeStep(rs, out);
@@ -2948,6 +2994,10 @@
       if (fl && u.ordered) { u.ordered = false; if (!u.group) setWing(rs, u, laneOf(u.x)); }
       if (!rs.auto || fresh(rs, u) || !(mobile(u) || (fl && u.type === 'cannon'))) return;
       if (carrying(u)) { u.order = homeOrder(u, null); stepOrder(rs, u, queue, arrived, out); return; }
+      if (u.group && rs.groups && v9on(rs)) {               // V9: a merged group keeps its formation round its General
+        var gm = groupMove(rs, u);
+        if (gm) { if (gm.to) walk(rs, u, gm.to, { budget: paceOf(rs, u), auto: true }, out); return; }
+      }
       var a = autoAction(rs, u);
       if (a && (a.kind === 'rally' || a.kind === 'post' || a.kind === 'roll')) { walk(rs, u, a.to, { budget: paceOf(rs, u) * (a.mul || 1), auto: true }, out); return; }
       if (!a || (a.kind !== 'fight' && a.kind !== 'march')) return;
@@ -2977,7 +3027,7 @@
     if (rs.over) return;
     // 4. hold countdown (not the units that arrived this turn / step): at 0 the order clears and the march resumes
     rs.units.forEach(function (u) {
-      if (u.side !== side || !holding(u) || arrived[u.uid]) return;
+      if (u.side !== side || !holding(u) || arrived[u.uid] || u.order.forever) return;   // V9: an indefinite hold never runs out
       if (u.order.holdMs != null) {
         // real time: −stepMs each step; a hold event at every whole second left and at 0
         var h0 = u.order.holdMs, h1 = Math.max(0, h0 - TM().stepMs);
@@ -3141,14 +3191,16 @@
   }
   /** the tower guns (per step, before the sides resolve): each standing tower fires at the nearest enemy figure in range */
   function structFire(rs, out) {
-    var G = SK().gun || {}, R = G.range || 0, rel = G.reloadMs || 4000;
-    if (!(R > 0)) return;
+    var G0 = SK().gun || {}, HG = v9on(rs) && SK().hq && SK().hq.gun ? Object.assign({}, G0, SK().hq.gun) : null;   // V9: the Ставка's cannon
     SIDES.forEach(function (side) {
       structList(rs, side).forEach(function (S) {
-        if (rs.over || S.kind !== 'tower' || (S.firedT != null && rs.t - S.firedT < rel)) return;
+        var G = S.kind === 'hq' ? HG : G0;
+        if (!G) return;
+        var R = G.range || 0, rel = G.reloadMs || 4000;
+        if (rs.over || !(R > 0) || (S.firedT != null && rs.t - S.firedT < rel)) return;
         var best = null, bd = Infinity;
         rs.units.forEach(function (e) {
-          if (e.side === side || !onField(e) || !alive(e)) return;
+          if (e.side === side || !onField(e) || !alive(e) || !visible(rs, side, e)) return;
           var d = dist(S, e);
           if (d <= R && (d < bd - 1e-9 || (best && Math.abs(d - bd) <= 1e-9 && e.uid < best.uid))) { bd = d; best = e; }
         });
@@ -3289,6 +3341,446 @@
     }
     rs.phase = 'over';
     ev(rs, out, Object.assign({ t: 'over' }, clone(rs.over)));
+  }
+
+  // ---------------------------------------------------------------- OWNER-FIX-2 ADDENDUM 29: V9 «Экономика и командование»
+  /* V9 (knobs TREASURE_V8.V9 / COST / STRUCT.hq.gun). A match is V9 when cfg.v9 (default V9.on) — rs.v9; the rules run in real
+   * time (v9on(rs) = rs.v9 && rs.rt). With rs.v9 false the V8 rules (elixir, manual buys) play unchanged.
+   *   RESOURCES rs.res[side] = { gold, bread, rice } (V9.res.start, each capped at V9.res.cap). Per step the continuous income
+   *   (incomeParts: base trickle; village → bread and rice field → rice for their OWNER; standing central forts held → gold; all
+   *   × the late-minute ELIXIR.late.mul / the overtime STRUCT.ot.mul) is added; a kill pays V9.income.kill[victim type] gold to
+   *   the killer (event bounty { gold, res }); taking a fort pays V9.income.capture gold. Event { t:'income', side, gold, bread,
+   *   rice (gained in the last second, kills and bonuses included), res, rate } once a second per side. TR.income(rs, side) →
+   *   the rate per second. Elixir no longer fills (rs.elixir stays as it was; harmless).
+   *   COST[type] = { res, n }: foot bread, archer / horse rice, grenadier / cannon gold.
+   *   AUTO-REINFORCEMENTS: every step, per side, each resource's NEXT type (round-robin among its enabled, uncapped types in cost
+   *   order, after the type it bought last: rs.autoLast[side][res]) is bought when affordable — the cheapest of those first, one
+   *   figure per side per step — and spawns at that type's spawn point rs.spawn[side][type] (the free zone cell nearest it,
+   *   TR.nearestDrop; no point: the centre of the zone's front row, V9.spawnY); a full zone waits. A spawned figure joins its
+   *   type's deployment group while that group stands. Event { t:'spawn', side, type, id, cost, res, x, y, lane, gunners, group,
+   *   have }. rs.auto[side][type] (default true) = that type is enabled: input { kind:'auto', side, type, on } (event auto).
+   *   TR.nextSpawn(rs, side) → { type: { cost, res, have, pct, eta (s; null = never at this rate / off / capped), on, why
+   *   (null | 'off' | 'cap' | 'typeCap' | 'cannonCap'), next (its resource buys it next) } }. A manual buy → why 'auto'.
+   *   AREAS rs.areas = [{ id: 'forest:p1' | 'village:p1' | 'rice:p1' | … p2, kind: 'forest' | 'village' | 'rice', side (whose
+   *   half), x, y, r (a circle), owner (village / rice: a side; forest: null), capture: null | { side, since, p } }]. The village
+   *   lies to its side's RIGHT, the rice field to its LEFT (p2 mirrored in x and y). Village / rice field are capture points:
+   *   V9.areas.captureMs with one side's mobile figures inside and none of the other's → the owner flips (events areaStart
+   *   { area, kind, side, ms } / areaCapturing { ms, of } every 500 ms / areaStop / areaCapture { area, kind, side, from }).
+   *   FOG: TR.visible(rs, viewer, unit|id) = false iff the unit (not the viewer's) stands inside a forest and no figure of the
+   *   viewer stands in that same forest. Hidden figures cannot be shot (cannons, archers, tower / Ставка guns), named in an
+   *   order, nor charged from range by the automatic melee (in contact they still fight). TR.forestOf(rs, x, y) → the forest
+   *   area or null; TR.forestCount(rs, side) → { forestId: own figures inside }.
+   *   DEPLOYMENT { kind:'dropGroup', side, type, x, y }: in the deployment every hand figure of that type (a cannon with its
+   *   gunner) lands on the free zone cells nearest (x, y) (TR.nearestDrop per figure); two or more mobile figures form a TYPE
+   *   group (rs.groups[side][gid] = { id, kind: 'type', type, leader: null }; u.group). It also sets rs.spawn[side][type] = the
+   *   zone cell nearest (x, y) — live, that is all it does (a V9 match). Event { t:'dropGroup', side, type, x, y, ids, group }.
+   *   CONTROL: { order, ids, to, stay: true } = run there and hold INDEFINITELY (order.forever; event hold { forever: true }; holdLeft
+   *   → Infinity) · { attack, id, target } · { kind:'release', side, ids } clears the orders / holds of the ids (their groups
+   *   included) → auto (events order { order: null, why: 'release' }, release { side, ids }).
+   *   { kind:'merge', side, ids } → the own mobile figures join one MERGE group (the first merge group among them, else a new
+   *   'g<n>'; they leave other groups): rs.groups[side][gid] = { id, kind: 'merge', type: null, leader }; its GENERAL (u.star =
+   *   true) = the most expensive member (COST n; tie: more HP, then the lower uid). Events merge { side, gid, ids, leader },
+   *   general { side, id, gid, inherit }. The General falls → the next most expensive inherits the star (general { inherit:
+   *   true }). Orders cover the whole group (no `one`); a move order puts the members in rows round the point and the General
+   *   V9.group.back behind them; on auto the members act as before (flank layer) but one farther than V9.group.cohesion from
+   *   the group's centre walks back to it, and the General keeps his slot behind the members' centre (he fights in contact).
+   *   TR.groupInfo(rs, side) → [{ id, kind, type, leader, ids }].
+   *   THE Ставка's CANNON: in a V9 match the Ставка fires like a tower with STRUCT.gun overridden by STRUCT.hq.gun (towerFire
+   *   { id: 'hq:<side>' }). */
+  function V9K() { return K().V9 || null; }
+  function v9on(rs) { return !!(rs && rs.v9 && rs.rt && V9K()); }
+  var RES = ['gold', 'bread', 'rice'];
+  function mkRes(o) { o = o || {}; return { gold: o.gold || 0, bread: o.bread || 0, rice: o.rice || 0 }; }
+  function r3(v) { return Math.round(v * 1000) / 1000; }
+  /** COST[type] → { res, n } | null */
+  function costOf(type) { var C = (K().COST || {})[type]; return C && RES.indexOf(C.res) >= 0 ? { res: C.res, n: C.n } : null; }
+  function costN(u) { var c = costOf(u.type); return c ? c.n : 0; }
+  function v9Init(rs) {
+    var V = V9K(), st = (V.res || {}).start || {};
+    rs.res = { p1: mkRes(st), p2: mkRes(st) };
+    rs.inc = { p1: mkRes(), p2: mkRes() };
+    if (rs.auto) { rs.auto = {}; SIDES.forEach(function (s) { rs.auto[s] = {}; TYPES.forEach(function (t) { rs.auto[s][t] = true; }); }); }
+    rs.spawn = { p1: {}, p2: {} };
+    rs.groups = { p1: {}, p2: {} };
+    rs.autoLast = { p1: {}, p2: {} };
+    rs.areas = mkAreas();
+  }
+  function mkAreas() {
+    var A = (V9K() || {}).areas, W = K().FIELD.w;
+    if (!A) return [];
+    var out = [];
+    SIDES.forEach(function (s) {
+      var y = my(s, A.y), fx = function (x) { return s === 'p2' ? W - x : x; };
+      out.push({ id: 'forest:' + s, kind: 'forest', side: s, x: fx(A.forest.x), y: y, r: A.forest.r, owner: null, capture: null });
+      out.push({ id: 'village:' + s, kind: 'village', side: s, x: fx(300 + A.village.dx), y: y, r: A.village.r, owner: s, capture: null });
+      out.push({ id: 'rice:' + s, kind: 'rice', side: s, x: fx(300 - A.rice.dx), y: y, r: A.rice.r, owner: s, capture: null });
+    });
+    return out;
+  }
+  function areaOf(rs, id) { var L = rs.areas || []; for (var i = 0; i < L.length; i++) if (L[i].id === id) return L[i]; return null; }
+  /** the area (any kind) the point (x, y) lies in, or null */
+  function areaAt(rs, x, y, kind) {
+    if (!rs || !rs.areas || typeof x !== 'number' || typeof y !== 'number') return null;
+    for (var i = 0; i < rs.areas.length; i++) {
+      var a = rs.areas[i], dx = x - a.x, dy = y - a.y;
+      if ((!kind || a.kind === kind) && dx * dx + dy * dy <= a.r * a.r) return a;
+    }
+    return null;
+  }
+  function forestOf(rs, x, y) { return areaAt(rs, x, y, 'forest'); }
+  /** V9 fog: may `viewer` see unit u? (false iff u stands in a forest with no figure of viewer inside it) */
+  function visible(rs, viewer, u) {
+    if (typeof u === 'string') u = unit(rs, u);
+    if (!u || u.side === viewer || !rs.areas || !v9on(rs) || !onField(u)) return true;
+    var f = forestOf(rs, u.x, u.y);
+    if (!f) return true;
+    for (var i = 0; i < rs.units.length; i++) {
+      var o = rs.units[i];
+      if (o.side === viewer && onField(o) && o.hp > 0 && forestOf(rs, o.x, o.y) === f) return true;
+    }
+    return false;
+  }
+  /** own figures inside each forest: { 'forest:p1': n, 'forest:p2': n } (the UI's count badge) */
+  function forestCount(rs, side) {
+    var out = {};
+    (rs.areas || []).forEach(function (a) { if (a.kind === 'forest') out[a.id] = 0; });
+    rs.units.forEach(function (u) { if (u.side !== side || !onField(u) || !(u.hp > 0)) return; var f = forestOf(rs, u.x, u.y); if (f) out[f.id]++; });
+    return out;
+  }
+  /** the income multiplier: the overtime's ×2 / ×3, else ELIXIR.late.mul in the last minute of the 5:00 clock */
+  function incomeMul(rs) {
+    if (rs.ot) return rs.ot.mul || 1;
+    var LT = (K().ELIXIR || {}).late;
+    return LT && LT.ms > 0 && rs.t > TM().clockMs - LT.ms ? LT.mul || 1 : 1;
+  }
+  /** the continuous income of `side` per second by source: { base, area, fort } of { gold, bread, rice } */
+  function incomeParts(rs, side) {
+    var I = (V9K() || {}).income || {}, B = I.base || {}, m = incomeMul(rs), P = { base: mkRes(), area: mkRes(), fort: mkRes() };
+    RES.forEach(function (r) { P.base[r] = (B[r] || 0) * m; });
+    (rs.areas || []).forEach(function (a) {
+      if (a.owner !== side) return;
+      if (a.kind === 'village') P.area.bread += (I.village || 0) * m;
+      else if (a.kind === 'rice') P.area.rice += (I.rice || 0) * m;
+    });
+    var F = I.fort || {};
+    rs.islands.forEach(function (isl) { if (isl.owner === side && !isl.rubble) P.fort.gold += ((isl.id === 'big' ? F.big : F.small) || 0) * m; });
+    return P;
+  }
+  /** TR.income(rs, side) → { gold, bread, rice } per second (the continuous sources) */
+  function incomeRate(rs, side) {
+    var P = incomeParts(rs, side), o = mkRes();
+    RES.forEach(function (r) { o[r] = r3(P.base[r] + P.area[r] + P.fort[r]); });
+    return o;
+  }
+  /** add n of resource `res` to `side` (capped at V9.res.cap; src: base | area | fort | kill | capture) → what was added */
+  function earn(rs, side, res, n, src) {
+    if (!rs.res || !(n > 0)) return 0;
+    var cap = ((V9K() || {}).res || {}).cap || 1e9, b = rs.res[side][res];
+    rs.res[side][res] = r3(Math.min(cap, b + n));
+    var got = r3(rs.res[side][res] - b);
+    if (got <= 0) return 0;
+    rs.inc[side][res] = r3(rs.inc[side][res] + got);
+    var st = rs.stats[side];
+    if (st.earn) { st.earn[res] = r3(st.earn[res] + got); st.earnBy[src] = r3((st.earnBy[src] || 0) + got); }
+    return got;
+  }
+  /** per real-time step (before the sides resolve): income, the merged groups' Generals, the auto-reinforcements; the income
+   *  event once a second */
+  function v9Step(rs, out) {
+    var dt = TM().stepMs / 1000;
+    SIDES.forEach(function (s) {
+      var P = incomeParts(rs, s);
+      ['base', 'area', 'fort'].forEach(function (src) { RES.forEach(function (r) { if (P[src][r] > 0) earn(rs, s, r, P[src][r] * dt, src); }); });
+    });
+    groupStep(rs, out);
+    autoSpawns(rs, out);
+    if (rs.t % 1000 === 0) SIDES.forEach(function (s) {
+      var g = rs.inc[s];
+      ev(rs, out, { t: 'income', side: s, gold: r3(g.gold), bread: r3(g.bread), rice: r3(g.rice), res: clone(rs.res[s]), rate: incomeRate(rs, s) });
+      rs.inc[s] = mkRes();
+    });
+  }
+  /** village / rice field capture timers (after the sides resolve) */
+  function updateAreas(rs, out) {
+    var ms = ((V9K() || {}).areas || {}).captureMs || 3000;
+    (rs.areas || []).forEach(function (a) {
+      if (a.kind === 'forest' || rs.over) return;
+      var n = { p1: 0, p2: 0 };
+      rs.units.forEach(function (u) { if (onField(u) && mobile(u) && alive(u) && dist(u, a) <= a.r) n[u.side]++; });
+      var s = n.p1 && !n.p2 ? 'p1' : n.p2 && !n.p1 ? 'p2' : null;
+      if (!s || s === a.owner) {
+        if (a.capture) { ev(rs, out, { t: 'areaStop', area: a.id, kind: a.kind, side: a.capture.side }); a.capture = null; }
+        return;
+      }
+      if (!a.capture || a.capture.side !== s) { a.capture = { side: s, since: rs.t, p: 0 }; ev(rs, out, { t: 'areaStart', area: a.id, kind: a.kind, side: s, ms: ms }); return; }
+      var el = rs.t - a.capture.since;
+      a.capture.p = Math.min(1, Math.round(el / ms * 1000) / 1000);
+      if (el >= ms) {
+        var prev = a.owner;
+        a.owner = s; a.capture = null; a.ownT = rs.t;
+        rs.stats[s].areaCaptures = (rs.stats[s].areaCaptures || 0) + 1;
+        ev(rs, out, { t: 'areaCapture', area: a.id, kind: a.kind, side: s, from: prev });
+      } else if (el % 500 === 0) ev(rs, out, { t: 'areaCapturing', area: a.id, kind: a.kind, side: s, ms: el, of: ms });
+    });
+  }
+  // ---- auto-reinforcements
+  function autoOn(rs, side, type) { return !!(rs.auto && typeof rs.auto === 'object' && rs.auto[side] && rs.auto[side][type] !== false); }
+  /** the caps a new figure of `type` would break: 'cannonCap' | 'typeCap' | 'cap' | null (the buy rules) */
+  function capWhy(rs, side, type) {
+    var X = K(), mine = unitsOf(rs, side);
+    if (type === 'cannon') return mine.filter(function (u) { return u.type === 'cannon'; }).length >= X.CAPS.cannons ? 'cannonCap' : null;
+    var CT = X.CAPS.type;
+    if (CT && CT[type] != null && mine.filter(function (u) { return u.type === type && onField(u); }).length >= CT[type]) return 'typeCap';
+    return mine.filter(mobile).length >= X.CAPS.units ? 'cap' : null;
+  }
+  /** where a type's reinforcements appear: rs.spawn[side][type], else the centre of the zone's front row */
+  function spawnBase(rs, side, type) {
+    var sp = rs.spawn && rs.spawn[side] && rs.spawn[side][type];
+    return sp ? pt(sp.x, sp.y) : pt((K().LANES || {}).C || 300, my(side, (V9K() || {}).spawnY || 175));
+  }
+  /** the type resource `res` buys next for `side`: round-robin among its enabled, uncapped types (cost order) after the last one */
+  function queueOf(rs, side, res) {
+    var ts = TYPES.filter(function (t) { var c = costOf(t); return c && c.res === res && autoOn(rs, side, t) && !capWhy(rs, side, t); });
+    if (!ts.length) return null;
+    ts.sort(function (a, b) { return costOf(a).n - costOf(b).n || TYPES.indexOf(a) - TYPES.indexOf(b); });
+    var last = rs.autoLast && rs.autoLast[side] ? rs.autoLast[side][res] : null, i = last ? ts.indexOf(last) : -1;
+    return i < 0 ? ts[0] : ts[(i + 1) % ts.length];
+  }
+  function autoSpawns(rs, out) {
+    if (!rs.auto || typeof rs.auto !== 'object' || rs.over) return;
+    SIDES.forEach(function (side) {
+      var best = null, bn = Infinity;
+      RES.forEach(function (res) {
+        var t = queueOf(rs, side, res), c = t && costOf(t);
+        if (!c || rs.res[side][res] + 1e-9 < c.n) return;
+        if (c.n < bn - 1e-9 || (Math.abs(c.n - bn) <= 1e-9 && TYPES.indexOf(t) < TYPES.indexOf(best))) { best = t; bn = c.n; }
+      });
+      if (best) spawnUnit(rs, side, best, out);
+    });
+  }
+  /** buy one figure of `type` for `side` and set it on its spawn cell (a cannon brings its gunner); null when the zone is full */
+  function spawnUnit(rs, side, type, out) {
+    var c = costOf(type), p = c ? nearestDrop(rs, side, null, spawnBase(rs, side, type)) : null;
+    if (!p) return null;
+    var X = K(), st = rs.stats[side];
+    rs.res[side][c.res] = r3(rs.res[side][c.res] - c.n);
+    st.resSpent[c.res] = r3((st.resSpent[c.res] || 0) + c.n); st.spawns = (st.spawns || 0) + 1; st.buys[type]++;
+    if (st.firstBuyRound == null) st.firstBuyRound = rs.round;
+    rs.autoLast[side][c.res] = type;
+    var gid = null, lane = laneOf(p.x);
+    Object.keys(rs.groups[side]).forEach(function (g) {
+      var G = rs.groups[side][g];
+      if (gid || G.kind !== 'type' || G.type !== type) return;
+      var m0 = rs.units.filter(function (o) { return o.side === side && o.group === g && onField(o); })[0];
+      if (m0) { gid = g; lane = m0.wing || lane; }
+    });
+    var uid = rs.nextUid++;
+    var u = dressUnit(rs, mkUnit(rs, { id: side + ':' + LETTER[type] + uid, type: type, wing: lane, slot: freeSlot(rs, side, type), x: p.x, y: p.y,
+      hp: hpMax(type), spawnRound: rs.round }, side, uid));
+    u.group = gid;
+    rs.units.push(u);
+    hero(rs, side, u.slot).routed = false;
+    var gunners = [];
+    if (type === 'cannon') for (var i = 0; i < X.GUNNER.per; i++) {
+      var gu = rs.nextUid++, sp = gunnerSpot(u, i);
+      var g = dressUnit(rs, mkUnit(rs, { id: side + ':G' + gu, type: 'gunner', wing: lane, slot: freeSlot(rs, side, 'gunner'), x: sp.x, y: sp.y,
+        hp: hpMax('gunner'), spawnRound: rs.round, cannon: u.id }, side, gu));
+      g.group = null;
+      rs.units.push(g); u.gunners.push(g.id); gunners.push(g.id);
+      hero(rs, side, g.slot).routed = false;
+    }
+    ev(rs, out, { t: 'spawn', side: side, type: type, id: u.id, cost: c.n, res: c.res, x: u.x, y: u.y, lane: u.wing, gunners: gunners, group: gid,
+      have: rs.res[side][c.res] });
+    return u;
+  }
+  /** TR.nextSpawn(rs, side) → per type { cost, res, have, pct, eta, on, why, next } (the cards' progress rings) */
+  function nextSpawn(rs, side) {
+    var out = {};
+    if (!rs.res || !rs.res[side]) return out;
+    var rate = incomeRate(rs, side), nexts = {};
+    RES.forEach(function (r) { nexts[r] = queueOf(rs, side, r); });
+    TYPES.forEach(function (t) {
+      var c = costOf(t);
+      if (!c) return;
+      var have = rs.res[side][c.res], on = autoOn(rs, side, t), why = !on ? 'off' : capWhy(rs, side, t), nx = nexts[c.res];
+      // a type waiting behind another of its resource counts that one's price first
+      var ahead = nx && nx !== t ? costOf(nx).n : 0, got = Math.max(0, have - ahead), need = c.n - got;
+      var eta = why ? null : need <= 1e-9 ? 0 : rate[c.res] > 0 ? Math.round((ahead + c.n - have) / rate[c.res] * 10) / 10 : null;
+      out[t] = { cost: c.n, res: c.res, have: have, pct: Math.min(100, Math.round(got / c.n * 100)), eta: eta, on: on, why: why || null, next: nx === t };
+    });
+    return out;
+  }
+  // ---- deployment groups / spawn points
+  function dropWhy(rs, input) {
+    if (SIDES.indexOf(input.side) < 0) return 'unknown';
+    if (TYPES.indexOf(input.type) < 0) return 'input';
+    if (typeof input.x !== 'number' || typeof input.y !== 'number' || !isFinite(input.x) || !isFinite(input.y)) return 'input';
+    if (rs.phase === 'deploy') return null;
+    return v9on(rs) ? null : 'phase';
+  }
+  function doDropGroup(rs, input, out) {
+    var side = input.side, type = input.type, to = pt(input.x, input.y), ids = [], mob = [], gid = null;
+    if (rs.phase === 'deploy') {
+      rs.units.filter(function (u) { return u.side === side && u.placed === false && u.type === type; })
+        .sort(function (a, b) { return a.uid - b.uid; }).forEach(function (u) {
+          var c = nearestDrop(rs, side, null, to, { id: u.id });
+          if (!c) return;
+          setAt(rs, u, c, out); ids.push(u.id);
+          if (mobile(u)) mob.push(u);
+          if (u.type === 'cannon') { bringGunners(rs, u, out); (u.gunners || []).forEach(function (g) { var gu = g && unit(rs, g); if (gu && onField(gu)) ids.push(gu.id); }); }
+        });
+      if (mob.length >= 2 && rs.groups) {
+        gid = 'g' + (++rs.groupN[side]);
+        rs.groups[side][gid] = { id: gid, kind: 'type', type: type, leader: null };
+        var cx = 0; mob.forEach(function (u) { cx += u.x; });
+        var lane = laneOf(cx / mob.length);
+        mob.forEach(function (u) { u.group = gid; u.wing = lane; });
+      }
+    }
+    // the spawn point: the zone cell nearest the drop (clamped onto the zone)
+    var D = DP(), zh = D.rows * D.cell, W = K().FIELD.w;
+    var c0 = snapCell(side, clamp(to.x, 0, W), my(side, clamp(my(side, to.y), 0, zh)));
+    if (!rs.spawn) rs.spawn = { p1: {}, p2: {} };
+    if (c0) rs.spawn[side][type] = { x: c0.x, y: c0.y };
+    var sp = rs.spawn[side][type] || to;
+    ev(rs, out, { t: 'dropGroup', side: side, type: type, x: sp.x, y: sp.y, ids: ids, group: gid });
+  }
+  // ---- control: auto toggle, merge, release
+  function v9Why(rs, input) {
+    if (!rs.v9 || !rs.groups) return 'phase';
+    if (SIDES.indexOf(input.side) < 0) return 'input';
+    if (input.kind === 'auto') return TYPES.indexOf(input.type) >= 0 && typeof input.on === 'boolean' && rs.auto && typeof rs.auto === 'object' ? null : 'input';
+    if (rs.phase === 'deploy') return 'phase';
+    if (!Array.isArray(input.ids) || !input.ids.length) return 'unit';
+    for (var i = 0; i < input.ids.length; i++) { var u = unit(rs, input.ids[i]); if (!u || u.side !== input.side) return 'unit'; }
+    if (input.kind === 'merge') {
+      var us = input.ids.map(function (id) { return unit(rs, id); }).filter(function (x) { return mobile(x) && onField(x) && alive(x); });
+      if (!us.length) return 'unit';
+      var G = us[0].group && rs.groups[input.side][us[0].group];
+      if (us.length < 2 && !(G && G.kind === 'merge')) return 'unit';      // a merge needs two figures (or one joining a group)
+    }
+    return null;
+  }
+  /** the merge group's General: the most expensive member (tie: more HP, then the lower uid); stars follow; event general */
+  function electLeader(rs, side, gid, out, inherit) {
+    var G = rs.groups[side][gid];
+    if (!G) return null;
+    var mem = rs.units.filter(function (o) { return o.side === side && o.group === gid && onField(o) && mobile(o) && alive(o); });
+    if (!mem.length) return null;
+    mem.sort(function (a, b) { return costN(b) - costN(a) || b.hp - a.hp || a.uid - b.uid; });
+    var L = mem[0];
+    rs.units.forEach(function (o) { if (o.side === side && o.group === gid) o.star = o === L; });
+    var changed = G.leader !== L.id;
+    G.leader = L.id;
+    if (changed && out) ev(rs, out, { t: 'general', side: side, id: L.id, gid: gid, inherit: !!inherit });
+    return L;
+  }
+  /** u leaves its group (a V9 group record is dropped when empty; a merge group whose General left elects another) */
+  function leaveGroup(rs, u, out) {
+    var g = u.group;
+    if (!g) return;
+    u.group = null;
+    if (u.star) u.star = false;
+    var G = rs.groups && rs.groups[u.side] && rs.groups[u.side][g];
+    if (!G) return;
+    if (!rs.units.some(function (o) { return o.side === u.side && o.group === g; })) { delete rs.groups[u.side][g]; return; }
+    if (G.kind === 'merge' && G.leader === u.id) { G.leader = null; electLeader(rs, u.side, g, out, true); }
+  }
+  function doMerge(rs, side, ids, out) {
+    var us = [];
+    ids.forEach(function (id) { var u = unit(rs, id); if (u && u.side === side && mobile(u) && onField(u) && alive(u) && us.indexOf(u) < 0) us.push(u); });
+    var gid = null;
+    us.forEach(function (u) { var G = u.group && rs.groups[side][u.group]; if (!gid && G && G.kind === 'merge') gid = u.group; });
+    if (!gid) { gid = 'g' + (++rs.groupN[side]); rs.groups[side][gid] = { id: gid, kind: 'merge', type: null, leader: null }; }
+    us.forEach(function (u) { if (u.group !== gid) { leaveGroup(rs, u, out); u.group = gid; } });
+    var mem = rs.units.filter(function (o) { return o.side === side && o.group === gid && onField(o); }), cx = 0;
+    mem.forEach(function (o) { cx += o.x; });
+    var lane = laneOf(cx / Math.max(1, mem.length));
+    mem.forEach(function (o) { if (mobile(o)) setWing(rs, o, lane); });
+    rs.stats[side].merges = (rs.stats[side].merges || 0) + 1;
+    var before = rs.groups[side][gid].leader;
+    rs.groups[side][gid].leader = null;
+    var L = electLeader(rs, side, gid, null);
+    ev(rs, out, { t: 'merge', side: side, gid: gid, ids: mem.map(function (o) { return o.id; }), leader: L ? L.id : null, lane: lane });
+    if (L) ev(rs, out, { t: 'general', side: side, id: L.id, gid: gid, inherit: false, was: before || null });
+  }
+  /** per step: empty V9 groups are dropped; a merge group whose General fell elects the next (event general { inherit: true }) */
+  function groupStep(rs, out) {
+    if (!rs.groups) return;
+    SIDES.forEach(function (side) {
+      Object.keys(rs.groups[side]).forEach(function (g) {
+        var G = rs.groups[side][g];
+        var mem = rs.units.filter(function (o) { return o.side === side && o.group === g && onField(o); });
+        if (!mem.length) { delete rs.groups[side][g]; return; }
+        if (G.kind !== 'merge') return;
+        var L = G.leader ? unit(rs, G.leader) : null;
+        if (!L || L.group !== g || !alive(L)) electLeader(rs, side, g, out, true);
+      });
+    });
+  }
+  function doRelease(rs, side, ids, out) {
+    var rel = [];
+    expandGroups(rs, side, ids).forEach(function (id) {
+      var u = unit(rs, id);
+      if (!u || u.side !== side || rel.indexOf(u.id) >= 0) return;
+      if (u.type === 'gunner') { u = unit(rs, u.cannon); if (!u) return; }
+      if (u.order && !(carrying(u) && (u.order.kind === 'home' || u.order.kind === 'loop'))) {
+        u.order = null; u.clearT = null;
+        ev(rs, out, { t: 'order', id: u.id, order: null, why: 'release' });
+      }
+      rel.push(u.id);
+    });
+    ev(rs, out, { t: 'release', side: side, ids: rel });
+  }
+  /** a merged group's member on auto: the General keeps his slot behind the members' centre, a straggler walks back to it;
+   *  null = act as usual (in contact everyone fights) */
+  function groupMove(rs, u) {
+    var G = rs.groups[u.side] && rs.groups[u.side][u.group];
+    if (!G || G.kind !== 'merge' || !G.leader) return null;
+    var mem = groupOf(rs, u);
+    if (mem.length < 2 || nearestFoe(rs, u, K().CONTACT)) return null;
+    var GK = (V9K() || {}).group || {}, f = u.side === 'p1' ? 1 : -1;
+    var others = mem.filter(function (o) { return o.id !== G.leader; });
+    if (!others.length) return null;
+    var cx = 0, cy = 0;
+    others.forEach(function (o) { cx += o.x; cy += o.y; });
+    cx /= others.length; cy /= others.length;
+    if (u.id === G.leader) {
+      var slot = pushOut(rs, u.side, clampDest(pt(cx, cy - f * (GK.back || 45))));
+      return dist(u, slot) <= 8 ? { stand: true } : { to: slot };
+    }
+    if (dist(u, pt(cx, cy)) > (GK.cohesion || 140)) return { to: pushOut(rs, u.side, clampDest(pt(cx, cy))) };
+    return null;
+  }
+  /** formation slots of the merged groups among `act` for a move order to `to`: members in rows of up to 3 round the point,
+   *  the General V9.group.back behind them → { id: { x, y } } */
+  function groupSlots(rs, side, act, to) {
+    var out = {}, byG = {};
+    if (!rs.groups || !rs.groups[side]) return out;
+    act.forEach(function (u) { var G = u.group && rs.groups[side][u.group]; if (G && G.kind === 'merge') (byG[u.group] = byG[u.group] || []).push(u); });
+    Object.keys(byG).forEach(function (g) {
+      var us = byG[g];
+      if (us.length < 2) return;
+      var G = rs.groups[side][g], GK = (V9K() || {}).group || {}, gap = GK.gap || 55, f = side === 'p1' ? 1 : -1;
+      var lead = us.filter(function (u) { return u.id === G.leader; })[0] || null;
+      var mem = us.filter(function (u) { return u !== lead; }).sort(function (a, b) { return a.uid - b.uid; });
+      var n = mem.length, cols = Math.max(1, Math.min(3, n)), rows = Math.ceil(n / cols);
+      mem.forEach(function (u, i) {
+        var r = Math.floor(i / cols), c = i % cols, rn = r === rows - 1 ? n - r * cols : cols;
+        out[u.id] = pushOut(rs, side, clampDest(pt(to.x + (c - (rn - 1) / 2) * gap, to.y + f * ((rows - 1) / 2 - r) * gap)));
+      });
+      if (lead) out[lead.id] = pushOut(rs, side, clampDest(pt(to.x, to.y - f * ((rows - 1) / 2 * gap + (GK.back || 45)))));
+    });
+    return out;
+  }
+  /** TR.groupInfo(rs, side) → [{ id, kind, type, leader, ids }] (the V9 groups of a side) */
+  function groupInfo(rs, side) {
+    if (!rs.groups || !rs.groups[side]) return [];
+    return Object.keys(rs.groups[side]).map(function (g) {
+      var G = rs.groups[side][g];
+      return { id: g, kind: G.kind, type: G.type || null, leader: G.leader || null,
+        ids: rs.units.filter(function (o) { return o.side === side && o.group === g && onField(o); }).map(function (o) { return o.id; }) };
+    });
   }
 
   // ---------------------------------------------------------------- deployment (OWNER-FIX-2 ADDENDUM 18)
@@ -3529,6 +4021,7 @@
   function result(rs) { return rs.over ? clone(rs.over) : null; }
   function canOrder(rs, ids) { if (rs.over) return 'over'; if (rs.phase === 'deploy') return 'phase'; return orderWhy(rs, rs.side, ids, null); }
   function canBuy(rs, side, type, pay) { if (rs.over) return 'over'; if (rs.phase === 'deploy') return 'phase'; if (side !== rs.side && !rs.rt) return 'turn';   // real time: both sides buy at any moment
+    if (v9on(rs)) return 'auto';                     // V9: reinforcements deploy themselves
     return buyWhy(rs, side, type, payOf(rs, pay)); }
   /** shop rows: { unit, price (gold), priceElixir, why (gold buy), whyElixir } — why null = buyable now */
   function shop(rs, side) {
@@ -3584,7 +4077,9 @@
       rs.islands.map(function (i) { return [i.id, i.gold, i.owner, i.guards.p1, i.guards.p2, i.hp, i.rubble ? 1 : 0, i.capture ? i.capture.side + i.capture.since : '', i.wear || 0]; }), rs.sacks, units, rs.over ? [rs.over.winner, rs.over.reason] : null,
       rs.flank || null, [rs.camps.p1.rallied ? 1 : 0, rs.camps.p2.rallied ? 1 : 0],
       rs.structs ? SIDES.map(function (sd) { return structList(rs, sd, true).map(function (S) { return S.hp + (S.down ? 'x' : '') + (S.firedT == null ? '' : '@' + S.firedT); }).join(','); }) : null,
-      rs.ot ? [rs.ot.n, rs.ot.endT] : null]);
+      rs.ot ? [rs.ot.n, rs.ot.endT] : null,
+      rs.v9 ? [rs.res, rs.auto, rs.spawn, rs.groups, rs.autoLast, (rs.areas || []).map(function (a) { return [a.id, a.owner, a.capture ? a.capture.side + a.capture.since : '']; }),
+        rs.units.filter(function (u) { return u.star; }).map(function (u) { return u.id; })] : null]);
     var h = 0x811C9DC5 >>> 0;
     for (var i = 0; i < str.length; i++) h = RNG().hash32(h, str.charCodeAt(i), i & 0xFFFF);
     return ('0000000' + h.toString(16)).slice(-8);
@@ -3636,7 +4131,12 @@
       autoAction: autoAction, orderTargetOk: orderTargetOk, normTarget: normTarget, nearestFoe: nearestFoe, canShootNow: canShootNow,
       flankPost: flankPost, bombardTarget: bombardTarget, setFlank: setFlank, updateCaptures: updateCaptures, laneFort: laneFort, riderEdge: riderEdge, shotDmg: shotDmg, splash: splash,
       structHit: structHit, structFire: structFire, decideTime: decideTime, startOvertime: startOvertime, overtimeStep: overtimeStep, stormStruct: stormStruct,
-      resolveFight: resolveFight, fightWear: fightWear, wearFort: wearFort, raze: raze, pushTarget: pushTarget, flankAction: flankAction, takeFort: takeFort }
+      resolveFight: resolveFight, fightWear: fightWear, wearFort: wearFort, raze: raze, pushTarget: pushTarget, flankAction: flankAction, takeFort: takeFort,
+      v9Step: v9Step, autoSpawns: autoSpawns, spawnUnit: spawnUnit, groupMove: groupMove, groupSlots: groupSlots, electLeader: electLeader, updateAreas: updateAreas,
+      incomeParts: incomeParts, queueOf: queueOf },
+    // ADDENDUM 29 V9 «Экономика и командование»
+    v9on: v9on, visible: function (rs, viewer, u) { return visible(rs, viewer, u); }, forestOf: forestOf, area: areaOf, areaAt: areaAt,
+    income: incomeRate, nextSpawn: nextSpawn, costOf: costOf, RES: RES, groupInfo: groupInfo, forestCount: forestCount, spawnPoint: spawnBase
   };
   return { treasure: API };
 });

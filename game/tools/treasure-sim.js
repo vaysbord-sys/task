@@ -157,6 +157,8 @@ function play(seed, p1, p2, o) {
   const push = { n: 0, centre: 0, past: 0, reach: { p1: false, p2: false }, sHits: { p1: 0, p2: 0 } };
   const owner = {}; rs.islands.forEach(i => { owner[i.id] = i.owner; });
   const next = { p1: 0, p2: 0 }, lv = { p1: levelOf(p1), p2: levelOf(p2) };
+  // ADDENDUM 29 V9: area-seconds each side held villages / rice fields (of both halves), sampled every battle second
+  const areaHold = { n: 0, p1: { village: 0, rice: 0, stolen: 0 }, p2: { village: 0, rice: 0, stolen: 0 } };
   const maxSteps = Math.ceil((T.capMs + 2 * step) / step);
   function feed(side, inp, r) {
     if (!r.ok) { rejects++; if (o.verbose) console.error('reject', seed, rs.t, side, JSON.stringify(inp), r.why); return; }
@@ -212,6 +214,10 @@ function play(seed, p1, p2, o) {
       if (l) leader = l;
     }
     maxUnits = Math.max(maxUnits, rs.units.length);
+    if (rs.t % 1000 === 0 && rs.v9 && rs.areas && !rs.over) {
+      areaHold.n++;
+      rs.areas.forEach(a => { if (a.kind !== 'forest' && areaHold[a.owner]) { areaHold[a.owner][a.kind]++; if (a.owner !== a.side) areaHold[a.owner].stolen++; } });
+    }
     if (rs.t % 1000 === 0) { prevPos = curPos; curPos = {}; rs.units.forEach(u => { curPos[u.id] = [u.x, u.y]; }); }
     if (rs.t % 1000 === 0 && !rs.over) rs.units.forEach(u => {
       if (!TR.onField(u) || !TR.mobile(u) || !(u.hp > 0)) return;
@@ -225,7 +231,7 @@ function play(seed, p1, p2, o) {
     if (!rs.over && clockMs && rs.t >= clockMs && !whistled) { whistled = true; feed(null, { kind: 'timeUp' }, TR.apply(rs, { kind: 'timeUp' })); }
   }
   if (goldBy12 == null) goldBy12 = mapGold0 - rs.islands.reduce((s, i) => s + i.gold, 0);
-  return { rs, structHits, firstTowerT, stallMs, stallMeleeMs, rejects, ms, fights, hpLoss, goldBy12, cfg, maxUnits, templates, fall, timeline, leadChanges, forts, firstFight, flips, captures, cmds, lateLead, stale, push };
+  return { rs, structHits, firstTowerT, stallMs, stallMeleeMs, rejects, ms, fights, hpLoss, goldBy12, cfg, maxUnits, templates, fall, timeline, leadChanges, forts, firstFight, flips, captures, cmds, lateLead, stale, push, areaHold };
 }
 const CENTRE_R = 120, PAST_Y = 580, REACH_Y = 700;
 
@@ -256,6 +262,8 @@ function record(r, p1, p2) {
     // ADDENDUM 27 STAGE B: enemy towers each side felled, the overtime reached (0 / 1 / 2), the Ставка destroyed, structure hits
     towers: ov && ov.towers ? ov.towers : { p1: 0, p2: 0 }, ot: ov && ov.ot ? ov.ot : 0, hqDown: !!(ov && ov.reason === 'hq'),
     structHits: r.structHits, firstTowerT: r.firstTowerT,
+    // ADDENDUM 29 V9: area holding (area-seconds), the match's battle seconds sampled
+    v9: rs.v9 ? { hold: r.areaHold } : null,
     castle: rs.stats.p1.captures.island + rs.stats.p2.captures.island > 0 && (rs.islands.find(i => i.id === 'big').owner !== 'npc' || rs.castleChangedAt != null),
     side: {} };
   ['p1', 'p2'].forEach(s => {
@@ -264,9 +272,28 @@ function record(r, p1, p2) {
     rec.side[s] = { firstGold: st.firstGoldRound == null ? 99 : st.firstGoldRound, firstBuy: st.firstBuyRound == null ? 99 : st.firstBuyRound,
       lootBy8: st.firstLootBuyRound != null && st.firstLootBuyRound <= 8, buys: nb, buysBy: Object.assign({}, b), banked: rs.banked[s], bounty: st.bounty,
       purse: rs.purse[s], elixir: rs.elixir[s], elixirBuys: st.elixirBuys, goldBuys: nb - st.elixirBuys, crews: st.crews,
-      guardsKilled: st.guardsKilled, guardsByCannon: st.guardsByCannon, shots: st.shots, hits: st.hits, kills: st.kills };
+      guardsKilled: st.guardsKilled, guardsByCannon: st.guardsByCannon, shots: st.shots, hits: st.hits, kills: st.kills,
+      v9: rs.v9 ? { earn: Object.assign({}, st.earn), earnBy: Object.assign({}, st.earnBy), spawns: st.spawns || 0, merges: st.merges || 0, ambush: st.ambush || 0, areaCaptures: st.areaCaptures || 0 } : null };
   });
   return rec;
+}
+/** ADDENDUM 29 V9 rows: resources earned per type (median per side per match), by source, spawns per match (per side) and the
+ *  seconds per spawn, village / rice holding (% of the 2 areas of a kind, per side; stolen = enemy areas held), forest ambush
+ *  kills, merged groups formed and area captures per match */
+function v9agg(fin) {
+  const v = fin.filter(x => x.v9 && x.side.p1.v9);
+  if (!v.length) return null;
+  const both = f => v.map(x => f(x.side.p1.v9, x)).concat(v.map(x => f(x.side.p2.v9, x)));
+  const sum = a => a.reduce((p, q) => p + q, 0);
+  const hold = (k) => r1(sum(v.map(x => (x.v9.hold.p1[k] + x.v9.hold.p2[k]) / 2 / Math.max(1, x.v9.hold.n * (k === 'stolen' ? 2 : 2)))) / v.length * 100);
+  const spawns = both(s => s.spawns);
+  return {
+    earn: { gold: med(both(s => s.earn.gold)), bread: med(both(s => s.earn.bread)), rice: med(both(s => s.earn.rice)) },
+    earnBy: { base: med(both(s => s.earnBy.base)), area: med(both(s => s.earnBy.area)), fort: med(both(s => s.earnBy.fort)), kill: med(both(s => s.earnBy.kill)), capture: med(both(s => s.earnBy.capture)) },
+    spawns: med(spawns), secsPerSpawn: r1(sum(v.map(x => x.secs || 0)) * 2 / Math.max(1, sum(spawns))),
+    hold: { village: hold('village'), rice: hold('rice'), stolen: hold('stolen') },
+    ambush: r1(sum(both(s => s.ambush)) / v.length), merges: r1(sum(both(s => s.merges)) / v.length), areaCaptures: r1(sum(both(s => s.areaCaptures)) / v.length)
+  };
 }
 /** aggregate per-game records into the metrics of one pairing (the sim JSON) */
 function aggregate(recs, p1, p2) {
@@ -364,6 +391,7 @@ function aggregate(recs, p1, p2) {
       hqPct: r1(fin.filter(x => x.hqDown).length / N * 100), firstS: med(fin.filter(x => x.firstTowerT != null).map(x => Math.round(x.firstTowerT / 1000))),
       hitsPerMatch: r1(fin.reduce((a, x) => a + (x.structHits || 0), 0) / N) },
     guardsByCannon: r1(gbc / Math.max(1, gk) * 100),
+    v9: v9agg(fin),
     castle: r1(castle / N * 100), rejects, unfinished: recs.length - fin.length,
     aiMs: { median: r1(med(recs.map(x => x.msMed))), max: r1(Math.max.apply(null, recs.map(x => x.msMax))) }
   };
