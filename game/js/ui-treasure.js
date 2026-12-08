@@ -835,7 +835,7 @@
      half (or the whole width when none is wide enough there), so it never covers a structure; no structures → the CSS place. */
   function placeGsay(g) {
     var el = g && g.say; if (!el) return;
-    el.classList.remove('st-gap'); el.style.left = ''; el.style.right = ''; el.style.maxWidth = '';
+    el.classList.remove('st-gap'); el.style.left = ''; el.style.right = ''; el.style.maxWidth = ''; el.style.top = '';
     if (!S || !S.root || S.root.classList.contains('desk') || !S.stage) return;
     var boxes = structBoxes(); if (!boxes.length) return;
     try {
@@ -844,17 +844,23 @@
       var near = boxes.filter(function (b) { return b.top < bot && b.top + b.h > top; });
       if (!near.length) return;
       var pick = function (L) { return L.reduce(function (a, b) { return !a || b[1] - b[0] > a[1] - a[0] ? b : a; }, null); };
-      var gapsOf = function (list) {
+      var gapsOf = function (list, half) {
         var cuts = list.map(function (b) { return [b.left - 4, b.left + b.w + 4]; }).sort(function (a, b) { return a[0] - b[0]; }), gaps = [], x = 4;
         cuts.forEach(function (c) { if (c[0] - x > 0) gaps.push([x, c[0]]); x = Math.max(x, c[1]); });
         if (W - 4 - x > 0) gaps.push([x, W - 4]);
-        var mine = gaps.filter(function (q) { var m = (q[0] + q[1]) / 2; return foe ? m >= W / 2 : m <= W / 2; });
+        var mine = half ? gaps.filter(function (q) { var m = (q[0] + q[1]) / 2; return foe ? m >= W / 2 : m <= W / 2; }) : gaps;
         return pick(mine.filter(function (q) { return q[1] - q[0] >= 96; }));
       };
-      // clear of every structure when there is room for a readable bubble; else clear of the Ставка (the corner tower's top
-      // may sit under it for those ~3 s)
-      var gp = gapsOf(near) || gapsOf(near.filter(function (b) { return b.hq; }));
-      if (!gp) return;
+      // clear of every structure: a gap on the speaker's half, else anywhere along the row; with no gap wide enough (a phone:
+      // the corner towers and the Ставка fill the row) the bubble drops BELOW the far structures — it never covers one
+      // (HQ FIX item 5: it used to fall back to clearing only the Ставка and sat on the far corner tower)
+      var gp = gapsOf(near, true) || gapsOf(near, false);
+      if (!gp) {
+        var low = 0; near.forEach(function (b) { low = Math.max(low, b.top + b.h); });
+        el.classList.add('st-gap');
+        el.style.top = Math.round(low + 6 - (hr.top - sr.top)) + 'px';
+        return;
+      }
       var w = Math.min(230, gp[1] - gp[0]), ox = sr.left - hr.left;
       el.classList.add('st-gap');
       el.style.maxWidth = Math.floor(w) + 'px';
@@ -1216,7 +1222,9 @@
     if (!ds || !ds.structs) return out;
     ['p1', 'p2'].forEach(function (sd) {
       var c = ds.structs[sd]; if (!c) return;
-      [c.hq, c.L, c.R].forEach(function (x) { if (x) out.push({ id: x.id, kind: x.kind, side: x.side, x: x.x, y: x.y, hp: x.hp, hpMax: x.hpMax, down: !!x.down }); });
+      // HQ FIX: shield = the Ставка while both of its towers stand (it takes no damage; a subtle dome over the palisade)
+      var sh = !!(c.hq && !c.hq.down && c.L && c.R && !c.L.down && !c.R.down && TR().hqShielded && TR().hqShielded(ds, sd));
+      [c.hq, c.L, c.R].forEach(function (x) { if (x) out.push({ id: x.id, kind: x.kind, side: x.side, x: x.x, y: x.y, hp: x.hp, hpMax: x.hpMax, down: !!x.down, shield: x.kind === 'hq' && sh }); });
     });
     return out;
   }
@@ -1239,7 +1247,7 @@
           b = B[bid] = { el: h('div.tr-st', { 'aria-hidden': 'true', 'data-struct': x.id, 'data-part': pt, 'data-testid': 'tr-st-' + x.id + (pt === 'front' ? ':front' : '') }) };
         }
         if (b.el.parentNode !== S.tokL) S.tokL.insertBefore(b.el, S.tokL.firstChild);
-        var key = Math.round(x.hp) + (x.down ? 'd' : '') + (fl[x.id] ? 'f' : '') + '|' + base;
+        var key = Math.round(x.hp) + (x.down ? 'd' : '') + (x.shield ? 's' : '') + (fl[x.id] ? 'f' : '') + '|' + base;
         if (force || b.key !== key) {
           b.key = key;
           try { b.el.innerHTML = a.structs([x], { flash: fl, img: img, part: pt === 'all' ? null : pt }); } catch (e) { console.warn('treasure structs', e); }
@@ -1324,6 +1332,41 @@
     // scores «Очки — нам» / «Очки — врагу»
     banner(T(big ? 'tr.fort.razedBig' : 'tr.fort.razed') + (pts ? '\u00a0+' + pts : ''), mine ? 'win' : 'loss', 1700, pts ? T(mine ? 'tr.fort.razedOurs' : 'tr.fort.razedTheirs') : null);
     return wait(300);
+  }
+  /** HQ FIX: the first enemy at a shielded Ставка (hqShield { id, side }): a short caption over it — «Сначала снеси башню» over
+      the enemy's, «Башни прикрывают Ставку» over ours — and a pulse of its shield dome */
+  /** a caption pill over a structure (field engine coords x / y, toward the field by `off`), alive ms */
+  function stCaption(x, text, cls, ms, tid) {
+    var d = px(x.x, x.y + (x.side === 'p2' ? -1 : 1) * 70), w = h('div.tr-float.tr-shieldcap' + (cls ? '.' + cls : ''), { 'aria-hidden': 'true', 'data-testid': tid });
+    w.appendChild(h('span', text));
+    w.style.left = Math.round(clamp(d.x, 70, S.sw - 70)) + 'px'; w.style.top = Math.round(clamp(d.y, 40, S.sh - 20)) + 'px';
+    S.over.appendChild(w);
+    setTimeout(function () { if (w.parentNode) w.parentNode.removeChild(w); }, ms || 2600);
+    return w;
+  }
+  function shieldCaption(e) {
+    var x = structOfDs(e.id); if (!x || !S) return;
+    stCaption(x, T(e.side === ME ? 'tr.st.shieldOurs' : 'tr.st.shield'), null, 2600, 'tr-shieldcap');
+    var el = S.root && S.root.querySelector('[data-struct="' + e.id + '"] .tr8-hq-shield');
+    if (el) { el.classList.remove('is-pulse'); void el.getBoundingClientRect(); el.classList.add('is-pulse'); }
+    sound('tap');
+  }
+  /** HQ FIX: a side's first tower fell → its Ставка lost the cover (hqOpen): the dome drops and a small banner «Ставка открыта!»
+      hangs over that Ставка (a pill, not a lane banner: the tower's own banner is already in the lane — a queue of banners
+      would push the overtime one out) */
+  function hqOpened(e) {
+    var x = structOfDs(e.id); if (!x || !S) return;
+    renderStructs(true);
+    var mine = e.side === ME, w = stCaption(x, T('tr.st.hqOpen'), 'hqopen' + (mine ? '.ours' : ''), 3000, 'tr-hqopen');
+    var sub = h('small', T(mine ? 'tr.st.hqOpenOurs' : 'tr.st.hqOpenTheirs')); w.appendChild(sub);
+  }
+  /** HQ FIX: the General strikes from his Ставка (generalStrike { side, target, at, hit }): a slash spark on the raider */
+  function playGenStrike(e) {
+    var tp = e.at || null, tu = TR().unit(S.ds, e.target); if (tu) tp = { x: tu.x, y: tu.y }; if (!tp) return;
+    fxFrag(ART().impact({ at: tp, kind: e.hit ? 'hit' : 'miss', scale: 0.5 }), 600);
+    var td = S.dom[e.target];
+    if (e.hit && td && BC.anim) { try { BC.anim.hit(td.fig, { sq: td.size }); } catch (x) { /* anim */ } }
+    if (e.hit) sound('hit');
   }
   /** a structure destroyed: a big burst + dust, the field shakes, the banner (yours lost / the enemy's felled) */
   function structFell(e) {
@@ -4432,6 +4475,9 @@
         return null;
       }
       case 'towerDown': case 'hqDown': structFell(e); return null;
+      case 'hqShield': shieldCaption(e); return null;
+      case 'hqOpen': hqOpened(e); return null;
+      case 'generalStrike': playGenStrike(e); return null;
       case 'generalFall': return playGeneralFall(e, tok);
       case 'routed': {
         // ADDENDUM 19: the routed third of a fallen General's army (ids[]) runs off the field; a single routed id is a unit the

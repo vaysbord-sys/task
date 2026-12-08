@@ -950,3 +950,18 @@ html[data-motion="reduced"] .tr8.live .tr-st .tr8-pennant-cloth{ animation:none;
 .tr8 .tr-turn.ot .tr-turn-n{ font-size:15px; }
 .tr-ot-tag{ color:#2A1600; background:#FFB547; border-radius:6px; padding:1px 5px; font-size:9px; }
 @media (prefers-reduced-motion: reduce){ .tr8-struct.is-flash .tr8-st-body{ animation:none; } }
+/* HQ FIX: «башни прикрывают Ставку» — a subtle dome over a shielded Ставка (both towers standing): a faint team-tinted glass
+   bubble and a small shield badge; it breathes slowly in the live battle (opacity only) and pulses once when the first attacker
+   reaches it (.is-pulse). The caption pill over it («Сначала снеси башню») lives a little longer than a floater. */
+.tr8-hq-shield{ opacity:.85; }
+.tr8.live .tr-st .tr8-hq-shield .tr8-hq-dome{ animation:tr8-dome 3.2s ease-in-out infinite; }
+.tr8-hq-shield.is-pulse .tr8-hq-dome{ animation:tr8-dome-pulse 700ms ease-out 2 !important; }
+@keyframes tr8-dome{ 0%,100%{ opacity:.75; } 50%{ opacity:1; } }
+@keyframes tr8-dome-pulse{ 0%{ opacity:1; } 40%{ opacity:.35; } 100%{ opacity:1; } }
+.tr-float.tr-shieldcap{ z-index:6; font-size:13px; color:#E7F1FF; background:rgba(22,40,92,.92); animation-duration:2.6s; }
+@media (prefers-reduced-motion: reduce){ .tr8.live .tr-st .tr8-hq-shield .tr8-hq-dome, .tr8-hq-shield.is-pulse .tr8-hq-dome{ animation:none !important; } }
+html[data-motion="reduced"] .tr8.live .tr-st .tr8-hq-shield .tr8-hq-dome{ animation:none; }
+.tr-float.tr-shieldcap.hqopen{ flex-direction:column; gap:2px; padding:5px 11px 6px; font-size:15px; font-weight:900; color:#FFE08A; background:rgba(120,24,18,.94); animation-duration:3s; }
+.tr-float.tr-shieldcap.hqopen.ours{ color:#FFFFFF; background:rgba(150,28,20,.95); }
+.tr-float.tr-shieldcap.hqopen:not(.ours){ background:rgba(20,92,48,.94); color:#FFFFFF; }
+.tr-float.tr-shieldcap.hqopen small{ font:800 11px/1 var(--f-ui); opacity:.92; }

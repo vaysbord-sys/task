@@ -203,7 +203,7 @@ test('merge with the voice commands: «дальше» (storm) goes for the enemy
   assert.equal(rs.flank.p1.L.objective, 'tower:p2:L');
   TR.island(rs, 'big').rubble = true;
   ok(rs, { kind: 'flank', side: 'p1', lane: 'C', cmd: 'storm' });
-  assert.equal(rs.flank.p1.C.objective, 'hq:p2');
+  assert.equal(rs.flank.p1.C.objective, 'tower:p2:L', 'HQ FIX: the Ставка is shielded while both towers stand — a tower first');
   assert.equal(X.GOLD.on, false);
   for (const cmd of ['shift', 'help']) {
     const r = rt();

@@ -661,10 +661,23 @@
         '<path d="' + rail(front ? 4 : 3) + rail(front ? 10 : 8) + '" fill="none" stroke="' + T.woodDk + '" stroke-width="1.3" opacity=".8"/></g>';
     };
     var cls = function (extra) { return 'tr8-' + sd + ' is-' + st + (o.flash ? ' is-flash' : '') + extra; };
+    // HQ FIX (o.shield): while both towers stand the Ставка is covered — a faint glass dome over the ring (team-tinted rim, a
+    // soft highlight) and a small shield badge on its shoulder; drawn over the General (the front part / the whole ring)
+    var shield = function () {
+      if (!o.shield || st === 'down') return '';
+      var dg = uid('d'), top = cy - 50, bx = cx + 36, by = cy - 30;
+      return '<g class="tr8-hq-shield" data-shield="1"><defs><radialGradient id="' + dg + '" cx=".5" cy=".35" r=".7"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".22"/>' +
+        '<stop offset=".7" stop-color="' + p.hi + '" stop-opacity=".12"/><stop offset="1" stop-color="' + p.c + '" stop-opacity=".28"/></radialGradient></defs>' +
+        '<g class="tr8-hq-dome"><path d="M' + f(cx - 52) + ' ' + f(cy + 6) + 'C' + f(cx - 52) + ' ' + f(top - 4) + ' ' + f(cx + 52) + ' ' + f(top - 4) + ' ' + f(cx + 52) + ' ' + f(cy + 6) + 'Z" fill="url(#' + dg + ')"/>' +
+        '<path d="M' + f(cx - 52) + ' ' + f(cy + 6) + 'C' + f(cx - 52) + ' ' + f(top - 4) + ' ' + f(cx + 52) + ' ' + f(top - 4) + ' ' + f(cx + 52) + ' ' + f(cy + 6) + '" fill="none" stroke="' + p.hi + '" stroke-width="1.6" stroke-opacity=".75" stroke-dasharray="5 3"/>' +
+        '<path d="M' + f(cx - 30) + ' ' + f(cy - 30) + 'Q' + f(cx - 18) + ' ' + f(top + 2) + ' ' + f(cx + 2) + ' ' + f(top + 1) + '" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-opacity=".55"/></g>' +
+        '<g class="tr8-hq-badge"><path d="M' + f(bx) + ' ' + f(by - 8) + 'l7 2.6v4.6c0 4.4-3 7.4-7 9c-4-1.6-7-4.6-7-9v-4.6z" fill="' + p.c + '" stroke="#FFFFFF" stroke-width="1.4" class="tr8-team-fill"/>' +
+        '<path d="M' + f(bx - 2.8) + ' ' + f(by + 0.5) + 'l2 2.2l3.8 -4.2" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></g></g>';
+    };
     if (part === 'front') {
       if (st === 'down') return '';
       return '<g class="tr8-struct-front tr8-hq-front ' + cls('') + '" data-of="' + esc(o.id || ('hq:' + sd)) + '"><g class="tr8-st-k"' + stScale(cx, cy, K0) + '>' +
-        '<g class="tr8-st-body">' + stakes(0, 14, true) + '</g></g></g>';
+        '<g class="tr8-st-body">' + stakes(0, 14, true) + '</g>' + shield() + '</g></g>';
     }
     var s = '<g class="tr8-struct tr8-hq ' + cls('') + '" data-id="' + esc(o.id || ('hq:' + sd)) + '" data-state="' + st + '">' +
       '<defs>' + shadowDef(sh, p.sh, 0.38) + vgrad(tg, p.c, 0.3, 0.25) + '</defs><g class="tr8-st-k"' + stScale(cx, cy, K0) + '>' +
@@ -692,7 +705,7 @@
     s += (part ? '' : stakes(0, 14, true)) + '</g>' +
       // the team banner on the tent's ridge and a flag on each side of the ring (they flutter: .tr8-pennant-cloth)
       flagPole(cx - 44, cy + 3, 34, sd, 1, false) + flagPole(cx + 44, cy + 3, 34, sd, -1, false) +
-      (st === 'low' ? smoke(cx + 16, cy - 30, 1.1) : '');
+      (st === 'low' ? smoke(cx + 16, cy - 30, 1.1) : '') + (part ? '' : shield());
     return s + structBar(cx, sd === 'p2' ? cy + 30 : cy - 62, 52, o, sd) + '</g></g>';
   }
   /** structs(list, o) → '<svg viewBox>' the same box as field(): every structure of `list` ({ id, kind 'hq'|'tower', side, x, y,
@@ -702,7 +715,7 @@
     var L = (list || []).slice().sort(function (a, b) { return b.y - a.y; }), s = '';
     L.forEach(function (S) {
       var img = S.img || (typeof o.img === 'function' ? o.img(S) : o.img && o.img[S.id]) || null;
-      var so = { id: S.id, hp: S.hp, hpMax: S.hpMax, down: !!S.down, img: img, flash: !!(o.flash && o.flash[S.id]), part: o.part || null };
+      var so = { id: S.id, hp: S.hp, hpMax: S.hpMax, down: !!S.down, img: img, flash: !!(o.flash && o.flash[S.id]), part: o.part || null, shield: !!S.shield };
       s += S.kind === 'hq' ? hq(S.side, S.x, S.y, so) : tower(S.side, S.x, S.y, so);
     });
     var FWX = f(600 * AX), w = o.width != null ? o.width : '100%', h = o.height != null ? o.height : '100%';

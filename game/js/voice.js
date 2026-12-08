@@ -436,12 +436,19 @@
   function isMobile(u) { return u.type !== 'cannon' && u.type !== 'gunner'; }
   function isWeapon(u) { return u.type === 'cannon' || u.type === 'archer'; }
   var VALUE = { cannon: 3, gunner: 2.5, horse: 2, grenadier: 2, archer: 1.5, foot: 1 };
+  /** 'camp:<foe>' (the enemy Ставка) — or, while its towers still cover it (HQ FIX: BC.treasure.hqShielded), the enemy tower
+   *  the group should take down first (the engine's laneStruct pick for the centre from the group's centroid c) */
+  function campTarget(rs, foe, c) {
+    var G = TRg();
+    if (G && G.hqShielded && G.laneStruct && rs && rs.structs && G.hqShielded(rs, foe)) { var S = G.laneStruct(rs, foe, 'C', c); if (S) return S.id; }
+    return 'camp:' + foe;
+  }
   /** the engine target string of an intent target for a group of own units (null = none fits) */
   function targetOf(rs, side, tgt, us, scope) {
     if (!tgt) return null;
     var foe = side === 'p1' ? 'p2' : 'p1', c = us.length ? centroid(us) : { x: 300, y: myY(side, 200) };
     if (tgt.kind === 'castle') return 'gate:big';
-    if (tgt.kind === 'camp') return 'camp:' + foe;
+    if (tgt.kind === 'camp') return campTarget(rs, foe, c);
     if (tgt.kind === 'fort') {
       var ln = tgt.lane || scope.lane || laneOfX(c.x);
       return 'gate:' + ({ L: 'w', C: 'big', R: 'e' })[ln];
@@ -644,7 +651,7 @@
       case 'push': {
         // «дальше»: past the forts — a unit target when one is named, else the enemy General's Camp
         var tp = tgt && tgt.kind === 'unit' ? targetOf(rs, side, tgt, us, sc) : null;
-        hit = orderAt(us, tp || 'camp:' + (side === 'p1' ? 'p2' : 'p1'));
+        hit = orderAt(us, tp || campTarget(rs, side === 'p1' ? 'p2' : 'p1', us.length ? centroid(us) : null));
         break;
       }
       case 'bombard': {

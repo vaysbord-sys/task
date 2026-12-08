@@ -388,7 +388,7 @@
         // lane fort to the tower even before the fort is ours (the flank-only player's way to turn a won lane into a tower)
         else if (A.siegeAny && cmd !== 'retreat' && !ours && melee >= Math.max(smin, A.minMelee || 1) && !noStorm && sr >= A.siegeAny) cmd = 'storm';
       }
-      var mine = TR().structOn && TR().structOn(rs) ? TR().laneStruct(rs, side, lane) : null, defendL = false;
+      var mine = TR().structOn && TR().structOn(rs) ? (TR().laneHome || TR().laneStruct)(rs, side, lane) : null, defendL = false;
       if (mine && A.defendR && cmd !== 'storm') {
         var pw = 0;
         rs.units.forEach(function (u) { if (u.side === foe && TR().onField(u) && TR().mobile(u) && dist(u, mine) <= A.defendR) pw += (TR().power(u, true) || 0) * u.hp / TR().hpMax(u.type); });
