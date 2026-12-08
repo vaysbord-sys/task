@@ -869,6 +869,10 @@ html[data-motion="reduced"] .cc-layer.tr-cc-top .sheet{ transform:none; }
 /* owner: the capturer's face in the castle / fort window — an arched window framed in the holder's colour, a stone sill; the face
    pops up from below the sill with a little bounce, glances left / right now and then, ducks when the fort changes hands.
    Transform-only animations on one HTML box per fort (no SVG animation). */
+/* the castle / forts stand in the figures' layer at the depth of their foot line (ui-treasure renderBlds): a box over the whole
+   stage holding the building's svg (the field's viewBox), its window face and its capture ring */
+.tr-bld, .tr-bld-svg, .tr-bld-cap{ position:absolute; inset:0; pointer-events:none; }
+.tr-bld-svg > svg{ position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
 .tr-wins{ position:absolute; inset:0; pointer-events:none; z-index:2; }   /* over the field, under the figures: a figure in front of the building covers its window naturally */
 /* the face box lies exactly over the building's own arched window (drawn in the field svg with its thin team-colour frame):
    no frame, no shadow, nothing on top — only the face, clipped to the arch, inside the dark window */
