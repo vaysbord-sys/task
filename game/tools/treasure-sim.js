@@ -9,6 +9,8 @@
  *                                                                 PASS / FAIL, the owner-pattern checks and the timing
  *   node tools/treasure-sim.js log <seed> [p1] [p2] [deploy]    → a readable play-by-play of ONE match (shots with distance, odds,
  *                                                                 q and damage; fights; forts; the General's fall; the score timeline)
+ *   node tools/treasure-sim.js tune [n=120]                     → the real-time tuning table (ladder, pace, endings, artillery
+ *                                                                 share, seats; n per pairing, cross pairings split over seats)
  *   node tools/treasure-sim.js fixture                          → rewrites tests/fixtures/v8-treasure-golden.json
  *
  * Every command takes  --params <file.json>  : the JSON is DEEP-MERGED over BC.data.TREASURE_V8 for that run (objects merge key by
@@ -77,6 +79,10 @@ function policy(name) {
   if (name === 'footOnly') return onlyBuyer(['foot']);
   if (name === 'grenOnly') return onlyBuyer(['grenadier']);
   if (name === 'spam') return onlyBuyer(['cannon', 'archer']);
+  if (name === 'idle') return function () { return []; };   // a player who never orders or buys (the engine's auto-march only)
+  // diagnostics: the veteran's buys only (no orders) / the veteran's orders only (no buys)
+  if (name === 'vetBuys') return function (rs, side) { return AIT.plan(rs, side, 'veteran').filter(x => x.kind === 'buy'); };
+  if (name === 'vetNoBuy') return function (rs, side) { const c = TR.clone(rs); c.purse[side] = 0; c.elixir[side] = 0; return AIT.plan(c, side, 'veteran'); };
   return function (rs, side) { return AIT.plan(rs, side, name); };
 }
 
@@ -86,7 +92,7 @@ const levelOf = name => (AIT.LEVELS.indexOf(name) >= 0 ? name : 'veteran');
  *  onEvents(rs, side, input, events) — a hook for the play-by-play log } */
 function play(seed, p1, p2, o) {
   o = o || {};
-  const cfg = { seed, armies: { p1: 'tokugawa', p2: 'maurya' }, ai: { p1: levelOf(p1), p2: levelOf(p2) }, human: [], deployPhase: !!o.deploy, rt: true };
+  const cfg = { seed, armies: { p1: 'tokugawa', p2: 'maurya' }, ai: { p1: p1 === 'idle' ? null : levelOf(p1), p2: p2 === 'idle' ? null : levelOf(p2) }, human: [], deployPhase: !!o.deploy, rt: true };
   const rs = TR.create(cfg);
   const pol = { p1: policy(p1), p2: policy(p2) };
   const templates = { p1: null, p2: null };
@@ -302,7 +308,7 @@ async function gates(n, jobs) {
   // ADDENDUM 22: real time — the match runs until a wipe-out or the 5:00 clock (TIME.clockMs); the battle-time cap must never bite
   const CLK = D.TREASURE_V8.TIME.clockMs / 1000, LIM = D.TREASURE_V8.TIME.capMs / 1000;
   ok('match seconds median / max (clock ' + CLK + ' s, cap ' + LIM + ' s)', vv.secs.median + ' / ' + vv.secs.max, vv.secs.max <= CLK + 1, '≤ clock');
-  ok('first melee contact (median s)', vv.firstFight, vv.firstFight >= 8 && vv.firstFight <= 12, '8–12 s');
+  ok('first melee contact (median s)', vv.firstFight, vv.firstFight >= 6 && vv.firstFight <= 10, '6–10 s');
   ok('forts change hands (flips per match / matches with a flip)', vv.fortFlips.perMatch + ' / ' + vv.fortFlips.anyPct + ' %', vv.fortFlips.anyPct >= 50, '≥ 50 % of matches');
   ok('endings wipe / time / rout / limit (report)', [vv.ends.wipe, vv.ends.time, vv.ends.rout, vv.ends.limit].join(' / '), vv.ends.limit === 0, 'cap never reached');
   ok('General falls: any / both / feller won / round (report)', [vv.generalFall.any, vv.generalFall.both, vv.generalFall.fellerWon, vv.generalFall.round].join(' / '), true, 'report');
@@ -311,11 +317,15 @@ async function gates(n, jobs) {
   ok('first gold banked median (p1 / p2; a round = TIME.roundMs)', vv.firstGold.p1 + ' / ' + vv.firstGold.p2, vv.firstGold.p1 >= 4 && vv.firstGold.p1 <= 7 && vv.firstGold.p2 >= 4 && vv.firstGold.p2 <= 7, 'round 4–7');
   ok('map gold collected by round 12', vv.goldBy12.pct, vv.goldBy12.pct >= 70, '≥ 70 %');
   ok('kill bounty earned per side (median)', vv.bounty.p1 + ' / ' + vv.bounty.p2, vv.bounty.p1 >= 5 && vv.bounty.p2 >= 5, '≥ 5 gold');
-  ok('elixir buys rarer than gold buys (median, p1 / p2)', vv.elixirBuys.p1 + ':' + vv.goldBuys.p1 + ' / ' + vv.elixirBuys.p2 + ':' + vv.goldBuys.p2,
+  // ADDENDUM 24: real-time battles buy with elixir only (BUY.gold false) — gold only scores
+  const elixirOnly = D.TREASURE_V8.BUY && D.TREASURE_V8.BUY.gold === false;
+  if (elixirOnly) ok('buys are elixir-only (median elixir:gold, p1 / p2)', vv.elixirBuys.p1 + ':' + vv.goldBuys.p1 + ' / ' + vv.elixirBuys.p2 + ':' + vv.goldBuys.p2,
+    vv.goldBuys.p1 === 0 && vv.goldBuys.p2 === 0 && vv.elixirBuys.p1 >= 2, 'gold 0, elixir ≥ 2');
+  else ok('elixir buys rarer than gold buys (median, p1 / p2)', vv.elixirBuys.p1 + ':' + vv.goldBuys.p1 + ' / ' + vv.elixirBuys.p2 + ':' + vv.goldBuys.p2,
     vv.elixirBuys.p1 >= 1 && vv.elixirBuys.p2 >= 1 && vv.elixirBuys.p1 < vv.goldBuys.p1 && vv.elixirBuys.p2 < vv.goldBuys.p2, '1 ≤ elixir < gold');
   ok('purchases per side (median)', vv.buys.p1 + ' / ' + vv.buys.p2, vv.buys.p1 >= 2 && vv.buys.p2 >= 2, '≥ 2');
-  ok('first loot-funded buy by round 8', vv.lootBuyBy8.p1 + ' / ' + vv.lootBuyBy8.p2, vv.lootBuyBy8.p1 >= 90 && vv.lootBuyBy8.p2 >= 90, '≥ 90 %');
-  ok('cannon share of HP losses', vv.cannonShare, vv.cannonShare >= 20 && vv.cannonShare <= 35, '20–35 %');
+  if (!elixirOnly) ok('first loot-funded buy by round 8', vv.lootBuyBy8.p1 + ' / ' + vv.lootBuyBy8.p2, vv.lootBuyBy8.p1 >= 90 && vv.lootBuyBy8.p2 >= 90, '≥ 90 %');
+  ok('cannon share of HP losses', vv.cannonShare, vv.cannonShare >= 15 && vv.cannonShare <= 25, '15–25 %');
   ok('archer share of HP losses', vv.archerShare, vv.archerShare <= 30, '≤ 30 %');
   ok('guards killed by cannons', vv.guardsByCannon, vv.guardsByCannon <= 40, '≤ 40 %');
   ok('big castle captured', vv.castle, vv.castle >= 90, '≥ 90 %');
@@ -384,11 +394,12 @@ function ownerPatterns() {
   ok('grenadier a bit pricier than foot', X.PRICE.grenadier + ' gold v ' + X.PRICE.foot, X.PRICE.grenadier > X.PRICE.foot && X.PRICE.grenadier <= X.PRICE.foot + 2, 'foot +1..2');
   return rows;
 }
-async function fun(n, jobs) {
+async function fun(n, jobs, o) {
   const t0 = now();
-  n = n || 400;
-  const m = Math.max(40, Math.round(n / 4));       // per seat for the cross pairings
-  const tn = Math.max(2, Math.round(n / 40));       // per ordered template pair
+  n = n || 400; o = o || {};
+  // o.perSeat / o.perTemplate: a fast mode (tests) — games per seat of the cross pairings / per ordered template pair
+  const m = o.perSeat || Math.max(40, Math.round(n / 4));       // per seat for the cross pairings
+  const tn = o.perTemplate || Math.max(2, Math.round(n / 40));   // per ordered template pair
   const P = await pairings([
     { key: 'vv', n, p1: 'veteran', p2: 'veteran', base: 1 },
     { key: 'dd', n, p1: 'veteran', p2: 'veteran', base: 3, o: { deploy: true } },
@@ -398,24 +409,24 @@ async function fun(n, jobs) {
     { key: 'fv', n: m, p1: 'footOnly', p2: 'veteran', base: 1 }, { key: 'vf', n: m, p1: 'veteran', p2: 'footOnly', base: 5 },
     { key: 'gv', n: m, p1: 'grenOnly', p2: 'veteran', base: 1 }, { key: 'vg', n: m, p1: 'veteran', p2: 'grenOnly', base: 5 },
     { key: 'sv', n: m, p1: 'spam', p2: 'veteran', base: 1 }, { key: 'vs', n: m, p1: 'veteran', p2: 'spam', base: 5 }], jobs);
-  const tp = await templates(tn, 'veteran', jobs);
+  const tp = o.templates === false ? { rate: {}, games: {} } : await templates(tn, 'veteran', jobs);   // fast mode may skip the template table
   const vv = P.vv, dd = P.dd, rows = [];
   const ok = (group, name, val, pass, target) => rows.push({ group, metric: name, value: val, target, pass: !!pass });
   ok('fights', 'melee fights per match (median)', vv.fights.median, vv.fights.median >= 18 && vv.fights.median <= 30, '18–30');
   // ADDENDUM 22: real time
-  ok('time', 'first melee contact (median s)', vv.firstFight + ' s', vv.firstFight >= 8 && vv.firstFight <= 12, '8–12 s');
+  ok('time', 'first melee contact (median s)', vv.firstFight + ' s', vv.firstFight >= 6 && vv.firstFight <= 10, '6–10 s');
   ok('time', 'match length (median / max s)', vv.secs.median + ' / ' + vv.secs.max + ' s', vv.secs.max <= D.TREASURE_V8.TIME.clockMs / 1000, '≤ the 5:00 clock');
   ok('time', 'forts change hands (flips per match)', vv.fortFlips.perMatch + ' (' + vv.fortFlips.anyPct + ' % of matches)', vv.fortFlips.anyPct >= 50, '≥ 50 % of matches');
-  ok('fights', 'cannon share of HP losses', vv.cannonShare + ' %', vv.cannonShare >= 20 && vv.cannonShare <= 35, '20–35 %');
+  ok('fights', 'cannon share of HP losses', vv.cannonShare + ' %', vv.cannonShare >= 15 && vv.cannonShare <= 25, '15–25 %');
   ok('fights', 'archer share of HP losses', vv.archerShare + ' %', vv.archerShare > 5 && vv.archerShare <= 30, '5–30 % (meaningful, not dominant)');
   ok('fights', 'melee share of HP losses (report)', vv.meleeShare + ' %', true, 'report');
-  ok('endings', 'wipe-outs', vv.ends.wipe + ' %', vv.ends.wipe >= 5 && vv.ends.wipe <= 25, '5–25 %');
+  ok('endings', 'wipe-outs', vv.ends.wipe + ' %', vv.ends.wipe >= 35 && vv.ends.wipe <= 60, '35–60 % (the rest by the 5:00 clock)');
   ok('endings', 'time-outs / draws (report)', vv.ends.time + ' % / ' + vv.ends.draw + ' %', vv.ends.draw <= 5, 'draws ≤ 5 %');
   ok('endings', 'median |score margin| / total score', vv.margin.relMedian + ' % (margin ' + vv.margin.median + ')', vv.margin.relMedian <= 20, '≤ 20 %');
   ok('endings', 'blowouts (winner > 3× loser score)', vv.margin.blowout3x + ' %', vv.margin.blowout3x <= 10, '≤ 10 %');
-  ok('drama', 'the enemy General falls (any side)', vv.generalFall.any + ' %', vv.generalFall.any >= 10 && vv.generalFall.any <= 35, '10–35 %');
+  ok('drama', 'the enemy General falls (any side)', vv.generalFall.any + ' %', vv.generalFall.any >= 30 && vv.generalFall.any <= 60, '30–60 %');
   ok('drama', 'the side that fells him first wins', vv.generalFall.fellerWon == null ? 'n/a' : vv.generalFall.fellerWon + ' %',
-    vv.generalFall.fellerWon != null && vv.generalFall.fellerWon >= 60 && vv.generalFall.fellerWon <= 85, '60–85 %');
+    vv.generalFall.fellerWon != null && vv.generalFall.fellerWon >= 70 && vv.generalFall.fellerWon <= 90, '70–90 %');
   ok('drama', 'at least one lead change', vv.leadChange.atLeastOne + ' % (median ' + vv.leadChange.median + ')', vv.leadChange.atLeastOne >= 40, '≥ 40 %');
   ok('seats', 'P1 share of decisive, default start', vv.p1ShareDecisive + ' %', vv.p1ShareDecisive >= 45 && vv.p1ShareDecisive <= 55, '45–55 %');
   ok('seats', 'P1 share of decisive, both deploy by AI template', dd.p1ShareDecisive + ' %', dd.p1ShareDecisive >= 45 && dd.p1ShareDecisive <= 55, '45–55 %');
@@ -439,6 +450,33 @@ async function fun(n, jobs) {
     extra: { mirror: { secs: vv.secs, firstFight: vv.firstFight, fortFlips: vv.fortFlips, rounds: vv.rounds, ends: vv.ends, hpPerMatch: vv.hpPerMatch, accuracy: vv.accuracy, buys: vv.buys, banked: vv.banked, generalFall: vv.generalFall, aiMs: vv.aiMs },
       deploy: { p1Win: dd.p1Win, p2Win: dd.p2Win, draws: dd.draws }, templates: tp.rate },
     timing: { games: Math.round(games), seconds: r1(ms / 1000), msPerGame: r1(ms / Math.max(1, games)), jobs: jobsOf(jobsArg) } };
+}
+/** the real-time TUNE report (pace / artillery / ladder targets of the ADDENDUM 22 tuning pass): n games per pairing (the cross
+ *  pairings split n over both seats); prints one compact table */
+async function tune(n, jobs) {
+  const t0 = now(), h = Math.max(2, Math.round(n / 2));
+  const P = await pairings([
+    { key: 'vv', n, p1: 'veteran', p2: 'veteran', base: 1 },
+    { key: 'dd', n, p1: 'veteran', p2: 'veteran', base: 3, o: { deploy: true } },
+    { key: 'rv', n: h, p1: 'rookie', p2: 'veteran', base: 5 }, { key: 'vr', n: h, p1: 'veteran', p2: 'rookie', base: 1 },
+    { key: 'vw', n: h, p1: 'veteran', p2: 'warlord', base: 5 }, { key: 'wv', n: h, p1: 'warlord', p2: 'veteran', base: 1 },
+    { key: 'rw', n: h, p1: 'rookie', p2: 'warlord', base: 5 }, { key: 'wr', n: h, p1: 'warlord', p2: 'rookie', base: 1 },
+    { key: 'ir', n: h, p1: 'idle', p2: 'rookie', base: 5 }, { key: 'ri', n: h, p1: 'rookie', p2: 'idle', base: 1 },
+    { key: 'iv', n: h, p1: 'idle', p2: 'veteran', base: 5 }, { key: 'vi', n: h, p1: 'veteran', p2: 'idle', base: 1 }], jobs);
+  const vv = P.vv, dd = P.dd;
+  const all = Object.keys(P).map(k => P[k]);
+  return {
+    n, rookieVvet: both(P.rv, P.vr), vetVwar: both(P.vw, P.wv), rookieVwar: both(P.rw, P.wr),
+    idleVrookie: both(P.ir, P.ri), idleVvet: both(P.iv, P.vi), idleSecs: { rookie: P.ir.secs.median, veteran: P.iv.secs.median },
+    p1Mirror: vv.p1ShareDecisive, p1Deploy: dd.p1ShareDecisive, firstFight: vv.firstFight, secsMedian: vv.secs.median,
+    ends: vv.ends, generalFall: vv.generalFall, fortFlips: vv.fortFlips.perMatch, fights: vv.fights.median,
+    cannonShare: vv.cannonShare, archerShare: vv.archerShare, meleeShare: vv.meleeShare, hpPerMatch: vv.hpPerMatch, accuracy: vv.accuracy,
+    banked: vv.banked, buys: vv.buys, crossSecs: { rv: P.rv.secs.median, vw: P.vw.secs.median },
+    cannonShareCross: { vw: P.vw.cannonShare, wv: P.wv.cannonShare },
+    rejects: all.reduce((s, x) => s + x.rejects, 0), unfinished: all.reduce((s, x) => s + x.unfinished, 0),
+    aiMs: { median: r1(Math.max.apply(null, all.map(x => x.aiMs.median))), max: r1(Math.max.apply(null, all.map(x => x.aiMs.max))) },
+    seconds: r1((now() - t0) / 1000)
+  };
 }
 function printFun(r) {
   const L = [];
@@ -539,6 +577,7 @@ function cli() {
   else if (a[0] === 'gates') gates(+(a[1] || 500), jobsArg).then(out);
   else if (a[0] === 'templates') templates(+(a[1] || 20), a[2] || 'veteran', jobsArg).then(out);
   else if (a[0] === 'fun') fun(+(a[1] || 400), jobsArg).then(r => console.log(json ? JSON.stringify(r, null, 1) : printFun(r)));
+  else if (a[0] === 'tune') tune(+(a[1] || 120), jobsArg).then(r => console.log(JSON.stringify(r)));
   else if (a[0] === 'log') console.log(logMatch(+(a[1] || 1), a[2], a[3], a[4] === 'deploy'));
   else {
     const t0 = now(), r = sim(+(a[0] || 200), a[1] || 'veteran', a[2] || 'veteran', +(a[3] || 1), { deploy: a[4] === 'deploy' });
@@ -553,4 +592,4 @@ if (wt && !wt.isMainThread && wt.workerData && wt.workerData.specs) {
   wt.parentPort.postMessage(res);
 } else if (require.main === module) cli();
 
-module.exports = { play, sim, gates, policy, templates, fun, logMatch, merge, loadParams, applyParams, aggregate, record, ownerPatterns };
+module.exports = { play, sim, gates, tune, policy, templates, fun, logMatch, merge, loadParams, applyParams, aggregate, record, ownerPatterns };

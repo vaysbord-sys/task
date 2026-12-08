@@ -4,183 +4,183 @@
  "rows": [
   {
    "seed": 101,
-   "hash": "c88f9929",
-   "rounds": 9,
-   "reason": "wipe",
-   "winner": "p1",
-   "fights": 66,
-   "inputs": 1899
-  },
-  {
-   "seed": 138,
-   "hash": "0b7afeb7",
+   "hash": "e7867d80",
    "rounds": 19,
    "reason": "time",
    "winner": "p1",
-   "fights": 109,
-   "inputs": 3621
+   "fights": 150,
+   "inputs": 3517
+  },
+  {
+   "seed": 138,
+   "hash": "4bb89012",
+   "rounds": 19,
+   "reason": "time",
+   "winner": "p2",
+   "fights": 145,
+   "inputs": 3430
   },
   {
    "seed": 175,
-   "hash": "4829d6d3",
-   "rounds": 10,
-   "reason": "wipe",
-   "winner": "p1",
-   "fights": 59,
-   "inputs": 1983
+   "hash": "9a31bb2c",
+   "rounds": 19,
+   "reason": "draw",
+   "winner": null,
+   "fights": 148,
+   "inputs": 3489
   },
   {
    "seed": 212,
-   "hash": "3215e08b",
+   "hash": "9af6c90e",
+   "rounds": 19,
+   "reason": "time",
+   "winner": "p2",
+   "fights": 159,
+   "inputs": 3542
+  },
+  {
+   "seed": 249,
+   "hash": "46e4b684",
+   "rounds": 19,
+   "reason": "time",
+   "winner": "p2",
+   "fights": 160,
+   "inputs": 3524
+  },
+  {
+   "seed": 286,
+   "hash": "9cedaf46",
+   "rounds": 19,
+   "reason": "time",
+   "winner": "p2",
+   "fights": 166,
+   "inputs": 3488
+  },
+  {
+   "seed": 323,
+   "hash": "0da92d61",
+   "rounds": 19,
+   "reason": "time",
+   "winner": "p2",
+   "fights": 185,
+   "inputs": 3546
+  },
+  {
+   "seed": 360,
+   "hash": "7448bc5d",
+   "rounds": 19,
+   "reason": "time",
+   "winner": "p1",
+   "fights": 163,
+   "inputs": 3508
+  },
+  {
+   "seed": 397,
+   "hash": "3c096a40",
+   "rounds": 19,
+   "reason": "time",
+   "winner": "p2",
+   "fights": 155,
+   "inputs": 3526
+  },
+  {
+   "seed": 434,
+   "hash": "45c306bc",
+   "rounds": 19,
+   "reason": "time",
+   "winner": "p2",
+   "fights": 154,
+   "inputs": 3522
+  },
+  {
+   "seed": 471,
+   "hash": "549f7796",
+   "rounds": 19,
+   "reason": "time",
+   "winner": "p1",
+   "fights": 170,
+   "inputs": 3574
+  },
+  {
+   "seed": 508,
+   "hash": "50555752",
+   "rounds": 19,
+   "reason": "time",
+   "winner": "p1",
+   "fights": 166,
+   "inputs": 3502
+  },
+  {
+   "seed": 545,
+   "hash": "1df49219",
+   "rounds": 19,
+   "reason": "time",
+   "winner": "p1",
+   "fights": 152,
+   "inputs": 3460
+  },
+  {
+   "seed": 582,
+   "hash": "e3fe0a25",
    "rounds": 19,
    "reason": "time",
    "winner": "p1",
    "fights": 159,
-   "inputs": 3911
-  },
-  {
-   "seed": 249,
-   "hash": "c1772872",
-   "rounds": 12,
-   "reason": "wipe",
-   "winner": "p2",
-   "fights": 89,
-   "inputs": 2448
-  },
-  {
-   "seed": 286,
-   "hash": "3093675a",
-   "rounds": 19,
-   "reason": "time",
-   "winner": "p1",
-   "fights": 95,
-   "inputs": 3481
-  },
-  {
-   "seed": 323,
-   "hash": "32c11330",
-   "rounds": 14,
-   "reason": "wipe",
-   "winner": "p1",
-   "fights": 111,
-   "inputs": 2822
-  },
-  {
-   "seed": 360,
-   "hash": "92c43a64",
-   "rounds": 9,
-   "reason": "wipe",
-   "winner": "p1",
-   "fights": 65,
-   "inputs": 1953
-  },
-  {
-   "seed": 397,
-   "hash": "894d51db",
-   "rounds": 10,
-   "reason": "wipe",
-   "winner": "p1",
-   "fights": 67,
-   "inputs": 1982
-  },
-  {
-   "seed": 434,
-   "hash": "9744781c",
-   "rounds": 14,
-   "reason": "wipe",
-   "winner": "p1",
-   "fights": 115,
-   "inputs": 2753
-  },
-  {
-   "seed": 471,
-   "hash": "19e70d81",
-   "rounds": 10,
-   "reason": "wipe",
-   "winner": "p1",
-   "fights": 72,
-   "inputs": 2084
-  },
-  {
-   "seed": 508,
-   "hash": "965e78ba",
-   "rounds": 11,
-   "reason": "wipe",
-   "winner": "p1",
-   "fights": 82,
-   "inputs": 2248
-  },
-  {
-   "seed": 545,
-   "hash": "da202243",
-   "rounds": 19,
-   "reason": "time",
-   "winner": "p1",
-   "fights": 154,
-   "inputs": 3809
-  },
-  {
-   "seed": 582,
-   "hash": "04f80d49",
-   "rounds": 19,
-   "reason": "time",
-   "winner": "p2",
-   "fights": 148,
-   "inputs": 3747
+   "inputs": 3466
   },
   {
    "seed": 619,
-   "hash": "4ad632ec",
-   "rounds": 11,
-   "reason": "wipe",
-   "winner": "p2",
-   "fights": 74,
-   "inputs": 2245
-  },
-  {
-   "seed": 656,
-   "hash": "fffb9fae",
-   "rounds": 9,
-   "reason": "wipe",
-   "winner": "p2",
-   "fights": 73,
-   "inputs": 1835
-  },
-  {
-   "seed": 693,
-   "hash": "eae43a04",
-   "rounds": 10,
-   "reason": "wipe",
-   "winner": "p1",
-   "fights": 70,
-   "inputs": 2087
-  },
-  {
-   "seed": 730,
-   "hash": "be1eca2b",
-   "rounds": 9,
-   "reason": "wipe",
-   "winner": "p2",
-   "fights": 64,
-   "inputs": 1875
-  },
-  {
-   "seed": 767,
-   "hash": "1b058b3f",
+   "hash": "63c55899",
    "rounds": 19,
    "reason": "time",
    "winner": "p1",
-   "fights": 111,
-   "inputs": 3612
+   "fights": 152,
+   "inputs": 3489
+  },
+  {
+   "seed": 656,
+   "hash": "8f724d7b",
+   "rounds": 19,
+   "reason": "time",
+   "winner": "p1",
+   "fights": 159,
+   "inputs": 3524
+  },
+  {
+   "seed": 693,
+   "hash": "c46dd548",
+   "rounds": 19,
+   "reason": "time",
+   "winner": "p1",
+   "fights": 173,
+   "inputs": 3537
+  },
+  {
+   "seed": 730,
+   "hash": "e1e8c047",
+   "rounds": 19,
+   "reason": "time",
+   "winner": "p2",
+   "fights": 157,
+   "inputs": 3516
+  },
+  {
+   "seed": 767,
+   "hash": "a1eafc79",
+   "rounds": 19,
+   "reason": "time",
+   "winner": "p1",
+   "fights": 153,
+   "inputs": 3480
   },
   {
    "seed": 804,
-   "hash": "3bad9a68",
-   "rounds": 12,
-   "reason": "wipe",
+   "hash": "2bdbee38",
+   "rounds": 19,
+   "reason": "time",
    "winner": "p1",
-   "fights": 96,
-   "inputs": 2394
+   "fights": 152,
+   "inputs": 3447
   }
  ]
 }

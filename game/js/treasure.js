@@ -83,7 +83,17 @@
  *   a taken cell → the nearest free one, 'taken' when full), wing = laneOf(cell x); event buy gains x, y, lane. Without x / y
  *   the old buy cell is used. A bought unit acts at once.
  *   PREVIEWS — preview / targetsFor / walkPreview use ~TIME.previewMs of travel and add secs; secsFor(u, L) = seconds for L.
- *   hash() includes rs.t in real time. The turn mode stays intact for old saves and tests (cfg.rt false). */
+ *   hash() includes rs.t in real time. The turn mode stays intact for old saves and tests (cfg.rt false).
+ * REAL-TIME TUNING PASS (+ the owner's ADDENDUM 23/23b/24 economy):
+ *   WAVES (knob AUTO.wave { y, tol, frac, min, waitMs, span }; y 0 = off) — an idle melee unit (not an archer / cannon /
+ *   carrier) behind its rally line (wave.y from the own edge, short of the fort line) walks straight up to it and waits; its
+ *   lane is released as one wave (u.wave = 'w<n>'; event { t:'wave', side, lane, wave, ids }) once wave.frac of the lane's idle
+ *   units stand on the line (≥ min(wave.min, all)) or wave.waitMs after the first one arrived; a wave walks at its slowest
+ *   member's pace (paceOf) until wave.span past the line or an order. autoAction / autoPlan gain the kinds 'rally' (to = the
+ *   rally point) and 'wait' (on the line). rs.wave = { p1: { L|C|R: { since } }, p2 } and rs.waveN are per-match state.
+ *   ELIXIR ONLY (BUY.gold false, real time only) — buy { pay: 'gold' } is refused with why 'pay'; a buy without pay is an
+ *   elixir buy; canBuy(rs, side, t, 'gold') → 'pay'. Gold is only scored (and taken home after the match). canBuy no longer
+ *   answers 'turn' in real time (both sides buy at any moment; the p2 rookie could never buy before). */
 (function (root, factory) {
   var api = factory(root.BC || (typeof require === 'function' ? requireAll() : {}));
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -104,7 +114,7 @@
   var KINDS = ['horse', 'foot', 'archer', 'grenadier', 'cannon', 'gunner'];  // every unit type on the field (BASH BATTLE: no carts)
   var PAYS = ['gold', 'elixir'];
   var WHYS = ['turn', 'over', 'unit', 'fresh', 'fired', 'carrying', 'acted', 'target', 'reload', 'moved', 'range', 'gold', 'elixir',
-    'cap', 'cannonCap', 'crew', 'anchored', 'budget', 'input', 'phase', 'zone', 'taken', 'unknown', 'hand'];
+    'cap', 'cannonCap', 'crew', 'anchored', 'budget', 'input', 'phase', 'zone', 'taken', 'unknown', 'hand', 'pay'];
   // ADDENDUM 19: wipe (all enemy troops destroyed), time (the 5:00 clock ran out: points), limit (the round safety cap: points),
   // draw (equal points and kills), rout (no mobile troop and no money for one), surrender. The older reasons ('camp' and the
   // 'limit*' tie-break chain) no longer occur; they stay listed for old saves / texts.
@@ -112,7 +122,7 @@
   var EVENTS = ['turnStart', 'turnEnd', 'order', 'move', 'zoc', 'buy', 'fire', 'damage', 'fight', 'casualty', 'retreat', 'enter',
     'capture', 'surrender', 'wreck', 'load', 'unload', 'drop', 'pickup', 'campHit', 'walls', 'drums', 'overtime',
     'routed', 'over', 'reject', 'bounty', 'elixir', 'crew', 'anchored', 'silenced', 'cannonWreck', 'generalFall', 'place', 'unplace',
-    'deployed', 'timeUp', 'fortHit', 'fortDestroyed', 'hold', 'group', 'ungroup'];
+    'deployed', 'timeUp', 'fortHit', 'fortDestroyed', 'hold', 'group', 'ungroup', 'wave', 'aim'];
   var DEPLOY_KINDS = { place: 1, unplace: 1, autoDeploy: 1, begin: 1 };
   var CANNON_STATES = ['ready', 'silenced'];                    // one gunner per cannon: ready (gunner alive) or silenced
   var LETTER = { foot: 'F', horse: 'H', archer: 'A', grenadier: 'GR', cannon: 'CN', gunner: 'G' };
@@ -671,6 +681,10 @@
     return true;
   }
   /** the price of a unit in a currency (pay 'gold' — the default — or 'elixir') */
+  /** OWNER-FIX-2 ADDENDUM 24: in a real-time battle troops are bought with ELIXIR only (BUY.gold false): gold only scores (points)
+   *  and is taken home after the match. A buy without pay then means elixir; pay 'gold' is refused with why 'pay'. */
+  function goldBuys(rs) { var B = K().BUY; return !(rs.rt && B && B.gold === false); }
+  function payOf(rs, pay) { return pay === 'elixir' || pay === 'gold' ? pay : goldBuys(rs) ? 'gold' : 'elixir'; }
   function priceOf(type, pay) { var X = K(); return pay === 'elixir' ? X.PRICE_ELIXIR[type] : X.PRICE[type]; }
   function buyWhy(rs, side, type, pay, input) {
     var X = K();
@@ -682,6 +696,8 @@
       if (!c) return 'zone';
       if (!buyCell(rs, side, c)) return 'taken';
     }
+    pay = payOf(rs, pay);
+    if (pay === 'gold' && !goldBuys(rs)) return 'pay';
     if (pay === 'elixir') { if (rs.elixir[side] < X.PRICE_ELIXIR[type]) return 'elixir'; }
     else if (rs.purse[side] < X.PRICE[type]) return 'gold';
     var mine = unitsOf(rs, side);
@@ -805,6 +821,12 @@
         return fireWhy(rs, side, input.cannon, input.target);
       case 'buy': return buyWhy(rs, side, input.unit, input.pay, input);
       case 'crew': return crewWhy(rs, side, input.cannon, input.id);
+      case 'aim': {
+        // HOLD FIRE while the player aims: { aim, cannon (or id), on } — an own cannon / archer
+        var aw = unit(rs, input.cannon != null ? input.cannon : input.id);
+        if (!aw || aw.side !== side || !weapon(aw)) return 'unit';
+        return typeof input.on === 'boolean' ? null : 'input';
+      }
       case 'endTurn': case 'surrender': return null;
     }
     return 'input';
@@ -826,9 +848,10 @@
       case 'group': doGroup(rs, side, input.ids, out); break;
       case 'ungroup': doUngroup(rs, side, input.group, out); break;
       case 'fire': doFire(rs, side, input.cannon, input.target, out, input.q); break;
-      case 'buy': doBuy(rs, side, input.unit, input.wing, input.pay === 'elixir' ? 'elixir' : 'gold', out, input); break;
+      case 'buy': doBuy(rs, side, input.unit, input.wing, payOf(rs, input.pay), out, input); break;
       case 'tick': doTick(rs, input.ms, out); break;
       case 'crew': doCrew(rs, side, input.cannon, input.id, out); break;
+      case 'aim': doAim(rs, unit(rs, input.cannon != null ? input.cannon : input.id), input.on, out); break;
       case 'endTurn': endTurn(rs, out); break;   // a no-op in real time
       case 'surrender': finish(rs, other(side), 'surrender', out); break;
       case 'timeUp': ev(rs, out, { t: 'timeUp', round: rs.round, side: rs.side }); decidePoints(rs, 'time', out); break;
@@ -1054,10 +1077,21 @@
     }
     return pts;
   }
+  /* HOLD FIRE (the UI's aiming): { kind:'aim', cannon: id, on } — while on, that cannon / archer never fires on its own (auto fire
+   * or an attack order), only by { kind:'fire' }; it lets go by itself TIME.aimHoldMs after the hold or the last manual shot
+   * (so it can never stay stuck). u.holdT = the battle ms the hold ends (null = not held). Event { t:'aim', id, on, untilT }. */
+  function aimHoldMs() { var T = K().TIME || {}; return T.aimHoldMs != null ? T.aimHoldMs : 4000; }
+  function heldFire(rs, w) { return !!w && w.holdT != null && w.holdT > (rs.t || 0); }
+  function doAim(rs, w, on, out) {
+    w.holdT = on ? (rs.t || 0) + aimHoldMs() : null;
+    ev(rs, out, { t: 'aim', id: w.id, on: !!on, untilT: w.holdT });
+  }
+  function holdFire(rs, id, on) { var w = unit(rs, id); return apply(rs, { kind: 'aim', cannon: id, on: on !== false, side: w ? w.side : rs.side }).events; }
   function doFire(rs, side, cid, target, out, q, auto) {
     var c = unit(rs, cid), T = parseTarget(rs, target), so = shotOdds(rs, cid, T, q);
     var by = c.type === 'archer' ? 'archer' : 'cannon';
     var r = RNG().hash32((rs.diceSeed ^ 0xCA77) >>> 0, rs.ply, rs.k++) % 100, hit = !so.blocked && r < so.p;
+    if (!auto && heldFire(rs, c)) c.holdT = (rs.t || 0) + aimHoldMs();   // a manual shot while aiming: the hold restarts
     c.firedRound = rs.round; c.firedT = rs.t || 0;   // ADDENDUM 21: a shot keeps the order (persistent); a weapon that fired does not walk this turn
     var st = rs.stats[side];
     st.shots++;
@@ -1624,6 +1658,9 @@
   function paceOf(rs, u) {
     var m = moveBudget(rs, u);
     if (u.group && mobile(u)) groupOf(rs, u).forEach(function (o) { m = Math.min(m, moveBudget(rs, o)); });
+    else if (u.wave && !u.order && mobile(u)) rs.units.forEach(function (o) {
+      if (o.wave === u.wave && o.side === u.side && !o.order && onField(o)) m = Math.min(m, moveBudget(rs, o));
+    });
     return m;
   }
   /** where an idle unit marches: its lane's fort ('gate:w' | 'gate:big' | 'gate:e') until the side holds it (or the unit is past
@@ -1635,6 +1672,47 @@
     if (!cp.fallen) return 'camp:' + foe;
     var e = nearestFoe(rs, u, Infinity);
     return e ? e.id : null;
+  }
+  /* AUTO-MARCH WAVES (real time; knob AUTO.wave): an idle melee unit (not an archer / cannon / carrier) behind its side's rally
+   * line (wave.y from the own edge, just short of the fort line) walks straight up to the line and WAITS there; a lane releases its
+   * waiting units together (u.wave = 'w<n>', event { t:'wave', side, lane, ids }) once wave.frac of that lane's idle units behind
+   * or at the line stand on it (at least min(wave.min, all of them)), or wave.waitMs after the first one arrived. A released wave
+   * marches at its slowest member's pace (paceOf) until wave.span past the line or an order. Riders no longer outrun their lane. */
+  function waveKnob(rs) { var W = (K().AUTO || {}).wave; return rs.rt && W && W.y > 0 ? W : null; }
+  /** where an idle unit of a wave lane goes instead of its march: { wait: true } on the line, { x, y } behind it, null = march */
+  function rallyPoint(rs, u) {
+    var W = waveKnob(rs);
+    if (!W || u.wave || !mobile(u) || u.type === 'archer' || carrying(u)) return null;
+    var my0 = my(u.side, u.y);
+    if (my0 > W.y + W.tol) return null;
+    if (my0 >= W.y - W.tol) return { wait: true };
+    return pt(u.x, my(u.side, W.y));
+  }
+  function waveMembers(rs, side, lane, W) {
+    return rs.units.filter(function (u) {
+      return u.side === side && onField(u) && mobile(u) && u.type !== 'archer' && !u.order && !carrying(u) && !u.wave &&
+        laneOfUnit(u) === lane && my(side, u.y) <= W.y + W.tol;
+    });
+  }
+  function updateWaves(rs, side, out) {
+    var W = waveKnob(rs);
+    if (!W || !rs.auto) return;
+    rs.units.forEach(function (u) { if (u.wave && u.side === side && (u.order || my(side, u.y) > W.y + W.span)) u.wave = null; });
+    var st = rs.wave || (rs.wave = { p1: {}, p2: {} });
+    st = st[side] || (st[side] = {});
+    WINGS.forEach(function (l) {
+      var ws = st[l] || (st[l] = { since: null });
+      var mem = waveMembers(rs, side, l, W);
+      var at = mem.filter(function (u) { return my(side, u.y) >= W.y - W.tol; });
+      if (!at.length) { ws.since = null; return; }
+      if (ws.since == null) ws.since = rs.t;
+      var enough = at.length >= Math.min(W.min || 1, mem.length) && at.length >= Math.ceil((W.frac || 0) * mem.length - 1e-9);
+      if (!enough && rs.t - ws.since < (W.waitMs || 0)) return;
+      var id = 'w' + (rs.waveN = (rs.waveN || 0) + 1);
+      at.forEach(function (u) { u.wave = id; });
+      ws.since = null;
+      ev(rs, out, { t: 'wave', side: side, lane: l, wave: id, ids: at.map(function (u) { return u.id; }) });
+    });
   }
   function nearestFoe(rs, u, R) {
     var best = null, bd = Infinity;
@@ -1772,7 +1850,7 @@
   function autoAction(rs, u) {
     if (!onField(u) || fresh(rs, u) || u.type === 'gunner' || u.order) return null;
     if (weapon(u)) {
-      if (firedNow(rs, u)) return null;
+      if (firedNow(rs, u) || heldFire(rs, u)) return null;
       var s = autoShot(rs, u);
       if (s) return { kind: u.type === 'cannon' ? 'fire' : 'shoot', target: s.target };
       if (u.type === 'cannon') return null;
@@ -1783,7 +1861,10 @@
     var e = nearestFoe(rs, u, aggroOf(rs, u));
     if (e) return { kind: 'fight', target: e.id };
     var t = marchTarget(rs, u);
-    return t ? { kind: 'march', target: t } : null;
+    if (!t) return null;
+    var rp = rallyPoint(rs, u);     // AUTO.wave: gather at the rally line first, then go as one wave
+    if (rp) return rp.wait ? { kind: 'wait', target: t } : { kind: 'rally', target: t, to: rp };
+    return { kind: 'march', target: t };
   }
   /** autoPlan(rs, side) → [{ id, kind: 'march' | 'shoot' | 'fire' | 'fight', target, to? }]: what the idle units of `side` would
    *  do at its next endTurn (a preview on the current positions; to = where this turn's walk ends) */
@@ -1799,7 +1880,8 @@
       if (a.kind === 'fight' || a.kind === 'march') {
         var tp = targetPoint(rs, side, a.target), w = simWalk(rs, u, tp, { tp: tp, targetId: a.target, budget: paceOf(rs, u) });
         r.to = pt(w.to.x, w.to.y);
-      }
+      } else if (a.kind === 'rally') r.to = pt(a.to.x, a.to.y);
+      else if (a.kind === 'wait') r.to = pt(u.x, u.y);
       out.push(r);
     });
     return out;
@@ -1875,7 +1957,7 @@
     });
     // 1. ranged fire (uid order): ordered weapons at their target in range; idle / holding weapons at their best target
     rs.units.slice().forEach(function (w) {
-      if (rs.over || w.side !== side || !unit(rs, w.id) || !weapon(w)) return;
+      if (rs.over || w.side !== side || !unit(rs, w.id) || !weapon(w) || heldFire(rs, w)) return;   // held: only manual fire
       var tgt = null;
       if (w.order && w.order.kind === 'attack') {
         if (shootsOrder(rs, w) && canShootNow(rs, w) && shotOdds(rs, w.id, w.order.target).inRange) tgt = w.order.target;
@@ -1884,7 +1966,8 @@
     });
     if (!rs.over) wipeCheck(rs, out);
     if (rs.over) return;
-    // 2. moves, uid order
+    // 2. moves, uid order (AUTO.wave: lanes whose idle units gathered at the rally line are released first)
+    updateWaves(rs, side, out);
     rs.units.slice().forEach(function (u) {
       if (u.side !== side || !unit(rs, u.id) || !onField(u) || u.type === 'gunner') return;
       if (weapon(u) && firedNow(rs, u)) return;                      // it fired: no walk this turn / step
@@ -1899,6 +1982,7 @@
       if (!rs.auto || fresh(rs, u) || !mobile(u)) return;
       if (carrying(u)) { u.order = homeOrder(u, null); stepOrder(rs, u, queue, arrived, out); return; }
       var a = autoAction(rs, u);
+      if (a && a.kind === 'rally') { walk(rs, u, a.to, { budget: paceOf(rs, u), auto: true }, out); return; }
       if (!a || (a.kind !== 'fight' && a.kind !== 'march')) return;
       var tp = targetPoint(rs, side, a.target);
       walk(rs, u, tp, { tp: tp, targetId: a.target, budget: paceOf(rs, u), auto: true }, out);
@@ -2243,7 +2327,8 @@
   // ---------------------------------------------------------------- queries for the UI / AI
   function result(rs) { return rs.over ? clone(rs.over) : null; }
   function canOrder(rs, ids) { if (rs.over) return 'over'; if (rs.phase === 'deploy') return 'phase'; return orderWhy(rs, rs.side, ids, null); }
-  function canBuy(rs, side, type, pay) { if (rs.over) return 'over'; if (rs.phase === 'deploy') return 'phase'; if (side !== rs.side) return 'turn'; return buyWhy(rs, side, type, pay || 'gold'); }
+  function canBuy(rs, side, type, pay) { if (rs.over) return 'over'; if (rs.phase === 'deploy') return 'phase'; if (side !== rs.side && !rs.rt) return 'turn';   // real time: both sides buy at any moment
+    return buyWhy(rs, side, type, payOf(rs, pay)); }
   /** shop rows: { unit, price (gold), priceElixir, why (gold buy), whyElixir } — why null = buyable now */
   function shop(rs, side) {
     return TYPES.map(function (t) {
@@ -2326,7 +2411,7 @@
     hpMax: hpMax, dmgPts: dmgPts, hitsToKill: hitsToKill, accuracy: accuracy, curveAt: curveAt, blocker: blocker,
     // ADDENDUM 21: lanes, auto-march, persistent orders, groups
     step: stepApi, secsFor: secsFor, TIME: TM,
-    laneOf: laneOf, reach: reach, holdLeft: holdLeft, autoPlan: autoPlan, autoShot: function (rs, id) { return autoShot(rs, typeof id === 'string' ? unit(rs, id) : id); },
+    laneOf: laneOf, reach: reach, holdLeft: holdLeft, holdFire: holdFire, heldFire: heldFire, autoPlan: autoPlan, autoShot: function (rs, id) { return autoShot(rs, typeof id === 'string' ? unit(rs, id) : id); },
     marchTarget: function (rs, id) { var u = typeof id === 'string' ? unit(rs, id) : id; return u ? marchTarget(rs, u) : null; },
     paceOf: function (rs, id) { var u = typeof id === 'string' ? unit(rs, id) : id; return u ? paceOf(rs, u) : 0; },
     holding: function (u) { return holding(u); }, LANE_FORT: LANE_FORT,

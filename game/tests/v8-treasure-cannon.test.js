@@ -161,7 +161,7 @@ test('melee on a gun: the gun takes the hits first, its gunner defends it (and t
     assert.deepEqual(pv.joinD.slice().sort(), ['p2:G-L']);
     const ev = ok(rs, { kind: 'attack', id: 'p1:H-L', target: 'p2:CN-L' }).concat(ok(rs, { kind: 'endTurn' }));
     const f = ev.find(e => e.t === 'fight');
-    return f && f.winner === 'att' && f.hitsDef >= 2 ? { rs, ev, f } : null;
+    return f && f.winner === 'att' && f.hitsDef >= TR.hitsToKill('melee', 'cannon') ? { rs, ev, f } : null;   // enough hits to wreck the gun (DAMAGE.melee.cannon)
   });
   assert.ok(v);
   const cas = v.ev.filter(e => e.t === 'casualty');

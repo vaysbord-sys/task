@@ -40,15 +40,16 @@ test('HP model: a cannonball takes ½ of a footman, ⅓ of a horse, ½ of an arc
   assert.equal(frac('cannon', 'general'), 0.25);
   assert.equal(frac('cannon', 'grenadier'), 0.25);
   ['foot', 'horse', 'archer', 'general', 'grenadier', 'gunner', 'cannon'].forEach(t => assert.ok(TR.dmgPts('cannon', t) < TR.hpMax(t), t + ' survives one ball'));
-  // the same 100-point scale for melee and arrows: foot 1, rider / grenadier 2, General 2 (ADDENDUM 20 judge: melee general 34 → 50)
-  assert.equal(TR.hitsToKill('melee', 'foot'), 1);
-  assert.equal(TR.hitsToKill('melee', 'horse'), 2);
-  assert.equal(TR.hitsToKill('melee', 'grenadier'), 2);
+  // the same 100-point scale for melee and arrows (real-time pass: fights every 2.5 s, so smaller hits): foot 2, rider / grenadier 3,
+  // General 2 (turn mode; real time uses FIGHT.general)
+  assert.equal(TR.hitsToKill('melee', 'foot'), 2);
+  assert.equal(TR.hitsToKill('melee', 'horse'), 3);
+  assert.equal(TR.hitsToKill('melee', 'grenadier'), 3);
   assert.equal(TR.hitsToKill('melee', 'general'), 2);
   assert.equal(TR.hitsToKill('cannon', 'foot'), 2);
   assert.equal(TR.hitsToKill('cannon', 'horse'), 3);
   assert.equal(TR.hitsToKill('cannon', 'general'), 4);
-  assert.equal(TR.hitsToKill('archer', 'foot'), 2);
+  assert.equal(TR.hitsToKill('archer', 'foot'), 5);   // real-time pass: an arrow takes 20 % (arrows every 3 s)
   assert.equal(TR.hpMax('horse'), X.HP.rider); assert.equal(TR.hpMax('general'), X.HP.camp);
   // the General (Camp) starts on the same scale
   assert.equal(fresh(1).camps.p1.hp, 100);
@@ -71,7 +72,7 @@ test('HP model: a footman hit by two balls falls; the damage event carries dmg /
   assert.equal(b.rs.stats.p1.hpCannon, 50);
 });
 
-test('HP model: melee converts hits to HP — a rider survives one hit at half HP, a footman falls to one', () => {
+test('HP model: melee converts hits to HP — a rider survives one hit (DAMAGE.melee.horse % of its HP)', () => {
   const v = firstSeed(1, 200, s => {
     const rs = fresh(s); rs.manual = false;
     only(rs, ['p1:F-L', 'p1:F-R', 'p2:H-L', 'p2:F-L']);
@@ -82,7 +83,8 @@ test('HP model: melee converts hits to HP — a rider survives one hit at half H
   });
   assert.ok(v);
   const c = v.ev.find(e => e.t === 'casualty' && e.id === 'p2:H-L');
-  assert.equal(c.dmg, 50); assert.equal(c.hp, 50); assert.equal(c.hpMax, 100); assert.equal(c.killed, false);
+  const dm = TR.dmgPts('melee', 'horse');
+  assert.equal(c.dmg, dm); assert.equal(c.hp, 100 - dm); assert.equal(c.hpMax, 100); assert.equal(c.killed, false);
 });
 
 // ---------------------------------------------------------------- accuracy
@@ -254,7 +256,7 @@ test('grenadier: engine stats — rider power everywhere, slower than foot, toug
   assert.ok(TR.hitsToKill('melee', 'grenadier') > TR.hitsToKill('melee', 'foot'), 'more HP in melee');
   assert.ok(TR.dmgPts('cannon', 'grenadier') < TR.dmgPts('cannon', 'foot'), 'tougher against cannon');
   assert.ok(X.PRICE.grenadier > X.PRICE.foot && X.PRICE.grenadier <= X.PRICE.foot + 2, 'a bit pricier than foot');
-  assert.ok(X.PRICE_ELIXIR.grenadier > X.PRICE.grenadier);
+  assert.ok(X.PRICE_ELIXIR.grenadier >= X.PRICE.grenadier);   // ADDENDUM 23b: the same number in either currency
   const rs = fresh(10); rs.manual = false;
   const g = TR.unitsOf(rs, 'p1').find(u => u.type === 'grenadier');
   assert.ok(g);
@@ -360,7 +362,7 @@ test('sim CLI: `log <seed> --params file` applies the override and prints a play
 
 test('sim: the fun report has every FUN / COMPETITIVE target row and the owner-pattern checks (tiny n, in-process)', async () => {
   const S = require('../tools/treasure-sim.js');
-  const r = await S.fun(4, 1);
+  const r = await S.fun(2, 1, { perSeat: 1, templates: false });   // fast mode: a loaded host must still finish the suite
   const names = r.rows.map(x => x.metric).join(' | ');
   ['melee fights per match', 'cannon share', 'archer share', 'wipe-outs', 'blowouts', 'General falls', 'fells him first wins', 'lead change',
     'P1 share of decisive, default', 'P1 share of decisive, both deploy', 'warlord v rookie', 'veteran v rookie', 'warlord v veteran',

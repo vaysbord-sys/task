@@ -2,7 +2,8 @@
 /* V8 «Сокровища» / Treasure — the economy (js/treasure.js): two currencies. Gold: looting (a unit inside an owned fort loads up to
    its capacity, heads home and unloads in the home band: purse and banked; a cart loops back to a fort that still has gold) and
    the kill bounty. Elixir: a slow passive trickle at the start of every own turn, capped. Both buy units: buy { unit, pay:
-   'gold' | 'elixir' }; prices keep the order cannon > cart > rider > infantry and elixir prices are dearer; a bought unit is one
+   'gold' | 'elixir' }; prices follow the owner ladder (the same number in both currencies; ADDENDUM 24: a real-time battle buys
+   with elixir only — see the last test); a bought unit is one
    figure (a cannon comes with its two gunners), fresh at home; the unit cap. Carrying units can't attack; a killed carrier drops
    a sack that the other side can pick up. */
 const test = require('node:test');
@@ -108,10 +109,10 @@ test('buying with gold or elixir: the price in that currency, one figure, fresh 
   assert.equal(st.firstLootBuyRound, 1, 'spent more than the start purse');
 });
 
-test('prices: cannon > archer > rider > infantry in both currencies; elixir dearer; bounty values', () => {
-  const order = P => P.cannon > P.archer && P.archer > P.horse && P.horse > P.foot && P.foot >= 1;
+test('prices: the owner ladder (ADDENDUM 23/23b) foot 1 · grenadier 2 · horse 3 · archer 3 · cannon 4, the same in both currencies; bounty values', () => {
+  const order = P => P.cannon > P.archer && P.archer >= P.horse && P.horse > P.grenadier && P.grenadier > P.foot && P.foot >= 1;
   assert.ok(order(X.PRICE)); assert.ok(order(X.PRICE_ELIXIR));
-  TR.TYPES.forEach(t => assert.ok(X.PRICE_ELIXIR[t] > X.PRICE[t], t));
+  TR.TYPES.forEach(t => assert.equal(X.PRICE_ELIXIR[t], X.PRICE[t], t));
   ['foot', 'horse', 'archer', 'gunner', 'cannon'].forEach(k => assert.ok(X.BOUNTY[k] >= 1, 'bounty ' + k));
   assert.ok(X.BOUNTY.cannon >= X.BOUNTY.gunner);
   assert.equal(TR.priceOf('archer', 'gold'), X.PRICE.archer); assert.equal(TR.priceOf('archer', 'elixir'), X.PRICE_ELIXIR.archer);
@@ -128,4 +129,19 @@ test('caps: units (mobile figures a side may buy up to) and cannons', () => {
   while (!why(rs, { kind: 'buy', unit: 'cannon' })) ok(rs, { kind: 'buy', unit: 'cannon' });
   assert.equal(why(rs, { kind: 'buy', unit: 'cannon' }), 'cannonCap');
   assert.equal(TR.unitsOf(rs, 'p1').filter(u => u.type === 'cannon').length, X.CAPS.cannons);
+});
+
+test('ADDENDUM 24: in a real-time battle troops are bought with elixir only (a gold buy → why pay; no pay = elixir)', () => {
+  const rs = TR.create({ seed: 31, rt: true });
+  rs.purse.p1 = 30; rs.elixir.p1 = 5;
+  assert.equal(TR.check(rs, { kind: 'buy', unit: 'foot', pay: 'gold', side: 'p1' }), 'pay');
+  assert.equal(TR.canBuy(rs, 'p2', 'foot', 'gold'), 'pay');
+  assert.equal(TR.canBuy(rs, 'p1', 'foot', 'elixir'), null);
+  const r = TR.apply(rs, { kind: 'buy', unit: 'foot', side: 'p1' });
+  assert.ok(r.ok, r.why);
+  const b = r.events.find(e => e.t === 'buy');
+  assert.equal(b.pay, 'elixir'); assert.equal(rs.purse.p1, 30); assert.equal(rs.elixir.p1, 5 - X.PRICE_ELIXIR.foot);
+  // the knob restores gold buys (comparison runs)
+  X.BUY.gold = true;
+  try { assert.equal(TR.check(rs, { kind: 'buy', unit: 'foot', pay: 'gold', side: 'p1' }), null); } finally { X.BUY.gold = false; }
 });
