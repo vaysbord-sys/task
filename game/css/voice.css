@@ -1,0 +1,67 @@
+/* TIMURAJI · Battle Chess — voice.css: the voice-command chrome of BASH BATTLE (js/voice.js). The mic button sits in the top-right
+ * corner of the field box (44 px tap target, a 38 px glass disc), the live caption is one line centred at the top of the field,
+ * the sheet is a bottom sheet over the battle screen. States on the button: off / asking / listening (pulsing ring) / paused /
+ * denied. */
+.vc{ position:absolute; inset:0; pointer-events:none; z-index:1500; }
+.vc-mic{ position:absolute; top:6px; right:6px; width:44px; height:44px; padding:0; border:0; background:none; pointer-events:auto;
+  display:grid; place-items:center; color:#fff; cursor:pointer; -webkit-tap-highlight-color:transparent; touch-action:manipulation; }
+.vc-mic::before{ content:""; position:absolute; inset:3px; border-radius:50%; background:rgba(14,6,40,.62); box-shadow:0 2px 8px rgba(0,0,0,.35), inset 0 0 0 1.5px rgba(255,255,255,.22);
+  -webkit-backdrop-filter:blur(4px); backdrop-filter:blur(4px); transition:background .16s, box-shadow .16s; }
+.vc-mic svg{ position:relative; opacity:.8; transition:opacity .16s, transform .16s; }
+.vc-mic:active svg{ transform:scale(.9); }
+.vc-mic:focus-visible{ outline:none; }
+.vc-mic:focus-visible::before{ box-shadow:0 0 0 3px var(--orange-hi, #FFA63D); }
+.vc-ring{ position:absolute; inset:3px; border-radius:50%; pointer-events:none; opacity:0; }
+.vc-mic[data-state="off"] svg{ opacity:.72; }
+.vc-mic[data-state="asking"]::before{ background:rgba(124,58,237,.75); }
+.vc-mic[data-state="asking"] svg{ opacity:1; }
+.vc-mic[data-state="listening"]::before{ background:linear-gradient(180deg, #FF8A3D, #F2600C); box-shadow:0 2px 10px rgba(242,96,12,.55), inset 0 0 0 1.5px rgba(255,255,255,.4); }
+.vc-mic[data-state="listening"] svg{ opacity:1; }
+.vc-mic[data-state="listening"] .vc-ring{ opacity:1; box-shadow:0 0 0 0 rgba(255,138,61,.7); animation:vc-pulse 1.4s ease-out infinite; }
+.vc-mic[data-state="paused"]::before{ background:rgba(242,96,12,.45); }
+.vc-mic[data-state="denied"]::before{ background:rgba(14,6,40,.62); box-shadow:inset 0 0 0 1.5px rgba(238,85,68,.9); }
+.vc-mic[data-state="denied"] svg{ opacity:.55; }
+.vc-mic[data-state="denied"]::after{ content:""; position:absolute; width:26px; height:2.5px; border-radius:2px; background:#EE5544; transform:rotate(-45deg); }
+@keyframes vc-pulse{ 0%{ box-shadow:0 0 0 0 rgba(255,138,61,.7); } 100%{ box-shadow:0 0 0 12px rgba(255,138,61,0); } }
+
+/* the live caption: what is being heard (dim) / the order just carried out (bright) — one line at the top of the field */
+.vc-cap{ position:absolute; top:10px; left:50%; transform:translate(-50%, -4px); max-width:calc(100% - 120px); padding:5px 12px; border-radius:999px;
+  background:rgba(14,6,40,.72); color:rgba(255,255,255,.82); font:600 12.5px/1.25 var(--f-ui, system-ui, sans-serif); white-space:nowrap; overflow:hidden;
+  text-overflow:ellipsis; opacity:0; transition:opacity .14s, transform .14s; pointer-events:none; }
+.vc-cap.on{ opacity:1; transform:translate(-50%, 0); }
+.vc-cap[data-kind="heard"]{ font-style:italic; }
+.vc-cap[data-kind="cmd"]{ color:#fff; background:linear-gradient(180deg, rgba(255,138,61,.95), rgba(242,96,12,.95)); font-weight:800; box-shadow:0 3px 10px rgba(0,0,0,.3); }
+.vc-cap[data-kind="miss"]{ color:#fff; background:rgba(238,85,68,.9); }
+
+/* the flash over the commanded flank (a third of the 60 × 100 stage) and on the commanded figures */
+.vc-flash{ position:absolute; top:0; bottom:0; width:33.333%; pointer-events:none; z-index:5; border-radius:10px;
+  background:linear-gradient(180deg, rgba(255,166,61,0) 0%, rgba(255,166,61,.3) 50%, rgba(255,166,61,0) 100%); animation:vc-flash .9s ease-out forwards; }
+.vc-lane-L{ left:0; } .vc-lane-C{ left:33.333%; } .vc-lane-R{ left:66.667%; }
+@keyframes vc-flash{ 0%{ opacity:0; } 18%{ opacity:1; } 100%{ opacity:0; } }
+.tr-u.vc-hit{ filter:drop-shadow(0 0 6px rgba(255,166,61,.95)) brightness(1.12); }
+
+/* the sheet: explainer + «Включить микрофон», or how to allow a blocked microphone */
+.vc-sheet{ position:fixed; inset:0; z-index:4000; display:flex; align-items:flex-end; justify-content:center; background:rgba(15,4,36,.6); pointer-events:auto;
+  animation:vc-fade .16s ease-out; }
+.vc-card{ width:100%; max-width:440px; margin:0 8px calc(8px + env(safe-area-inset-bottom, 0px)); padding:20px 18px 14px; border-radius:24px; color:#fff; text-align:center;
+  background:var(--panel-solid, linear-gradient(180deg, #3A1D8C 0%, #26105C 100%)); box-shadow:0 -8px 30px rgba(0,0,0,.4); animation:vc-up .24s cubic-bezier(.22,1,.36,1); }
+.vc-badge{ width:52px; height:52px; margin:0 auto 8px; border-radius:50%; display:grid; place-items:center; background:linear-gradient(180deg, #FF8A3D, #F2600C);
+  box-shadow:0 4px 14px rgba(242,96,12,.45); }
+.vc-badge svg{ width:26px; height:26px; }
+.vc-h{ margin:0 0 6px; font:800 19px/1.2 var(--f-display, system-ui, sans-serif); }
+.vc-p{ margin:0 0 10px; font:500 14px/1.35 var(--f-ui, system-ui, sans-serif); color:var(--text-2, #D9CCFF); }
+.vc-ex{ list-style:none; margin:0 0 8px; padding:0; display:grid; gap:6px; text-align:left; }
+.vc-ex li{ padding:8px 12px; border-radius:12px; background:rgba(255,255,255,.08); font:700 14px/1.3 var(--f-ui, system-ui, sans-serif); }
+.vc-note{ margin:4px 0 12px; font:500 12.5px/1.3 var(--f-ui, system-ui, sans-serif); color:var(--text-3, #A08FD6); }
+.vc-go{ display:block; width:100%; min-height:52px; border:0; border-radius:16px; color:#fff; cursor:pointer; font:800 17px/1 var(--f-display, system-ui, sans-serif);
+  background:var(--grad-orange, linear-gradient(180deg,#FFB347 0%,#FF7A1A 55%,#F2600C 100%)); box-shadow:0 4px 0 #C44D00; }
+.vc-go:active{ transform:translateY(2px); box-shadow:0 2px 0 #C44D00; }
+.vc-later{ display:block; width:100%; min-height:44px; margin-top:6px; border:0; background:none; color:var(--text-2, #D9CCFF); font:700 15px/1 var(--f-ui, system-ui, sans-serif); cursor:pointer; }
+.vc-fine{ margin:6px 0 0; font:500 11px/1.3 var(--f-ui, system-ui, sans-serif); color:var(--text-3, #A08FD6); }
+@keyframes vc-fade{ from{ opacity:0; } to{ opacity:1; } }
+@keyframes vc-up{ from{ transform:translateY(24px); opacity:.4; } to{ transform:none; opacity:1; } }
+.tr8.desk .vc-mic{ top:8px; right:8px; }
+@media (prefers-reduced-motion: reduce){
+  .vc-mic[data-state="listening"] .vc-ring{ animation:none; box-shadow:0 0 0 4px rgba(255,138,61,.45); }
+  .vc-flash, .vc-sheet, .vc-card{ animation:none; }
+}
