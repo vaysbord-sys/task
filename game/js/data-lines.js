@@ -742,8 +742,140 @@
       ['Mind the furniture!', 'Осторожнее, тут мебель!']]
   };
 
+  // ---------------------------------------------------------------------------------------------------------------
+  // BASH BATTLE (V8): the two Generals' own voice, spoken from their HUD widgets (UI-FIXES #3). Per army, in character,
+  // ironic, historically flavoured; short (RU ≤ 46, EN ≤ 50) so a bubble stays within two lines beside the face.
+  // Events (from the speaker's side): start · kill (we felled one) · loss (we lost one) · bigWon / bigLost (a big melee) ·
+  // gold (gold banked at home) · foeGenFell (their General fell) · ownGenFell (the speaker himself is struck down — his
+  // parting words; the battle goes on, ADDENDUM 19) · clock (time is running out).
+  // ---------------------------------------------------------------------------------------------------------------
+  var TR_GEN_EVENTS = ['start', 'kill', 'loss', 'bigWon', 'bigLost', 'gold', 'foeGenFell', 'ownGenFell', 'clock'];
+  var TR_GEN = {
+    tokugawa: {
+      start: [['Patience. Then a spear. Mostly the spear.', 'Терпение. Потом копьё. В основном копьё.'],
+        ['Sekigahara was harder. And wetter.', 'При Сэкигахаре было труднее. И сырее.'],
+        ['Bow to the enemy. Then attack him.', 'Поклонитесь врагу. Потом атакуйте.']],
+      kill: [['One less. The chronicler sharpens his brush.', 'Минус один. Летописец точит кисть.'],
+        ['A clean cut. The sensei would nod.', 'Чистый удар. Сэнсэй бы кивнул.'],
+        ['Good. Bow politely to the fallen.', 'Хорошо. Вежливо поклонитесь павшему.']],
+      loss: [['We lost one. Lord Ieyasu will sigh.', 'Потеряли бойца. Господин Иэясу вздохнёт.'],
+        ['He fell with honour. And too early.', 'Пал с честью. И слишком рано.'],
+        ['Ashigaru are cheap. Still a pity.', 'Асигару дешёвые. Но всё равно жаль.']],
+      bigWon: [['A real battle! The poets will lie about it.', 'Настоящая сеча! Поэты всё приукрасят.'],
+        ['That fight goes on a folding screen.', 'Эту сечу нарисуют на ширме.'],
+        ['Like Nagashino, only with fewer guns.', 'Как при Нагасино, только пушек меньше.']],
+      bigLost: [['That went badly. Fall back with dignity.', 'Вышло скверно. Отходим с достоинством.'],
+        ['A bad day. Even cherry blossoms fall.', 'Худой день. Сакура тоже опадает.'],
+        ['Note to self: never do that again.', 'Пометка: так больше не делать.']],
+      gold: [['Gold home. The rice merchants rejoice.', 'Золото дома. Рисовые купцы ликуют.'],
+        ['Koban in the chest. Edo will be built.', 'Кобаны в сундуке. Эдо будет построен.'],
+        ['More gold. Lord Ieyasu counts it twice.', 'Ещё золото. Иэясу пересчитает дважды.']],
+      foeGenFell: [['Their general fell! Raise the banners!', 'Их полководец пал! Знамёна выше!'],
+        ['Their commander is down. Their spirit too.', 'Их командир повержен. И их дух тоже.'],
+        ['Their general fell. Now they argue who leads.', 'Их полководец пал. Теперь спорят, кто главный.']],
+      ownGenFell: [['I am hit! Fight on. Without me, apparently.', 'Я ранен! Бейтесь дальше. Видимо, без меня.'],
+        ['Carry me off. Slowly, with dignity.', 'Несите меня. Медленно, с достоинством.'],
+        ['A trifle. Well, a rather large trifle.', 'Пустяк. Ну, довольно крупный пустяк.']],
+      clock: [['The sun is setting. Finish it.', 'Солнце садится. Заканчивайте.'],
+        ['The incense stick is almost gone.', 'Палочка благовоний почти сгорела.'],
+        ['Little time. Even Ieyasu hurries now.', 'Времени мало. Даже Иэясу торопится.']]
+    },
+    maurya: {
+      start: [['Arthashastra, book ten: win.', 'Артхашастра, книга десятая: побеждать.'],
+        ['The elephants are fed. The spies too.', 'Слоны накормлены. Шпионы тоже.'],
+        ['Every move is budgeted. Spend wisely.', 'Каждый ход учтён в смете. Тратьте с умом.']],
+      kill: [['One enemy fewer. As budgeted.', 'Одним врагом меньше. Как по смете.'],
+        ['Excellent. Enter it in the ledger.', 'Превосходно. Внесите в учётную книгу.'],
+        ['The spies report: he is gone.', 'Шпионы докладывают: его больше нет.']],
+      loss: [['A loss. A new tax will cover it.', 'Потеря. Покроем новым налогом.'],
+        ['Regrettable. Hire two more.', 'Досадно. Наймите ещё двоих.'],
+        ['That was an expensive soldier.', 'Это был дорогой воин.']],
+      bigWon: [['A great victory. The treasury purrs.', 'Великая победа. Казна мурлычет.'],
+        ['Alexander turned back from less.', 'Александр поворачивал и от меньшего.'],
+        ['Chapter eleven, verse two. Textbook.', 'Глава одиннадцатая, стих второй. По книге.']],
+      bigLost: [['That was not in the plan. Revise the plan.', 'Этого в плане не было. Правим план.'],
+        ['Unpleasant. The spies will explain.', 'Неприятно. Шпионы объяснят.'],
+        ['We lost a fight, not the war.', 'Проиграли сечу, а не войну.']],
+      gold: [['Gold home. The treasury IS the army.', 'Золото дома. Казна — это и есть войско.'],
+        ['Taxed, counted, locked away.', 'Обложено, сосчитано, под замком.'],
+        ['More gold. Pataliputra applauds.', 'Ещё золото. Паталипутра рукоплещет.']],
+      foeGenFell: [['Their general fell. My spies send regards.', 'Их полководец пал. Шпионы шлют привет.'],
+        ['Cut off the head, the body stumbles.', 'Срежь голову — тело споткнётся.'],
+        ['Their commander is gone. On schedule.', 'Их командир пал. Точно по расписанию.']],
+      ownGenFell: [['I fall… Read book ten. Without me.', 'Я падаю… Читайте книгу десятую. Без меня.'],
+        ['A wound! That was not in the budget!', 'Ранен! Этого нет в смете!'],
+        ['Carry on. Take my notes. Not my purse.', 'Продолжайте. Берите записи. Не кошелёк.']],
+      clock: [['The water clock drips. Hurry.', 'Водяные часы капают. Быстрее.'],
+        ['Time is money. Stop wasting it.', 'Время — деньги. Не тратьте его.'],
+        ['Count the gold and the losses. Quickly.', 'Считайте золото и потери. Быстро.']]
+    },
+    china: {
+      start: [['Sun Tzu said: know your enemy. Hello.', 'Сунь-цзы велел знать врага. Здравствуйте.'],
+        ['I read the stars. They said: attack.', 'Я прочёл звёзды. Они сказали: в атаку.'],
+        ['Thirty-six stratagems. Let us try one.', 'Тридцать шесть стратагем. Начнём с одной.']],
+      kill: [['One down. A wave of the fan.', 'Один повержен. Взмах веером.'],
+        ['As the stars foretold. Roughly.', 'Как предсказали звёзды. Примерно.'],
+        ['Fine. Borrow his arrows too.', 'Отлично. Заберите и его стрелы.']],
+      loss: [['A loss. The stars did hint at it.', 'Потеря. Звёзды на это намекали.'],
+        ['Sad. A poem first, then revenge.', 'Грустно. Сперва стихи, потом месть.'],
+        ['Even at Red Cliffs someone fell.', 'И у Красной скалы кто-то падал.']],
+      bigWon: [['Red Cliffs again, only drier.', 'Опять Красная скала, только суше.'],
+        ['A fine stratagem. Mine, of course.', 'Славная стратагема. Моя, разумеется.'],
+        ['Cao Cao would have fled from this.', 'От такого и Цао Цао бы бежал.']],
+      bigLost: [['The east wind blew the wrong way.', 'Восточный ветер подул не туда.'],
+        ['Flight is stratagem thirty-six.', 'Бегство — тридцать шестая стратагема.'],
+        ['Calm. Open the gates, play the zither.', 'Спокойно. Ворота настежь, играем на цитре.']],
+      gold: [['Gold home. Shu will dine tonight.', 'Золото дома. Шу сегодня поужинает.'],
+        ['Wooden oxen will haul it all.', 'Деревянные быки всё довезут.'],
+        ['The treasury smiles. So do I.', 'Казна улыбается. И я тоже.']],
+      foeGenFell: [['Their general fell. The fan approves.', 'Их полководец пал. Веер одобряет.'],
+        ['Without a head a dragon is a worm.', 'Без головы дракон — просто червяк.'],
+        ['Their commander is down. Now the rest.', 'Их командир повержен. Теперь остальные.']],
+      ownGenFell: [['I fall… Open the third silk bag.', 'Я падаю… Вскройте третий шёлковый мешочек.'],
+        ['The stars warned me. I did not listen.', 'Звёзды предупреждали. Я не послушал.'],
+        ['Go on without me. Mind my fan.', 'Продолжайте без меня. Берегите веер.']],
+      clock: [['The incense is almost ash. Hurry.', 'Благовоние почти истлело. Быстрее.'],
+        ['The east wind waits for no one.', 'Восточный ветер никого не ждёт.'],
+        ['Little time. Fewer poems, more deeds.', 'Времени мало. Меньше стихов, больше дел.']]
+    },
+    _default: {
+      start: [['To your posts. Try to look fierce.', 'По местам. Постарайтесь выглядеть грозно.'],
+        ['A fine day for a battle. Allegedly.', 'Отличный день для битвы. Якобы.'],
+        ['The troops are ready. Mostly.', 'Войска готовы. В основном.']],
+      kill: [['One fewer. Morale is up.', 'Одним меньше. Боевой дух растёт.'],
+        ['Good blow. Do it again.', 'Хороший удар. Повторите.'],
+        ['The enemy is displeased.', 'Враг недоволен.']],
+      loss: [['We lost a good one.', 'Мы потеряли хорошего бойца.'],
+        ['That one was ours.', 'Это был наш.'],
+        ['The troops are unhappy.', 'Войска недовольны.']],
+      bigWon: [['A glorious melee!', 'Славная сеча!'],
+        ['The bards are already writing.', 'Барды уже сочиняют.'],
+        ['Splendid. I will update the ledgers.', 'Превосходно. Обновлю учётные книги.']],
+      bigLost: [['That went badly.', 'Вышло скверно.'],
+        ['Regroup. Quietly.', 'Перестроиться. Тихо.'],
+        ['Let us never speak of this.', 'Об этом лучше не вспоминать.']],
+      gold: [['Gold home. Taxes can wait.', 'Золото дома. Налоги подождут.'],
+        ['The treasury grows.', 'Казна растёт.'],
+        ['More gold. More troops.', 'Ещё золото. Ещё войска.']],
+      foeGenFell: [['Their general fell!', 'Их полководец пал!'],
+        ['Their leader is down. Press on!', 'Их вождь повержен. Вперёд!'],
+        ['Without a head they wobble.', 'Без головы они шатаются.']],
+      ownGenFell: [['I am hit! Fight on!', 'Я ранен! Бейтесь дальше!'],
+        ['Carry on without me.', 'Продолжайте без меня.'],
+        ['Only a flesh wound. A big one.', 'Пустяк, а не рана. Большой.']],
+      clock: [['Time is running out.', 'Время на исходе.'],
+        ['The sun is low. Hurry.', 'Солнце низко. Быстрее.'],
+        ['Little time left.', 'Времени почти не осталось.']]
+    }
+  };
+
   // ------------------------------------------------- helpers ---------------------------------------------------------
   function pair(p) { return { en: p[0], ru: p[1] }; }
+  /** BASH BATTLE: one General voice line (army's own set, `_default` otherwise); '' for an unknown event */
+  function trGen(army, event, seed, lang) {
+    var set = ((TR_GEN[army] || TR_GEN._default)[event]) || [];
+    return set.length ? txt(pair(set[hash(seed) % set.length]), lang) : '';
+  }
   /** V8 Treasure: one event line as a string (event ∈ TR_EVENTS; seed picks the option); '' for an unknown event */
   function trSay(event, seed, lang) {
     var set = TREASURE[event] || [];
@@ -791,5 +923,5 @@
   return { lines: { KINDS: KINDS, EVENTS: EVENTS, LIMITS: LIMITS, HERO: HERO, CLASS: CLASS, GENERAL: GENERAL,
                     hero: hero, hasHero: hasHero, pick: pick, general: general, say: say, hash: hash,
                     TALK: TALK, TALK_KINDS: TALK_KINDS, TALK_MAX: TALK_MAX, talk: talk,
-                    TREASURE: TREASURE, TR_EVENTS: TR_EVENTS, trSay: trSay } };
+                    TREASURE: TREASURE, TR_EVENTS: TR_EVENTS, trSay: trSay, TR_GEN: TR_GEN, TR_GEN_EVENTS: TR_GEN_EVENTS, trGen: trGen } };
 });

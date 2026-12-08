@@ -349,9 +349,12 @@ test('V8 HUD r4: top = ☰ + two General widgets (face, kills, Camp, elixir drop
   assert.ok(/\.kills\) \|\| 0/.test(js) && /S\.ds\.stats \|\| rs\.stats/.test(js), 'kills read from the stats');
   assert.ok(!/tr-gold-top/.test(js) && !/S\.goldTop/.test(js), 'gold is not on top');
   assert.ok(/dropsSvg\(/.test(js) && /'tr-elixir-top'/.test(js), 'elixir droplets up top');
+  // UI-FIXES #9: five BIG droplets, each worth 2 elixir (half-filled for an odd amount)
   const d = X.dropsSvg(3, 10);
-  assert.equal((d.match(/0\.6Z"/g) || []).length, 10, 'ten droplets');
-  assert.equal((d.match(/#D46CFF/g) || []).length, 3, 'three filled');
+  assert.equal((d.match(/class="tr-drop/g) || []).length, 5, 'five droplets for cap 10');
+  assert.equal((d.match(/class="tr-drop full"/g) || []).length, 1, '3 elixir = one full droplet');
+  assert.equal((d.match(/class="tr-drop half"/g) || []).length, 1, '… and one half droplet');
+  assert.equal((X.dropsSvg(10, 10).match(/class="tr-drop full"/g) || []).length, 5, 'full purse = five full droplets');
   // the Generals' quips hang under their widgets
   assert.ok(/function genSay\(/.test(js) && /genSay\(gen, gt\)/.test(js) && /genSay\(FOE, t/.test(js), 'General quips anchored to the widgets');
   assert.ok(/\.tr-gsay\{/.test(css) && /\.tr-gen\{/.test(css), 'widgets + bubbles styled');
@@ -361,4 +364,53 @@ test('V8 HUD r4: top = ☰ + two General widgets (face, kills, Camp, elixir drop
   assert.ok(/'tr-wallet'/.test(js) && /\.tr-wallet\{/.test(css), 'wallet strip');
   assert.ok(/function measureTiles\(/.test(js) && /S\.tileWH\.w/.test(js), 'buy tiles drawn at the real widget size');
   assert.ok(/grid-template-columns:repeat\(4, minmax\(0, 1fr\)\) minmax\(0, 1\.22fr\)/.test(css), '4 buy widgets + a wider End turn in one row');
+});
+
+test('UI-FIXES #1: only figures that truly cannot act are spent; an ordered one stays re-orderable; the toast names the type budget', () => {
+  const rs = mk(7);
+  rs.manual = true;
+  const horses = rs.units.filter(u => u.side === 'p1' && u.type === 'horse');
+  assert.ok(horses.length >= 2 && K.BUDGET.move.horse === 1);
+  horses.forEach(u => assert.equal(X.spentWhy(rs, u), null, u.id + ' ready at the start'));
+  const r = TR.apply(rs, { kind: 'order', ids: [horses[0].id], to: { x: horses[0].x, y: horses[0].y + 200 } });
+  assert.ok(r.ok, 'order ' + r.why);
+  assert.equal(X.spentWhy(rs, horses[0]), null, 'the ordered rider may be re-ordered: not dimmed (its end marker shows)');
+  horses.slice(1).forEach(u => assert.equal(X.spentWhy(rs, u), 'budget', u.id + ' — the rider budget is used'));
+  const foot = rs.units.find(u => u.side === 'p1' && u.type === 'foot');
+  assert.equal(X.spentWhy(rs, foot), null, 'other types keep their budget (no false «no actions left»)');
+  assert.equal(X.spentText(horses[1], 'budget'), RU['tr.spent.horse'].replace('{n}', '1'));
+  assert.ok(/Всадник уже ходил — 1 за ход/.test(X.spentText(horses[1], 'budget')));
+  for (const t of ['horse', 'foot', 'archer']) { assert.ok(EN['tr.spent.' + t] && RU['tr.spent.' + t] && !/[A-Za-z]/.test(RU['tr.spent.' + t].replace(/\{n\}/g, '')), t); assert.ok(RU['tr.gc.used.' + t]); }
+  const js = read('js/ui-treasure.js'), css = read('css/treasure.css');
+  assert.ok(/end: 'dot', quiet: !only\[u\.id\]/.test(js), 'every own standing order draws its path + end dot');
+  assert.ok(/\.tr-u\.spent \.tr-u-art\{ filter:saturate\(0\) brightness\(\.8\); opacity:\.9;/.test(css), 'spent = grey, not ghostly');
+});
+
+test('UI-FIXES #3: every army\'s General has his own short voice for every battle event; bubbles lie over the top bar beside the face', () => {
+  const L = require('../js/data-lines.js').lines;
+  for (const a of Object.keys(K.CULTURE).concat(['_default'])) {
+    for (const ev of L.TR_GEN_EVENTS) {
+      const set = L.TR_GEN[a][ev];
+      assert.ok(set && set.length >= 3, a + ' ' + ev);
+      set.forEach(([en, ru]) => { assert.ok(en.length <= 50 && ru.length <= 46, a + ' ' + ev + ': ' + ru); assert.ok(!/[A-Za-z]/.test(ru), 'RU without Latin: ' + ru); });
+    }
+    assert.ok(L.trGen(a, 'start', 7, 'ru'));
+  }
+  const js = read('js/ui-treasure.js'), css = read('css/treasure.css');
+  for (const ev of ['start', 'kill', 'loss', 'bigWon', 'bigLost', 'gold', 'ownGenFell', 'foeGenFell', 'clock']) assert.ok(js.includes("'" + ev + "'"), 'the screen voices ' + ev);
+  assert.ok(/genSay\(ME, text, ms \|\| 3400, 2/.test(js), 'coach hints are spoken by your General');
+  assert.ok(/\.tr-gsay\{ position:absolute; top:50%; left:46px;/.test(css), 'the bubble sits over the bar, beside the face — not under the widget over the army');
+  assert.ok(/-webkit-line-clamp:2/.test(css), 'two lines at most');
+});
+
+test('UI-FIXES #2/#6: the gun group carries ONE flag (the gunner\'s); the gunner has a linstock; the cannon tile frames the gun', () => {
+  const A = require('../js/art-treasure.js').art8;
+  assert.ok(!/tr8-headflag/.test(A.token({ type: 'cannon', side: 'p1', army: 'tokugawa', gunner: false })), 'no flag on a gun drawn without its gunner');
+  assert.ok(/tr8-headflag/.test(A.token({ type: 'foot', side: 'p1', army: 'tokugawa', crewman: true })) && /tr8-linstock/.test(A.token({ type: 'foot', side: 'p1', crewman: true })), 'the gunner: flag + linstock');
+  assert.ok(!/tr8-linstock/.test(A.token({ type: 'foot', side: 'p1' })), 'a plain footman has none');
+  const g = TR.unit(mk(5), 'p1:G-L'); if (g) assert.equal(X.tokenOpts(g).crewman, true);
+  const t = A.buyTile({ type: 'cannon', side: 'p1', army: 'tokugawa', name: 'X', gold: 8, elixir: 10, w: 68, h: 102 });
+  const m = /translate\(([-\d.]+) ([-\d.]+)\) scale\(([\d.]+)\)/.exec(t);
+  assert.ok(m && +m[3] * 38 >= 68 * 0.6, 'the gun spans ≥ 60 % of the tile width');
+  assert.ok(/tr8-linstock/.test(t), 'the tile gunner holds his linstock');
 });
