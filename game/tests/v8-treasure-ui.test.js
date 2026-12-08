@@ -114,18 +114,24 @@ test('V8 UI 5: token options — gunners as infantry with their art, an archer a
   const svg = BASE.art8 ? BASE.art8.token(og) : null; void svg;
 });
 
-test('V8 UI 6: shop rows — a tap pays gold when it can, elixir when gold is short, nothing when both are short', () => {
+test('V8 UI 6 (ADDENDUM 24): shop rows — troops cost elixir only: a tap pays elixir when it is enough, nothing otherwise; gold never pays', () => {
   const rs = mk(5);
-  rs.purse.p1 = 10; rs.elixir.p1 = 0;
+  rs.purse.p1 = 999; rs.elixir.p1 = 0;
   let r = X.shopRows(rs, 'p1');
   assert.deepEqual(r.map(x => x.unit).sort(), ['archer', 'cannon', 'foot', 'grenadier', 'horse']);
-  assert.equal(r.find(x => x.unit === 'foot').pay, 'gold');
-  rs.purse.p1 = 0; rs.elixir.p1 = K.PRICE_ELIXIR.horse;
+  assert.ok(r.every(x => x.pay === null && x.why === 'elixir'), 'a full purse buys nothing: gold is the treasure');
+  rs.elixir.p1 = K.PRICE_ELIXIR.horse;
   r = X.shopRows(rs, 'p1');
   assert.equal(r.find(x => x.unit === 'horse').pay, 'elixir');
-  assert.equal(r.find(x => x.unit === 'cannon').pay, null);
-  assert.equal(r.find(x => x.unit === 'cannon').why, 'gold');
-  r.forEach(x => { assert.equal(typeof x.price, 'number'); assert.equal(typeof x.priceElixir, 'number'); assert.ok(x.priceElixir > x.price, 'elixir is the rarer route'); });
+  if (K.PRICE_ELIXIR.cannon > K.PRICE_ELIXIR.horse) { assert.equal(r.find(x => x.unit === 'cannon').pay, null); assert.equal(r.find(x => x.unit === 'cannon').why, 'elixir'); }
+  r.forEach(x => { assert.equal(typeof x.priceElixir, 'number'); assert.ok(x.pay === null || x.pay === 'elixir'); });
+  // the card shows the elixir price only (no gold chip), the buy sheet has no gold button, the wallet calls gold «Казна»
+  const tile = require(path.join(ROOT, 'js/art-treasure.js')).art8.buyTile({ type: 'foot', side: 'p1', gold: null, elixir: 1, w: 72, h: 100 });
+  assert.ok(/tr8-elx-only/.test(tile), 'an elixir-only card');
+  const js = fs.readFileSync(path.join(ROOT, 'js/ui-treasure.js'), 'utf8');
+  assert.ok(!/'tr-pay-gold-'/.test(js) && !/buy\(t, S && S\.sel\.wing, 'gold'\)/.test(js), 'no gold pay path');
+  assert.ok(/pay: 'elixir', x: cell\.x/.test(js), 'the engine buy pays elixir');
+  assert.equal(BASE.i18n.DICT.ru['tr.treasure'], 'Казна');
 });
 
 test('V8 UI 7: fightView — both d20 faces and totals, the defender bonus includes the terrain; camp / gate ids map to display ids', () => {
@@ -212,7 +218,7 @@ test('V8 UI 11: wiring — index.html loads the art + screen scripts and both CS
   assert.ok(!/dashed|stroke-dasharray/.test(css), 'no dashed lines');
   assert.ok(/\.tr8\.match/.test(css), 'overrides the shared .match padding');
   const js = read('js/ui-treasure.js');
-  for (const id of ['tr-end', 'tr-wing-', 'tr-buy-', 'tr-buy-sheet', 'tr-pay-gold-', 'tr-pay-elixir-', 'tr-aim', 'tr-odds-p', 'tr-howto']) assert.ok(js.includes(id), 'testid ' + id);
+  for (const id of ['tr-end', 'tr-wing-', 'tr-buy-', 'tr-buy-sheet', 'tr-pay-elixir-', 'tr-aim', 'tr-odds-p', 'tr-howto']) assert.ok(js.includes(id), 'testid ' + id);
   // ADDENDUM 21/22: a fight rolls small d20 dice ON THE FIELD beside each fighter — never a centred blocking panel
   assert.ok(/function fieldDice\(e, fv\)/.test(js) && /'tr-fdie-'/.test(js) && !/BC\.d20\.create\(/.test(js) && !/'div\.tr-duel/.test(js), 'fights roll on the field');
   assert.ok(/\.tr-fdie\{/.test(css) && !/\.tr-duel\{/.test(css), 'the field dice are styled; the duel panel is gone');
@@ -311,7 +317,10 @@ test('V8 BASH BATTLE: one manual mode — renamed, wing toggle gone, action-budg
   assert.equal(RU['play.treasure'], 'BASH BATTLE');
   assert.ok(/BASH BATTLE/.test(EN['tr.howto.title']) && /BASH BATTLE/.test(RU['tr.howto.title']), 'how-to title carries the brand');
   // the wing segmented control is not in the command bar; ADDENDUM 22: no «End turn» in battle — the elixir bar takes its place
-  assert.ok(/S\.shopRow\.appendChild\(S\.elxW\)/.test(js) && !/S\.shopRow\.appendChild\(S\.endB\)/.test(js), 'the elixir bar = the far-right widget of the one widget row');
+  assert.ok(!/S\.shopRow\.appendChild\(S\.elxW\)/.test(js) && !/S\.shopRow\.appendChild\(S\.endB\)/.test(js), 'owner: the 5 fighter cards fill the row (no elixir / End widget in it)');
+  assert.ok(/S\.wallet = h\('button\.tr-wallet'[^\n]*S\.elxEl, S\.goldEl\)/.test(js) && /c\.appendChild\(S\.row1\); c\.appendChild\(S\.wallet\)/.test(js), 'the slim elixir + Казна line sits UNDER the cards');
+  assert.ok(/\.tr-elxw\{[^}]*height:7px/.test(css) && /repeating-linear-gradient\(90deg[^)]*var\(--cap/.test(css) && /scaleX\(/.test(js), 'a thin elixir bar, one segment per elixir, filling by scaleX');
+  assert.ok(/'tr-flanks'/.test(js) && /\.tr-flanks:empty\{ display:none; \}/.test(css) && /\.tr-flanks\{[^}]*repeat\(3,/.test(css), 'a reserved slot for the 3 flank commands');
   assert.ok(!/function endTurn\(/.test(js) && !/kind: 'endTurn' \}\)\.events/.test(js.slice(0, js.indexOf('var ENG = {'))), 'no turn machinery on the screen (outside the engine adapter)');
   assert.ok(!/S\.wingRow/.test(js) && !/S\.row2 = /.test(js), 'no wing row / second row in the command bar');
   // ADDENDUM 17: the action-budget chip strip is gone — the budget reads on the board (spent figures dimmed)
@@ -351,7 +360,7 @@ test('V8 HUD r4: top = ☰ + two General widgets (face, kills, Camp, elixir drop
   // bottom: the wallet strip (gold + elixir, opens the buy sheet) and the tiles drawn at their measured size
   assert.ok(/'tr-wallet'/.test(js) && /\.tr-wallet\{/.test(css), 'wallet strip');
   assert.ok(/function measureTiles\(/.test(js) && /S\.tileWH\.w/.test(js), 'buy tiles drawn at the real widget size');
-  assert.ok(/grid-template-columns:repeat\(var\(--n, 5\), minmax\(0, 1fr\)\) minmax\(0, 1\.22fr\)/.test(css) && /S\.shopRow\.style\.setProperty\('--n', String\(SHOP\.length\)\)/.test(js), 'every buy card (5 with the grenadier) + the wider elixir bar in one row');
+  assert.ok(/grid-template-columns:repeat\(var\(--n, 5\), minmax\(0, 1fr\)\); gap/.test(css) && /S\.shopRow\.style\.setProperty\('--n', String\(SHOP\.length\)\)/.test(js), 'owner: every buy card (5 with the grenadier) across the full row');
 });
 
 test('UI-FIXES #3: every army\'s General has his own short voice for every battle event; bubbles lie over the top bar beside the face', () => {

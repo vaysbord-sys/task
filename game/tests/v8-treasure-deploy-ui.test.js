@@ -227,7 +227,8 @@ test('V8 live UI 1 (ADDENDUM 22): real time — no turn timer, no End widget; th
     assert.equal(M.S.phase, 'live'); assert.ok(M.S.raf, 'the requestAnimationFrame loop runs');
     assert.equal(M.S.clk.turn, undefined, 'no turn timer');
     assert.ok(!M.q('[data-testid="tr-shop"] [data-testid="tr-end"]'), 'no «End turn» widget in battle');
-    assert.ok(M.q('[data-testid="tr-shop"] [data-testid="tr-elxw"]'), 'the elixir bar in its place');
+    assert.ok(!M.q('[data-testid="tr-shop"] [data-testid="tr-elxw"]'), 'owner: the 5 cards take the whole row (no elixir widget among them)');
+    assert.ok(M.q('[data-testid="tr-wallet"] [data-testid="tr-elxw"]'), 'the thin elixir bar sits in the slim line under the cards');
     assert.ok(!M.q('.tr-end-bar.on'), 'no turn bar');
     assert.ok(!M.q('.tr-turn-w'), 'no «whose turn» line under the clock');
     M.clock.add(800); M.clock.add(800);
@@ -250,26 +251,48 @@ test('V8 live UI 1 (ADDENDUM 22): real time — no turn timer, no End widget; th
   } finally { M.done(); }
 });
 
-test('V8 live UI 2 (ADDENDUM 22): the loop ticks the engine with the real dt (big gaps clamped), never while hidden; the enemy thinks on its own', async () => {
+test('V8 live UI 2 (ADDENDUM 22): the loop ticks the engine (TR.step) with the real dt (big gaps clamped), never while hidden; the enemy plans every AI.thinkMs of BATTLE time', async () => {
   const steps = [], seen = [];
-  const tr = Object.assign({}, TR, { step(rs, ms) { steps.push(ms); return []; } });
-  const M = mount({ deploy: false, tr, ai: { think(rs, side) { seen.push(side); return []; } } });
+  // a real-time engine stand-in: step advances the battle clock rs.t like the engine does
+  const tr = Object.assign({}, TR, { step(rs, ms) { steps.push(ms); rs.t = (rs.t || 0) + ms; return []; } });
+  const ai = { plan(rs, side, lvl) { seen.push({ side, t: rs.t, lvl }); return []; }, thinkMs: (lvl) => (lvl === 'veteran' ? 1000 : 500) };
+  const M = mount({ deploy: false, tr, ai });
   try {
     assert.equal(M.S.rt, true, 'a real-time engine is detected (step)');
+    assert.equal(M.X.ENG.pulse, undefined, 'no turn-engine pulse stand-in any more');
+    assert.equal(M.X.ENG.thinkMs(), 1000, 'the think period comes from AI.thinkMs(level)');
     M.clock.add(100);
     assert.deepEqual(steps, [100], 'tick called with the frame dt');
     M.clock.add(10); assert.equal(steps.length, 1, 'tiny slices accumulate');
     M.clock.add(30); assert.equal(steps[1], 40, 'then go in one tick');
     M.clock.add(5000); assert.ok(steps[2] <= M.X.RT0.maxTickMs, 'a long gap is clamped: ' + steps[2]);
-    M.dom.setHidden(true); const n = steps.length;
+    M.dom.setHidden(true); const n = steps.length, a0 = seen.length;
     for (let i = 0; i < 10; i++) M.clock.add(500);
-    assert.equal(steps.length, n, 'no tick while hidden');
+    assert.equal(steps.length, n, 'no tick while hidden'); assert.equal(seen.length, a0, 'no AI while hidden');
     M.dom.setHidden(false);
-    for (let i = 0; i < 4; i++) M.clock.add(500);
-    assert.ok(seen.length >= 1 && seen.every(s => s === 'p2'), 'the enemy decides in real time (AI.think)');
-    // the frames themselves drive it: a frame with time passed ticks
+    const t0 = M.rs.t, s0 = seen.length;
+    for (let i = 0; i < 60; i++) M.clock.add(100);                 // 6 s of battle time
+    const calls = seen.slice(s0);
+    assert.ok(calls.length >= 5 && calls.length <= 7, 'about one plan per second of battle time: ' + calls.length + ' in ' + (M.rs.t - t0) + ' ms');
+    assert.ok(calls.every(c => c.side === 'p2' && c.lvl === 'veteran'), 'the enemy side at its level');
+    for (let i = 1; i < calls.length; i++) assert.ok(calls[i].t - calls[i - 1].t >= 1000, 'spaced by thinkMs of battle time');
+    // the frames themselves drive it: a frame with no time passed does not tick
     const k = steps.length; M.clock.now(); await new Promise(r => setTimeout(r, 5));
     assert.equal(steps.length, k, 'no time passed, no tick');
+  } finally { M.done(); }
+});
+
+test('V8 live UI 2b (ADDENDUM 22): with the real engine the battle clock rs.t follows the real dt and the real AI plans in battle time', () => {
+  let plans = 0;
+  const AIr = BASE.aitreasure || (BASE.ai && BASE.ai.treasure);
+  const ai = Object.assign({}, AIr, { plan(rs, side, lvl) { plans++; return AIr.plan(rs, side, lvl); } });
+  const M = mount({ deploy: false, ai });
+  try {
+    const t0 = M.rs.t || 0;
+    for (let i = 0; i < 40; i++) M.clock.add(100);                 // 4 s
+    assert.ok(Math.abs((M.rs.t - t0) - 4000) <= 300, 'rs.t advanced with the real dt: ' + (M.rs.t - t0));
+    const every = AIr.thinkMs('veteran');
+    assert.ok(plans >= Math.floor(4000 / every) - 1 && plans <= Math.ceil(4000 / every) + 1, 'AI.plan every thinkMs(veteran) = ' + every + ' ms: ' + plans);
   } finally { M.done(); }
 });
 
@@ -298,7 +321,7 @@ test('V8 live UI 4 (ADDENDUM 22): a card dragged onto your rows lights the zone 
   const tr = Object.assign({}, TR, { apply(rs, inp) { if (inp && inp.kind === 'buy') inputs.push(inp); return TR.apply(rs, inp); } });
   const M = mount({ deploy: false, tr });
   try {
-    M.rs.purse.p1 = 99; M.S.ds = TR.clone(M.rs); M.X.renderAll();
+    M.rs.elixir.p1 = 10; M.S.ds = TR.clone(M.rs); M.X.renderAll();   // ADDENDUM 24: troops cost elixir only
     const tile = M.q('[data-testid="tr-buy-foot"]'); assert.ok(tile);
     const c = TR.deployCells(M.rs, 'p1').filter(c => c.free).sort((a, b) => b.y - a.y)[0]; assert.ok(c, 'a free cell');
     const p = M.X.px(c.x, c.y), lift = 40, top = 60;
@@ -311,10 +334,10 @@ test('V8 live UI 4 (ADDENDUM 22): a card dragged onto your rows lights the zone 
     assert.ok(/tr-cell hover ok/.test(dep.innerHTML), 'the cell under the finger shows green');
     M.dom.document.dispatchEvent({ type: 'pointerup', clientX: p.x, clientY: p.y + top + lift, pointerId: 3 });
     assert.equal(inputs.length, 1, 'one buy');
-    assert.equal(inputs[0].unit, 'foot'); assert.equal(inputs[0].x, c.x); assert.equal(inputs[0].y, c.y); assert.ok(inputs[0].pay);
+    assert.equal(inputs[0].unit, 'foot'); assert.equal(inputs[0].x, c.x); assert.equal(inputs[0].y, c.y); assert.equal(inputs[0].pay, 'elixir', 'paid with elixir');
     assert.ok(!dep.classList.contains('on'), 'the zone goes dark after the drop');
     // tap the card, then tap a cell
-    M.rs.purse.p1 = 99; M.S.ds = TR.clone(M.rs); M.X.renderAll();
+    M.rs.elixir.p1 = 10; M.S.ds = TR.clone(M.rs); M.X.renderAll();
     M.X.tapTile('archer');
     assert.equal(M.S.buySel, 'archer'); assert.equal(M.q('[data-testid="tr-buy-archer"]').getAttribute('aria-pressed'), 'true');
     assert.ok(dep.classList.contains('armed'), 'the zone waits for the square');
@@ -326,7 +349,7 @@ test('V8 live UI 4 (ADDENDUM 22): a card dragged onto your rows lights the zone 
     M.X.tapTile('foot'); M.X.tapGround(300, 500);
     assert.equal(M.S.buySel, null); assert.equal(inputs.length, 2, 'no buy off your rows');
     // a card you cannot pay for: refused with the reason, nothing armed
-    M.rs.purse.p1 = 0; M.rs.elixir.p1 = 0; M.S.ds = TR.clone(M.rs); M.X.renderAll();
+    M.rs.purse.p1 = 999; M.rs.elixir.p1 = 0; M.S.ds = TR.clone(M.rs); M.X.renderAll();   // gold is never spent
     M.X.tapTile('cannon');
     assert.equal(M.S.buySel, null); assert.ok(M.q('[data-testid="tr-buy-cannon"]').classList.contains('nope'), 'the card shakes: not affordable');
   } finally { M.done(); }
@@ -449,5 +472,172 @@ test('V8 score UI 2: a fallen General — the banner, the routed units run off, 
     assert.equal(TR.score(M.rs, 'p1').points.general, 10);
     M.S.ds = TR.clone(M.rs); M.X.renderAll();
     assert.equal(M.q('[data-testid="tr-pts-p1"]').textContent, String(TR.score(M.rs, 'p1').total));
+  } finally { M.done(); }
+});
+
+// ---------------------------------------------------------------- ADDENDUM 16 / 22 polish: the power meter, reload rings, clutter
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+function aimSetup(o) {
+  const fires = [], holds = [];
+  const tr = Object.assign({}, TR, {
+    apply(rs, inp) { if (inp && inp.kind === 'fire') fires.push(inp); return TR.apply(rs, inp); },
+    holdFire(rs, id, on) { holds.push([id, on]); }
+  });
+  const M = mount(Object.assign({ deploy: false, tr }, o || {}));
+  const c = M.rs.units.find(u => u.side === 'p1' && u.type === (o && o.type || 'cannon'));
+  const foe = M.rs.units.find(u => u.side === 'p2' && u.type === 'foot');
+  foe.x = c.x; foe.y = c.y + 200;                                    // in range, short of the forts
+  M.S.ds = TR.clone(M.rs); M.X.renderAll();
+  const D = M.S.dom[c.id], F = M.S.dom[foe.id];
+  // press the cannon where it is drawn; aim at the target's engine spot (the reticle snaps to engine points)
+  const fp = M.X.px(foe.x, foe.y), d = { cx: D.cx, cy: D.cy, size: D.size }, fd = { cx: fp.x, cy: fp.y, size: F.size };
+  return { M, c, foe, d, fd, fires, holds };
+}
+
+test('ADDENDUM 16 power meter: long-press a cannon → aim; drag onto a target (locks, %); pull down → the meter sweeps; release on green → fire with q ≈ 1', async () => {
+  const { M, c, foe, d, fd, fires, holds } = aimSetup();
+  try {
+    const U = M.X.UIK(), lift = U.aimLift * Math.max(0.8, M.S.k || 1);
+    M.X.ptr.down(d.cx, d.cy - d.size * 0.14);
+    assert.equal(M.S.ptr.mode, 'down', 'a press first');
+    await sleep(U.aimHoldMs + 80);
+    assert.equal(M.S.ptr.mode, 'aim', 'the long-press enters aim mode');
+    assert.ok(M.q('[data-testid="tr-meter"]'), 'the meter shows beside the weapon');
+    assert.deepEqual(holds[0], [c.id, true], 'its automatic fire is held while aiming (engine holdFire)');
+    // onto the target: the reticle sits above the finger
+    M.X.ptr.move(fd.cx, fd.cy + lift);
+    assert.equal(M.S.aim.lock && M.S.aim.lock.target, foe.id, 'the target under the reticle locks');
+    const pMid = TR.shotOdds(M.rs, c.id, foe.id).p;
+    assert.equal(M.S.aimL.getAttribute('data-p'), String(pMid), 'the chance shown = shotOdds at the middle release');
+    // pull straight down: charge
+    M.X.ptr.move(fd.cx + 3, fd.cy + lift + U.chargePx + 6);
+    assert.equal(M.S.aim.phase, 'charge', 'pulling down charges'); assert.equal(M.S.aim.lock.target, foe.id, 'the lock holds');
+    // the needle on green
+    const g = U.meterGreen; M.S.aim.t0 = M.clock.now() - U.meterMs * (g[0] + g[1]) / 2;
+    M.X.ptr.move(fd.cx + 3, fd.cy + lift + U.chargePx + 8);
+    M.X.ptr.up(fd.cx + 3, fd.cy + lift + U.chargePx + 8);
+    assert.equal(fires.length, 1, 'one fire input');
+    assert.equal(fires[0].cannon, c.id); assert.equal(fires[0].target, foe.id);
+    assert.ok(fires[0].q >= 0.95 && fires[0].q <= 1, 'green → q ≈ 1: ' + fires[0].q);
+    assert.deepEqual(holds[holds.length - 1], [c.id, false], 'the hold is released');
+    assert.ok(!M.q('[data-testid="tr-meter"]'), 'the meter is gone');
+    // the reload ring now runs on the cannon
+    M.S.ds = TR.clone(M.rs); M.X.renderAll();
+    const rl = M.q('[data-testid="tr-rl-' + c.id + '"]');
+    assert.ok(rl && !rl.classList.contains('ready'), 'a reload ring that is not full');
+    assert.ok(M.X.reloadFrac(c.id) < 1, 'reloading');
+  } finally { M.done(); }
+});
+
+test('ADDENDUM 16 power meter: the zones (yellow → green → red, q peaks on green, never above 1); no charge = no shot; a quick drag is still the command', async () => {
+  const U = BASE.data.TREASURE_V8 && true;
+  void U;
+  const { M, c, fd, fires } = aimSetup({ type: 'archer' });
+  try {
+    const K = M.X.UIK(), g = K.meterGreen, at = M.X.meterAt;
+    assert.equal(at(0.05).zone, 'y'); assert.equal(at((g[0] + g[1]) / 2).zone, 'g'); assert.equal(at(0.95).zone, 'r');
+    assert.ok(at((g[0] + g[1]) / 2).q === 1 && at(g[0]).q >= 0.85 && at(0.05).q < 0.4 && at(0.97).q < 0.25, 'q by zone');
+    for (let v = 0; v < 1; v += 0.01) { const q = at(v).q; assert.ok(q >= 0 && q <= 1, 'q in [0,1] at ' + v); }
+    // an archer aims too (the engine takes {kind:'fire'} from archers): long-press, target, let go WITHOUT pulling down
+    const d = M.S.dom[c.id], lift = K.aimLift * Math.max(0.8, M.S.k || 1);
+    M.X.ptr.down(d.cx, d.cy - d.size * 0.14); await sleep(K.aimHoldMs + 80);
+    assert.equal(M.S.ptr.mode, 'aim', 'archer aim mode');
+    M.X.ptr.move(fd.cx, fd.cy + lift); M.X.ptr.up(fd.cx, fd.cy + lift);
+    assert.equal(fires.length, 0, 'no charge, no shot');
+    assert.ok(M.log.toasts.some(t => /Потяни вниз/.test(t)), 'it says to pull down');
+    // a quick drag from the same figure = the move / attack command, never aim
+    M.X.ptr.down(d.cx, d.cy - d.size * 0.14);
+    M.X.ptr.move(d.cx + 30, d.cy - 40);
+    assert.equal(M.S.ptr.mode, 'drag', 'a quick drag commands');
+    await sleep(K.aimHoldMs + 60);
+    assert.equal(M.S.ptr.mode, 'drag', 'and stays a command');
+    M.X.ptr.up(d.cx + 30, d.cy - 40);
+    assert.ok(!M.S.aim, 'no aim');
+  } finally { M.done(); }
+});
+
+test('Real-time clutter: small short shot tags (the roll only on your manual shot), no coin flyer for a bounty, chatter gated per side, the deployment hint stays in the deployment', async () => {
+  const M = mount({ deploy: false });
+  try {
+    const c = M.rs.units.find(u => u.side === 'p2' && u.type === 'cannon'), me = M.rs.units.find(u => u.side === 'p1' && u.type === 'foot');
+    M.X.rtEvents([{ t: 'fire', cannon: c.id, weapon: 'cannon', target: me.id, d: 300, p: 50, roll: 70, hit: false, auto: true }]);
+    await sleep(120);
+    const st = M.q('[data-testid="tr-stamp"]');
+    assert.ok(st, 'a shot tag'); assert.ok(!st.classList.contains('mine') && !st.querySelector('small'), 'an automatic shot: the word only');
+    // a bounty: one small «+N», no coin flying to the wallet
+    const foe = M.rs.units.find(u => u.side === 'p2' && u.type === 'foot');
+    M.X.rtEvents([{ t: 'bounty', side: 'p1', gold: 3, kind: 'foot', n: 1, from: foe.id, purse: 99 }]);
+    assert.ok(!M.dom.document.querySelector('.tr-coin'), 'no coin flyer');
+    assert.ok(M.q('.tr-float.mini'), 'a small +N');
+    // chatter: one line per General per sayGapMs
+    assert.equal(M.X.UIK().sayGapMs, 8000);
+    M.S.gq = []; M.S.gNow = null; M.S.gLast1 = 0; M.S.gSpoke = {};
+    assert.equal(M.X.genSay('p2', 'one', 1000, 1), true);
+    M.S.gNow = null; M.S.gq = []; M.S.gLast1 = 0;
+    assert.equal(M.X.genSay('p2', 'two', 1000, 1), false, 'the same General again too soon');
+    M.clock.add(8100); M.S.gNow = null; M.S.gq = []; M.S.gLast1 = 0;
+    assert.equal(M.X.genSay('p2', 'three', 1000, 1), true, 'after the gap');
+  } finally { M.done(); }
+  const D = mount({ deploy: true });
+  try {
+    D.X.genSay('p1', 'hint', 4200, 3, 'dephint'); D.X.genSay('p1', 'set', 2600, 2, 'depall');
+    D.X.auto();
+    await D.X.go();
+    await settle(D);
+    assert.ok(!(D.S.gq || []).some(r => r.key === 'dephint' || r.key === 'depall'), 'no deployment line queued into the battle');
+    assert.ok(!D.S.gNow || (D.S.gNow.key !== 'dephint' && D.S.gNow.key !== 'depall'), 'none showing');
+  } finally { D.done(); }
+});
+
+test('Owner: the capturer\'s face pops up in the castle / fort window; a change of hands swaps it (old face ducks)', async () => {
+  const M = mount({ deploy: false });
+  try {
+    const me = M.rs.units.find(u => u.side === 'p1' && u.type === 'foot'), foe = M.rs.units.find(u => u.side === 'p2' && u.type === 'horse');
+    const isl = M.rs.islands.find(i => i.id === 'w');
+    assert.ok(!M.q('[data-testid="tr-win-w"]'), 'no face while nobody holds the fort');
+    // owner: the window is BUILT INTO the building (field svg), dark and empty while nobody holds it — no frame floating on top
+    const gw0 = M.S.ground.innerHTML;
+    assert.ok((gw0.match(/class="tr8-win[" ]/g) || []).length >= 3, 'the castle and both forts draw their own window');
+    assert.ok(!/tr8-win-p1|tr8-win-p2/.test(gw0), 'empty windows (no holder colour) at the start');
+    // the engine changes hands; the screen plays the capture event
+    isl.owner = 'p1'; M.S.ds = TR.clone(M.rs);
+    M.X.rtEvents([{ t: 'capture', island: 'w', side: 'p1', by: me.id, fight: false }]);
+    const w1 = M.q('[data-testid="tr-win-w"]');
+    assert.ok(w1, 'a window face on the captured fort'); assert.equal(w1.getAttribute('data-side'), 'p1');
+    assert.equal(w1.getAttribute('data-key'), me.id, 'the face of the figure that took it');
+    const want = BASE.art8 ? null : null; void want;
+    const A8 = require(path.join(ROOT, 'js/art-treasure.js')).art8;
+    const art1 = /data-art="([^"]*)"/.exec(A8.peek({ type: me.type, art: me.art ? 'assets/cut/' + me.art + '.webp' : null, army: 'tokugawa', slot: me.slot, side: 'p1' }))[1];
+    assert.equal(w1.getAttribute('data-art'), art1, 'cropped from the capturer\'s own cutout: ' + art1);
+    const fh = w1.querySelector('.tr-win-face').innerHTML; assert.ok(/tr8-peek/.test(fh) && /<image /.test(fh), 'the face art');
+    assert.ok(!w1.classList.contains('big') && M.dom.document.querySelectorAll('.tr-win').length === 1, 'a small fort: a small window, one element');
+    // the face box lies exactly over the building's window (field svg units × s / 10), the frame turns the holder's colour
+    const g = A8.winGeom(M.S.ds.islands.find(i => i.id === 'w')), k = M.S.s / 10;
+    assert.ok(Math.abs(parseFloat(w1.style.width) - g.w * k) < 0.2 && Math.abs(parseFloat(w1.style.height) - g.h * k) < 0.2, 'the window size: ' + w1.style.width + ' × ' + w1.style.height);
+    const tm = /translate\(([-\d.]+)px,\s*([-\d.]+)px\)/.exec(w1.style.transform);
+    assert.ok(tm && Math.abs(+tm[1] - g.x * k) < 0.2 && Math.abs(+tm[2] - g.y * k) < 0.2, 'placed on the window: ' + w1.style.transform);
+    assert.ok(/tr8-win tr8-win-p1/.test(M.S.ground.innerHTML), 'the built-in window frame takes the holder\'s colour');
+    // nothing over the face: the planted capture flag stands on the roof, above the window
+    const fl = /tr8-flagplant tr8-p1" transform="translate\(([-\d.]+) ([-\d.]+)\)/.exec([...M.dom.document.querySelectorAll('.tr-fxsvg')].map(e => e.innerHTML).join(''));
+    assert.ok(fl && +fl[2] < g.y, 'the capture flag is planted above the window (flag foot y ' + (fl && fl[2]) + ' < window top ' + g.y.toFixed(1) + ')');
+    // the tower clearly rises above the window: the castle / fort window is a small part of the building
+    const gb = A8.winGeom(M.S.ds.islands.find(i => i.id === 'big'));
+    assert.ok(gb.big && gb.w > g.w && gb.w < 26 && g.w < 22, 'castle window ' + gb.w.toFixed(1) + ' > fort window ' + g.w.toFixed(1) + ', both small');
+    // the enemy takes it back: the old face ducks, the new one pops up
+    isl.owner = 'p2'; M.S.ds = TR.clone(M.rs);
+    M.X.rtEvents([{ t: 'capture', island: 'w', side: 'p2', by: foe.id, fight: true }]);
+    assert.ok(w1.classList.contains('out'), 'the old face ducks');
+    const w2 = [...M.dom.document.querySelectorAll('[data-testid="tr-win-w"]')].find(e => !e.classList.contains('out'));
+    assert.ok(w2 && w2 !== w1, 'a new face'); assert.equal(w2.getAttribute('data-side'), 'p2'); assert.equal(w2.getAttribute('data-key'), foe.id);
+    await sleep(10);
+    // the big castle gets the bigger window; without a named figure the army's General looks out
+    const big = M.rs.islands.find(i => i.id === 'big'); big.owner = 'p1'; M.S.ds = TR.clone(M.rs);
+    M.X.rtEvents([{ t: 'capture', island: 'big', side: 'p1', by: null }]);
+    const wb = M.q('[data-testid="tr-win-big"]');
+    assert.ok(wb && wb.classList.contains('big') && wb.getAttribute('data-key') === 'gen', 'the castle: a big window with the General');
+    const css = require('fs').readFileSync(path.join(ROOT, 'css/treasure.css'), 'utf8');
+    assert.ok(/@keyframes tr-peek-in\{[^}]*translateY/.test(css) && /prefers-reduced-motion: reduce\)\{ \.tr-win-face/.test(css), 'transform-only pop, reduced motion respected');
+    const winRule = /\.tr-win\{[^}]*\}/.exec(css)[0];
+    assert.ok(!/box-shadow|border:/.test(winRule), 'no separate frame on the face box (the frame is the building\'s own, thin)');
   } finally { M.done(); }
 });

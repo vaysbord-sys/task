@@ -415,8 +415,28 @@
   }
   /* the big castle (3/4 view) centred on (cx, cy): back towers + wall, a pagoda keep, the front wall with the gate, two
      front towers, the owner's flag on the keep, gold piles in front of the gate; a sand path runs down to the south ramp */
+  /* owner: the window of the castle keep / the fort's hut — built into the building, dark (empty) while nobody holds it, its
+     thin frame in the holder's colour; the UI shows the capturer's face INSIDE it (an HTML box clipped to the same arch).
+     Buildings are drawn a bit bigger (BLD.k, scaled about their foot) so the tower clearly rises above the window.
+     Geometry in building units: x0 / top / w / h of the window box from the building origin; piv = the scale pivot below it. */
+  var BLD = { big: { k: 1.3, piv: 18, x0: -8.5, top: -40, w: 17, h: 21 }, fort: { k: 1.25, piv: 14, x0: -7.5, top: -30, w: 15, h: 17 } };
+  function bldWrap(cx, cyb, B) { return '<g class="tr8-bld" transform="translate(' + f(cx) + ' ' + f(cyb + B.piv) + ') scale(' + B.k + ') translate(' + f(-cx) + ' ' + f(-(cyb + B.piv)) + ')">'; }
+  function winShape(x, yt, w, h, own) {
+    var r = w / 2, sd = sideOf(own), held = sd === 'p1' || sd === 'p2', id = uid('w');
+    var d = 'M' + f(x) + ' ' + f(yt + h) + 'V' + f(yt + r) + 'A' + f(r) + ' ' + f(r) + ' 0 0 1 ' + f(x + w) + ' ' + f(yt + r) + 'V' + f(yt + h) + 'Z';
+    return '<g class="tr8-win' + (held ? ' tr8-win-' + sd : '') + '"><defs><linearGradient id="' + id + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#140C07"/><stop offset="1" stop-color="#3A2818"/></linearGradient></defs>' +
+      '<path d="' + d + '" fill="url(#' + id + ')" stroke="' + (held ? pal(sd).c : T.stoneSh) + '" stroke-width="' + (held ? 1.3 : 1) + '" class="tr8-win-in"/>' +
+      '<rect x="' + f(x - 1.5) + '" y="' + f(yt + h - 0.4) + '" width="' + f(w + 3) + '" height="2.6" rx="0.8" fill="' + T.stoneTop + '" class="tr8-stone-top"/></g>';
+  }
+  /** winGeom(isl) → the building window's box in FIELD svg units { x, y, w, h } (top-left), after the building's scale. The UI
+   *  maps it to stage px (× s / 10) and lays the face box exactly over it. */
+  function winGeom(isl) {
+    var big = isl.id === 'big' || isl.r >= 70, B = big ? BLD.big : BLD.fort;
+    var cx = XS(isl.x), cyb = Y(isl.y) + (big ? 10 : 12), py = cyb + B.piv;
+    return { x: cx + B.k * B.x0, y: py + B.k * (cyb + B.top - py), w: B.k * B.w, h: B.k * B.h, big: big };
+  }
   function castle(cx, cy, own, lvl, rampY) {
-    var s = '<g class="tr8-castle">', X = function (v) { return cx + v; }, Yc = function (v) { return cy + v; };
+    var s = '<g class="tr8-castle">' + bldWrap(cx, cy, BLD.big), X = function (v) { return cx + v; }, Yc = function (v) { return cy + v; };
     if (rampY != null) s += '<path d="M' + f(X(-10)) + ' ' + f(Yc(14)) + 'L' + f(X(10)) + ' ' + f(Yc(14)) + 'L' + f(cx + 14) + ' ' + f(rampY - 9) + 'L' + f(cx - 14) + ' ' + f(rampY - 9) + 'Z" fill="' + T.sand + '" class="tr8-sand"/>';
     s += '<ellipse cx="' + f(cx) + '" cy="' + f(Yc(18)) + '" rx="56" ry="9" fill="' + INK + '" opacity=".16"/>';
     s += towerC(X(-38), Yc(-22), 17, 24, 15) + towerC(X(38), Yc(-22), 17, 24, 15);
@@ -424,9 +444,9 @@
     s += '<rect x="' + f(X(-38)) + '" y="' + f(Yc(-20)) + '" width="76" height="18" fill="' + T.sand + '" class="tr8-sand"/>';
     s += '<rect x="' + f(X(-42)) + '" y="' + f(Yc(-34)) + '" width="7" height="32" fill="' + T.stoneTop + '" class="tr8-stone-top"/><rect x="' + f(X(35)) + '" y="' + f(Yc(-34)) + '" width="7" height="32" fill="' + T.stoneTop + '" class="tr8-stone-top"/>';
     // the keep: body, lower roof, upper storey, top roof
-    s += '<rect x="' + f(X(-16)) + '" y="' + f(Yc(-48)) + '" width="32" height="34" fill="' + T.stone + '" class="tr8-stone"/>' +
-      '<rect x="' + f(X(6)) + '" y="' + f(Yc(-48)) + '" width="10" height="34" fill="' + T.stoneSh + '" class="tr8-stone-sh"/>' +
-      '<path d="M' + f(X(-9)) + ' ' + f(Yc(-24)) + 'v-6a2.2 2.2 0 0 1 4.4 0v6ZM' + f(X(4.6)) + ' ' + f(Yc(-24)) + 'v-6a2.2 2.2 0 0 1 4.4 0v6Z" fill="' + T.open + '" class="tr8-open"/>' +
+    s += '<rect x="' + f(X(-18)) + '" y="' + f(Yc(-48)) + '" width="36" height="34" fill="' + T.stone + '" class="tr8-stone"/>' +
+      '<rect x="' + f(X(8)) + '" y="' + f(Yc(-48)) + '" width="10" height="34" fill="' + T.stoneSh + '" class="tr8-stone-sh"/>' +
+      winShape(X(BLD.big.x0), Yc(BLD.big.top), BLD.big.w, BLD.big.h, own) +
       '<path d="M' + f(X(-26)) + ' ' + f(Yc(-45)) + 'Q' + f(X(-20)) + ' ' + f(Yc(-47)) + ' ' + f(X(-18)) + ' ' + f(Yc(-56)) + 'H' + f(X(18)) + 'Q' + f(X(20)) + ' ' + f(Yc(-47)) + ' ' + f(X(26)) + ' ' + f(Yc(-45)) + 'Z" fill="' + T.roof + '" class="tr8-roof"/>' +
       '<path d="M' + f(cx) + ' ' + f(Yc(-45.6)) + 'H' + f(X(26)) + 'Q' + f(X(20)) + ' ' + f(Yc(-47)) + ' ' + f(X(18)) + ' ' + f(Yc(-56)) + 'H' + f(cx) + 'Z" fill="' + T.roofSh + '" class="tr8-roof-sh"/>' +
       '<rect x="' + f(X(-10)) + '" y="' + f(Yc(-63)) + '" width="20" height="8" fill="' + T.stone + '" class="tr8-stone"/><rect x="' + f(X(4)) + '" y="' + f(Yc(-63)) + '" width="6" height="8" fill="' + T.stoneSh + '" class="tr8-stone-sh"/>' +
@@ -440,11 +460,11 @@
       '<path d="M' + f(cx) + ' ' + f(Yc(0.5)) + 'V' + f(Yc(15)) + '" stroke="' + T.open + '" stroke-width="1.2" class="tr8-open-s"/>';
     s += towerC(X(-45), Yc(18), 22, 32, 19) + towerC(X(45), Yc(18), 22, 32, 19);
     s += goldPile(X(-27), Yc(30), lvl >= 1 ? Math.min(lvl, 2) : 0, 1) + goldPile(X(27), Yc(31), lvl >= 2 ? lvl - 1 : 0, 1);
-    return s + '</g>';
+    return s + '</g></g>';
   }
   /* small fort: a curved wooden palisade, a watchtower with a roof, the owner's flag, gold by level */
   function fort(cx, cy, own, lvl, rampY) {
-    var s = '<g class="tr8-fort">', st = '', sh = '', x;
+    var s = '<g class="tr8-fort">' + bldWrap(cx, cy, BLD.fort), st = '', sh = '', x, B = BLD.fort;
     if (rampY != null) s += '<path d="M' + f(cx - 7) + ' ' + f(cy + 12) + 'L' + f(cx + 7) + ' ' + f(cy + 12) + 'L' + f(cx + 11) + ' ' + f(rampY - 9) + 'L' + f(cx - 11) + ' ' + f(rampY - 9) + 'Z" fill="' + T.sand + '" class="tr8-sand"/>';
     s += '<ellipse cx="' + f(cx) + '" cy="' + f(cy + 14) + '" rx="36" ry="7" fill="' + INK + '" opacity=".16"/>';
     for (x = -32; x <= 32; x += 6.4) {
@@ -456,15 +476,15 @@
     // watchtower: legs, brace, cabin, roof (kept low so the north gate guards stand clear of it)
     s += '<path d="M' + f(cx - 10) + ' ' + f(cy + 12) + 'V' + f(cy - 10) + 'M' + f(cx + 10) + ' ' + f(cy + 12) + 'V' + f(cy - 10) + '" stroke="' + T.woodDk + '" stroke-width="4" stroke-linecap="round" class="tr8-wood-dk"/>' +
       '<path d="M' + f(cx - 10) + ' ' + f(cy + 9) + 'L' + f(cx + 10) + ' ' + f(cy - 6) + 'M' + f(cx + 10) + ' ' + f(cy + 9) + 'L' + f(cx - 10) + ' ' + f(cy - 6) + '" stroke="' + T.woodDk + '" stroke-width="2" class="tr8-wood-dk"/>' +
-      '<rect x="' + f(cx - 14) + '" y="' + f(cy - 27) + '" width="28" height="17" rx="1.5" fill="' + T.woodHi + '" class="tr8-wood-hi"/>' +
-      '<rect x="' + f(cx + 5) + '" y="' + f(cy - 27) + '" width="9" height="17" fill="' + T.wood + '" class="tr8-wood"/>' +
-      '<rect x="' + f(cx - 15.5) + '" y="' + f(cy - 13) + '" width="31" height="3.4" rx="1.2" fill="' + T.woodSh + '" class="tr8-wood-sh"/>' +
-      '<rect x="' + f(cx - 6) + '" y="' + f(cy - 24) + '" width="9" height="6.5" rx="1" fill="' + T.open + '" class="tr8-open"/>' +
-      '<path d="M' + f(cx - 20) + ' ' + f(cy - 25) + 'L' + f(cx) + ' ' + f(cy - 41) + 'L' + f(cx + 20) + ' ' + f(cy - 25) + 'Z" fill="' + T.roof + '" class="tr8-roof"/>' +
-      '<path d="M' + f(cx) + ' ' + f(cy - 25) + 'L' + f(cx) + ' ' + f(cy - 41) + 'L' + f(cx + 20) + ' ' + f(cy - 25) + 'Z" fill="' + T.roofSh + '" class="tr8-roof-sh"/>';
-    s += flagShape(cx, cy - 40, own, 0.5, 'tr8-fort-flag');
+      '<rect x="' + f(cx - 15) + '" y="' + f(cy - 34) + '" width="30" height="24" rx="1.5" fill="' + T.woodHi + '" class="tr8-wood-hi"/>' +
+      '<rect x="' + f(cx + 7) + '" y="' + f(cy - 34) + '" width="8" height="24" fill="' + T.wood + '" class="tr8-wood"/>' +
+      winShape(cx + B.x0, cy + B.top, B.w, B.h, own) +
+      '<rect x="' + f(cx - 16.5) + '" y="' + f(cy - 11) + '" width="33" height="3.4" rx="1.2" fill="' + T.woodSh + '" class="tr8-wood-sh"/>' +
+      '<path d="M' + f(cx - 21) + ' ' + f(cy - 32) + 'L' + f(cx) + ' ' + f(cy - 48) + 'L' + f(cx + 21) + ' ' + f(cy - 32) + 'Z" fill="' + T.roof + '" class="tr8-roof"/>' +
+      '<path d="M' + f(cx) + ' ' + f(cy - 32) + 'L' + f(cx) + ' ' + f(cy - 48) + 'L' + f(cx + 21) + ' ' + f(cy - 32) + 'Z" fill="' + T.roofSh + '" class="tr8-roof-sh"/>';
+    s += flagShape(cx, cy - 47, own, 0.5, 'tr8-fort-flag');
     s += goldPile(cx - 22, cy + 18, lvl >= 1 ? Math.min(lvl, 2) : 0, 0.9) + (lvl >= 3 ? goldPile(cx + 22, cy + 19, 1, 0.8) : '');
-    return s + '</g>';
+    return s + '</g></g>';
   }
 
   /* where the General figure stands on its Camp (engine coords), for a General token of SIZE.general·k px: the figures are
@@ -1036,8 +1056,19 @@
       s += '<rect x="0" y="' + f(topH - capH) + '" width="' + f(w) + '" height="' + f(capH) + '" fill="#0A0C18" opacity=".6"/>' +
         txt(w / 2, topH - capH / 2 + fs * 0.36, fs, '#F2EEFF', o.name, { ls: '.01em' });
     }
+    // OWNER-FIX-2 ADDENDUM 24: gold: null → an elixir-only band (purple, a drop + the price, centred) — troops cost elixir only
+    var band = '<path d="M0 ' + topH + 'H' + f(w) + 'V' + f(h - rr) + 'Q' + f(w) + ' ' + f(h) + ' ' + f(w - rr) + ' ' + f(h) + 'H' + rr + 'Q0 ' + f(h) + ' 0 ' + f(h - rr) + 'Z"';
+    if (o.gold === null && o.elixir != null) {
+      var bE = uid('bt'), ys = bandH * 0.66, yb = topH + bandH / 2, dw = ys * 0.62, tw = String(o.elixir).length * ys * 0.6, x0 = w / 2 - (dw + 3 + tw) / 2, dh = ys * 0.86;
+      s = s.replace('</defs>', '<linearGradient id="' + bE + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#C46BFF"/><stop offset=".5" stop-color="#9A3FE0"/><stop offset="1" stop-color="#6A1FB0"/></linearGradient></defs>');
+      s += band + ' fill="url(#' + bE + ')"/><rect x="0" y="' + f(topH) + '" width="' + f(w) + '" height="1.6" fill="#FFFFFF" opacity=".4"/>' +
+        '<path d="M' + f(x0 + dw / 2) + ' ' + f(yb - dh / 2) + 'q' + f(dw * 0.5) + ' ' + f(dh * 0.5) + ' ' + f(dw * 0.5) + ' ' + f(dh * 0.68) + 'a' + f(dw / 2) + ' ' + f(dw / 2) + ' 0 0 1 -' + f(dw) + ' 0q0 -' + f(dh * 0.18) + ' ' + f(dw * 0.5) + ' -' + f(dh * 0.68) + 'z" fill="#F4D4FF"/>' +
+        txt(x0 + dw + 3, yb + ys * 0.36, ys, '#FFFFFF', o.elixir, { anchor: 'start' });
+      if (locked) s += '<path d="M0 ' + rr + 'Q0 0 ' + rr + ' 0H' + f(w - rr) + 'Q' + w + ' 0 ' + w + ' ' + rr + 'V' + f(h - rr) + 'Q' + w + ' ' + h + ' ' + f(w - rr) + ' ' + h + 'H' + rr + 'Q0 ' + h + ' 0 ' + f(h - rr) + 'Z" fill="#10121C" opacity=".52"/>';
+      return svg(w, h, '0 0 ' + f(w) + ' ' + f(h), 'tr8-svg tr8-buytile tr8-elx-only tr8-' + side + (locked ? ' is-locked' : ''), s, (o.label ? ' role="img" aria-label="' + esc(o.label) + '"' : ' aria-hidden="true"'));
+    }
     // the price band: gold (coin + price) on the left, the elixir price as a small purple chip on the right
-    s += '<path d="M0 ' + topH + 'H' + f(w) + 'V' + f(h - rr) + 'Q' + f(w) + ' ' + f(h) + ' ' + f(w - rr) + ' ' + f(h) + 'H' + rr + 'Q0 ' + f(h) + ' 0 ' + f(h - rr) + 'Z" fill="url(#' + bid + ')"/>' +
+    s += band + ' fill="url(#' + bid + ')"/>' +
       '<rect x="0" y="' + f(topH) + '" width="' + f(w) + '" height="1.6" fill="#FFFFFF" opacity=".4"/>';
     var by = topH + bandH / 2, cr = bandH * 0.29, gs = bandH * 0.64, hasE = o.elixir != null;
     var gx = hasE ? w * 0.08 + cr : w / 2 - cr - gs * 0.18;
@@ -1105,6 +1136,23 @@
     return svg(s, s, '0 0 ' + f(s) + ' ' + f(s), 'tr8-svg tr8-portrait tr8-' + side, inner, ' aria-hidden="true"');
   }
 
+  /** peek(o) → PIXEL '<svg>' the capturer's FACE for a castle / fort window: head + shoulders cropped from the cutout (CROP head
+   *  data, like portrait) over a dark window interior; the UI frames it (an arched team-colour window) and pops it up. The p2 face
+   *  looks left. o = { art | army + slot | type, side, size } */
+  function peek(o) {
+    o = o || {};
+    var s = Math.max(14, num(o.size, 30)), side = sideOf(o.side || 'p1');
+    var src = o.type ? unitArt({ type: o.type, art: o.art, army: o.army, slot: o.slot }) : (o.art ? artSrc(o) : unitArt({ type: 'general', army: o.army, slot: o.slot || 'K' }));
+    // a cutout without measured head data would show a torso: the army's General looks out instead
+    if (!CROP[artName(src)] && o.army) src = unitArt({ type: 'general', army: o.army, slot: 'K' });
+    var c = CROP[artName(src)] || DEF_CROP;
+    var hh = s * 0.74, H = hh / c[4], W = H * c[0] / c[1], cx = s / 2, cy = s * 0.5, flip = side === 'p2';
+    var x = cx - c[2] * W, y = cy - c[3] * H;
+    var t = flip ? ' transform="translate(' + f(2 * cx) + ' 0) scale(-1 1)"' : '';
+    var inner = '<image href="' + esc(src) + '" x="' + f(x) + '" y="' + f(y) + '" width="' + f(W) + '" height="' + f(H) + '" preserveAspectRatio="none"' + t + '/>';
+    return svg(s, s, '0 0 ' + f(s) + ' ' + f(s), 'tr8-svg tr8-peek tr8-' + side, inner, ' aria-hidden="true" data-art="' + esc(artName(src)) + '"');
+  }
+
   /* ------------------------------------------------------------------ helpers for the UI */
   function setBase(b) { base = b == null ? '' : String(b); return base; }
   function getBase() { return base; }
@@ -1126,7 +1174,7 @@
     field: field, island: island, camp: camp, path: path, rings: rings, aim: aim, reticle: reticle, impact: impact, ball: ball, flag: flag, overlay: overlay,
     // pixel space
     token: token, guard: guard, figure: figure, cart: cartArt, cannon: cannonArt, horse: horseArt, goldChip: goldChip, sack: sack, chest: chest, pile: pile,
-    ring: ring, badge: badge, cursor: cursor, coinFly: coinFly, stamp: stamp, banner: banner, shopIcon: shopIcon, buyTile: buyTile, portrait: portrait,
+    ring: ring, badge: badge, cursor: cursor, coinFly: coinFly, stamp: stamp, banner: banner, shopIcon: shopIcon, buyTile: buyTile, portrait: portrait, peek: peek, winGeom: winGeom,
     // helpers
     artFor: artFor, unitArt: unitArt, riderArt: riderArt, footArt: footArt, campSpot: campSpot, culture: cultureOf, setBase: setBase, getBase: getBase, el: el, toPx: toPx, Y: Y, setAspect: setAspect, aspect: function () { return AX; }, accColor: accColor, goldLevel: goldLevel
   };

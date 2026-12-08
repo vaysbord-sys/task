@@ -1577,17 +1577,17 @@
     ['tr.card.guards', 'Island guards: {n}', 'Стражей у ворот: {n}'],
     ['tr.card.squad', 'Squad', 'Отряд'],
     ['tr.coach.wing', 'Drag a soldier onto a foe, a fort or the ground', 'Тяни бойца на врага, на крепость или на землю'],
-    ['tr.coach.cannon', 'Hold a cannon, pull back, release', 'Держи пушку, оттяни назад, отпусти'],
+    ['tr.coach.cannon', 'Hold a cannon or an archer to aim', 'Держи пушку или лучника, чтобы прицелиться'],
     ['tr.coach.contact', 'Your squad can strike! Drag it onto the enemy', 'Твой отряд может ударить! Перетащи его на врага'],
     ['tr.coach.gold', 'The gold walks home by itself. Guard the carrier', 'Золото само идёт домой. Прикрой носильщика'],
     ['tr.coach.shop', 'Drag a card onto your rows to send troops', 'Тяни карточку на свои ряды, там встанет боец'],
-    ['tr.idle', 'Move a unit or press End turn', 'Передвинь бойца или нажми «Конец хода»'],
+    ['tr.idle', 'Drag a soldier, or hold a cannon to aim', 'Тяни бойца или держи пушку, чтобы прицелиться'],
     ['tr.reject.turn', 'Not your turn', 'Сейчас не твой ход'],
     ['tr.reject.over', 'The battle is over', 'Бой окончен'],
     ['tr.reject.unit', 'Not your troop', 'Это не твой отряд'],
     ['tr.reject.fresh', 'New troops wait one turn', 'Новые ждут один ход'],
     ['tr.reject.fired', 'This cannon has fired', 'Эта пушка уже стреляла'],
-    ['tr.reject.reload', 'Reloading: next turn', 'Перезарядка: в следующий ход'],
+    ['tr.reject.reload', 'Reloading', 'Перезарядка'],
     ['tr.reject.moved', 'A moving cannon can\'t fire', 'Пушка на ходу не стреляет'],
     ['tr.reject.range', 'Out of range', 'Не достаёт'],
     ['tr.reject.target', 'Not a target', 'Это не цель'],
@@ -1707,7 +1707,7 @@
     ['tr.howto.title', 'How to play BASH BATTLE', 'Как играть в BASH BATTLE'],
     ['tr.howto.1', 'Troops march up their own flank by themselves.', 'Бойцы сами идут вперёд по своему флангу.'],
     ['tr.howto.2', 'Walk into a castle: the gold rides home.', 'Зайди в замок: золото едет домой.'],
-    ['tr.howto.3', 'Gold and elixir buy troops: drag a card onto your rows.', 'Золото и эликсир — на войска: тяни карточку на свои ряды.'],
+    ['tr.howto.3', 'Elixir buys troops. Gold is treasure: it scores.', 'Эликсир — на войска. Золото — казна и очки.'],
     ['tr.howto.4', 'Cannons and archers shoot by themselves.', 'Пушки и лучники стреляют сами.'],
     ['tr.howto.5', 'Drag a fighter onto a foe: attack. Onto ground: hold.', 'Тяни бойца на врага — атака, на землю — стоять.'],
     ['tr.howto.6', 'Win: wipe out the enemy, or lead on points (gold + kills + the General) when the clock runs out.', 'Победа: уничтожь всё войско врага или веди по очкам (золото + победы + генерал), когда выйдет время.'],
@@ -1732,9 +1732,9 @@
     ['tr.fortDown', 'The fort is rubble', 'Форт разрушен'],
     ['tr.blocked', 'The ball hits the fort', 'Ядро попало в форт'],
     ['tr.info.cart', '4 lives · 4 inside', '4 жизни · 4 бойца'],
-    ['tr.info.cannon', 'Fires every 2nd turn', 'Бьёт через ход'],
+    ['tr.info.cannon', 'Long range · slow reload', 'Бьёт далеко · долго заряжается'],
     ['tr.need', 'costs {g} gold or {e} elixir', 'цена {g} золота или {e} эликсира'],
-    ['tr.shop.note', 'Gold comes from islands and kills. Elixir trickles in: +1 a turn.', 'Золото — с островов и за победы. Эликсир капает сам: +1 за ход.'],
+    ['tr.shop.note', 'Troops cost elixir: it fills by itself. Gold is the treasure: it scores and goes home.', 'Войска — за эликсир: он копится сам. Золото — казна: очки и добыча домой.'],
     ['tr.buyGold', 'Buy for {n} gold', 'Купить за {n} золота'],
     ['tr.buyElixir', 'Buy for {n} elixir', 'Купить за {n} эликсира'],
     ['tr.vs', 'vs', 'против'],
@@ -1797,7 +1797,18 @@
     ['tr.gc.used.archer', 'The archer has gone. The rest wait a turn', 'Лучник отходил. Остальные — в следующий ход'],
     ['tr.pl.enter', 'Take the castle', 'Занять замок'],
     ['tr.campLives', 'Camp lives — the General\'s', 'Жизни Ставки — жизни полководца'],
-    ['tr.ghostTip', 'The enemy\'s last moves', 'Последние ходы врага']
+    ['tr.ghostTip', 'The enemy\'s last moves', 'Последние ходы врага'],
+    // real-time polish: the refusal of «В бой!» with figures still in the hand, the real-time coaching line, the power meter
+    ['tr.reject.hand', 'Place your whole army', 'Расставь всё войско'],
+    ['tr.coach.rt', 'Troops march on their own. Drag one to command it', 'Войска идут сами. Тяни бойца, чтобы дать приказ'],
+    ['tr.coach.aim', 'Drag onto a target, pull down, let go on green', 'Веди на цель, потяни вниз, отпусти на зелёном'],
+    ['tr.aim.pull', 'Pull down to charge', 'Потяни вниз для заряда'],
+    ['tr.aim.reload', 'Reloading', 'Перезарядка'],
+    ['tr.aim.perfect', 'Perfect!', 'Точно!'],
+    // ADDENDUM 24: gold is the treasure (it scores and goes home), never spent in battle
+    ['tr.treasure', 'Treasure', 'Казна'],
+    // owner: the reserved row for the 3 flank commands (built next)
+    ['tr.flanks', 'Flank orders', 'Приказы флангам']
   ]);
   // ===== /V8 treasure =====
   // ------------------------------------------------------------------ language state

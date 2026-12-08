@@ -188,12 +188,16 @@ button.tr-pill:active{ transform:scale(.96); }
 
 /* the shot, the stamp, the floating numbers, the coin flyer */
 .tr-ball{ position:absolute; left:-6px; top:-6px; width:12px; height:12px; border-radius:50%; background:radial-gradient(circle at 35% 35%, #8C9096, #23262B 60%); box-shadow:0 2px 3px rgba(0,0,0,.4); z-index:3; }
-.tr-stamp{ position:absolute; left:0; top:0; z-index:4; pointer-events:none; display:flex; flex-direction:column; align-items:center; }
-.tr-stamp{ animation:tr-stamp .95s var(--ease-out, ease-out) forwards; }
-.tr-stamp b{ font:900 20px/1 var(--f-display); padding:6px 12px 7px; border-radius:12px; background:#fff; color:#1B6B34; box-shadow:0 6px 14px rgba(0,0,0,.25); letter-spacing:.03em; }
-.tr-stamp.miss b{ color:#8A3A2E; background:#FFF4F1; }
-.tr-stamp small{ margin-top:3px; font:800 11px/1 var(--f-ui); color:#fff; opacity:.85; text-shadow:0 1px 2px rgba(0,0,0,.5); }
-@keyframes tr-stamp{ 0%{ opacity:0; translate:-50% -30%; scale:1.4; } 16%{ opacity:1; translate:-50% -50%; scale:1; } 80%{ opacity:1; translate:-50% -50%; } 100%{ opacity:0; translate:-50% -70%; } }
+/* real time: shots land every second or two — the word is a small tag right over the target, gone in ~0.7 s (your manual
+   shot: a size up, with the chance and the roll, ~1 s). Positioned by transform (no layout); the animation uses translate/scale */
+.tr-stamp{ position:absolute; left:0; top:0; z-index:4; pointer-events:none; display:flex; flex-direction:column; align-items:center; will-change:transform, opacity; }
+.tr-stamp{ animation:tr-stamp .7s var(--ease-out, ease-out) forwards; }
+.tr-stamp b{ font:900 11px/1 var(--f-display); padding:3px 6px; border-radius:7px; background:rgba(255,255,255,.94); color:#1B6B34; box-shadow:0 2px 5px rgba(0,0,0,.22); letter-spacing:.03em; }
+.tr-stamp.miss b{ color:#8A3A2E; background:rgba(255,244,241,.9); }
+.tr-stamp.mine{ animation-duration:1.05s; }
+.tr-stamp.mine b{ font-size:14px; padding:4px 8px 5px; border-radius:9px; }
+.tr-stamp small{ margin-top:2px; font:800 10px/1 var(--f-ui); color:#fff; opacity:.9; text-shadow:0 1px 2px rgba(0,0,0,.55); }
+@keyframes tr-stamp{ 0%{ opacity:0; translate:-50% -30%; scale:1.2; } 18%{ opacity:1; translate:-50% -50%; scale:1; } 75%{ opacity:1; translate:-50% -55%; } 100%{ opacity:0; translate:-50% -85%; } }
 /* floaters («Несёт 6», «−1», «+2 золота», state lines): a small solid pill, white / gold bold 14 px, full opacity ≥ 600 ms, then a fade */
 .tr-float{ position:absolute; z-index:5; transform:translate(-50%, -50%); display:flex; align-items:center; gap:4px; padding:4px 9px 4px 7px; border-radius:12px;
   background:rgba(27,22,64,.9); box-shadow:0 3px 8px rgba(0,0,0,.25); font:800 14px/1 var(--f-ui); color:#fff; white-space:nowrap;
@@ -202,6 +206,25 @@ button.tr-pill:active{ transform:scale(.96); }
 .tr-float.gold{ color:#FFE08A; } .tr-float.elx{ color:#F2C4FF; } .tr-float.foe{ color:#FFC1B8; } .tr-float.dmg{ color:#FF8B76; font-size:15px; font-weight:900; } .tr-float.npc{ color:#FFFBEF; font-size:13px; }
 @keyframes tr-float{ 0%{ opacity:0; transform:translate(-50%, -30%) scale(.85); } 10%{ opacity:1; transform:translate(-50%, -50%) scale(1.05); } 16%{ transform:translate(-50%, -50%) scale(1); }
   62%{ opacity:1; transform:translate(-50%, -62%); } 100%{ opacity:0; transform:translate(-50%, -110%); } }
+.tr-float.mini{ padding:2px 6px 2px 5px; border-radius:9px; font-size:12px; background:rgba(27,22,64,.78); animation-duration:1s; }
+/* ADDENDUM 16/22: the reload ring on cannons / archers (a conic sweep of --p, 0..1; full green when yours is ready to aim) */
+.tr-rl{ position:absolute; right:2%; top:10%; width:14px; height:14px; border-radius:50%; pointer-events:none; z-index:2;
+  background:conic-gradient(#FFE08A calc(var(--p, 0) * 360deg), rgba(20,16,40,.55) 0);
+  -webkit-mask:radial-gradient(circle, transparent 3.6px, #000 4.2px); mask:radial-gradient(circle, transparent 3.6px, #000 4.2px);
+  box-shadow:0 0 0 1px rgba(0,0,0,.18); }
+.tr-u:not(.mine) .tr-rl{ background:conic-gradient(#FFB4A8 calc(var(--p, 0) * 360deg), rgba(20,16,40,.5) 0); }
+.tr-rl.ready{ background:#47D16C; }
+/* ADDENDUM 16: the power meter beside the aimed weapon — yellow → green → red bottom to top, a white needle (transform only),
+   the reload shown as a grey fill rising until the weapon is ready */
+.tr-meter{ position:absolute; left:0; top:0; z-index:6; width:14px; height:86px; border-radius:7px; pointer-events:none;
+  background:linear-gradient(0deg, #F2C230 0, #F2C230 var(--g0, 52%), #3CCB64 var(--g0, 52%), #3CCB64 var(--g1, 74%), #E5483A var(--g1, 74%), #E5483A 100%);
+  box-shadow:0 0 0 2px rgba(255,255,255,.9), 0 4px 10px rgba(0,0,0,.35); }
+.tr-meter-n{ position:absolute; left:-6px; right:-6px; bottom:-2px; height:4px; border-radius:2px; background:#fff; box-shadow:0 0 0 1.5px #1B1640; will-change:transform; }
+.tr-meter-rl{ position:absolute; inset:0; border-radius:7px; background:repeating-linear-gradient(135deg, rgba(20,16,40,.55) 0 4px, rgba(20,16,40,.35) 4px 8px); transform-origin:50% 0; transform:scaleY(1); display:none; }
+.tr-meter.wait .tr-meter-rl{ display:block; transform-origin:50% 0; }
+.tr-meter.wait{ opacity:.85; }
+.tr-meter[data-zone="g"]{ box-shadow:0 0 0 2px #fff, 0 0 12px 3px rgba(60,203,100,.75); }
+.tr-meter[data-zone="r"] .tr-meter-n, .tr-meter[data-zone="y"] .tr-meter-n{ background:#FFF6D8; }
 .tr-coin{ position:fixed; left:0; top:0; z-index:500; pointer-events:none; display:flex; align-items:center; gap:2px; font:900 13px/1 var(--f-display); color:#FFE08A; text-shadow:0 1px 2px rgba(0,0,0,.5); }
 .tr-tile-ghost{ position:fixed; left:0; top:0; z-index:500; pointer-events:none; width:60px; height:70px; border-radius:14px; overflow:hidden;
   background:linear-gradient(180deg, #2A3C8A, #121A48); box-shadow:0 10px 24px rgba(0,0,0,.45); display:flex; align-items:flex-end; justify-content:center; }
@@ -211,7 +234,7 @@ button.tr-pill:active{ transform:scale(.96); }
 /* HUD r4 (ADDENDUM 14/17): the thin wallet strip (gold · elixir; a tap opens the buy sheet) over ONE row of tall widgets that
    fills the rest of the bar: Пушка · Лучник · Всадник · Пехотинец · «Конец хода» (far right, a little wider, the accent) */
 .tr-cmd{ grid-area:cmd; display:flex; flex-direction:column; justify-content:flex-start; gap:6px; padding:5px 6px calc(10px + env(safe-area-inset-bottom, 0px)); min-width:0; min-height:0; position:relative; z-index:20; }
-.tr-wallet{ flex:none; height:24px; display:flex; align-items:center; justify-content:center; gap:22px; padding:0 12px; border:0; border-radius:12px; cursor:pointer; touch-action:manipulation;
+.tr-wallet{ flex:none; height:24px; display:flex; align-items:center; justify-content:space-between; gap:14px; padding:0 12px 0 9px; border:0; border-radius:12px; cursor:pointer; touch-action:manipulation;
   background:rgba(255,255,255,.065); color:#fff; font:900 15px/1 var(--f-display); font-variant-numeric:tabular-nums; }
 .tr-wallet:focus{ outline:none; } .tr-wallet:focus-visible{ filter:brightness(1.2); } .tr-wallet:active{ transform:scale(.985); }
 .tr-wallet > span{ display:inline-flex; align-items:center; gap:5px; white-space:nowrap; }
@@ -220,9 +243,9 @@ button.tr-pill:active{ transform:scale(.96); }
 .tr-w-elx small{ font:700 11px/1 var(--f-ui); opacity:.55; margin-left:-2px; }
 .tr-w-gold.ping, .tr-w-elx.ping{ animation:tr-ping .38s var(--ease-out, ease-out); }
 .tr-row1{ position:relative; flex:1 1 auto; min-height:0; }
-.tr-shop, .tr-types{ position:absolute; inset:0; display:grid; grid-template-columns:repeat(var(--n, 5), minmax(0, 1fr)) minmax(0, 1.22fr); gap:5px; transition:opacity .16s, transform .2s var(--ease-out, ease-out); }
+.tr-shop, .tr-types{ position:absolute; inset:0; display:grid; grid-template-columns:repeat(var(--n, 5), minmax(0, 1fr)); gap:5px; transition:opacity .16s, transform .2s var(--ease-out, ease-out); }
 /* the troop-type filter (only with a wing selected — unreachable in BASH BATTLE): an overlay over the 4 buy widgets; End turn stays */
-.tr-types{ right:calc((100% - 25px) * 1.22 / 6.22 + 5px); grid-template-columns:repeat(5, minmax(0, 1fr)); opacity:0; transform:translateY(6px); pointer-events:none; }
+.tr-types{ grid-template-columns:repeat(5, minmax(0, 1fr)); opacity:0; transform:translateY(6px); pointer-events:none; }
 .tr-cmd.types-on .tr-shop .tr-tile{ opacity:0; pointer-events:none; }
 .tr-cmd.types-on .tr-types{ opacity:1; transform:none; pointer-events:auto; }
 /* shop cards — the Siege reserve-card look (Addendum C): the figure fills the card and is cropped by it, the team colour as the
@@ -296,7 +319,7 @@ button.tr-pill:active{ transform:scale(.96); }
 @keyframes tr-blink{ 50%{ opacity:.3; } }
 .tr-cmd.locked .tr-seg, .tr-cmd.locked .tr-tile, .tr-cmd.locked .tr-wallet{ opacity:.5; }
 .tr-cmd-hint{ display:none; }
-@media (max-width:374px){ .tr-end{ font-size:13.5px; } .tr-wing{ font-size:13px; } .tr-tile-nm{ font-size:9.5px; } .tr-wallet{ gap:18px; font-size:14px; } }
+@media (max-width:374px){ .tr-end{ font-size:13.5px; } .tr-wing{ font-size:13px; } .tr-tile-nm{ font-size:9.5px; } .tr-wallet{ gap:10px; font-size:14px; padding:0 9px 0 7px; } }
 /* low phones (≤ 700 px tall): a slimmer strip and widgets (the widget still shows the face, the name and both prices) */
 .tr8.low .tr-cmd{ gap:4px; padding-top:4px; padding-bottom:calc(7px + env(safe-area-inset-bottom, 0px)); }
 .tr8.low .tr-wallet{ height:21px; font-size:14px; }
@@ -451,6 +474,15 @@ button.tr-pill:active{ transform:scale(.96); }
 .tr-tile.bt .tr-tile-pic{ inset:0; align-items:stretch; }
 .tr-tile.bt .tr-tile-pic svg{ display:block; width:100%; height:100%; margin:0; }
 .tr-tile.bt .tr-lock{ left:5px; top:5px; }
+/* OWNER-FIX-2 ADDENDUM 24: elixir only — each card fills as the elixir comes in (a dark veil shrinking from the top, transform
+   only) and lights up at its price; no lock, no gold chip */
+.tr-tile-fill{ position:absolute; inset:0; border-radius:inherit; background:rgba(6,8,26,.58); transform-origin:50% 0; transform:scaleY(1); pointer-events:none; transition:transform .25s linear; }
+.tr-cmd.locked .tr-tile-fill, .tr-cmd.deploy .tr-tile-fill{ display:none; }
+.tr-tile.bt.off .tr-lock{ display:none; }
+.tr-tile.bt.off .tr-tile-pic{ filter:saturate(.55) brightness(.9); }
+.tr-tile.bt.ready{ box-shadow:inset 0 0 0 2px #E7A6FF, 0 0 10px rgba(196,107,255,.55), 0 3px 0 #070B20; }
+.tr-w-gold small{ font:800 10px/1 var(--f-ui); color:rgba(255,224,138,.8); margin:0 4px 0 2px; letter-spacing:.02em; text-transform:none; }
+.tr-pill.treasure small{ font:800 11px/1 var(--f-ui); opacity:.8; margin:0 4px 0 2px; }
 .tr-card.bt .tr-card-cap{ display:none; }
 .tr-card.bt .tr-card-pic{ inset:0; }
 .tr-card.bt .tr-card-pic svg{ width:100%; height:100%; }
@@ -672,20 +704,26 @@ html[data-motion="reduced"] .cc-layer.tr-cc-top .sheet{ transform:none; }
 /* a figure on the move bobs while it glides to its engine spot (transform only) */
 .tr-u.walk .tr-u-fig{ animation:tr-walk .36s ease-in-out infinite alternate; }
 @keyframes tr-walk{ from{ transform:translateY(0) rotate(-2.5deg); } to{ transform:translateY(-3px) rotate(2.5deg); } }
-/* the elixir bar in the old End widget's place: the number over a fill that rises continuously, ten marks */
-.tr-elxw{ position:relative; min-width:0; height:100%; border-radius:13px; overflow:hidden; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
-  background:linear-gradient(180deg, #2A1650 0%, #170B33 100%); color:#fff; box-shadow:inset 0 0 0 2px rgba(214,120,255,.35), 0 3px 0 #0E0624; }
-.tr-elxw-t{ position:absolute; inset:0; pointer-events:none; }
-.tr-elxw-t::after{ content:''; position:absolute; inset:0; background:repeating-linear-gradient(180deg, transparent 0 calc(10% - 1px), rgba(10,4,30,.32) calc(10% - 1px) 10%); }
-.tr-elxw-f{ position:absolute; left:0; right:0; bottom:0; height:100%; transform-origin:50% 100%; transform:scaleY(0); will-change:transform;
-  background:linear-gradient(180deg, #F09BFF 0%, #B04CE8 55%, #7A22B8 100%); transition:transform .25s linear; }
-.tr-elxw-ic, .tr-elxw-n, .tr-elxw-l{ position:relative; }
-.tr-elxw-ic{ display:flex; filter:drop-shadow(0 1px 1px rgba(0,0,0,.4)); }
-.tr-elxw-n{ font:900 24px/1 var(--f-display); font-variant-numeric:tabular-nums; text-shadow:0 2px 0 rgba(40,0,60,.55); }
-.tr-elxw-l{ font:800 9.5px/1 var(--f-ui); color:rgba(255,255,255,.85); text-shadow:0 1px 0 rgba(40,0,60,.6); }
-.tr-elxw.full{ box-shadow:inset 0 0 0 2px #F6C6FF, 0 0 12px rgba(229,123,255,.6), 0 3px 0 #0E0624; }
-.tr8.low .tr-elxw-n{ font-size:20px; } .tr8.low .tr-elxw-ic svg{ width:18px; height:18px; }
-.tr8.desk .tr-elxw{ grid-column:1 / -1; height:60px; flex-direction:row; gap:10px; }
+/* owner: the slim line UNDER the cards — a thin elixir bar (one segment per elixir, fills continuously) + the number on the
+   left / most of the width, «Казна» on the right. The fill grows by transform (scaleX) only. */
+.tr-wallet > .tr-w-elx{ flex:1 1 auto; min-width:0; gap:6px; }
+.tr-elxw-ic{ display:flex; flex:none; }
+.tr-elxw{ position:relative; flex:1 1 auto; min-width:40px; height:7px; border-radius:4px; overflow:hidden; background:rgba(10,4,30,.55); box-shadow:inset 0 0 0 1px rgba(214,120,255,.28); }
+.tr-elxw::after{ content:''; position:absolute; inset:0; pointer-events:none;
+  background:repeating-linear-gradient(90deg, transparent 0 calc(100% / var(--cap, 10) - 1px), rgba(14,6,36,.85) calc(100% / var(--cap, 10) - 1px) calc(100% / var(--cap, 10))); }
+.tr-elxw-f{ position:absolute; inset:0; transform-origin:0 50%; transform:scaleX(0); will-change:transform;
+  background:linear-gradient(180deg, #F6B8FF 0%, #C060F0 60%, #8E2CCB 100%); transition:transform .25s linear; }
+.tr-elxw-n{ flex:none; min-width:1.1em; text-align:right; color:#F2C4FF; font:900 15px/1 var(--f-display); font-variant-numeric:tabular-nums; }
+.tr-elxw-cap{ flex:none; font:700 10.5px/1 var(--f-ui); color:rgba(242,196,255,.55); margin-left:-4px; }
+.tr-w-elx:has(.tr-elxw[data-f="1.000"]) .tr-elxw{ box-shadow:inset 0 0 0 1px #F6C6FF, 0 0 6px rgba(229,123,255,.6); }
+.tr-wallet > .tr-w-gold{ flex:none; }
+/* owner: the reserved slot for the 3 flank commands (L / C / R) just above the cards; collapsed while empty. When filled it
+   takes its height from the cards (the command bar keeps its size, so the field is never squeezed) */
+.tr-flanks{ flex:none; height:30px; display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px; }
+.tr-flanks:empty{ display:none; }
+.tr-cmd.deploy .tr-flanks{ display:none; }
+.tr8.low .tr-flanks{ height:26px; }
+.tr8.desk .tr-flanks{ height:40px; }
 /* a card held (tapped, waiting for a square) lifts with a green rim */
 .tr-tile.armed{ transform:translateY(-4px); box-shadow:0 0 0 3px #8CF59F, 0 0 14px rgba(140,245,159,.7); }
 /* while a card is held or dragged your rows light: green where it may go, red when you cannot pay for it */
@@ -694,3 +732,27 @@ html[data-motion="reduced"] .cc-layer.tr-cc-top .sheet{ transform:none; }
 .tr-dep.zone.broke .tr-dep-zone{ fill:#FF5B4A; fill-opacity:.12; stroke:#FF8B7E; }
 .tr-dep.zone .tr-cell.hover.ok{ fill-opacity:.62; stroke-width:3.4; } .tr-dep.zone .tr-cell.hover.bad{ fill-opacity:.55; stroke-width:3.4; }
 @media (prefers-reduced-motion: reduce){ .tr-u.walk .tr-u-fig{ animation:none; } }
+
+/* phone performance (real-time battle): no CSS animation runs INSIDE the token SVGs during the live battle — every frame of such
+   an animation re-lays out the whole SVG subtree of ~30 figures (the idle breath, the waving pennants and flags). The figures
+   still bob while they walk (the HTML .tr-u-fig box, compositor) and the selection lift stays a transition. */
+.tr8.live .tr8-tok .tr8-fig, .tr8.live .tr8-tok.is-sel .tr8-fig{ animation:none; }
+.tr8.live .tr8-pennant-cloth, .tr8.live .tr8-flag-cloth{ animation:none; }
+/* owner: the capturer's face in the castle / fort window — an arched window framed in the holder's colour, a stone sill; the face
+   pops up from below the sill with a little bounce, glances left / right now and then, ducks when the fort changes hands.
+   Transform-only animations on one HTML box per fort (no SVG animation). */
+.tr-wins{ position:absolute; inset:0; pointer-events:none; z-index:2; }   /* over the field, under the figures: a figure in front of the building covers its window naturally */
+/* the face box lies exactly over the building's own arched window (drawn in the field svg with its thin team-colour frame):
+   no frame, no shadow, nothing on top — only the face, clipped to the arch, inside the dark window */
+.tr-win{ position:absolute; left:0; top:0; width:16px; height:20px; overflow:hidden; pointer-events:none; border-radius:50% 50% 0 0 / 40% 40% 0 0; }
+.tr-win-face{ position:absolute; left:4%; right:4%; top:6%; height:100%; transform-origin:50% 100%;
+  animation:tr-peek-in .55s cubic-bezier(.34,1.56,.64,1) both, tr-peek-look 7s ease-in-out 1.2s infinite; }
+.tr-win-face > svg{ display:block; width:100%; height:auto; }
+.tr-win.out .tr-win-face{ animation:tr-peek-out .3s ease-in forwards; }
+@keyframes tr-peek-in{ 0%{ transform:translateY(105%); } 100%{ transform:translateY(0); } }
+@keyframes tr-peek-out{ 0%{ transform:translateY(0); } 100%{ transform:translateY(110%); } }
+@keyframes tr-peek-look{ 0%, 70%, 100%{ transform:translate(0, 0) rotate(0); } 76%{ transform:translate(-9%, 2%) rotate(-6deg); } 84%{ transform:translate(-9%, 2%) rotate(-6deg); }
+  90%{ transform:translate(8%, 2%) rotate(6deg); } 95%{ transform:translate(8%, 2%) rotate(6deg); } }
+@media (prefers-reduced-motion: reduce){ .tr-win-face, .tr-win.out .tr-win-face{ animation:none; } .tr-win.out{ opacity:0; } }
+/* each figure glides by transform every frame: its own layer, so a move is a compositor job, not a repaint */
+.tr8.live .tr-u{ will-change:transform; }

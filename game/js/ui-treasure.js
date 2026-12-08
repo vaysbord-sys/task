@@ -40,6 +40,11 @@
   var UI0 = { tokenPx: { foot: 40, archer: 41, grenadier: 44, horse: 46, cart: 78, cannon: 56, gunner: 38, general: 48, gate: 56, sack: 34, wreck: 70 }, hitPx: 48, dragPx: 8, dblMs: 320,
     holdMs: 220, pull: [20, 110], aimRange: [100, 666], aimDeg: 70, snap: 50, marchMs: 1100, aiMaxMs: 2600, idleHintMs: 6000, idleEveryMs: 9000,
     fightMs: 2300, buyHoldMs: 450, bubblesPerSideTurn: 1,
+    // real time: at most one speech bubble per side (a General, his soldiers) every sayGapMs; the aim long-press (longer than a
+    // drag start, so a command drag never turns into an aim); the power meter: one sweep yellow → green → red in meterMs, then
+    // it starts again; the zone edges (share of the sweep) and the release quality q at the sweep's start / green centre / end
+    sayGapMs: 8000, aimHoldMs: 380, aimLift: 34, chargePx: 30, chargeDx: 46,
+    meterMs: 1050, meterGreen: [0.52, 0.74], meterQ: [0.2, 1, 0.1],
     // OWNER-FIX-2 ADDENDUM 19: the 5:00 battle clock, ~15 s per human turn, a flat charge per enemy turn (see the clock section);
     // ADDENDUM 18: the deployment countdown comes from TREASURE_V8.DEPLOY.seconds (30)
     clockMs: 300000, turnMs: 15000, aiChargeMs: 0, lateMs: 30000, tickMs: 200, autoHoldMs: 650,
@@ -247,10 +252,11 @@
     }
     return null;
   }
-  /** shopRows(rs, side) → [{unit, price, priceElixir, why, whyElixir, pay}] — pay = what a tap on the card spends: gold when it
-      can (the main loop), elixir when gold is short but elixir is enough, null when neither */
+  /** shopRows(rs, side) → [{unit, price, priceElixir, why, whyElixir, pay}] — OWNER-FIX-2 ADDENDUM 24: troops are bought ONLY
+      with elixir in battle (gold is never spent: it is the treasure that scores and goes home). pay = 'elixir' when the elixir
+      is enough, else null; why = the elixir reason (the gold price stays in the row for old callers, never offered) */
   function shopRows(rs, side) {
-    return TR().shop(rs, side).map(function (r) { var o = Object.assign({}, r); o.pay = !r.why ? 'gold' : (!r.whyElixir ? 'elixir' : null); return o; });
+    return TR().shop(rs, side).map(function (r) { var o = Object.assign({}, r); o.pay = !r.whyElixir ? 'elixir' : null; o.why = r.whyElixir || null; return o; });
   }
   /** resultState(rs) → the classic-like state the shared results screen reads (board with both Generals + the heroes who
       scored, players, cfg, over with a Treasure reason so no Classic branch fires) */
@@ -370,7 +376,8 @@
     S.over = h('div.b-over.tr-over');
     S.plate = h('div.tr-plate', { 'data-testid': 'tr-odds', 'aria-live': 'polite' });
     S.depL = h('div.tr-dep', { 'aria-hidden': 'true', 'data-testid': 'tr-dep' });   // ADDENDUM 18: the deployment cells
-    [S.ground, S.depL, S.planL, S.tokL, S.aimL, S.fx, S.over, S.plate].forEach(function (x) { S.stage.appendChild(x); });
+    S.winL = h('div.tr-wins', { 'aria-hidden': 'true', 'data-testid': 'tr-wins' });   // the capturers' faces in the fort windows
+    [S.ground, S.winL, S.depL, S.planL, S.tokL, S.aimL, S.fx, S.over, S.plate].forEach(function (x) { S.stage.appendChild(x); });
     S.box.appendChild(S.stage);
     S.coach = h('div.tr-coach', { 'data-testid': 'tr-coach', 'aria-live': 'polite' });
     root.appendChild(S.coach);           // r2: the message lane lives in the top bar row — never over the enemy Camp / General
@@ -401,6 +408,7 @@
   screen.unmount = function () {
     if (!S) return;
     window.removeEventListener('resize', S.onResize);
+    if (S.rowRO) { S.rowRO.disconnect(); S.rowRO = null; }
     clearInterval(S.tickT);
     if (S.raf && typeof cancelAnimationFrame !== 'undefined') cancelAnimationFrame(S.raf);
     S.raf = 0;
@@ -586,8 +594,8 @@
     });
     // the wallet strip (bottom, above the widgets): gold + elixir as numbers
     if (S.goldEl) {
-      S.goldEl.innerHTML = icon('gold', 16) + '<b>' + S.ds.purse[ME] + '</b>';
-      S.elxEl.innerHTML = icon('elixir', 16) + '<b>' + S.ds.elixir[ME] + '</b><small>/' + cap + '</small>';
+      S.goldEl.innerHTML = icon('gold', 16) + '<small>' + T('tr.treasure') + '</small><b>' + S.ds.purse[ME] + '</b>';   // ADDENDUM 24: the treasure (scores), not money
+      setText(S.elxCap, '/' + cap);
       S.wallet.title = T('tr.purse', { n: S.ds.purse[ME] }) + ' · ' + T('tr.elixirTip', { n: S.ds.elixir[ME], cap: cap });
     }
     if (S.depBar) renderDepBar();
@@ -694,7 +702,7 @@
     if (!S) return;
     if (S.ptr && S.ptr.holdT) clearTimeout(S.ptr.holdT);
     S.ptr = null; S.preview = null; S.fireSel = null;
-    if (S.aim) { S.aimAngle[S.aim.cid] = 0; S.aim = null; }
+    if (S.aim) cancelAim();
     if (S.aimL) S.aimL.innerHTML = '';
     if (S.tileDrag) { clearTimeout(S.tileDrag.holdT); if (S.tileDrag.ghost && S.tileDrag.ghost.parentNode) S.tileDrag.ghost.parentNode.removeChild(S.tileDrag.ghost); S.tileDrag = null; }
     if (S.dep && S.dep.drag) depDragEnd(null, true);
@@ -731,10 +739,11 @@
     var Q = (S.gq = S.gq || []);
     if (pri <= 1) {
       if (S.gNow || Q.length) return false;
-      if (S.gLast1 && now() - S.gLast1 < GEN_GAP_MS) return false;
+      var tn = clockNow();
+      if (S.gLast1 && tn - S.gLast1 < GEN_GAP_MS) return false;
       var sp = (S.gSpoke = S.gSpoke || {});
-      if (sp[sd]) return false;
-      sp[sd] = 1; S.gLast1 = now();
+      if (sp[sd] != null && tn - sp[sd] < UIK().sayGapMs) return false;
+      sp[sd] = tn; S.gLast1 = tn;
     }
     if ((S.gNow && S.gNow.text === text) || Q.some(function (r) { return r.text === text; })) return false;
     var rec = { sd: sd, text: text, ms: ms || (pri >= 2 ? 3000 : 2600), pri: pri, key: key || null };
@@ -769,6 +778,15 @@
     S.gq = (S.gq || []).filter(function (r) { return !hit(r); });
     if (S.gNow && hit(S.gNow)) genEnd();
   }
+  /** drop every line with these keys, whatever its priority (the deployment hints must not carry into the battle) */
+  function genDrop(keys) {
+    if (!S) return;
+    var hit = function (r) { return !!r.key && keys.indexOf(r.key) >= 0; };
+    S.gq = (S.gq || []).filter(function (r) { return !hit(r); });
+    if (S.gNow && hit(S.gNow)) genEnd();
+    S.laneQ = laneQ().filter(function (r) { return !hit(r); });
+    if (S.laneNow && hit(S.laneNow)) { clearTimeout(S.laneT); laneEnd(); }
+  }
   /** voice(side, event, pri): that General's own in-character line for a battle event (BC.lines.trGen) */
   function voice(sd, ev, pri, salt) {
     if (!S || !BC.lines || !BC.lines.trGen || (sd !== 'p1' && sd !== 'p2')) return false;
@@ -796,7 +814,14 @@
     S.clockSaid = true;
     voice(ME, 'clock', 3);
   }
-  function pulse(el) { if (!el) return; el.classList.remove('ping'); void el.offsetWidth; el.classList.add('ping'); }
+  /** a small «ping» on a HUD element. Real time: pings come every second, so no forced layout (no offsetWidth read) — a WAAPI
+      scale bump, or the .ping class re-added on the next frame */
+  function pulse(el) {
+    if (!el) return;
+    if (el.animate && !reduced()) { try { el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.14)', offset: 0.4 }, { transform: 'scale(1)' }], { duration: 380, easing: 'ease-out' }); return; } catch (e) { /* no WAAPI */ } }
+    el.classList.remove('ping');
+    if (typeof requestAnimationFrame !== 'undefined') requestAnimationFrame(function () { el.classList.add('ping'); }); else el.classList.add('ping');
+  }
 
   /* ---------------------------------------------------------------- the command bar (HUD r4, ADDENDUM 14/17): a thin wallet
      strip (gold · elixir) over ONE row of tall widgets that fills the bottom — the 4 buy widgets + «End turn» as the 5th, far
@@ -806,8 +831,14 @@
     var c = S.cmd; c.innerHTML = '';
     S.wingB = {}; S.typeB = {}; S.tileB = {};
     S.goldEl = h('span.tr-w-gold', { 'data-testid': 'tr-gold' });
-    S.elxEl = h('span.tr-w-elx', { 'data-testid': 'tr-elixir' });
-    S.wallet = h('button.tr-wallet', { type: 'button', 'data-testid': 'tr-wallet', 'aria-label': T('tr.gold') + ' · ' + T('tr.elixir') }, S.goldEl, S.elxEl);
+    // owner: the slim bottom line under the cards — a THIN elixir bar (one segment per elixir, fills continuously) with its number
+    // on the left / most of the width, «Казна» (the treasure) on the right
+    S.elxFill = h('i.tr-elxw-f');
+    S.elxN = h('b.tr-elxw-n', { 'data-testid': 'tr-elxw-n' });
+    S.elxCap = h('small.tr-elxw-cap');
+    S.elxW = h('span.tr-elxw', { 'data-testid': 'tr-elxw', role: 'meter', 'aria-label': T('tr.elixir'), 'aria-valuemin': '0' }, S.elxFill);
+    S.elxEl = h('span.tr-w-elx', { 'data-testid': 'tr-elixir' }, h('span.tr-elxw-ic', { 'aria-hidden': 'true', html: icon('elixir', 14) }), S.elxW, S.elxN, S.elxCap);
+    S.wallet = h('button.tr-wallet', { type: 'button', 'data-testid': 'tr-wallet', 'aria-label': T('tr.elixir') + ' · ' + T('tr.treasure') }, S.elxEl, S.goldEl);
     S.wallet.addEventListener('click', function () { sound('tap'); buySheet(); });
     S.shopRow = h('div.tr-shop', { role: 'group', 'aria-label': T('tr.shop'), 'data-testid': 'tr-shop' });
     S.shopRow.style.setProperty('--n', String(SHOP.length));   // ADDENDUM 20: 5 buy widgets (+ grenadier) and End turn, one row
@@ -816,7 +847,8 @@
       // stay (hidden) so renderCmd + the tests keep their hooks, but the visible price lives in the buyTile band
       var tile = h('button.tr-tile.bt', { type: 'button', 'data-unit': t, 'data-testid': 'tr-buy-' + t },
         h('span.tr-tile-pic', { 'aria-hidden': 'true' }), h('span.tr-tile-nm', T('tr.unit.' + t)),
-        h('span.tr-cost.gold', { 'data-testid': 'tr-cost-' + t }), h('span.tr-cost.elx', { 'data-testid': 'tr-ecost-' + t }), h('span.tr-lock', { 'aria-hidden': 'true', html: LOCK_IC }));
+        h('span.tr-cost.elx', { 'data-testid': 'tr-ecost-' + t }), h('span.tr-lock', { 'aria-hidden': 'true', html: LOCK_IC }),
+        h('span.tr-tile-fill', { 'aria-hidden': 'true', 'data-testid': 'tr-fill-' + t }));   // ADDENDUM 24: how close the elixir is
       tile.querySelector('.tr-tile-pic').innerHTML = buyTileHtml(t, null, false);
       tile.addEventListener('pointerdown', function (e) { tileDown(e, t); });
       tile.addEventListener('click', function (e) {
@@ -846,12 +878,7 @@
       if (S.phase === 'deploy') { finishDeploy(); return; }
       if (S.phase !== 'live') skip();
     });
-    // ADDENDUM 22: in battle the old End widget's place holds the elixir bar (it fills continuously)
-    S.elxFill = h('i.tr-elxw-f');
-    S.elxN = h('b.tr-elxw-n', { 'data-testid': 'tr-elxw-n' });
-    S.elxW = h('div.tr-elxw', { 'data-testid': 'tr-elxw', role: 'meter', 'aria-label': T('tr.elixir') },
-      h('span.tr-elxw-t', S.elxFill), h('span.tr-elxw-ic', { 'aria-hidden': 'true', html: icon('elixir', 22) }), S.elxN, h('span.tr-elxw-l', T('tr.elixir')));
-    S.shopRow.appendChild(S.elxW);
+    // owner: the 5 fighter cards take the whole row in battle (the elixir moved to the slim line under them)
     // ADDENDUM 18: the deployment HAND — the same tall widgets, one per starting type (from hand(): any type the engine deals,
     // grenadiers included), each with its remaining count and «бесплатно»; End turn becomes «В бой!» (moved in by renderCmd)
     S.handRow = h('div.tr-hand', { role: 'group', 'aria-label': T('tr.dep.hand'), 'data-testid': 'tr-hand' });
@@ -863,6 +890,12 @@
     // the troop-type filter (types-on) only ever showed while a WING was selected; BASH BATTLE exposes no wings (ADDENDUM 4),
     // so it stays built (an overlay over the buy widgets, End turn stays visible) but is unreachable in this mode
     S.row1 = h('div.tr-row1', S.shopRow, S.typeRow, S.handRow);
+    // the card row can change height without a window resize (the flank row filling / collapsing): redraw the cards at their size
+    if (S.rowRO) S.rowRO.disconnect();
+    if (typeof ResizeObserver !== 'undefined') {
+      S.rowRO = S.rowRO || new ResizeObserver(function () { if (S && measureTiles()) renderCmd(); });
+      S.rowRO.observe(S.row1);
+    }
     S.wingB = {};
     WINGS.forEach(function (w) {   // kept (detached, hidden) so any legacy reference and the 'tr-wing-' test hook still resolve
       var b = h('button.tr-wing', { type: 'button', 'data-wing': w, 'data-testid': 'tr-wing-' + w, 'aria-pressed': 'false', title: T('tr.wing.' + w) }, h('span.tr-wing-l', T('tr.wingS.' + w)));
@@ -870,7 +903,10 @@
     });
     S.hintEl = h('div.tr-cmd-hint', { 'data-testid': 'tr-cmd-hint' });
     S.sumEl = h('div.tr-sum', { 'data-testid': 'tr-sum', 'aria-live': 'polite' });   // desktop: the turn / economy summary
-    c.appendChild(S.sumEl); c.appendChild(S.wallet); c.appendChild(S.depBar); c.appendChild(S.row1); c.appendChild(S.hintEl);
+    // owner: a reserved slot for the 3 flank commands (L / C / R) — a slim row just above the cards. Empty (and collapsed) until
+    // the commands are built; when filled, the cards give up its height, never the field (the command bar keeps its size)
+    S.flankRow = h('div.tr-flanks', { role: 'group', 'aria-label': T('tr.flanks'), 'data-testid': 'tr-flanks' });
+    c.appendChild(S.sumEl); c.appendChild(S.depBar); c.appendChild(S.flankRow); c.appendChild(S.row1); c.appendChild(S.wallet); c.appendChild(S.hintEl);
     S.tileWH = null; S.handWH = null;
   }
   var END_IC = '<svg class="tr-ic" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l7 7-7 7M12 5l7 7-7 7" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -907,9 +943,9 @@
     var A8g = ((K().ART || {})[culture(ME)] || {}).grenadier;
     var o = { type: t === 'gunner' || t === 'grenadier' ? 'foot' : t, side: ME, army: army(ME), name: T('tr.unit.' + t), label: T('tr.unit.' + t),
       art: t === 'grenadier' && A8g && A8g[0] ? 'assets/cut/' + A8g[0] + '.webp' : undefined,
-      gold: row && row.price != null ? row.price : P[t],
+      gold: null,                                                       // ADDENDUM 24: elixir only on the card
       elixir: row && row.priceElixir != null ? row.priceElixir : (PE[t] != null ? PE[t] : null),
-      locked: row ? !!(row.why && row.whyElixir) : false,
+      locked: false,
       w: full ? 116 : ((S && S.tileWH) ? S.tileWH.w : 72), h: full ? 150 : ((S && S.tileWH) ? S.tileWH.h : 100) };
     if (t === 'cannon' && S) { var gA = ((K().ART || {})[culture(ME)] || {}).gunner; if (gA && gA[0]) o.art = 'assets/cut/' + gA[0] + '.webp'; }   // the field gunner's figure
     try { return ART().buyTile(o); } catch (e) { return ''; }
@@ -928,7 +964,6 @@
       // ADDENDUM 18: the HAND instead of the shop (no buying while deploying); «В бой!» is the 5th widget
       S.cmd.classList.remove('locked'); S.cmd.classList.remove('types-on');
       if (S.endB.parentNode !== S.handRow) S.handRow.appendChild(S.endB);
-      if (S.elxW && S.elxW.parentNode) S.elxW.parentNode.removeChild(S.elxW);
       renderHand();
       // ADDENDUM 21: «В бой!» waits until every card of the hand is on the field (no auto start, no auto deploy)
       var waitAll = handLeft() > 0;
@@ -942,9 +977,8 @@
       renderSum(); renderTop();
       return;
     }
-    // ADDENDUM 22: no «End turn» in battle — the elixir bar sits in its place
+    // ADDENDUM 22: no «End turn» in battle; the elixir is the slim bar under the cards
     if (S.endB.parentNode) S.endB.parentNode.removeChild(S.endB);
-    if (S.elxW && S.elxW.parentNode !== S.shopRow) S.shopRow.appendChild(S.elxW);
     S.cmd.classList.toggle('locked', !plan);
     S.cmd.classList.toggle('types-on', !!S.sel.wing && plan);
     if (S.sel.wing) {
@@ -959,22 +993,21 @@
     SHOP.forEach(function (t) {
       var b = S.tileB[t]; if (!b) return;
       var r = rowFor[t];
-      var g = b.querySelector('.tr-cost.gold'), x = b.querySelector('.tr-cost.elx'), pic = b.querySelector('.tr-tile-pic');
+      var x = b.querySelector('.tr-cost.elx'), pic = b.querySelector('.tr-tile-pic');
       if (r) {
-        g.innerHTML = icon('gold', 14) + '<b>' + r.price + '</b>';
         x.innerHTML = icon('elixir', 12) + '<b>' + r.priceElixir + '</b>';
-        g.classList.toggle('no', !!r.why); x.classList.toggle('no', !!r.whyElixir);
-        b.classList.toggle('pay-elx', r.pay === 'elixir');
+        x.classList.toggle('no', !!r.whyElixir);
         b.classList.toggle('off', !r.pay);
         b.dataset.pay = r.pay || '';
         b.dataset.why = r.why || '';
+        b.dataset.cost = String(r.priceElixir);
         b.setAttribute('aria-disabled', String(!plan || !r.pay));
-        b.title = T('tr.unit.' + t) + ' · ' + T('tr.info.' + t) + (r.pay ? '' : ' · ' + T('tr.reject.' + (r.why === 'gold' && r.whyElixir === 'elixir' ? 'gold' : r.why)));
+        b.title = T('tr.unit.' + t) + ' · ' + T('tr.info.' + t) + (r.pay ? '' : ' · ' + T('tr.reject.' + (r.why || 'elixir')));
       }
       b.disabled = !plan;
       b.classList.toggle('armed', S.buySel === t);
       // redraw the price-split tile with the live price / locked state / measured size (only when one of them changed)
-      var tk = r ? [r.price, r.priceElixir, !!(r.why && r.whyElixir)].join() : '-';
+      var tk = r ? String(r.priceElixir) : '-';
       tk += S.tileWH ? '@' + S.tileWH.w + 'x' + S.tileWH.h : '';
       if (pic && pic.dataset.k !== tk) { pic.dataset.k = tk; pic.innerHTML = buyTileHtml(t, r, false); }
     });
@@ -1029,9 +1062,67 @@
     var cracked = S.rs.round >= lateR;
     var isl = ds.islands.map(function (i) { return { id: i.id, x: i.x, y: i.y, r: i.r, gold: i.gold, max: i.id === 'big' ? (G.big || 12) : (G.small || 6), owner: i.owner }; });
     var key = JSON.stringify(isl) + cracked + S.sw;
+    renderWins();
     if (!force && key === S.groundKey) return;
-    S.groundKey = key;
+    // real time: a carrier loads gold every step — a change of the gold piles alone redraws the whole field at most every 1.5 s
+    var skey = JSON.stringify(isl.map(function (i) { return [i.id, i.owner, i.x, i.y]; })) + cracked + S.sw, tg = clockNow();
+    if (!force && skey === S.groundSKey && S.groundT && tg - S.groundT < 1500) return;
+    S.groundKey = key; S.groundSKey = skey; S.groundT = tg;
     S.ground.innerHTML = ART().field({ theme: S.theme || 'day', grid: true, islands: isl, camps: { p1: { cracked: cracked }, p2: { cracked: cracked } } });
+  }
+  /* ---------------------------------------------------------------- owner: the capturer's face in the castle / fort window
+     A fort or the castle held by a side shows, in a small arched window framed in that side's colour, the FACE of whoever took
+     it (cropped from that figure's own cutout; the army's General when no figure is known). It pops up from below the sill with
+     a little bounce and glances left / right now and then; when the fort changes hands the old face ducks and the new one pops
+     up. One element per fort, positioned by transform, animated by transform only (CSS; none with reduced motion). */
+  function winFace(isl, own) {
+    var cap = (S.capBy || {})[isl.id];
+    if (cap && cap.side === own) return cap;
+    return { side: own, key: 'gen', army: army(own), slot: 'K' };
+  }
+  /** the building's own window (ART().winGeom, field svg units) in stage px: field svg units × s / 10 (the field svg spans the
+      stage uniformly: 600·ax × 1000 units on 60·sx × 100·s px) */
+  function winBox(isl) {
+    var g = ART().winGeom ? ART().winGeom(isl) : null, k = (S.s || 6) / 10;
+    if (!g) { var c = px(isl.x, isl.y + 20); return { x: c.x - 8, y: c.y - 10, w: 16, h: 20 }; }
+    return { x: g.x * k, y: g.y * k, w: g.w * k, h: g.h * k };
+  }
+  function renderWins() {
+    if (!S || !S.winL || !S.ds) return;
+    var W = (S.wins = S.wins || {}), veiled = S.phase === 'deploy';
+    S.ds.islands.forEach(function (isl) {
+      var own = !veiled && !isl.rubble && (isl.owner === 'p1' || isl.owner === 'p2') ? isl.owner : null;
+      var big = isl.id === 'big' || isl.r >= 70, cur = W[isl.id], fc = own ? winFace(isl, own) : null;
+      var key = own ? own + '|' + fc.key : '';
+      if (cur && cur.key === key) { winPlace(cur, isl); return; }
+      if (cur) { winDuck(cur); delete W[isl.id]; }
+      if (!own) return;
+      var bx = winBox(isl), sz = Math.max(8, Math.round(bx.w));
+      var el = h('div.tr-win.' + own + (big ? '.big' : ''), { 'data-testid': 'tr-win-' + isl.id, 'data-side': own, 'data-key': fc.key });
+      var face = h('div.tr-win-face');
+      face.innerHTML = ART().peek({ type: fc.type, art: fc.art, army: fc.army, slot: fc.slot, side: own, size: Math.max(14, sz) });
+      var m = /data-art="([^"]*)"/.exec(face.innerHTML); if (m) el.setAttribute('data-art', m[1]);
+      el.appendChild(face);
+      S.winL.appendChild(el);
+      var rec = { el: el, key: key, sz: sz, big: big, side: own };
+      W[isl.id] = rec;
+      winPlace(rec, isl);
+    });
+  }
+  function winPlace(rec, isl) {
+    var b = winBox(isl), k = b.x.toFixed(1) + ',' + b.y.toFixed(1), z = b.w.toFixed(1) + 'x' + b.h.toFixed(1);
+    if (rec.at !== k) { rec.at = k; rec.el.style.transform = 'translate(' + k.replace(',', 'px,') + 'px)'; }
+    if (rec.wh !== z) { rec.wh = z; rec.el.style.width = b.w.toFixed(1) + 'px'; rec.el.style.height = b.h.toFixed(1) + 'px'; }
+  }
+  /** where the capture flag is planted: the roof top above the window (engine tenths), so nothing covers the face */
+  function roofTop(isl) {
+    var g = ART().winGeom ? ART().winGeom(isl) : null;
+    if (!g) return { x: isl.x, y: isl.y + 60 };
+    return { x: isl.x, y: Math.round(1000 - (g.y - g.h * (g.big ? 1.9 : 1.15))) };
+  }
+  function winDuck(rec) {
+    var el = rec.el; el.classList.add('out');
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, reduced() || instant() ? 0 : 320);
   }
   /** every token on the field: units, the gate guards, the two Generals on their Camps, the dropped sacks */
   function entities() {
@@ -1418,6 +1509,22 @@
           d.el.appendChild(d.hold);
         }
       }
+      // ADDENDUM 16/22: the reload ring on every cannon / archer (from u.firedT and the reload knob); yours shows a full green
+      // ring when it is ready to aim. Updated only when its sixteenth changes (a CSS variable, no relayout)
+      var rk = '';
+      if (e.kind === 'unit' && (e.type === 'cannon' || e.type === 'archer') && S.phase !== 'deploy' && e.state !== 'silenced') {
+        var wu = TR().unit(S.rs, e.id), fr = wu ? reloadFrac(wu) : 1;
+        rk = fr >= 1 ? (e.side === ME ? 'ready' : '') : String(Math.floor(fr * 16) / 16);
+      }
+      if ((d.rlK || '') !== rk) {
+        d.rlK = rk;
+        if (!rk) { if (d.rl && d.rl.parentNode) d.rl.parentNode.removeChild(d.rl); d.rl = null; }
+        else {
+          if (!d.rl) { d.rl = h('i.tr-rl', { 'data-testid': 'tr-rl-' + e.id, 'aria-hidden': 'true' }); d.el.appendChild(d.rl); }
+          d.rl.classList.toggle('ready', rk === 'ready');
+          if (rk !== 'ready') d.rl.style.setProperty('--p', rk);
+        }
+      }
       var lane = e.dep && e.kind === 'unit' && e.type !== 'gunner' ? laneOf(e.x) : '';
       if ((d.el.dataset.lane || '') !== lane) {
         d.el.dataset.lane = lane;
@@ -1540,10 +1647,11 @@
     quiet();
     S.ptr = { id: e.pointerId, x0: p.x, y0: p.y, x: p.x, y: p.y, t0: now(), own: own, any: any, mode: 'down', holdT: 0 };
     try { S.stage.setPointerCapture(e.pointerId); } catch (x) { /* old browser */ }
-    var cid = cannonOf(own);
-    if (cid && TR().canFire(S.rs, cid) == null && TR().fireTargets(S.rs, cid).length) {
+    // ADDENDUM 16: a LONG-PRESS on your cannon / archer = aim mode (the power meter); a quick drag = the command (below)
+    var wid = weaponOf(own), why0 = wid ? TR().canFire(S.rs, wid) : 'unit';
+    if (wid && (why0 == null || why0 === 'reload')) {
       var P = S.ptr;
-      P.holdT = setTimeout(function () { if (S && S.ptr === P && P.mode === 'down') startAim(cid); }, UIK().holdMs);
+      P.holdT = setTimeout(function () { if (S && S.ptr === P && P.mode === 'down') startAim(wid); }, UIK().aimHoldMs);
     }
     e.preventDefault();
   }
@@ -1576,7 +1684,7 @@
     if (S.ptr.dep) { S.ptr = null; if (S.dep && S.dep.drag) depDragEnd(null, true); return; }
     clearTimeout(S.ptr.holdT); S.ptr = null; S.preview = null;
     if (S.boxEl && S.boxEl.parentNode) S.boxEl.parentNode.removeChild(S.boxEl); S.boxIds = null; S.boxKey = '';
-    if (S.aim) { S.aimAngle[S.aim.cid] = 0; S.aim = null; }
+    if (S.aim) cancelAim();
     S.aimL.innerHTML = ''; hidePlate(); renderTokens(); renderPlan();
   }
   function tap(P) {
@@ -2001,41 +2109,141 @@
     return { ids: ids, group: grp };
   }
 
-  /* ---------------------------------------------------------------- the cannon: hold, pull back, release */
-  function startAim(cid) {
-    var P = S.ptr, u = TR().unit(S.rs, cid); if (!u) return;
+  /* ---------------------------------------------------------------- ADDENDUM 16: the power meter (manual shots)
+     LONG-PRESS your cannon (or its gunner) or an archer (aimHoldMs, longer than a drag start: a quick drag from the same
+     figure is still the move / attack command) → AIM mode, the weapon's range rings show:
+       1. drag the finger onto a target — the reticle sits aimLift px ABOVE the finger (the finger never hides it), the barrel
+          turns to it, the target under it locks with its hit chance (TR.shotOdds at the middle release quality);
+       2. PULL DOWN (chargePx straight down from where it locked) — the target stays locked and the meter beside the weapon starts
+          to sweep yellow → green → red (meterMs, then again); the chance on the target follows the meter (shotOdds(…, q));
+       3. LET GO: on green q ≈ 1, yellow / red less → {kind:'fire', cannon, target, q}. Back up = charge off (aim again);
+          let go without a charge = nothing fires. Only a reloaded weapon fires (its reload ring fills from u.firedT and the
+          reload knob); you may aim while it reloads and fire the moment it is ready. While you aim, its automatic fire is held
+          (ENG.hold) when the engine offers that. */
+  function weaponOf(e) {
+    if (!e || e.kind !== 'unit' || e.side !== ME) return null;
+    if (e.type === 'archer') return e.id;
+    return cannonOf(e);
+  }
+  function reloadMsOf(u) { var R = u && (K()[u.type === 'archer' ? 'ARCHER' : 'CANNON'] || {}); return R && R.reloadMs > 0 ? R.reloadMs : 0; }
+  /** 0..1 of the reload of weapon u (1 = ready), from u.firedT and the reload knob (battle time) */
+  function reloadFrac(u) {
+    var R = reloadMsOf(u), rs = S.rs;
+    if (!u || !R || u.firedT == null || typeof rs.t !== 'number') return 1;
+    return clamp((rs.t - u.firedT) / R, 0, 1);
+  }
+  /** the meter at sweep share v ∈ [0, 1): its zone and the release quality q */
+  function meterAt(v) {
+    var U = UIK(), g = U.meterGreen, Q = U.meterQ, mid = (g[0] + g[1]) / 2;
+    if (v < g[0]) return { zone: 'y', q: Q[0] + (0.8 - Q[0]) * v / g[0] };
+    if (v <= g[1]) return { zone: 'g', q: Q[1] - 0.12 * Math.abs(v - mid) / ((g[1] - g[0]) / 2) };
+    return { zone: 'r', q: 0.6 + (Q[2] - 0.6) * (v - g[1]) / (1 - g[1]) };
+  }
+  function meterV(Ai, t) { var M = UIK().meterMs; return Ai.t0 ? (((t - Ai.t0) % M) + M) % M / M : 0; }
+  function startAim(wid) {
+    var P = S.ptr, u = TR().unit(S.rs, wid); if (!u || !P) return;
     P.mode = 'aim';
-    haptic(12); sound('tap');
-    S.sel.unit = u.id; S.sel.wing = null; S.fireSel = null;
-    S.aim = { cid: u.id, from: { x: u.x, y: u.y }, list: TR().fireTargets(S.rs, u.id), lock: null };
-    coach('cannon', 'tr.coach.cannon', true);
+    haptic(14); sound('tap');
+    hideOrderPill(); quiet();
+    S.sel.unit = u.id; S.sel.wing = null; S.sel.ids = null; S.fireSel = null;
+    S.aim = { cid: u.id, type: u.type, from: { x: u.x, y: u.y }, list: TR().fireTargets(S.rs, u.id), lock: null, phase: 'point', anchor: null, t0: 0, held: ENG.hold(u.id, true), pk: '' };
+    coach('aim', 'tr.coach.aim');
+    buildMeter();
     renderTokens(); renderCmd();
     updateAim();
   }
+  /** the meter: a slim vertical bar beside the weapon (yellow / green / red bands, a needle moved by transform only) */
+  function buildMeter() {
+    var Ai = S.aim, d = S.dom[Ai.cid]; if (!d) return;
+    var m = h('div.tr-meter', { 'data-testid': 'tr-meter', 'aria-hidden': 'true' }, [h('b.tr-meter-rl'), h('i.tr-meter-n')]);
+    var g = UIK().meterGreen, H = 86;
+    // the bar fills bottom → top with the sweep: yellow to g0, green to g1, red above
+    m.style.setProperty('--g0', Math.round(g[0] * 100) + '%'); m.style.setProperty('--g1', Math.round(g[1] * 100) + '%');
+    var side = d.cx > S.sw - 64 ? -1 : 1, x = d.cx + side * (d.size * 0.5 + 12), y = clamp(d.cy - d.size * 0.4 - H, 8, S.sh - H - 8);
+    m.style.transform = 'translate(' + Math.round(clamp(x, 10, S.sw - 22) - 7) + 'px,' + Math.round(y) + 'px)';
+    S.over.appendChild(m);
+    Ai.meter = m; Ai.rlEl = m.firstChild; Ai.needle = m.lastChild; Ai.H = H; Ai.zone = '';
+    meterFrame();
+  }
+  /** every frame while aiming: the needle (charge), the zone class, the reload state; the chance label when it changes */
+  function meterFrame() {
+    var Ai = S && S.aim; if (!Ai || !Ai.meter) return;
+    var u = TR().unit(S.rs, Ai.cid);
+    if (!u) { cancelAim(); return; }
+    var fr = reloadFrac(u), ready = fr >= 1 && TR().canFire(S.rs, Ai.cid) == null;
+    if (Ai.ready !== ready) { Ai.ready = ready; Ai.meter.classList.toggle('wait', !ready); if (ready && Ai.rp != null) haptic(8); }
+    if (Ai.rlEl) { var rp = Math.round(fr * 20) / 20; if (Ai.rp !== rp) { Ai.rp = rp; Ai.rlEl.style.transform = 'scaleY(' + (1 - rp) + ')'; } }
+    if (Ai.phase !== 'charge') { if (Ai.zone) { Ai.zone = ''; Ai.meter.dataset.zone = ''; Ai.needle.style.transform = 'translateY(0)'; } return; }
+    var v = meterV(Ai, clockNow()), m = meterAt(v);
+    Ai.v = v; Ai.q = m.q;
+    Ai.needle.style.transform = 'translateY(' + (-v * Ai.H).toFixed(1) + 'px)';
+    if (Ai.zone !== m.zone) { Ai.zone = m.zone; Ai.meter.dataset.zone = m.zone; if (m.zone === 'g') haptic(6); }
+    drawAim();
+  }
   function updateAim() {
-    var P = S.ptr, Ai = S.aim; if (!Ai) return;
-    var d = S.dom[Ai.cid], cx = d ? d.cx : px(Ai.from.x, Ai.from.y).x, cy = d ? d.cy : px(Ai.from.x, Ai.from.y).y;
-    var m = aimMap(P.x - (P.x0 != null ? P.x0 : cx), P.y - (P.y0 != null ? P.y0 : cy), ME, Ai.from), a = ART(), frags = [a.rings({ at: Ai.from, side: ME, aim: m.ok ? m.to : null })];
-    var lock = m.ok ? snapTarget(Ai.list, m.to, UIK().snap) : null;
+    var P = S.ptr, Ai = S.aim, U = UIK(); if (!Ai || !P) return;
+    var rx = P.x, ry = P.y - U.aimLift * Math.max(0.8, S.k || 1);
+    if (Ai.phase === 'charge') {
+      if (P.y - Ai.anchor.y < U.chargePx * 0.4) { Ai.phase = 'point'; Ai.t0 = 0; haptic(6); }       // back up: aim again
+      else { drawAim(); return; }
+    }
+    // the downward channel under a lock: pulling straight down charges instead of re-aiming
+    if (Ai.lock && Ai.anchor && P.y > Ai.anchor.y - 4 && Math.abs(P.x - Ai.anchor.x) < U.chargeDx) {
+      if (P.y - Ai.anchor.y >= U.chargePx) { Ai.phase = 'charge'; Ai.t0 = clockNow(); haptic(12); sound('tap'); hintDone('aim'); }
+      drawAim(); return;
+    }
+    var pt = fromStage(rx, ry, S.s, S.sx);
+    Ai.list = TR().fireTargets(S.rs, Ai.cid);
+    var lock = snapTarget(Ai.list, pt, U.snap);
     if (lock && (!Ai.lock || Ai.lock.target !== lock.target)) { haptic(8); sound('tap'); }
-    Ai.lock = lock; Ai.m = m;
-    if (m.ok) {
-      var to = lock ? { x: lock.x, y: lock.y } : m.to;
-      var pp = lock ? lock.p : liveP(dist(to, Ai.from));
-      frags.push(a.aim({ from: Ai.from, to: to, p: pp, locked: !!lock, label: pp + '%' }));
-      S.aimL.setAttribute('data-p', String(pp)); S.aimL.setAttribute('data-locked', lock ? lock.target : '');
-      var ang = aimAng({ x: Ai.from.x, y: Ai.from.y, side: ME }, to);
+    Ai.anchor = lock ? { x: P.x, y: P.y } : null;
+    Ai.lock = lock; Ai.pt = pt;
+    drawAim();
+  }
+  /** the aim overlay: rings, the line, the reticle on the lock (or the free point) with the live chance — redrawn only when
+      the target, the chance or the phase changes */
+  function drawAim() {
+    var Ai = S.aim; if (!Ai) return;
+    var a = ART(), lock = Ai.lock, to = lock ? { x: lock.x, y: lock.y } : Ai.pt;
+    if (!to) { if (Ai.pk !== 'none') { Ai.pk = 'none'; S.aimL.innerHTML = a.overlay([a.rings({ at: Ai.from, side: ME })]); } return; }
+    var q = Ai.phase === 'charge' ? Ai.q : undefined, pp = 0;
+    if (lock) { try { pp = TR().shotOdds(S.rs, Ai.cid, lock.target, q).p; } catch (e) { pp = lock.p; } }
+    var key = (lock ? lock.target : Math.round(to.x / 10) + ',' + Math.round(to.y / 10)) + '|' + pp + '|' + Ai.phase;
+    if (key === Ai.pk) return;
+    Ai.pk = key;
+    var frags = [a.rings({ at: Ai.from, side: ME, aim: to })];
+    frags.push(a.aim({ from: Ai.from, to: to, p: lock ? pp : 20, locked: !!lock, label: lock ? pp + '%' : '' }));
+    S.aimL.innerHTML = a.overlay(frags);
+    S.aimL.setAttribute('data-p', String(pp)); S.aimL.setAttribute('data-locked', lock ? lock.target : '');
+    S.aimL.setAttribute('data-phase', Ai.phase);
+    if (Ai.type === 'cannon') {
+      var ang = Math.round(aimAng({ x: Ai.from.x, y: Ai.from.y, side: ME }, to) / 3) * 3;
       if (S.aimAngle[Ai.cid] !== ang) { S.aimAngle[Ai.cid] = ang; renderTokens(); }
     }
-    S.aimL.innerHTML = a.overlay(frags);
   }
-  function endAim() {
+  function cancelAim() {
     var Ai = S.aim; S.aim = null; S.aimL.innerHTML = '';
     if (!Ai) return;
-    if (Ai.lock) { act({ kind: 'fire', cannon: Ai.cid, target: Ai.lock.target }); return; }
+    if (Ai.meter && Ai.meter.parentNode) Ai.meter.parentNode.removeChild(Ai.meter);
+    if (Ai.held) ENG.hold(Ai.cid, false);
     S.aimAngle[Ai.cid] = 0;
-    if (Ai.m && Ai.m.ok) toast(T('tr.reject.target'));
     renderTokens();
+  }
+  function endAim() {
+    var Ai = S.aim; if (!Ai) return;
+    if (Ai.phase === 'charge') meterFrame();                          // the needle where the finger left it
+    var lock = Ai.lock, charged = Ai.phase === 'charge', q = Ai.q, zone = Ai.zone;
+    if (!lock || !charged) { cancelAim(); toast(T(lock ? 'tr.aim.pull' : 'tr.reject.target')); return; }
+    var why = TR().canFire(S.rs, Ai.cid);
+    if (why) { cancelAim(); sound('miss'); toast(T(why === 'reload' ? 'tr.aim.reload' : 'tr.reject.' + why)); return; }
+    var ang = S.aimAngle[Ai.cid];
+    if (Ai.meter && Ai.meter.parentNode) Ai.meter.parentNode.removeChild(Ai.meter);
+    S.aim = null; S.aimL.innerHTML = '';
+    var res = act(ENG.fire(Ai.cid, lock.target, q));
+    if (Ai.held) ENG.hold(Ai.cid, false);
+    if (res && zone === 'g') { var d = S.dom[Ai.cid]; if (d) floatText(d.cx, d.cy - d.size * 0.95, T('tr.aim.perfect'), 'gold mini'); }
+    if (!res) { S.aimAngle[Ai.cid] = 0; renderTokens(); }
+    else if (ang != null) S.aimAngle[Ai.cid] = ang;
   }
 
   /* ---------------------------------------------------------------- the shop: tap a card (gold first), hold it / tap the pills
@@ -2060,13 +2268,12 @@
         h('div.tr-card-cap.sg-nm', [h('b.tr-card-nm', T('tr.unit.' + t)), h('span.tr-card-info', T('tr.info.' + t))]));
       card.querySelector('.tr-card-pic').innerHTML = buyTileHtml(t, null, true);
       var lk = h('i.tr-card-lock', { 'aria-hidden': 'true' }); lk.innerHTML = LOCK_IC; card.appendChild(lk);
-      var bg = h('button.tr-pay.gold', { type: 'button', 'data-testid': 'tr-pay-gold-' + t });
+      // ADDENDUM 24: one way to pay — elixir (gold is the treasure, never spent in battle)
       var be = h('button.tr-pay.elx', { type: 'button', 'data-testid': 'tr-pay-elixir-' + t });
-      bg.addEventListener('click', function () { if (buy(t, S && S.sel.wing, 'gold')) sound('tap'); });
       be.addEventListener('click', function () { if (buy(t, S && S.sel.wing, 'elixir')) sound('tap'); });
-      card.appendChild(bg); card.appendChild(be);
+      card.appendChild(be);
       grid.appendChild(card);
-      cards[t] = { card: card, bg: bg, be: be };
+      cards[t] = { card: card, be: be };
     });
     sh.refresh = function () {
       if (!S) return;
@@ -2074,15 +2281,14 @@
       head.innerHTML = '';
       head.appendChild(h('h2.sheet-title', T('tr.shop')));
       var wal = h('div.tr-buy-wallet');
-      wal.innerHTML = '<span class="tr-pill gold">' + icon('gold', 18) + '<b>' + S.ds.purse[ME] + '</b></span><span class="tr-pill elx">' + icon('elixir', 18) + '<b>' + S.ds.elixir[ME] + '</b><small>/' + cap + '</small></span>';
+      wal.innerHTML = '<span class="tr-pill gold treasure">' + icon('gold', 18) + '<small>' + T('tr.treasure') + '</small><b>' + S.ds.purse[ME] + '</b></span><span class="tr-pill elx">' + icon('elixir', 18) + '<b>' + Math.floor(S.ds.elixir[ME]) + '</b><small>/' + cap + '</small></span>';
       head.appendChild(wal);
       shopRows(S.rs, ME).forEach(function (r) {
         var c = cards[r.unit]; if (!c) return;
-        c.bg.disabled = !plan || !!r.why; c.be.disabled = !plan || !!r.whyElixir;
-        c.bg.innerHTML = icon('gold', 18) + '<b>' + r.price + '</b>'; c.be.innerHTML = icon('elixir', 13) + '<b>' + r.priceElixir + '</b>';
-        c.bg.title = r.why ? T('tr.reject.' + r.why) : T('tr.buyGold', { n: r.price });
+        c.be.disabled = !plan || !!r.whyElixir;
+        c.be.innerHTML = icon('elixir', 15) + '<b>' + r.priceElixir + '</b>';
         c.be.title = r.whyElixir ? T('tr.reject.' + r.whyElixir) : T('tr.buyElixir', { n: r.priceElixir });
-        c.card.classList.toggle('off', !!(r.why && r.whyElixir));
+        c.card.classList.toggle('off', !!r.whyElixir);
         var pic = c.card.querySelector('.tr-card-pic'); if (pic) pic.innerHTML = buyTileHtml(r.unit, r, true);
       });
     };
@@ -2124,7 +2330,7 @@
     sound('buy');
     var d0 = S.dom[b.id];
     if (d0) floatText(d0.cx, d0.cy - d0.size * 0.8, '−' + b.cost, (b.pay === 'elixir' ? 'elx' : 'gold') + (side === ME ? '' : ' foe'), b.pay === 'elixir' ? 'elixir' : 'gold');
-    pulse(b.pay === 'elixir' ? S.elxEl : S.goldEl);
+    pulse(b.pay === 'elixir' ? S.elxN : S.goldEl);
   }
 
   /* ---------------------------------------------------------------- the shot (a 600 ms ball arc, smoke, the stamp) */
@@ -2155,9 +2361,12 @@
       if (!alive(tok)) return;
       if (ball.parentNode) ball.parentNode.removeChild(ball);
       var aim = { x: tp.x + (f.hit ? 0 : ((f.roll % 7) - 3) * 9), y: tp.y + (f.hit ? 0 : ((f.roll % 5) - 2) * 9) };
-      fxFrag(a.impact({ at: aim, kind: f.hit ? 'hit' : 'miss' }), 900);
-      stamp(to.x, to.y, f.hit, f.p, f.roll);
-      try { BC.field.shake && BC.field.shake(f.hit ? 4 : 1.5, f.hit ? 160 : 100); } catch (e) { /* field */ }   // the screen nudge
+      fxFrag(a.impact({ at: aim, kind: f.hit ? 'hit' : 'miss' }), 700);
+      // real time: shots land every second or two — a small, short word at the target (the chance and the roll only on YOUR
+      // manual shot), and the screen nudge only for your own manual hit
+      var manual = !f.auto && c.side === ME;
+      stamp(to.x, to.y - (S.dom[shotTargetId(f.target, c.side)] ? S.dom[shotTargetId(f.target, c.side)].size * 0.55 : 18), f.hit, manual ? f.p : null, manual ? f.roll : null, manual);
+      if (manual && f.hit) { try { BC.field.shake && BC.field.shake(3, 140); } catch (e) { /* field */ } }
       var td = S.dom[shotTargetId(f.target, c.side)];
       if (f.hit && td && BC.anim) { try { BC.anim.hit(td.fig, { sq: td.size }); } catch (e) { /* anim */ } }
       var q = quipFor(f); if (q) say(q, c.side);
@@ -2175,14 +2384,21 @@
     setTimeout(function () { if (w.parentNode) w.parentNode.removeChild(w); }, ms || 900);
     return w;
   }
-  /** the shot's word: HIT / MISS on a white plate, the chance and the roll under it (a hit = roll ≤ chance) */
-  function stamp(x, y, hit, p, roll) {
-    var w = h('div.tr-stamp' + (hit ? '.hit' : '.miss'), { 'data-testid': 'tr-stamp' });
+  /** the shot's word: a small HIT / MISS tag right over the target, gone in ~0.7 s; on your manual shot the chance and the roll
+      under it (a hit = roll ≤ chance) and a little longer */
+  function stamp(x, y, hit, p, roll, big) {
+    var w = h('div.tr-stamp' + (hit ? '.hit' : '.miss') + (big ? '.mine' : ''), { 'data-testid': 'tr-stamp' });
     w.appendChild(h('b', T(hit ? 'tr.hit' : 'tr.miss')));
     if (p != null) w.appendChild(h('small', roll != null ? T('tr.shotRoll', { p: p, r: (roll | 0) + 1 }) : p + '%'));
-    w.style.left = Math.round(clamp(x, 70, S.sw - 70)) + 'px'; w.style.top = Math.round(clamp(y - 52, 34, S.sh - 34)) + 'px';
+    w.style.transform = 'translate(' + Math.round(clamp(x, 34, S.sw - 34)) + 'px,' + Math.round(clamp(y, 20, S.sh - 20)) + 'px)';
     S.over.appendChild(w);
-    setTimeout(function () { if (w.parentNode) w.parentNode.removeChild(w); }, 1250);
+    setTimeout(function () { if (w.parentNode) w.parentNode.removeChild(w); }, big ? 1100 : 720);
+  }
+  /** the wallet strip pings at most every ~0.6 s (several bounties in a burst read as one) */
+  function walletPing() {
+    var t = clockNow();
+    if (S.walletT && t - S.walletT < 600) return;
+    S.walletT = t; pulse(S.goldEl);
   }
   function floatText(x, y, text, cls, ic) {
     if (!S) return;
@@ -2225,14 +2441,14 @@
     if (!S || !q || !BC.lines || !BC.lines.trSay || !BC.field || !BC.field.quip) return false;
     if (q.event === 'missHigh' && !q.miss) return false;            // r2: a cannon-miss line only on an actual miss
     var sd = side || (String(q.id).indexOf('gate:') === 0 ? 'npc' : String(q.id).slice(0, 2));
-    var cap = UIK().bubblesPerSideTurn || 1;
-    if ((S.spoke[sd] || 0) >= cap) return false;
+    var tq = clockNow(), sp0 = (S.spoke = S.spoke || {});
+    if (sp0[sd] != null && tq - sp0[sd] < UIK().sayGapMs) return false;
     // HUD r4: a General speaks from his HUD widget (face + bubble up top), not from the tiny figure on the Camp
     var gen = /^p[12]:K$/.test(String(q.id)) ? String(q.id).slice(0, 2) : null;
     if (gen) {
       var gt = BC.lines.trSay(q.event, S.rs.cfg.seed + ':' + S.rs.ply + ':' + q.event + ':' + q.id, lang());
       if (!gt || !genSay(gen, gt)) return false;
-      S.spoke[sd] = (S.spoke[sd] || 0) + 1;
+      S.spoke[sd] = tq;
       return true;
     }
     if (!S.dom[q.id]) return false;
@@ -2247,7 +2463,7 @@
     if (!text) return false;
     var ok = false;
     try { ok = !!BC.field.quip(q.id, text, { talk: true, kind: 'tr', pri: 3, ms: 2600, side: sd === 'npc' ? null : sd, edge: 8 }); } catch (e) { ok = false; }
-    if (ok) S.spoke[sd] = (S.spoke[sd] || 0) + 1;
+    if (ok) S.spoke[sd] = tq;
     return ok;
   }
   function firstWords() {
@@ -2268,14 +2484,13 @@
       battleCoach();
     }, 700);
   }
-  /** the first matches: your General names the per-turn budget */
+  /** the first matches: your General says how the real-time battle works (no per-turn budget any more) */
   function battleCoach() {
     if (!S) return;
     var hs = hints();
-    if ((hs.tr8budget | 0) < 3) {
-      hs.tr8budget = (hs.tr8budget | 0) + 1; saveP();
-      var B = (K().BUDGET || {}).move || {};
-      genSay(ME, T('tr.coach.budget', { h: B.horse != null ? B.horse : 1, f: B.foot != null ? B.foot : 2, a: B.archer != null ? B.archer : 1 }), 3600, 2, 'budget');
+    if ((hs.tr8rt | 0) < 3) {
+      hs.tr8rt = (hs.tr8rt | 0) + 1; saveP();
+      genSay(ME, T('tr.coach.rt'), 3600, 2, 'rt');
     }
   }
 
@@ -2614,6 +2829,7 @@
       return Promise.resolve();
     }
     dropGesture();
+    genDrop(['dephint', 'depall']);                                   // the deployment hints stay in the deployment
     S.dep.sel = null; S.dep.pick = null;
     var evs = [];
     try { evs = TR().beginBattle(S.rs) || []; } catch (e) { console.warn('treasure beginBattle', e); }
@@ -2664,8 +2880,11 @@
        ENG.buy(t, pay, cell)    a card dropped on a cell of your rows → {kind:'buy', unit, pay, x, y}
        ENG.buyWhy(t, pay, cell) null when that buy is allowed now, else the engine's why ('zone', 'taken', 'gold', 'elixir' …)
        ENG.cells()              the cells of your deploy zone, {x, y, free}
-       ENG.ai()                 the enemy decides (AI.think when it exists, else AI.plan) → its events
-     On an older turn engine (no tick) a minimal fallback keeps the screen alive: every pulseMs the turn passes both ways. */
+       ENG.ai()                 the enemy decides (AI.plan(rs, side, level); AI.think on an older brain) → its events
+       ENG.thinkMs()            how often the enemy decides, in BATTLE time: AI.thinkMs(level) (TREASURE_V8.AI.think)
+       ENG.fire(cid, tg, q)     a manual shot with the power-meter release quality q ∈ [0, 1] → {kind:'fire', cannon, target, q}
+       ENG.hold(cid, on)        while you aim a weapon its automatic fire is held (when the engine offers it; see below)
+     The old turn-engine "pulse" stand-in is gone: the engine is real time (TR.step / {kind:'tick'}). */
   var ENG = {
     rt: function () {
       var G = TR(); if (typeof G.step === 'function') return true;
@@ -2676,18 +2895,26 @@
       return Array.isArray(r) ? r : ((r && r.events) || []);
     },
     input: function (inp) { return TR().apply(S.rs, Object.assign({ side: ME }, inp)); },
-    buy: function (t, pay, cell) { return { kind: 'buy', unit: t, pay: pay || 'gold', x: cell.x, y: cell.y, wing: laneOf(cell.x) }; },
+    buy: function (t, pay, cell) { return { kind: 'buy', unit: t, pay: 'elixir', x: cell.x, y: cell.y, wing: laneOf(cell.x) }; },   // ADDENDUM 24: elixir only
     buyWhy: function (t, pay, cell) {
       if (!cell) return 'zone';
-      if (!pay) return 'gold';
+      if (!pay) return 'elixir';
       try { return TR().check(S.rs, Object.assign({ side: ME }, ENG.buy(t, pay, cell))) || null; } catch (e) { return 'input'; }
     },
     zoneCell: function (pt) { try { return TR().snapCell(ME, pt.x, pt.y); } catch (e) { return null; } },
     cells: function () { try { return TR().deployCells(S.rs, ME) || []; } catch (e) { return []; } },
+    level: function () { return (S && S.meta && S.meta.opponent) || 'veteran'; },
+    thinkMs: function () {
+      var A = AI(), lv = ENG.level(), v = null;
+      try { v = A && typeof A.thinkMs === 'function' ? A.thinkMs(lv) : null; } catch (e) { v = null; }
+      if (!(v > 0)) { var th = (K().AI || {}).think || {}; v = th[lv]; }
+      return v > 0 ? v : RT0.aiMs;
+    },
     ai: function () {
-      var A = AI(), lvl = S.meta.opponent || 'veteran', plan = [], evs = [];
+      var A = AI(), lv = ENG.level(), plan = [], evs = [];
       if (!A) return evs;
-      try { plan = (A.think ? A.think(S.rs, FOE, lvl) : A.plan(S.rs, FOE, lvl)) || []; } catch (e) { console.warn('treasure ai', e); plan = []; }
+      var f = typeof A.plan === 'function' ? A.plan : A.think;
+      try { plan = (f ? f.call(A, S.rs, FOE, lv) : []) || []; } catch (e) { console.warn('treasure ai', e); plan = []; }
       plan.forEach(function (inp) {
         if (!inp || inp.kind === 'endTurn' || inp.kind === 'surrender' || S.rs.over) return;
         var r = TR().apply(S.rs, Object.assign({ side: FOE }, inp));
@@ -2695,17 +2922,22 @@
       });
       return evs;
     },
-    /** the turn-engine fallback: your standing orders resolve, then the enemy plans and ends its turn */
-    pulse: function () {
-      var G = TR(), rs = S.rs, evs = [];
-      if (rs.side === ME) { var r0 = G.apply(rs, { kind: 'endTurn' }); evs = evs.concat(r0.events || []); }
-      if (!rs.over && rs.side === FOE) {
-        var A = AI(), plan = [];
-        try { plan = (A && A.plan(rs, FOE, S.meta.opponent || 'veteran')) || []; } catch (e) { plan = []; }
-        plan.forEach(function (inp) { if (!inp || inp.kind === 'endTurn' || inp.kind === 'surrender' || rs.over) return; var r = G.apply(rs, inp); if (r.ok) evs = evs.concat(r.events || []); });
-        if (!rs.over && rs.side === FOE) evs = evs.concat(G.apply(rs, { kind: 'endTurn' }).events || []);
-      }
-      return evs;
+    fire: function (cid, target, q) {
+      var inp = { kind: 'fire', cannon: cid, target: target };
+      if (q != null) inp.q = Math.round(clamp(q, 0, 1) * 100) / 100;
+      return inp;
+    },
+    /** hold the automatic fire of weapon cid while you aim it. The engine fires an idle weapon the very step it reloads, so a
+        manual power-meter shot needs the engine to wait: TR.holdFire(rs, id, on) or an {kind:'aim', cannon, on} input when the
+        engine has one; without it this is a no-op (the weapon may fire on its own before you release). → true when held */
+    hold: function (cid, on) {
+      var G = TR(), rs = S && S.rs; if (!rs || !cid) return false;
+      try {
+        if (typeof G.holdFire === 'function') { G.holdFire(rs, cid, !!on); return true; }
+        var inp = { kind: 'aim', side: ME, cannon: cid, on: !!on };
+        if (G.check(rs, inp) == null) { G.apply(rs, inp); return true; }
+      } catch (e) { /* no hold in this engine */ }
+      return false;
     }
   };
 
@@ -2715,12 +2947,12 @@
      decisions (every aiMs), the events played as they arrive (dice, shots, kills, gold: never blocking), and the view synced
      from the engine state every syncMs. Between syncs the figures glide toward their engine spots (transform only, no relayout)
      and bob while they walk. */
-  var RT0 = { tickMs: 33, maxTickMs: 250, syncMs: 100, aiMs: 1200, pulseMs: 1700, chromeMs: 250, glideMs: 110 };
+  var RT0 = { tickMs: 33, maxTickMs: 250, syncMs: 100, aiMs: 1000, chromeMs: 250, glideMs: 110 };
   function startLive() {
     if (!S) return;
-    S.tok = {}; S.phase = 'live'; S.fast = false; S.spoke = {}; S.gSpoke = {};
+    S.tok = {}; S.phase = 'live'; S.fast = false; if (S.root) S.root.classList.add('live'); S.spoke = {}; S.gSpoke = {};
     S.rt = ENG.rt();
-    S.live = { acc: 0, sync: 0, ai: 0, pulse: 0, chrome: 0, ticks: 0, ms: 0 };
+    S.live = { acc: 0, sync: 0, ai: 0, aiT: null, aiN: 0, chrome: 0, ticks: 0, ms: 0 };
     S.ds = TR().clone(S.rs);
     S.tickLast = clockNow();
     renderAll(); renderCmd();
@@ -2737,6 +2969,7 @@
       S.raf = next(frame);
       tick();
       glide(ts);
+      if (S && S.aim) meterFrame();
     };
     S.raf = next(frame);
   }
@@ -2745,17 +2978,22 @@
     var L = S.live; if (!L || S.rs.over) return;
     var evs = [];
     L.ms += dt;
-    if (S.rt) {
-      L.acc += dt;
-      if (L.acc >= RT0.tickMs) {
-        var ms = Math.min(L.acc, RT0.maxTickMs); L.acc = 0; L.ticks++;
-        try { evs = evs.concat(ENG.tick(ms)); } catch (e) { console.warn('treasure tick', e); }
+    // the engine ticks with the real dt (tiny slices accumulate, big gaps are clamped)
+    L.acc += dt;
+    if (L.acc >= RT0.tickMs) {
+      var ms = Math.min(L.acc, RT0.maxTickMs); L.acc = 0; L.ticks++;
+      try { evs = evs.concat(ENG.tick(ms)); } catch (e) { console.warn('treasure tick', e); }
+    }
+    // the enemy decides every AI.thinkMs(level) of BATTLE time (rs.t; the real dt only on an engine without a clock)
+    if (!S.rs.over) {
+      var every = ENG.thinkMs(), bt = typeof S.rs.t === 'number' ? S.rs.t : null;
+      if (bt != null) {
+        if (L.aiT == null) L.aiT = bt;
+        if (bt - L.aiT >= every) { L.aiT = bt - L.aiT >= 2 * every ? bt : L.aiT + every; L.aiN++; evs = evs.concat(ENG.ai()); }
+      } else {
+        L.ai += dt;
+        if (L.ai >= every) { L.ai = 0; L.aiN++; evs = evs.concat(ENG.ai()); }
       }
-      L.ai += dt;
-      if (L.ai >= RT0.aiMs && !S.rs.over) { L.ai = 0; evs = evs.concat(ENG.ai()); }
-    } else {
-      L.pulse += dt;
-      if (L.pulse >= RT0.pulseMs) { L.pulse = 0; evs = evs.concat(ENG.pulse()); }
     }
     if (evs.length) rtEvents(evs);
     L.sync += dt; L.chrome += dt;
@@ -2769,25 +3007,30 @@
     S.ds = TR().clone(S.rs);
     renderTokens();
     if (S.rs.units.some(function (u) { return u.side === ME && u.order; }) || S.preview || S.planL.innerHTML) renderPlan();
-    if (chrome) { renderTop(); renderCmd(); }
+    if (chrome) { renderTop(); renderCmd(); renderWins(); }
     else renderElixir();
   }
   /** the events of a tick, played as they arrive. A shot's or a fight's losses wait for the ball to land / the dice to settle (the
       figure stays on the field until then), so a K.O. never comes before its cause. */
   var RT_SKIP = { move: 1, zoc: 1, order: 1, retreat: 1, enter: 1, turnStart: 1, reject: 1, tick: 1, hold: 1, group: 1, ungroup: 1, over: 1, buy: 1 };
   function rtEvents(evs) {
-    var tok = S.tok, delay = 0;
+    var tok = S.tok, delay = 0, killer = null;
     evs.forEach(function (e, i) {
       if (!e || RT_SKIP[e.t]) return;
-      if (e.t === 'fire') { try { playShot([e], tok); } catch (x) { /* fx */ } delay = Math.max(delay, S.fast || instant() ? 0 : Math.round(560 * AM())); return; }
-      if (e.t === 'fight') delay = Math.max(delay, S.fast || instant() || reduced() ? 0 : Math.round(820 * AM()));
-      if (delay && (e.t === 'casualty' || e.t === 'damage' || e.t === 'routed')) {
-        var kid = e.t === 'damage' ? e.target : e.id, kd = e.killed && S.dom[kid];
+      if (e.t === 'fire') { killer = e.cannon; try { playShot([e], tok); } catch (x) { /* fx */ } delay = Math.max(delay, S.fast || instant() ? 0 : Math.round(560 * AM())); return; }
+      if (e.t === 'fight') {
+        killer = (e.result || e.winner) === 'def' ? e.def : e.att;
+        delay = Math.max(delay, S.fast || instant() || reduced() ? 0 : Math.round(820 * AM()));
+      }
+      if (delay && (e.t === 'casualty' || e.t === 'damage' || e.t === 'routed' || e.t === 'bounty')) {
+        var kid = e.t === 'damage' ? e.target : e.id, kd = e.killed && S.dom[kid], who = killer;
         if (kd) kd.dying = true;                                      // keep the figure until its K.O. plays
-        setTimeout(function () { if (!S || S.tok !== tok) return; if (kd) kd.dying = false; try { one(e, evs, i + 1, tok, { rt: true }); } catch (x) { console.warn('treasure event', x); } syncView(false); }, delay);
+        setTimeout(function () { if (!S || S.tok !== tok) return; if (kd) kd.dying = false; S.killer = who; try { one(e, evs, i + 1, tok, { rt: true }); } catch (x) { console.warn('treasure event', x); } S.killer = null; syncView(false); }, delay);
         return;
       }
+      S.killer = killer;
       try { var r = one(e, evs, i + 1, tok, { rt: true }); if (r && r.then) r.then(null, function () {}); } catch (x) { console.warn('treasure event', e.t, x); }
+      S.killer = null;
     });
   }
   /** the figures glide toward their engine spots (exponential ease, transform only) and bob while they walk */
@@ -2812,7 +3055,7 @@
   /** a token at its display spot (transform only; the depth order follows the foot line) */
   function placeTok(d) {
     d.el.style.transform = 'translate(' + (d.cx - d.size / 2).toFixed(1) + 'px,' + (d.cy - d.size / 2).toFixed(1) + 'px)';
-    var z = d.e && d.e.kind === 'sack' ? 1 : 10 + Math.round(d.cy);
+    var z = d.e && d.e.kind === 'sack' ? 1 : 10 + Math.round(d.cy / 3);   // a 3 px depth step: a walking figure restacks a third as often
     if (d.z !== z) { d.z = z; d.el.style.zIndex = String(z); }
   }
 
@@ -2902,7 +3145,7 @@
   function buyAt(t, cell, pay) {
     if (!S || S.phase !== 'live') return null;
     var r = rowOf(t); pay = pay || (r && r.pay);
-    if (!pay) { sound('miss'); toast(T('tr.reject.gold')); return null; }
+    if (!pay) { sound('miss'); toast(T('tr.reject.elixir')); return null; }
     S.buySel = null; S.zoneHover = null; markTiles(); renderZone();
     return act(ENG.buy(t, pay, cell));
   }
@@ -2915,14 +3158,24 @@
     if (!c) return null;
     return buyAt(t, c, pay);
   }
-  /** the elixir widget in place of the old «End turn» (ADDENDUM 22): the number and a fill that rises continuously */
+  /** the slim elixir bar under the cards (owner): the number and a thin fill that grows continuously, one segment per elixir */
   function renderElixir() {
     if (!S || !S.elxW) return;
     var cap = (K().ELIXIR || {}).cap || 10, v = +((S.rs.elixir || {})[ME]) || 0, n = Math.floor(v + 1e-6);
     setText(S.elxN, String(n));
+    if (S.elxW.dataset.cap !== String(cap)) { S.elxW.dataset.cap = String(cap); S.elxW.style.setProperty('--cap', String(cap)); S.elxW.setAttribute('aria-valuemax', String(cap)); setText(S.elxCap, '/' + cap); }
     var f = clamp(v / cap, 0, 1).toFixed(3);
-    if (S.elxW.dataset.f !== f) { S.elxW.dataset.f = f; S.elxFill.style.transform = 'scaleY(' + f + ')'; }
+    if (S.elxW.dataset.f !== f) { S.elxW.dataset.f = f; S.elxFill.style.transform = 'scaleX(' + f + ')'; S.elxW.setAttribute('aria-valuenow', String(n)); }
     S.elxW.classList.toggle('full', v >= cap);
+    // ADDENDUM 24: each card fills up as the elixir comes in (a veil that shrinks from the top) and lights at its price
+    if (S.tileB && S.phase === 'live') SHOP.forEach(function (t) {
+      var b = S.tileB[t], c = b ? +b.dataset.cost : 0; if (!b || !(c > 0)) return;
+      var fr = Math.floor(clamp(v / c, 0, 1) * 20) / 20, k = String(fr);
+      if (b.dataset.fill === k) return;
+      b.dataset.fill = k;
+      var fe = b.querySelector('.tr-tile-fill'); if (fe) fe.style.transform = 'scaleY(' + (1 - fr) + ')';
+      b.classList.toggle('ready', fr >= 1);
+    });
   }
 
   /* ---------------------------------------------------------------- playback of a batch of events */
@@ -3014,17 +3267,21 @@
         return null;
       }
       case 'bounty': {
+        // real time: kills come every few seconds — no coin flyer; YOUR bounty is one small «+N» near the killer (or where the
+        // foe fell) and the wallet pings; the enemy's purse just updates
         ds.purse[e.side] = e.purse;
-        var bp = bountyAt(e.from);
-        if (bp) floatText(bp.x, bp.y - 34 * S.k, '+' + e.gold, 'gold' + (e.side === ME ? '' : ' foe'), 'gold');
-        if (e.side === ME && bp) coinFly(bp.x, bp.y - 20, e.gold, 'gold');
-        else renderTop();
-        sound('gold');
-        return wait(160);
+        if (e.side === ME) {
+          var kd0 = S.killer && S.dom[S.killer], bp = kd0 ? { x: kd0.cx, y: kd0.cy - kd0.size * 0.9 } : bountyAt(e.from);
+          if (bp) floatText(bp.x, bp.y - (kd0 ? 0 : 30 * S.k), '+' + e.gold, 'gold mini');
+          walletPing();
+          sound('gold');
+        }
+        renderTop();
+        return null;
       }
       case 'elixir': {
         ds.elixir[e.side] = e.elixir;
-        if (S.gen) { renderTop(); pulse(S.gen[e.side].drops); if (e.side === ME) pulse(S.elxEl); }
+        if (S.gen) { renderTop(); pulse(S.gen[e.side].drops); if (e.side === ME) pulse(S.elxN); }
         return null;
       }
       case 'enter': {
@@ -3035,8 +3292,12 @@
       case 'capture': {
         var ci = G.island(ds, e.island); if (!ci) return null;
         ci.owner = e.side; ci.guards = { p1: 0, p2: 0 };
+        // the face in the window: the capturing figure's own cutout (the General's when no figure is named)
+        var cb = e.by ? (G.unit(S.rs, e.by) || G.unit(ds, e.by)) : null, CB = (S.capBy = S.capBy || {});
+        CB[e.island] = cb ? { side: e.side, key: cb.id, type: cb.type === 'gunner' ? 'foot' : cb.type, art: cb.art ? 'assets/cut/' + cb.art + '.webp' : null, army: army(e.side), slot: cb.slot }
+          : { side: e.side, key: 'gen', army: army(e.side), slot: 'K' };
         renderGround();
-        fxFrag(ART().flag({ at: { x: ci.x, y: ci.y }, side: e.side }), 1600);
+        fxFrag(ART().flag({ at: roofTop(ci), side: e.side }), 1600);
         sound('banner');
         var nm = T('tr.island.' + e.island);
         banner(T(e.side === ME ? 'tr.taken' : 'tr.lost', { island: nm }), e.side === ME ? 'mine' : 'foe', 1300);
@@ -3058,18 +3319,24 @@
         if (li) li.gold = e.left;
         renderGround();
         d = S.dom[e.id];
-        if (d) floatText(d.cx, d.cy - d.size * 0.8, '+' + e.gold, 'gold' + (lu && lu.side === ME ? '' : ' foe'), 'gold');
-        if (lu && lu.side === ME) coach('gold', 'tr.coach.gold');
-        sound('gold');
-        return wait(260);
+        // real time: a carrier loads a little every step — YOUR carrier shows one small «+N» per ~1.5 s (the sum), the enemy's
+        // load shows on its figure only (the gold badge)
+        if (lu && lu.side === ME) {
+          var LA = (S.loadAcc = S.loadAcc || {}), la = LA[e.id] || (LA[e.id] = { n: 0, t: -1e9 }), tl = clockNow();
+          la.n += e.gold;
+          if (tl - la.t >= 1500) { if (d) floatText(d.cx, d.cy - d.size * 0.8, '+' + la.n, 'gold mini'); la.n = 0; la.t = tl; sound('gold'); }
+          coach('gold', 'tr.coach.gold');
+        }
+        return null;
       }
       case 'unload': {
         var uu = G.unit(ds, e.id), sd0 = uu ? uu.side : String(e.id).slice(0, 2), first = (S.banked0[sd0] || 0) === 0 && (ds.banked[sd0] || 0) === 0;
         if (uu) uu.gold = 0;
         ds.purse[sd0] = e.purse; ds.banked[sd0] = (ds.banked[sd0] || 0) + e.gold;
         d = S.dom[e.id];
-        if (d) { floatText(d.cx, d.cy - d.size * 0.8, T('tr.unload', { n: e.gold }), 'gold' + (sd0 === ME ? '' : ' foe'), 'gold'); if (sd0 === ME) coinFly(d.cx, d.cy - d.size * 0.4, e.gold, 'gold'); }
-        sound('gold');
+        // real time: your banked gold = a small «+N» and the wallet ping (no coin flyer); the enemy's banking is not floated
+        if (sd0 === ME) { if (d) floatText(d.cx, d.cy - d.size * 0.8, '+' + e.gold, 'gold mini'); walletPing(); sound('gold'); }
+        renderTop();
         var uq = quipFor(e, { first: first }); if (uq) { S.banked0[sd0] = 1; say(uq, sd0); } else voice(sd0, 'gold', 1, e.id);
         renderCmd();
         return wait(340);
@@ -3128,8 +3395,8 @@
       case 'campHit': {
         if (ds.camps[e.side]) ds.camps[e.side].hp = e.hp;
         d = S.dom[e.side + ':K'];
-        if (d) { floatText(d.cx, d.cy - d.size, '−1', 'dmg'); if (BC.anim) { try { BC.anim.hit(d.fig, { sq: d.size }); } catch (x) { /* anim */ } } }
-        try { BC.field.shake && BC.field.shake(4, 180); } catch (x) { /* field */ }
+        if (d) { floatText(d.cx, d.cy - d.size, '−1', 'dmg mini'); if (BC.anim) { try { BC.anim.hit(d.fig, { sq: d.size }); } catch (x) { /* anim */ } } }
+        if (e.side === ME) { try { BC.field.shake && BC.field.shake(3, 140); } catch (x) { /* field */ } }   // only your own General's hits shake
         sound('hit');
         if (e.hp <= 0) voiceGenFell(e.side);                           // the Camp broken = the General struck down (ADDENDUM 19)
         else { var hq = quipFor(e); if (hq) say(hq, e.side); }
@@ -3148,7 +3415,7 @@
         return null;
       }
       case 'timeUp': return null;
-      case 'turnStart': S.spoke = {}; if (e.gold != null) ds.purse[e.side] = e.gold; if (e.elixir != null) ds.elixir[e.side] = e.elixir; return null;
+      case 'turnStart': if (e.gold != null) ds.purse[e.side] = e.gold; if (e.elixir != null) ds.elixir[e.side] = e.elixir; return null;
       case 'buy': return null;
       case 'over': return null;
     }
@@ -3436,7 +3703,8 @@
     var U = UIK();
     function fire() {
       if (!S || S.phase !== 'live') return;
-      if (now() - S.lastInput >= U.idleHintMs - 50 && !S.ptr && !document.querySelector('.layer:not(.out)')) showCoach(T('tr.idle'));
+      // real time: the battle plays itself between your touches — the idle nudge at most twice a match
+      if ((S.idleN | 0) < 2 && now() - S.lastInput >= U.idleHintMs - 50 && !S.ptr && !document.querySelector('.layer:not(.out)')) { S.idleN = (S.idleN | 0) + 1; showCoach(T('tr.idle')); }
       S.idleT = setTimeout(fire, U.idleEveryMs);
     }
     S.idleT = setTimeout(fire, U.idleHintMs);
@@ -3635,5 +3903,12 @@
     unitTap: function (id) { var d = S && S.dom[id]; if (d) depTap({ x: d.cx, y: d.cy, own: d.e, any: d.e }); },
     place: function (id, x, y) { return S ? depPlaceAt(id, TR().snapCell(ME, x, y)) : null; }, unplace: function (id) { return depUnplace(id); },
     auto: function () { depAuto(); }, go: function () { return finishDeploy(false); }, clockOut: function () { clockOut(); },
-    play: function (evs) { if (!S) return Promise.resolve(); var tok = S.tok = {}; return playEvents(evs, tok, {}); } } } };
+    play: function (evs) { if (!S) return Promise.resolve(); var tok = S.tok = {}; return playEvents(evs, tok, {}); },
+    // ADDENDUM 16: the power meter; pointer events at stage px (the real handlers); real-time clutter
+    meterAt: meterAt, reloadFrac: function (id) { return S ? reloadFrac(TR().unit(S.rs, id)) : null; }, rtEvents: function (evs) { if (S) rtEvents(evs); },
+    say: function (q, sd) { return say(q, sd); }, genSay: function (sd, t, ms, pri, key) { return genSay(sd, t, ms, pri, key); },
+    ptr: (function () {
+      function ev(x, y) { var r = S.stage.getBoundingClientRect(); return { pointerId: 1, clientX: r.left + x, clientY: r.top + y, target: S.stage, preventDefault: function () {} }; }
+      return { down: function (x, y) { onDown(ev(x, y)); }, move: function (x, y) { onMove(ev(x, y)); }, up: function (x, y) { onUp(ev(x, y)); } };
+    })() } } };
 });
