@@ -1112,7 +1112,36 @@
     var skey = JSON.stringify(isl.map(function (i) { return [i.id, i.owner, i.x, i.y]; })) + cracked + S.sw, tg = clockNow();
     if (!force && skey === S.groundSKey && S.groundT && tg - S.groundT < 1500) return;
     S.groundKey = key; S.groundSKey = skey; S.groundT = tg;
-    S.ground.innerHTML = ART().field({ theme: S.theme || 'day', grid: true, islands: isl, camps: { p1: { cracked: cracked }, p2: { cracked: cracked } } });
+    var inLayer = !!(ART().island && ART().bldFoot);
+    S.ground.innerHTML = ART().field({ theme: S.theme || 'day', grid: true, islands: inLayer ? [] : isl, camps: { p1: { cracked: cracked }, p2: { cracked: cracked } } });
+    if (inLayer) renderBlds(isl);
+  }
+  /* the castle and the forts stand IN the figures' layer, each at the depth of its foot line (ART().bldFoot): a figure whose feet
+     are above that line (behind the building on screen) is drawn behind it, below it in front — the same rule the figures use
+     among themselves (depthZ). Before, the buildings were part of the ground and every figure was drawn over them: a figure
+     walking behind the castle looked as if it stood on it / in front of it. Each building box holds its window face (renderWins)
+     and its capture ring (renderCaps), so neither is hidden by its own building. */
+  function depthZ(feetPx) { return 10 + Math.round(feetPx / 3); }   // a 3 px depth step: a walking figure restacks a third as often
+  function bldOf(id) { return S && S.blds ? S.blds[id] || null : null; }
+  function renderBlds(isl) {
+    var B = (S.blds = S.blds || {}), k = (S.s || 6) / 10, AXv = S.ax || 1, dusk = S.theme === 'dusk';
+    isl.forEach(function (i) {
+      var b = B[i.id];
+      if (!b) {
+        b = { el: h('div.tr-bld', { 'aria-hidden': 'true', 'data-island': i.id, 'data-testid': 'tr-bld-' + i.id }), svg: h('div.tr-bld-svg'), cap: h('div.tr-bld-cap') };
+        b.el.appendChild(b.svg); b.el.appendChild(b.cap);
+        B[i.id] = b;
+      }
+      if (b.el.parentNode !== S.tokL) S.tokL.insertBefore(b.el, S.tokL.firstChild);
+      var key = JSON.stringify(i) + '|' + AXv + '|' + dusk;
+      if (b.key !== key) {
+        b.key = key;
+        b.svg.innerHTML = '<svg class="tr8-svg tr8-field-svg' + (dusk ? ' tr8-dusk' : '') + '" width="100%" height="100%" viewBox="0 0 ' + (Math.round(600 * AXv * 10) / 10) +
+          ' 1000" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' + ART().island(i, { theme: S.theme }) + '</svg>';
+      }
+      var z = String(depthZ(ART().bldFoot(i) * k));
+      if (b.el.style.zIndex !== z) b.el.style.zIndex = z;
+    });
   }
   /* ---------------------------------------------------------------- owner: the capturer's face in the castle / fort window
      A fort or the castle held by a side shows, in a small arched window framed in that side's colour, the FACE of whoever took
@@ -1138,7 +1167,7 @@
       var own = !veiled && !isl.rubble && (isl.owner === 'p1' || isl.owner === 'p2') ? isl.owner : null;
       var big = isl.id === 'big' || isl.r >= 70, cur = W[isl.id], fc = own ? winFace(isl, own) : null;
       var key = own ? own + '|' + fc.key : '';
-      if (cur && cur.key === key) { winPlace(cur, isl); return; }
+      if (cur && cur.key === key) { winHost(cur, isl); winPlace(cur, isl); return; }
       if (cur) { winDuck(cur); delete W[isl.id]; }
       if (!own) return;
       var bx = winBox(isl), sz = Math.max(8, Math.round(bx.w));
@@ -1147,11 +1176,16 @@
       face.innerHTML = ART().peek({ type: fc.type, art: fc.art, army: fc.army, slot: fc.slot, side: own, size: Math.max(14, sz) });
       var m = /data-art="([^"]*)"/.exec(face.innerHTML); if (m) el.setAttribute('data-art', m[1]);
       el.appendChild(face);
-      S.winL.appendChild(el);
       var rec = { el: el, key: key, sz: sz, big: big, side: own };
+      winHost(rec, isl);
       W[isl.id] = rec;
       winPlace(rec, isl);
     });
+  }
+  /** the face lives in its building's box (same depth as the building), else in the window layer */
+  function winHost(rec, isl) {
+    var b = bldOf(isl.id), host = b ? b.el : S.winL;
+    if (rec.el.parentNode !== host) { if (b) host.insertBefore(rec.el, b.cap); else host.appendChild(rec.el); }
   }
   function winPlace(rec, isl) {
     var b = winBox(isl), k = b.x.toFixed(1) + ',' + b.y.toFixed(1), z = b.w.toFixed(1) + 'x' + b.h.toFixed(1);
@@ -1216,17 +1250,23 @@
         }
       });
     });
-    // a unit inside a fort is drawn at its yard / gate (never on the building), spread along the gate line
+    // a unit inside a fort is drawn at its yard / gate (never on the building), spread along the gate line. It eases into that
+    // block as it walks from the rim to the yard (and out of it as it leaves), so crossing the rim is never a jump
     var inFort = {};
     out.forEach(function (e) {
       if (e.kind !== 'unit') return;
       var isl = G.islandAt(ds, e);
-      if (!isl || dist(e, isl) > isl.r - 6) return;
+      if (!isl) return;
+      var dy0 = dist(isl.yards[e.side] || isl, isl), span = Math.max(8, isl.r - dy0);
+      e.fw = clamp((isl.r - dist(e, isl)) / span, 0, 1);
+      e.ex = e.x; e.ey = e.y;
       var key = isl.id + ':' + e.side; (inFort[key] = inFort[key] || { isl: isl, list: [] }).list.push(e);
     });
     Object.keys(inFort).forEach(function (key) {
       var f = inFort[key], gt = f.isl.gates[f.list[0].side], n = f.list.length, dy = f.list[0].side === 'p1' ? -14 : 14;
-      f.list.sort(function (a, b) { return a.id < b.id ? -1 : 1; });
+      // the block's order: who came first (engine uid), so a figure walking in takes the next place and the others stay put
+      var uidOf = function (e) { var u = G.unit(ds, e.id); return u && u.uid != null ? u.uid : 0; };
+      f.list.sort(function (a, b) { return uidOf(a) - uidOf(b) || (a.id < b.id ? -1 : 1); });
       // r3: a small block at the gate (≤ 3 abreast, a second row toward the own side) instead of one long line that ran off the
       // mound onto the castle or off the field edge
       var exf = 10 / (S.sx || S.s), eyf = 10 / S.s, big = 0;
@@ -1234,8 +1274,9 @@
       var cols = Math.min(n, 3), cwf = big * 0.8 * exf, rh = big * 0.5 * eyf;
       f.list.forEach(function (e, i) {
         var r = Math.floor(i / cols), c = i % cols, inRow = Math.min(cols, n - r * cols), hw = e.size * 0.6 * exf;
-        e.x = clamp(gt.x + (c - (inRow - 1) / 2 + (r % 2 ? 0.3 : 0)) * cwf, hw, 600 - hw);
-        e.y = gt.y + dy + (f.list[0].side === 'p1' ? -1 : 1) * r * rh;
+        var bx = clamp(gt.x + (c - (inRow - 1) / 2 + (r % 2 ? 0.3 : 0)) * cwf, hw, 600 - hw);
+        var by = gt.y + dy + (f.list[0].side === 'p1' ? -1 : 1) * r * rh;
+        e.x = e.ex + (bx - e.ex) * e.fw; e.y = e.ey + (by - e.ey) * e.fw;
       });
     });
     Object.keys(inFort).forEach(function (key) { inFort[key].list.forEach(function (e) { e.inFort = inFort[key].isl.id; }); });
@@ -1406,7 +1447,7 @@
       });
     }
     // the figures drawn at a fort's gate line take part too (a cart and riders parked in a fort no longer stack on one spot)
-    freeSpots(mov.concat(fix.filter(function (f) { return f.kind === 'unit' && f.inFort && f.type !== 'cannon' && f.type !== 'gunner'; })),
+    freeSpots(mov.concat(fix.filter(function (f) { return f.kind === 'unit' && f.inFort && !(f.fw < 1) && f.type !== 'cannon' && f.type !== 'gunner'; })),
       fix.filter(function (f) { return !(f.kind === 'unit' && f.inFort); }), ex, ey, (S.ds && S.ds.islands) || []);
   }
   /* the drawn box of a figure in stage px around its unit point (measured on the art8 cutouts: head ~0.88 × size above it, feet
@@ -1438,7 +1479,9 @@
       });
       return worst;
     };
-    // a figure never steps onto a fort's building; outside its own fort it keeps off the mound as well
+    // a figure never steps onto a fort's building; outside its own fort it keeps off the fort's ground as well. Only a spot it
+    // MOVES TO pays this: a figure the engine walks past a fort (around it, along its rim) is not shoved off on screen — that
+    // shove (to the cheapest of 40 ring spots, re-picked every frame) made figures near the castle jump about and swap sides
     isl = isl || [];
     function islandCost(e, x, y) {
       var c = 0;
@@ -1446,13 +1489,13 @@
         var d = Math.sqrt((x - I.x) * (x - I.x) + (y - I.y) * (y - I.y));
         if (d < I.r * 0.55) c += 1;
         else if (e.inFort === I.id) { if (d > I.r * 1.2) c += 0.6; }      // a fort's own men stay by its gate
-        else if (d < I.r * 1.25) c += 0.6;                                // nobody else stands on a mound
+        else if (d < I.r) c += 0.6;                                       // nobody else stands on a fort
       });
       return c;
     }
     // the same rule while fresh and after (no jump next turn); the order is the stable id order of mov
     mov.forEach(function (e) {
-      var b0 = vbox(e, ex, ey), c0 = cover(e, b0) + islandCost(e, e.x, e.y), lim = e.bought ? 0.15 : e.inFort ? 0.35 : 0.4;   // a bought figure: a free spot; others: true pile-ups only
+      var b0 = vbox(e, ex, ey), c0 = cover(e, b0) + (e.inFort || e.bought ? islandCost(e, e.x, e.y) : 0), lim = e.bought ? 0.15 : e.inFort ? 0.35 : 0.4;   // a bought figure: a free spot; others: true pile-ups only
       if (c0 <= lim) return;
       var best = { c: c0, x: e.x, y: e.y }, st = e.size * 0.5, x0 = e.x, y0 = e.y;
       for (var ring = 1; ring <= 5 && best.c > lim; ring++) {
@@ -3226,11 +3269,16 @@
         });
       }
     }
-    // the fort capture rings (FORTS.captureMs): an arc that fills in the captor's colour
+    // the fort capture rings (FORTS.captureMs): an arc that fills in the captor's colour — in the building's own box when the
+    // building stands in the figures' layer (so the building never hides its ring)
     (rs.islands || []).forEach(function (isl) {
-      var c = captureOf(rs, isl); if (!c || c.p <= 0 || c.p >= 1) return;
-      var p = px(isl.x, isl.y), sz = Math.round(78 * (S.k || 1));
-      out.push('<div class="tr-cap ' + (c.side === ME ? 'mine' : 'foe') + '" data-testid="tr-cap-' + isl.id + '" style="left:' + p.x.toFixed(0) + 'px;top:' + p.y.toFixed(0) + 'px;width:' + sz + 'px;height:' + sz + 'px;--p:' + c.p.toFixed(2) + '" title="' + T('tr.capture') + '"></div>');
+      var c = captureOf(rs, isl), b = bldOf(isl.id), one = '';
+      if (c && c.p > 0 && c.p < 1) {
+        var p = px(isl.x, isl.y), sz = Math.round(78 * (S.k || 1));
+        one = '<div class="tr-cap ' + (c.side === ME ? 'mine' : 'foe') + '" data-testid="tr-cap-' + isl.id + '" style="left:' + p.x.toFixed(0) + 'px;top:' + p.y.toFixed(0) + 'px;width:' + sz + 'px;height:' + sz + 'px;--p:' + c.p.toFixed(2) + '" title="' + T('tr.capture') + '"></div>';
+      }
+      if (!b) { if (one) out.push(one); return; }
+      if (b.cap.dataset.k !== one) { b.cap.dataset.k = one; b.cap.innerHTML = one; }
     });
     var html = out.join('');
     if (S.flL.dataset.k !== html) { S.flL.dataset.k = html; S.flL.innerHTML = html; }
@@ -3533,16 +3581,25 @@
         if (d.walking) { d.walking = false; d.el.classList.remove('walk'); }
         return;
       }
-      d.cx += dx * k; d.cy += dy * k; placeTok(d);
+      // never faster than a brisk run of its own kind: a display target that moves a lot at once (a squad fanning out, a figure
+      // joining a fort's gate block) is walked to, not jumped to
+      var sx = dx * k, sy = dy * k, sl = Math.sqrt(sx * sx + sy * sy), cap = glideCap(d) * dt / 1000;
+      if (sl > cap) { sx *= cap / sl; sy *= cap / sl; }
+      d.cx += sx; d.cy += sy; placeTok(d);
       var mv = far > 1.5;
       if (mv !== !!d.walking) { d.walking = mv; d.el.classList.toggle('walk', mv); }
       if (dx > 0.8 || dx < -0.8) { var fl = dx < 0; if (fl !== !!d.flip) { d.flip = fl; d.el.classList.toggle('face-l', fl); } }
     });
   }
+  /** the most a token glides per second (stage px): 2.5 × its kind's engine SPEED, at least 60 field units / s */
+  function glideCap(d) {
+    var v = (K().SPEED || {})[d.e && d.e.type] || 0;
+    return Math.max(2.5 * v, 60) * (S.s || 6) / 10;
+  }
   /** a token at its display spot (transform only; the depth order follows the foot line) */
   function placeTok(d) {
     d.el.style.transform = 'translate(' + (d.cx - d.size / 2).toFixed(1) + 'px,' + (d.cy - d.size / 2).toFixed(1) + 'px)';
-    var z = d.e && d.e.kind === 'sack' ? 1 : 10 + Math.round(d.cy / 3);   // a 3 px depth step: a walking figure restacks a third as often
+    var z = d.e && d.e.kind === 'sack' ? 1 : depthZ(d.cy + d.size / 2);   // by its feet (the token box's bottom), like the buildings
     if (d.z !== z) { d.z = z; d.el.style.zIndex = String(z); }
   }
 
@@ -3718,7 +3775,7 @@
       Object.keys(S.dom).forEach(function (id) {
         var d = S.dom[id]; if (!d || !d.e || d.e.kind === 'sack') return;
         var r = d.fig.getBoundingClientRect(); if (!r.height) return;
-        d.el.style.zIndex = String(10 + Math.round(r.bottom - sr.top - d.size / 2));
+        d.el.style.zIndex = String(depthZ(r.bottom - sr.top));
       });
       S.depthRaf = now() - t0 < ms ? requestAnimationFrame(frame) : 0;
     };
@@ -4401,6 +4458,7 @@
     tapGround: function (x, y) { if (!S) return; var p = px(x, y); tap({ x: p.x, y: p.y, own: null, any: null }); }, stopOrders: function (ids) { return stopOrders(ids); }, howtoNode: howtoNode, HOWTO: HOWTO,
     // ADDENDUM 22: the live battle — the engine adapter, the cards
     px: function (x, y) { return px(x, y); }, ENG: ENG, RT0: RT0, tapTile: function (t) { tapTile(t); }, buyAt: function (t, x, y) { return S ? buyAt(t, ENG.zoneCell({ x: x, y: y })) : null; },
+    glide: function (ts) { glide(ts); }, glideCap: function (d) { return glideCap(d); },
     S: function () { return S; }, renderAll: function (f) { if (S) { renderAll(f); renderCmd(); } }, act: function (inp) { return act(inp); }, skip: function () { skip(); },
     openCard: function (id) { var d = S && S.dom[id]; return d ? openCard(d.e) : null; },
     // ADDENDUM 18 / 19: the deployment handlers, the clocks, the points

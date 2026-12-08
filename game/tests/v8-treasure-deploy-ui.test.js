@@ -614,7 +614,9 @@ test('Owner: the capturer\'s face pops up in the castle / fort window; a change 
     const isl = M.rs.islands.find(i => i.id === 'w');
     assert.ok(!M.q('[data-testid="tr-win-w"]'), 'no face while nobody holds the fort');
     // owner: the window is BUILT INTO the building (field svg), dark and empty while nobody holds it — no frame floating on top
-    const gw0 = M.S.ground.innerHTML;
+    // (the buildings stand in the figures' layer since the depth fix: their svg is looked up there as well as in the ground)
+    const bldHtml = () => M.S.ground.innerHTML + Object.values(M.S.blds || {}).map(b => b.svg.innerHTML).join('');
+    const gw0 = bldHtml();
     assert.ok((gw0.match(/class="tr8-win[" ]/g) || []).length >= 3, 'the castle and both forts draw their own window');
     assert.ok(!/tr8-win-p1|tr8-win-p2/.test(gw0), 'empty windows (no holder colour) at the start');
     // the engine changes hands; the screen plays the capture event
@@ -634,7 +636,7 @@ test('Owner: the capturer\'s face pops up in the castle / fort window; a change 
     assert.ok(Math.abs(parseFloat(w1.style.width) - g.w * k) < 0.2 && Math.abs(parseFloat(w1.style.height) - g.h * k) < 0.2, 'the window size: ' + w1.style.width + ' × ' + w1.style.height);
     const tm = /translate\(([-\d.]+)px,\s*([-\d.]+)px\)/.exec(w1.style.transform);
     assert.ok(tm && Math.abs(+tm[1] - g.x * k) < 0.2 && Math.abs(+tm[2] - g.y * k) < 0.2, 'placed on the window: ' + w1.style.transform);
-    assert.ok(/tr8-win tr8-win-p1/.test(M.S.ground.innerHTML), 'the built-in window frame takes the holder\'s colour');
+    assert.ok(/tr8-win tr8-win-p1/.test(bldHtml()), 'the built-in window frame takes the holder\'s colour');
     // nothing over the face: the planted capture flag stands on the roof, above the window
     const fl = /tr8-flagplant tr8-p1" transform="translate\(([-\d.]+) ([-\d.]+)\)/.exec([...M.dom.document.querySelectorAll('.tr-fxsvg')].map(e => e.innerHTML).join(''));
     assert.ok(fl && +fl[2] < g.y, 'the capture flag is planted above the window (flag foot y ' + (fl && fl[2]) + ' < window top ' + g.y.toFixed(1) + ')');
@@ -783,7 +785,8 @@ test('V8 flank 3: the §2.2 engine (stub): fan → { kind: "flank", side: "p1", 
     X.flank.render(); assert.equal(M.q('[data-testid="tr-fl-L"]').getAttribute('data-cmd'), 'hold');
     // a capture ring from the engine's capture progress
     const w = S.rs.islands.find(i => i.id === 'w'); w.capture = { side: 'p1', p: 0.5 };
-    X.flank.render(); assert.ok(S.flL.innerHTML.includes('data-testid="tr-cap-w"') && S.flL.innerHTML.includes('--p:0.50'));
+    X.flank.render(); const capH = S.flL.innerHTML + Object.values(S.blds || {}).map(b => b.cap.innerHTML).join('');   // the ring sits in its building
+    assert.ok(capH.includes('data-testid="tr-cap-w"') && capH.includes('--p:0.50'));
     delete w.capture;
     // «Двойной эликсир»: a banner, the root and the elixir bar turn gold
     X.flank.x2(true);

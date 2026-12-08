@@ -435,6 +435,13 @@
     var cx = XS(isl.x), cyb = Y(isl.y) + (big ? 10 : 12), py = cyb + B.piv;
     return { x: cx + B.k * B.x0, y: py + B.k * (cyb + B.top - py), w: B.k * B.w, h: B.k * B.h, big: big };
   }
+  /** bldFoot(isl) → the y (FIELD svg units) of the building's foot line — the front base of the castle's front towers / the fort's
+   *  legs, where its contact shadow sits. The UI stacks a figure whose feet are above this line BEHIND the building, below it in
+   *  front (the building is drawn in the figures' layer at this depth). */
+  function bldFoot(isl) {
+    var big = isl.id === 'big' || isl.r >= 70, B = big ? BLD.big : BLD.fort;
+    return Y(isl.y) + (big ? 10 : 12) + B.piv;
+  }
   function castle(cx, cy, own, lvl, rampY) {
     var s = '<g class="tr8-castle">' + bldWrap(cx, cy, BLD.big), X = function (v) { return cx + v; }, Yc = function (v) { return cy + v; };
     if (rampY != null) s += '<path d="M' + f(X(-10)) + ' ' + f(Yc(14)) + 'L' + f(X(10)) + ' ' + f(Yc(14)) + 'L' + f(cx + 14) + ' ' + f(rampY - 9) + 'L' + f(cx - 14) + ' ' + f(rampY - 9) + 'Z" fill="' + T.sand + '" class="tr8-sand"/>';
@@ -1211,7 +1218,7 @@
   var api = {
     VERSION: 3, SIZE: SIZE, PAL: PAL, ISLANDS: ISLANDS, CROP: CROP, NPC_SKIN: NPC_SKIN, RIDER: RIDER, ARCHER: ARCHER, CREW: CREW,
     // field space
-    field: field, island: island, camp: camp, path: path, rings: rings, aim: aim, reticle: reticle, impact: impact, ball: ball, flag: flag, overlay: overlay,
+    field: field, island: island, bldFoot: bldFoot, camp: camp, path: path, rings: rings, aim: aim, reticle: reticle, impact: impact, ball: ball, flag: flag, overlay: overlay,
     // pixel space
     token: token, guard: guard, figure: figure, cart: cartArt, cannon: cannonArt, horse: horseArt, goldChip: goldChip, sack: sack, chest: chest, pile: pile,
     ring: ring, badge: badge, cursor: cursor, coinFly: coinFly, stamp: stamp, banner: banner, shopIcon: shopIcon, buyTile: buyTile, portrait: portrait, peek: peek, winGeom: winGeom,

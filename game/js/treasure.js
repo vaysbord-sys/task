@@ -489,32 +489,93 @@
     }
     return null;
   }
-  /** waypoints [pos, (flank waypoint), dest]: one detour at most around the first fort the straight line grazes */
-  function pathFrom(rs, pos, dest, side) {
-    var step = K().FIELD.sample, df = destFort(rs, dest), here = islandAt(rs, pos);
+  /* Going around a fort (owner bug "near the castle the fighters jump about, now behind it, now in front of it"): the old route
+     went to the nearer of two fixed flank points, re-chosen from scratch every step, with a "wedged" rule that sent a unit
+     standing on that point along the fort's side — a unit could flip sides, or step back and forth between the two rules every
+     few steps. Now the route hugs a RING of radius r + RING around the fort: the tangent from the walker, the arc (waypoints
+     every 30°) in ONE turning direction rho (+1 counter-clockwise, −1 clockwise), the tangent on to the destination — the
+     shortest way around a round obstacle, so it stays the same route step after step; and a walking unit keeps its rho
+     (u.detour, see walk) until it is past that fort, so it never ping-pongs at a tie. No trigonometry (determinism): the 30°
+     rotation is a fixed cosine / sine pair. Ring points are rounded half-to-even (mirror-symmetric, like the real-time steps). */
+  var RING = 20, ARC_C = 0.8660254037844386, ARC_S = 0.5;
+  function ringPt(c, R, vx, vy) {
+    var L = Math.sqrt(vx * vx + vy * vy);
+    if (L < 1e-9) { vx = 0; vy = -1; L = 1; }
+    return pt(c.x + vx * R / L, c.y + vy * R / L);
+  }
+  /** the tangent point of the ring (c, R) from q for turning direction rho (entry: the walk q → T turns on in rho at T; exit: the
+   *  walk T → q leaves it turning rho); q on / inside the ring → its radial point */
+  function tangentPt(c, R, q, rho, entry) {
+    var vx = q.x - c.x, vy = q.y - c.y, L = Math.sqrt(vx * vx + vy * vy);
+    if (L <= R + 1e-9) return ringPt(c, R, vx, vy);
+    var ux = vx / L, uy = vy / L, ca = R / L, sa = Math.sqrt(Math.max(0, 1 - ca * ca));
+    for (var s = -1; s <= 1; s += 2) {
+      var tx = ux * ca - uy * sa * s, ty = uy * ca + ux * sa * s, T = pt(c.x + tx * R, c.y + ty * R);
+      var mx = entry ? T.x - q.x : q.x - T.x, my = entry ? T.y - q.y : q.y - T.y;
+      if ((-mx * ty + my * tx) * rho > 0) return T;          // along the ring's direction of travel rho·perp(t) at T
+    }
+    return ringPt(c, R, vx, vy);
+  }
+  /** the ring points strictly between ring points a and b, turning rho, every 30° (none when b is within 30° ahead or a hair behind) */
+  function arcPts(c, R, a, b, rho) {
+    var out = [], ax = (a.x - c.x) / R, ay = (a.y - c.y) / R, bx = (b.x - c.x) / R, by = (b.y - c.y) / R;
+    for (var k = 0; k < 12; k++) {
+      var cr = (ax * by - ay * bx) * rho, dt = ax * bx + ay * by;
+      if (dt >= ARC_C && (cr >= 0 || dt >= 0.985)) break;
+      var nx = ax * ARC_C - ay * ARC_S * rho, ny = ay * ARC_C + ax * ARC_S * rho;
+      ax = nx; ay = ny;
+      out.push(pt(c.x + ax * R, c.y + ay * R));
+    }
+    return out;
+  }
+  /** does the segment p → d pass the fort's buffer (r + 15) at a point strictly between its ends? → that point's t, else −1. A walker
+   *  already in the buffer that walks away from the fort, or a walk that ends in the buffer straight ahead (a gate), is no detour. */
+  function grazeT(p, d, isl) {
+    var dx = d.x - p.x, dy = d.y - p.y, L2 = dx * dx + dy * dy;
+    if (L2 < 1e-9) return -1;
+    var t = ((isl.x - p.x) * dx + (isl.y - p.y) * dy) / L2;
+    if (t <= 1e-6 || t >= 1 - 1e-6) return -1;
+    var qx = p.x + dx * t - isl.x, qy = p.y + dy * t - isl.y;
+    return qx * qx + qy * qy <= (isl.r + 15) * (isl.r + 15) ? t : -1;
+  }
+  /** waypoints [pos, (ring tangent, arc…, ring tangent), dest]: around the first fort the straight line grazes, at most one.
+   *  pref = a walking unit's kept detour { isl, rho, x, y }: the same fort, a destination within 80 → the same turning direction.
+   *  info (optional) ← { detour: { isl, rho } | null } */
+  function pathFrom(rs, pos, dest, side, pref, info) {
+    var df = destFort(rs, dest), here = islandAt(rs, pos);
     // tuning round 2 (anti-stall): a walk whose target stands at the far gate of a fort the walker may not enter goes AROUND that
     // fort (before: it walked into the wall and stood there, face to face with the enemy across the fort)
     if (df && side && df !== here && !df.rubble && !fortCanEnter(rs, side, df) && dist(dest, df.gates[side]) > 1 && dist(dest, df.yards[side]) > 1) df = null;
-    var dx = dest.x - pos.x, dy = dest.y - pos.y, L = Math.sqrt(dx * dx + dy * dy);
-    var n = Math.floor(L / step), hit = null;
-    for (var i = 1; i <= n && !hit; i++) {
-      var s = pt(pos.x + dx * i * step / L, pos.y + dy * i * step / L);
-      for (var j = 0; j < rs.islands.length; j++) {
-        var isl = rs.islands[j];
-        if (isl === df || isl === here || isl.rubble) continue;   // rubble (ADDENDUM 20) is open ground
-        if (dist(s, isl) <= isl.r + 15) { hit = isl; break; }
-      }
+    var hit = null, ht = 2;
+    for (var j = 0; j < rs.islands.length; j++) {
+      var isl = rs.islands[j];
+      if (isl === df || isl === here || isl.rubble) continue;   // rubble (ADDENDUM 20) is open ground
+      var t = grazeT(pos, dest, isl);
+      if (t >= 0 && t < ht) { ht = t; hit = isl; }
     }
+    if (info) info.detour = null;
     if (!hit) return [pt(pos.x, pos.y), pt(dest.x, dest.y)];
-    var best = null, bv = Infinity;
-    hit.flank.forEach(function (w) {
-      var v = dist(pos, w) + dist(w, dest);
-      if (v < bv - 1e-9 || (Math.abs(v - bv) <= 1e-9 && best && w.x < best.x)) { bv = v; best = w; }
-    });
-    // tuning round 2 (anti-stall): a unit already standing on that flank waypoint whose line still grazes the fort was wedged
-    // there for good (the owner's "armies standing side by side") — it walks along the fort's side past its rim instead
-    if (dist(pos, best) <= 12) best = pt(best.x, hit.y + (dest.y >= hit.y ? 1 : -1) * (hit.r + 20));
-    return [pt(pos.x, pos.y), pt(best.x, best.y), pt(dest.x, dest.y)];
+    var c = pt(hit.x, hit.y), R = hit.r + RING;
+    function route(rho) {
+      var a = tangentPt(c, R, pos, rho, true), b = tangentPt(c, R, dest, rho, false);
+      var raw = [a].concat(arcPts(c, R, a, b, rho), [b]), w = [pt(pos.x, pos.y)];
+      raw.forEach(function (q) {
+        var r = pt(roundEven(q.x), roundEven(q.y)), l = w[w.length - 1];
+        if (r.x !== l.x || r.y !== l.y) w.push(r);
+      });
+      var l2 = w[w.length - 1];
+      if (l2.x !== dest.x || l2.y !== dest.y) w.push(pt(dest.x, dest.y));
+      return w;
+    }
+    var rho = pref && pref.isl === hit.id && (pref.x == null || dist(pref, dest) <= 80) ? pref.rho : 0, best;
+    if (rho) best = route(rho);
+    else {
+      var A = route(1), B = route(-1), la = pathLen(A), lb = pathLen(B);
+      // a tie (a walk straight at the centre): the west side, as before
+      if (la < lb - 1e-9 || (Math.abs(la - lb) <= 1e-9 && A[1].x <= B[1].x)) { best = A; rho = 1; } else { best = B; rho = -1; }
+    }
+    if (info) info.detour = { isl: hit.id, rho: rho };
+    return best;
   }
   function pathOf(rs, id, dest) { var u = unit(rs, id); return u ? pathFrom(rs, u, dest) : []; }
   function pathLen(p) { var L = 0; for (var i = 1; i < p.length; i++) L += dist(p[i - 1], p[i]); return L; }
@@ -549,7 +610,10 @@
       if (e.side === u.side || e.id === tid || !mobile(e) || dist(start, e) <= Z) return false;
       return !(tp && dist(e, tp) - X.CONTACT <= (X.JOIN[e.type] || 0));
     });
-    var wps = pathFrom(rs, p, dest, u.side), wi = 1, stop = 'budget', zocBy = null, unload = false;
+    // a walk keeps its detour around a fort (u.detour: the turning direction) step after step; the fort it starts in is no wall
+    // (a unit that walked into a fort whose capture still runs walks out of it, it is not thrown onto the rim)
+    var pinfo = {}, wps = pathFrom(rs, p, dest, u.side, u.detour || null, pinfo), wi = 1, stop = 'budget', zocBy = null, unload = false;
+    var home0 = islandAt(rs, start);
     if (dist(p, dest) < 0.5) return { to: p, stop: 'dest', path: walked, samples: samples, reached: true, unload: false };
     var guard = 0;
     while (budget > 1e-9 && wi < wps.length && guard++ < 2000) {
@@ -562,6 +626,7 @@
       var np = sl >= d ? pt(w.x, w.y) : pt(RD(p.x + (w.x - p.x) * sl / d), RD(p.y + (w.y - p.y) * sl / d));
       // fort wall: slide along the rim of a fort it may not enter, stop when the slide makes no progress
       var f = forbiddenAt(rs, u.side, np);
+      if (f && f === home0) f = null;
       if (f) {
         var vx = np.x - f.x, vy = np.y - f.y, vl = Math.sqrt(vx * vx + vy * vy);
         var q = vl > 0 ? pt(Math.round(f.x + vx * (f.r + 2) / vl), Math.round(f.y + vy * (f.r + 2) / vl)) : null;
@@ -581,7 +646,7 @@
     }
     var last = walked[walked.length - 1];
     if (last.x !== p.x || last.y !== p.y) walked.push(pt(p.x, p.y));
-    return { to: p, stop: stop, path: walked, samples: samples, reached: stop === 'dest' || stop === 'arrive', unload: unload, zocBy: zocBy, left: budget };
+    return { to: p, stop: stop, path: walked, samples: samples, reached: stop === 'dest' || stop === 'arrive', unload: unload, zocBy: zocBy, left: budget, detour: pinfo.detour };
   }
   function forbiddenAt(rs, side, p) {
     for (var i = 0; i < rs.islands.length; i++) { var isl = rs.islands[i]; if (inside(p, isl) && !fortCanEnter(rs, side, isl)) return isl; }
@@ -1930,6 +1995,11 @@
     }
     var from = pt(u.x, u.y), w = simWalk(rs, u, dest, opts), fin = w.to;
     if (bank != null) u.mvc = bank < MOVE_MIN ? bank : w.stop === 'budget' ? Math.round(Math.min(w.left, MOVE_MIN) * 1000) / 1000 : 0;
+    // real time: the detour around a fort is kept (the same side) for this destination until the unit is clear of that fort
+    if (rs.rt && bank >= MOVE_MIN) {
+      if (w.detour) u.detour = { isl: w.detour.isl, rho: w.detour.rho, x: dest.x, y: dest.y };
+      else if (u.detour) { var di = island(rs, u.detour.isl); if (!di || dist(w.to, di) > di.r + RING + 40 || dist(u.detour, dest) > 80) delete u.detour; }
+    }
     if (w.stop !== 'arrive' && w.stop !== 'unload') fin = settle(rs, u, w.samples);
     u.x = fin.x; u.y = fin.y;
     if (fin.x !== from.x || fin.y !== from.y) {
