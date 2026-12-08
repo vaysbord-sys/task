@@ -25,7 +25,20 @@
  *   elixir-only buying (ADDENDUM 24) veteran / warlord save for the unit they want (danger → foot; grenadiers when out-muscled;
  *   archerKeep archers; warlord: grenadiers against ≥ counterHorse enemy riders, a cannon while under CAPS.cannons; else a
  *   rider); the rookie wishes for a random type (BRAIN.rookieBuy weights) each plan and buys it when it can, strikes only at a
- *   real win chance ≥ rookieWin and holds instead of an automatic charge below rookieWait. */
+ *   real win chance ≥ rookieWin and holds instead of an automatic charge below rookieWait.
+ * design21 FLANK LAYER (§2.5): with the flank layer on (BC.treasure.flankOn(rs)) plan() first emits flankPlan(rs, side, level):
+ *   per lane r = flankPower(...).ratio → retreat (enemies in our half and r < ai.ret, unless the flank already stands at home) /
+ *   storm (lane fort ours and r ≥ ai.storm or the flank's power ≥ ai.stormArmy × the enemy army, ai.stormLate in the last minute;
+ *   the rookie never before ai.rookieNoStormMs) / attack (r > ai.adv and ≥ ai.minMelee melee units) / bombard (ai.hold ≤ r ≤
+ *   ai.adv and a lane weapon has a target; not the rookie) / hold. A flank keeps a command ≥ ai.minKeepMs (a retreat excepted);
+ *   decisions come every ai.every[level] ms of battle time (rookie 12 s, veteran 4 s, warlord 2 s). Warlord combos: a lane that
+ *   bombarded for minKeepMs storms at r ≥ 1 (Обстрел → Штурм); while one lane storms the others hold unless clearly stronger;
+ *   it keeps elixir in the 15 s before the double-elixir minute. The rookie gives no personal orders (buys, shots and flank
+ *   commands only); veteran / warlord keep DEFEND / INTERCEPT / sacks / RECREW / SCREEN / LOAD / strikes, and drop the jobs
+ *   the flank layer now does (HOLD the castle, RALLY, WAIT, GROUP). Buy fix: veteran / warlord answer one-type buyers (a foot
+ *   swarm → a cannon or grenadiers, shooter spam → riders, grenadier spam → archers) and drop cards into the lane whose
+ *   command needs bodies. assist(rs, side) → the «Авто-подкрепления» input list (cfg.assist[side]: elixir at the cap for
+ *   FLANK.assist.autoDeployCapMs → the card the veteran's buys would pick, onto the flank in most need). */
 (function (root, factory) {
   var api = factory(root.BC || (typeof require === 'function' ? requireAll() : {}));
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -78,7 +91,10 @@
     rally: { rookie: 0.7, veteran: 0.8, warlord: 0.9 }, rallyN: 3, rallyY: 220, assaultMs: 150000,
     // real-time ladder pass: rookieWin = the least real win chance (helpers counted) of a rookie strike; rookieWait = a rookie's idle
     // unit holds instead of an automatic charge below this win chance (the veteran's WAIT uses waitWin)
-    rookieWin: 0.5, rookieWait: 0.3, rookieStop: 0.35, counterHorse: 4, grenMax: 4, warCannon: 1, rookieBuy: { foot: 1, horse: 2, archer: 1, grenadier: 2, cannon: 0.5 }
+    rookieWin: 0.5, rookieWait: 0.3, rookieStop: 0.35, counterHorse: 4, grenMax: 4, warCannon: 1, rookieBuy: { foot: 1, horse: 2, archer: 1, grenadier: 2, cannon: 0.5 },
+    // design21 flank layer: holding lines make shooters pay — under the flank layer veteran / warlord keep flankArchers archers
+    // and buy cannons up to CAPS.cannons (flankCannon)
+    flankArchers: { veteran: 4, warlord: 4 }, flankCannon: { veteran: 1, warlord: 1 }
   };
   /** a weight that may be given per level ({ rookie, veteran, warlord }) or as one number */
   function lv(v, level) { return v && typeof v === 'object' ? (v[level] || 0) : (v || 0); }
@@ -198,6 +214,14 @@
       out.push(inp);
       return true;
     }
+    // 0. design21 §2.5: the flank commands (decided every FLANK.ai.every[level] ms)
+    var flk = TR().flankOn && TR().flankOn(sim);
+    // a retreat rolls parting strikes on the clone (with a dummy dice seed): no personal order for the units of a retreating lane
+    var retreatIds = {};
+    if (flk) flankPlan(sim, side, level).forEach(function (f) {
+      if (f.cmd === 'retreat') TR().flankUnits(sim, side, f.lane).forEach(function (id) { retreatIds[id] = 1; });
+      push(f);
+    });
     // 1. buys, then re-crew a cannon that lost a gunner
     buys(sim, side, level, push, rnd);
     if (level !== 'rookie' || rnd() < 0.5) recrew(sim, side, push);
@@ -212,9 +236,12 @@
     Object.keys(shotT.rem).forEach(function (t) { if (shotT.rem[t] <= 0) risky[t] = 1; });
     shotT.holders.forEach(function (id) { risky[id] = 1; });
     // 4. attacks (with the joiners the odds need held in place), then orders for everyone else
+    // (design21 §2.5: under the flank layer the rookie gives no personal orders at all)
+    if (flk && level === 'rookie') return out;
     var busy = {};
+    Object.keys(retreatIds).forEach(function (id) { busy[id] = 1; });
     strikes.forEach(function (s) {
-      if (risky[s.target]) return;
+      if (risky[s.target] || busy[s.id]) return;
       var hold = holdSet(sim, side, level, s), su = TR().unit(sim, s.id);
       var same = su && su.order && su.order.kind === 'attack' && su.order.target === s.target && sim.rt;
       if (su && (same || push({ kind: 'attack', id: s.id, target: s.target }))) {
@@ -232,6 +259,74 @@
     if (!rs.rt) out.push({ kind: 'endTurn', side: side });
     return out;
   }
+  /** design21 §2.5: the flank commands of `side` at `level` (input list, only the changes). everyMs overrides the cadence (the
+   *  sim's flankLazy); force = decide now regardless of the cadence window */
+  function flankPlan(rs, side, level, everyMs, force) {
+    level = lvl(level);
+    var out = [];
+    if (!TR().flankOn || !TR().flankOn(rs) || rs.over || rs.phase === 'deploy') return out;
+    var F = K().FLANK, A = F.ai || {}, every = everyMs || lv(A.every, level) || 4000, step = Math.max(thinkMs(level), K().TIME.stepMs || 100);
+    if (!force && (rs.t || 0) % every >= step) return out;      // the cadence window (the caller plans every thinkMs)
+    var foe = other(side), H = K().FIELD.h, t = rs.t || 0, late = t >= K().TIME.clockMs - ((K().ELIXIR.late || {}).ms || 60000);
+    var army = 0;
+    rs.units.forEach(function (u) { if (u.side === foe && TR().onField(u) && TR().mobile(u)) army += (TR().power(u, true) || 0) * u.hp / TR().hpMax(u.type); });
+    var myY = function (y) { return side === 'p1' ? y : H - y; };
+    var plans = {}, storming = 0;
+    ['L', 'C', 'R'].forEach(function (lane) {
+      var f = rs.flank[side][lane], p = TR().flankPower(rs, side, lane), r = p.ratio;
+      var mem = rs.units.filter(function (u) { return u.side === side && TR().onField(u) && TR().mobile(u) && TR().laneOf(u.x) === lane; });
+      var melee = mem.filter(function (u) { return u.type !== 'archer'; }).length;
+      var inHalf = rs.units.some(function (u) { return u.side === foe && TR().onField(u) && TR().mobile(u) && TR().laneOf(u.x) === lane && myY(u.y) < H / 2; });
+      var isl = TR()._.laneFort(rs, lane), ours = !!isl && (isl.owner === side || isl.rubble);
+      // a storm goes for the enemy Camp: weigh the flank against every enemy in the lane (the Camp's defenders too), not the front
+      var laneFoe = 0;
+      rs.units.forEach(function (u) { if (u.side === foe && TR().onField(u) && TR().mobile(u) && TR().laneOf(u.x) === lane) laneFoe += (TR().power(u, true) || 0) * u.hp / TR().hpMax(u.type); });
+      var sr = laneFoe > 0 ? p.own / laneFoe : 9.99;
+      var cmd;
+      if (inHalf && r < A.ret && mem.length && p.front > (F.homeY || 150) + 60) cmd = 'retreat';
+      else if (ours && melee >= 1 && (level !== 'rookie' || t >= (A.rookieNoStormMs || 0)) &&
+               melee >= (A.minMelee || 1) && (sr >= A.storm || p.own >= (late ? A.stormLate : A.stormArmy) * army ||
+                (level === 'warlord' && f.cmd === 'bombard' && t - f.since >= A.minKeepMs && sr >= 1.2))) cmd = 'storm';
+      // hysteresis (FLANK.ai.stick): an attacking flank keeps attacking until r falls below ai.hold
+      else if (melee >= A.minMelee && (r > A.adv || (f.cmd === 'attack' && r >= A.hold + (A.stick || 0)))) cmd = 'attack';
+      else if (level !== 'rookie' && r >= A.hold && r <= A.adv && TR()._.bombardTarget(rs, side, lane)) cmd = 'bombard';
+      else cmd = 'hold';
+      if (cmd === 'storm') storming++;
+      plans[lane] = { cmd: cmd, r: r, front: p.front };
+    });
+    // warlord: hold two flanks and storm the third (a lane that is not clearly stronger stops pushing while another storms)
+    if (level === 'warlord' && storming === 1) ['L', 'C', 'R'].forEach(function (lane) {
+      var pl = plans[lane]; if (pl.cmd === 'attack' && pl.r < A.storm) pl.cmd = 'hold';
+    });
+    ['L', 'C', 'R'].forEach(function (lane) {
+      var f = rs.flank[side][lane], cmd = plans[lane].cmd;
+      if (f.cmd === cmd) return;
+      if (cmd !== 'retreat' && t - (f.since || 0) < (A.minKeepMs || 0) && f.since) return;   // anti-twitch
+      if (f.cmd === 'retreat' && cmd === 'hold') return;          // a retreat ends in a hold by itself
+      var inp = { kind: 'flank', side: side, lane: lane, cmd: cmd };
+      if (cmd === 'hold') inp.line = Math.round(Math.max(F.lineMin || 150, Math.min(F.lineMax || 480, A.holdHere ? plans[lane].front : F.lineY)));
+      out.push(inp);
+    });
+    return out;
+  }
+  /** design21 §2.7 «Авто-подкрепления»: with cfg.assist[side] on and the elixir bar at the cap for FLANK.assist.autoDeployCapMs,
+   *  one card the veteran's buys would pick (else the cheapest), dropped onto the flank in most need (buySpot) */
+  function assist(rs, side) {
+    var out = [], AS = (K().FLANK || {}).assist || {};
+    if (!rs.rt || rs.over || rs.phase === 'deploy' || !rs.cfg.assist || !rs.cfg.assist[side] || !rs.fullT || rs.fullT[side] == null) return out;
+    if ((rs.t || 0) - rs.fullT[side] < (AS.autoDeployCapMs || 2000)) return out;
+    var sim = TR().clone(rs), R = BC.rng, rnd = R.mulberry32(R.hash32(rs.aiSeed >>> 0, rs.ply, side === 'p1' ? 73 : 74));
+    function push(inp) {
+      if (out.length) return false;
+      inp = Object.assign({ side: side }, inp);
+      if (inp.kind === 'buy' && inp.x == null) { var bc = buySpot(sim, side, inp.unit, 'veteran', rnd); inp.x = bc.x; inp.y = bc.y; }
+      if (TR().check(sim, inp)) return false;
+      TR().apply(sim, inp); out.push(inp); return true;
+    }
+    buys(sim, side, 'veteran', push, rnd);
+    if (!out.length) ['foot', 'archer', 'horse', 'grenadier'].some(function (t) { return push({ kind: 'buy', unit: t, pay: 'elixir' }); });
+    return out;
+  }
   /** ADDENDUM 22: the battle-time interval (ms) between two plans of a level (the UI / sim call plan that often) */
   function thinkMs(level) { var T = AI().think || {}; return T[lvl(level)] || 1000; }
   /** ADDENDUM 22: where a bought card goes — the lane under the most pressure (enemy power in it, double in our half, minus our
@@ -246,6 +341,10 @@
         var l = TR().laneOf(u.x), pw = TR().power(u, true);
         if (u.side === side) pr[l] -= pw;
         else pr[l] += pw * (Math.abs(u.y - rs.camps[side].y) < H / 2 ? 2 : 1);
+      });
+      // design21 §2.5: the flank whose command needs bodies (storm most, then attack / a retreating lane under pressure)
+      if (TR().flankOn && TR().flankOn(rs) && type !== 'cannon' && type !== 'archer') lanes.forEach(function (l) {
+        var c = rs.flank[side][l].cmd; pr[l] += c === 'storm' ? 3 : c === 'attack' ? 1 : c === 'retreat' ? 1.5 : 0;
       });
       if (type === 'cannon') { pr.C = -Infinity; }
       lane = 'C';
@@ -336,16 +435,37 @@
     if (TR().canBuy(rs, side, 'foot', 'gold') === 'pay') {
       var bar = function () { return rs.elixir[side]; }, ex = 0;
       var lanePw = function (s2, type) { var n = 0; TR().unitsOf(rs, s2).forEach(function (u) { if (u.type === type && TR().onField(u)) n++; }); return n; };
+      // design21 §2.5 buy fix: answer a one-type buyer (its field figures by type)
+      var fc = { foot: 0, horse: 0, archer: 0, grenadier: 0, cannon: 0 }, fn = 0;
+      theirs.forEach(function (u) { if (TR().onField(u) && fc[u.type] != null) { fc[u.type]++; fn++; } });
+      var counter = null;
+      if (level !== 'rookie' && fn >= 5) {
+        if (fc.foot >= 6 && fc.foot >= 0.6 * fn) counter = cannons < K().CAPS.cannons && !TR().canBuy(rs, side, 'cannon', 'elixir') ? 'cannon' : 'grenadier';
+        else if (fc.archer + fc.cannon >= 5 && fc.archer + fc.cannon >= 0.5 * fn) counter = 'horse';
+        else if (fc.grenadier >= 3 && fc.grenadier >= 0.5 * fn) counter = 'archer';
+      }
+      var CT = K().CAPS.type || {}, flkB = TR().flankOn && TR().flankOn(rs);
+      var capped = function (t2) {
+        if (t2 === 'cannon') return cannons >= K().CAPS.cannons;
+        var n2 = 0; TR().unitsOf(rs, side).forEach(function (u) { if (u.type === t2 && TR().onField(u)) n2++; });
+        return CT[t2] != null && n2 >= CT[t2];
+      };
+      var keepE = lv(w.elixirKeep, level), LT = K().ELIXIR.late, CK = K().TIME.clockMs;
+      // warlord: saves elixir in the 15 s before the double-elixir minute (then spends the full bar into the fill)
+      if (level === 'warlord' && LT && LT.ms > 0 && rs.t >= CK - LT.ms - 15000 && rs.t < CK - LT.ms) keepE = Math.max(keepE, K().ELIXIR.cap - 3);
       while (ex++ < 4) {
         var want;
         if (danger) want = 'foot';
+        else if (counter && !TR().canBuy(rs, side, counter, 'elixir')) want = counter;
         else if (level === 'warlord' && lanePw(foe, 'horse') >= w.counterHorse && grens() < w.grenMax) want = 'grenadier';   // counter-buy: heavy foot v cavalry
         else if (P.grenadier && grens() < w.grenKeep && meleeF(foe) >= w.grenNeed * meleeF(side)) want = 'grenadier';
-        else if (archers() < w.archerKeep) want = 'archer';
-        else if (level === 'warlord' && cannons < K().CAPS.cannons && w.warCannon) want = 'cannon';
+        else if (archers() < (flkB ? Math.max(w.archerKeep, lv(w.flankArchers, level)) : w.archerKeep)) want = 'archer';
+        else if ((level === 'warlord' || (flkB && lv(w.flankCannon, level))) && cannons < K().CAPS.cannons && w.warCannon) want = 'cannon';
         else if (w.heavyBuy && grens() < w.heavyBuy) want = 'grenadier';
         else want = 'horse';
-        if (bar() - (danger ? 0 : lv(w.elixirKeep, level)) < PE[want]) break;
+        // CAPS.type (design21): a capped type falls back to the next card instead of hoarding the bar
+        if (capped(want)) { want = ['horse', 'grenadier', 'foot', 'archer'].filter(function (t2) { return !capped(t2); })[0]; if (!want) break; }
+        if (bar() - (danger ? 0 : keepE) < PE[want]) break;
         if (!push({ kind: 'buy', unit: want, pay: 'elixir' })) break;
         if (want === 'cannon') cannons++;
       }
@@ -645,7 +765,8 @@
       nearest(idle, isl, 1, function (u) { return TR().capacity(u) > 0 && dist(u, isl) < 260; }).forEach(function (u) { take(u, pt(isl.yards[side].x, isl.yards[side].y), 'load'); });
     });
     // HOLD the castle: holdFort units (infantry / grenadiers first) garrison it while the side owns it standing
-    var big = TR().island(rs, 'big'), nHold = lv(w.holdFort, level);
+    var flk = TR().flankOn && TR().flankOn(rs);     // design21: the flank layer garrisons, rallies, waits and paces the waves
+    var big = TR().island(rs, 'big'), nHold = flk ? 0 : lv(w.holdFort, level);
     if (nHold > 0 && big && big.owner === side && !big.rubble) {
       var inside = idle.filter(function (u) { return !assign[u.id] && TR().islandAt(rs, u) === big && u.type !== 'archer'; }).slice(0, nHold);
       inside.forEach(function (u) { take(u, pt(u.x, u.y), 'fort'); });
@@ -655,7 +776,7 @@
     // RALLY (ADDENDUM 22, veteran / warlord): while our field army is weaker than the enemy's (power < rally × theirs), fresh
     // reinforcements in our own third gather at a rally point of their lane instead of walking into the enemy one by one; they
     // are released (→ march, grouped) once rallyN stand there or the balance is restored
-    var rallyK = lv(w.rally, level);
+    var rallyK = flk ? 0 : lv(w.rally, level);
     if (rallyK > 0 && rs.rt) {
       var pw = function (s2) { var f = 0; rs.units.forEach(function (u) { if (u.side === s2 && TR().mobile(u) && TR().onField(u)) f += TR().power(u, true); }); return f; };
       var mine = pw(side), theirs = pw(foe), H = K().FIELD.h, LN = K().LANES || { L: 100, C: 300, R: 500 };
@@ -672,7 +793,7 @@
       }
     }
     // WAIT (veteran / warlord): an idle unit whose automatic charge would be a bad fight holds its ground this turn
-    var waitK = level === 'rookie' ? (rs.rt ? w.rookieWait : 0) : w.waitWin;
+    var waitK = flk ? 0 : level === 'rookie' ? (rs.rt ? w.rookieWait : 0) : w.waitWin;
     if (waitK > 0) {
       idle.forEach(function (u) {
         if (assign[u.id] || u.order) return;
@@ -698,7 +819,7 @@
       push({ kind: 'stop', ids: [u.id] });
     });
     // GROUP: each lane's idle melee units march as one group (they arrive together, at the slowest one's pace)
-    if (lv(w.groupLane, level) > 0) {
+    if (!flk && lv(w.groupLane, level) > 0) {
       ['L', 'C', 'R'].forEach(function (lane) {
         var us = idle.filter(function (u) { return !assign[u.id] && u.type !== 'archer' && u.wing === lane; });
         if (us.length < 2 || !us.some(function (u) { return !u.group; })) return;
@@ -831,7 +952,7 @@
   }
 
 
-  var API = { plan: plan, deploy: deploy, thinkMs: thinkMs, buySpot: buySpot, chooseTemplate: chooseTemplate, TEMPLATES: TEMPLATE_NAMES, templateCells: templateCells, posture: posture, threat: threat, risk: risk, evalAttack: evalAttack, mapGold: mapGold, limitLead: limitLead, LEVELS: LEVELS, W0: W0, W: W,
+  var API = { plan: plan, deploy: deploy, thinkMs: thinkMs, flankPlan: flankPlan, assist: assist, buySpot: buySpot, chooseTemplate: chooseTemplate, TEMPLATES: TEMPLATE_NAMES, templateCells: templateCells, posture: posture, threat: threat, risk: risk, evalAttack: evalAttack, mapGold: mapGold, limitLead: limitLead, LEVELS: LEVELS, W0: W0, W: W,
     _: { chooseStrikes: chooseStrikes, sequence: sequence, shots: shots, buys: buys, permute: permute, predict: predict, holdSet: holdSet, moves: moves } };
   if (BC.ai) BC.ai.treasure = API;
   return { aitreasure: API };

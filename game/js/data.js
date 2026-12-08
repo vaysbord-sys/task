@@ -363,7 +363,10 @@
     JOIN_CAP: null,
     BONUS:   [0, 0, 5, 8, 10, 12, 13, 14, 15, 16, 17, 17, 18, 19, 19, 20, 20],
     // ADDENDUM 22: home = d20 bonus of a defender within homeR of its own standing General (real time only: the spawn zone holds)
-    TERRAIN: { big: 4, small: 2, camp: 2, campLate: 0, home: 3, homeR: 220 },
+    // homeFallen (design21 §3): the home bonus that survives the own General's fall (about half of home; 0 = none)
+    TERRAIN: { big: 4, small: 2, camp: 2, campLate: 0, home: 3, homeR: 220, homeFallen: 2 },
+    // SPEAR (design21 §3): cancelsRiderEdge — a spear wall (≥ POWER.spearWall infantry defending in the open) also cancels RIDER_VS_FOOT
+    SPEAR:   { cancelsRiderEdge: true },
     HITS:    { div: 5, max: 4, narrow: 2 },
     // OWNER-FIX-2 ADDENDUM 20 HP MODEL: every unit has HP points; HP = the FULL HP per type (keys: horse → rider, the General →
     // camp). Damage is a % of the target's full HP per hit (DAMAGE): points = round(full × % / 100), at least 1. A unit at 0 HP is
@@ -404,7 +407,9 @@
     // hit % added when a fort itself is the target (a big target). blockOwn: own forts block too (false: only the others').
     // block: false switches line-of-sight blocking off altogether (for comparison runs). ADDENDUM 20 judge: shelter 50 → 75 — at
     // 50 most balls hit sheltered gate holders for little (cannon share 18 %); 75 still cuts a ball by a quarter (share ≈ 21 %).
-    FORTS:   { hp: { big: 15, small: 10 }, shelter: 75, targetBonus: 10, blockOwn: true, block: true },
+    // captureMs (design21 §3, real time): a fort changes owner only after this long with the capturer's units inside and no living
+    // enemy unit inside (events captureStart / capturing / captureStop, state isl.cap = { side, t0 }); 0 = instant (the old rule)
+    FORTS:   { hp: { big: 15, small: 10 }, shelter: 75, targetBonus: 10, blockOwn: true, block: true, captureMs: 3000 },
     GUNNER:  { dx: 0, dy: -50, per: 1 }, // one gunner per cannon, standing one tile row BEHIND the gun (toward the own edge; ADDENDUM 13/17)
     CARRY:   { foot: 1, rider: 2, archer: 0, grenadier: 1, cart: 6 }, // archers are ranged support: they carry no gold
     // BASH BATTLE manual per-turn ACTION BUDGET (the only control scheme). fire: at most one shot per cannon and per archer
@@ -448,6 +453,27 @@
     // fort line) and their lane advances as ONE wave once frac of its idle units stand there (≥ min(min, all)) or waitMs after the
     // first arrived; the wave walks at its slowest member's pace until span past the line. y 0 = off.
     AUTO:    { aggro: 0, wave: { y: 360, tol: 25, frac: 0.7, min: 3, waitMs: 6000, span: 260 }, shot: { foot: 1.1, archer: 1.1, horse: 0.8, grenadier: 1.2, gunner: 1.2, cannon: 1.4, camp: 3, fort: 0.2, fortHeld: 2.5, lastGunner: 2 } },
+    // design21 JUDGE §2 — the SHARED FLANK COMMAND LAYER («Фланги»; js/treasure.js flank section, real time only). Every side has
+    // three flanks = the lanes (L / C / R); each holds one command (cmds) until changed; default «Атаковать» (wave to the lane fort,
+    // take it and hold). lineY / lineMin / lineMax / homeY = hold-line y (own coordinates, from the own edge); leash = how far a
+    // holding unit chases from its post; reserveBack / shooterBack = horse / archer posts behind the row; screen = the 1-tile
+    // engage zone of a holding row; pace = wave pacing (a flank member never walks more than this ahead of its wave's rear);
+    // reach = a reserve rider's counter-charge reach. storm: horn gathering (hornMs within gatherR of the flank), riders dive
+    // shooters within diveR of the objective, fort taken → afterFort. bombard: q bonus of the flank's automatic shots, guns roll
+    // to sweetD of the target, archers to archerD; idleMs without a target → hold. retreat: ×speedMul home for ms, one parting
+    // strike at parting per engaged unit, then hold at homeY. join: late storm cards charge in pairs at ×catchUpMul. power.r =
+    // flankPower counts the units within r of the own front. ai = js/ai-treasure.js flankPlan thresholds; assist = the «Помощник»
+    // (cfg.assist[side]) auto-retreat ratio and the elixir-full ms before an auto-deploy. Identical to design21 V1/V2/V3.json.
+    FLANK:   { enabled: true, cmds: ['hold', 'attack', 'storm', 'bombard', 'retreat'], alias: { advance: 'attack' }, default: 'attack',
+               lineY: 360, lineMin: 150, lineMax: 480, homeY: 150, leash: 100, reserveBack: 50, shooterBack: 75, screen: 50, pace: 75, reach: 120,
+               storm: { hornMs: 3000, gatherR: 100, diveR: 100, afterFort: 'hold' }, bombard: { q: 0.1, sweetD: 440, archerD: 300, idleMs: 3000 },
+               retreat: { speedMul: 1.25, ms: 4000, parting: -3, then: 'hold' }, join: { pair: 2, catchUpMul: 1.2 }, power: { r: 260 },
+               ai: { ret: 0.55, hold: 0.8, adv: 1.25, storm: 1.8, stormArmy: 0.8, stormLate: 0.6, minMelee: 3,
+                     every: { rookie: 12000, veteran: 4000, warlord: 2000 }, minKeepMs: 6000, rookieNoStormMs: 120000,
+                     // stick = hysteresis: an attacking flank keeps attacking down to r ≥ hold + stick; holdHere = an AI hold
+                     // stops at the flank's front instead of walking back to lineY (sim: both 0 / off measured best)
+                     stick: 0, holdHere: false },
+               assist: { autoRetreat: 0.55, autoDeployCapMs: 2000 } },
     PASSENGERS: 4,
     // two currencies: gold (looting + kill bounty) and elixir (a slow passive trickle). Order cannon > archer > rider > infantry.
     // OWNER-FIX-2 ADDENDUM 23/23b/24: the owner's ladder foot 1 · grenadier 2 · horse 3 · archer 3 · cannon 4, the same number in
@@ -457,10 +483,12 @@
     PRICE_ELIXIR: { foot: 1, grenadier: 2, horse: 3, archer: 3, cannon: 4, cart: 6 },
     BUY:     { gold: false },
     // perSec = the continuous fill in real time: 0.3 → a horse every 10 s, a cannon every 13 s; cap 8 (a full bar in ~27 s)
-    ELIXIR:  { start: 2, per: 1, cap: 8, P2_BONUS: 0, perSec: 0.3 }, // P2_BONUS: extra start elixir for the side that moves second (turn mode)
+    // late = «Двойной эликсир» (design21 §3): the fill × mul in the last ms of the 5:00 clock (TIME.clockMs); event elixirLate once
+    ELIXIR:  { start: 2, per: 1, cap: 8, P2_BONUS: 0, perSec: 0.3, late: { ms: 60000, mul: 2 } }, // P2_BONUS: extra start elixir for the side that moves second (turn mode)
     BOUNTY:  { foot: 1, horse: 1, archer: 1, grenadier: 1, gunner: 1, guard: 1, cannon: 2, cart: 2 }, // gold per kill (into the purse, not banked)
     GOLD:    { start: 3, big: 12, small: 6, P2_BONUS: 0 }, // ADDENDUM 20 judge: P2_BONUS 1 → 0 (deploy-phase P1 share 42 → 48 %)
-    CAPS:    { units: 16, cannons: 3 }, // units = mobile figures a side may BUY up to (the lineup has 14 with 2 grenadiers: room for 2 buys)
+    // type (design21 §3): per-type limit of own mobile figures on the field (a buy over it → why 'cap'); judge V1 values
+    CAPS:    { units: 16, cannons: 3, type: { foot: 8, archer: 6, horse: 6, grenadier: 4 } }, // units = mobile figures a side may BUY up to (the lineup has 14 with 2 grenadiers: room for 2 buys)
     // ADDENDUM 20: START.grenadier = grenadiers in the starting lineup / deployment hand (0..5): the first n grenadier rows of LINEUP
     START:   { grenadier: 2 },
     // OWNER-FIX-2 ADDENDUM 19: the match runs on a 5:00 wall CLOCK (the UI's; deployment not counted) — the engine ends it with
@@ -472,10 +500,13 @@
     // units at once — the rearmost first (nearest its own Camp; a cannon goes with its gunner), never all; the rest fight on with
     // MORALE broken for the rest of the match: fight = added to that side's d20 total in every fight (attacking or defending),
     // shot = added to the hit chance (percentage points) of its cannons and archers. Its Camp can no longer be attacked or shot.
-    MORALE:  { rout: 3, fight: -2, shot: -15 },
+    // ms (design21 §3): the broken morale lasts ms of battle time after the fall, then «Знамя поднято!» (event banner); 0 = for good
+    MORALE:  { rout: 3, fight: -2, shot: -15, ms: 30000 },
     // ADDENDUM 19: the winner at time-out (or at the round cap) by POINTS = banked gold × gold + enemy figures killed × kill +
     // general if this side felled the enemy General. Tie → more kills, then a draw. All enemy troops destroyed → immediate win.
-    SCORE:   { gold: 1, kill: 2, general: 10 },
+    // fort (design21 §3, the owner must confirm): points per standing fort a side holds at the whistle (real time; small / castle);
+    // fort: 0 (or null) switches it off
+    SCORE:   { gold: 1, kill: 2, general: 10, fort: { small: 5, big: 8 } },
     // ADDENDUM 18: the DEPLOYMENT phase (cfg.deployPhase). The zone = the own tile rows 1..rows (p1 y ≤ rows × cell, p2 mirrored);
     // cells are cell × cell with centres x = 50k (k 1..11; the art's tile pattern is shifted to match) and y = 25 / 75 / 125.
     // seconds = the UI countdown. One unit per cell; the General's cell (CAMP) is taken.
