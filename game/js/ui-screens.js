@@ -664,6 +664,7 @@
       return h('div.res-tr-chip.' + cls + (on ? '.dec' : ''), { 'data-testid': tid }, h('b', String(val)), h('small', label));
     };
     var xp = v6 && v6.reward ? v6.reward.xp || 0 : null;
+    if (g.rt) return treasureBlockRt(g, v6, chip, two, own, xp);
     var chips = h('div.res-tr-chips',
       chip('res-tr-g', 'res-tr-gold', T('tr.res.bankedVs'), two(g.banked), dec === 'gold'),   // r2: «you : foe» named — not the reward
       chip('res-tr-c', 'res-tr-camp', T('tr.camp'), two(g.campHp), dec === 'camp'),
@@ -688,6 +689,34 @@
       hero = h('div.res-auto-k.res-tr-hero', { 'data-testid': 'res-tr-hero' }, '⭐ ' + T('tr.res.hero', { name: nm, line: T('tr.moment.' + best.x.moment) }));
     }
     return h('div.res-treasure', { 'data-testid': 'res-treasure' }, scoreTable(g), chips, line2, hero);
+  }
+  /** BASH BATTLE (real time, ADDENDUM 22): the turn-era items go («Ходов N», «Ставка 100 : 100», «Боёв выиграно») — the points
+   *  table (incl. «Форты к гонгу»), then chips that mean something in real time: the battle time, kills and forts taken
+   *  (you : foe) and the XP; one quiet line (castle · reward) and the hero's moment */
+  function treasureBlockRt(g, v6, chip, two, own, xp) {
+    var mmss = function (ms) { var s = Math.max(0, Math.round((ms || 0) / 1000)); return Math.floor(s / 60) + ':' + (s % 60 < 10 ? '0' : '') + (s % 60); };
+    var chips = h('div.res-tr-chips',
+      g.ms != null ? chip('res-tr-t', 'res-tr-time', T('tr.res.time'), mmss(g.ms), false) : null,
+      chip('res-tr-kl', 'res-tr-kills', T('tr.res.killed'), two(g.kills || { p1: (g.stats || {}).kills, p2: (g.foe || {}).kills }), false),
+      chip('res-tr-f', 'res-tr-forts', T('tr.res.forts'), two(g.forts), false),
+      xp != null ? chip('res-tr-x', 'res-tr-xp', T('tr.res.xp'), '+' + xp, false) : null);
+    var line2 = h('div.res-auto-k.res-tr-line', h('span.res-tr-k', { 'data-testid': 'res-tr-castle' }, T('tr.res.castle') + ': ' + own));
+    if (v6 && v6.reward) {
+      var bits = [T('tr.res.prize', { n: v6.reward.gold || 0 })];
+      if (v6.levelUps && v6.levelUps.length) bits.push(T('tr.res.level', { n: v6.levelUps[v6.levelUps.length - 1] }));
+      line2.appendChild(h('span.res-tr-prog', { 'data-testid': 'res-tr-reward' }, ' · ' + bits.join(' · ')));
+    }
+    return h('div.res-treasure.res-tr-live', { 'data-testid': 'res-treasure' }, scoreTable(g), chips, line2, heroLine(g));
+  }
+  /** the hero's moment under the results (the best of your squad leaders by kills), or null */
+  function heroLine(g) {
+    var st = g.stats || {}, hs = st.heroes || {}, best = null;
+    Object.keys(hs).forEach(function (slot) { var x = hs[slot]; if (x && x.moment && (!best || (x.kills || 0) > (best.x.kills || 0))) best = { slot: slot, x: x }; });
+    if (!best) return null;
+    var nm = best.slot, hty = (g.heroTypes || {})[best.slot];
+    try { var army = (A().progress.lastSetup || {}).army; var re = BC.data.ROSTER[g.army || army] && BC.data.ROSTER[g.army || army][best.slot]; if (re && hty !== 'grenadier') nm = ui().TX(re.name); } catch (e) { /* roster */ }
+    if (nm === best.slot) nm = hty ? T('tr.unit.' + hty) : T('tr.res.someone');
+    return h('div.res-auto-k.res-tr-hero', { 'data-testid': 'res-tr-hero' }, ui().icon('star', 'res-tr-star'), ' ' + T('tr.res.hero', { name: nm, line: T('tr.moment.' + best.x.moment) }));
   }
   /** V8 BASH BATTLE (ADDENDUM 19): the points breakdown — gold home, kills (×2), the enemy General (+10), the total — you : foe,
    *  the winning total lit (testid res-tr-score); null when the match carries no score */

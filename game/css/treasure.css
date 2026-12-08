@@ -96,7 +96,6 @@ button.tr-pill:active{ transform:scale(.96); }
 .tr8:not(.desk) .tr-gen.foe .tr-gsay{ left:auto; right:2px; transform:translateY(-4px) scale(.94); transform-origin:calc(100% - 22px) 0; }
 .tr8:not(.desk) .tr-gen.foe .tr-gsay::before{ left:auto; right:16px; }
 .tr8:not(.desk) .tr-gsay.on, .tr8:not(.desk) .tr-gen.foe .tr-gsay.on{ transform:none; }
-.tr8.lane-pill .tr-gsay.on{ opacity:0; }
 .tr8.desk .tr-turn{ height:50px; min-width:64px; }
 .tr8.desk .tr-top{ justify-content:center; } .tr8.desk .tr-top .menu-btn.tr-menu{ position:absolute; left:4px; top:calc(50% + 2px); transform:translateY(-50%); }
 
@@ -616,11 +615,11 @@ html[data-motion="reduced"] .cc-layer.tr-cc-top .sheet{ transform:none; }
 /* a fallen General stays on his Camp, greyed and down on one knee */
 .tr-u.fallen .tr-u-art{ filter:grayscale(1) brightness(.62); opacity:.7; transform:rotate(-14deg) translateY(4px); transform-origin:50% 90%; transition:filter .4s, transform .4s; }
 /* two-line banner (the General's fall, a points finish) */
-/* V2 polish: a fort taken / lost is a compact pill at the very top of the field (≤ 60 % wide, ~1.5 s) — never a big plate
-   over the castle */
-.tr8 > .tr-banner.pill{ top:calc(var(--tr-top, 58px) + 8px); min-height:0; max-width:60%; padding:4px 12px; border-radius:13px;
+/* V2 polish: a fort taken / lost is a compact pill (≤ 60 % wide, ~1.5 s) — never a big plate over the castle. Cleanup: it
+   keeps out of the top 15 % of the field (the enemy General, the flank marks): it floats just above the castle, at 30 % */
+.tr8 > .tr-banner.pill{ top:calc(var(--tr-top, 58px) + (100% - var(--tr-top, 58px) - var(--tr-cmd, 148px)) * 0.3); min-height:0; max-width:60%; padding:4px 12px; border-radius:13px;
   font:900 13px/1.15 var(--f-ui); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block; box-shadow:0 3px 10px rgba(0,0,0,.3); }
-.tr8.desk > .tr-banner.pill{ top:calc(var(--tr-top, 60px) + 8px); max-width:min(60%, 420px); }
+.tr8.desk > .tr-banner.pill{ top:calc(var(--tr-top, 60px) + (100% - var(--tr-top, 60px)) * 0.3); max-width:min(60%, 420px); }
 .tr8 > .tr-banner.two{ flex-direction:column; gap:3px; white-space:normal; text-align:center; padding:7px 18px 8px; }
 .tr-banner.two b{ font:900 17px/1.1 var(--f-display); }
 .tr-banner.two small{ font:800 12.5px/1.2 var(--f-ui); opacity:.92; }
@@ -875,3 +874,24 @@ html[data-motion="reduced"] .cc-layer.tr-cc-top .sheet{ transform:none; }
   animation:tr-splash .5s ease-out forwards; }
 @keyframes tr-splash{ 0%{ transform:scale(.35); opacity:1; } 70%{ opacity:.9; } 100%{ transform:scale(1.25); opacity:0; } }
 @media (prefers-reduced-motion: reduce){ .tr-splash{ animation:tr-splash-rm .5s linear forwards; } @keyframes tr-splash-rm{ 0%{ opacity:.9; } 100%{ opacity:0; } } }
+/* cleanup (real time): the results chips — battle time, kills, forts taken (you : foe), XP; a star icon (no emoji) on the hero line */
+.res-tr-chip.res-tr-t b{ color:#FFE08A; }
+.res-tr-hero .res-tr-star{ width:14px; height:14px; vertical-align:-2px; }
+/* cleanup: the field dice are small (20–24 px, the face number scaled to the die); a fight you are not handling shows the bare
+   die (no «=total» pill), a little transparent so a busy field stays readable */
+.tr-fdie-n{ font-size:calc(var(--dz, 22px) * .48); }
+.tr-fdie-t{ font-size:10.5px; padding:1px 4px 2px; border-radius:7px; }
+.tr-fdie.quiet:not(.out):not(.lose){ opacity:.88; }
+.tr-fdie.quiet.lose:not(.out){ opacity:.45; }
+/* cleanup: the fallen General reads at a glance: the medallion fully grey and dark under a black mourning band, a red ring;
+   the red morale-down badge while morale is broken, a green flag badge (and ring) once the banner is raised (rallied) */
+.tr-gen.fallen .tr-gen-face > svg{ filter:grayscale(1) brightness(.55); }
+.tr-gen.fallen .tr-gen-face::after{ content:''; position:absolute; inset:0; border-radius:50%; pointer-events:none;
+  background:linear-gradient(135deg, transparent 42%, rgba(18,10,16,.92) 42%, rgba(18,10,16,.92) 58%, transparent 58%); box-shadow:inset 0 0 0 2px rgba(210,35,26,.85); }
+.tr-gen.fallen.rallied .tr-morale{ background:#2E9B4E; }
+.tr-gen.fallen.rallied .tr-gen-face::after{ box-shadow:inset 0 0 0 2px rgba(46,155,78,.9); }
+/* the quip bubble hangs a little lower than the points pill under the medallion (the pill pokes 6 px under the face), and the
+   pill / badge sit above it: a quip never covers the score chip */
+.tr8:not(.desk) .tr-gsay{ top:calc(100% + 8px); }
+.tr-gen-face{ z-index:6; }
+.tr-gen-face .tr-pts, .tr-gen-face .tr-morale{ z-index:1; }   /* over the mourning band */

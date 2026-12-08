@@ -363,16 +363,26 @@ test('V8 live UI 5 (ADDENDUM 21/22): the dice roll on the field beside each figh
     const c = M.rs.units.filter(u => u.side === 'p1' && u.type === 'foot')[1], d = M.rs.units.filter(u => u.side === 'p2' && u.type === 'foot')[1];
     const e1 = { t: 'fight', att: a.id, def: b.id, attSide: 'p1', defSide: 'p2', faces: [17, 4], totals: { att: 18, def: 4 }, result: 'att' };
     const e2 = { t: 'fight', att: d.id, def: c.id, attSide: 'p2', defSide: 'p1', faces: [9, 12], totals: { att: 9, def: 12 }, result: 'def' };
-    const r1 = M.X.dice(e1), r2 = M.X.dice(e2);
+    M.S.sel.unit = a.id;                                   // cleanup: the «=total» pill only for the fight of the unit you handle
+    const r1 = M.X.dice(e1); M.S.sel.unit = null;
+    const r2 = M.X.dice(e2);
     const dice = M.el.querySelectorAll('.tr-fdie');
     assert.equal(dice.length, 4, 'two dice per fight, both fights at once');
     assert.ok(!M.q('.tr-duel'), 'no blocking panel');
-    for (const x of dice) assert.ok(/--dz:\s*(2[6-9]|3[0-2])px/.test(x.style.cssText || '') || /^(2[6-9]|3[0-2])px$/.test(x.style.getPropertyValue ? x.style.getPropertyValue('--dz') : ''), 'small: 26–32 px');
+    for (const x of dice) assert.ok(/--dz:\s*(2[0-4])px/.test(x.style.cssText || '') || /^(2[0-4])px$/.test(x.style.getPropertyValue ? x.style.getPropertyValue('--dz') : ''), 'small: 20–24 px');
     r1.result(); r2.result();
     const att1 = r1.els.find(x => x.i === 0).el, def1 = r1.els.find(x => x.i === 1).el;
     assert.ok(att1.classList.contains('win') && def1.classList.contains('lose'), 'the winner glows, the loser dims');
     assert.ok(/tr-fdie-n">17</.test(att1.innerHTML) && /=18</.test(att1.innerHTML), 'the rolled face on the die, the total beside');
     assert.ok(r2.els.find(x => x.i === 1).el.classList.contains('win'));
+    // a fight you are not handling: the bare die (the face, no «=total» pill), marked quiet; yours carries the pill
+    for (const x of r2.els) { assert.ok(!/tr-fdie-t/.test(x.el.innerHTML) && x.el.classList.contains('quiet'), 'no total pill off focus'); }
+    for (const x of r1.els) assert.ok(/tr-fdie-t/.test(x.el.innerHTML) && x.el.classList.contains('focus'), 'the total on your fight');
+    assert.ok(/tr-fdie-n">12</.test(r2.els.find(x => x.i === 1).el.innerHTML), 'the face still shows');
+    // the rolling flicker never shows a negative face (Date.now() / 53 is past 2^31: `| 0` used to wrap it, «-3» on the die)
+    for (const t of [Date.now(), 2 ** 31 * 53 + 5, 1.8e12, 0]) for (let j = 0; j < 2; j++) for (const f of [0, 7, 19]) {
+      const v = M.X.flickFace(t, j, f); assert.ok(v >= 0 && v <= 19 && Number.isInteger(v), 'face ' + v);
+    }
     r1.gone(); r2.gone();
     await new Promise(r => setTimeout(r, 200));
     assert.equal(M.el.querySelectorAll('.tr-fdie').length, 0, 'gone after their moment');
@@ -557,14 +567,21 @@ test('ADDENDUM 16 power meter: the zones (yellow → green → red, q peaks on g
   } finally { M.done(); }
 });
 
-test('Real-time clutter: small short shot tags (the roll only on your manual shot), no coin flyer for a bounty, chatter gated per side, the deployment hint stays in the deployment', async () => {
+test('Real-time clutter: no word on an AI / automatic shot (a small puff only), the stamp with the roll only on your manual shot, no coin flyer for a bounty, chatter gated per side, the deployment hint stays in the deployment', async () => {
   const M = mount({ deploy: false });
   try {
     const c = M.rs.units.find(u => u.side === 'p2' && u.type === 'cannon'), me = M.rs.units.find(u => u.side === 'p1' && u.type === 'foot');
     M.X.rtEvents([{ t: 'fire', cannon: c.id, weapon: 'cannon', target: me.id, d: 300, p: 50, roll: 70, hit: false, auto: true }]);
     await sleep(120);
+    assert.ok(!M.q('[data-testid="tr-stamp"]'), 'an automatic / enemy shot: no ПОПАЛ / МИМО stamp');
+    assert.ok([...M.S.over.querySelectorAll('.tr-fxsvg')].some(w => /scale\(0\.6\)/.test(w.innerHTML)), 'a small impact puff');
+    // your own manual shot (the power meter): the stamp, with the chance and the roll
+    const mc = M.rs.units.find(u => u.side === 'p1' && u.type === 'cannon'), foe0 = M.rs.units.find(u => u.side === 'p2' && u.type === 'foot');
+    M.X.rtEvents([{ t: 'fire', cannon: mc.id, weapon: 'cannon', target: foe0.id, d: 300, p: 60, roll: 20, hit: true }]);
+    await sleep(120);
     const st = M.q('[data-testid="tr-stamp"]');
-    assert.ok(st, 'a shot tag'); assert.ok(!st.classList.contains('mine') && !st.querySelector('small'), 'an automatic shot: the word only');
+    assert.ok(st && st.classList.contains('mine') && st.querySelector('small'), 'your manual shot: the big stamp + the roll');
+    await sleep(1200);
     // a bounty: one small «+N», no coin flying to the wallet
     const foe = M.rs.units.find(u => u.side === 'p2' && u.type === 'foot');
     M.X.rtEvents([{ t: 'bounty', side: 'p1', gold: 3, kind: 'foot', n: 1, from: foe.id, purse: 99 }]);
@@ -948,7 +965,7 @@ test('V2 UI 5: the canister splash — a «splash» event or a shot with splash:
   } finally { M.done(); }
 });
 
-test('V2 UI 6: polish — a fort taken / lost is a compact pill at the top of the field («форт», ~1.5 s), the bubbles step aside; the real flank engine drives the strip', () => {
+test('V2 UI 6: polish — a fort taken / lost is a compact pill just above the castle (out of the top 15 %, ~1.5 s); the real flank engine drives the strip', () => {
   const calls = [];
   const spy = Object.assign({}, TR, { apply(rs, inp) { calls.push(inp); return TR.apply(rs, inp); } });
   const M = mount({ deploy: false, tr: spy });
@@ -962,7 +979,8 @@ test('V2 UI 6: polish — a fort taken / lost is a compact pill at the top of th
     assert.equal(S.laneNow.ms, 1500);
     assert.ok(S.root.classList.contains('lane-pill'), 'the Generals\' bubbles step aside');
     const css = require('fs').readFileSync(path.join(ROOT, 'css/treasure.css'), 'utf8');
-    assert.ok(/\.tr8 > \.tr-banner\.pill\{ top:calc\(var\(--tr-top, 58px\) \+ 8px\); min-height:0; max-width:60%;/.test(css), 'near the top edge, ≤ 60 % wide');
+    assert.ok(/\.tr8 > \.tr-banner\.pill\{ top:calc\(var\(--tr-top, 58px\) \+ \(100% - var\(--tr-top, 58px\) - var\(--tr-cmd, 148px\)\) \* 0\.3\); min-height:0; max-width:60%;/.test(css), 'just above the castle (30 % down the field, out of the top 15 %), ≤ 60 % wide');
+    assert.ok(!/\.tr-banner\.pill\{ top:calc\(var\(--tr-top, (58|60)px\) \+ 8px\)/.test(css), 'never on the top edge (the enemy General / flank marks)');
     // the real §2.2 engine: the strip sends { kind: 'flank' }; no contact yet → a calm full bar; «Помощник» is a logged input
     if (typeof TR.flankOf === 'function') {
       assert.equal(X.flankMode(S.rs), 'engine');
@@ -974,5 +992,56 @@ test('V2 UI 6: polish — a fort taken / lost is a compact pill at the top of th
       assert.ok(calls.some(c => c.kind === 'assist' && c.side === 'p1' && c.on === S.assist), 'the helper toggle is the engine input: ' + JSON.stringify(calls.filter(c => c.kind === 'assist')));
       assert.equal(S.rs.cfg.assist.p1, S.assist);
     }
+  } finally { M.done(); }
+});
+
+// ---------------------------------------------------------------- the cleanup pass (real-time results, fallen General)
+test('Cleanup 1: real-time results — no «Ходов» / «Ставка» / «Боёв выиграно»; the points table (with «Форты к гонгу») + battle time, kills, forts taken; turn saves keep their items', () => {
+  const M = mount({ deploy: false });
+  try {
+    const log = { toasts: [], go: [], finished: [] };
+    const selfWas = Object.getOwnPropertyDescriptor(global, 'self');
+    global.self = { BC: ns('ru', log) };
+    let SC; try { SC = fresh('js/ui-screens.js', 'screens', global.self.BC); } finally { if (selfWas) Object.defineProperty(global, 'self', selfWas); else delete global.self; }
+    const score = { p1: { gold: 5, kills: 10, general: 0, total: 30, points: { gold: 5, kills: 20, general: 0, fort: 5 } },
+      p2: { gold: 19, kills: 15, general: 0, total: 62, points: { gold: 19, kills: 30, general: 0, fort: 13 } } };
+    const base = { reason: 'time', round: 6, campHp: { p1: 100, p2: 100 }, castle: 'p2', banked: { p1: 5, p2: 19 }, stats: { won: 11, kills: 10, heroes: {} }, foe: { kills: 15 }, score };
+    const rt = SC.treasureBlock(Object.assign({}, base, { rt: true, ms: 93600, kills: { p1: 10, p2: 15 }, forts: { p1: 1, p2: 3 } }), { reward: { xp: 69, gold: 125 } });
+    const q = (el, id) => el.querySelector('[data-testid="' + id + '"]');
+    for (const id of ['res-tr-camp', 'res-tr-fights', 'res-tr-gold']) assert.equal(q(rt, id), null, 'gone in real time: ' + id);
+    assert.ok(!/Ходов|Ставка|Боёв выиграно/.test(rt.textContent), 'no turn-era words: ' + rt.textContent);
+    assert.ok(q(rt, 'res-tr-score') && q(rt, 'res-tr-s-fort'), 'the points table with «Форты к гонгу»');
+    assert.equal(q(rt, 'res-tr-time').querySelector('b').textContent, '1:34');
+    assert.equal(q(rt, 'res-tr-time').querySelector('small').textContent, 'Время боя');
+    assert.equal(q(rt, 'res-tr-kills').querySelector('b').textContent, '10 : 15');
+    assert.equal(q(rt, 'res-tr-forts').querySelector('b').textContent, '1 : 3');
+    assert.equal(q(rt, 'res-tr-xp').querySelector('b').textContent, '+69');
+    assert.ok(/Замок: вражеский/.test(q(rt, 'res-tr-castle').textContent) && /награда \+125 золота/.test(rt.textContent));
+    // an old turn-mode save keeps its items
+    const turn = SC.treasureBlock(base, null);
+    assert.ok(q(turn, 'res-tr-camp') && q(turn, 'res-tr-fights') && /Ходов 6/.test(turn.textContent), 'turn mode unchanged');
+    for (const k of ['tr.res.time', 'tr.res.killed', 'tr.res.forts']) {
+      const ru = BASE.i18n.DICT.ru[k]; assert.ok(ru && BASE.i18n.DICT.en[k], k);
+      assert.ok(!/[A-Za-z]/.test(ru), 'RU without Latin: ' + k);
+    }
+    // ui-app.finishTreasure hands the real-time facts over
+    const js = require('fs').readFileSync(path.join(ROOT, 'js/ui-app.js'), 'utf8');
+    assert.ok(/rt: !!rs\.rt \|\|/.test(js) && /ms: rs\.rt \? rs\.t/.test(js) && /forts: \{ p1: \(st\.captures/.test(js));
+  } finally { M.done(); }
+});
+
+test('Cleanup 2: the fallen General — a grey medallion with the morale-down badge, then «Знамя поднято» swaps it for a flag badge', () => {
+  const M = mount({ deploy: false });
+  try {
+    M.rs.camps.p1.hp = 0; M.rs.camps.p1.fallen = true; M.rs.camps.p1.rallied = false;
+    M.S.ds = TR.clone(M.rs); M.X.renderAll();
+    const gen = M.q('[data-testid="tr-gen-p1"]'), mor = M.q('[data-testid="tr-morale-p1"]');
+    assert.ok(gen.classList.contains('fallen') && !gen.classList.contains('rallied'), 'fallen, morale broken');
+    assert.equal(mor.dataset.k, 'down'); assert.equal(mor.title, 'Боевой дух упал');
+    M.rs.camps.p1.rallied = true; M.S.ds = TR.clone(M.rs); M.X.renderAll();
+    assert.ok(gen.classList.contains('fallen') && gen.classList.contains('rallied'), 'still fallen, the banner raised');
+    assert.equal(mor.dataset.k, 'flag'); assert.equal(mor.title, 'Знамя поднято!');
+    const css = require('fs').readFileSync(path.join(ROOT, 'css/treasure.css'), 'utf8');
+    assert.ok(/\.tr-gen\.fallen \.tr-gen-face::after\{/.test(css) && /\.tr-gen\.fallen\.rallied \.tr-morale\{/.test(css), 'the mourning band, the green badge');
   } finally { M.done(); }
 });

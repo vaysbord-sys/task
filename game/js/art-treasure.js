@@ -925,9 +925,11 @@
   function reticle(o) { o = o || {}; var b = sp(o.at || { x: 300, y: 500 }); return reticleG(b.x, b.y, clamp(num(o.p, 60), 0, 100), o.locked, o.label); }
 
   /** impact(o) → FIELD '<g>' at an engine point. kind: 'hit' (soft burst + dust), 'miss' (dirt puff + small crater),
-   *  'splash' (a ring of dust — there is no water), 'smoke' (muzzle smoke). CSS animates .tr8-fx-* once; remove after. */
+   *  'splash' (a ring of dust — there is no water), 'smoke' (muzzle smoke). CSS animates .tr8-fx-* once; remove after.
+   *  o.scale (0.3–1, default 1): a smaller puff (the AI's / automatic shots on a busy field). */
   function impact(o) {
-    o = o || {}; var c = sp(o.at || { x: 300, y: 500 }), k = o.kind || 'hit', s = '<g class="tr8-fx tr8-fx-' + esc(k) + '" transform="translate(' + f(c.x) + ' ' + f(c.y) + ')"><g class="tr8-fx-in">';
+    o = o || {}; var c = sp(o.at || { x: 300, y: 500 }), k = o.kind || 'hit', sc = o.scale != null ? clamp(num(o.scale, 1), 0.3, 1) : 1;
+    var s = '<g class="tr8-fx tr8-fx-' + esc(k) + '" transform="translate(' + f(c.x) + ' ' + f(c.y) + ')' + (sc !== 1 ? ' scale(' + f(sc) + ')' : '') + '"><g class="tr8-fx-in">';
     if (k === 'hit') {
       s += '<g fill="#EADFC8" opacity=".9"><circle cx="-24" cy="10" r="9"/><circle cx="22" cy="12" r="8"/><circle cx="-4" cy="20" r="7"/></g>' +
         '<path d="M0 -30 Q4 -10 22 -18 Q8 -4 28 6 Q8 6 10 26 Q0 10 -10 26 Q-8 6 -28 6 Q-8 -4 -22 -18 Q-4 -10 0 -30 Z" fill="#FFD25C"/>' +
