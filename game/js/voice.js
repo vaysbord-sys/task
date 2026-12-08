@@ -4,7 +4,7 @@
  *   1. PARSER (pure, no DOM): parse(text, lang, ctx) → [intent, …] | null. RU + EN, morphology-tolerant (stems + a one-letter
  *      fuzzy pass), several commands per phrase. Vocabulary = one table per language (VOCAB.ru, VOCAB.en): adding a language is
  *      adding a table (and its 'xx-XX' code in LOCALE).
- *        intent = { cmd: 'hold'|'attack'|'advance'|'storm'|'bombard'|'retreat'|'stop'|'help'|'occupy',
+ *        intent = { cmd: 'hold'|'attack'|'advance'|'storm'|'bombard'|'retreat'|'stop'|'help'|'occupy'|'push'|'shift'|'deploy', count?,
  *                   scope: { lane?: 'L'|'C'|'R', type?: 'foot'|'archer'|'horse'|'grenadier'|'cannon', ids?: [unit id], all?: true },
  *                   target?: { kind: 'unit', type, lane? } | { kind: 'castle' } | { kind: 'fort', lane? } | { kind: 'camp' } | { kind: 'nearest' }
  *                          | { kind: 'zone', own?: true, lane? } (ADDENDUM 27: «зону противника») | { kind: 'lane', lane } («на помощь центру»),
@@ -15,6 +15,16 @@
  *      'occupy' («займите», «захватите», "occupy", "capture") and 'hold' with a place («держите форт») = go there and hold it:
  *      the flank's own lane fort → the flank's 'capture' command; another fort → an attack order on its gate (a held one: a move
  *      order that stays, HOLD.stayMs); a zone → a move order that stays.
+ *      ADDENDUM 28 (the player's point of view: my left = the screen's left for p1; plan() mirrors L / R for p2, OPTS.mirrorP2):
+ *      «все в атаку» / "everyone attack" = every flank (also while a flank button is held); 'shift' («левый фланг, переходи на
+ *      правый», «левые — на правый», «центр, на левый», "left flank to the right"; target { kind: 'lane' }) = the engine's
+ *      { kind: 'flank', lane, cmd: 'shift', to } (the 'help' rules to an explicit lane), a part of a flank → personal moves;
+ *      'push' («дальше», «проходите дальше», «продолжайте», "go further", "keep going") = the flank's 'storm' (past the forts to the
+ *      enemy base); 'deploy' («деплой лучников на левый», «выставь двух копейщиков в центр», «пушку на правый», «всадника налево»,
+ *      "deploy archers left"; intent.count) = in the deployment the hand's figures placed through api.place(id, x, y), in the battle
+ *      elixir cards ({ kind: 'buy', unit, pay, x, y }) on a free cell of that lane's third of the zone (melee front row, archers /
+ *      cannons back row); a refusal carries plan.msg = the cards' line (tr.reject.* / tr.dep.none), shown as caption + api.toast.
+ *      A destination is «на / в / к» + a lane in a direction case or «налево / направо» («на правом фланге» stays a place).
  *      Flanks are the 3 equal vertical thirds of the field (x 0–200 / 200–400 / 400–600 = BC.treasure.laneOf).
  *      ctx.names = [{ id, parts: [normalised name words] }] (namesOf(rs, side) builds it from BC.data.ROSTER for the living units).
  *   2. EXECUTOR: plan(rs, side, intent, TR?) → { inputs: [engine input], ids, lane, label } — maps an intent onto the CURRENT
@@ -63,16 +73,27 @@
         // ADDENDUM 27 A4: «займите зону противника», «захватите форт» (go there and hold it); «на помощь»
         occupy: ['заня', 'занима', '=займи', '=займите', 'займит', 'захват', 'оккуп'],
         help: ['помощ', 'помог', 'подмог', 'выруч', 'поддерж'],
-        bombard: ['обстрел', '=огонь', 'огн', 'стреля', 'стрель', '=пли', 'залп', 'пальб', 'бомб', 'выстрел', 'пали'],
+        bombard: ['обстрел', '=огонь', 'огн', 'стреля', 'стрель', '=пли', 'залп', 'пальб', 'бомбар', 'бомбеж', 'бомбит', '=бомби', 'выстрел', 'пали'],
         retreat: ['назад', 'отступ', 'отход', 'отойд', 'отойт', 'отвод', 'домой', 'отбой'],
-        stop: ['отмен', 'отстав', 'вольно', 'продолж']
+        stop: ['отмен', 'отстав', 'вольно'],
+        // ADDENDUM 28: «дальше», «проходите дальше», «продолжайте» = push past the forts (the flank's storm); «переходи на правый»
+        // = the flank joins another lane; «выставь / деплой лучника» = a figure onto the field (deployment: from the hand; battle: a card)
+        push: ['дальш', '=далее', 'продолж', 'проход', 'пройд', 'пройт', 'прорыв', 'прорв'],
+        shift: ['переход', 'перейд', 'перейт', 'переброс', 'перебрас', 'перемест', 'перевед', 'перевод', 'смести', 'смещ', 'сдвин', 'переключ'],
+        deploy: ['деплой', 'деплои', 'выстав', 'постав', 'размест', 'высад', '=купи', 'купит', 'куплю', 'призов', 'призв', 'найми', 'наня', 'вызов', 'добав']
       },
-      lane: { L: ['лев', '=слева', 'налев'], C: ['центр', 'середин', 'посередин', 'серед', 'средн'], R: ['прав', '=справа', 'направ'] },
+      lane: { L: ['лев', '=слева'], C: ['центр', 'середин', 'посередин', 'серед', 'средн'], R: ['прав', '=справа'] },
+      // a lane word that is a direction by itself («налево», «вправо»): the destination of a shift / deploy
+      dir: { L: ['налев', '=влево'], C: ['=вцентр'], R: ['направ', '=вправо'] },
+      // «на / в / к» + a lane in a direction case («на правый», «в центр», «к левому»; not «на правом», «в центре»)
+      to: ['=на', '=в', '=во', '=к', '=ко'],
+      num: { 1: ['=один', '=одного', '=одну', '=одна', '=одним'], 2: ['=два', '=две', '=двух', '=двое', '=двоих', '=пару', '=пара', '=парочку'],
+        3: ['=три', '=трех', '=трое', '=троих'], 4: ['=четыре', '=четырех', '=четверо', '=четверых'], 5: ['=пять', '=пяти', '=пятеро'] },
       type: {
         foot: ['пехот', 'пехотин', 'пеш', 'копейщ', 'мечник', 'солдат'],
         archer: ['лучн', 'стрелк', 'стрелок'],
         horse: ['всадн', 'конниц', 'конн', '=конь', '=кони', '=коня', 'кавалер', 'слон', 'наездн'],
-        grenadier: ['гренад'],
+        grenadier: ['гренад', 'бомбист', 'бомбометат'],
         cannon: ['пушк', 'пушек', 'пушеч', 'оруди', 'артилл', 'пушкар']
       },
       all: ['=все', '=всем', '=всех', '=вся', 'арми', 'войск'],
@@ -93,9 +114,15 @@
         help: ['=help', 'assist', 'support', '=aid', 'reinforc', 'rescue'],
         bombard: ['=fire', 'bombard', 'shoot', 'volley', '=shell', '=blast'],
         retreat: ['retreat', '=back', 'withdraw', '=home', '=fallback'],
-        stop: ['cancel', 'resume', '=carry', 'continue', '=dismiss']
+        stop: ['cancel', 'resume', '=dismiss'],
+        push: ['further', 'farther', '=beyond', 'continue', '=carry', '=through', '=past'],
+        shift: ['shift', 'switch', '=join', 'transfer', 'relocat', '=redeploy', '=swap'],
+        deploy: ['deploy', '=place', '=put', '=buy', 'spawn', 'summon', 'recruit', '=hire', '=add', '=drop']
       },
       lane: { L: ['left'], C: ['=centre', '=center', '=central', '=middle', '=mid'], R: ['right'] },
+      dir: {},
+      to: ['=to', '=into', '=onto', '=towards', '=toward'],
+      num: { 1: ['=one', '=single'], 2: ['=two', '=couple', '=pair'], 3: ['=three'], 4: ['=four'], 5: ['=five'] },
       type: {
         foot: ['=foot', 'infantr', 'footm', 'spear', 'pikem', 'soldier'],
         archer: ['archer', 'bowm', '=bows'],
@@ -160,11 +187,14 @@
     if ((k = mapHit(w, V.tnoun, fz))) return { cat: 'tnoun', val: k };
     if (anyHit(w, V.near, fz)) return { cat: 'near', val: 1 };
     if ((k = mapHit(w, V.type, fz))) return { cat: 'type', val: k };
+    if (V.dir && (k = mapHit(w, V.dir, fz))) return { cat: 'lane', val: k, dir: true };
     if ((k = mapHit(w, V.lane, fz))) return { cat: 'lane', val: k };
     if (anyHit(w, V.all, fz)) return { cat: 'all', val: 1 };
     if (anyHit(w, V.filler, fz)) return { cat: 'filler', val: 1 };
     if (V.foe && anyHit(w, V.foe, fz)) return { cat: 'foe', val: 1 };
     if (V.own && anyHit(w, V.own, fz)) return { cat: 'own', val: 1 };
+    if (V.num && (k = mapHit(w, V.num, fz))) return { cat: 'num', val: +k };
+    if (!fz && V.to && anyHit(w, V.to, false)) return { cat: 'to', val: 1 };
     return null;
   }
   /** a hero name word: the best roster unit(s) whose name part it matches (exact, a case ending, or one / two letters off) */
@@ -186,6 +216,7 @@
   }
   function classify(w, lang, names) {
     var Ts = tablesFor(lang), r, i;
+    if (/^[0-9]+$/.test(w)) return +w > 0 && +w < 10 ? { cat: 'num', val: +w } : null;
     for (i = 0; i < Ts.length; i++) if ((r = classify1(w, Ts[i], false))) return r;
     if ((r = nameHit(w, names))) return r;
     if (w.length >= 5) for (i = 0; i < Ts.length; i++) if ((r = classify1(w, Ts[i], true))) return r;
@@ -194,22 +225,41 @@
 
   /* ================================================================ 1. the parser */
   function newClause(inherit) {
-    var c = { cmd: null, lanes: [], types: [], names: null, all: false, target: null, tLane: null, own: false, s: -1, e: -1 };
+    var c = { cmd: null, lanes: [], types: [], names: null, all: false, target: null, tLane: null, own: false, s: -1, e: -1, count: 0, plural: false };
     if (inherit) { c.lanes = inherit.lanes.slice(); c.types = inherit.types.slice(); c.names = inherit.names ? inherit.names.slice() : null; c.all = inherit.all; }
     return c;
   }
   function hasScope(c) { return c.lanes.length || c.types.length || (c.names && c.names.length) || c.all; }
+  /** ADDENDUM 28: is lane token toks[i] a DESTINATION? A direction word («налево»), or after «к» / "to", or after «на / в / во» in
+      a direction case («на правый», «в центр», «на левую»; not the place «на правом», «в центре», «на левой») */
+  var TO_ALWAYS = { 'к': 1, 'ко': 1, to: 1, into: 1, onto: 1, towards: 1, toward: 1 };
+  function laneTo(toks, i) {
+    var t = toks[i], p = i > 0 ? toks[i - 1] : null;
+    if (t.dir) return true;
+    if (!p || p.cat !== 'to') return false;
+    if (TO_ALWAYS[p.w]) return true;
+    return !/(ом|ем|ой|ей|е|ах|ях)$/.test(t.w);
+  }
+  /** a type word in the plural nominative («лучники», «пушки», "archers"): troops on the field, not a figure to deploy */
+  function pluralWord(w) { return /[иы]$/.test(w) || /[a-z]s$/.test(w); }
   /** parse(text, lang, ctx) → [intent] (several commands in one phrase → several intents) or null (no command in it) */
   function parse(text, lang, ctx) {
     ctx = ctx || {};
     var src = norm(text), ws = words(src), toks = [], known = 0, unknown = 0;
-    ws.forEach(function (x) {
+    var KEEP = { going: 1, pushing: 1, moving: 1, on: 1, advancing: 1 };
+    ws.forEach(function (x, k) {
+      // "keep going / keep pushing / keep on": the push past the forts (not the castle's keep)
+      if (x.w === 'keep' && ws[k + 1] && KEEP[ws[k + 1].w]) { toks.push({ cat: 'verb', val: 'push', s: x.s, e: ws[k + 1].e, w: x.w }); known++; ws[k + 1].skip = true; return; }
+      if (x.skip) return;
       var c = classify(x.w, lang || 'en', ctx.names);
-      if (c) { c.s = x.s; c.e = x.e; c.w = x.w; toks.push(c); known++; }
+      if (c) { c.s = x.s; c.e = x.e; c.w = x.w; toks.push(c); if (c.cat !== 'to' && c.cat !== 'num') known++; }
       else if (x.w.length >= 3) unknown++;
     });
-    if (!toks.length) return null;
-    var meaning = function (i) { for (var j = i; j < toks.length; j++) if (toks[j].cat !== 'filler') return toks[j]; return null; };
+    if (!toks.length || !known) return null;
+    // glue (flank, line …), prepositions and numbers are skipped when looking at what comes next
+    var SKIP = { filler: 1, to: 1, num: 1 };
+    var meaning = function (i) { for (var j = i; j < toks.length; j++) if (!SKIP[toks[j].cat]) return toks[j]; return null; };
+    var laterTo = function (i) { for (var j = i + 1; j < toks.length; j++) if (toks[j].cat === 'lane' && laneTo(toks, j)) return true; return false; };
     var cur = newClause(), clauses = [cur], lastScopeLane = false;
     var start = function (inherit) { cur = newClause(inherit); clauses.push(cur); };
     var mark = function (t) { if (cur.s < 0) cur.s = t.s; cur.e = t.e; };
@@ -217,10 +267,24 @@
       var t = toks[i], nx = meaning(i + 1), nx2 = nx ? meaning(toks.indexOf(nx) + 1) : null;
       switch (t.cat) {
         case 'verb':
+          // «вперёд дальше», «идите дальше», "go further": the push past the forts wins over a plain advance (one order)
+          if (cur.cmd === 'advance' && t.val === 'push') { cur.cmd = 'push'; mark(t); break; }
+          if (cur.cmd === 'push' && t.val === 'advance') { mark(t); break; }
           if (cur.cmd && cur.cmd !== t.val) start(cur);         // «вперёд и в атаку»: a new order for the same troops
           if (!cur.cmd) cur.cmd = t.val;
           mark(t); lastScopeLane = false; break;
         case 'lane':
+          // ADDENDUM 28: a destination («на правый», «в центр», «налево», "to the right") → the lane a flank shifts to / a figure
+          // is deployed on («идите на правый фланг» = a shift too)
+          if (!cur.target && laneTo(toks, i) && (!cur.cmd || { shift: 1, deploy: 1, advance: 1, push: 1, help: 1 }[cur.cmd])) {
+            cur.target = { kind: 'lane', lane: t.val }; mark(t); lastScopeLane = false; break;
+          }
+          if (cur.cmd === 'deploy' && !cur.target) { cur.target = { kind: 'lane', lane: t.val }; mark(t); break; }   // "deploy archers left"
+          if (cur.cmd === 'shift') {
+            // "shift the left flank to the right": the troops; «левый фланг, переходи правый»: the destination
+            if (!cur.lanes.length && !cur.target && laterTo(i)) { cur.lanes.push(t.val); mark(t); break; }
+            if (!cur.target) { cur.target = { kind: 'lane', lane: t.val }; mark(t); break; }
+          }
           // «на помощь центру»: the flank to help
           if (cur.cmd === 'help' && !cur.target) { cur.target = { kind: 'lane', lane: t.val }; mark(t); break; }
           if (cur.cmd) {
@@ -232,13 +296,19 @@
           if (cur.lanes.indexOf(t.val) < 0) cur.lanes.push(t.val);
           mark(t); lastScopeLane = true; break;
         case 'type':
+          // «выставь двух копейщиков»: the figures to deploy
+          if (cur.cmd === 'deploy') { if (cur.types.indexOf(t.val) < 0) cur.types.push(t.val); mark(t); break; }
           if (cur.cmd) {
-            if (nx && nx.cat === 'verb') { start(null); cur.types.push(t.val); mark(t); break; }   // «…, лучники огонь»
+            if (nx && nx.cat === 'verb') { start(null); cur.types.push(t.val); cur.plural = pluralWord(t.w); mark(t); break; }   // «…, лучники огонь»
             if (!cur.target) { cur.target = { kind: 'unit', type: t.val }; if (cur.tLane) cur.target.lane = cur.tLane; mark(t); }
             break;
           }
           if (cur.types.indexOf(t.val) < 0) cur.types.push(t.val);
+          cur.plural = pluralWord(t.w);
           mark(t); lastScopeLane = false; break;
+        case 'num':
+          if (!cur.count) cur.count = t.val;
+          break;
         case 'name':
           if (cur.cmd) start(null);
           if (!cur.names) cur.names = [];
@@ -268,6 +338,13 @@
         default: break;
       }
     }
+    // ADDENDUM 28: a destination without a verb: «пушку на правый», «всадника налево» = deploy that figure; «левый фланг на правый»,
+    // «лучники в центр» (troops on the field) = shift; «идите на правый фланг» = shift
+    clauses.forEach(function (c) {
+      if (!c.target || c.target.kind !== 'lane') return;
+      if (!c.cmd) c.cmd = c.types.length && !c.plural ? 'deploy' : 'shift';
+      else if (c.cmd === 'advance' || c.cmd === 'push') c.cmd = 'shift';
+    });
     // a clause without a verb lends its scope to the previous order when that one had none («в атаку, центр»)
     var out = [];
     clauses.forEach(function (c, k) {
@@ -281,7 +358,17 @@
     if (!out.length) return null;
     if (unknown > known * 2) return null;                       // mostly not an order (chatter that happens to hold a verb)
     var intents = [];
+    var heldLane = ctx.lane && LANES.indexOf(ctx.lane) >= 0 ? ctx.lane : null;
     out.forEach(function (c) {
+      var span = [c.s, c.e], said = src.slice(c.s, c.e);
+      // ADDENDUM 28 deploy: one intent per figure type, on the named lane (else the held flank's, else the centre)
+      if (c.cmd === 'deploy') {
+        var dl = (c.target && c.target.lane) || c.lanes[0] || heldLane || 'C';
+        c.types.forEach(function (ty) {
+          intents.push({ cmd: 'deploy', scope: { type: ty }, target: { kind: 'lane', lane: dl }, count: c.count || 1, span: span, words: said });
+        });
+        return;
+      }
       var ids = null;
       if (c.names && c.names.length) {
         // several name words: the units named by most of them (Курода Камбэй → Kanbei, not Nagamasa)
@@ -290,8 +377,11 @@
         var mx = 0; Object.keys(cnt).forEach(function (id) { mx = Math.max(mx, cnt[id]); });
         ids = Object.keys(cnt).filter(function (id) { return cnt[id] === mx; });
       }
-      // ADDENDUM 27 A4: the held flank button scopes a clause that names no flank and no hero
-      var held = ctx.lane && LANES.indexOf(ctx.lane) >= 0 && !ids && !c.lanes.length ? ctx.lane : null;
+      // ADDENDUM 27 A4: the held flank button scopes a clause that names no flank, no hero and not «все» (ADDENDUM 28: «все в
+      // атаку» is every flank even while a flank button is held)
+      var held = heldLane && !ids && !c.lanes.length && !c.all ? heldLane : null;
+      // a shift needs troops to move: a flank, a type, a hero, «все» or the held flank
+      if (c.cmd === 'shift' && !held && !ids && !c.lanes.length && !c.types.length && !c.all) return;
       var lanes = c.lanes.length ? c.lanes : [held], types = c.types.length ? c.types : [null];
       lanes.forEach(function (ln) {
         types.forEach(function (ty) {
@@ -302,13 +392,13 @@
             if (ty) sc.type = ty;
             if (!held && (c.all || (!ln && !ty))) sc.all = true;
           }
-          var it = { cmd: c.cmd, scope: sc, span: [c.s, c.e], words: src.slice(c.s, c.e) };
+          var it = { cmd: c.cmd, scope: sc, span: span, words: said };
           if (c.target) it.target = Object.assign({}, c.target);
           intents.push(it);
         });
       });
     });
-    return intents;
+    return intents.length ? intents : null;
   }
   /** the hero names of a side's living units (BC.data.ROSTER[army][slot].name {en, ru}; grenadiers have no roster hero) */
   function namesOf(rs, side) {
@@ -406,7 +496,8 @@
     if (typeof G.flankOf === 'function' || Array.isArray(G.FLANK_CMDS)) return true;
     try { var w = G.check(rs, { kind: 'flank', side: side, lane: 'C', cmd: 'hold' }); return w !== 'input' && w !== 'phase' && w !== 'over'; } catch (e) { return false; }
   }
-  var FLANK_CMD = { hold: 'hold', attack: 'attack', advance: 'attack', storm: 'storm', bombard: 'bombard', retreat: 'retreat', capture: 'capture', help: 'help' };
+  // ADDENDUM 28: 'push' («дальше», «продолжайте») = the flank's storm: past the line of forts towards the enemy base
+  var FLANK_CMD = { hold: 'hold', attack: 'attack', advance: 'attack', storm: 'storm', bombard: 'bombard', retreat: 'retreat', capture: 'capture', help: 'help', push: 'storm' };
   var LANE_FORT = { L: 'w', C: 'big', R: 'e' };
   /** the fort a place target names for a group in `lane` ('castle' → the castle; 'fort' → its lane's, else the group's lane's) */
   function fortOf(tgt, lane) { return tgt.kind === 'castle' ? 'big' : LANE_FORT[tgt.lane || lane] || null; }
@@ -426,6 +517,9 @@
       return null;
     }
     if (c0 === 'help' && t0 && t0.kind === 'lane') return null;    // «на помощь центру»: personal moves to that flank
+    if (c0 === 'shift' || c0 === 'deploy') return null;           // their own plans (shiftPlan / deployPlan)
+    // «идите дальше за замок»: the place only says «past the forts» — still the flank's storm; a unit target stays personal
+    if (c0 === 'push' && t0 && t0.kind !== 'unit' && !sc.type && !(sc.ids && sc.ids.length) && (sc.lane || sc.all)) return { lane: sc.lane || 'all', cmd: 'storm' };
     var cmd = FLANK_CMD[c0];
     if (!cmd || sc.type || (sc.ids && sc.ids.length)) return null;
     if (!sc.lane && !sc.all) return null;
@@ -462,6 +556,26 @@
   /** plan(rs, side, intent, TR?) → { inputs, ids, lane, label, why, flank? } — the engine inputs that carry out one intent */
   function plan(rs, side, intent, G) {
     G = G || TRg();
+    // ADDENDUM 28: the player speaks from his own side (my left = the screen's left for p1); p2 sees the field turned round
+    var said = intent;
+    intent = viewIntent(intent, side);
+    if (intent && rs && G && intent.cmd === 'deploy') return relabel(deployPlan(rs, side, intent, G), said, rs, side);
+    if (intent && rs && G && intent.cmd === 'shift') return relabel(shiftPlan(rs, side, intent, G), said, rs, side);
+    if (said !== intent) return relabel(plan0(rs, side, intent, G), said, rs, side);
+    return plan0(rs, side, intent, G);
+  }
+  function relabel(p, said, rs, side) { if (p && said) p.label = label(said, rs, side); return p; }
+  /** the lanes as the player says them → the engine's lanes (L = x < 200). p2 looks at the field from the other end, so his
+      left is the engine's right (OPTS.mirrorP2) */
+  var MIRROR = { L: 'R', C: 'C', R: 'L' };
+  function viewIntent(it, side) {
+    if (!it || side !== 'p2' || !OPTS.mirrorP2) return it;
+    var o = Object.assign({}, it);
+    o.scope = Object.assign({}, it.scope || {}); if (o.scope.lane) o.scope.lane = MIRROR[o.scope.lane];
+    if (it.target) { o.target = Object.assign({}, it.target); if (o.target.lane) o.target.lane = MIRROR[o.target.lane]; }
+    return o;
+  }
+  function plan0(rs, side, intent, G) {
     // a whole flank / all flanks: the engine's flank command when it exists (JUDGE §2.4: the verbs map 1:1 onto cmd)
     var fs = rs && G && intent ? flankScope(intent) : null;
     if (fs && flankOk(rs, side, G)) {
@@ -527,6 +641,12 @@
         hit = orderAt(us, ts);
         break;
       }
+      case 'push': {
+        // «дальше»: past the forts — a unit target when one is named, else the enemy General's Camp
+        var tp = tgt && tgt.kind === 'unit' ? targetOf(rs, side, tgt, us, sc) : null;
+        hit = orderAt(us, tp || 'camp:' + (side === 'p1' ? 'p2' : 'p1'));
+        break;
+      }
       case 'bombard': {
         var tb = tgt && tgt.kind !== 'nearest' ? targetOf(rs, side, tgt, us, sc) : null;
         if (tb) { hit = orderAt(us, tb); break; }
@@ -547,14 +667,19 @@
         hit = takePlace(rs, side, us, tgt && isPlace(tgt) ? tgt : { kind: 'fort', lane: lo }, lo, push);
         break;
       }
+      case 'shift':
       case 'help': {
-        // the named troops move up to the flank they help (once the move's hold ends they belong to it: u.wing = its lane)
+        // the named troops move up to the flank they help (once the move's hold ends they belong to it: u.wing = its lane);
+        // ADDENDUM 28 'shift' («лучники, на правый»): the same move to the lane named
         var from = sc.lane || laneOfX(centroid(us).x), to = tgt && tgt.kind === 'lane' ? tgt.lane : null;
-        if (!to) { try { to = G.helpLane ? G.helpLane(rs, side, from) : null; } catch (e) { to = null; } }
-        if (!to || to === from) to = from === 'C' ? 'L' : 'C';
+        if (cmd === 'shift' && !to) break;
+        if (cmd === 'help') {
+          if (!to) { try { to = G.helpLane ? G.helpLane(rs, side, from) : null; } catch (e) { to = null; } }
+          if (!to || to === from) to = from === 'C' ? 'L' : 'C';
+        }
         var mates = liveUnits(rs, side).filter(function (u) { return isMobile(u) && us.indexOf(u) < 0 && laneOfX(u.x) === to; });
         var dest = mates.length ? centroid(mates) : { x: LANE_X[to], y: myY(side, 360) };
-        var hm = mob.length ? mob : [];
+        var hm = cmd === 'shift' ? mob.filter(function (u) { return laneOfX(u.x) !== to; }) : mob.length ? mob : [];
         if (hm.length && push({ kind: 'order', ids: ids(hm), to: dest, one: true })) hit = hm;
         out.lane = to;
         break;
@@ -572,6 +697,91 @@
     out.ids = ids(hit);
     if (!out.inputs.length) out.why = 'none';
     return out;
+  }
+  /** ADDENDUM 28 «левый фланг, на правый» → { kind: 'flank', lane, cmd: 'shift', to } per source flank (a whole flank, or «все на
+      правый» = the other two); its free mobile figures (no gun, no carrier, none on a personal order — the 'help' rules) join that
+      lane. A part of a flank (a type, heroes) or an engine without 'shift': personal moves to that flank (emulate) */
+  function shiftPlan(rs, side, intent, G) {
+    var sc = intent.scope || {}, to = intent.target && intent.target.kind === 'lane' ? intent.target.lane : null;
+    var out = { inputs: [], ids: [], lane: to, cmd: 'shift', label: label(intent, rs, side), why: null };
+    if (!to) { out.why = 'none'; return out; }
+    if (!sc.type && !(sc.ids && sc.ids.length) && (sc.lane || sc.all)) {
+      var froms = sc.lane ? [sc.lane] : LANES.filter(function (l) { return l !== to; }), known = false;
+      froms.forEach(function (l) {
+        if (l === to) return;
+        var inp = { kind: 'flank', lane: l, cmd: 'shift', to: to };
+        if (G.check(rs, Object.assign({ side: side }, inp)) != null) return;
+        known = true;
+        var mv = (typeof G.flankUnits === 'function' ? G.flankUnits(rs, side, l) : scopeUnits(rs, side, { lane: l }).map(function (u) { return u.id; }))
+          .map(function (id) { return G.unit(rs, id); })
+          .filter(function (u) { return u && isMobile(u) && !u.order && !(u.gold > 0); });
+        if (!mv.length) return;
+        out.inputs.push(inp); out.ids = out.ids.concat(mv.map(function (u) { return u.id; }));
+      });
+      if (out.inputs.length) { out.shift = { lane: sc.lane || 'all', to: to, engine: true }; return out; }
+      if (known || sc.lane === to) { out.why = 'none'; return out; }   // the engine knows 'shift': nobody free to go
+    }
+    var e = emulate(rs, side, intent, G);
+    e.lane = to;
+    return e;
+  }
+  /** ADDENDUM 28 voice deploy: «выставь двух копейщиков в центр», «пушку на правый», "deploy archers left". The deployment: the
+      figures of that type still in the hand → { kind: 'place', id, x, y } (the screen places them through api.place); the battle:
+      cards → { kind: 'buy', unit, pay: 'elixir', x, y, wing } (count = figures: a squad card brings SQUAD[type]). The cell: a free
+      zone cell in that lane's third — the front row for the melee figures, the back row for archers and cannons (the zone's
+      nearest free cell when the third is full). Every step is checked on a clone, so a count stops at the elixir / caps; nothing
+      placed → why = the engine's reason and msg = the line the cards show (tr.reject.* / tr.dep.none) */
+  function deployPlan(rs, side, intent, G) {
+    var type = intent.scope && intent.scope.type, lane = (intent.target && intent.target.lane) || 'C', n = Math.max(1, Math.min(9, intent.count | 0 || 1));
+    var out = { inputs: [], ids: [], lane: lane, cmd: 'deploy', label: label(intent, rs, side), why: null, msg: null, deploy: { type: type, lane: lane, n: 0 } };
+    var fail = function (why, key) { if (!out.inputs.length) { out.why = why; out.msg = key || 'tr.reject.' + why; } };
+    if (!type || LANES.indexOf(lane) < 0) { fail('none', 'vc.none'); return out; }
+    var sim = typeof G.clone === 'function' ? G.clone(rs) : rs, live = sim === rs;
+    var step = function (inp) {
+      var full = Object.assign({ side: side }, inp), w = G.check(sim, full);
+      if (w != null) return w;
+      if (!live) G.apply(sim, full);
+      out.inputs.push(inp);
+      return null;
+    };
+    if (rs.phase === 'deploy') {
+      var hand = rs.units.filter(function (u) { return u.side === side && u.placed === false && u.type === type; });
+      if (!hand.length) { fail('hand', 'tr.dep.none'); return out; }
+      for (var k = 0; k < Math.min(n, hand.length); k++) {
+        var c = deployCell(sim, side, lane, type, G);
+        if (!c) { fail('taken'); break; }
+        var w = step({ kind: 'place', id: hand[k].id, x: c.x, y: c.y });
+        if (w) { fail(w); break; }
+        out.ids.push(hand[k].id);
+        if (live) break;
+      }
+    } else {
+      var per = typeof G.squadN === 'function' ? Math.max(1, G.squadN(rs, type) | 0) : 1, cards = Math.ceil(n / per);
+      for (var b = 0; b < cards; b++) {
+        var cb = deployCell(sim, side, lane, type, G);
+        if (!cb) { fail('taken'); break; }
+        var wb = step({ kind: 'buy', unit: type, pay: 'elixir', x: cb.x, y: cb.y, wing: laneOfX(cb.x) });
+        if (wb) { fail(wb); break; }
+        if (live) break;
+      }
+    }
+    out.deploy.n = out.inputs.length;
+    return out;
+  }
+  /** a free cell of `side`'s deploy zone in `lane`'s third: melee in the front row, archers / cannons in the back row, nearest the
+      third's middle; the third full → TR.nearestDrop towards it (any free zone cell); none → null */
+  function deployCell(rs, side, lane, type, G) {
+    G = G || TRg();
+    var D = (BC.data && BC.data.TREASURE_V8 && BC.data.TREASURE_V8.DEPLOY) || { cell: 50, rows: 4 };
+    var back = type === 'archer' || type === 'cannon', lx = LANE_X[lane];
+    var cells = (typeof G.deployCells === 'function' ? G.deployCells(rs, side) : []).filter(function (c) { return c.free && laneOfX(c.x) === lane; });
+    cells.sort(function (a, b) {
+      var ra = myY(side, a.y), rb = myY(side, b.y);
+      return (back ? ra - rb : rb - ra) || Math.abs(a.x - lx) - Math.abs(b.x - lx) || a.x - b.x;
+    });
+    if (cells.length) return { x: cells[0].x, y: cells[0].y };
+    var to = { x: lx, y: myY(side, back ? D.cell / 2 : D.rows * D.cell - D.cell / 2) };
+    try { return typeof G.nearestDrop === 'function' ? G.nearestDrop(rs, side, null, to) : null; } catch (e) { return null; }
   }
   /** ADDENDUM 27 «займите / держите …»: the units go to a place and hold it → the units that got an order. A fort not held by
       the side: an attack order on its gate (the figures take it; the guns stay); a held fort: a move into it that stays
@@ -597,7 +807,12 @@
   function execute(api, intent) {
     var rs = api.rs && api.rs(), p = plan(rs, api.side || 'p1', intent, api.TR);
     var okIds = [];
-    p.inputs.forEach(function (inp) { var r = null; try { r = api.apply(inp); } catch (e) { r = null; } if (r && r.ok !== false) okIds.push(inp); });
+    p.inputs.forEach(function (inp) {
+      var r = null;
+      // ADDENDUM 28: a deployment placement goes through the screen's own placing (api.place) when it has one
+      try { r = inp.kind === 'place' && typeof api.place === 'function' ? api.place(inp.id, inp.x, inp.y) : api.apply(inp); } catch (e) { r = null; }
+      if (r && r.ok !== false) okIds.push(inp);
+    });
     p.applied = okIds.length;
     // the screen hears of a whole-flank order: its flank strip, banner and shout follow the voice exactly like a tap
     if (p.flank && p.applied && typeof api.onFlank === 'function') { try { api.onFlank(p.flank.lane, p.flank.cmd, p); } catch (e) { /* screen */ } }
@@ -623,6 +838,7 @@
       if (sc.lane) bits.push(T('vc.lane.' + sc.lane));
       head = bits.length ? bits.join(', ') : T('vc.all');
     }
+    if (it.count > 1) head += ' ×' + it.count;
     var s = head + ': ' + T('vc.cmd.' + it.cmd);
     var tg = it.target;
     if (tg) {
@@ -640,7 +856,7 @@
      ordinal; an interim parse runs a clause the moment it is complete; a later (interim or final) parse of the same result runs
      a clause again only when it CHANGED (a target, a scope arrived: an upgrade), so the final never repeats a command.
      stable (≥ 1): how many consecutive identical interim parses a clause needs before it runs (1 = at once). */
-  function sig(it) { return JSON.stringify([it.cmd, it.scope, it.target || null]); }
+  function sig(it) { return JSON.stringify(it.count ? [it.cmd, it.scope, it.target || null, it.count] : [it.cmd, it.scope, it.target || null]); }
   function makeTracker(opts) {
     opts = opts || {};
     var stable = Math.max(1, opts.stable | 0 || 1), done = {}, seen = {};
@@ -749,7 +965,7 @@
   var MIC_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/>' +
     '<path d="M6 11a6 6 0 0 0 12 0M12 17v4M8.5 21h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
   /** UI timings (ms): an order's caption, the flank / figure flash */
-  var OPTS = { capMs: 1600, flashMs: 900, holdGraceMs: 1800 };
+  var OPTS = { capMs: 1600, flashMs: 900, holdGraceMs: 1800, mirrorP2: true };
   var debug = { heardAt: 0, execAt: 0, procMs: 0, speechEndAt: 0, finalAt: 0, leadMs: 0, endToActionMs: null, last: '', log: [] };
   var C = null;   // the attached controller
 
@@ -798,17 +1014,18 @@
     if (c.root && c.root.parentNode) c.root.parentNode.removeChild(c.root);
     if (c.btn && c.btn.parentNode) c.btn.parentNode.removeChild(c.btn);
   }
-  function paused() {
+  /** no orders now (hidden, menu, over, the deployment). dep = true: a deploy order — the deployment phase is fine (ADDENDUM 28) */
+  function paused(dep) {
     if (!C) return true;
     if (typeof document !== 'undefined' && document.hidden) return true;
-    try { if (C.api.paused && C.api.paused()) return true; } catch (e) { return true; }
+    try { if (C.api.paused && C.api.paused(!!dep)) return true; } catch (e) { return true; }
     var rs = C.api.rs && C.api.rs();
-    return !rs || !!rs.over || rs.phase === 'deploy';
+    return !rs || !!rs.over || (rs.phase === 'deploy' && !dep);
   }
   function gameLang() { try { return (C && C.api.lang && C.api.lang()) || 'en'; } catch (e) { return 'en'; } }
   function paint() {
     if (!C || !C.btn) return;
-    var st = C.state === 'listening' && paused() ? 'paused' : C.state;
+    var st = C.state === 'listening' && paused(true) ? 'paused' : C.state;
     C.btn.setAttribute('data-state', st);
     C.btn.setAttribute('aria-pressed', C.enabled ? 'true' : 'false');
     var tip = C.state === 'denied' ? T('vc.denied.title') : C.enabled ? T('vc.mic.on') : T('vc.mic.off');
@@ -861,10 +1078,10 @@
       if (!C || C.rec !== r) return;
       C.running = false; C.rec = null;
       if (C.state === 'listening' || C.state === 'asking') setState(C.enabled ? 'listening' : 'off');
-      if (C.enabled && !paused()) {
+      if (C.enabled && !paused(true)) {
         var t = nowMs(); C.starts = C.starts.filter(function (x) { return t - x < 8000; });
         var wait = C.starts.length >= 4 ? 3000 : 120;          // a restart storm (no mic, no network) backs off
-        clearTimeout(C.restartT); C.restartT = setTimeout(function () { if (C && C.enabled && !paused()) start(); }, wait);
+        clearTimeout(C.restartT); C.restartT = setTimeout(function () { if (C && C.enabled && !paused(true)) start(); }, wait);
       }
     };
     C.rec = r; C.running = true; C.starts.push(nowMs());
@@ -880,7 +1097,7 @@
   /** keep the recognizer running exactly while enabled and the battle is live (not hidden, not in the menu, not over) */
   function sync() {
     if (!C) return;
-    var want = C.enabled && C.state !== 'denied' && !paused();
+    var want = C.enabled && C.state !== 'denied' && !paused(true);   // the deployment listens too: «лучника на левый»
     // ADDENDUM 27 A4: the platform dictation can only be started from a tap, and one session runs up to an hour — once enabled it
     // keeps running in the background (a pause only stops the orders: fire() checks paused()); the Web Speech API restarts freely
     var keep = C.R === DictRec && C.enabled && C.state !== 'denied' && !(typeof document !== 'undefined' && document.hidden);
@@ -908,7 +1125,7 @@
     }
   }
   function fire(it, t0, idx, isFinal) {
-    if (!C || paused()) return;
+    if (!C || paused(it.cmd === 'deploy')) return;
     var p = execute(C.api, it);
     var t1 = nowMs();
     debug.execAt = t1; debug.procMs = Math.round((t1 - t0) * 10) / 10; debug.last = p.label;
@@ -918,7 +1135,13 @@
     debug.log.push({ at: Math.round(t1), interim: !isFinal, ms: debug.procMs, cmd: it.cmd, label: p.label, inputs: p.inputs.length });
     if (debug.log.length > 30) debug.log.shift();
     if (C.btn) C.btn.setAttribute('data-latency', String(debug.procMs));
-    if (!p.inputs.length) { caption(T('vc.none'), 'miss'); return; }
+    if (!p.inputs.length) {
+      // ADDENDUM 28: a refused deploy says what the card would (no elixir, the limit, none left in the hand)
+      var m = p.msg ? T(p.msg) : T('vc.none');
+      caption(m, 'miss');
+      if (p.msg) { try { C.api.toast(m); } catch (e) { /* none */ } }
+      return;
+    }
     caption(p.label, 'cmd');
     flash(p);
   }
@@ -1052,7 +1275,7 @@
 
   var V = {
     parse: parse, plan: plan, execute: execute, label: label, namesOf: namesOf, makeTracker: makeTracker,
-    flankPlan: flankPlan, flankOk: flankOk, flankScope: flankScope, FLANK_CMD: FLANK_CMD,
+    flankPlan: flankPlan, flankOk: flankOk, flankScope: flankScope, FLANK_CMD: FLANK_CMD, deployCell: deployCell, viewIntent: viewIntent,
     attach: attach, detach: detach, tap: function () { tap(); }, enable: function () { on(); }, disable: function () { off(); },
     state: function () { return C ? C.state : 'detached'; }, enabled: function () { return !!(C && C.enabled); },
     // ADDENDUM 27 A4: hold-to-talk per flank; running() = a recognizer / dictation session is live; explain() = the sheet that

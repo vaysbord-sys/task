@@ -430,7 +430,9 @@
     if (rs.phase === 'deploy') startDeploy(); else startLive();
     // ADDENDUM 25b: voice commands (js/voice.js) — the mic button on the field; a spoken order goes through act() like a drag
     if (BC.voice && BC.voice.attach) try { BC.voice.attach({ rs: function () { return S && S.rs; }, side: ME, apply: act, toast: toast, lang: lang, root: S.root, box: S.box, stage: S.stage, micHost: S.micSlot, onFlank: onFlank,
-      paused: function () { return !S || S.phase !== 'live' || S.hidden || !!S.rs.over || !!document.querySelector('.layer:not(.out)'); } }); } catch (e) { /* voice */ }
+      // ADDENDUM 28: a deploy order (dep) also runs in the deployment («лучника на левый») and places through depPlaceAt
+      paused: function (dep) { return !S || (S.phase !== 'live' && !(dep && S.phase === 'deploy')) || S.hidden || !!S.rs.over || !!document.querySelector('.layer:not(.out)'); },
+      place: function (id, x, y) { return S ? depPlaceAt(id, TR().snapCell(ME, x, y)) : null; } }); } catch (e) { /* voice */ }
     var hs = hints();
     if (!hs.treasureHowto2) { hs.treasureHowto2 = true; hs.treasureHowto = true; saveP(); howto(true); }
     else firstWords();
@@ -3682,12 +3684,13 @@
     renderFlanks(); renderFlankField(); renderTokens();
   }
   /** the engine's flank events (§2.2) and the late-game ones; true = handled here */
-  var FL_EV = { flank: 1, flankHorn: 1, flankArrive: 1, parting: 1, x2: 1, doubleElixir: 1, elixirLate: 1, rally: 1, moraleEnd: 1, help: 1 };
+  var FL_EV = { flank: 1, flankHorn: 1, flankArrive: 1, parting: 1, x2: 1, doubleElixir: 1, elixirLate: 1, rally: 1, moraleEnd: 1, help: 1, shift: 1 };
   function flankEvent(e) {
     if (!e || !FL_EV[e.t]) return false;
     var tn = clockNow(), ls = e.lane === 'all' ? WINGS : [e.lane];
     if (e.t === 'flank') { if (e.side === ME && e.by === 'auto') ls.forEach(function (w) { S.flChg[w] = tn; }); }
     else if (e.t === 'help') { if (e.side === ME && e.to) { S.flChg[e.to] = tn; toast(T('tr.flank.helpTo', { f: flName(e.lane), t: flName(e.to) })); } }
+    else if (e.t === 'shift') { if (e.side === ME && e.to) { S.flChg[e.to] = tn; S.flChg[e.lane] = tn; toast(T('tr.flank.shiftTo', { f: flName(e.lane), t: flName(e.to) })); } }   // voice «левый фланг, на правый»
     else if (e.t === 'flankHorn') {
       var ms = ((K().FLANK || {}).storm || {}).hornMs || FL0.hornMs;
       ls.forEach(function (w) { S.flHorn[e.side === ME ? w : 'foe' + w] = { until: tn + ms, side: e.side }; });

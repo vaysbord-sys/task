@@ -8,6 +8,8 @@
  *          FLANK.capture.aggro on the way, holding inside once taken; 'help' = «На помощь»: the free mobile figures join the lane
  *          TR.helpLane(rs, side, lane) picks (u.wing; event { t:'help', side, lane, to, ids }; state f.help = that lane), what
  *          stays behind holds; lane 'all' + help = attack. An order input may carry stay: true → its hold on arrival is HOLD.stayMs)
+ *          (voice: { cmd: 'shift', lane: 'L'|'C'|'R', to: another lane } = 'help' to an explicit lane, not a lasting command — the
+ *          flank keeps its cmd; event { t:'shift', side, lane, to, ids }; whys 'lane' (lane 'all'), 'to'; not in FLANK_CMDS)
  *          ('advance' = 'attack'; line only with hold, own y, clamped to [FLANK.lineMin, lineMax]; never 'turn', no cooldown)
  *          check whys: 'over' · 'phase' (deploy / no flank layer: turn mode or cfg.flank === false) · 'side' · 'lane' · 'cmd' ·
  *          (+ deviation) 'input' for a non-numeric line; side / lane / cmd are not listed in TR.WHYS (no player toast)
@@ -2162,6 +2164,8 @@
     if (!rs.flank || rs.phase === 'deploy') return 'phase';
     if (input.side != null && SIDES.indexOf(input.side) < 0) return 'side';
     if (input.lane !== 'all' && WINGS.indexOf(input.lane) < 0) return 'lane';
+    // voice «левый фланг, на правый»: { cmd: 'shift', lane, to } — one flank, to another lane (not a lasting flank command)
+    if (input.cmd === 'shift') return input.lane === 'all' ? 'lane' : WINGS.indexOf(input.to) < 0 || input.to === input.lane ? 'to' : null;
     if (FLANK_CMDS.indexOf(normCmd(input.cmd)) < 0) return 'cmd';
     if (input.line != null && !(typeof input.line === 'number' && isFinite(input.line))) return 'input';
     return null;
@@ -2235,17 +2239,20 @@
   /** «На помощь»: the flank's free mobile figures (no gun — it holds; no gold carrier on its way home; none in a running fight)
    *  join flank `to` (u.wing): from now on they execute that flank's command (its posts, its objective, its fights).
    *  Event { t: 'help', side, lane, to, ids } */
-  function helpMove(rs, side, lane, to, out) {
+  function helpMove(rs, side, lane, to, out, tag) {
     if (!to || to === lane) return;
     var ids = [];
     flankMembers(rs, side, lane).forEach(function (u) {
       if (!mobile(u) || carrying(u) || u.order || (u.acted && u.actT > (rs.t || 0))) return;
       setWing(rs, u, to); u.wave = null; ids.push(u.id);
     });
-    ev(rs, out, { t: 'help', side: side, lane: lane, to: to, ids: ids });
+    ev(rs, out, { t: tag || 'help', side: side, lane: lane, to: to, ids: ids });
   }
   function doFlank(rs, side, input, out) {
     var cmd = normCmd(input.cmd), lanes = input.lane === 'all' ? WINGS : [input.lane];
+    // «Перейти»: the flank's free mobile figures join flank `to` by the «На помощь» rules (no gun, no carrier, none on a personal
+    // order or in a running fight); the flank keeps its command for what stays. Event { t: 'shift', side, lane, to, ids }
+    if (cmd === 'shift') { if (!rs.over) helpMove(rs, side, input.lane, input.to, out, 'shift'); return; }
     if (cmd === 'help' && input.lane === 'all') cmd = 'attack';   // every flank helping every other = everyone on: «Атаковать»
     lanes.forEach(function (l) { if (!rs.over) setFlank(rs, side, l, cmd, input.line, input.auto ? 'auto' : 'input', out); });
   }
