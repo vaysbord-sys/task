@@ -61,6 +61,16 @@
 @keyframes vc-fade{ from{ opacity:0; } to{ opacity:1; } }
 @keyframes vc-up{ from{ transform:translateY(24px); opacity:.4; } to{ transform:none; opacity:1; } }
 .tr8.desk .vc-mic{ top:8px; right:8px; }
+/* the battle screen's top bar (api.micHost): beside the menu button, the same 34 px disc as the menu button, a 44 px tap target */
+.vc-mic.vc-mic-bar{ position:relative; top:auto; right:auto; width:34px; height:34px; flex:none; }
+.vc-mic.vc-mic-bar::before{ inset:0; background:var(--tr-chip, rgba(255,255,255,.1)); box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none; }
+.vc-mic.vc-mic-bar::after{ content:''; position:absolute; left:50%; top:50%; width:44px; height:46px; transform:translate(-50%, -50%); border-radius:23px; }
+.vc-mic.vc-mic-bar .vc-ring{ inset:0; }
+.vc-mic.vc-mic-bar svg{ width:19px; height:19px; }
+.vc-mic.vc-mic-bar[data-state="denied"]::after{ width:22px; height:2.5px; border-radius:2px; background:#EE5544; transform:translate(-50%, -50%) rotate(-45deg); }
+.tr8.low .vc-mic.vc-mic-bar{ width:32px; height:32px; }
+@media (max-width:374px){ .vc-mic.vc-mic-bar{ width:30px; height:30px; } }
+.tr8.desk .vc-mic.vc-mic-bar{ top:auto; right:auto; }
 @media (prefers-reduced-motion: reduce){
   .vc-mic[data-state="listening"] .vc-ring{ animation:none; box-shadow:0 0 0 4px rgba(255,138,61,.45); }
   .vc-flash, .vc-sheet, .vc-card{ animation:none; }

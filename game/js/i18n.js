@@ -1809,7 +1809,47 @@
     // ADDENDUM 24: gold is the treasure (it scores and goes home), never spent in battle
     ['tr.treasure', 'Treasure', 'Казна'],
     // owner: the reserved row for the 3 flank commands (built next)
-    ['tr.flanks', 'Flank orders', 'Приказы флангам']
+    ['tr.flanks', 'Flank orders', 'Приказы флангам'],
+    // JUDGE §2.6 «Фланги»: the flank strip, the fan, the field banners, the shouts, the newbie «Помощник»
+    ['tr.flank.L', 'Left', 'Левый'],
+    ['tr.flank.C', 'Centre', 'Центр'],
+    ['tr.flank.R', 'Right', 'Правый'],
+    ['tr.flank.all', 'All flanks', 'Все фланги'],
+    ['tr.flank.name.L', 'Left flank', 'Левый фланг'],
+    ['tr.flank.name.C', 'Centre', 'Центр'],
+    ['tr.flank.name.R', 'Right flank', 'Правый фланг'],
+    ['tr.flank.name.all', 'All flanks', 'Все фланги'],
+    ['tr.flank.cmd.hold', 'Hold the line', 'Держать линию'],
+    ['tr.flank.cmd.attack', 'Attack', 'Атаковать'],
+    ['tr.flank.cmd.storm', 'Storm the castle', 'Штурм замка'],
+    ['tr.flank.cmd.bombard', 'Bombard', 'Обстрел'],
+    ['tr.flank.cmd.retreat', 'Fall back', 'Отступить'],
+    ['tr.flank.short.hold', 'Hold', 'Держать'],
+    ['tr.flank.short.attack', 'Attack', 'Атака'],
+    ['tr.flank.short.storm', 'Storm', 'Штурм'],
+    ['tr.flank.short.bombard', 'Bombard', 'Обстрел'],
+    ['tr.flank.short.retreat', 'Back', 'Назад'],
+    ['tr.flank.say.hold', '{f}: hold the line!', '{f} — держать линию!'],
+    ['tr.flank.say.attack', '{f}: attack!', '{f} — в атаку!'],
+    ['tr.flank.say.storm', '{f}: storm!', '{f} — на штурм!'],
+    ['tr.flank.say.bombard', '{f}: open fire!', '{f} — огонь!'],
+    ['tr.flank.say.retreat', '{f}: fall back!', '{f} — назад!'],
+    ['tr.flank.waver', '{f} is wavering!', '{f} дрогнул!'],
+    ['tr.flank.backQ', 'Back?', 'Назад?'],
+    ['tr.flank.stormQ', 'Storm!', 'Штурм!'],
+    ['tr.flank.coach', 'Tap a flank under the field to give it an order', 'Тапни фланг под полем — отдай приказ'],
+    ['tr.flank.sel', '{f}: selected. Drag any of them', '{f}: выбран. Тяни любого бойца'],
+    ['tr.flank.tip', '{f}: {c}. Tap for orders, swipe up to attack, down to fall back, hold to select', '{f}: {c}. Тап — приказы, вверх — атака, вниз — назад, удержание — выбрать'],
+    ['tr.flank.enemy', 'Enemy {f}: {c}', 'Враг, {f}: {c}'],
+    ['tr.flank.personal', 'Personal order', 'Личный приказ'],
+    ['tr.x2', 'Double elixir', 'Двойной эликсир'],
+    ['tr.x2sub', 'The last minute!', 'Последняя минута!'],
+    ['tr.capture', 'Capturing', 'Захват'],
+    ['tr.rally', 'The banner is raised!', 'Знамя поднято!'],
+    ['tr.assist', 'Helper', 'Помощник'],
+    ['tr.assist.on', 'Helper: on', 'Помощник: вкл.'],
+    ['tr.assist.off', 'Helper: off', 'Помощник: выкл.'],
+    ['tr.fortPts', 'Forts +{a} : +{b}', 'Крепости +{a} : +{b}']
   ]);
   // ===== /V8 treasure =====
   // ===== VOICE COMMANDS (js/voice.js, OWNER-FIX-2 ADDENDUM 25 / 25b) =====

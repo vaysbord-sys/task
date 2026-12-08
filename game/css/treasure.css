@@ -717,13 +717,98 @@ html[data-motion="reduced"] .cc-layer.tr-cc-top .sheet{ transform:none; }
 .tr-elxw-cap{ flex:none; font:700 10.5px/1 var(--f-ui); color:rgba(242,196,255,.55); margin-left:-4px; }
 .tr-w-elx:has(.tr-elxw[data-f="1.000"]) .tr-elxw{ box-shadow:inset 0 0 0 1px #F6C6FF, 0 0 6px rgba(229,123,255,.6); }
 .tr-wallet > .tr-w-gold{ flex:none; }
-/* owner: the reserved slot for the 3 flank commands (L / C / R) just above the cards; collapsed while empty. When filled it
-   takes its height from the cards (the command bar keeps its size, so the field is never squeezed) */
-.tr-flanks{ flex:none; height:30px; display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px; }
-.tr-flanks:empty{ display:none; }
+/* JUDGE §2.6 «Фланги»: the flank strip right above the cards — three thirds = the three lanes (the field's x thirds), each the
+   lane name, its command icon and a thin power bar (own share; green ahead, gold even, red behind). 36 px (32 on a low phone);
+   fit() adds its height to the command bar, so the cards keep theirs. Hidden while deploying / without the flank command. */
+.tr-flanks{ flex:none; height:36px; display:none; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:5px; position:relative; }
+.tr-flanks.on{ display:grid; }
 .tr-cmd.deploy .tr-flanks{ display:none; }
-.tr8.low .tr-flanks{ height:26px; }
-.tr8.desk .tr-flanks{ height:40px; }
+.tr8.low .tr-flanks{ height:32px; }
+.tr8.desk .tr-flanks{ height:44px; }
+.tr-fl{ position:relative; min-width:0; height:100%; border:0; padding:0 6px 7px; border-radius:11px; cursor:pointer; touch-action:none; color:#fff; font:inherit;
+  display:flex; flex-direction:column; justify-content:center; align-items:stretch; background:rgba(255,255,255,.075); box-shadow:inset 0 0 0 1px rgba(255,255,255,.09);
+  -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; transition:background .15s, box-shadow .15s, transform .1s; }
+.tr-fl:focus{ outline:none; } .tr-fl:focus-visible{ box-shadow:inset 0 0 0 2px #FFC93C; }
+.tr-fl:active{ transform:scale(.97); }
+.tr-fl:disabled{ opacity:.55; cursor:default; }
+.tr-fl-r1{ display:flex; align-items:center; justify-content:center; gap:5px; min-width:0; }
+.tr-fl-ic{ display:flex; flex:none; color:#FFE08A; }
+.tr-fl-ic .tr-flic{ display:block; width:18px; height:18px; }
+.tr-fl-nm{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:800 13px/1 var(--f-display); letter-spacing:.01em; }
+.tr-fl[data-cmd="attack"] .tr-fl-ic{ color:#FFFFFF; }
+.tr-fl[data-cmd="hold"] .tr-fl-ic{ color:#8FD3FF; } .tr-fl[data-cmd="storm"] .tr-fl-ic{ color:#FFC93C; }
+.tr-fl[data-cmd="bombard"] .tr-fl-ic{ color:#FF9F5A; } .tr-fl[data-cmd="retreat"] .tr-fl-ic{ color:#FF8B7E; }
+.tr-fl-bar{ position:absolute; left:8px; right:8px; bottom:5px; height:4px; border-radius:2px; overflow:hidden; background:rgba(255,91,74,.45); }
+.tr-fl-own{ position:absolute; inset:0; transform-origin:0 50%; transform:scaleX(.5); background:#FFC93C; transition:transform .4s ease-out; }
+.tr-fl-bar[data-tone="ahead"] .tr-fl-own{ background:#6CE38A; } .tr-fl-bar[data-tone="behind"] .tr-fl-own{ background:#FF6B5A; }
+.tr-fl-bar[data-tone="none"]{ background:rgba(255,255,255,.12); } .tr-fl-bar[data-tone="none"] .tr-fl-own{ background:rgba(255,255,255,.25); }
+.tr-fl-q{ position:absolute; left:50%; top:-11px; transform:translateX(-50%); padding:2px 7px; border-radius:8px; font:900 11px/1.1 var(--f-ui); white-space:nowrap; pointer-events:none; display:none; }
+.tr-fl.warn .tr-fl-q{ display:block; background:#E2453A; color:#fff; }
+.tr-fl.go .tr-fl-q{ display:block; background:#FFC93C; color:#3A1D00; }
+.tr-fl.warn{ box-shadow:inset 0 0 0 2px #FF6B5A; animation:tr-fl-pulse 1.1s ease-in-out infinite; }
+.tr-fl.go{ box-shadow:inset 0 0 0 2px #FFC93C; animation:tr-fl-pulse 1.1s ease-in-out infinite; }
+.tr-fl.open, .tr-fl.all{ background:rgba(255,201,60,.24); box-shadow:inset 0 0 0 2px #FFC93C; }
+.tr-flanks.coach::after{ content:''; position:absolute; inset:-3px; border-radius:13px; pointer-events:none; box-shadow:0 0 0 2px #FFC93C; animation:tr-fl-coach 1.4s ease-out 3; }
+@keyframes tr-fl-pulse{ 0%, 100%{ filter:none; } 50%{ filter:brightness(1.3); } }
+@keyframes tr-fl-coach{ 0%{ box-shadow:0 0 0 0 rgba(255,201,60,.9); } 100%{ box-shadow:0 0 0 10px rgba(255,201,60,0); } }
+.tr8.low .tr-fl-nm{ font-size:12px; } .tr8.low .tr-fl-ic .tr-flic{ width:16px; height:16px; } .tr8.low .tr-fl{ padding-bottom:6px; }
+.tr8.desk .tr-fl-nm{ font-size:15px; }
+/* the fan: 5 round commands on an arc over the field above the tapped third (never over the cards), the scope + helper chips */
+.tr-fan{ position:absolute; inset:0; z-index:1700; pointer-events:none; }
+.tr-fan-bg{ position:absolute; width:400px; height:200px; transform:translate(-50%, -50%); border-radius:50%; pointer-events:none;
+  background:radial-gradient(closest-side, rgba(14,6,40,.62), rgba(14,6,40,.35) 60%, rgba(14,6,40,0)); animation:tr-fan-in .16s ease-out both; }
+.tr-fan-b{ position:absolute; width:62px; height:72px; margin:-26px 0 0 -31px; padding:0; border:0; background:none; color:#fff; cursor:pointer; pointer-events:auto;
+  display:flex; flex-direction:column; align-items:center; gap:3px; -webkit-tap-highlight-color:transparent; touch-action:manipulation; animation:tr-fan-in .18s cubic-bezier(.34,1.56,.64,1) both; }
+.tr-fan-ic{ width:52px; height:52px; flex:none; border-radius:50%; display:grid; place-items:center; color:#fff;
+  background:linear-gradient(180deg, #4A2FA8 0%, #2B1670 100%); box-shadow:0 3px 0 #160A3E, 0 4px 12px rgba(0,0,0,.45), inset 0 0 0 2px rgba(255,255,255,.22); }
+.tr-fan-ic .tr-flic{ width:26px; height:26px; }
+.tr-fan-l{ font:800 12px/1 var(--f-ui); white-space:nowrap; padding:2px 6px; border-radius:7px; background:rgba(14,6,40,.78); }
+.tr-fan-b.cur .tr-fan-ic{ background:linear-gradient(180deg, #FFCE57, #E59A1C); color:#3A1D00; box-shadow:0 3px 0 #9A5A06, 0 0 14px rgba(255,201,60,.6), inset 0 0 0 2px rgba(255,255,255,.5); }
+.tr-fan-b:active .tr-fan-ic{ transform:translateY(2px); box-shadow:0 1px 0 #160A3E; }
+.tr-fan-b:focus{ outline:none; } .tr-fan-b:focus-visible .tr-fan-ic{ box-shadow:0 0 0 3px #FFC93C; }
+.tr-fan-b[data-cmd="retreat"] .tr-fan-ic{ background:linear-gradient(180deg, #A83A30, #6E1A14); }
+.tr-fan.all .tr-fan-ic{ box-shadow:0 3px 0 #160A3E, 0 0 0 3px #FFC93C; }
+.tr-fan-chips{ position:absolute; transform:translateX(-50%); display:flex; gap:6px; pointer-events:auto; animation:tr-fan-in .18s ease-out both; }
+.tr-fan-chip{ height:28px; padding:0 11px; border:0; border-radius:14px; cursor:pointer; white-space:nowrap; color:#fff; font:800 12.5px/1 var(--f-ui);
+  background:rgba(14,6,40,.85); box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.28); touch-action:manipulation; }
+.tr-fan-chip.all.on{ background:#FFC93C; color:#3A1D00; box-shadow:none; }
+.tr-fan-chip.assist[aria-pressed="true"]{ box-shadow:inset 0 0 0 1.5px #6CE38A; }
+.tr-fan-chip:focus{ outline:none; } .tr-fan-chip:focus-visible{ box-shadow:0 0 0 3px #FFC93C; }
+@keyframes tr-fan-in{ from{ opacity:0; transform:translateY(14px) scale(.7); } to{ opacity:1; } }
+.tr-fan-bg{ animation-name:tr-fan-bg; } @keyframes tr-fan-bg{ from{ opacity:0; } to{ opacity:1; } }
+/* on the field: a small banner per lane with its command, the enemy's marks on the top edge, the storm horn, the capture rings */
+.tr-flL{ position:absolute; inset:0; pointer-events:none; z-index:3; }
+.tr-flb{ position:absolute; width:0; height:0; }
+.tr-flb-pole{ position:absolute; left:-1px; bottom:0; width:2px; height:30px; border-radius:1px; background:rgba(255,255,255,.85); box-shadow:0 0 2px rgba(0,0,0,.4); }
+.tr-flb-flag{ position:absolute; left:1px; bottom:12px; width:26px; height:18px; display:grid; place-items:center; color:#fff; border-radius:2px 5px 5px 2px;
+  background:#2453B8; box-shadow:0 1px 3px rgba(0,0,0,.4); clip-path:polygon(0 0, 100% 0, 84% 50%, 100% 100%, 0 100%); padding-right:3px; }
+.tr-flb[data-cmd="storm"] .tr-flb-flag{ background:#E59A1C; } .tr-flb[data-cmd="retreat"] .tr-flb-flag{ background:#A02A22; }
+.tr-flb[data-cmd="hold"] .tr-flb-flag{ background:#1F7FB8; } .tr-flb[data-cmd="bombard"] .tr-flb-flag{ background:#B8571F; }
+.tr-flb.fresh .tr-flb-flag{ animation:tr-flb-in .4s cubic-bezier(.34,1.56,.64,1); transform-origin:0 100%; }
+@keyframes tr-flb-in{ from{ transform:scale(.3); } to{ transform:none; } }
+.tr-flb-horn{ position:absolute; left:-30px; top:-30px; width:60px; height:60px; border-radius:50%; border:3px solid #FFC93C; animation:tr-horn 1s ease-out infinite; }
+.tr-fle .tr-flb-horn{ left:-12px; top:-12px; width:44px; height:44px; border-color:#FF8B7E; }
+@keyframes tr-horn{ 0%{ transform:scale(.4); opacity:1; } 100%{ transform:scale(1.25); opacity:0; } }
+.tr-fle{ position:absolute; top:3px; width:20px; height:20px; margin-left:-10px; border-radius:50%; display:grid; place-items:center; color:#fff; background:rgba(160,42,34,.88);
+  box-shadow:0 1px 3px rgba(0,0,0,.4), inset 0 0 0 1.5px rgba(255,255,255,.35); }
+.tr-cap{ position:absolute; transform:translate(-50%, -50%); border-radius:50%; --c:#5B8CFF;
+  background:conic-gradient(var(--c) calc(var(--p, 0) * 360deg), rgba(255,255,255,.18) 0);
+  -webkit-mask:radial-gradient(closest-side, transparent 78%, #000 80%); mask:radial-gradient(closest-side, transparent 78%, #000 80%); }
+.tr-cap.foe{ --c:#FF5B4A; }
+/* the «личный приказ» pip (a figure on its own drag order) and the flank flash when a command reaches its figures */
+.tr-pp{ position:absolute; right:12%; top:4%; width:8px; height:8px; border-radius:50%; background:#FFC93C; box-shadow:0 0 0 1.5px #3A1D00; pointer-events:none; z-index:3; }
+.tr-u.fl-hit{ filter:drop-shadow(0 0 6px rgba(255,201,60,.95)) brightness(1.12); }
+/* «Двойной эликсир»: the banner, and the elixir bar turns gold with a ×2 tag */
+.tr-banner.x2{ background:linear-gradient(180deg, #FFCE57, #E59A1C); color:#3A1D00; }
+.tr-banner.rally{ background:#2453B8; }
+.tr-w-elx.x2 .tr-elxw-f{ background:linear-gradient(180deg, #FFF0B0 0%, #FFC93C 55%, #E59A1C 100%); }
+.tr-w-elx.x2 .tr-elxw{ box-shadow:inset 0 0 0 1px #FFE08A, 0 0 6px rgba(255,201,60,.6); }
+.tr-w-elx.x2 .tr-elxw-n{ color:#FFE08A; }
+.tr-w-elx.x2::after{ content:'×2'; flex:none; padding:1px 5px; border-radius:6px; background:#FFC93C; color:#3A1D00; font:900 11px/1.2 var(--f-display); }
+@media (prefers-reduced-motion: reduce){ .tr-fl.warn, .tr-fl.go, .tr-flanks.coach::after, .tr-flb-horn, .tr-fan-b, .tr-fan-bg, .tr-fan-chips, .tr-flb.fresh .tr-flb-flag{ animation:none; } }
+/* the voice mic in the top bar beside ☰ (out of the field: it covered enemy figures) — same 44 px target */
+.tr-mic-slot{ display:flex; flex:none; }
+.tr-mic-slot:empty{ display:none; }
 /* a card held (tapped, waiting for a square) lifts with a green rim */
 .tr-tile.armed{ transform:translateY(-4px); box-shadow:0 0 0 3px #8CF59F, 0 0 14px rgba(140,245,159,.7); }
 /* while a card is held or dragged your rows light: green where it may go, red when you cannot pay for it */
@@ -756,3 +841,6 @@ html[data-motion="reduced"] .cc-layer.tr-cc-top .sheet{ transform:none; }
 @media (prefers-reduced-motion: reduce){ .tr-win-face, .tr-win.out .tr-win-face{ animation:none; } .tr-win.out{ opacity:0; } }
 /* each figure glides by transform every frame: its own layer, so a move is a compositor job, not a repaint */
 .tr8.live .tr-u{ will-change:transform; }
+.tr8.desk .tr-mic-slot{ position:absolute; left:46px; top:calc(50% + 2px); transform:translateY(-50%); }
+/* desktop: the strip sits in the side panel, so the fan reads as a solid popover over the panel summary */
+.tr8.desk .tr-fan-bg{ width:360px; height:190px; transform:translate(-50%, -66%); border-radius:24px; animation:none; background:rgba(20,8,52,.94); box-shadow:0 10px 30px rgba(0,0,0,.45); }
