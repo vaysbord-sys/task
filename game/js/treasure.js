@@ -3483,7 +3483,7 @@
    *   included) → auto (events order { order: null, why: 'release' }, release { side, ids }).
    *   { kind:'merge', side, ids } → the own mobile figures join one MERGE group (the first merge group among them, else a new
    *   'g<n>'; they leave other groups): rs.groups[side][gid] = { id, kind: 'merge', type: null, leader }; its GENERAL (u.star =
-   *   true) = the most expensive member (COST n; tie: more HP, then the lower uid). Events merge { side, gid, ids, leader },
+   *   true) = the most expensive member (COST n; tie: more HP, then the lower uid). Events merge { side, gid (= group), ids, leader (= general) },
    *   general { side, id, gid, inherit }. The General falls → the next most expensive inherits the star (general { inherit:
    *   true }). Orders cover the whole group (no `one`); a move order puts the members in rows round the point and the General
    *   V9.group.back behind them; on auto the members act as before (flank layer) but one farther than V9.group.cohesion from
@@ -3784,7 +3784,7 @@
     rs.units.forEach(function (o) { if (o.side === side && o.group === gid) o.star = o === L; });
     var changed = G.leader !== L.id;
     G.leader = L.id;
-    if (changed && out) ev(rs, out, { t: 'general', side: side, id: L.id, gid: gid, inherit: !!inherit });
+    if (changed && out) ev(rs, out, { t: 'general', side: side, id: L.id, gid: gid, group: gid, inherit: !!inherit });
     return L;
   }
   /** u leaves its group (a V9 group record is dropped when empty; a merge group whose General left elects another) */
@@ -3813,8 +3813,9 @@
     var before = rs.groups[side][gid].leader;
     rs.groups[side][gid].leader = null;
     var L = electLeader(rs, side, gid, null);
-    ev(rs, out, { t: 'merge', side: side, gid: gid, ids: mem.map(function (o) { return o.id; }), leader: L ? L.id : null, lane: lane });
-    if (L) ev(rs, out, { t: 'general', side: side, id: L.id, gid: gid, inherit: false, was: before || null });
+    // (group / general = aliases of gid / leader for the screen)
+    ev(rs, out, { t: 'merge', side: side, gid: gid, group: gid, ids: mem.map(function (o) { return o.id; }), leader: L ? L.id : null, general: L ? L.id : null, lane: lane });
+    if (L) ev(rs, out, { t: 'general', side: side, id: L.id, gid: gid, group: gid, inherit: false, was: before || null });
   }
   /** per step: empty V9 groups are dropped; a merge group whose General fell elects the next (event general { inherit: true }) */
   function groupStep(rs, out) {

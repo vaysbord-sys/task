@@ -60,6 +60,16 @@ function v9Engine(log) {
     return { foot: { cost: { bread: 3 }, have: 2, pct: 0.66, eta: 1.5 }, archer: { cost: { rice: 4 }, have: 1, pct: 0.25, eta: 6 }, horse: { cost: { rice: 6 }, pct: 0.1 },
       grenadier: { cost: { gold: 5 }, pct: 0 }, cannon: { cost: { gold: 8 }, pct: 1 } };
   };
+  // (the HUD's rate here is the measured one: the stand-in has no TR.income — the real engine's is covered by v9-econ)
+  delete E.income;
+  return E;
+}
+/** an engine that does not know the V9 kinds yet (the real engine has them now: they are refused here as unknown input) */
+function legacyEngine() {
+  const E = Object.assign({}, TR), KINDS = { dropGroup: 1, auto: 1, merge: 1, release: 1 };
+  E.check = function (rs, inp) { return KINDS[inp.kind] ? 'input' : TR.check(rs, inp); };
+  E.apply = function (rs, inp) { return KINDS[inp.kind] ? { ok: false, why: 'input', events: [] } : TR.apply(rs, inp); };
+  ['income', 'nextSpawn', 'visible', 'forestOf'].forEach(k => { delete E[k]; });
   return E;
 }
 
@@ -72,7 +82,7 @@ function mount(o) {
   dom.document._rect = (el) => (el._cls().indexOf('tr-box') >= 0 ? { left: 6, top: 60, width: 378, height: 600 } : rect0(el));
   const log = { toasts: [], inputs: [] };
   const G = Object.assign({}, BASE);
-  G.treasure = o.legacy ? TR : v9Engine(log.inputs);
+  G.treasure = o.legacy ? legacyEngine() : v9Engine(log.inputs);
   G.art8 = require(path.join(ROOT, 'js/art-treasure.js')).art8;
   G.lines = require(path.join(ROOT, 'js/data-lines.js')).lines;
   G.app = { settings: {}, progress: { hints: { treasureHowto2: true, treasureHowto: true, tr9ctl: 9 } }, sound() {}, haptic() {}, toast(t) { log.toasts.push(t); },
@@ -87,6 +97,7 @@ function mount(o) {
   X.setClock(() => clock.t);
   const rs = TR.create({ seed: o.seed || 7, armies: { p1: 'tokugawa', p2: 'maurya' }, ai: { p1: null, p2: 'veteran' }, human: ['p1'], deployPhase: o.deploy === true });
   rs.areas = AREAS();
+  if (o.legacy) delete rs.spawnAuto;                                   // an engine without the V9 kinds has no spawn switches either
   rs.res = { p1: { gold: 7, bread: 12, rice: 3 }, p2: { gold: 5, bread: 5, rice: 5 } };
   if (o.prep) o.prep(rs);
   const el = dom.document.createElement('div'); dom.document.body.appendChild(el);
