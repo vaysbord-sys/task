@@ -1635,6 +1635,8 @@
     ['tr.reject.zone', 'Only your first four rows', 'Только твои первые четыре ряда'],
     ['tr.reject.taken', 'That square is taken', 'Клетка занята'],
     ['tr.reject.unknown', 'No such troop', 'Нет такого бойца'],
+    // ADDENDUM 29 V9: a manual buy while the reinforcements deploy themselves
+    ['tr.reject.auto', 'Reinforcements arrive on their own', 'Подкрепления приходят сами'],
     // ADDENDUM 18 (UI): the deployment screen — the hand, the cells, the veil, «В бой!»
     ['tr.dep.title', 'Deployment', 'Расстановка'],
     ['tr.dep.titleS', 'deploy', 'расстановка'],

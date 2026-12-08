@@ -1426,7 +1426,7 @@
     if (side !== 'p1' && side !== 'p2') return;
     if (v9on(rs)) {                                    // V9: a kill pays gold into rs.res by victim type (V9.income.kill)
       var kg = (((V9K().income || {}).kill || {})[kind] || 0) * (n || 1);
-      if (kg > 0) { var got = earn(rs, side, 'gold', kg, 'kill'); ev(rs, out, { t: 'bounty', side: side, gold: got, kind: kind, n: n || 1, from: from, res: clone(rs.res[side]) }); }
+      if (kg > 0) { var got = earn(rs, side, 'gold', kg, 'kill'); ev(rs, out, { t: 'bounty', side: side, gold: r3(got), kind: kind, n: n || 1, from: from, res: resOut(rs, side) }); }
       return;
     }
     var g = ((K().BOUNTY || {})[kind] || 0) * (n || 1);
@@ -3495,6 +3495,8 @@
   var RES = ['gold', 'bread', 'rice'];
   function mkRes(o) { o = o || {}; return { gold: o.gold || 0, bread: o.bread || 0, rice: o.rice || 0 }; }
   function r3(v) { return Math.round(v * 1000) / 1000; }
+  /** a side's resources rounded to 3 decimals (what the events carry) */
+  function resOut(rs, side) { var o = mkRes(); RES.forEach(function (r) { o[r] = r3(rs.res[side][r]); }); return o; }
   /** COST[type] → { res, n } | null */
   function costOf(type) { var C = (K().COST || {})[type]; return C && RES.indexOf(C.res) >= 0 ? { res: C.res, n: C.n } : null; }
   function costN(u) { var c = costOf(u.type); return c ? c.n : 0; }
@@ -3578,13 +3580,14 @@
   /** add n of resource `res` to `side` (capped at V9.res.cap; src: base | area | fort | kill | capture) → what was added */
   function earn(rs, side, res, n, src) {
     if (!rs.res || !(n > 0)) return 0;
+    // (stored unrounded — a per-step rounding would bias the trickle; the events round to 3 decimals)
     var cap = ((V9K() || {}).res || {}).cap || 1e9, b = rs.res[side][res];
-    rs.res[side][res] = r3(Math.min(cap, b + n));
-    var got = r3(rs.res[side][res] - b);
-    if (got <= 0) return 0;
-    rs.inc[side][res] = r3(rs.inc[side][res] + got);
+    rs.res[side][res] = Math.min(cap, b + n);
+    var got = rs.res[side][res] - b;
+    if (!(got > 1e-12)) return 0;
+    rs.inc[side][res] += got;
     var st = rs.stats[side];
-    if (st.earn) { st.earn[res] = r3(st.earn[res] + got); st.earnBy[src] = r3((st.earnBy[src] || 0) + got); }
+    if (st.earn) { st.earn[res] += got; st.earnBy[src] = (st.earnBy[src] || 0) + got; }
     return got;
   }
   /** per real-time step (before the sides resolve): income, the merged groups' Generals, the auto-reinforcements; the income
@@ -3599,7 +3602,7 @@
     autoSpawns(rs, out);
     if (rs.t % 1000 === 0) SIDES.forEach(function (s) {
       var g = rs.inc[s];
-      ev(rs, out, { t: 'income', side: s, gold: r3(g.gold), bread: r3(g.bread), rice: r3(g.rice), res: clone(rs.res[s]), rate: incomeRate(rs, s) });
+      ev(rs, out, { t: 'income', side: s, gold: r3(g.gold), bread: r3(g.bread), rice: r3(g.rice), res: resOut(rs, s), rate: incomeRate(rs, s) });
       rs.inc[s] = mkRes();
     });
   }
@@ -3649,14 +3652,17 @@
     var last = rs.autoLast && rs.autoLast[side] ? rs.autoLast[side][res] : null, i = last ? ts.indexOf(last) : -1;
     return i < 0 ? ts[0] : ts[(i + 1) % ts.length];
   }
+  /** one figure per side per step: of each resource's next type (queueOf) the affordable ones, the cheapest first; a tie on
+   *  price goes to the type that spawned least recently (rs.autoLast[side].seq), then TYPES order */
   function autoSpawns(rs, out) {
     if (!rs.auto || typeof rs.auto !== 'object' || rs.over) return;
     SIDES.forEach(function (side) {
-      var best = null, bn = Infinity;
+      var best = null, bn = Infinity, seq = (rs.autoLast[side] || {}).seq || {};
+      var older = function (a, b) { var x = seq[a] || 0, y = seq[b] || 0; return x !== y ? x < y : TYPES.indexOf(a) < TYPES.indexOf(b); };
       RES.forEach(function (res) {
         var t = queueOf(rs, side, res), c = t && costOf(t);
         if (!c || rs.res[side][res] + 1e-9 < c.n) return;
-        if (c.n < bn - 1e-9 || (Math.abs(c.n - bn) <= 1e-9 && TYPES.indexOf(t) < TYPES.indexOf(best))) { best = t; bn = c.n; }
+        if (c.n < bn - 1e-9 || (Math.abs(c.n - bn) <= 1e-9 && older(t, best))) { best = t; bn = c.n; }
       });
       if (best) spawnUnit(rs, side, best, out);
     });
@@ -3666,10 +3672,12 @@
     var c = costOf(type), p = c ? nearestDrop(rs, side, null, spawnBase(rs, side, type)) : null;
     if (!p) return null;
     var X = K(), st = rs.stats[side];
-    rs.res[side][c.res] = r3(rs.res[side][c.res] - c.n);
-    st.resSpent[c.res] = r3((st.resSpent[c.res] || 0) + c.n); st.spawns = (st.spawns || 0) + 1; st.buys[type]++;
+    rs.res[side][c.res] = Math.max(0, rs.res[side][c.res] - c.n);
+    st.resSpent[c.res] = (st.resSpent[c.res] || 0) + c.n; st.spawns = (st.spawns || 0) + 1; st.buys[type]++;
     if (st.firstBuyRound == null) st.firstBuyRound = rs.round;
     rs.autoLast[side][c.res] = type;
+    var SQ = rs.autoLast[side].seq = rs.autoLast[side].seq || {};
+    SQ[type] = st.spawns;
     var gid = null, lane = laneOf(p.x);
     Object.keys(rs.groups[side]).forEach(function (g) {
       var G = rs.groups[side][g];
@@ -3693,7 +3701,7 @@
       hero(rs, side, g.slot).routed = false;
     }
     ev(rs, out, { t: 'spawn', side: side, type: type, id: u.id, cost: c.n, res: c.res, x: u.x, y: u.y, lane: u.wing, gunners: gunners, group: gid,
-      have: rs.res[side][c.res] });
+      have: r3(rs.res[side][c.res]) });
     return u;
   }
   /** TR.nextSpawn(rs, side) → per type { cost, res, have, pct, eta, on, why, next } (the cards' progress rings) */
@@ -3709,7 +3717,7 @@
       // a type waiting behind another of its resource counts that one's price first
       var ahead = nx && nx !== t ? costOf(nx).n : 0, got = Math.max(0, have - ahead), need = c.n - got;
       var eta = why ? null : need <= 1e-9 ? 0 : rate[c.res] > 0 ? Math.round((ahead + c.n - have) / rate[c.res] * 10) / 10 : null;
-      out[t] = { cost: c.n, res: c.res, have: have, pct: Math.min(100, Math.round(got / c.n * 100)), eta: eta, on: on, why: why || null, next: nx === t };
+      out[t] = { cost: c.n, res: c.res, have: r3(have), pct: Math.min(100, Math.round(got / c.n * 100)), eta: eta, on: on, why: why || null, next: nx === t };
     });
     return out;
   }
@@ -4236,7 +4244,7 @@
       structHit: structHit, structFire: structFire, generalStrike: generalStrike, defendFoe: defendFoe, flankCentre: flankCentre, decideTime: decideTime, startOvertime: startOvertime, overtimeStep: overtimeStep, stormStruct: stormStruct,
       resolveFight: resolveFight, fightWear: fightWear, wearFort: wearFort, raze: raze, pushTarget: pushTarget, flankAction: flankAction, takeFort: takeFort,
       v9Step: v9Step, autoSpawns: autoSpawns, spawnUnit: spawnUnit, groupMove: groupMove, groupSlots: groupSlots, electLeader: electLeader, updateAreas: updateAreas,
-      incomeParts: incomeParts, queueOf: queueOf },
+      incomeParts: incomeParts, queueOf: queueOf, killUnit: killUnit, capture: capture, bounty: bounty },
     // ADDENDUM 29 V9 «Экономика и командование»
     v9on: v9on, visible: function (rs, viewer, u) { return visible(rs, viewer, u); }, forestOf: forestOf, area: areaOf, areaAt: areaAt,
     income: incomeRate, nextSpawn: nextSpawn, costOf: costOf, RES: RES, groupInfo: groupInfo, forestCount: forestCount, spawnPoint: spawnBase

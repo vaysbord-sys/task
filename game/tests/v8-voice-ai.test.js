@@ -5,6 +5,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+// ADDENDUM 29: these tests pin the pre-V9 real-time rules (elixir buys, timed holds, no Ставка cannon); V9 has tests/v9-econ.test.js
+require('../js/data.js').data.TREASURE_V8.V9.on = false;
 const path = require('path');
 const fs = require('fs');
 const BASE = require('./load.js');

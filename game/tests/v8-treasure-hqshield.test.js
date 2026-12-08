@@ -7,6 +7,8 @@
    structures (STRUCT.defend), and the AI / the flank storms go for a tower until the Ставка is open. */
 const test = require('node:test');
 const assert = require('node:assert/strict');
+// ADDENDUM 29: these tests pin the pre-V9 real-time rules (elixir buys, timed holds, no Ставка cannon); V9 has tests/v9-econ.test.js
+require('../js/data.js').data.TREASURE_V8.V9.on = false;
 const { TR, AIT, X, fresh, only, put, ok } = require('./v8-treasure-helpers.js');
 
 const rt = (seed, extra) => fresh(seed == null ? 1 : seed, Object.assign({ rt: true }, extra || {}));

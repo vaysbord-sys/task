@@ -4,6 +4,8 @@
    v8-treasure-engine, the squad card in v8-treasure-economy, SPEAR.holdBonus in v8-treasure-combat.) */
 const test = require('node:test');
 const assert = require('node:assert/strict');
+// ADDENDUM 29: these tests pin the pre-V9 real-time rules (elixir buys, timed holds, no Ставка cannon); V9 has tests/v9-econ.test.js
+require('../js/data.js').data.TREASURE_V8.V9.on = false;
 const { TR, AIT, X, fresh, only, put, ok, why } = require('./v8-treasure-helpers.js');
 
 const rt = (seed, extra) => fresh(seed == null ? 1 : seed, Object.assign({ rt: true }, extra || {}));

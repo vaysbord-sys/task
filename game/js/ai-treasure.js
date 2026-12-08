@@ -332,10 +332,11 @@
    *  (1) TOGGLES reinforcement types (veteran / warlord): grenadiers paused while it saves gold for a cannon (fewer than
    *      CAPS.cannons and no heavy enemy melee), archers paused while enemy riders out-number its archers by 2 (the rice goes to
    *      riders); (2) CAPTURES the village / rice field: an area it does not own (the rookie: only its own lost ones; others
-   *      within V9.ai.captureR of a free melee figure) gets the nearest free melee figure with a hold order into it, released
-   *      once the area is its own and no enemy is near; (3) MERGES (veteran 1 group, warlord V9.ai.groupsMax): V9.ai.mergeMin+
-   *      free melee figures of a lane within V9.ai.mergeR of each other become one group (the engine picks the General).
-   *  Ids it orders are marked busy (moves() leaves them alone). */
+   *      within V9.ai.captureR of a free melee figure; at most V9.ai.jobs[level] at a time) gets the nearest free melee figure
+   *      (two when an enemy is inside) with a stay order into it, released as soon as the area is its own; (3) MERGES (veteran
+   *      1 group, warlord V9.ai.groupsMax): V9.ai.mergeMin+ free melee figures of a lane within V9.ai.mergeR of each other
+   *      become one group (the engine picks the General); a merged group then fights as one block on the engine's auto.
+   *  Ids it orders and merged-group members are marked busy (no strike / move: an order to one would drag its group). */
   function v9Plan(rs, side, level, push, busy, rnd) {
     void rnd;
     var V = K().V9 || {}, A = V.ai || {}, foe = other(side), C = K().CAPS || {};
@@ -351,31 +352,38 @@
       Object.keys(want).forEach(function (t) { if ((rs.auto[side][t] !== false) !== want[t]) push({ kind: 'auto', type: t, on: want[t] }); });
     }
     var free = function (u) { return TR().mobile(u) && TR().onField(u) && !busy[u.id] && u.type !== 'archer' && !TR().carrying(u) && !(u.order && u.order.kind === 'attack') && u.hp > 0; };
-    // 2. village / rice field
+    // 2. village / rice field (at most V9.ai.jobs[level] capture jobs at a time)
+    var jobs = 0, jmax = ((A.jobs || {})[level] != null ? A.jobs[level] : 1);
     (rs.areas || []).forEach(function (a) {
       if (a.kind === 'forest') return;
       var inA = function (u) { return dist(u, a) <= a.r; };
       var aimed = mine.filter(function (u) { return u.order && u.order.kind === 'move' && u.order.to && dist(u.order.to, a) <= a.r; });
       if (a.owner === side) {
-        // taken: the holders go back to the fight once no enemy is near
-        var near = theirs.some(function (e) { return TR().mobile(e) && dist(e, a) <= a.r + 200; });
+        // taken: the holders go straight back to the fight (the engine's auto)
         aimed.forEach(function (u) { busy[u.id] = 1; });
-        if (!near && aimed.length) push({ kind: 'release', ids: aimed.map(function (u) { return u.id; }) });
+        if (aimed.length) push({ kind: 'release', ids: aimed.map(function (u) { return u.id; }) });
         return;
       }
       if (level === 'rookie' && a.side !== side) return;
-      if (aimed.length) { aimed.forEach(function (u) { busy[u.id] = 1; }); return; }
+      if (aimed.length) { aimed.forEach(function (u) { busy[u.id] = 1; }); jobs++; return; }
+      if (jobs >= jmax) return;
       var foes = theirs.filter(function (e) { return TR().mobile(e) && inA(e); }).length;
       var cand = mine.filter(free).filter(function (u) { return dist(u, a) <= (A.captureR || 420); })
         .sort(function (p, q) { return dist(p, a) - dist(q, a) || p.uid - q.uid; }).slice(0, foes ? 2 : 1);
       if (!cand.length) return;
       var ids = cand.map(function (u) { return u.id; });
-      if (push({ kind: 'order', ids: ids, to: pt(a.x, a.y), one: true, stay: true })) ids.forEach(function (id) { busy[id] = 1; });
+      if (push({ kind: 'order', ids: ids, to: pt(a.x, a.y), one: true, stay: true })) { ids.forEach(function (id) { busy[id] = 1; }); jobs++; }
     });
     // 3. merged groups
     var gmax = level === 'warlord' ? (A.groupsMax || 2) : level === 'veteran' ? 1 : 0;
     var have = 0;
-    (TR().groupInfo ? TR().groupInfo(rs, side) : []).forEach(function (g) { if (g.kind === 'merge' && g.ids.length >= 2) have++; });
+    // a merged group fights as one block on the engine's auto (its members take no single strike / move: an order to one member
+    // would drag the whole group along)
+    (TR().groupInfo ? TR().groupInfo(rs, side) : []).forEach(function (g) {
+      if (g.kind !== 'merge') return;
+      if (g.ids.length >= 2) have++;
+      g.ids.forEach(function (id) { busy[id] = 1; });
+    });
     if (have < gmax) {
       var pool = mine.filter(free).filter(function (u) { return !u.order && !(u.group && rs.groups[side][u.group] && rs.groups[side][u.group].kind === 'merge'); });
       var best = null;

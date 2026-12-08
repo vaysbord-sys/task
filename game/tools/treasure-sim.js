@@ -39,6 +39,8 @@ const BC = require(path.join(__dirname, '..', 'tests', 'load.js'));
 const D = require(path.join(__dirname, '..', 'js', 'data.js')).data;
 const TR = require(path.join(__dirname, '..', 'js', 'treasure.js')).treasure;
 const AIT = require(path.join(__dirname, '..', 'js', 'ai-treasure.js')).aitreasure;
+// ADDENDUM 29: TREASURE_V9=0 in the environment runs the old (pre-V9, elixir-buy) real-time rules for a comparison
+if (process.env.TREASURE_V9 === "0" && D.TREASURE_V8.V9) D.TREASURE_V8.V9.on = false;
 void BC;
 
 /** deep merge b over a: plain objects merge recursively, everything else (numbers, strings, arrays, null) replaces */
@@ -216,7 +218,7 @@ function play(seed, p1, p2, o) {
     maxUnits = Math.max(maxUnits, rs.units.length);
     if (rs.t % 1000 === 0 && rs.v9 && rs.areas && !rs.over) {
       areaHold.n++;
-      rs.areas.forEach(a => { if (a.kind !== 'forest' && areaHold[a.owner]) { areaHold[a.owner][a.kind]++; if (a.owner !== a.side) areaHold[a.owner].stolen++; } });
+      rs.areas.forEach(a => { if (a.kind !== 'forest' && areaHold[a.owner] && a.owner !== a.side) { areaHold[a.owner][a.kind]++; areaHold[a.owner].stolen++; } });
     }
     if (rs.t % 1000 === 0) { prevPos = curPos; curPos = {}; rs.units.forEach(u => { curPos[u.id] = [u.x, u.y]; }); }
     if (rs.t % 1000 === 0 && !rs.over) rs.units.forEach(u => {
@@ -278,20 +280,21 @@ function record(r, p1, p2) {
   return rec;
 }
 /** ADDENDUM 29 V9 rows: resources earned per type (median per side per match), by source, spawns per match (per side) and the
- *  seconds per spawn, village / rice holding (% of the 2 areas of a kind, per side; stolen = enemy areas held), forest ambush
+ *  seconds per spawn, stolen areas (% of battle time a side held the enemy's village / rice field; any = of both), forest ambush
  *  kills, merged groups formed and area captures per match */
 function v9agg(fin) {
   const v = fin.filter(x => x.v9 && x.side.p1.v9);
   if (!v.length) return null;
   const both = f => v.map(x => f(x.side.p1.v9, x)).concat(v.map(x => f(x.side.p2.v9, x)));
   const sum = a => a.reduce((p, q) => p + q, 0);
-  const hold = (k) => r1(sum(v.map(x => (x.v9.hold.p1[k] + x.v9.hold.p2[k]) / 2 / Math.max(1, x.v9.hold.n * (k === 'stolen' ? 2 : 2)))) / v.length * 100);
+  // the share of battle time a side held the ENEMY's village / rice field (its own: 100 − the enemy's figure), mean of both sides
+  const hold = (k) => r1(sum(v.map(x => (x.v9.hold.p1[k] + x.v9.hold.p2[k]) / 2 / Math.max(1, x.v9.hold.n * (k === 'stolen' ? 2 : 1)))) / v.length * 100);
   const spawns = both(s => s.spawns);
   return {
     earn: { gold: med(both(s => s.earn.gold)), bread: med(both(s => s.earn.bread)), rice: med(both(s => s.earn.rice)) },
     earnBy: { base: med(both(s => s.earnBy.base)), area: med(both(s => s.earnBy.area)), fort: med(both(s => s.earnBy.fort)), kill: med(both(s => s.earnBy.kill)), capture: med(both(s => s.earnBy.capture)) },
     spawns: med(spawns), secsPerSpawn: r1(sum(v.map(x => x.secs || 0)) * 2 / Math.max(1, sum(spawns))),
-    hold: { village: hold('village'), rice: hold('rice'), stolen: hold('stolen') },
+    stolen: { village: hold('village'), rice: hold('rice'), any: hold('stolen') },
     ambush: r1(sum(both(s => s.ambush)) / v.length), merges: r1(sum(both(s => s.merges)) / v.length), areaCaptures: r1(sum(both(s => s.areaCaptures)) / v.length)
   };
 }

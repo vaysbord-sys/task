@@ -9,6 +9,8 @@
    points the skilled AIs beat the rookie (they shoot and loot better); the castle race of the old limit rule is gone. */
 const test = require('node:test');
 const assert = require('node:assert/strict');
+// ADDENDUM 29: these tests pin the pre-V9 real-time rules (elixir buys, timed holds, no Ставка cannon); V9 has tests/v9-econ.test.js
+require('../js/data.js').data.TREASURE_V8.V9.on = false;
 const S = require('../tools/treasure-sim.js');
 const D = require('../js/data.js').data.TREASURE_V8;
 

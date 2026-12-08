@@ -643,7 +643,7 @@
     // «Держать» / «Отступить» / «Обстрел» or at home — own y ≤ FLANK.homeY + home — within reach); general = the General fights
     // from inside his palisade: every periodMs a hit % roll on the nearest enemy within hq.r + r, pct % of a melee hit
     // V9 (ADDENDUM 29 §3): hq.gun = the Ставка's own cannon (V9 only) — the tower gun (STRUCT.gun) with these keys overriding it
-    STRUCT:  { hq: { x: 300, y: 25, r: 40, hp: 300, generalAt: 0.5, shield: true, gun: { range: 250, reloadMs: 5000, hit: 60 } }, threat: 90,
+    STRUCT:  { hq: { x: 300, y: 25, r: 40, hp: 300, generalAt: 0.5, shield: true, gun: { range: 200, cover: 0, reloadMs: 5000, hit: 60 } }, threat: 90,
                general: { r: 60, periodMs: 2500, hit: 60, pct: 50 }, defend: { reach: 300, home: 60 },
                // merge pass (sim): tower hp 140 → 110 (a tower fell in 59 % of 5:00s, the overtime came in 43–50 %), gun range
                // 230 → 270 (the corner towers now also cover the Ставка at the back centre, 250 away — it fell to raids in 16 %)
@@ -662,15 +662,18 @@
     // village at 300 + dx, rice field at 300 − dx; r = radius. spawnY = the fallback spawn row (own y) of a type with no
     // spawn point; group = merged-group formation (back = the General's slot behind the centre, gap = the slot spacing,
     // cohesion = a member farther than this from its group's centre walks back to it). ai = js/ai-treasure.js V9 thresholds.
-    // Tuning (tools/treasure-sim.js v9): ~1 reinforcement per 6–8 s per side at baseline.
+    // Tuning (tools/treasure-sim.js, the "v9" rows): ~1 reinforcement per 6–7 s per side. Kill / capture gold kept small —
+    // at 0.25–0.8 a kill the winner snowballed (veteran mirror: the Ставка fell in 100 % at ~3:30, both reached the back third
+    // in 50 %); now the matches run to the clock (towers / Ставка ~60 / 40) with both reaching in ~90 %. hq.gun (STRUCT) is
+    // 200 / cover 0 so the Ставка guards its centre but not the towers (at 250 it shot every tower attacker).
     V9:      { on: true,
                res: { start: { gold: 2, bread: 2, rice: 2 }, cap: 30 },
-               income: { base: { gold: 0.04, bread: 0.09, rice: 0.07 }, village: 0.09, rice: 0.07, fort: { small: 0.03, big: 0.05 },
-                         kill: { foot: 0.4, archer: 0.4, gunner: 0.4, horse: 0.8, grenadier: 0.8, cannon: 1.2 }, capture: { small: 1, big: 2 } },
+               income: { base: { gold: 0.04, bread: 0.07, rice: 0.06 }, village: 0.06, rice: 0.05, fort: { small: 0.02, big: 0.03 },
+                         kill: { foot: 0.1, archer: 0.1, gunner: 0.1, horse: 0.2, grenadier: 0.2, cannon: 0.3 }, capture: { small: 0.5, big: 1 } },
                areas: { y: 280, forest: { x: 300, r: 60 }, village: { dx: 180, r: 50 }, rice: { dx: 180, r: 50 }, captureMs: 3000 },
                spawnY: 175,
                group: { back: 45, gap: 55, cohesion: 140 },
-               ai: { captureR: 420, mergeMin: 3, mergeR: 160, groupsMax: 2, guardMs: 15000 } },
+               ai: { captureR: 260, jobs: { rookie: 1, veteran: 1, warlord: 2 }, mergeMin: 3, mergeR: 160, groupsMax: 2 } },
     COST:    { foot: { res: 'bread', n: 2 }, archer: { res: 'rice', n: 2 }, horse: { res: 'rice', n: 3 },
                grenadier: { res: 'gold', n: 3 }, cannon: { res: 'gold', n: 4 } },
     // a bought figure stands at home (inside FIELD.band) on the first spot clear of the own figures by SPACING: at the start the

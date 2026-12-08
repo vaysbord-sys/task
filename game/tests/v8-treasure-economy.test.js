@@ -8,6 +8,8 @@
    a sack that the other side can pick up. */
 const test = require('node:test');
 const assert = require('node:assert/strict');
+// ADDENDUM 29: these tests pin the pre-V9 real-time rules (elixir buys, timed holds, no Ставка cannon); V9 has tests/v9-econ.test.js
+require('../js/data.js').data.TREASURE_V8.V9.on = false;
 const { TR, X, fresh, only, put, ok, why, pass } = require('./v8-treasure-helpers.js');
 
 test('capacity: infantry 1, a rider 2; archers, gunners and cannons carry nothing', () => {
