@@ -257,6 +257,11 @@
       if (s.target.indexOf('camp:') === 0 || s.target.indexOf('hq:') === 0) campBall = true;
       var tu = TR().unit(sim, s.target);
       if (tu && SP0 && SP0.r && balls.some(function (b) { return b !== tu && dist(b, tu) <= SP0.r + 1; })) return false;
+      // (owner pass: …the same for a held gate — an earlier ball's splash may fell its last holder, and the gate is no target then)
+      if (!tu && SP0 && SP0.r && s.target.indexOf('gate:') === 0) {
+        var g0 = TR().island(sim, s.target.slice(5));
+        if (g0 && g0.owner !== 'npc' && TR()._.holders(sim, g0, g0.owner).some(function (h) { return balls.some(function (b) { return dist(b, h) <= SP0.r + 1; }); })) return false;
+      }
       var c = TR().unit(sim, s.cannon);
       // …and a second ball at / through a fort an earlier ball of this plan already strikes (it may be rubble by then)
       if (c && c.type === 'cannon') {

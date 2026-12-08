@@ -486,7 +486,8 @@
     // strike at parting per engaged unit, then hold at homeY. join: late storm cards charge in pairs at ×catchUpMul. power.r =
     // flankPower counts the units within r of the own front. ai = js/ai-treasure.js flankPlan thresholds; assist = the «Помощник»
     // (cfg.assist[side]) auto-retreat ratio and the elixir-full ms before an auto-deploy. Identical to design21 V1/V2/V3.json.
-    // ADDENDUM 27 A3: + capture («Захватить форт / замок»: attack the lane fort, fight only what bars the way, hold inside once
+    // ADDENDUM 27 A3: + capture («Захватить форт / замок»: attack the lane fort, fight only what bars the way, (owner: then push on
+    // like «Атаковать», FLANK.push — it no longer parks) once
     // taken; capture.aggro = its engage radius) and help («На помощь»: the flank's mobile figures join the neighbouring flank that
     // is losing harder; see TR.helpLane)
     FLANK:   { enabled: true, cmds: ['hold', 'attack', 'storm', 'bombard', 'retreat', 'capture', 'help'], alias: { advance: 'attack' }, default: 'attack',
@@ -496,7 +497,7 @@
                // (keep = melee figures that stay in the fort as its garrison; min = the lane needs this many more melee figures to
                // push — fewer wait for the cards; ratio = an optional flankPower ratio the lane needs, 0 / absent = none);
                // on: false = the old park-in-the-fort attack. «Штурм» that took its fort goes on to the structure too
-               // (storm.afterFort 'push'); «Захватить» still holds. Sim (n = 60 flank-only v veteran): min 3 → 26.7 % (no min:
+               // (storm.afterFort 'push'); «Захватить» pushes on the same way (only «Держать» / «Отступить» stay put). Sim (n = 60 flank-only v veteran): min 3 → 26.7 % (no min:
                // 8 %, the lanes trickled into the tower guns one by one), min 4 → 17 %, + ratio 1 → 22 %
                push: { on: true, ms: 4000, keep: 1, min: 3 },
                lineY: 360, lineMin: 150, lineMax: 480, homeY: 150, leash: 100, reserveBack: 50, shooterBack: 75, screen: 50, pace: 75, reach: 120,

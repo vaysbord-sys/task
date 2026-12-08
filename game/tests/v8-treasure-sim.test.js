@@ -26,7 +26,9 @@ test('veteran mirror (40 seeds): finishes on the clock, no rejects, decisive, ec
   // ±3 σ of a 40-game share (σ ≈ 8): seed noise alone spans 30–70 (tuning pass: 72.5 on these seeds, 46 % on 160 other seeds)
   assert.ok(r.p1ShareDecisive >= 25 && r.p1ShareDecisive <= 75, 'P1 share ' + r.p1ShareDecisive);
   assert.ok(r.fights.median >= 4 && r.fights.median <= 200, 'fights ' + r.fights.median);   // real time: many short engagements
-  assert.ok(r.goldBy12.pct >= 60, 'gold by 12 ' + r.goldBy12.pct);
+  // (owner, after Stage B: GOLD.on false pauses the gold-taking — nothing is looted or banked; the looting game behind the knob)
+  if (D.GOLD.on === false) { assert.equal(r.goldBy12.median, 0, 'no gold taken'); assert.equal(r.banked.p1 + r.banked.p2, 0, 'nothing banked'); }
+  else assert.ok(r.goldBy12.pct >= 60, 'gold by 12 ' + r.goldBy12.pct);
   assert.ok(r.aiMs.max < 100, 'AI ms ' + r.aiMs.max);
   assert.ok(r.bounty.p1 >= 3 && r.bounty.p2 >= 3, 'kill bounty ' + JSON.stringify(r.bounty));
   // ADDENDUM 22: elixir fills every second (ELIXIR.perSec), so elixir cards are a steady part of the play

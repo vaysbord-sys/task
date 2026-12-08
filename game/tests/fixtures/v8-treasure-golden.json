@@ -4,183 +4,183 @@
  "rows": [
   {
    "seed": 101,
-   "hash": "f98073de",
-   "rounds": 19,
-   "reason": "towers",
-   "winner": "p1",
-   "fights": 86,
-   "inputs": 4060
-  },
-  {
-   "seed": 138,
-   "hash": "21a2147c",
-   "rounds": 19,
-   "reason": "towers",
-   "winner": "p2",
-   "fights": 86,
-   "inputs": 4030
-  },
-  {
-   "seed": 175,
-   "hash": "e93f7252",
-   "rounds": 24,
-   "reason": "otTower",
-   "winner": "p1",
-   "fights": 154,
-   "inputs": 4821
-  },
-  {
-   "seed": 212,
-   "hash": "fc7aad54",
-   "rounds": 10,
-   "reason": "hq",
-   "winner": "p1",
-   "fights": 62,
-   "inputs": 2001
-  },
-  {
-   "seed": 249,
-   "hash": "5aa85427",
-   "rounds": 12,
-   "reason": "hq",
-   "winner": "p1",
-   "fights": 66,
-   "inputs": 2559
-  },
-  {
-   "seed": 286,
-   "hash": "be3a2dad",
-   "rounds": 27,
-   "reason": "points",
-   "winner": "p1",
-   "fights": 161,
-   "inputs": 5733
-  },
-  {
-   "seed": 323,
-   "hash": "1bcf97ab",
-   "rounds": 19,
-   "reason": "towers",
-   "winner": "p1",
-   "fights": 107,
-   "inputs": 4098
-  },
-  {
-   "seed": 360,
-   "hash": "c49b7744",
-   "rounds": 20,
-   "reason": "otTower",
-   "winner": "p2",
-   "fights": 112,
-   "inputs": 4215
-  },
-  {
-   "seed": 397,
-   "hash": "e79a4e47",
-   "rounds": 19,
-   "reason": "towers",
-   "winner": "p1",
-   "fights": 96,
-   "inputs": 4171
-  },
-  {
-   "seed": 434,
-   "hash": "64457a7c",
-   "rounds": 27,
-   "reason": "points",
-   "winner": "p1",
-   "fights": 147,
-   "inputs": 5801
-  },
-  {
-   "seed": 471,
-   "hash": "927ff774",
-   "rounds": 11,
-   "reason": "hq",
-   "winner": "p2",
-   "fights": 70,
-   "inputs": 2357
-  },
-  {
-   "seed": 508,
-   "hash": "f57ea476",
+   "hash": "acbe1a08",
    "rounds": 23,
    "reason": "otTower",
    "winner": "p2",
-   "fights": 133,
-   "inputs": 4919
+   "fights": 128,
+   "inputs": 4791
+  },
+  {
+   "seed": 138,
+   "hash": "778ad850",
+   "rounds": 25,
+   "reason": "otTower",
+   "winner": "p2",
+   "fights": 157,
+   "inputs": 5352
+  },
+  {
+   "seed": 175,
+   "hash": "e794bc2a",
+   "rounds": 11,
+   "reason": "hq",
+   "winner": "p2",
+   "fights": 64,
+   "inputs": 2200
+  },
+  {
+   "seed": 212,
+   "hash": "431e7d3a",
+   "rounds": 27,
+   "reason": "points",
+   "winner": "p1",
+   "fights": 153,
+   "inputs": 5799
+  },
+  {
+   "seed": 249,
+   "hash": "a4afaf42",
+   "rounds": 19,
+   "reason": "towers",
+   "winner": "p2",
+   "fights": 102,
+   "inputs": 3965
+  },
+  {
+   "seed": 286,
+   "hash": "ddd76013",
+   "rounds": 19,
+   "reason": "towers",
+   "winner": "p1",
+   "fights": 87,
+   "inputs": 3897
+  },
+  {
+   "seed": 323,
+   "hash": "318b5c8e",
+   "rounds": 19,
+   "reason": "towers",
+   "winner": "p1",
+   "fights": 101,
+   "inputs": 3995
+  },
+  {
+   "seed": 360,
+   "hash": "740cbf90",
+   "rounds": 19,
+   "reason": "towers",
+   "winner": "p2",
+   "fights": 96,
+   "inputs": 3957
+  },
+  {
+   "seed": 397,
+   "hash": "4590e5d7",
+   "rounds": 19,
+   "reason": "towers",
+   "winner": "p1",
+   "fights": 100,
+   "inputs": 4000
+  },
+  {
+   "seed": 434,
+   "hash": "9efbaee0",
+   "rounds": 23,
+   "reason": "hq",
+   "winner": "p2",
+   "fights": 145,
+   "inputs": 4724
+  },
+  {
+   "seed": 471,
+   "hash": "f9c617a8",
+   "rounds": 27,
+   "reason": "points",
+   "winner": "p2",
+   "fights": 186,
+   "inputs": 5645
+  },
+  {
+   "seed": 508,
+   "hash": "66f629fb",
+   "rounds": 19,
+   "reason": "towers",
+   "winner": "p1",
+   "fights": 103,
+   "inputs": 4042
   },
   {
    "seed": 545,
-   "hash": "c24dc9e5",
-   "rounds": 21,
+   "hash": "a2dc5aa7",
+   "rounds": 24,
    "reason": "otTower",
    "winner": "p1",
-   "fights": 98,
-   "inputs": 4467
+   "fights": 148,
+   "inputs": 5049
   },
   {
    "seed": 582,
-   "hash": "97ca95b9",
+   "hash": "63c5ba8c",
    "rounds": 19,
-   "reason": "hq",
+   "reason": "towers",
    "winner": "p1",
-   "fights": 99,
-   "inputs": 3992
+   "fights": 114,
+   "inputs": 3911
   },
   {
    "seed": 619,
-   "hash": "0919f830",
-   "rounds": 18,
-   "reason": "hq",
+   "hash": "2a711d50",
+   "rounds": 27,
+   "reason": "points",
    "winner": "p1",
-   "fights": 105,
-   "inputs": 3765
+   "fights": 185,
+   "inputs": 5588
   },
   {
    "seed": 656,
-   "hash": "6879dcf1",
-   "rounds": 21,
-   "reason": "otTower",
+   "hash": "0d779d70",
+   "rounds": 19,
+   "reason": "towers",
    "winner": "p1",
-   "fights": 98,
-   "inputs": 4507
+   "fights": 90,
+   "inputs": 4014
   },
   {
    "seed": 693,
-   "hash": "a2e1ed4a",
-   "rounds": 26,
-   "reason": "otTower",
+   "hash": "648bc976",
+   "rounds": 19,
+   "reason": "towers",
    "winner": "p1",
-   "fights": 144,
-   "inputs": 5506
+   "fights": 88,
+   "inputs": 4110
   },
   {
    "seed": 730,
-   "hash": "adbbf223",
-   "rounds": 19,
-   "reason": "towers",
+   "hash": "edc7f10c",
+   "rounds": 20,
+   "reason": "otTower",
    "winner": "p1",
-   "fights": 106,
-   "inputs": 4038
+   "fights": 119,
+   "inputs": 4216
   },
   {
    "seed": 767,
-   "hash": "cc9b68e2",
-   "rounds": 19,
-   "reason": "towers",
-   "winner": "p1",
-   "fights": 89,
-   "inputs": 4058
+   "hash": "b68f05fb",
+   "rounds": 21,
+   "reason": "otTower",
+   "winner": "p2",
+   "fights": 104,
+   "inputs": 4268
   },
   {
    "seed": 804,
-   "hash": "7c142b3c",
-   "rounds": 21,
-   "reason": "otTower",
-   "winner": "p1",
-   "fights": 131,
-   "inputs": 4491
+   "hash": "08d58675",
+   "rounds": 19,
+   "reason": "towers",
+   "winner": "p2",
+   "fights": 110,
+   "inputs": 3887
   }
  ]
 }

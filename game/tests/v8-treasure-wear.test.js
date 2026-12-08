@@ -145,7 +145,7 @@ test('wear: FORTS.wear.on false — no wear, forts stand; the state hash carries
   assert.notEqual(TR.hash(a), TR.hash(b));
 });
 
-test('push: «Атаковать» holding its fort push.ms pushes on to the lane tower (one garrison figure stays); a losing lane, push.on false, «Захватить» stay', () => {
+test('push: «Атаковать» holding its fort push.ms pushes on to the lane tower (one garrison figure stays); «Захватить» pushes too; a losing lane, push.on false, «Держать» stay', () => {
   const rs = rt();
   const ids = ['p1:F-L', 'p1:F-CL', 'p1:H-L', 'p1:F-C', 'p1:F-CR'];
   only(rs, ids);
@@ -172,9 +172,14 @@ test('push: «Атаковать» holding its fort push.ms pushes on to the lan
   withKnob(X.FLANK.push, 'on', false, () => { assert.equal(TR._.pushTarget(rs, TR.unit(rs, 'p1:F-CL'), isl), null); });
   withKnob(X.FLANK.push, 'ratio', 99, () => { assert.equal(TR._.pushTarget(rs, TR.unit(rs, 'p1:F-CL'), isl), null, 'a lane that is not strong enough holds'); });
   withKnob(X.FLANK.push, 'min', ids.length, () => { assert.equal(TR._.pushTarget(rs, TR.unit(rs, 'p1:F-CL'), isl), null, 'too few to push: the lane waits'); });
+  // owner: «Захватить» takes the fort first and then pushes on too — only «Держать» / «Отступить» stay put
   ok(rs, { kind: 'flank', side: 'p1', lane: 'L', cmd: 'capture' });
   const ca = TR._.flankAction(rs, TR.unit(rs, 'p1:F-CL'));
-  assert.ok(!ca || ca.target !== 'tower:p2:L', '«Захватить» holds its fort');
+  assert.ok(ca && ca.target === 'tower:p2:L', '«Захватить» pushes on after the fort: ' + JSON.stringify(ca));
+  assert.equal(TR._.flankAction(rs, TR.unit(rs, 'p1:F-L')).kind === 'march', false, 'its garrison stays in the fort');
+  ok(rs, { kind: 'flank', side: 'p1', lane: 'L', cmd: 'hold' });
+  const ha = TR._.flankAction(rs, TR.unit(rs, 'p1:F-CL'));
+  assert.ok(!ha || ha.target !== 'tower:p2:L', '«Держать» stays put: ' + JSON.stringify(ha));
 });
 
 test('AI v AI (veteran mirror): the troops get past the fort line, both sides reach the enemy back third and hit enemy structures; the centre is not where everyone stands', () => {
@@ -189,4 +194,23 @@ test('AI v AI (veteran mirror): the troops get past the fort line, both sides re
   assert.ok(reach >= 3, 'both sides reach the enemy back third in most matches: ' + reach + ' / 4');
   assert.ok(hit >= 3, 'both sides hit an enemy structure in most matches: ' + hit + ' / 4');
   assert.ok(centre / n <= 0.35, 'figures within 120 of the centre line: ' + Math.round(centre / n * 100) + ' %');
+});
+
+test('merge with the voice commands: «дальше» (storm) goes for the enemy structure past an own / razed fort; shift / help still skip a gold carrier with GOLD.on false', () => {
+  const rs = rt();
+  TR.island(rs, 'w').owner = 'p1';
+  ok(rs, { kind: 'flank', side: 'p1', lane: 'L', cmd: 'storm' });
+  assert.equal(rs.flank.p1.L.objective, 'tower:p2:L');
+  TR.island(rs, 'big').rubble = true;
+  ok(rs, { kind: 'flank', side: 'p1', lane: 'C', cmd: 'storm' });
+  assert.equal(rs.flank.p1.C.objective, 'hq:p2');
+  assert.equal(X.GOLD.on, false);
+  for (const cmd of ['shift', 'help']) {
+    const r = rt();
+    const c = TR.unit(r, 'p1:H-L'); c.gold = 1; c.order = { kind: 'home', to: { x: 100, y: 20 } };
+    const ev = ok(r, Object.assign({ kind: 'flank', side: 'p1', lane: 'L', cmd }, cmd === 'shift' ? { to: 'C' } : {}));
+    const h = ev.find(e => e.t === cmd);
+    assert.ok(h, cmd + ' event');
+    assert.ok(h.ids.indexOf('p1:H-L') < 0, cmd + ': the gold carrier keeps hauling');
+  }
 });

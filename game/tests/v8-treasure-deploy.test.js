@@ -150,6 +150,8 @@ test('autoDeploy fills the default formation (or the nearest free cell); beginBa
   rs.units.forEach(u => assert.equal('placed' in u, false));
   // ADDENDUM 22: beginBattle starts the real-time clock (rs.rt, t 0); everything else = the normal start
   assert.equal(rs.rt, true); assert.equal(rs.t, 0); assert.equal(d.rt, true);
+  // (owner, after Stage B: GOLD.on false — the real-time battle begins with empty forts; the turn-mode start keeps its gold)
+  if (X.GOLD.on === false) { rs.islands.forEach(i => assert.equal(i.gold, 0, i.id + ' empty')); normal.islands.forEach(i => { i.gold = 0; }); }
   assert.equal(TR.hash(rs), TR.hash(normal), 'all-default deployment = the normal start (hash)');
   const strip = o => { const c = JSON.parse(JSON.stringify(o)); delete c.log; delete c.cfg; delete c.rt; return c; };
   assert.deepEqual(strip(rs), strip(normal), 'same state shape');

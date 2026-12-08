@@ -2546,9 +2546,10 @@
       var hi = haulFort(rs, u, HL.r);
       if (hi) return { kind: 'post', to: pt(hi.yards[side].x, hi.yards[side].y) };
     }
-    // owner, after Stage B (FLANK.push): an attack that holds its lane fort (push.ms; rubble at once) pushes on to the lane's
-    // enemy tower / the Ставка — only its garrison (push.keep melee figures) stays in the fort
-    var pushT = cmd === 'attack' && !capt ? pushTarget(rs, u, isl) : null;
+    // owner, after Stage B (FLANK.push): an attack / a capture that holds its lane fort (push.ms; rubble at once) pushes on to the
+    // lane's enemy tower / the Ставка — only its garrison (push.keep melee figures) stays in the fort. Only «Держать» and
+    // «Отступить» stay put (the owner: after a fort is taken the troops always go on for the towers, the Ставка, the General)
+    var pushT = cmd === 'attack' ? pushTarget(rs, u, isl) : null;
     if (cmd === 'hold' || cmd === 'bombard' || (cmd === 'attack' && fortOurs(rs, side, isl) && !pushT)) {
       post = flankPost(rs, u, f, cmd);
       if (cmd === 'bombard' && u.type === 'horse') {
