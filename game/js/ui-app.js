@@ -922,7 +922,11 @@
       castle: o.castle !== undefined ? o.castle : (bigIsl ? bigIsl.owner || null : null),
       banked: o.banked || { p1: st.goldBanked || 0, p2: foe.goldBanked || 0 }, stats: st, foe: foe, winner: o.winner || null, army: armies.p1,
       score: o.score || (BC.treasure && BC.treasure.score && rs.stats ? { p1: BC.treasure.score(rs, 'p1'), p2: BC.treasure.score(rs, 'p2') } : null), fallen: o.fallen || null,
-      heroTypes: heroTypes(rs) } });   // ADDENDUM 19: the points
+      heroTypes: heroTypes(rs),
+      // real time (ADDENDUM 22): the results show the battle time, kills and forts taken — never turns / the Camp / fights won
+      rt: !!rs.rt || !!(rs.cfg && rs.cfg.deployPhase && rs.cfg.rt !== false), ms: rs.rt ? rs.t || 0 : null,
+      kills: { p1: st.kills || 0, p2: foe.kills || 0 },
+      forts: { p1: (st.captures && st.captures.island) || 0, p2: (foe.captures && foe.captures.island) || 0 } } });   // ADDENDUM 19: the points
     progress.matches++;
     if (won) { progress.wins++; progress.lossStreak = 0; }
     else if (draw) { progress.draws = (progress.draws || 0) + 1; }

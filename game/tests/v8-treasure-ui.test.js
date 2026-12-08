@@ -381,7 +381,9 @@ test('UI-FIXES #3: every army\'s General has his own short voice for every battl
   // V2 polish (owner screenshots): on a phone the bubble covered the widget's chips → it hangs in its own lane under the widget,
   // clamped, two lines, and steps aside for a pill banner
   assert.ok(/\.tr8:not\(\.desk\) \.tr-gsay\{ top:calc\(100% \+ 5px\); left:2px; max-width:min\(calc\(100% \+ 34px\), 230px\)/.test(css), 'phone: under its widget, clamped');
-  assert.ok(/\.tr8:not\(\.desk\) \.tr-gsay \.tr-gsay-t\{ -webkit-line-clamp:2; \}/.test(css) && /\.tr8\.lane-pill \.tr-gsay\.on\{ opacity:0; \}/.test(css));
+  // cleanup: the bubble hangs below the points pill (which pokes 6 px under the medallion) and the medallion stacks above it
+  assert.ok(/\.tr8:not\(\.desk\) \.tr-gsay\{ top:calc\(100% \+ 8px\); \}/.test(css) && /\.tr-gen-face\{ z-index:6; \}/.test(css), 'a quip never covers the score chip');
+  assert.ok(/\.tr8:not\(\.desk\) \.tr-gsay \.tr-gsay-t\{ -webkit-line-clamp:2; \}/.test(css) && !/\.tr8\.lane-pill \.tr-gsay\.on\{ opacity:0; \}/.test(css), 'the pill banner no longer reaches the bubbles');
 });
 
 test('UI-FIXES #2/#6: the gun group carries ONE flag (the gunner\'s); the gunner has a linstock; the cannon tile frames the gun', () => {

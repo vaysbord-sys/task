@@ -330,6 +330,7 @@
     if (kind === 'hourglass') return '<svg class="tr-ic tr-ic-wait" width="' + s + '" height="' + s + '" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.5h10M5 17.5h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M6.4 3v2.6Q6.4 8 10 10Q13.6 8 13.6 5.6V3M6.4 17v-2.6Q6.4 12 10 10Q13.6 12 13.6 14.4V17" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round"/><path d="M8 16.2Q8 14 10 13Q12 14 12 16.2Z" fill="currentColor"/></svg>';
     if (kind === 'star') return '<svg class="tr-ic tr-ic-star" width="' + s + '" height="' + s + '" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.8l2.5 5.2 5.6.7-4.1 3.9 1 5.6L10 14.5l-5 2.7 1-5.6L1.9 7.7l5.6-.7z" fill="#FFC93C" stroke="#B9770E" stroke-width="1.2" stroke-linejoin="round"/></svg>';
     if (kind === 'down') return '<svg class="tr-ic tr-ic-down" width="' + s + '" height="' + s + '" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v12M4.6 10l5.4 5.6 5.4-5.6" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    if (kind === 'flag') return '<svg class="tr-ic tr-ic-flag" width="' + s + '" height="' + s + '" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 18V2.6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M6 3h9.4l-2.4 3.4 2.4 3.4H6z" fill="currentColor"/></svg>';
     if (kind === 'swords') return '<svg class="tr-ic" width="' + s + '" height="' + s + '" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3l9 9M17 3l-9 9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M10 13l-3 3M10 13l3 3M4.6 14.6l1.8 1.8M15.4 14.6l-1.8 1.8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
     return '';
   }
@@ -612,8 +613,13 @@
       if (g.pts.dataset.v !== String(sc.total)) { g.pts.dataset.v = String(sc.total); g.pts.innerHTML = icon('star', 10) + '<b>' + sc.total + '</b>'; }
       g.pts.title = T('tr.pts', { n: sc.total }) + ' · ' + T('tr.ptsTip');
       var fell = !!(S.fallen[sd] || (cm[sd] && cm[sd].fallen));
+      // the fallen General: the medallion greys under a dark mourning band (CSS); the red «morale down» badge while morale is
+      // broken, then «Знамя поднято» — a green flag badge (camp.rallied, design21 §3 MORALE.ms)
+      var rallied = fell && !!((cm[sd] && cm[sd].rallied) || (rs.camps && rs.camps[sd] && rs.camps[sd].rallied));
       g.el.classList.toggle('fallen', fell);
-      g.mor.title = fell ? T('tr.moraleDown') : '';
+      g.el.classList.toggle('rallied', rallied);
+      if (g.mor.dataset.k !== (rallied ? 'flag' : 'down')) { g.mor.dataset.k = rallied ? 'flag' : 'down'; g.mor.innerHTML = icon(rallied ? 'flag' : 'down', 10); }
+      g.mor.title = rallied ? T('tr.rally') : fell ? T('tr.moraleDown') : '';
       // the Camp's lives (= the General's): a small Camp tower names the pips (UI-FIXES #9), then one pip per life
       g.hp.innerHTML = icon('camp', 12);
       g.hp.setAttribute('aria-label', T('tr.campHp', { hp: cm[sd].hp }));
@@ -2413,11 +2419,12 @@
       if (!alive(tok)) return;
       if (ball.parentNode) ball.parentNode.removeChild(ball);
       var aim = { x: tp.x + (f.hit ? 0 : ((f.roll % 7) - 3) * 9), y: tp.y + (f.hit ? 0 : ((f.roll % 5) - 2) * 9) };
-      fxFrag(a.impact({ at: aim, kind: f.hit ? 'hit' : 'miss' }), 700);
-      // real time: shots land every second or two — a small, short word at the target (the chance and the roll only on YOUR
-      // manual shot), and the screen nudge only for your own manual hit
+      fxFrag(a.impact({ at: aim, kind: f.hit ? 'hit' : 'miss', scale: !f.auto && c.side === ME ? 1 : 0.55 }), 700);
+      // real time: shots land every second or two — an AI / automatic shot shows only the impact puff (no word: a busy field
+      // stays readable); the HIT / MISS stamp with the chance and the roll is for YOUR manual shot (the power meter) only, and
+      // the screen nudge only for your own manual hit
       var manual = !f.auto && c.side === ME;
-      stamp(to.x, to.y - (S.dom[shotTargetId(f.target, c.side)] ? S.dom[shotTargetId(f.target, c.side)].size * 0.55 : 18), f.hit, manual ? f.p : null, manual ? f.roll : null, manual);
+      if (manual) stamp(to.x, to.y - (S.dom[shotTargetId(f.target, c.side)] ? S.dom[shotTargetId(f.target, c.side)].size * 0.55 : 18), f.hit, f.p, f.roll, true);
       if (manual && f.hit) { try { BC.field.shake && BC.field.shake(3, 140); } catch (e) { /* field */ } }
       var td = S.dom[shotTargetId(f.target, c.side)];
       if (f.hit && td && BC.anim) { try { BC.anim.hit(td.fig, { sq: td.size }); } catch (e) { /* anim */ } }
@@ -3975,6 +3982,19 @@
       delete S.dom[id];
     }
   }
+  /** the rolling die's flicker face 0..19 at time t (ms). Date.now() / 53 is past 2^31, so `| 0` wrapped it negative and the
+      die flashed «-3»; Math.floor and a positive modulo keep it 0..19 */
+  function flickFace(t, j, face) { return (((Math.floor(t / 53) % 997) * (7 + j * 6) + (face | 0)) % 20 + 20) % 20; }
+  /** the ids the player is handling right now: the unit under the finger (a drag / an aim), the selected unit or squad */
+  function focusIds() {
+    var o = {};
+    if (!S) return o;
+    if (S.sel && S.sel.unit) o[S.sel.unit] = 1;
+    if (S.sel && S.sel.ids) S.sel.ids.forEach(function (id) { o[id] = 1; });
+    if (S.ptr && S.ptr.own && S.ptr.own.id != null) o[S.ptr.own.id] = 1;
+    if (S.aim && S.aim.cid != null) o[S.aim.cid] = 1;
+    return o;
+  }
   /** the side colours of the fight dice: you blue, the enemy red, the island guards a neutral stone */
   var DUEL_COL = { me: '#3D7BF0', foe: '#E5483A', npc: '#8A8072' };
   function duelCol(side) { return side === 'npc' ? DUEL_COL.npc : side === ME ? DUEL_COL.me : DUEL_COL.foe; }
@@ -4001,17 +4021,20 @@
     var faces = e.faces || [0, 0], tots = e.totals || {};
     var cs = [{ d: dA, side: e.attSide, id: e.att, face: faces[0], tot: tots.att != null ? tots.att : faces[0], b: fv ? fv.mods.att : 0 },
               { d: dD, side: e.defSide || other(e.attSide), id: e.def, face: faces[1], tot: tots.def != null ? tots.def : faces[1], b: fv ? fv.mods.def : 0 }];
-    var horiz = !!(dA && dD && Math.abs(dA.cx - dD.cx) > (dA.size + dD.size) * 0.3), W = S.sw || 360, sz = Math.round(clamp(28 * (S.k || 1), 26, 32));
-    var spots = [];
+    // cleanup: small dice (20–24 px); the «=total» pill only for a fight of the unit you hold / have selected — the other
+    // fights on a busy field show the bare die (the winner still glows, the loser dims)
+    var fo = focusIds(), focus = !!(fo[e.att] || fo[e.def]);
+    var horiz = !!(dA && dD && Math.abs(dA.cx - dD.cx) > (dA.size + dD.size) * 0.3), W = S.sw || 360, sz = Math.round(clamp(22 * (S.k || 1), 20, 24));
+    var spots = [], tw = focus ? 24 : 0;
     cs.forEach(function (c, i) {
       var d = c.d; if (!d) { spots.push(null); return; }
-      var o = cs[1 - i].d, dir = horiz ? (o && d.cx < o.cx ? -1 : 1) : 1, gap = d.size * 0.34 + 2, wd = sz + 26;
+      var o = cs[1 - i].d, dir = horiz ? (o && d.cx < o.cx ? -1 : 1) : 1, gap = d.size * 0.34 + 2, wd = sz + tw;
       if (!horiz && o && dir > 0 && d.cx + gap + wd > W - 4) dir = -1;
       if (dir > 0 && d.cx + gap + wd > W - 2) dir = -1; else if (dir < 0 && d.cx - gap - wd < 2) dir = 1;
       spots.push({ x: d.cx + dir * gap, y: d.cy - d.size * 0.42, dir: dir });
     });
     // two dice one above the other on the same side never overlap
-    if (spots[0] && spots[1] && spots[0].dir === spots[1].dir && Math.abs(spots[0].x - spots[1].x) < sz + 26 && Math.abs(spots[0].y - spots[1].y) < sz + 4) {
+    if (spots[0] && spots[1] && spots[0].dir === spots[1].dir && Math.abs(spots[0].x - spots[1].x) < sz + tw && Math.abs(spots[0].y - spots[1].y) < sz + 4) {
       var up = spots[0].y <= spots[1].y ? 0 : 1, push = (sz + 4 - Math.abs(spots[0].y - spots[1].y)) / 2;
       spots[up].y -= push; spots[1 - up].y += push;
     }
@@ -4019,17 +4042,17 @@
     cs.forEach(function (c, i) {
       var sp = spots[i]; if (!sp) return;
       var tone = c.side === 'npc' ? 'npc' : c.side === ME ? 'me' : 'foe';
-      var el = h('div.tr-fdie.' + tone + (sp.dir < 0 ? '.l' : ''), { 'data-testid': 'tr-fdie-' + (i ? 'def' : 'att'), role: 'img',
+      var el = h('div.tr-fdie.' + tone + (sp.dir < 0 ? '.l' : '') + (focus ? '.focus' : '.quiet'), { 'data-testid': 'tr-fdie-' + (i ? 'def' : 'att'), role: 'img',
         'aria-label': duelName(c.id, c.side) + ' ' + c.face + (c.b ? (c.b > 0 ? ' +' : ' −') + Math.abs(c.b) : '') + ' = ' + c.tot });
       el.style.setProperty('--dz', sz + 'px');
-      el.innerHTML = '<span class="tr-fdie-w">' + dieSvg(duelCol(c.side)) + '<b class="tr-fdie-n">' + (rm ? c.face : 1 + ((c.face + 7) % 20)) + '</b></span><i class="tr-fdie-t">=' + c.tot + '</i>';
+      el.innerHTML = '<span class="tr-fdie-w">' + dieSvg(duelCol(c.side)) + '<b class="tr-fdie-n">' + (rm ? c.face : 1 + ((c.face + 7) % 20)) + '</b></span>' + (focus ? '<i class="tr-fdie-t">=' + c.tot + '</i>' : '');
       el.style.transform = 'translate(' + Math.round(sp.x) + 'px,' + Math.round(sp.y - sz / 2) + 'px)' + (sp.dir < 0 ? ' translateX(-100%)' : '');
       S.stage.appendChild(el);
       els.push({ el: el, c: c, i: i });
     });
     (S.fdice = S.fdice || []).push.apply(S.fdice, els.map(function (x) { return x.el; }));
     var rollMs = rm ? 0 : Math.round(820 * AM()), lifeMs = Math.round(2400 * AM()), tok = S.tok;
-    var flick = rm ? 0 : setInterval(function () { els.forEach(function (x, j) { var n = x.el.querySelector('.tr-fdie-n'); if (n) n.textContent = String(1 + ((Date.now() / 53 | 0) * (7 + j * 6) + x.c.face) % 20); }); }, 55);
+    var flick = rm ? 0 : setInterval(function () { els.forEach(function (x, j) { var n = x.el.querySelector('.tr-fdie-n'); if (n) n.textContent = String(1 + flickFace(Date.now(), j, x.c.face)); }); }, 55);
     var shown = false;
     function result() {
       if (shown) return; shown = true;
@@ -4373,7 +4396,7 @@
     TYPES: TYPES, SHOP: SHOP, WINGS: WINGS, UIK: UIK, dropsSvg: dropsSvg,
     // ADDENDUM 21: lanes, commands, squads, the on-field dice
     laneOf: laneOf, lanes: lanes, wingOf: wingOf, cellOf: cellOf, reachCells: function (rs, id) { return reachCells(rs, id); }, hoverOf: function (rs, lead, e, pt, set) { return hoverOf(rs, lead, e, pt, set); },
-    dropInputs: function (rs, ids, lead, hv) { return dropInputs(rs, ids, lead, hv); }, holdOf: holdOf, grpColor: grpColor, dice: function (e) { return S ? fieldDice(e, fightView(e)) : null; },
+    dropInputs: function (rs, ids, lead, hv) { return dropInputs(rs, ids, lead, hv); }, holdOf: holdOf, grpColor: grpColor, dice: function (e) { return S ? fieldDice(e, fightView(e)) : null; }, flickFace: flickFace,
     drag: function (id, x, y) { return testDrag(id, x, y); }, box: function (x0, y0, x1, y1) { return testBox(x0, y0, x1, y1); }, tapUnit: function (id) { var d = S && S.dom[id]; if (d) tap({ x: d.cx, y: d.cy, own: d.e, any: d.e }); },
     tapGround: function (x, y) { if (!S) return; var p = px(x, y); tap({ x: p.x, y: p.y, own: null, any: null }); }, stopOrders: function (ids) { return stopOrders(ids); }, howtoNode: howtoNode, HOWTO: HOWTO,
     // ADDENDUM 22: the live battle — the engine adapter, the cards
