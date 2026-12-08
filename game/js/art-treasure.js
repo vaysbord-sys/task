@@ -1082,6 +1082,12 @@
       s += '<rect x="0" y="' + f(topH - capH) + '" width="' + f(w) + '" height="' + f(capH) + '" fill="#0A0C18" opacity=".6"/>' +
         txt(w / 2, topH - capH / 2 + fs * 0.36, fs, '#F2EEFF', o.name, { ls: '.01em' });
     }
+    // design21 V2: the squad card's «×2» — a small dark pill on the art, top left (one card places n figures)
+    if (num(o.n, 1) > 1) {
+      var bs = Math.round(clamp(w * 0.17, 10, 15)), bh = bs + 7, bw = bs * (String(o.n).length * 0.62 + 0.9) + 8;
+      s += '<g class="tr8-squad" data-n="' + esc(o.n) + '"><rect x="4" y="4" width="' + f(bw) + '" height="' + f(bh) + '" rx="' + f(bh / 2) + '" fill="#0A0C18" opacity=".78"/>' +
+        txt(4 + bw / 2, 4 + bh / 2 + bs * 0.36, bs, '#FFD36B', '×' + o.n, {}) + '</g>';
+    }
     // OWNER-FIX-2 ADDENDUM 24: gold: null → an elixir-only band (purple, a drop + the price, centred) — troops cost elixir only
     var band = '<path d="M0 ' + topH + 'H' + f(w) + 'V' + f(h - rr) + 'Q' + f(w) + ' ' + f(h) + ' ' + f(w - rr) + ' ' + f(h) + 'H' + rr + 'Q0 ' + f(h) + ' 0 ' + f(h - rr) + 'Z"';
     if (o.gold === null && o.elixir != null) {
@@ -1139,8 +1145,14 @@
         '<g transform="translate(' + f(gx) + ' ' + f(gy) + ') scale(' + f(k) + ')">' + gun + '</g>';
     }
     var src = unitArt({ type: type, army: army, slot: slot, art: o.art }), K2 = TILE_FIG[type] || TILE_FIG.foot, adj = TILE_ADJ[artName(src)] || [1, 0];
-    var p = headPlace(src, w / 2, ph, K2[0] * adj[0], K2[1] + adj[1]);
-    var pic = '<image href="' + esc(src) + '" x="' + f(p.x) + '" y="' + f(p.y) + '" width="' + f(p.w) + '" height="' + f(p.h) + '" preserveAspectRatio="none"/>';
+    // design21 V2 squad card (o.n > 1): a second comrade stands a step behind, left and a little smaller, the leader in front
+    var sq = num(o.n, 1) > 1, pic = '';
+    if (sq) {
+      var pb = headPlace(src, w * 0.24, ph, K2[0] * adj[0] * 0.84, K2[1] + adj[1] + 0.05);
+      pic += '<image class="tr8-squad-2" href="' + esc(src) + '" x="' + f(pb.x) + '" y="' + f(pb.y) + '" width="' + f(pb.w) + '" height="' + f(pb.h) + '" preserveAspectRatio="none" opacity=".82"/>';
+    }
+    var p = headPlace(src, sq ? w * 0.64 : w / 2, ph, K2[0] * adj[0] * (sq ? 0.94 : 1), K2[1] + adj[1]);
+    pic += '<image href="' + esc(src) + '" x="' + f(p.x) + '" y="' + f(p.y) + '" width="' + f(p.w) + '" height="' + f(p.h) + '" preserveAspectRatio="none"/>';
     if (type === 'archer' && !hasBow(src)) pic += bowGlyph(w * 0.74, ph * 0.62, ph * 0.66, 1);
     return pic;
   }

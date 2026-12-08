@@ -380,7 +380,9 @@
     if (!cmd || sc.type || (sc.ids && sc.ids.length)) return null;
     if (!sc.lane && !sc.all) return null;
     var t = intent.target;
-    if (t && t.kind !== 'nearest' && (cmd === 'attack' || t.kind === 'unit')) return null;
+    // a named target (a unit, «левую крепость», «замок») stays personal orders: the flank command carries none, and «все: взять
+    // левую крепость» must not become «все фланги: штурм» of their own lane forts
+    if (t && t.kind !== 'nearest') return null;
     return { lane: sc.lane || 'all', cmd: cmd };
   }
   /** flankPlan(rs, side, lane, cmd, TR?) → a plan (as plan()) for ONE flank command — the screen's flank strip and the voice share

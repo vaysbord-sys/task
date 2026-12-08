@@ -86,6 +86,17 @@ button.tr-pill:active{ transform:scale(.96); }
 .tr8.desk .tr-top{ padding:4px 4px 0; gap:10px; }
 .tr8.desk .tr-gen{ flex:0 0 auto; min-width:300px; height:50px; }
 .tr8.desk .tr-gsay{ max-width:244px; }   /* the quip stays over its own widget: the battle clock in the middle chip stays readable */
+/* V2 polish (owner screenshots): on a phone the widget is too narrow — the bubble covered its own chips (kills, Camp pips,
+   elixir, the points). It now hangs in its own lane right UNDER its widget (the tail points up at the face), clamped to the
+   widget's width plus a little, two short lines; it never covers a chip of the bar, and it steps aside while a pill banner shows */
+.tr8:not(.desk) .tr-gsay{ top:calc(100% + 5px); left:2px; max-width:min(calc(100% + 34px), 230px); min-height:0; padding:4px 9px 5px;
+  font-size:11.5px; line-height:1.18; transform:translateY(-4px) scale(.94); transform-origin:22px 0; }
+.tr8:not(.desk) .tr-gsay .tr-gsay-t{ -webkit-line-clamp:2; }
+.tr8:not(.desk) .tr-gsay::before{ left:16px; top:-4px; }
+.tr8:not(.desk) .tr-gen.foe .tr-gsay{ left:auto; right:2px; transform:translateY(-4px) scale(.94); transform-origin:calc(100% - 22px) 0; }
+.tr8:not(.desk) .tr-gen.foe .tr-gsay::before{ left:auto; right:16px; }
+.tr8:not(.desk) .tr-gsay.on, .tr8:not(.desk) .tr-gen.foe .tr-gsay.on{ transform:none; }
+.tr8.lane-pill .tr-gsay.on{ opacity:0; }
 .tr8.desk .tr-turn{ height:50px; min-width:64px; }
 .tr8.desk .tr-top{ justify-content:center; } .tr8.desk .tr-top .menu-btn.tr-menu{ position:absolute; left:4px; top:calc(50% + 2px); transform:translateY(-50%); }
 
@@ -605,6 +616,11 @@ html[data-motion="reduced"] .cc-layer.tr-cc-top .sheet{ transform:none; }
 /* a fallen General stays on his Camp, greyed and down on one knee */
 .tr-u.fallen .tr-u-art{ filter:grayscale(1) brightness(.62); opacity:.7; transform:rotate(-14deg) translateY(4px); transform-origin:50% 90%; transition:filter .4s, transform .4s; }
 /* two-line banner (the General's fall, a points finish) */
+/* V2 polish: a fort taken / lost is a compact pill at the very top of the field (≤ 60 % wide, ~1.5 s) — never a big plate
+   over the castle */
+.tr8 > .tr-banner.pill{ top:calc(var(--tr-top, 58px) + 8px); min-height:0; max-width:60%; padding:4px 12px; border-radius:13px;
+  font:900 13px/1.15 var(--f-ui); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block; box-shadow:0 3px 10px rgba(0,0,0,.3); }
+.tr8.desk > .tr-banner.pill{ top:calc(var(--tr-top, 60px) + 8px); max-width:min(60%, 420px); }
 .tr8 > .tr-banner.two{ flex-direction:column; gap:3px; white-space:normal; text-align:center; padding:7px 18px 8px; }
 .tr-banner.two b{ font:900 17px/1.1 var(--f-display); }
 .tr-banner.two small{ font:800 12.5px/1.2 var(--f-ui); opacity:.92; }
@@ -741,6 +757,7 @@ html[data-motion="reduced"] .cc-layer.tr-cc-top .sheet{ transform:none; }
 .tr-fl-bar{ position:absolute; left:8px; right:8px; bottom:5px; height:4px; border-radius:2px; overflow:hidden; background:rgba(255,91,74,.45); }
 .tr-fl-own{ position:absolute; inset:0; transform-origin:0 50%; transform:scaleX(.5); background:#FFC93C; transition:transform .4s ease-out; }
 .tr-fl-bar[data-tone="ahead"] .tr-fl-own{ background:#6CE38A; } .tr-fl-bar[data-tone="behind"] .tr-fl-own{ background:#FF6B5A; }
+.tr-fl-bar[data-tone="clear"] .tr-fl-own{ background:rgba(255,236,190,.55); }
 .tr-fl-bar[data-tone="none"]{ background:rgba(255,255,255,.12); } .tr-fl-bar[data-tone="none"] .tr-fl-own{ background:rgba(255,255,255,.25); }
 .tr-fl-q{ position:absolute; left:50%; top:-11px; transform:translateX(-50%); padding:2px 7px; border-radius:8px; font:900 11px/1.1 var(--f-ui); white-space:nowrap; pointer-events:none; display:none; }
 .tr-fl.warn .tr-fl-q{ display:block; background:#E2453A; color:#fff; }
@@ -844,3 +861,17 @@ html[data-motion="reduced"] .cc-layer.tr-cc-top .sheet{ transform:none; }
 .tr8.desk .tr-mic-slot{ position:absolute; left:46px; top:calc(50% + 2px); transform:translateY(-50%); }
 /* desktop: the strip sits in the side panel, so the fan reads as a solid popover over the panel summary */
 .tr8.desk .tr-fan-bg{ width:360px; height:190px; transform:translate(-50%, -66%); border-radius:24px; animation:none; background:rgba(20,8,52,.94); box-shadow:0 10px 30px rgba(0,0,0,.45); }
+
+/* design21 V2 «Пика и картечь»: the squad card (×2 on its art), a card at its per-type cap (grey + «макс»), the canister burst */
+.tr-tile-max, .tr-card-max{ position:absolute; top:4px; right:4px; z-index:3; display:none; padding:2px 6px 3px; border-radius:8px; background:rgba(10,12,24,.82);
+  color:#FFE7A8; font:900 10.5px/1 var(--f-ui); letter-spacing:.02em; pointer-events:none; }
+.tr-tile.cap .tr-tile-max, .tr-card.cap .tr-card-max{ display:block; }
+.tr-tile.bt.cap .tr-tile-pic, .tr-tile.cap .tr-tile-pic, .tr-card.cap .tr-card-pic{ filter:grayscale(1) brightness(.62); }
+.tr-tile.cap .tr-tile-fill{ display:none; }
+.tr-tile.cap{ box-shadow:none; }
+.tr-dep-ghost.squad .tr-ghost-fig{ display:block; }
+.tr-splash{ position:absolute; z-index:6; pointer-events:none; border-radius:50%;
+  background:radial-gradient(circle, rgba(255,246,214,.95) 0 18%, rgba(255,190,90,.75) 19% 34%, rgba(90,70,50,0) 36% 54%, rgba(70,58,46,.7) 56% 62%, rgba(70,58,46,0) 64%);
+  animation:tr-splash .5s ease-out forwards; }
+@keyframes tr-splash{ 0%{ transform:scale(.35); opacity:1; } 70%{ opacity:.9; } 100%{ transform:scale(1.25); opacity:0; } }
+@media (prefers-reduced-motion: reduce){ .tr-splash{ animation:tr-splash-rm .5s linear forwards; } @keyframes tr-splash-rm{ 0%{ opacity:.9; } 100%{ opacity:0; } } }

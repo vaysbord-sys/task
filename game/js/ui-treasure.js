@@ -257,7 +257,27 @@
       with elixir in battle (gold is never spent: it is the treasure that scores and goes home). pay = 'elixir' when the elixir
       is enough, else null; why = the elixir reason (the gold price stays in the row for old callers, never offered) */
   function shopRows(rs, side) {
-    return TR().shop(rs, side).map(function (r) { var o = Object.assign({}, r); o.pay = !r.whyElixir ? 'elixir' : null; o.why = r.whyElixir || null; return o; });
+    return TR().shop(rs, side).map(function (r) {
+      var o = Object.assign({}, r); o.pay = !r.whyElixir ? 'elixir' : null; o.why = r.whyElixir || null;
+      o.n = r.n > 1 ? r.n | 0 : 1;                     // design21 V2 squad card: the engine's row says how many one card places
+      o.cap = capWhy(rs, side, r.unit, r);             // design21 V2 per-type caps: «макс» on the card (whatever the elixir)
+      return o;
+    });
+  }
+  /** capWhy(rs, side, t, row?) → 'typeCap' | 'cap' | 'cannonCap' | null: is card t at its limit? The engine's refusal reason
+      when it gives one (a per-type 'cap' is told apart from the army limit); else counted against TREASURE_V8.CAPS (type{} /
+      cannons / units), so the card greys out even while the elixir is short (the engine checks the price first) */
+  var CAP_WHY = { cap: 1, typeCap: 1, cannonCap: 1 };
+  function capWhy(rs, side, t, row) {
+    var C = K().CAPS || {}, CT = C.type || {}, G = TR();
+    var mine = (rs.units || []).filter(function (u) { return u.side === side && u.hp > 0 && u.placed !== false && !u.wrecked; });
+    var lim = CT[t] != null ? CT[t] : (t === 'cannon' ? C.cannons : null);
+    var full = lim != null && mine.filter(function (u) { return u.type === t; }).length >= lim;
+    var w = row && (CAP_WHY[row.whyElixir] ? row.whyElixir : CAP_WHY[row.why] ? row.why : null);
+    if (w) return w === 'cap' && full ? 'typeCap' : w;
+    if (full) return t === 'cannon' && CT[t] == null ? 'cannonCap' : 'typeCap';
+    if (C.units != null && t !== 'cannon' && G && typeof G.mobile === 'function' && mine.filter(function (u) { return G.mobile(u); }).length >= C.units) return 'cap';
+    return null;
   }
   /** resultState(rs) → the classic-like state the shared results screen reads (board with both Generals + the heroes who
       scored, players, cfg, over with a Treasure reason so no Classic branch fires) */
@@ -701,7 +721,8 @@
     if (!S || S.done || !(dt > 0) || paused()) return;
     var rs = S.rs;
     if (S.phase === 'deploy') return;                                  // ADDENDUM 21: no deployment time limit
-    if (rs.over || S.phase !== 'live') return;
+    if (S.phase !== 'live') return;
+    if (rs.over) { endMatch(); return; }                               // over from outside the tick (a surrender, a time-up input)
     // ADDENDUM 22: the battle is REAL TIME — the 5:00 runs, the engine ticks, the events play as they come
     S.clk.match -= dt;
     if (S.clk.match <= 60000) voiceClock();
@@ -860,7 +881,8 @@
       var tile = h('button.tr-tile.bt', { type: 'button', 'data-unit': t, 'data-testid': 'tr-buy-' + t },
         h('span.tr-tile-pic', { 'aria-hidden': 'true' }), h('span.tr-tile-nm', T('tr.unit.' + t)),
         h('span.tr-cost.elx', { 'data-testid': 'tr-ecost-' + t }), h('span.tr-lock', { 'aria-hidden': 'true', html: LOCK_IC }),
-        h('span.tr-tile-fill', { 'aria-hidden': 'true', 'data-testid': 'tr-fill-' + t }));   // ADDENDUM 24: how close the elixir is
+        h('span.tr-tile-fill', { 'aria-hidden': 'true', 'data-testid': 'tr-fill-' + t }),   // ADDENDUM 24: how close the elixir is
+        h('span.tr-tile-max', { 'aria-hidden': 'true', 'data-testid': 'tr-max-' + t }, T('tr.max')));   // design21 V2: at its cap
       tile.querySelector('.tr-tile-pic').innerHTML = buyTileHtml(t, null, false);
       tile.addEventListener('pointerdown', function (e) { tileDown(e, t); });
       tile.addEventListener('click', function (e) {
@@ -958,7 +980,7 @@
       art: t === 'grenadier' && A8g && A8g[0] ? 'assets/cut/' + A8g[0] + '.webp' : undefined,
       gold: null,                                                       // ADDENDUM 24: elixir only on the card
       elixir: row && row.priceElixir != null ? row.priceElixir : (PE[t] != null ? PE[t] : null),
-      locked: false,
+      locked: false, n: row && row.n > 1 ? row.n : undefined,
       w: full ? 116 : ((S && S.tileWH) ? S.tileWH.w : 72), h: full ? 150 : ((S && S.tileWH) ? S.tileWH.h : 100) };
     if (t === 'cannon' && S) { var gA = ((K().ART || {})[culture(ME)] || {}).gunner; if (gA && gA[0]) o.art = 'assets/cut/' + gA[0] + '.webp'; }   // the field gunner's figure
     try { return ART().buyTile(o); } catch (e) { return ''; }
@@ -1014,13 +1036,16 @@
         b.dataset.pay = r.pay || '';
         b.dataset.why = r.why || '';
         b.dataset.cost = String(r.priceElixir);
-        b.setAttribute('aria-disabled', String(!plan || !r.pay));
-        b.title = T('tr.unit.' + t) + ' · ' + T('tr.info.' + t) + (r.pay ? '' : ' · ' + T('tr.reject.' + (r.why || 'elixir')));
+        b.setAttribute('aria-disabled', String(!plan || !r.pay || !!r.cap));
+        b.classList.toggle('cap', !!r.cap);
+        b.dataset.n = String(r.n || 1);
+        b.title = T('tr.unit.' + t) + (r.n > 1 ? ' ×' + r.n + ' · ' + T('tr.squad', { n: r.n }) : '') + ' · ' + T('tr.info.' + t) +
+          (r.cap ? ' · ' + T('tr.reject.' + r.cap) : r.pay ? '' : ' · ' + T('tr.reject.' + (r.why || 'elixir')));
       }
       b.disabled = !plan;
       b.classList.toggle('armed', S.buySel === t);
       // redraw the price-split tile with the live price / locked state / measured size (only when one of them changed)
-      var tk = r ? String(r.priceElixir) : '-';
+      var tk = r ? String(r.priceElixir) + 'n' + (r.n || 1) : '-';
       tk += S.tileWH ? '@' + S.tileWH.w + 'x' + S.tileWH.h : '';
       if (pic && pic.dataset.k !== tk) { pic.dataset.k = tk; pic.innerHTML = buyTileHtml(t, r, false); }
     });
@@ -2287,6 +2312,7 @@
         h('div.tr-card-cap.sg-nm', [h('b.tr-card-nm', T('tr.unit.' + t)), h('span.tr-card-info', T('tr.info.' + t))]));
       card.querySelector('.tr-card-pic').innerHTML = buyTileHtml(t, null, true);
       var lk = h('i.tr-card-lock', { 'aria-hidden': 'true' }); lk.innerHTML = LOCK_IC; card.appendChild(lk);
+      card.appendChild(h('span.tr-card-max', { 'aria-hidden': 'true' }, T('tr.max')));
       // ADDENDUM 24: one way to pay — elixir (gold is the treasure, never spent in battle)
       var be = h('button.tr-pay.elx', { type: 'button', 'data-testid': 'tr-pay-elixir-' + t });
       be.addEventListener('click', function () { if (buy(t, S && S.sel.wing, 'elixir')) sound('tap'); });
@@ -2304,10 +2330,11 @@
       head.appendChild(wal);
       shopRows(S.rs, ME).forEach(function (r) {
         var c = cards[r.unit]; if (!c) return;
-        c.be.disabled = !plan || !!r.whyElixir;
+        c.be.disabled = !plan || !!r.whyElixir || !!r.cap;
         c.be.innerHTML = icon('elixir', 15) + '<b>' + r.priceElixir + '</b>';
-        c.be.title = r.whyElixir ? T('tr.reject.' + r.whyElixir) : T('tr.buyElixir', { n: r.priceElixir });
-        c.card.classList.toggle('off', !!r.whyElixir);
+        c.be.title = r.cap ? T('tr.reject.' + r.cap) : r.whyElixir ? T('tr.reject.' + r.whyElixir) : T('tr.buyElixir', { n: r.priceElixir });
+        c.card.classList.toggle('off', !!r.whyElixir || !!r.cap);
+        c.card.classList.toggle('cap', !!r.cap);
         var pic = c.card.querySelector('.tr-card-pic'); if (pic) pic.innerHTML = buyTileHtml(r.unit, r, true);
       });
     };
@@ -2401,6 +2428,30 @@
         return playEvents(rest, tok, {});
       });
     });
+  }
+  /** the unit ids a canister splash hit, from any event shape the engine may use: { t: 'splash', ids | targets | units | hit
+      | id } or a shot event with splash: [ids | {id}] → [ids] or null */
+  function splashIds(e) {
+    if (!e) return null;
+    var L = e.t === 'splash' ? (e.ids || e.targets || e.units || e.hit || e.splash || (e.id != null ? [e.id] : e.target != null ? [e.target] : null)) : e.splash;
+    if (!Array.isArray(L) || !L.length) return null;
+    var out = L.map(function (x) { return x && typeof x === 'object' ? (x.id != null ? x.id : x.target) : x; }).filter(function (x) { return x != null; });
+    return out.length ? out : null;
+  }
+  /** a short, small canister burst at each figure (a ring of grit + a flash, ~0.5 s, transform / opacity only) */
+  function splashAt(ids) {
+    if (!S || !S.over) return 0;
+    var n = 0;
+    ids.forEach(function (id) {
+      var d = S.dom[id]; if (!d) return;
+      var sz = Math.round(clamp(d.size * 0.62, 16, 34));
+      var w = h('div.tr-splash', { 'aria-hidden': 'true', 'data-testid': 'tr-splash-' + id });
+      w.style.width = sz + 'px'; w.style.height = sz + 'px';
+      w.style.left = Math.round(d.cx - sz / 2) + 'px'; w.style.top = Math.round(d.cy - d.size * 0.32 - sz / 2) + 'px';
+      S.over.appendChild(w); n++;
+      setTimeout(function () { if (w.parentNode) w.parentNode.removeChild(w); }, 560);
+    });
+    return n;
   }
   function fxFrag(frag, ms) {
     var w = h('div.tr-fxsvg', { 'aria-hidden': 'true' });
@@ -2606,6 +2657,16 @@
     if (type === 'gunner') o.crewman = true;
     if (type === 'cannon') { o.gunner = false; o.dir = (x != null ? x : 300) < 300 ? 1 : -1; }
     try { return ART().token(o); } catch (e) { return ''; }
+  }
+  /** the card ghost under the finger: one figure, or the squad card's n figures side by side (the engine places them) */
+  function squadGhost(t, sz, n) {
+    if (!(n > 1)) return depFigure(t, sz, 300);
+    var out = '', step = Math.round(sz * 0.52);
+    for (var i = 0; i < n; i++) {
+      var dx = Math.round((i - (n - 1) / 2) * step);
+      out += '<span class="tr-ghost-fig" style="position:absolute;left:0;top:0;width:' + sz + 'px;height:' + sz + 'px;transform:translateX(' + dx + 'px)">' + depFigure(t, sz, 300) + '</span>';
+    }
+    return out;
   }
   /** a hand widget's picture: the buy-tile figure at the widget's real size (its price band is covered by «бесплатно») */
   function handTileHtml(t) {
@@ -3015,12 +3076,14 @@
   function flankStateOf(rs, side, lane, emu) {
     var G = TR(), st = null;
     try { if (G && typeof G.flankOf === 'function') st = G.flankOf(rs, side, lane); } catch (e) { st = null; }
-    if (!st && rs.flank && rs.flank[side] && rs.flank[side][lane]) st = rs.flank[side][lane];
+    // rs.flank without the helpers counts only when the engine takes the flank input (an emulated strip keeps its own state)
+    if (!st && !emuOnly(rs) && rs.flank && rs.flank[side] && rs.flank[side][lane]) st = rs.flank[side][lane];
     if (st && st.cmd) return { cmd: st.cmd === 'advance' ? 'attack' : st.cmd, line: st.line != null ? st.line : null, since: st.since || 0, engine: true };
     var e = emu && emu[lane];
     if (e && e.ids && e.ids.some(function (id) { var u = G.unit(rs, id); return u && u.hp > 0 && u.order; })) return { cmd: e.cmd, line: null, since: e.t || 0, engine: false };
     return { cmd: 'attack', line: null, since: 0, engine: false };
   }
+  function emuOnly(rs) { return (S && S.rs === rs && S.flMode) ? S.flMode === 'emu' : !flankEngine(rs); }
   /** the 1-gesture shortcut of a vertical swipe dy (px, screen down +): up = attack (storm when already attacking), down = retreat */
   function swipeCmd(cur, dy, thr) {
     thr = thr || FL0.swipePx;
@@ -3095,7 +3158,9 @@
       if (B.cmd !== st.cmd) { B.cmd = st.cmd; B.ic.innerHTML = flIcon(st.cmd, 18); B.el.dataset.cmd = st.cmd; }
       var share = pw.own + pw.foe > 0 ? pw.own / (pw.own + pw.foe) : 0.5, fw = String(Math.round(share * 100) / 100);
       if (B.bar.dataset.f !== fw) { B.bar.dataset.f = fw; B.own.style.transform = 'scaleX(' + fw + ')'; }
-      var tone = pw.own + pw.foe <= 0 ? 'none' : pw.ratio >= 1.25 ? 'ahead' : pw.ratio < 0.8 ? 'behind' : 'even';
+      // no contact (TR.flankPower counts only the foes within reach of our front: foe 0 at the start) → the full bar in a calm
+      // neutral tone, not a green «ahead» nobody earned
+      var tone = pw.own + pw.foe <= 0 ? 'none' : pw.foe <= 0 ? 'clear' : pw.ratio >= 1.25 ? 'ahead' : pw.ratio < 0.8 ? 'behind' : 'even';
       if (B.bar.dataset.tone !== tone) B.bar.dataset.tone = tone;
       // «Помощник» (§2.7 / §2.6 coach pulses): red «Назад?» when out-powered 2:1 for 5 s; gold «Штурм!» when the lane fort is
       // ours and the flank is ≥ 1.8 × the enemy there
@@ -3258,7 +3323,17 @@
   function fanAll() { if (!S || !S.fan) return; S.fan.all = !S.fan.all; sound('tap'); markFan(); armFan(); renderFlanks(); }
   function pickFan(cmd) { if (!S || !S.fan) return null; var lane = S.fan.all ? 'all' : S.fan.lane; closeFan(); return flankCmd(lane, cmd, 'fan'); }
   /** «Помощник» (§2.7): on for the first 3 battles, then the player's choice; handed to the engine as cfg.assist[side] */
-  function applyAssist() { if (!S || !S.rs || !S.rs.cfg) return; var a = Object.assign({}, S.rs.cfg.assist || {}); a[ME] = !!S.assist; S.rs.cfg.assist = a; }
+  function applyAssist() {
+    if (!S || !S.rs || !S.rs.cfg) return;
+    var on = !!S.assist, cur = S.rs.cfg.assist || {};
+    if (!!cur[ME] === on) return;
+    // the engine's logged input { kind: 'assist', side, on } (a replay stays exact; never mutate rs.cfg behind its back) when it
+    // knows it; an older engine without it reads cfg.assist directly
+    var G = TR(), inp = { kind: 'assist', side: ME, on: on }, why = 'input';
+    try { why = G.check(S.rs, inp); } catch (e) { why = 'input'; }
+    if (why == null) { try { var r = ENG.input(inp); if (r && r.ok) return; } catch (e) { /* fall back */ } }
+    if (why === 'input') { var a = Object.assign({}, cur); a[ME] = on; S.rs.cfg.assist = a; }
+  }
   function toggleAssist() {
     if (!S) return;
     S.assist = !S.assist; hints().flankAssist = S.assist; saveP(); applyAssist(); sound('tap');
@@ -3414,6 +3489,14 @@
     evs.forEach(function (e, i) {
       if (!e || RT_SKIP[e.t]) return;
       if (FL_EV[e.t]) { try { flankEvent(e); } catch (x) { console.warn('treasure flank event', x); } return; }
+      // design21 V2 canister: a splash (its own event, or a shot carrying splash: [ids]) → a small burst at each one hit, when the
+      // ball lands (after the shot's flight)
+      var spl = splashIds(e);
+      if (spl) {
+        var sd = e.t === 'splash' ? delay : (S.fast || instant() ? 0 : Math.round(560 * AM()));
+        if (sd) setTimeout(function () { if (S && S.tok === tok) splashAt(spl); }, sd); else splashAt(spl);
+        if (e.t === 'splash') return;
+      }
       if (e.t === 'fire') { killer = e.cannon; try { playShot([e], tok); } catch (x) { /* fx */ } delay = Math.max(delay, S.fast || instant() ? 0 : Math.round(560 * AM())); return; }
       if (e.t === 'fight') {
         killer = (e.result || e.winner) === 'def' ? e.def : e.att;
@@ -3481,9 +3564,9 @@
     if (!S || S.phase !== 'live' || S.rs.over) return;
     var r = rowOf(t);
     if (!r) return;
-    if (!r.pay) {
+    if (!r.pay || r.cap) {
       sound('miss');
-      var why = r.why === 'gold' && r.whyElixir === 'elixir' ? 'gold' : r.why;
+      var why = r.cap || (r.why === 'gold' && r.whyElixir === 'elixir' ? 'gold' : r.why);
       toast(T('tr.reject.' + why) + (why === 'gold' ? ' · ' + T('tr.need', { g: r.price, e: r.priceElixir }) : ''));
       var b = S.tileB[t]; if (b) { b.classList.remove('nope'); void b.offsetWidth; b.classList.add('nope'); }
       return;
@@ -3513,9 +3596,9 @@
       var dx = ev.clientX - D.x0, dy = ev.clientY - D.y0;
       if (!D.moved && !D.held && Math.sqrt(dx * dx + dy * dy) > UIK().dragPx * 1.5) {
         D.moved = true; clearTimeout(D.holdT); S.buySel = null; markTiles();
-        var sz = tokPx(t);
-        D.ghost = h('div.tr-dep-ghost', { 'aria-hidden': 'true' }); D.ghost.style.width = sz + 'px'; D.ghost.style.height = sz + 'px';
-        D.ghost.innerHTML = depFigure(t, sz, 300); D.size = sz;
+        var sz = tokPx(t), r0 = rowOf(t), nG = r0 && r0.n > 1 ? Math.min(r0.n, 4) : 1;
+        D.ghost = h('div.tr-dep-ghost' + (nG > 1 ? '.squad' : ''), { 'aria-hidden': 'true', 'data-n': String(nG) }); D.ghost.style.width = sz + 'px'; D.ghost.style.height = sz + 'px';
+        D.ghost.innerHTML = squadGhost(t, sz, nG); D.size = sz;
         document.body.appendChild(D.ghost);
       }
       if (!D.moved) return;
@@ -3698,7 +3781,7 @@
         fxFrag(ART().flag({ at: roofTop(ci), side: e.side }), 1600);
         sound('banner');
         var nm = T('tr.island.' + e.island);
-        banner(T(e.side === ME ? 'tr.taken' : 'tr.lost', { island: nm }), e.side === ME ? 'mine' : 'foe', 1300);
+        banner(T(e.side === ME ? 'tr.taken' : 'tr.lost', { island: nm }), (e.side === ME ? 'mine' : 'foe') + ' pill', 1500);   // V2 polish: a compact pill
         var q = quipFor(e); if (q) say(q, e.side);
         return wait(650);
       }
@@ -4049,6 +4132,7 @@
       if (rec.sub) { el.innerHTML = ''; el.appendChild(h('b', rec.text)); el.appendChild(h('small', rec.sub)); }   // a two-line banner
       else el.textContent = rec.text;
       el.className = 'tr-banner on ' + (rec.cls || '') + (rec.sub ? ' two' : '');
+      if (S.root) S.root.classList.toggle('lane-pill', / ?pill\b/.test(rec.cls || ''));   // the Generals' bubbles step aside
     }
     else { el.textContent = rec.text; el.className = 'tr-coach on' + (rec.kind === 'toast' ? ' toast' : '') + (rec.cls && rec.cls !== 'toast' ? ' ' + rec.cls : ''); }
     clearTimeout(S.laneT);
@@ -4057,7 +4141,7 @@
   function laneEnd() {
     if (!S || !S.laneNow) return;
     var rec = S.laneNow; S.laneNow = null;
-    if (rec.kind === 'banner') S.banner.className = 'tr-banner'; else S.coach.classList.remove('on');
+    if (rec.kind === 'banner') { S.banner.className = 'tr-banner'; if (S.root) S.root.classList.remove('lane-pill'); } else S.coach.classList.remove('on');
     S.laneT = setTimeout(laneNext, 160);
   }
   function banner(text, cls, ms, sub) { lanePush({ kind: 'banner', text: text, cls: cls || '', ms: ms || 1200, sub: sub || null }); }
@@ -4208,7 +4292,7 @@
     var sub = (o.reason === 'time' || o.reason === 'limit' || o.reason === 'draw') && sc.p1 && sc.p2 ? T('tr.ptsVs', { a: sc[ME].total, b: sc[FOE].total }) : null;
     // JUDGE §3 SCORE.fort: the forts held at the whistle score — shown with the result when the variant counts them
     var fp = function (sd) { var x = sc[sd] || {}; return +((x.points || {}).fort || 0) || 0; };
-    if ((K().SCORE || {}).fort > 0 && sc.p1 && sc.p2 && (fp(ME) || fp(FOE))) sub = (sub ? sub + ' · ' : '') + T('tr.fortPts', { a: fp(ME), b: fp(FOE) });
+    if ((K().SCORE || {}).fort && sc.p1 && sc.p2 && (fp(ME) || fp(FOE))) sub = (sub ? sub + ' · ' : '') + T('tr.fortPts', { a: fp(ME), b: fp(FOE) });
     banner(txt, won ? 'win' : (o.winner ? 'loss' : 'draw'), 2600, sub);
     sound(won ? 'banner' : 'tap');
     if (BC.anim && o.winner) {
@@ -4311,6 +4395,8 @@
     // JUDGE §2.6 «Фланги»: the pure helpers and the strip's handlers (the real gesture code)
     FLANK_CMDS: FLANK_CMDS, FL0: FL0, flankEngine: flankEngine, flankMode: flankMode, flankPower: flankPower, flankStateOf: flankStateOf, swipeCmd: swipeCmd,
     fanSpots: fanSpots, captureOf: captureOf, x2Of: x2Of, flankUnitIds: flankUnitIds,
+    // design21 V2 «Пика и картечь»: the squad card, per-type caps, the canister splash
+    capWhy: capWhy, splashIds: splashIds, splashAt: function (ids) { return splashAt(ids); }, squadGhost: function (t, sz, n) { return squadGhost(t, sz, n); },
     flank: {
       tap: function (lane) { return S ? toggleFan(lane) : null; }, swipe: function (lane, dy) { return S ? flGesture(lane, dy, true) : null; },
       long: function (lane) { return S ? flankSelect(lane) : null; }, pick: function (cmd) { return pickFan(cmd); }, all: function () { fanAll(); },

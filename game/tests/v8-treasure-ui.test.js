@@ -376,8 +376,12 @@ test('UI-FIXES #3: every army\'s General has his own short voice for every battl
   const js = read('js/ui-treasure.js'), css = read('css/treasure.css');
   for (const ev of ['start', 'kill', 'loss', 'bigWon', 'bigLost', 'gold', 'ownGenFell', 'foeGenFell', 'clock']) assert.ok(js.includes("'" + ev + "'"), 'the screen voices ' + ev);
   assert.ok(/genSay\(ME, text, ms \|\| 3400, 2/.test(js), 'coach hints are spoken by your General');
-  assert.ok(/\.tr-gsay\{ position:absolute; top:50%; left:46px;/.test(css), 'the bubble sits over the bar, beside the face — not under the widget over the army');
+  assert.ok(/\.tr-gsay\{ position:absolute; top:50%; left:46px;/.test(css), 'desktop: the bubble sits over the bar, beside the face');
   assert.ok(/-webkit-line-clamp:3/.test(css) && /max-width:min\(calc\(100% - 50px\)/.test(css), 'three short lines at most, inside its own widget (never over the clock)');
+  // V2 polish (owner screenshots): on a phone the bubble covered the widget's chips → it hangs in its own lane under the widget,
+  // clamped, two lines, and steps aside for a pill banner
+  assert.ok(/\.tr8:not\(\.desk\) \.tr-gsay\{ top:calc\(100% \+ 5px\); left:2px; max-width:min\(calc\(100% \+ 34px\), 230px\)/.test(css), 'phone: under its widget, clamped');
+  assert.ok(/\.tr8:not\(\.desk\) \.tr-gsay \.tr-gsay-t\{ -webkit-line-clamp:2; \}/.test(css) && /\.tr8\.lane-pill \.tr-gsay\.on\{ opacity:0; \}/.test(css));
 });
 
 test('UI-FIXES #2/#6: the gun group carries ONE flag (the gunner\'s); the gunner has a linstock; the cannon tile frames the gun', () => {
@@ -423,13 +427,20 @@ test('V8 flank UI 2: the fan — 5 discs above the strip (never over the cards),
 test('V8 flank UI 3: power per lane (own vs enemy, hp share), capture progress, double elixir', () => {
   const rs = mk(9);
   if (rs.phase === 'deploy') { TR.autoDeploy(rs, 'p1'); TR.autoDeploy(rs, 'p2'); TR.apply(rs, { kind: 'begin' }); }
+  // the engine's TR.flankPower counts only the foes within reach of our front (FLANK power radius): at the start nobody is in
+  // contact → foe 0, a big ratio; the UI passes it through
   for (const l of ['L', 'C', 'R']) {
     const p = X.flankPower(rs, 'p1', l);
-    assert.ok(p.own > 0 && p.foe > 0 && p.ratio > 0, l + ' both armies stand in every lane at the start');
+    assert.ok(p.own > 0 && p.foe >= 0 && p.ratio > 0, l + ' our flank has power at the start');
+    if (typeof TR.flankPower === 'function') { const e = TR.flankPower(rs, 'p1', l); assert.equal(p.own, e.own); assert.equal(p.foe, e.foe); }
   }
-  const C0 = X.flankPower(rs, 'p1', 'C');
+  // the fallback (no TR.flankPower): Σ type weight × hp share of everyone standing in the lane
+  const G0 = Object.assign(ns('ru'), { treasure: Object.assign({}, TR, { flankPower: undefined }) });
+  const XF = fresh('js/ui-treasure.js', 'treasureui', G0)._;
+  for (const l of ['L', 'C', 'R']) { const p = XF.flankPower(rs, 'p1', l); assert.ok(p.own > 0 && p.foe > 0, l + ' both armies stand in every lane'); }
+  const C0 = XF.flankPower(rs, 'p1', 'C');
   rs.units.filter(u => u.side === 'p2' && TR.laneOf(u.x) === 'C').forEach(u => { u.hp = 0; });
-  const C1 = X.flankPower(rs, 'p1', 'C');
+  const C1 = XF.flankPower(rs, 'p1', 'C');
   assert.equal(C1.foe, 0); assert.equal(C1.own, C0.own); assert.ok(C1.ratio > 5, 'no enemy left there = far ahead');
   assert.deepEqual(X.captureOf(rs, { id: 'w', capture: { side: 'p1', p: 0.4 } }), { side: 'p1', p: 0.4 });
   assert.equal(X.captureOf(rs, { id: 'e' }), null);
