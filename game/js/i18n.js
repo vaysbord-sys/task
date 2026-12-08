@@ -1939,7 +1939,10 @@
     ['vc.tgt.cannon', 'cannon', 'пушка'],
     ['vc.tgtLane.L', 'on the left', 'слева'],
     ['vc.tgtLane.C', 'in the centre', 'в центре'],
-    ['vc.tgtLane.R', 'on the right', 'справа']
+    ['vc.tgtLane.R', 'on the right', 'справа'],
+    // free-form voice orders understood by Claude (js/voice-ai.js)
+    ['vc.ai.think', 'thinking…', 'думаю…'],
+    ['vc.ai.miss', 'Order not understood', 'Приказ не понят']
   ]);
   // ===== /VOICE COMMANDS =====
   // ------------------------------------------------------------------ language state
