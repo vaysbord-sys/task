@@ -588,13 +588,13 @@
      DictRec mimics the slice of SpeechRecognition that start() uses (lang, onstart / onresult / onerror / onend / onspeechend,
      start(), abort()). onPartial → an interim result, onFinal → a final one (one alternative); errors map to the Web Speech
      codes the controller already handles, plus 'needs-tap' (a start without the player's tap: switch off, keep the pref). */
-  var DICT = null, DICT_P = null;   // null = still asking, false = not offered here, else the namespace
+  var DICT = null, DICT_P = null, DICT_NOLANG = false;   // null = still asking, false = not offered here, else the namespace
   function dictInit() {
     if (DICT_P) return DICT_P;
     try {
       DICT_P = window.claude.use('dictation').then(function (d) {
         DICT = d || false;
-        if (!d && C && C.R === DictRec) { C.R = null; setState('unsupported'); if (C.btn && C.btn.parentNode) C.btn.parentNode.removeChild(C.btn); }
+        if (!d && C && C.R === DictRec) { C.R = null; C.enabled = false; setState('unsupported'); }
         return d;
       }, function () { DICT = false; return null; });
     } catch (e) { DICT = false; DICT_P = { then: function () {} }; }
@@ -625,15 +625,17 @@
       if (e.state !== 'idle') return;
       var r = e.reason;
       if (r === 'not_granted') self._fail('not-allowed');
-      else if (r === 'unavailable') self._fail('unsupported');
+      else if (r === 'unavailable') { if (self._lang && !DICT_NOLANG) { DICT_NOLANG = true; self._fail('needs-tap-retry'); } else self._fail('unsupported'); }
       else if (r === 'dismissed' || r === 'hidden' || r === 'viewer_stopped' || r === 'no_gesture' || r === 'stopped') self._fail('needs-tap');
       else { self._clean(); if (self.onend) self.onend(); }   // time_limit / rate_limited / upstream_error: the controller restarts
     }));
     var lang = String(self.lang || 'en').slice(0, 2);
-    var pr; try { pr = d.start({ language: lang }); } catch (e) { pr = null; }
+    self._lang = DICT_NOLANG ? null : lang;
+    var pr; try { pr = d.start(self._lang ? { language: self._lang } : {}); } catch (e) { pr = null; }
     if (pr && pr.catch) pr.catch(function (err) {
       if (!self._live) return;
       var c = err && err.code;
+      if (c === 'unavailable' && self._lang && !DICT_NOLANG) { DICT_NOLANG = true; self._fail('needs-tap-retry'); return; }
       self._fail(c === 'not_granted' ? 'not-allowed' : c === 'unavailable' ? 'unsupported' : c === 'rate_limited' || c === 'upstream_error' ? 'network' : 'needs-tap');
     });
   };
@@ -663,7 +665,7 @@
     C.root = el('div', 'vc', { 'data-testid': 'vc' });
     C.cap = el('div', 'vc-cap', { 'data-testid': 'vc-cap', 'aria-live': 'polite' });
     C.root.appendChild(C.cap);
-    if (R) {
+    if (true) {
       C.btn = el('button', 'vc-mic', { type: 'button', 'data-testid': 'vc-mic', 'data-state': 'off', 'aria-pressed': 'false' });
       C.btn.innerHTML = MIC_SVG + '<i class="vc-ring" aria-hidden="true"></i>';
       C.btn.addEventListener('click', function (e) { if (e && e.stopPropagation) e.stopPropagation(); tap(); });
@@ -678,7 +680,6 @@
       var k = String(e.key || '').toLowerCase();
       if (k !== 'v' && k !== 'м' && e.code !== 'KeyV') return;
       var tg = e.target && e.target.tagName; if (tg === 'INPUT' || tg === 'TEXTAREA') return;
-      if (C.state === 'unsupported') return;
       tap(); if (e.preventDefault) e.preventDefault();
     };
     C.onVis = function () { sync(); };
@@ -719,7 +720,8 @@
   function setState(s) { if (!C) return; C.state = s; paint(); }
   /** the mic button / key V */
   function tap() {
-    if (!C || C.state === 'unsupported') return;
+    if (!C) return;
+    if (C.state === 'unsupported') { openSheet('unsupported'); return; }
     if (C.state === 'denied') { openSheet('denied'); return; }
     if (prefGet() == null && !C.enabled) { openSheet('ask'); return; }
     if (C.enabled) off(); else on();
@@ -752,7 +754,8 @@
         if (C.userAsked) openSheet('denied');
       } else if (er === 'audio-capture') { C.enabled = false; setState('off'); try { C.api.toast(T('vc.noMic')); } catch (x) { /* none */ } }
       else if (er === 'needs-tap') { C.enabled = false; C.running = false; setState('off'); }          // dictation: start again from a tap
-      else if (er === 'unsupported') { C.enabled = false; C.running = false; C.R = null; setState('unsupported'); if (C.btn && C.btn.parentNode) C.btn.parentNode.removeChild(C.btn); }
+      else if (er === 'needs-tap-retry') { C.enabled = false; C.running = false; setState('off'); try { C.api.toast(T('vc.retry')); } catch (x) { /* none */ } }
+      else if (er === 'unsupported') { C.enabled = false; C.running = false; C.R = null; setState('unsupported'); if (C.userAsked) openSheet('unsupported'); }
       // no-speech / aborted / network: the end handler restarts while enabled
     };
     r.onend = function () {
@@ -851,7 +854,14 @@
     var card = el('div', 'vc-card');
     var lang = gameLang() === 'ru' ? 'ru' : 'en';
     sh.addEventListener('click', function (e) { if (e && e.target === sh) closeSheet(); });
-    if (kind === 'denied') {
+    if (kind === 'unsupported') {
+      card.appendChild(el('div', 'vc-badge', { 'aria-hidden': 'true' })).innerHTML = MIC_SVG;
+      card.appendChild(el('h3', 'vc-h', null, T('vc.unsup.title')));
+      card.appendChild(el('p', 'vc-p', null, T('vc.unsup.body')));
+      var ok0 = el('button', 'vc-go', { type: 'button', 'data-testid': 'vc-unsup-ok' }, T('vc.denied.ok'));
+      ok0.addEventListener('click', closeSheet);
+      card.appendChild(ok0);
+    } else if (kind === 'denied') {
       card.appendChild(el('h3', 'vc-h', null, T('vc.denied.title')));
       card.appendChild(el('p', 'vc-p', null, T('vc.denied.body')));
       var ok = el('button', 'vc-go', { type: 'button', 'data-testid': 'vc-denied-ok' }, T('vc.denied.ok'));
@@ -887,7 +897,7 @@
     supported: function () { return !!Ctor(null); }, debug: debug, opts: OPTS, VOCAB: VOCAB, LOCALE: LOCALE, PREF: PREF,
     _: { norm: norm, words: words, lev: lev, classify: classify, scopeUnits: scopeUnits, targetOf: targetOf, sig: sig, ctl: function () { return C; },
       sync: function () { sync(); }, onResult: function (e) { onResult(e); }, openSheet: function (k) { openSheet(k); },
-      DictRec: DictRec, setDict: function (d) { DICT = d; DICT_P = null; } }
+      DictRec: DictRec, setDict: function (d) { DICT = d; DICT_P = null; DICT_NOLANG = false; } }
   };
   return { voice: V };
 });

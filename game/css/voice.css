@@ -75,3 +75,6 @@
   .vc-mic[data-state="listening"] .vc-ring{ animation:none; box-shadow:0 0 0 4px rgba(255,138,61,.45); }
   .vc-flash, .vc-sheet, .vc-card{ animation:none; }
 }
+/* not available in this browser / view: the button stays (dimmed) and explains where voice orders work */
+.vc-mic[data-state="unsupported"] svg{ opacity:.45; }
+.vc-mic[data-state="unsupported"]::after{ content:"?"; position:absolute; right:2px; bottom:2px; width:14px; height:14px; border-radius:7px; background:#5A4A8A; color:#fff; font:700 10px/14px system-ui,sans-serif; text-align:center; }

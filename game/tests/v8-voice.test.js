@@ -305,10 +305,18 @@ function stage(o) {
     done() { V.detach(); dom.restore(); delete global.localStorage; } };
 }
 
-test('voice 8: UI — no SpeechRecognition → no button, state unsupported; supported → a 44 px mic button on the field, off, labelled in RU', () => {
+test('voice 8: UI — no SpeechRecognition → a dimmed button that explains where voice works (state unsupported); supported → a 44 px mic button on the field, off, labelled in RU', () => {
   let M = stage({ unsupported: true });
-  try { assert.equal(V.state(), 'unsupported'); assert.equal(M.q('[data-testid="vc-mic"]'), null); assert.ok(M.q('[data-testid="vc-cap"]')); }
-  finally { M.done(); }
+  try {
+    assert.equal(V.state(), 'unsupported'); assert.ok(M.q('[data-testid="vc-cap"]'));
+    const b0 = M.q('[data-testid="vc-mic"]');
+    assert.ok(b0, 'the button stays, so the player can find out why voice is off');
+    assert.equal(b0.getAttribute('data-state'), 'unsupported');
+    V.tap();
+    const sh = M.q('[data-testid="vc-sheet"]');
+    assert.ok(sh && sh.getAttribute('data-kind') === 'unsupported');
+    assert.ok(!M.R, 'no recognizer at all');
+  } finally { M.done(); }
   M = stage();
   try {
     const b = M.q('[data-testid="vc-mic"]');
@@ -575,7 +583,10 @@ test('voice 16: the artifact «dictation» backend — partial → interim resul
   r2.start(); hs.s({ state: 'idle', reason: 'not_granted' });
   const r3 = new DR(); r3.onerror = e => e2.push(e.error); r3.onend = () => {};
   r3.start(); hs.s({ state: 'idle', reason: 'unavailable' });
-  assert.deepEqual(e2, ['not-allowed', 'unsupported']);
+  // the language asked for isn't served: the next tap starts in the viewer's own language; unavailable again → unsupported
+  const r3b = new DR(); r3b.onerror = e => e2.push(e.error); r3b.onend = () => {};
+  r3b.start(); assert.deepEqual(started, {}); hs.s({ state: 'idle', reason: 'unavailable' });
+  assert.deepEqual(e2, ['not-allowed', 'needs-tap-retry', 'unsupported']);
   r3.abort(); assert.ok(stopped >= 1);
   // dictation not offered at all (claude.use resolved null)
   V._.setDict(false);
