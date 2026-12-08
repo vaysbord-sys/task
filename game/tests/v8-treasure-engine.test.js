@@ -116,9 +116,12 @@ test('rejects: every why the engine can give', () => {
   assert.equal(why(rs, { kind: 'order', ids: [], to: { x: 300, y: 500 } }), 'unit');
   assert.equal(why(rs, { kind: 'attack', id: 'p1:F-CR', target: 'p1:F-L' }), 'target');
   assert.equal(why(rs, { kind: 'attack', id: 'p1:F-CR', target: 'camp:p1' }), 'target');
-  assert.equal(why(rs, { kind: 'attack', id: 'p1:CN-L', target: 'p2:F-CR' }), 'target');
-  assert.equal(why(rs, { kind: 'attack', id: 'p1:G-L', target: 'p2:F-CR' }), 'target');
-  assert.equal(why(rs, { kind: 'order', ids: ['p1:CN-L'], to: { x: 80, y: 300 }, target: 'gate:big' }), 'target');
+  // ADDENDUM 21: a cannon (or its gunner, standing for it) takes a persistent attack order (it fires once in range); 'gate:X' = 'fort:X'
+  assert.equal(why(rs, { kind: 'attack', id: 'p1:CN-L', target: 'p2:F-CR' }), null);
+  assert.equal(why(rs, { kind: 'attack', id: 'p1:G-L', target: 'p2:F-CR' }), null);
+  assert.equal(why(rs, { kind: 'order', ids: ['p1:CN-L'], to: { x: 80, y: 300 }, target: 'gate:big' }), null);
+  assert.equal(why(rs, { kind: 'attack', id: 'p1:CN-L', target: 'p1:F-L' }), 'target', 'never an own unit');
+  assert.equal(why(rs, { kind: 'order', ids: ['p1:CN-L'], to: { x: 80, y: 300 }, target: 'camp:p1' }), 'target');
   assert.equal(why(rs, { kind: 'buy', unit: 'cannon' }), 'gold');
   assert.equal(why(rs, { kind: 'buy', unit: 'cannon', pay: 'elixir' }), 'elixir');
   assert.equal(why(rs, { kind: 'buy', unit: 'foot', pay: 'gems' }), 'input');
@@ -167,7 +170,10 @@ test('rejects: every why the engine can give', () => {
   ['budget', 'crew', 'elixir'].forEach(w => assert.ok(TR.WHYS.indexOf(w) >= 0));
 });
 
-test('manual action budget: move 2 riders, 2 infantry, 1 archer per turn; over-budget is rejected; stop frees it; cannons never move', () => {
+test('manual action budget: move 2 riders, 2 infantry, 1 archer per turn; over-budget is rejected; stop frees it; cannons never move', (t) => {
+  // ADDENDUM 21: the budget is OFF by default (BUDGET.enabled false); the machinery still works when switched on
+  assert.equal(X.BUDGET.enabled, false);
+  X.BUDGET.enabled = true; t.after(() => { X.BUDGET.enabled = false; });
   const rs = fresh(37);
   const b0 = TR.budget(rs, 'p1');
   assert.deepEqual([b0.move.horse.cap, b0.move.foot.cap, b0.move.archer.cap], [2, 2, 1]); // ADDENDUM 20 judge: horse 1 → 2
@@ -197,16 +203,18 @@ test('manual action budget: move 2 riders, 2 infantry, 1 archer per turn; over-b
   assert.equal(TR.budget(rs, 'p1').move.foot.left, 2);
 });
 
-test('standing orders persist across turns; a move order clears on arrival', () => {
-  const rs = fresh(5);
+test('standing orders persist across turns; a move order holds on arrival (HOLD.turns), then clears', () => {
+  const rs = fresh(5, { auto: false });   // (no auto-march: the foe stays home)
   ok(rs, { kind: 'order', ids: ['p1:F-CR'], to: { x: 300, y: 330 } });
   const u = TR.unit(rs, 'p1:F-CR');
   assert.equal(u.order.kind, 'move');
   pass(rs);
   assert.ok(u.y > 240, 'moved');
-  for (let i = 0; i < 4 && u.order; i++) pass(rs);
-  assert.equal(u.order, null);
+  for (let i = 0; i < 4 && u.order && u.order.hold == null; i++) pass(rs);
+  assert.ok(u.order && u.order.hold != null, 'ADDENDUM 21: arrived → holding');
   assert.ok(Math.abs(u.x - 300) <= 12 && Math.abs(u.y - 330) <= 12 + X.SPACING, 'arrived near the spot');
+  for (let i = 0; i < X.HOLD.turns + 1 && u.order; i++) pass(rs);
+  assert.equal(u.order, null, 'the hold ran out');
   ok(rs, { kind: 'attack', id: 'p1:H-L', target: 'gate:w' });
   pass(rs);
   const h = TR.unit(rs, 'p1:H-L');
@@ -241,7 +249,7 @@ test('a ready cannon moves with its gunner beside the barrel (legacy capability;
 });
 
 test('fort detour: a walk past an island never stops inside a fort the side cannot enter', () => {
-  const rs = fresh(7);
+  const rs = fresh(7, { auto: false });   // ADDENDUM 21: no auto-march after the hold
   only(rs, ['p1:H-CL', 'p2:F-CR']);
   put(rs, 'p2:F-CR', 30, 950);
   ok(rs, { kind: 'order', ids: ['p1:H-CL'], to: { x: 300, y: 640 } });

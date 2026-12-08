@@ -75,8 +75,9 @@ test('place: snaps to the nearest cell centre; zone / taken / phase / unknown er
   r = TR.place(rs, 'p2', 'F-L', 160, 880);
   assert.deepEqual([r.x, r.y], [150, 875]);
   assert.equal(TR.place(rs, 'p2', 'A-L', 300, 980).why, 'taken', 'p2 General cell');
-  // after the battle starts: phase
-  TR.beginBattle(rs);
+  // after the battle starts: phase (ADDENDUM 21: units still in the hand → 'hand' unless forced)
+  assert.equal(TR.beginBattle(rs)[0].why, 'hand');
+  TR.beginBattle(rs, true);
   assert.equal(TR.place(rs, 'p1', 'F-L', 150, 125).why, 'phase');
   assert.equal(TR.unplace(rs, 'p1', 'F-L').why, 'phase');
 });
@@ -144,14 +145,16 @@ test('autoDeploy fills the default formation (or the nearest free cell); beginBa
   assert.ok(d); assert.equal(d.units.p1.length, 18); assert.equal(d.units.p2.length, 18);
   assert.equal(rs.phase, 'plan'); assert.equal(rs.round, 1); assert.equal(rs.side, 'p1'); assert.equal(rs.ply, 0);
   rs.units.forEach(u => assert.equal('placed' in u, false));
+  // ADDENDUM 22: beginBattle starts the real-time clock (rs.rt, t 0); everything else = the normal start
+  assert.equal(rs.rt, true); assert.equal(rs.t, 0); assert.equal(d.rt, true);
   assert.equal(TR.hash(rs), TR.hash(normal), 'all-default deployment = the normal start (hash)');
-  const strip = o => { const c = JSON.parse(JSON.stringify(o)); delete c.log; delete c.cfg; return c; };
+  const strip = o => { const c = JSON.parse(JSON.stringify(o)); delete c.log; delete c.cfg; delete c.rt; return c; };
   assert.deepEqual(strip(rs), strip(normal), 'same state shape');
   assert.equal(TR.beginBattle(rs)[0].why, 'phase', 'only once');
   // the battle runs normally afterwards
   ok(rs, { kind: 'buy', unit: 'foot', side: 'p1' });
-  ok(rs, { kind: 'endTurn' });
-  assert.equal(rs.side, 'p2');
+  ok(rs, { kind: 'tick', ms: 1000 });
+  assert.equal(rs.t, 1000);
 });
 
 test('a deployed match replays exactly from its log (place / unplace / autoDeploy / begin are logged inputs)', () => {
@@ -159,8 +162,8 @@ test('a deployed match replays exactly from its log (place / unplace / autoDeplo
   const rs = TR.create(cfg);
   TR.place(rs, 'p1', 'H-L', 50, 125); TR.place(rs, 'p1', 'CN-L', 300, 125); TR.unplace(rs, 'p1', 'H-L');
   AIT.deploy(rs, 'p2', { level: 'veteran', template: 'leftHook' });
-  TR.beginBattle(rs);
-  ok(rs, { kind: 'endTurn' }); ok(rs, { kind: 'endTurn' });
+  TR.beginBattle(rs, true);
+  ok(rs, { kind: 'tick', ms: 2500 }); ok(rs, { kind: 'tick', ms: 750 });
   const rp = TR.replay(rs.cfg, rs.log);
   assert.equal(TR.hash(rp), TR.hash(rs));
   assert.equal(rp.phase, 'plan');
@@ -229,6 +232,6 @@ test('AI deployment: deterministic choice from the seed + level; rookie mostly c
   assert.deepEqual(AIT.plan(r2, 'p1', 'veteran'), []);
   AIT.deploy(r2, 'p1', { level: 'veteran' }); AIT.deploy(r2, 'p2', { level: 'veteran' }); TR.beginBattle(r2);
   const ins = AIT.plan(r2, 'p1', 'veteran');
-  assert.equal(ins[ins.length - 1].kind, 'endTurn');
+  assert.ok(ins.every(i => i.kind !== 'endTurn'), 'real time: no endTurn in the plan');
   ins.forEach(i => assert.equal(TR.apply(r2, i).ok, true, JSON.stringify(i)));
 });

@@ -46,7 +46,44 @@
  *   FORTS — a cannonball whose line crosses a standing fort (not the target's own, not the gun's) hits it instead (fortHit; at 0
  *   → fortDestroyed, rubble: passable, no cover / shelter / terrain). 'fort:<id>' is a cannon target. Units inside a standing fort
  *   take FORTS.shelter % of the cannon damage. blocker(rs, from, to, ignore) → the first fort on a line.
- *   GRENADIER — type 'grenadier': heavy infantry (MOVE / POWER / DAMAGE / PRICE rows), buyable, START.grenadier in the lineup. */
+ *   GRENADIER — type 'grenadier': heavy infantry (MOVE / POWER / DAMAGE / PRICE rows), buyable, START.grenadier in the lineup.
+ * OWNER-FIX-2 ADDENDUM 21 (knobs: TREASURE_V8.LANES / HOLD / AUTO / BUDGET.enabled; lineup wings F-CL F-CR GR-L GR-R = C):
+ *   LANES — laneOf(x): x < 200 'L', x > 400 'R', else 'C'; LANE_FORT { L:'w', C:'big', R:'e' }. Every unit carries u.wing (its
+ *   lane: from x at creation / place / buy, or its group's lane) and u.group (null | 'g<n>', unique per side).
+ *   AUTO-MARCH (rs.auto, cfg.auto !== false) — an idle unit (no order) acts on its own every resolution: a weapon shoots the best
+ *   target in range (autoShot: AUTO.shot values × hit chance × HP share), an idle melee unit fights the nearest foe within its
+ *   charge reach, else it marches (marchTarget): its lane fort's gate until the side holds it / it is past it, then the enemy
+ *   Camp; after the enemy General's fall the nearest enemy troop. autoPlan(rs, side) previews it; autoAction is in _.
+ *   ORDERS — no action budget (BUDGET.enabled false; the old machinery still works when it is switched on). { order, ids, to }
+ *   walks there, then HOLDS (order.hold = HOLD.turns own turns | order.holdMs = HOLD.ms in real time; event { t:'hold', id,
+ *   left | leftMs, arrived? }), then the unit is idle (auto-march) again; a holding unit still fights what is in contact.
+ *   { order, ids, target } / { attack, id, target } are PERSISTENT: melee chases and fights; archers / cannons close in to range
+ *   and fire on reload; 'gate:X' = capture order (for a cannon 'gate:X' → 'fort:X'); the order clears when the target is gone.
+ *   An order covers each listed unit's whole group unless input.one is true. stop clears orders.
+ *   GROUPS — { group, ids } → event { t:'group', side, group, ids, lane } (lane of the centroid; all members take it);
+ *   { ungroup, group } → { t:'ungroup', side, group, ids }. A group walks at its slowest member's pace (paceOf).
+ *   reach(rs, id) → the tile-cell centres ({ x: 50k, y: 25 + 50j }) the unit can walk to now (real time: ~TIME.previewMs of
+ *   travel); pathOf(rs, id, to) → the dotted path. holding(u), holdLeft(u | rs, id).
+ *   beginBattle(rs, force) refuses with why 'hand' while p1 still has units in the hand, unless force (the rest auto-placed).
+ * OWNER-FIX-2 ADDENDUM 22 — REAL TIME (knobs: TREASURE_V8.TIME / SPEED / FIGHT / ARCHER.reloadMs / CANNON.reloadMs / ELIXIR.perSec /
+ *   TERRAIN.home / AI.think):
+ *   CLOCK — rs.rt switches the engine to real time (cfg.rt, or beginBattle unless cfg.rt === false, or the first tick). apply(rs,
+ *   { kind:'tick', ms }) (alias step(rs, ms)) runs whole TIME.stepMs (100 ms) steps and carries the remainder (rs.acc); rs.t =
+ *   battle ms, rs.round = 1 + floor(t / TIME.roundMs) (display only). Each step: elixir += ELIXIR.perSec × step (both sides, to
+ *   ELIXIR.cap); fight / help cooldowns that ran out are cleared; both sides resolve (which side first: a seeded coin per step; fire → moves →
+ *   fights → hold countdown → loads / pickups / unloads) with a step's travel (SPEED[type] units per second); a wipe ends the
+ *   match at once; t ≥ TIME.capMs ends it by points ('limit'). timeUp (the UI's 5:00 = TIME.clockMs) → points. endTurn /
+ *   passTurn are harmless no-ops; the 'turn' why never applies (both sides input at any time); 'fresh' never applies.
+ *   COMBAT — a melee engagement resolves at most every FIGHT.periodMs per unit (u.actT / u.helpT), at most FIGHT.hitsMax hits; a
+ *   melee strike on a Camp takes FIGHT.general % of the General's HP. A defender within TERRAIN.homeR of its own standing
+ *   General adds TERRAIN.home terrain. Archers fire every ARCHER.reloadMs, cannons every CANNON.reloadMs (u.firedT); automatic
+ *   shots use q = AIM.q for a human side, the middle of AI.aim[level] for an AI side; { fire, cannon, target, q } is a manual
+ *   shot. Accuracy, damage and forts are unchanged.
+ *   BUY — { buy, unit, pay, x, y }: the unit appears at the snapped cell of the own deploy zone (rows 1–3; why 'zone' outside,
+ *   a taken cell → the nearest free one, 'taken' when full), wing = laneOf(cell x); event buy gains x, y, lane. Without x / y
+ *   the old buy cell is used. A bought unit acts at once.
+ *   PREVIEWS — preview / targetsFor / walkPreview use ~TIME.previewMs of travel and add secs; secsFor(u, L) = seconds for L.
+ *   hash() includes rs.t in real time. The turn mode stays intact for old saves and tests (cfg.rt false). */
 (function (root, factory) {
   var api = factory(root.BC || (typeof require === 'function' ? requireAll() : {}));
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -67,7 +104,7 @@
   var KINDS = ['horse', 'foot', 'archer', 'grenadier', 'cannon', 'gunner'];  // every unit type on the field (BASH BATTLE: no carts)
   var PAYS = ['gold', 'elixir'];
   var WHYS = ['turn', 'over', 'unit', 'fresh', 'fired', 'carrying', 'acted', 'target', 'reload', 'moved', 'range', 'gold', 'elixir',
-    'cap', 'cannonCap', 'crew', 'anchored', 'budget', 'input', 'phase', 'zone', 'taken', 'unknown'];
+    'cap', 'cannonCap', 'crew', 'anchored', 'budget', 'input', 'phase', 'zone', 'taken', 'unknown', 'hand'];
   // ADDENDUM 19: wipe (all enemy troops destroyed), time (the 5:00 clock ran out: points), limit (the round safety cap: points),
   // draw (equal points and kills), rout (no mobile troop and no money for one), surrender. The older reasons ('camp' and the
   // 'limit*' tie-break chain) no longer occur; they stay listed for old saves / texts.
@@ -75,7 +112,7 @@
   var EVENTS = ['turnStart', 'turnEnd', 'order', 'move', 'zoc', 'buy', 'fire', 'damage', 'fight', 'casualty', 'retreat', 'enter',
     'capture', 'surrender', 'wreck', 'load', 'unload', 'drop', 'pickup', 'campHit', 'walls', 'drums', 'overtime',
     'routed', 'over', 'reject', 'bounty', 'elixir', 'crew', 'anchored', 'silenced', 'cannonWreck', 'generalFall', 'place', 'unplace',
-    'deployed', 'timeUp', 'fortHit', 'fortDestroyed'];
+    'deployed', 'timeUp', 'fortHit', 'fortDestroyed', 'hold', 'group', 'ungroup'];
   var DEPLOY_KINDS = { place: 1, unplace: 1, autoDeploy: 1, begin: 1 };
   var CANNON_STATES = ['ready', 'silenced'];                    // one gunner per cannon: ready (gunner alive) or silenced
   var LETTER = { foot: 'F', horse: 'H', archer: 'A', grenadier: 'GR', cannon: 'CN', gunner: 'G' };
@@ -186,7 +223,7 @@
   function inside(p, isl) { return dist(p, isl) < isl.r; }
   function islandAt(rs, p) { for (var i = 0; i < rs.islands.length; i++) if (inside(p, rs.islands[i])) return rs.islands[i]; return null; }
   function inBand(side, p) { var b = K().FIELD.band; return side === 'p1' ? p.y <= b : p.y >= K().FIELD.h - b; }
-  function fresh(rs, u) { return u.spawnRound === rs.round; }
+  function fresh(rs, u) { return !rs.rt && u.spawnRound === rs.round; }   // ADDENDUM 22: nothing is fresh in real time
   function carrying(u) { return u.gold > 0; }
   /** on the field = not waiting in the deployment hand (ADDENDUM 18: u.placed === false until placed) */
   function onField(u) { return !!u && u.placed !== false; }
@@ -297,13 +334,19 @@
     var seed = (cfg.seed == null ? 1 : cfg.seed) >>> 0;
     var c = { seed: seed, armies: { p1: (cfg.armies && cfg.armies.p1) || 'tokugawa', p2: (cfg.armies && cfg.armies.p2) || 'maurya' },
       ai: { p1: (cfg.ai && cfg.ai.p1) || null, p2: cfg.ai && cfg.ai.p2 !== undefined ? cfg.ai.p2 : 'veteran' },
-      human: cfg.human ? cfg.human.slice() : ['p1'], deployPhase: !!cfg.deployPhase };
+      human: cfg.human ? cfg.human.slice() : ['p1'], deployPhase: !!cfg.deployPhase, rt: cfg.rt === undefined ? null : !!cfg.rt };
     var H = X.FIELD.h, campHp = hpMax('general');
     var rs = {
       v: 8, cfg: c, diceSeed: RNG().hash32(seed, 1, 0), aiSeed: RNG().hash32(seed, 2, 0), k: 0, round: 1, side: 'p1', ply: 0,
       // BASH BATTLE manual action budget: manual = true enforces TURNS move caps (BUDGET.move). acts/actIds track this turn's
       // distinct moved units by type (reset each startTurn). Set manual = false to bypass (isolated rule tests).
       manual: cfg.manual !== false, acts: blankActs(), actIds: {},
+      // ADDENDUM 21: auto = idle units march / fight / shoot by themselves at endTurn (false: only orders act — isolated rule
+      // tests); groupN = the per-side group counters (group ids 'g1', 'g2' … unique per side)
+      auto: cfg.auto !== false, groupN: { p1: 0, p2: 0 },
+      // ADDENDUM 22: real time — rt (on with cfg.rt, at beginBattle unless cfg.rt === false, or at the first tick), t = battle
+      // time (ms), acc = the tick remainder (< TIME.stepMs), stepN = fixed steps run
+      rt: !!cfg.rt, t: 0, acc: 0, stepN: 0,
       phase: 'plan', purse: { p1: X.GOLD.start, p2: X.GOLD.start + (X.GOLD.P2_BONUS || 0) }, banked: { p1: 0, p2: 0 },
       elixir: { p1: X.ELIXIR.start, p2: X.ELIXIR.start + (X.ELIXIR.P2_BONUS || 0) }, artN: { p1: {}, p2: {} },
       camps: { p1: { x: X.CAMP.x, y: X.CAMP.y, hp: campHp, general: 'p1:K', fallen: false }, p2: { x: X.CAMP.x, y: H - X.CAMP.y, hp: campHp, general: 'p2:K', fallen: false } },
@@ -314,6 +357,8 @@
       BC.data.treasureLineup(s).forEach(function (row) { rs.units.push(dressUnit(rs, mkUnit(rs, row, s, rs.nextUid++))); });
     });
     SIDES.forEach(function (s) { rs.units.forEach(function (u) { if (u.side === s) hero(rs, s, u.slot); }); });
+    rs.units.forEach(function (u) { u.wing = laneOf(u.x); });          // ADDENDUM 21: the lane comes from the x
+    rs.units.forEach(function (u) { u.group = null; });
     // ADDENDUM 18: the deployment phase — every starting unit is in the hand (placed false, no position) until placed
     if (c.deployPhase) {
       rs.phase = 'deploy';
@@ -415,8 +460,9 @@
   /** one turn's walk of unit u toward dest (pure: returns the result, mutates nothing)
    *  opts: { tp: attack target point, targetId, budget } → { to, stop, path: [waypoints walked], samples: [{x,y}], reached, unload, zocBy } */
   function simWalk(rs, u, dest, opts) {
-    var X = K(), step = X.FIELD.sample, C = X.CONTACT, Z = X.ZOC || X.CONTACT;
+    var X = K(), step = X.FIELD.sample, Z = X.ZOC || X.CONTACT;
     opts = opts || {};
+    var C = opts.reach != null ? opts.reach : X.CONTACT;   // ADDENDUM 21: a weapon closing in arrives at its firing range
     var budget = opts.budget != null ? opts.budget : moveBudget(rs, u);
     var start = pt(u.x, u.y), p = pt(u.x, u.y), samples = [pt(p.x, p.y)], walked = [pt(p.x, p.y)];
     var tp = opts.tp || null, tid = opts.targetId || null;
@@ -426,7 +472,7 @@
     // (within their join reach of it: they fight as helpers), so a defended target can still be charged
     var enemies = rs.units.filter(function (e) {
       if (e.side === u.side || e.id === tid || !mobile(e) || dist(start, e) <= Z) return false;
-      return !(tp && dist(e, tp) - C <= (X.JOIN[e.type] || 0));
+      return !(tp && dist(e, tp) - X.CONTACT <= (X.JOIN[e.type] || 0));
     });
     var wps = pathFrom(rs, p, dest), wi = 1, stop = 'budget', zocBy = null, unload = false;
     if (dist(p, dest) < 0.5) return { to: p, stop: 'dest', path: walked, samples: samples, reached: true, unload: false };
@@ -457,7 +503,7 @@
     }
     var last = walked[walked.length - 1];
     if (last.x !== p.x || last.y !== p.y) walked.push(pt(p.x, p.y));
-    return { to: p, stop: stop, path: walked, samples: samples, reached: stop === 'dest' || stop === 'arrive', unload: unload, zocBy: zocBy };
+    return { to: p, stop: stop, path: walked, samples: samples, reached: stop === 'dest' || stop === 'arrive', unload: unload, zocBy: zocBy, left: budget };
   }
   function forbiddenAt(rs, side, p) {
     for (var i = 0; i < rs.islands.length; i++) { var isl = rs.islands[i]; if (inside(p, isl) && !fortCanEnter(rs, side, isl)) return isl; }
@@ -491,15 +537,28 @@
     var u = unit(rs, id); if (!u) return null;
     var tp = target ? targetPoint(rs, u.side, target) : null;
     var d = tp || dest;
-    var r = simWalk(rs, u, d, { tp: tp, targetId: target || null });
+    var r = simWalk(rs, u, d, rs.rt ? { tp: tp, targetId: target || null, budget: previewBudget(rs, u) } : { tp: tp, targetId: target || null });
     var full = pathFrom(rs, u, d), L = pathLen(full) - (tp ? K().CONTACT : 0);
-    return { to: r.to, stop: r.stop, path: r.path, full: full, turns: turnsFor(u, L) };
+    return { to: r.to, stop: r.stop, path: r.path, full: full, turns: turnsFor(u, L), secs: secsFor(u, L) };
   }
   /** this turn's move budget: MOVE[type]; the side that moves first walks FIRST_MOVE × that in round 1 (tempo balance) */
   function moveBudget(rs, u) {
     var X = K(), m = X.MOVE[u.type] || 0;
+    if (rs.rt) return (X.SPEED[u.type] || 0) * TM().stepMs / 1000;   // ADDENDUM 22: one fixed step of travel
     if (rs.round === 1 && u.side === 'p1' && X.TURNS.firstMove != null) m = Math.round(m * X.TURNS.firstMove);
     return m;
+  }
+  var MOVE_MIN = 4;   // ADDENDUM 22: the least banked travel (field units) a real-time walk is taken with
+  function TM() { return K().TIME || { stepMs: 100, clockMs: 300000, capMs: 360000, roundMs: 16000, previewMs: 3000 }; }
+  /** ADDENDUM 22: the travel a unit covers in the preview window (reach / preview / targetsFor "reachable") */
+  function previewBudget(rs, u) { return (K().SPEED[u.type] || 0) * TM().previewMs / 1000; }
+  /** seconds of travel for a path length L (real time) */
+  function secsFor(u, L) { var v = K().SPEED[u.type] || 0; return L <= 0 ? 0 : v > 0 ? Math.round(L / v * 10) / 10 : Infinity; }
+  /** has weapon w reloaded? (turns: rounds since its last shot; real time: ms since it) */
+  function reloaded(rs, w) {
+    var R = weaponKnob(w);
+    if (rs.rt) return rs.t - (w.firedT == null ? -1e12 : w.firedT) >= (R.reloadMs != null ? R.reloadMs : 2000);
+    return rs.round - w.firedRound >= R.reload;
   }
   function turnsFor(u, L) { var m = K().MOVE[u.type]; return L <= 0 ? 0 : Math.max(1, Math.ceil(L / m - 1e-9)); }
 
@@ -549,20 +608,39 @@
     if (!us) return 'unit';
     if (!us.length) return 'crew';
     var allCannon = us.every(function (u) { return u.type === 'cannon'; });
+    if (target != null) {
+      // ADDENDUM 21: a persistent attack order — every selected unit (cannons too) that may go for this target gets it
+      for (var k = 0; k < us.length; k++) if (fresh(rs, us[k])) return 'fresh';
+      var able = us.filter(function (u) { return orderTargetOk(rs, u, target); });
+      if (!able.length) return allCannon && us.every(function (u) { return !crewed(rs, u); }) ? 'crew' : 'target';
+      if (!able.some(function (u) { return !carrying(u); })) return 'carrying';
+      return null;
+    }
     var act = allCannon ? us : us.filter(mobile);
     for (var j = 0; j < act.length; j++) {
       if (fresh(rs, act[j])) return 'fresh';
-      if (act[j].type === 'cannon' && act[j].firedRound === rs.round) return 'fired';
+      if (act[j].type === 'cannon' && !rs.rt && act[j].firedRound === rs.round) return 'fired';
       if (act[j].type === 'cannon' && !crewed(rs, act[j])) return 'crew';
       if (act[j].type === 'cannon' && cannonState(rs, act[j]) !== 'ready') return 'anchored';
     }
-    if (target != null) {
-      var T = parseTarget(rs, target);
-      if (!attackTargetOk(rs, side, T)) return 'target';
-      if (allCannon) return 'target';
-      if (!act.some(function (u) { return !carrying(u); })) return 'carrying';
-    }
     return null;
+  }
+  /** ADDENDUM 21: the target string as unit u reads it — a melee / archer unit takes a fort ('fort:X' → 'gate:X'), a cannon
+   *  shoots one ('gate:X' → 'fort:X') */
+  function normTarget(u, t) {
+    if (typeof t !== 'string' || !u) return t;
+    if (u.type === 'cannon' && t.indexOf('gate:') === 0) return 'fort:' + t.slice(5);
+    if (u.type !== 'cannon' && t.indexOf('fort:') === 0) return 'gate:' + t.slice(5);
+    return t;
+  }
+  /** may unit u take a persistent attack order on `target`? (a cannon: a legal fire target and a crew; an archer: a legal
+   *  attack / fire target; melee: a legal attack target; never a fresh unit) */
+  function orderTargetOk(rs, u, target) {
+    if (!u || !onField(u) || fresh(rs, u) || u.type === 'gunner') return false;
+    var t = normTarget(u, target), T = parseTarget(rs, t);
+    if (!T) return false;
+    if (u.type === 'cannon') return crewed(rs, u) && fireTargetOk(rs, u.side, T, u);
+    return attackTargetOk(rs, u.side, T);
   }
   function fireWhy(rs, side, cid, target) {
     var c = unit(rs, cid);
@@ -570,9 +648,9 @@
     if (fresh(rs, c)) return 'fresh';
     if (c.type === 'cannon') {
       if (!crewed(rs, c)) return 'crew';
-      if (c.movedRound === rs.round) return 'moved'; // a cannon fires OR moves (an archer may do both)
+      if (!rs.rt && c.movedRound === rs.round) return 'moved'; // a cannon fires OR moves
     }
-    if (rs.round - c.firedRound < weaponKnob(c).reload) return 'reload';
+    if (!reloaded(rs, c)) return 'reload';
     var T = parseTarget(rs, target);
     if (!fireTargetOk(rs, side, T, c)) return 'target';
     var so = shotOdds(rs, cid, target);
@@ -594,9 +672,16 @@
   }
   /** the price of a unit in a currency (pay 'gold' — the default — or 'elixir') */
   function priceOf(type, pay) { var X = K(); return pay === 'elixir' ? X.PRICE_ELIXIR[type] : X.PRICE[type]; }
-  function buyWhy(rs, side, type, pay) {
+  function buyWhy(rs, side, type, pay, input) {
     var X = K();
     if (TYPES.indexOf(type) < 0 || !X.PRICE[type] || (pay != null && PAYS.indexOf(pay) < 0)) return 'input';
+    // ADDENDUM 22: a card dropped at (x, y) — the cell must be in the side's deploy zone (own rows 1–3); a taken cell → the
+    // nearest free zone cell ('taken' when the zone is full)
+    if (input && (input.x != null || input.y != null)) {
+      var c = snapCell(side, input.x, input.y);
+      if (!c) return 'zone';
+      if (!buyCell(rs, side, c)) return 'taken';
+    }
     if (pay === 'elixir') { if (rs.elixir[side] < X.PRICE_ELIXIR[type]) return 'elixir'; }
     else if (rs.purse[side] < X.PRICE[type]) return 'gold';
     var mine = unitsOf(rs, side);
@@ -630,8 +715,9 @@
     return allCannon ? us : us.filter(mobile);
   }
   /** would relocating `units` now exceed the per-turn move budget (manual mode only)? → 'budget' | null */
+  function budgetOn(rs) { var B = K().BUDGET; return !!rs.manual && !!B && B.enabled !== false; }
   function budgetWhy(rs, units) {
-    if (!rs.manual) return null;
+    if (!budgetOn(rs)) return null;
     var need = {};
     for (var i = 0; i < units.length; i++) {
       var u = units[i];
@@ -664,13 +750,13 @@
       var used = you ? ((rs.acts && rs.acts[t]) || 0) : 0;
       mv[t] = { cap: B.move[t], used: used, left: Math.max(0, B.move[t] - used) };
     });
-    return { manual: !!rs.manual, side: side, move: mv, fire: { cannon: B.fire.cannon, archer: B.fire.archer } };
+    return { manual: budgetOn(rs), enabled: B.enabled !== false, side: side, move: mv, fire: { cannon: B.fire.cannon, archer: B.fire.archer } };
   }
   /** can this unit still be (re)ordered to move / attack this turn under the budget? */
   function canAct(rs, id) {
     var u = unit(rs, id); if (!u || u.side !== rs.side || rs.over || rs.phase === 'deploy') return false;
     if (!mobile(u)) return false;
-    if (!rs.manual || (rs.actIds && rs.actIds[u.uid])) return true;
+    if (!budgetOn(rs) || (rs.actIds && rs.actIds[u.uid])) return true;
     return ((rs.acts && rs.acts[u.type]) || 0) < moveCap(u.type);
   }
 
@@ -681,7 +767,8 @@
     if (DEPLOY_KINDS[input.kind]) return deployWhy(rs, input);
     if (rs.phase === 'deploy') return 'phase';                     // nothing but deployment until beginBattle
     if (input.kind === 'timeUp') return null;
-    if (side !== rs.side) return 'turn';
+    if (input.kind === 'tick') return typeof input.ms === 'number' && isFinite(input.ms) && input.ms > 0 ? null : 'input';
+    if (side !== rs.side && !rs.rt) return 'turn';      // ADDENDUM 22: in real time both sides act at any time
     switch (input.kind) {
       case 'order': {
         var ow = orderWhy(rs, side, input.ids, input.target);
@@ -690,24 +777,33 @@
       }
       case 'attack': {
         var u = unit(rs, input.id);
+        if (u && u.type === 'gunner') u = unit(rs, u.cannon);          // a gunner stands for its cannon
         if (!u || u.side !== side) return 'unit';
-        if (!mobile(u)) return 'target';
+        if (!mobile(u) && u.type !== 'cannon') return 'target';
         if (fresh(rs, u)) return 'fresh';
         if (carrying(u)) return 'carrying';
-        if (u.acted) return 'acted';
-        if (!attackTargetOk(rs, side, parseTarget(rs, input.target))) return 'target';
-        return budgetWhy(rs, [u]);
+        if (u.acted && mobile(u)) return 'acted';
+        if (u.type === 'cannon' && !crewed(rs, u)) return 'crew';
+        if (!orderTargetOk(rs, u, input.target)) return 'target';
+        return budgetWhy(rs, mobile(u) ? [u] : []);
       }
       case 'stop': {
         if (!Array.isArray(input.ids) || !input.ids.length) return 'unit';
         for (var i = 0; i < input.ids.length; i++) { var s = unit(rs, input.ids[i]); if (!s || s.side !== side) return 'unit'; }
         return null;
       }
+      case 'group': {
+        if (!Array.isArray(input.ids) || !input.ids.length) return 'unit';
+        for (var gi = 0; gi < input.ids.length; gi++) { var gu = unit(rs, input.ids[gi]); if (!gu || gu.side !== side) return 'unit'; }
+        return input.ids.some(function (id) { var x = unit(rs, id); return mobile(x) && onField(x); }) ? null : 'unit';
+      }
+      case 'ungroup':
+        return typeof input.group === 'string' && rs.units.some(function (x) { return x.side === side && x.group === input.group; }) ? null : 'unit';
       case 'fire':
         // ADDENDUM 16/20: the power-meter release quality, optional, a number in [0, 1]
         if (input.q != null && !(typeof input.q === 'number' && input.q >= 0 && input.q <= 1)) return 'input';
         return fireWhy(rs, side, input.cannon, input.target);
-      case 'buy': return buyWhy(rs, side, input.unit, input.pay);
+      case 'buy': return buyWhy(rs, side, input.unit, input.pay, input);
       case 'crew': return crewWhy(rs, side, input.cannon, input.id);
       case 'endTurn': case 'surrender': return null;
     }
@@ -724,13 +820,16 @@
     var logged = Object.assign({}, input, { side: side });
     rs.log.push(clone(logged));
     switch (input.kind) {
-      case 'order': doOrder(rs, side, input.ids, input.to, input.target, out); break;
-      case 'attack': doOrder(rs, side, [input.id], null, input.target, out); break;
+      case 'order': doOrder(rs, side, input.ids, input.to, input.target, out, !!input.one); break;
+      case 'attack': doOrder(rs, side, [input.id], null, input.target, out, true); break;
       case 'stop': input.ids.forEach(function (id) { var u = unit(rs, id); u.order = null; unmark(rs, u); ev(rs, out, { t: 'order', id: id, order: null }); }); break;
+      case 'group': doGroup(rs, side, input.ids, out); break;
+      case 'ungroup': doUngroup(rs, side, input.group, out); break;
       case 'fire': doFire(rs, side, input.cannon, input.target, out, input.q); break;
-      case 'buy': doBuy(rs, side, input.unit, input.wing, input.pay === 'elixir' ? 'elixir' : 'gold', out); break;
+      case 'buy': doBuy(rs, side, input.unit, input.wing, input.pay === 'elixir' ? 'elixir' : 'gold', out, input); break;
+      case 'tick': doTick(rs, input.ms, out); break;
       case 'crew': doCrew(rs, side, input.cannon, input.id, out); break;
-      case 'endTurn': endTurn(rs, out); break;
+      case 'endTurn': endTurn(rs, out); break;   // a no-op in real time
       case 'surrender': finish(rs, other(side), 'surrender', out); break;
       case 'timeUp': ev(rs, out, { t: 'timeUp', round: rs.round, side: rs.side }); decidePoints(rs, 'time', out); break;
     }
@@ -776,13 +875,21 @@
     }
     return out;
   }
-  function doOrder(rs, side, ids, to, target, out) {
+  /** ADDENDUM 21: own ids plus every living member of their groups (a group is commanded as one) */
+  function expandGroups(rs, side, ids) {
+    var out = ids.slice(), gs = {};
+    ids.forEach(function (id) { var u = unit(rs, id); if (u && u.side === side && u.group) gs[u.group] = 1; });
+    rs.units.forEach(function (u) { if (u.side === side && u.group && gs[u.group] && out.indexOf(u.id) < 0 && !fresh(rs, u)) out.push(u.id); });
+    return out;
+  }
+  function doOrder(rs, side, ids, to, target, out, single) {
+    if (!single) ids = expandGroups(rs, side, ids);
     var us = orderUnits(rs, side, ids);
     ids = us.map(function (u) { return u.id; });
     var allCannon = us.every(function (u) { return u.type === 'cannon'; });
-    var act = allCannon ? us : us.filter(mobile);
-    markMoved(rs, act);
     if (target == null) {
+      var act = allCannon ? us : us.filter(mobile);
+      markMoved(rs, act);
       formation(rs, ids, to).forEach(function (f) {
         var u = unit(rs, f.id);
         u.order = { kind: 'move', to: f.to };
@@ -790,17 +897,31 @@
       });
       return;
     }
-    var T = parseTarget(rs, target), tp = targetPoint(rs, side, T), lead = leadOf(act);
-    var std = T.kind !== 'unit';
-    lead.order = { kind: 'attack', target: target, std: std };
-    rs.cmd.push({ id: lead.id, target: target });
-    ev(rs, out, { t: 'order', id: lead.id, order: clone(lead.order) });
-    var rest = act.filter(function (u) { return u !== lead; });
-    var mp = musterPoints(rs, side, tp, rest.length);
-    rest.forEach(function (u, i) {
-      u.order = { kind: 'move', to: mp[i] };
+    // ADDENDUM 21: a PERSISTENT attack order for every unit that may go for the target (melee chases and fights, archers /
+    // cannons close in until in range and then fire every turn); it clears when the target is gone
+    var able = us.filter(function (u) { return orderTargetOk(rs, u, target) && !carrying(u); });
+    markMoved(rs, able.filter(mobile));
+    able.forEach(function (u) {
+      var t = normTarget(u, target), T = parseTarget(rs, t);
+      u.order = { kind: 'attack', target: t, std: T.kind !== 'unit' };
+      if (mobile(u) && !(u.type === 'archer' && T.kind === 'unit')) rs.cmd.push({ id: u.id, target: t });
       ev(rs, out, { t: 'order', id: u.id, order: clone(u.order) });
     });
+  }
+  /** ADDENDUM 21 groups: the mobile units among `ids` become one group ('g<n>', unique per side); they march at the pace of the
+   *  slowest member and on one lane (the lane of their centroid) */
+  function doGroup(rs, side, ids, out) {
+    var us = ids.map(function (id) { return unit(rs, id); }).filter(function (u) { return u && u.side === side && mobile(u) && onField(u); });
+    var g = 'g' + (++rs.groupN[side]), cx = 0;
+    us.forEach(function (u) { cx += u.x; });
+    var lane = laneOf(cx / us.length);
+    us.forEach(function (u) { u.group = g; u.wing = lane; });
+    ev(rs, out, { t: 'group', side: side, group: g, ids: us.map(function (u) { return u.id; }), lane: lane });
+  }
+  function doUngroup(rs, side, g, out) {
+    var ids = [];
+    rs.units.forEach(function (u) { if (u.side === side && u.group === g) { u.group = null; ids.push(u.id); } });
+    ev(rs, out, { t: 'ungroup', side: side, group: g, ids: ids });
   }
 
   // ---------------------------------------------------------------- cannon
@@ -906,10 +1027,10 @@
     if (!c || !weapon(c)) return 'unit';
     if (rs.over) return 'over';
     if (rs.phase === 'deploy') return 'phase';
-    if (c.side !== rs.side) return 'turn';
+    if (c.side !== rs.side && !rs.rt) return 'turn';
     if (fresh(rs, c)) return 'fresh';
     if (c.type === 'cannon' && !crewed(rs, c)) return 'crew';
-    if (rs.round - c.firedRound < weaponKnob(c).reload) return 'reload';
+    if (!reloaded(rs, c)) return 'reload';
     return null;
   }
   /** a cannonball strikes fort `isl` (blocked on the line, or the fort was the target): HP −1; at 0 it falls to rubble */
@@ -933,15 +1054,15 @@
     }
     return pts;
   }
-  function doFire(rs, side, cid, target, out, q) {
+  function doFire(rs, side, cid, target, out, q, auto) {
     var c = unit(rs, cid), T = parseTarget(rs, target), so = shotOdds(rs, cid, T, q);
     var by = c.type === 'archer' ? 'archer' : 'cannon';
     var r = RNG().hash32((rs.diceSeed ^ 0xCA77) >>> 0, rs.ply, rs.k++) % 100, hit = !so.blocked && r < so.p;
-    c.firedRound = rs.round; c.order = null;
+    c.firedRound = rs.round; c.firedT = rs.t || 0;   // ADDENDUM 21: a shot keeps the order (persistent); a weapon that fired does not walk this turn
     var st = rs.stats[side];
     st.shots++;
     ev(rs, out, { t: 'fire', cannon: cid, weapon: by, target: target, d: Math.round(so.d), p: so.p, roll: r, hit: hit, q: so.q, curve: so.curve,
-      blocked: so.blocked || null });
+      blocked: so.blocked || null, auto: !!auto });
     // ADDENDUM 15/20: a fort on the line takes the ball (always), nothing beyond it is hit
     if (so.blocked) { st.blocked++; fortHit(rs, island(rs, so.blocked), side, cid, out, true); return; }
     if (!hit) return;
@@ -1100,7 +1221,9 @@
     WINGS.forEach(function (w) { if (n[w] < n[best]) best = w; });
     return best;
   }
-  function doBuy(rs, side, type, wing, pay, out) {
+  /** the cell a card dropped on zone cell c lands on: c when free, else the nearest free zone cell (null: the zone is full) */
+  function buyCell(rs, side, c) { return occupant(rs, side, c) ? nearestFree(rs, side, c) : c; }
+  function doBuy(rs, side, type, wing, pay, out, input) {
     var X = K(), cost = priceOf(type, pay), st = rs.stats[side];
     if (pay === 'elixir') { rs.elixir[side] -= cost; st.elixirSpent += cost; st.elixirBuys++; }
     else {
@@ -1109,8 +1232,10 @@
     }
     st.buys[type]++;
     if (st.firstBuyRound == null) st.firstBuyRound = rs.round;
-    var p = type === 'cannon' ? spawnPoint(rs, side, X.EMPLACE.concat(X.SPAWN)) : spawnPoint(rs, side, X.SPAWN);
-    var w = WINGS.indexOf(wing) >= 0 ? wing : fewestWing(rs, side);
+    var p = input && input.x != null ? buyCell(rs, side, snapCell(side, input.x, input.y)) :
+      type === 'cannon' ? spawnPoint(rs, side, X.EMPLACE.concat(X.SPAWN)) : spawnPoint(rs, side, X.SPAWN);
+    // ADDENDUM 22: a card dropped at (x, y) takes the lane of its cell; otherwise the given wing or the spawn point's lane
+    var w = input && input.x != null ? laneOf(p.x) : WINGS.indexOf(wing) >= 0 ? wing : laneOf(p.x);    // ADDENDUM 21: a bought unit marches up the lane it spawns on
     var uid = rs.nextUid++;
     var hp = hpMax(type);
     var u = dressUnit(rs, mkUnit(rs, { id: side + ':' + LETTER[type] + uid, type: type, wing: w, slot: freeSlot(rs, side, type), x: p.x, y: p.y,
@@ -1128,7 +1253,7 @@
       }
     }
     ev(rs, out, { t: 'buy', side: side, unit: type, pay: pay, cost: cost, purse: rs.purse[side], elixir: rs.elixir[side], id: u.id,
-      gunners: gunners, topUp: false });
+      gunners: gunners, topUp: false, x: u.x, y: u.y, lane: u.wing });
   }
 
   // ---------------------------------------------------------------- fights
@@ -1143,6 +1268,9 @@
       var isl = islandAt(rs, T.unit);
       if (isl && isl.owner === foe && !isl.rubble) { P.island = isl; P.terrain = isl.bonus; P.gate = true; }
       else if (isl && isl.owner === foe) P.island = isl;            // rubble: open ground (no gate, no terrain), still the island
+      // ADDENDUM 22: home ground — a defender near its own (standing) General fights with TERRAIN.home (the spawn zone is
+      // where the reinforcements arrive; it keeps a beaten side in the match)
+      if (rs.rt && !P.island && X.TERRAIN.home && !rs.camps[foe].fallen && dist(T.unit, rs.camps[foe]) <= (X.TERRAIN.homeR || 220)) P.terrain += X.TERRAIN.home;
     } else if (T.kind === 'gate') {
       P.island = T.island; P.gate = !T.island.rubble;
       if (T.island.owner === 'npc') {
@@ -1226,7 +1354,7 @@
     if (!att || !T || !mobile(att) || !attackTargetOk(rs, att.side, T)) return null;
     var g = greedyMarks(rs, attackerId);
     var P = participants(rs, att, T, g.acted, g.helped);
-    var tp = P.tp, w = simWalk(rs, att, tp, { tp: tp, targetId: target });
+    var tp = P.tp, w = simWalk(rs, att, tp, rs.rt ? { tp: tp, targetId: target, budget: previewBudget(rs, att) } : { tp: tp, targetId: target });
     var L = pathLen(pathFrom(rs, att, tp)) - K().CONTACT;
     if (P.walkIn) return { walkIn: true, aF: 0, dF: 0, aB: 0, dB: 0, terrain: 0, spear: false, riderBonus: 0, joinA: [], joinD: [], win: 1, clash: 0, lose: 0, hitsDef: 0, hitsAtt: 0, reachable: w.stop === 'arrive', turns: turnsFor(att, L) };
     var f = forces(rs, att, T, P), rvf = riderEdge(att, P, f.open), mA = moraleFight(rs, att.side), mD = P.mainKind === 'guards' ? 0 : moraleFight(rs, P.foe);
@@ -1263,7 +1391,10 @@
       if (P.mainKind === 'camp') {
         // ADDENDUM 20: each hit takes DAMAGE.melee.general % of the General's full HP
         var cp = P.camp, before = cp.hp, per = dmgPts('melee', 'general');
-        var took = Math.min(hits, hitsToKill('melee', 'general', cp.hp));
+        // ADDENDUM 22: in real time a melee hit takes FIGHT.general % of the General's HP (he is assaulted far more often)
+        var FG2 = K().FIGHT || {};
+        if (rs.rt && FG2.general) per = Math.max(1, Math.round(hpMax('general') * FG2.general / 100));
+        var took = Math.min(hits, Math.max(0, Math.ceil(cp.hp / per - 1e-9)));
         cp.hp = Math.max(0, cp.hp - took * per);
         foeSt.campHits += took; foeSt.dmgFight += took; foeSt.hpFight += before - cp.hp;
         ev(rs, out, { t: 'casualty', id: P.camp.general, side: side, type: 'general', hits: took, dmg: before - cp.hp, hp: cp.hp,
@@ -1344,6 +1475,11 @@
     var rvf = riderEdge(att, P, f.open), aB = f.bA + rvf + mA;
     P.joinA.forEach(function (u) { u.acted = true; });
     P.joinD.forEach(function (u) { u.helped = true; });
+    if (rs.rt) {
+      // ADDENDUM 22: the attacker and its joiners fight again (the helpers help again) after FIGHT.periodMs
+      var until = rs.t + ((K().FIGHT || {}).periodMs || 1200);
+      att.actT = until; P.joinA.forEach(function (u) { u.actT = until; }); P.joinD.forEach(function (u) { u.helpT = until; });
+    }
     var bDt = f.bD + P.terrain + mD, pw = odds(aB, bDt).win;
     var a = RNG().d20(rs.diceSeed, rs.ply, rs.k++), d = RNG().d20(rs.diceSeed, rs.ply, rs.k++);
     var res = resOf(a, d, aB, bDt);
@@ -1352,6 +1488,9 @@
     if (!winner) { hitsDef = 1; hitsAtt = 1; }
     else if (winner === 'att') { hitsDef = loserHits(m); hitsAtt = m <= X.HITS.narrow ? 1 : 0; }
     else { hitsAtt = loserHits(m); hitsDef = m <= X.HITS.narrow ? 1 : 0; }
+    // ADDENDUM 22: in real time a fight deals at most FIGHT.hitsMax hits to a side (fights come every periodMs, not once a turn)
+    var FG = X.FIGHT || {};
+    if (rs.rt && FG.hitsMax) { hitsDef = Math.min(hitsDef, FG.hitsMax); hitsAtt = Math.min(hitsAtt, FG.hitsMax); }
     var defId = P.mainKind === 'guards' ? 'gate:' + P.island.id + ':' + side : P.mainKind === 'camp' ? P.camp.general : P.main.id;
     var stA = rs.stats[side], defSide = P.mainKind === 'guards' ? 'npc' : P.foe;
     var fid = 'f' + (++rs.fightN);
@@ -1452,70 +1591,362 @@
   }
 
   // ---------------------------------------------------------------- end of turn
-  function endTurn(rs, out) {
-    var side = rs.side, X = K();
-    // 1. moves, uid order
-    rs.units.slice().forEach(function (u) {
-      if (u.side !== side || !u.order || !unit(rs, u.id)) return;
-      if (u.order.kind === 'loop') { var li = island(rs, u.order.island); if (!li || li.owner !== side) { u.order = null; return; } }
-      if (u.order.kind === 'attack' && !attackTargetOk(rs, side, parseTarget(rs, u.order.target))) { u.order = null; return; }
-      if (u.order.kind === 'attack' && (carrying(u) || u.acted)) return;
-      if (u.type === 'cannon' && cannonState(rs, u) !== 'ready') { u.order = null; return; }
-      var od = orderDest(rs, u); if (!od) { u.order = null; return; }
-      var from = pt(u.x, u.y);
-      var w = simWalk(rs, u, od.dest, { tp: od.tp, targetId: od.targetId });
-      var fin = w.to;
-      if (w.stop !== 'arrive' && w.stop !== 'unload') fin = settle(rs, u, w.samples);
-      u.x = fin.x; u.y = fin.y;
-      if (fin.x !== from.x || fin.y !== from.y) {
-        if (u.type === 'cannon') u.movedRound = rs.round;
-        var path = w.path.slice();
-        var lp = path[path.length - 1];
-        if (lp.x !== fin.x || lp.y !== fin.y) path.push(pt(fin.x, fin.y));
-        ev(rs, out, { t: 'move', id: u.id, from: from, to: pt(u.x, u.y), path: path, stop: w.stop });
-        // the gunners walk with their cannon, beside the barrel
-        if (u.type === 'cannon') (u.gunners || []).forEach(function (gid, gi) {
-          var g = gid ? unit(rs, gid) : null; if (!g) return;
-          var gf = pt(g.x, g.y), gs = gunnerSpot(u, gi);
-          g.x = gs.x; g.y = gs.y;
-          ev(rs, out, { t: 'move', id: g.id, from: gf, to: pt(g.x, g.y), path: [gf, pt(g.x, g.y)], stop: w.stop, with: u.id });
-        });
+  // ---------------------------------------------------------------- ADDENDUM 21: lanes, auto-march, persistent orders, groups
+  /* At endTurn every own unit acts (BUDGET.enabled false: no per-turn move caps):
+   *   1. FIRE — a weapon (archer / cannon) with an attack order on a target in range fires at it; an idle or holding weapon
+   *      fires at its best target in range (autoShot; q = AIM.q). A weapon that fired does not walk this turn.
+   *   2. MOVES (uid order) — an order is followed (move → hold HOLD.turns on arrival; attack → chase / close in to firing range;
+   *      home → carry the gold home); a holding unit stands and fights an enemy in contact; an IDLE melee unit (or archer with
+   *      nothing in range) charges the nearest enemy within its pace + CONTACT, else marches up its lane (marchTarget) with the
+   *      existing attack walk (so it captures an empty fort / fights its holders / assaults the Camp when it arrives).
+   *      A grouped unit walks at the pace of the slowest member of its group. Cannons without an order stay.
+   *   3. FIGHTS — this turn's attack inputs, then the order / auto fights queued by the moves (unit order). Persistent attack
+   *      orders survive the fight; they clear when the target is gone (→ auto-march).
+   *   4. HOLD countdown — every holding unit that did not arrive this turn: hold − 1 (event hold); at 0 the order clears. */
+  var LANE_FORT = { L: 'w', C: 'big', R: 'e' };
+  /** the lane of an x: x < 200 → 'L', x > 400 → 'R', else 'C' (TREASURE_V8.LANES = { L: 100, C: 300, R: 500 }) */
+  function laneOf(x) { return typeof x !== 'number' || !isFinite(x) ? 'C' : x < 200 ? 'L' : x > 400 ? 'R' : 'C'; }
+  function laneOfUnit(u) { return WINGS.indexOf(u.wing) >= 0 ? u.wing : laneOf(u.x); }
+  /** a move order that arrived and now holds its spot */
+  function holding(u) { return !!(u && u.order && u.order.kind === 'move' && (u.order.hold != null || u.order.holdMs != null)); }
+  /** holdLeft(u) (or holdLeft(rs, id)) → what is left of the hold: ms in real time (order.holdMs), own turns in the turn mode
+   *  (order.hold); 0 when not holding */
+  function holdLeft(a, b) {
+    var u = b !== undefined ? (typeof b === 'string' ? unit(a, b) : b) : a;
+    if (!holding(u)) return 0;
+    return u.order.holdMs != null ? u.order.holdMs : u.order.hold;
+  }
+  function groupOf(rs, u) {
+    if (!u.group) return [u];
+    return rs.units.filter(function (o) { return o.side === u.side && o.group === u.group && onField(o) && mobile(o); });
+  }
+  /** this turn's walk budget: the unit's MOVE, or the slowest living member's of its group */
+  function paceOf(rs, u) {
+    var m = moveBudget(rs, u);
+    if (u.group && mobile(u)) groupOf(rs, u).forEach(function (o) { m = Math.min(m, moveBudget(rs, o)); });
+    return m;
+  }
+  /** where an idle unit marches: its lane's fort ('gate:w' | 'gate:big' | 'gate:e') until the side holds it (or the unit is past
+   *  it), then the enemy Camp; after the enemy General's fall the nearest enemy troop. null = nothing to march on */
+  function marchTarget(rs, u) {
+    var side = u.side, isl = island(rs, LANE_FORT[laneOfUnit(u)]);
+    if (isl && isl.owner !== side && my(side, u.y) < isl.y + isl.r) return 'gate:' + isl.id;
+    var foe = other(side), cp = rs.camps[foe];
+    if (!cp.fallen) return 'camp:' + foe;
+    var e = nearestFoe(rs, u, Infinity);
+    return e ? e.id : null;
+  }
+  function nearestFoe(rs, u, R) {
+    var best = null, bd = Infinity;
+    rs.units.forEach(function (e) {
+      if (e.side === u.side || !onField(e)) return;
+      var d = dist(u, e);
+      if (d <= R && d < bd - 1e-9) { bd = d; best = e; }
+    });
+    return best;
+  }
+  /** the charge reach of an idle melee unit this turn */
+  function aggroOf(rs, u) { var X = K(); return paceOf(rs, u) + X.CONTACT + ((X.AUTO || {}).aggro || 0); }
+  /** can weapon w fire right now (fresh / crew / moved / reload)? */
+  function canShootNow(rs, w) {
+    if (!w || !weapon(w) || !onField(w) || fresh(rs, w)) return false;
+    if (w.type === 'cannon' && (!crewed(rs, w) || (!rs.rt && w.movedRound === rs.round))) return false;
+    return reloaded(rs, w);
+  }
+  function fortValue(rs, side, isl, A) {
+    if (!isl || isl.rubble || isl.owner === side || isl.owner === 'npc') return 0;
+    return (A.fort || 0) * (holders(rs, isl, isl.owner).length ? (A.fortHeld || 1) : 1);
+  }
+  /** autoShot(rs, w) → the best fire target of weapon w now ({ target, x, y, d, p, blocked, curve }) or null: value (AUTO.shot) ×
+   *  hit chance × the share of the target's HP one hit takes; an enemy-held fort / a blocked line only when that fort is
+   *  enemy-held; ties → the nearer target */
+  /** the release quality of an automatic shot: AIM.q for a human side; for an AI side (cfg.ai[side] = level) the middle of
+   *  that level's AI.aim range, so the level ladder holds when its weapons fire on their own between two AI plans */
+  function autoQ(rs, side) {
+    var lv = rs.cfg.ai && rs.cfg.ai[side], A = K().AI && K().AI.aim && K().AI.aim[lv];
+    return A ? Math.round((A[0] + A[1]) * 50) / 100 : qOf(null);
+  }
+  function firedNow(rs, w) { return rs.rt ? w.firedT === rs.t : w.firedRound === rs.round; }
+  function autoShot(rs, w, anyTime) {
+    if (anyTime ? !(weapon(w) && onField(w) && (w.type !== 'cannon' || crewed(rs, w))) : !canShootNow(rs, w)) return null;
+    var A = (K().AUTO || {}).shot || {}, side = w.side, by = w.type === 'archer' ? 'archer' : 'cannon', best = null, bv = 0;
+    fireTargets(rs, w.id).forEach(function (t) {
+      var v = 0;
+      if (t.blocked) v = fortValue(rs, side, island(rs, t.blocked), A);
+      else if (t.target.indexOf('fort:') === 0) v = fortValue(rs, side, island(rs, t.target.slice(5)), A) * t.p / 100;
+      else if (t.target.indexOf('camp:') === 0) v = (A.camp || 0) * t.p / 100;
+      else if (t.target.indexOf('gate:') === 0) v = 0;              // its holders are targets of their own
+      else {
+        var u = unit(rs, t.target);
+        v = A[u.type] != null ? A[u.type] : 1;
+        if (u.type === 'gunner') { var gc = unit(rs, u.cannon); if (gc && gunnersOf(rs, gc).length <= 1) v += A.lastGunner || 0; }
+        if (u.type === 'cannon') { if (!crewed(rs, u)) v *= 0.2; }
+        else v *= Math.min(1, shotDmg(rs, by, u) / Math.max(1, u.hp));
+        v = v * t.p / 100;
       }
-      if (w.zocBy) ev(rs, out, { t: 'zoc', id: u.id, by: w.zocBy });
-      var kind0 = u.order ? u.order.kind : null;
-      if (w.unload) unloadUnit(rs, u, out);
-      // a move / loop order that got there clears (not the loop a home order just turned into at the unload)
-      if (u.order && u.order.kind === kind0 && (kind0 === 'move' || kind0 === 'loop') && dist(w.to, od.dest) <= 10) u.order = null;
+      if (v > bv + 1e-9 || (best && v > 0 && Math.abs(v - bv) <= 1e-9 && t.d < best.d - 1e-9)) { bv = v; best = t; }
+    });
+    return best && bv > 0 ? best : null;
+  }
+  /** an attack order's target still stands (and the unit can still go for it) */
+  function orderLive(rs, u) {
+    var T = parseTarget(rs, u.order.target);
+    if (!T) return false;
+    if (u.type === 'cannon') return crewed(rs, u) && fireTargetOk(rs, u.side, T, u);
+    return attackTargetOk(rs, u.side, T);
+  }
+  /** does unit u's attack order mean shooting (an archer at a unit, a cannon at anything it may fire at)? */
+  function shootsOrder(rs, u) {
+    if (!weapon(u) || !u.order || u.order.kind !== 'attack') return false;
+    var T = parseTarget(rs, u.order.target);
+    return !!T && fireTargetOk(rs, u.side, T, u);
+  }
+  /** one turn's walk of u (simWalk + settle), applied: move events, a cannon's gunners follow; returns the walk */
+  function walk(rs, u, dest, opts, out) {
+    // ADDENDUM 22: positions are integers, so a step's travel (e.g. 1.7) would round off; each unit banks its travel (u.mvc) and
+    // walks once it holds MOVE_MIN units (the leftover carries; a walk that stops short drops it). Arrival is checked every step.
+    var bank = null;
+    if (rs.rt) {
+      var b0 = opts && opts.budget != null ? opts.budget : moveBudget(rs, u);
+      bank = Math.round(((u.mvc || 0) + b0) * 1000) / 1000;
+      opts = Object.assign({}, opts || {}, { budget: bank >= MOVE_MIN ? bank : 0 });
+    }
+    var from = pt(u.x, u.y), w = simWalk(rs, u, dest, opts), fin = w.to;
+    if (bank != null) u.mvc = bank < MOVE_MIN ? bank : w.stop === 'budget' ? Math.round(Math.min(w.left, MOVE_MIN) * 1000) / 1000 : 0;
+    if (w.stop !== 'arrive' && w.stop !== 'unload') fin = settle(rs, u, w.samples);
+    u.x = fin.x; u.y = fin.y;
+    if (fin.x !== from.x || fin.y !== from.y) {
+      if (u.type === 'cannon') u.movedRound = rs.round;
+      var path = w.path.slice(), lp = path[path.length - 1];
+      if (lp.x !== fin.x || lp.y !== fin.y) path.push(pt(fin.x, fin.y));
+      ev(rs, out, { t: 'move', id: u.id, from: from, to: pt(u.x, u.y), path: path, stop: w.stop, auto: !!(opts && opts.auto) });
+      if (u.type === 'cannon') (u.gunners || []).forEach(function (gid, gi) {
+        var g = gid ? unit(rs, gid) : null; if (!g) return;
+        var gf = pt(g.x, g.y), gs = gunnerSpot(u, gi);
+        g.x = gs.x; g.y = gs.y;
+        ev(rs, out, { t: 'move', id: g.id, from: gf, to: pt(g.x, g.y), path: [gf, pt(g.x, g.y)], stop: w.stop, with: u.id });
+      });
+    }
+    if (w.zocBy) ev(rs, out, { t: 'zoc', id: u.id, by: w.zocBy });
+    w.moved = fin.x !== from.x || fin.y !== from.y;
+    return w;
+  }
+  /** follow u's order for this turn's walk (queues a melee fight when it arrives in contact) */
+  function stepOrder(rs, u, queue, arrived, out) {
+    var X = K(), o = u.order, side = u.side;
+    if (o.kind === 'loop') { var li = island(rs, o.island); if (!li || li.owner !== side) { u.order = null; return; } }
+    if (o.kind === 'home' && !carrying(u)) { u.order = null; return; }
+    if (u.type === 'cannon' && cannonState(rs, u) !== 'ready') { if (o.kind !== 'attack') u.order = null; return; }
+    if (o.kind === 'attack') {
+      var T = parseTarget(rs, o.target), tp = targetPoint(rs, side, T);
+      if (shootsOrder(rs, u)) {
+        // close in to firing range (in range: it fired in step 1, or waits for its reload)
+        if (shotOdds(rs, u.id, T).inRange) return;
+        walk(rs, u, tp, { tp: tp, targetId: o.target, reach: weaponKnob(u).range - 10, budget: paceOf(rs, u) }, out);
+        return;
+      }
+      if (carrying(u) || u.acted || !mobile(u)) return;
+      walk(rs, u, tp, { tp: tp, targetId: o.target, budget: paceOf(rs, u) }, out);
+      if (dist(u, tp) <= X.CONTACT) queue.push({ id: u.id, target: o.target, src: 'order' });
+      return;
+    }
+    var od = orderDest(rs, u); if (!od) { u.order = null; return; }
+    var w = walk(rs, u, od.dest, { budget: paceOf(rs, u) }, out);
+    var kind0 = o.kind;
+    if (w.unload) unloadUnit(rs, u, out);
+    if (!u.order || u.order.kind !== kind0) return;
+    if (kind0 === 'loop' && dist(w.to, od.dest) <= 10) u.order = null;
+    // a move order that got there (or can get no further: a wall / an enemy's zone of control) holds the spot HOLD.turns turns
+    if (kind0 === 'move' && (dist(w.to, od.dest) <= 10 || (!w.moved && (w.stop === 'zoc' || w.stop === 'wall')))) {
+      arrived[u.uid] = 1;
+      if (rs.rt) {
+        u.order.holdMs = (K().HOLD || {}).ms != null ? K().HOLD.ms : 8000;
+        ev(rs, out, { t: 'hold', id: u.id, leftMs: u.order.holdMs, arrived: true });
+      } else {
+        u.order.hold = (K().HOLD || {}).turns != null ? K().HOLD.turns : 4;
+        ev(rs, out, { t: 'hold', id: u.id, left: u.order.hold, arrived: true });
+      }
+    }
+  }
+  /** what an idle unit does this turn (pure): { kind: 'fire' | 'shoot' | 'fight' | 'march', target } or null */
+  function autoAction(rs, u) {
+    if (!onField(u) || fresh(rs, u) || u.type === 'gunner' || u.order) return null;
+    if (weapon(u)) {
+      if (firedNow(rs, u)) return null;
+      var s = autoShot(rs, u);
+      if (s) return { kind: u.type === 'cannon' ? 'fire' : 'shoot', target: s.target };
+      if (u.type === 'cannon') return null;
+      // ADDENDUM 22: an archer with an enemy in range waits for its reload where it stands (no marching past the foe)
+      if (rs.rt) { var s2 = autoShot(rs, u, true); if (s2) return { kind: 'aim', target: s2.target }; }
+    }
+    if (carrying(u)) return null;
+    var e = nearestFoe(rs, u, aggroOf(rs, u));
+    if (e) return { kind: 'fight', target: e.id };
+    var t = marchTarget(rs, u);
+    return t ? { kind: 'march', target: t } : null;
+  }
+  /** autoPlan(rs, side) → [{ id, kind: 'march' | 'shoot' | 'fire' | 'fight', target, to? }]: what the idle units of `side` would
+   *  do at its next endTurn (a preview on the current positions; to = where this turn's walk ends) */
+  function autoPlan(rs, side) {
+    side = side || rs.side;
+    var out = [];
+    if (rs.over || rs.phase === 'deploy' || !rs.auto) return out;
+    rs.units.forEach(function (u) {
+      if (u.side !== side) return;
+      var a = autoAction(rs, u);
+      if (!a) return;
+      var r = { id: u.id, kind: a.kind, target: a.target };
+      if (a.kind === 'fight' || a.kind === 'march') {
+        var tp = targetPoint(rs, side, a.target), w = simWalk(rs, u, tp, { tp: tp, targetId: a.target, budget: paceOf(rs, u) });
+        r.to = pt(w.to.x, w.to.y);
+      }
+      out.push(r);
+    });
+    return out;
+  }
+  /** reach(rs, id) → the tile-cell centres ({ x: 50k, y: 25 + 50j }) unit `id` can walk to THIS turn (forts / zones of control
+   *  respected like walkPreview; a group's pace). [] for a gunner, a fresh unit or a cannon that cannot move. */
+  function reach(rs, id) {
+    var u = unit(rs, id);
+    if (!u || !onField(u) || u.type === 'gunner' || fresh(rs, u) || rs.phase === 'deploy') return [];
+    if (u.type === 'cannon' && cannonState(rs, u) !== 'ready') return [];
+    var m = paceOf(rs, u), D = DP(), W = K().FIELD.w, H = K().FIELD.h, out = [];
+    if (rs.rt) m = m / moveBudget(rs, u) * previewBudget(rs, u);   // ADDENDUM 22: ~previewMs of travel (a soft radius)
+    for (var y = D.cell / 2; y < H; y += D.cell) {
+      if (Math.abs(y - u.y) > m + 0.5) continue;
+      for (var x = D.cell; x <= W - D.cell; x += D.cell) {
+        var c = pt(x, y);
+        if (dist(u, c) > m + 0.5) continue;
+        var w = simWalk(rs, u, c, { budget: m });
+        if (w.stop === 'dest') out.push(c);
+      }
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- ADDENDUM 22: real time
+  /* tick(rs, ms): the battle advances by ms in fixed TIME.stepMs steps (the remainder carries in rs.acc). Each step: t += step,
+   * round = 1 + floor(t / roundMs) (for the round-based stats / knobs), elixir += ELIXIR.perSec × step (capped, both sides),
+   * the fight cooldowns that ran out end (acted / helped), then each side resolves (resolveSide: fire → moves → fights → hold
+   * → loads; the order of the two sides alternates step by step), then the wipe check and the battle-time safety cap. */
+  function doTick(rs, ms, out) {
+    if (!rs.rt) { rs.rt = true; rs.t = rs.t || 0; rs.acc = 0; rs.stepN = rs.stepN || 0; }
+    var step = TM().stepMs;
+    rs.acc = (rs.acc || 0) + ms;
+    while (rs.acc >= step - 1e-9 && !rs.over) { rs.acc -= step; stepOnce(rs, out); }
+    if (rs.acc < 1e-9) rs.acc = 0;
+  }
+  function stepOnce(rs, out) {
+    var X = K(), T = TM(), step = T.stepMs;
+    rs.t += step; rs.stepN++; rs.ply = rs.stepN;
+    rs.round = 1 + Math.floor(rs.t / T.roundMs);
+    var E = X.ELIXIR, add = (E.perSec || 0) * step / 1000;
+    SIDES.forEach(function (s) { rs.elixir[s] = Math.min(E.cap, Math.round((rs.elixir[s] + add) * 1000) / 1000); });
+    rs.units.forEach(function (u) {
+      if (u.acted && !(u.actT > rs.t)) u.acted = false;
+      if (u.helped && !(u.helpT > rs.t)) u.helped = false;
+    });
+    // which side resolves first this step: a seeded coin per step (a plain alternation would beat in time with the units' walk
+    // periods and hand one seat the first strike)
+    var order = RNG().hash32((rs.diceSeed ^ 0x51DE) >>> 0, rs.stepN, 7) & 1 ? ['p1', 'p2'] : ['p2', 'p1'];
+    for (var i = 0; i < 2 && !rs.over; i++) resolveSide(rs, order[i], out);
+    rs.cmd = [];
+    if (!rs.over) wipeCheck(rs, out);
+    if (!rs.over && rs.t >= T.capMs) decidePoints(rs, 'limit', out);
+  }
+  /** step(rs, ms) → events: apply(rs, { kind: 'tick', ms }) */
+  function stepApi(rs, ms) { return apply(rs, { kind: 'tick', ms: ms == null ? TM().stepMs : ms }).events; }
+
+  // ---------------------------------------------------------------- end of turn
+  function endTurn(rs, out) {
+    if (rs.rt) return;                                   // ADDENDUM 22: no turns in real time (harmless for old callers)
+    var side = rs.side, X = K();
+    resolveSide(rs, side, out);
+    if (rs.over) return;
+    switchSide(rs, side, out);
+  }
+  /** one side's resolution (a turn's endTurn, or one real-time step of that side): fire → moves → fights → hold → loads */
+  function resolveSide(rs, side, out) {
+    var X = K(), queue = [], arrived = {};
+    // 0. attack orders whose target is gone clear (→ auto-march)
+    rs.units.forEach(function (u) {
+      if (u.side !== side || !u.order || u.order.kind !== 'attack' || orderLive(rs, u)) return;
+      u.order = null; ev(rs, out, { t: 'order', id: u.id, order: null });
+    });
+    // 1. ranged fire (uid order): ordered weapons at their target in range; idle / holding weapons at their best target
+    rs.units.slice().forEach(function (w) {
+      if (rs.over || w.side !== side || !unit(rs, w.id) || !weapon(w)) return;
+      var tgt = null;
+      if (w.order && w.order.kind === 'attack') {
+        if (shootsOrder(rs, w) && canShootNow(rs, w) && shotOdds(rs, w.id, w.order.target).inRange) tgt = w.order.target;
+      } else if (rs.auto && (!w.order || holding(w))) { var b = autoShot(rs, w); if (b) tgt = b.target; }
+      if (tgt && !fireWhy(rs, side, w.id, tgt)) doFire(rs, side, w.id, tgt, out, autoQ(rs, side), true);
+    });
+    if (!rs.over) wipeCheck(rs, out);
+    if (rs.over) return;
+    // 2. moves, uid order
+    rs.units.slice().forEach(function (u) {
+      if (u.side !== side || !unit(rs, u.id) || !onField(u) || u.type === 'gunner') return;
+      if (weapon(u) && firedNow(rs, u)) return;                      // it fired: no walk this turn / step
+      // a target felled by this turn's fire: the order clears and the unit marches on
+      if (u.order && u.order.kind === 'attack' && !orderLive(rs, u)) { u.order = null; ev(rs, out, { t: 'order', id: u.id, order: null }); }
+      if (u.order && holding(u)) {
+        // holding: stands its ground and fights an enemy in contact
+        if (rs.auto && mobile(u) && !carrying(u)) { var e = nearestFoe(rs, u, X.CONTACT); if (e) queue.push({ id: u.id, target: e.id, src: 'auto' }); }
+        return;
+      }
+      if (u.order) { stepOrder(rs, u, queue, arrived, out); return; }
+      if (!rs.auto || fresh(rs, u) || !mobile(u)) return;
+      if (carrying(u)) { u.order = homeOrder(u, null); stepOrder(rs, u, queue, arrived, out); return; }
+      var a = autoAction(rs, u);
+      if (!a || (a.kind !== 'fight' && a.kind !== 'march')) return;
+      var tp = targetPoint(rs, side, a.target);
+      walk(rs, u, tp, { tp: tp, targetId: a.target, budget: paceOf(rs, u), auto: true }, out);
+      if (dist(u, tp) <= X.CONTACT) queue.push({ id: u.id, target: a.target, src: 'auto' });
     });
     pickups(rs, side, out);
-    // 2. fights: this turn's commands in input order, then standing attack orders in uid order
-    var done = {};
-    var queue = [];
-    rs.cmd.forEach(function (c) { queue.push(c); });
-    rs.units.forEach(function (u) { if (u.side === side && u.order && u.order.kind === 'attack') queue.push({ id: u.id, target: u.order.target, standing: true }); });
-    for (var i = 0; i < queue.length && !rs.over; i++) {
-      var c = queue[i], a = unit(rs, c.id);
+    // 3. fights: this turn's attack commands in input order, then the order / auto fights the moves queued (uid order)
+    var done = {}, list = [];
+    rs.cmd.forEach(function (c) { list.push({ id: c.id, target: c.target, src: 'order' }); });
+    queue.forEach(function (c) { list.push(c); });
+    for (var i = 0; i < list.length && !rs.over; i++) {
+      var c = list[i], a = unit(rs, c.id);
       if (!a || done[a.uid] || a.side !== side) continue;
-      if (!a.order || a.order.kind !== 'attack' || a.order.target !== c.target) continue;
+      if (c.src === 'order' && (!a.order || a.order.kind !== 'attack' || a.order.target !== c.target)) continue;
+      if (c.src === 'auto' && a.order && !holding(a)) continue;
+      var T = parseTarget(rs, c.target), tOk = T && attackTargetOk(rs, side, T);
+      if (!tOk) { if (c.src === 'order') { a.order = null; ev(rs, out, { t: 'order', id: a.id, order: null }); } continue; }
+      if (a.acted || carrying(a) || !mobile(a) || dist(a, targetPoint(rs, side, T)) > X.CONTACT) continue;
       done[a.uid] = 1;
-      var T = parseTarget(rs, c.target);
-      var legal = T && attackTargetOk(rs, side, T) && !a.acted && !carrying(a) && mobile(a);
-      var tp = T ? targetPoint(rs, side, T) : null;
-      if (!legal || dist(a, tp) > X.CONTACT) {
-        if (!legal || T.kind === 'unit') a.order = null;
-        continue;
-      }
       resolveFight(rs, a, c.target, out);
-      var a2 = unit(rs, c.id); if (a2 && a2.side === side) a2.order = null;
+      var a2 = unit(rs, c.id);
+      if (a2 && a2.side === side && a2.order && a2.order.kind === 'attack' && !orderLive(rs, a2)) { a2.order = null; ev(rs, out, { t: 'order', id: a2.id, order: null }); }
     }
     if (!rs.over) wipeCheck(rs, out);
     if (rs.over) return;
-    // 3. loads and pickups; carriers standing in the own band unload
+    // 4. hold countdown (not the units that arrived this turn / step): at 0 the order clears and the march resumes
+    rs.units.forEach(function (u) {
+      if (u.side !== side || !holding(u) || arrived[u.uid]) return;
+      if (u.order.holdMs != null) {
+        // real time: −stepMs each step; a hold event at every whole second left and at 0
+        var h0 = u.order.holdMs, h1 = Math.max(0, h0 - TM().stepMs);
+        u.order.holdMs = h1;
+        if (h1 <= 0 || Math.floor((h1 - 1) / 1000) !== Math.floor((h0 - 1) / 1000)) ev(rs, out, { t: 'hold', id: u.id, leftMs: h1 });
+        if (h1 <= 0) { u.order = null; ev(rs, out, { t: 'order', id: u.id, order: null }); }
+        return;
+      }
+      u.order.hold = Math.max(0, u.order.hold - 1);
+      ev(rs, out, { t: 'hold', id: u.id, left: u.order.hold });
+      if (u.order.hold <= 0) { u.order = null; ev(rs, out, { t: 'order', id: u.id, order: null }); }
+    });
+    // 5. loads and pickups; carriers standing in the own band unload
     loads(rs, side, out);
     pickups(rs, side, out);
     rs.units.forEach(function (u) { if (u.side === side && carrying(u) && inBand(side, u)) unloadUnit(rs, u, out); });
-    // 4. over checks (the Camp is checked in fights and shots)
-    // 5. side switch
+  }
+  function switchSide(rs, side, out) {
+    var X = K();
+    // side switch
     ev(rs, out, { t: 'turnEnd', side: side, round: rs.round });
     var next = other(side), lastPly = rs.ply;
     if (next === 'p1') {
@@ -1692,8 +2123,8 @@
     return u && u.side === side ? u : null;
   }
   function setAt(rs, u, c, out) {
-    u.placed = true; u.x = c.x; u.y = c.y;
-    ev(rs, out, { t: 'place', side: u.side, id: u.id, x: c.x, y: c.y });
+    u.placed = true; u.x = c.x; u.y = c.y; u.wing = laneOf(c.x);   // ADDENDUM 21: where it is placed decides its lane
+    ev(rs, out, { t: 'place', side: u.side, id: u.id, x: c.x, y: c.y, lane: u.wing });
   }
   function toHand(rs, u, out) {
     if (u.placed === false) return;
@@ -1733,6 +2164,9 @@
     if (input.kind !== 'begin' && SIDES.indexOf(input.side) < 0) return 'unknown';
     if (input.kind === 'place') return placeWhy(rs, input);
     if (input.kind === 'unplace') return deployUnit(rs, input.side, input.id) ? null : 'unknown';
+    // ADDENDUM 21: no deploy clock — the battle starts only once the player's whole starting army is on the field (force: the
+    // sims / AI-only games, which auto-place what is left)
+    if (input.kind === 'begin' && !input.force && handLeft(rs, 'p1') > 0) return 'hand';
     return null;
   }
   function doPlace(rs, input, out) {
@@ -1773,7 +2207,8 @@
     var units = { p1: [], p2: [] };
     rs.units.forEach(function (u) { delete u.placed; units[u.side].push({ id: u.id, x: u.x, y: u.y }); });
     rs.phase = 'plan'; rs.round = 1; rs.side = 'p1'; rs.ply = 0;
-    ev(rs, out, { t: 'deployed', units: units });
+    if (rs.cfg.rt !== false) { rs.rt = true; rs.t = 0; rs.acc = 0; rs.stepN = 0; }   // ADDENDUM 22: the battle runs in real time
+    ev(rs, out, { t: 'deployed', units: units, rt: !!rs.rt });
   }
   function deployApply(rs, input) {
     var out = [], res = { ok: true, why: null, events: out };
@@ -1793,7 +2228,8 @@
   }
   function unplace(rs, side, key) { var r = apply(rs, { kind: 'unplace', side: side, id: resolveId(side, key) }); return { ok: r.ok, why: r.why || null, events: r.events }; }
   function autoDeploy(rs, side) { return apply(rs, { kind: 'autoDeploy', side: side }).events; }
-  function beginBattle(rs) { return apply(rs, { kind: 'begin', side: 'p1' }).events; }
+  function beginBattle(rs, force) { return apply(rs, force ? { kind: 'begin', side: 'p1', force: true } : { kind: 'begin', side: 'p1' }).events; }
+  function handLeft(rs, side) { var n = 0; rs.units.forEach(function (u) { if (u.side === side && u.placed === false) n++; }); return n; }
   function hand(rs, side) {
     var h = { horse: 0, archer: 0, foot: 0, grenadier: 0, cannon: 0 };
     rs.units.forEach(function (u) { if (u.side === side && u.placed === false && h[u.type] != null) h[u.type]++; });
@@ -1823,8 +2259,9 @@
     var out = [], side = u.side;
     function add(t) {
       var T = parseTarget(rs, t); if (!attackTargetOk(rs, side, T)) return;
-      var p = targetPoint(rs, side, T), w = simWalk(rs, u, p, { tp: p, targetId: t });
-      out.push({ target: t, x: p.x, y: p.y, kind: T.kind, reachable: w.stop === 'arrive', turns: turnsFor(u, pathLen(pathFrom(rs, u, p)) - K().CONTACT) });
+      var p = targetPoint(rs, side, T), w = simWalk(rs, u, p, rs.rt ? { tp: p, targetId: t, budget: previewBudget(rs, u) } : { tp: p, targetId: t });
+      var L2 = pathLen(pathFrom(rs, u, p)) - K().CONTACT;
+      out.push({ target: t, x: p.x, y: p.y, kind: T.kind, reachable: w.stop === 'arrive', turns: turnsFor(u, L2), secs: secsFor(u, L2) });
     }
     rs.units.forEach(function (e) { if (e.side !== side && onField(e)) add(e.id); });
     rs.islands.forEach(function (isl) { add('gate:' + isl.id); });
@@ -1853,9 +2290,9 @@
   function hash(rs) {
     var units = rs.units.slice().sort(function (a, b) { return a.uid - b.uid; }).map(function (u) {
       return [u.uid, u.id, u.side, u.type, u.wing, u.slot, u.x, u.y, u.hp, u.gold, u.order ? JSON.stringify(u.order) : '', u.firedRound, u.spawnRound,
-        u.gunners ? u.gunners.join('|') : '', u.cannon || '', u.art || ''].join(',');
+        u.gunners ? u.gunners.join('|') : '', u.cannon || '', u.art || '', u.group || ''].join(',');
     });
-    var str = JSON.stringify([rs.round, rs.side, rs.k, rs.purse, rs.banked, rs.elixir, [rs.camps.p1.hp, rs.camps.p2.hp],
+    var str = JSON.stringify([rs.round, rs.side, rs.k, rs.rt ? rs.t : 0, rs.purse, rs.banked, rs.elixir, [rs.camps.p1.hp, rs.camps.p2.hp],
       rs.islands.map(function (i) { return [i.id, i.gold, i.owner, i.guards.p1, i.guards.p2, i.hp, i.rubble ? 1 : 0]; }), rs.sacks, units, rs.over ? [rs.over.winner, rs.over.reason] : null]);
     var h = 0x811C9DC5 >>> 0;
     for (var i = 0; i < str.length; i++) h = RNG().hash32(h, str.charCodeAt(i), i & 0xFFFF);
@@ -1887,11 +2324,18 @@
     score: score, timeUp: timeUp, passTurn: passTurn, onField: onField, broken: broken, snapCell: snapCell,
     // ADDENDUM 20: HP model, accuracy, forts
     hpMax: hpMax, dmgPts: dmgPts, hitsToKill: hitsToKill, accuracy: accuracy, curveAt: curveAt, blocker: blocker,
+    // ADDENDUM 21: lanes, auto-march, persistent orders, groups
+    step: stepApi, secsFor: secsFor, TIME: TM,
+    laneOf: laneOf, reach: reach, holdLeft: holdLeft, autoPlan: autoPlan, autoShot: function (rs, id) { return autoShot(rs, typeof id === 'string' ? unit(rs, id) : id); },
+    marchTarget: function (rs, id) { var u = typeof id === 'string' ? unit(rs, id) : id; return u ? marchTarget(rs, u) : null; },
+    paceOf: function (rs, id) { var u = typeof id === 'string' ? unit(rs, id) : id; return u ? paceOf(rs, u) : 0; },
+    holding: function (u) { return holding(u); }, LANE_FORT: LANE_FORT,
     shotBlocker: function (rs, cid, target) { var c = unit(rs, cid), T = typeof target === 'string' ? parseTarget(rs, target) : target; return c && T ? shotBlocker(rs, c, T, targetPoint(rs, c.side, T)) : null; },
     _: { resOf: resOf, loserHits: loserHits, simWalk: simWalk, settle: settle, participants: participants, forces: forces, parseTarget: parseTarget,
       holders: holders, musterPoints: musterPoints, leadOf: leadOf, pushOut: pushOut, homeOrder: homeOrder, greedyMarks: greedyMarks,
       orderUnits: orderUnits, wreck: wreck, wreckCannon: wreckCannon, kin: kin, generalFall: generalFall, wipeCheck: wipeCheck,
-      decidePoints: decidePoints, moraleFight: moraleFight, moraleShot: moraleShot, occupant: occupant, gunnerCell: gunnerCell }
+      decidePoints: decidePoints, moraleFight: moraleFight, moraleShot: moraleShot, occupant: occupant, gunnerCell: gunnerCell,
+      autoAction: autoAction, orderTargetOk: orderTargetOk, normTarget: normTarget, nearestFoe: nearestFoe, canShootNow: canShootNow }
   };
   return { treasure: API };
 });

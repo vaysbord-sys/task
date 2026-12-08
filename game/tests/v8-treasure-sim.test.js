@@ -16,16 +16,18 @@ test('veteran mirror (40 seeds): finishes on the clock, no rejects, decisive, ec
   const r = S.sim(40, 'veteran', 'veteran', 1);
   assert.equal(r.rejects, 0);
   assert.equal(r.unfinished, 0);
-  assert.ok(r.rounds.max <= D.TURNS.clock + 1, 'max rounds ' + r.rounds.max);
+  // ADDENDUM 22: real time — no match runs past the 5:00 clock (TIME.clockMs of battle time)
+  assert.ok(r.secs.max <= D.TIME.clockMs / 1000 + 1, 'max seconds ' + r.secs.max);
   assert.equal(r.ends.limit, 0, 'the safety cap never bites');
   assert.ok(r.ends.time + r.ends.wipe + r.ends.rout + r.ends.draw === 100, 'only clock / wipe-out / rout endings ' + JSON.stringify(r.ends));
   assert.ok(r.ends.draw <= 10, 'draws ' + r.ends.draw);
   assert.ok(r.p1ShareDecisive >= 30 && r.p1ShareDecisive <= 70, 'P1 share ' + r.p1ShareDecisive);
-  assert.ok(r.fights.median >= 4 && r.fights.median <= 36, 'fights ' + r.fights.median);
+  assert.ok(r.fights.median >= 4 && r.fights.median <= 200, 'fights ' + r.fights.median);   // real time: many short engagements
   assert.ok(r.goldBy12.pct >= 60, 'gold by 12 ' + r.goldBy12.pct);
   assert.ok(r.aiMs.max < 100, 'AI ms ' + r.aiMs.max);
   assert.ok(r.bounty.p1 >= 3 && r.bounty.p2 >= 3, 'kill bounty ' + JSON.stringify(r.bounty));
-  assert.ok(r.elixirBuys.p1 <= 4 && r.elixirBuys.p2 <= 4, 'elixir buys are rare ' + JSON.stringify(r.elixirBuys));
+  // ADDENDUM 22: elixir fills every second (ELIXIR.perSec), so elixir cards are a steady part of the play
+  assert.ok(r.elixirBuys.p1 >= 3 && r.elixirBuys.p2 >= 3, 'elixir buys ' + JSON.stringify(r.elixirBuys));
   assert.ok(r.figuresOnField.max <= 52, 'figures ' + r.figuresOnField.max);
   assert.ok(r.generalFall.any >= 0 && r.generalFall.any <= 100);
 });

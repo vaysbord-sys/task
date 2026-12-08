@@ -13,7 +13,14 @@
  * Jobs per mobile unit, greedy by utility: STRIKE (an attack that passes the level's rule), HAUL (carriers keep their home order),
  * DEFEND (enemies near the own Camp), INTERCEPT (an enemy carrier / sack within 2 turns), RAID (stage beside an island gate, then
  * strike with everyone in join range), ASSAULT (stage at the enemy Camp), HOLD big (warlord, late), SCREEN (warlord: a horse squad
- * between our carrier and the nearest enemy). Level table: contract §15 (knobs D.TREASURE_V8.AI). */
+ * between our carrier and the nearest enemy). Level table: contract §15 (knobs D.TREASURE_V8.AI).
+ * ADDENDUM 21/22 (REAL TIME): in real time (rs.rt) plan() may be called for either side at any moment; the caller calls it every
+ *   thinkMs(level) ms of battle time (AI.think: rookie 1500, veteran 1000, warlord 800). It returns buys first (each with a cell
+ *   x / y from buySpot(rs, side, type, level, rnd): rookie a random lane, otherwise the lane under the most pressure), cannon
+ *   shots, then orders (`one: true`) and groups — never endTurn. Idle units are left to the engine's auto-march; the jobs are
+ *   DEFEND, INTERCEPT, sacks, RECREW, SCREEN, LOAD, HOLD the castle, RALLY (veteran / warlord gather before pushing), WAIT (a bad
+ *   fight → hold). The assault posture waits for AI.BRAIN.assaultMs of battle time unless desperate. Every input is validated on
+ *   a clone (0 rejects). In the turn mode plan() still ends with endTurn. */
 (function (root, factory) {
   var api = factory(root.BC || (typeof require === 'function' ? requireAll() : {}));
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -57,7 +64,13 @@
     // shoot forts on purpose, a blocked line is then never taken either); fortHeld = × when enemy troops shelter in it;
     // heavyBuy = with nothing else to buy, a grenadier instead of a rider while fewer than this many stand (0 = off). Play-tests:
     // with 0 a foot-only / grenadier-only buyer beat the veteran (50 / 61 %) — riders (power 1 at a gate) were the wrong buy
-    vGren: 1.5, grenShot: 1.2, grenKeep: 2, grenNeed: 1.1, heavyBuy: 3, fortShot: 0.12, fortHeld: 2.5
+    vGren: 1.5, grenShot: 1.2, grenKeep: 2, grenNeed: 1.1, heavyBuy: 3, fortShot: 0.12, fortHeld: 2.5,
+    // ADDENDUM 21 (auto-march): holdFort = units that garrison the own castle; waitWin = an idle unit whose automatic charge wins
+    // less often than this (and loses on EV) holds its ground instead (0 = off); groupLane = group each lane's idle melee units
+    holdFort: { rookie: 0, veteran: 1, warlord: 1 }, waitWin: 0.35, groupLane: { rookie: 0, veteran: 0, warlord: 1 },
+    // ADDENDUM 22 (real time): rally = gather reinforcements at home while our army power < rally × the enemy's; rallyN = how many
+    // gathered in one lane release the push; rallyY = the rally row (distance from the own edge)
+    rally: { rookie: 0, veteran: 0.8, warlord: 0.9 }, rallyN: 3, rallyY: 220, assaultMs: 150000
   };
   /** a weight that may be given per level ({ rookie, veteran, warlord }) or as one number */
   function lv(v, level) { return v && typeof v === 'object' ? (v[level] || 0) : (v || 0); }
@@ -149,6 +162,8 @@
     var assaultR = (A.assaultRound && A.assaultRound[level]) || w.assaultRound[level];
     var desp = level !== 'rookie' && desperate(rs, side);
     var assault = level !== 'rookie' && (desp || rs.round >= assaultR || loot <= w.goldDone || (rs.round >= 6 && myVal >= w.assaultValue * foeVal));
+    // ADDENDUM 22: in real time the assault posture opens only after assaultMs of battle time (rounds are 16 s of battle time)
+    if (rs.rt && !desp) assault = level !== 'rookie' && rs.t >= w.assaultMs && myVal >= w.assaultValue * foeVal;
     return { assault: assault, desperate: desp, loot: loot, myVal: myVal, foeVal: foeVal };
   }
 
@@ -157,16 +172,19 @@
     level = lvl(level);
     var R = BC.rng, A = AI();
     var out = [];
-    if (rs.over || rs.side !== side || rs.phase === 'deploy') return out;
-    var rnd = R.mulberry32(R.hash32(rs.aiSeed >>> 0, rs.ply, 7));
+    if (rs.over || (rs.side !== side && !rs.rt) || rs.phase === 'deploy') return out;
+    // ADDENDUM 22: in real time both sides think at any step — the side joins the noise seed
+    var rnd = R.mulberry32(R.hash32(rs.aiSeed >>> 0, rs.ply, rs.rt ? (side === 'p1' ? 71 : 72) : 7));
     var noise = A.noise[level] || 0;
     function jitter(v) { return noise ? v * (1 + noise * (2 * rnd() - 1)) : v; }
     var sim = TR().clone(rs);
     sim.diceSeed = 0; // never used: shots are only marked on the clone, the AI never sees a roll before it happens
     function push(inp) {
       inp = Object.assign({ side: side }, inp);
+      // ADDENDUM 22: a card is dropped on a cell of the own deploy zone (the lane it will march up)
+      if (inp.kind === 'buy' && sim.rt && inp.x == null) { var bc = buySpot(sim, side, inp.unit, level, rnd); inp.x = bc.x; inp.y = bc.y; }
       if (TR().check(sim, inp)) return false;
-      if (inp.kind === 'fire') { var c = TR().unit(sim, inp.cannon); c.firedRound = sim.round; c.order = null; }
+      if (inp.kind === 'fire') { var c = TR().unit(sim, inp.cannon); c.firedRound = sim.round; c.firedT = sim.t; }
       else TR().apply(sim, inp);
       out.push(inp);
       return true;
@@ -188,20 +206,46 @@
     var busy = {};
     strikes.forEach(function (s) {
       if (risky[s.target]) return;
-      var hold = holdSet(sim, side, level, s);
-      if (TR().unit(sim, s.id) && push({ kind: 'attack', id: s.id, target: s.target })) {
+      var hold = holdSet(sim, side, level, s), su = TR().unit(sim, s.id);
+      var same = su && su.order && su.order.kind === 'attack' && su.order.target === s.target && sim.rt;
+      if (su && (same || push({ kind: 'attack', id: s.id, target: s.target }))) {
         busy[s.id] = 1;
+        // ADDENDUM 21: the joiners the odds need go for the same target (they close in before the fights and join it)
         hold.forEach(function (j) {
           if (busy[j]) return;
           busy[j] = 1;
           var ju = TR().unit(sim, j);
-          if (ju && ju.order && ju.order.kind !== 'home' && ju.order.kind !== 'loop') push({ kind: 'stop', ids: [j] });
+          if (ju && !(ju.order && ju.order.kind === 'attack' && ju.order.target === s.target)) push({ kind: 'attack', id: j, target: s.target });
         });
       }
     });
-    moves(sim, side, level, busy, push, jitter, pos);
-    out.push({ kind: 'endTurn', side: side });
+    moves(sim, side, level, busy, push, jitter, pos, risky);
+    if (!rs.rt) out.push({ kind: 'endTurn', side: side });
     return out;
+  }
+  /** ADDENDUM 22: the battle-time interval (ms) between two plans of a level (the UI / sim call plan that often) */
+  function thinkMs(level) { var T = AI().think || {}; return T[lvl(level)] || 1000; }
+  /** ADDENDUM 22: where a bought card goes — the lane under the most pressure (enemy power in it, double in our half, minus our
+   *  own power there; rookie: a random lane), on the front row of the own zone (archers / cannons one row back) */
+  function buySpot(rs, side, type, level, rnd) {
+    var LN = K().LANES || { L: 100, C: 300, R: 500 }, lanes = ['L', 'C', 'R'], H = K().FIELD.h, lane;
+    if (level === 'rookie') lane = lanes[Math.floor(rnd() * 3) % 3];
+    else {
+      var pr = { L: 0, C: 0, R: 0 };
+      rs.units.forEach(function (u) {
+        if (!TR().onField(u) || !TR().mobile(u)) return;
+        var l = TR().laneOf(u.x), pw = TR().power(u, true);
+        if (u.side === side) pr[l] -= pw;
+        else pr[l] += pw * (Math.abs(u.y - rs.camps[side].y) < H / 2 ? 2 : 1);
+      });
+      if (type === 'cannon') { pr.C = -Infinity; }
+      lane = 'C';
+      lanes.forEach(function (l) { if (pr[l] > pr[lane] + 1e-9) lane = l; });
+      if (type === 'cannon' && lane === 'C') lane = 'L';
+    }
+    var row = type === 'archer' || type === 'cannon' ? 75 : 125;
+    var x = type === 'cannon' ? (lane === 'L' ? 50 : 550) : LN[lane];
+    return { x: x, y: side === 'p2' ? H - row : row };
   }
 
   /** a release quality q for one shot: uniform in AI.aim[level] = [lo, hi] (rounded to 0.01 so logs stay readable) */
@@ -491,16 +535,23 @@
     var p = pt(tp.x + lat, tp.y - fwd(side) * back);
     return TR()._.pushOut(rs, side, pt(Math.max(30, Math.min(570, p.x)), Math.max(20, Math.min(980, p.y))));
   }
-  function moves(rs, side, level, busy, push, jitter, pos) {
+  /* ADDENDUM 21: idle units march up their lanes by themselves (BC.treasure auto-march), so the AI only gives orders where they
+   * beat the march: DEFEND the Camp (move + hold), INTERCEPT an enemy carrier (a persistent attack) or a sack, RECREW a gun,
+   * SCREEN a carrier (warlord), LOAD an own fort's gold, HOLD the castle (holdFort units), WAIT (veteran / warlord: an idle unit
+   * whose automatic charge would be a bad fight holds its ground instead), GROUP each lane's idle melee units (groupLane) so they
+   * arrive together. Every other own order (a move / an attack no job asks for any more) is stopped → the unit marches on. */
+  function moves(rs, side, level, busy, push, jitter, pos, risky) {
     var w = W(), X = K(), foe = other(side);
+    risky = risky || {};
+    void jitter; void pos;
     var free = rs.units.filter(function (u) { return u.side === side && TR().mobile(u) && !busy[u.id] && !TR().fresh(rs, u); });
     var carriers = free.filter(function (u) { return TR().carrying(u); });
     var idle = free.filter(function (u) { return !TR().carrying(u); });
     var assign = {};
-    var camp = rs.camps[side], foeCamp = rs.camps[foe];
+    var camp = rs.camps[side];
     var foeCarriers = rs.units.filter(function (u) { return u.side === foe && u.gold > 0; });
-    var assault = pos.assault;
     function take(u, to, tag) { if (assign[u.id]) return false; assign[u.id] = { to: to, tag: tag || 'hold' }; return true; }
+    function chase(u, target, tag) { if (assign[u.id]) return false; assign[u.id] = { target: target, tag: tag || 'attack' }; return true; }
     function nearest(list, p, n, filter) {
       return list.filter(function (u) { return !assign[u.id] && (!filter || filter(u)); }).sort(function (a, b) { return dist(a, p) - dist(b, p) || a.uid - b.uid; }).slice(0, n);
     }
@@ -515,11 +566,15 @@
       var sl = arcSlots(rs, foe, camp, picked.length, 70); // the arc opens toward the enemy
       picked.sort(function (a, b) { return a.x - b.x; }).forEach(function (u, j) { take(u, sl[j], 'defend'); });
     }
-    // INTERCEPT enemy carriers and sacks within 2 turns (horses first)
-    foeCarriers.concat(rs.sacks.map(function (s) { return { id: s.id, x: s.x, y: s.y, sack: true }; })).forEach(function (c) {
-      var target = c.sack ? c : predict(rs, c);
-      nearest(idle, target, c.sack ? 1 : 2, function (u) { return dist(u, target) - X.CONTACT <= X.MOVE[u.type] * w.interceptTurns; })
-        .forEach(function (h) { take(h, pt(target.x, target.y), 'intercept'); });
+    // INTERCEPT enemy carriers (a persistent attack: the chase goes on until the carrier falls) and sacks within reach
+    foeCarriers.forEach(function (c) {
+      if (risky[c.id]) return;          // a shot may fell it first: no order on a target that can be gone
+      nearest(idle, c, 2, function (u) { return dist(u, c) - X.CONTACT <= X.MOVE[u.type] * (w.interceptTurns + 1); })
+        .forEach(function (h) { chase(h, c.id, 'intercept'); });
+    });
+    rs.sacks.forEach(function (s) {
+      nearest(idle, s, 1, function (u) { return TR().capacity(u) > 0 && dist(u, s) - X.CONTACT <= X.MOVE[u.type] * w.interceptTurns; })
+        .forEach(function (h) { take(h, pt(s.x, s.y), 'sack'); });
     });
     // RECREW: a cannon that lost a gunner calls the nearest foot unit to the free place beside the barrel
     rs.units.forEach(function (c) {
@@ -530,73 +585,81 @@
       nearest(idle, c, 1, function (u) { return u.type === 'foot' && dist(u, c) - X.CONTACT <= X.MOVE.foot * w.recrewTurns; })
         .forEach(function (u) { take(u, pt(spot.x, c.y + (side === 'p1' ? 40 : -40)), 'recrew'); });
     });
-    // (ADDENDUM 19: no late castle hold — the castle no longer decides the end, points do)
-    var big = TR().island(rs, 'big');
     // SCREEN (warlord): a horse squad between our carrier and the nearest enemy
     if (level === 'warlord') {
       carriers.forEach(function (c) {
         var en = rs.units.filter(function (e) { return e.side === foe && TR().mobile(e); }).sort(function (a, b) { return dist(a, c) - dist(b, c); })[0];
         if (!en || dist(en, c) > w.screenR) return;
         var mid = pt((c.x + en.x) / 2, (c.y + en.y) / 2);
-        nearest(idle, mid, 1, function (u) { return u.type === 'horse'; }).forEach(function (h) { take(h, mid); });
+        nearest(idle, mid, 1, function (u) { return u.type === 'horse'; }).forEach(function (h) { take(h, mid, 'screen'); });
       });
     }
-    // LOAD: own islands with gold get a fast squad inside
+    // LOAD: own islands with gold get a carrier inside
     rs.islands.forEach(function (isl) {
       if (isl.owner !== side || isl.gold <= 0) return;
-      if (rs.units.some(function (u) { return u.side === side && TR().mobile(u) && TR().islandAt(rs, u) === isl && !TR().carrying(u); })) return;
-      nearest(idle, isl, 1, function (u) { return u.type !== 'foot' || dist(u, isl) < 200; }).forEach(function (u) { take(u, pt(isl.yards[side].x, isl.yards[side].y), 'load'); });
+      if (rs.units.some(function (u) { return u.side === side && TR().mobile(u) && TR().islandAt(rs, u) === isl && !TR().carrying(u) && TR().capacity(u) > 0; })) return;
+      nearest(idle, isl, 1, function (u) { return TR().capacity(u) > 0 && dist(u, isl) < 260; }).forEach(function (u) { take(u, pt(isl.yards[side].x, isl.yards[side].y), 'load'); });
     });
-    // RAID / ASSAULT / HOLD: the rest goes to objectives by value over turns (the wing's own island first)
-    var objectives = [];
-    rs.islands.forEach(function (isl) {
-      if (isl.owner === side) return;
-      if (isl.gold <= 0 && isl.id !== 'big') return;
-      if (assault) return;
-      objectives.push({ kind: 'gate', id: isl.id, tp: isl.gates[side], v: islandValue(isl, w) });
-    });
-    var storm = false;
-    if (assault && foeCamp.fallen) {
-      // ADDENDUM 19: the enemy General is down (his Camp is no target any more) → hunt the rest: a wipe-out wins at once
-      var foes = rs.units.filter(function (u) { return u.side === foe && TR().onField(u); });
-      if (foes.length) {
-        var hx = 0, hy = 0; foes.forEach(function (u) { hx += u.x; hy += u.y; });
-        objectives.push({ kind: 'hunt', id: 'hunt', tp: pt(hx / foes.length, hy / foes.length), v: 14 });
-      }
-    } else if (assault) {
-      // gather at a rally point short of the enemy Camp, storm once enough power stands at or beyond it
-      var rallyY = foeCamp.y - fwd(side) * w.rallyBack, near = 0;
-      rs.units.forEach(function (u) { if (u.side === side && TR().mobile(u) && !TR().carrying(u) && fwd(side) * (u.y - rallyY) >= -w.rallyR) near += TR().power(u, false); });
-      storm = near >= w.stormPower || rs.round >= endRound() - 3 || foeCamp.hp <= 2 * TR().dmgPts('melee', 'general');
-      if (storm) objectives.push({ kind: 'camp', id: 'camp', tp: foeCamp, v: 14 + campHitsTaken(foeCamp) * 2 });
-      else objectives.push({ kind: 'rally', id: 'rally', tp: pt(foeCamp.x, rallyY), v: 14 });
+    // HOLD the castle: holdFort units (infantry / grenadiers first) garrison it while the side owns it standing
+    var big = TR().island(rs, 'big'), nHold = lv(w.holdFort, level);
+    if (nHold > 0 && big && big.owner === side && !big.rubble) {
+      var inside = idle.filter(function (u) { return !assign[u.id] && TR().islandAt(rs, u) === big && u.type !== 'archer'; }).slice(0, nHold);
+      inside.forEach(function (u) { take(u, pt(u.x, u.y), 'fort'); });
+      nearest(idle, big, nHold - inside.length, function (u) { return (u.type === 'foot' || u.type === 'grenadier') && dist(u, big) < 300; })
+        .forEach(function (u) { take(u, pt(big.yards[side].x, big.yards[side].y), 'fort'); });
     }
-    if (!objectives.length) objectives.push({ kind: 'hold', id: 'big', tp: big.gates[side], v: 3 });
-    var groups = {};
-    idle.filter(function (u) { return !assign[u.id]; }).forEach(function (u) {
-      var best = null, bv = -Infinity;
-      objectives.forEach(function (o) {
-        var d = Math.max(0, dist(u, o.tp) - X.CONTACT);
-        var v = o.v / (1 + d / X.MOVE[u.type]);
-        if (o.kind === 'gate' && wingIsland(u.wing) === o.id) v *= 1.6;
-        v = jitter(v);
-        if (v > bv) { bv = v; best = o; }
+    // RALLY (ADDENDUM 22, veteran / warlord): while our field army is weaker than the enemy's (power < rally × theirs), fresh
+    // reinforcements in our own third gather at a rally point of their lane instead of walking into the enemy one by one; they
+    // are released (→ march, grouped) once rallyN stand there or the balance is restored
+    var rallyK = lv(w.rally, level);
+    if (rallyK > 0 && rs.rt) {
+      var pw = function (s2) { var f = 0; rs.units.forEach(function (u) { if (u.side === s2 && TR().mobile(u) && TR().onField(u)) f += TR().power(u, true); }); return f; };
+      var mine = pw(side), theirs = pw(foe), H = K().FIELD.h, LN = K().LANES || { L: 100, C: 300, R: 500 };
+      if (mine < rallyK * theirs) {
+        var home = idle.filter(function (u) { return !assign[u.id] && Math.abs(u.y - camp.y) < w.rallyY + 60 && u.type !== 'archer'; });
+        ['L', 'C', 'R'].forEach(function (lane) {
+          var us = home.filter(function (u) { return u.wing === lane; });
+          if (!us.length || us.length >= w.rallyN) return;
+          us.forEach(function (u) {
+            if (TR()._.nearestFoe(rs, u, X.MOVE[u.type] + X.CONTACT)) return;   // an enemy at hand: fight it (auto)
+            take(u, pt(LN[lane] + ((u.uid % 3) - 1) * 40, side === 'p1' ? w.rallyY : H - w.rallyY), 'rally');
+          });
+        });
+      }
+    }
+    // WAIT (veteran / warlord): an idle unit whose automatic charge would be a bad fight holds its ground this turn
+    if (level !== 'rookie' && w.waitWin > 0) {
+      idle.forEach(function (u) {
+        if (assign[u.id] || u.order) return;
+        var a = TR()._.autoAction(rs, u);
+        if (!a || a.kind !== 'fight' || risky[a.target]) return;
+        var e = evalAttack(rs, u.id, a.target, level);
+        if (e && !e.ok && e.pv.win < w.waitWin && e.ev < 0) take(u, pt(u.x, u.y), 'wait');
       });
-      if (!best) return;
-      (groups[best.kind + best.id] = groups[best.kind + best.id] || { o: best, us: [] }).us.push(u);
-    });
-    Object.keys(groups).sort().forEach(function (key) {
-      var g = groups[key], o = g.o;
-      // a stable spot per unit (lateral by uid) so the group does not reshuffle every turn
-      g.us.forEach(function (u) { take(u, slotFor(rs, side, o.tp, u, o.kind === 'camp' ? w.stageCamp : o.kind === 'rally' || o.kind === 'hunt' ? 0 : w.stage), 'obj:' + o.kind); });
-    });
-    // emit orders (skip when the unit already has the same move order or already stands there)
+    }
+    // emit: orders (skip when the unit already has the same one), then stop every order no job asks for (→ auto-march)
     Object.keys(assign).sort(function (a, b) { return TR().unit(rs, a).uid - TR().unit(rs, b).uid; }).forEach(function (id) {
       var u = TR().unit(rs, id), a = assign[id];
-      if (dist(u, a.to) <= 12) { if (u.order) push({ kind: 'stop', ids: [id] }); return; }
+      if (a.target) {
+        if (u.order && u.order.kind === 'attack' && u.order.target === a.target) return;
+        if (!push({ kind: 'attack', id: id, target: a.target }) && u.order && u.order.kind === 'attack') push({ kind: 'stop', ids: [id] });
+        return;
+      }
       if (u.order && u.order.kind === 'move' && dist(u.order.to, a.to) <= 12) return;
-      push({ kind: 'order', ids: [id], to: a.to });
+      push({ kind: 'order', ids: [id], to: a.to, one: true });
     });
+    free.forEach(function (u) {
+      if (assign[u.id] || !u.order || u.order.kind === 'home' || u.order.kind === 'loop') return;
+      push({ kind: 'stop', ids: [u.id] });
+    });
+    // GROUP: each lane's idle melee units march as one group (they arrive together, at the slowest one's pace)
+    if (lv(w.groupLane, level) > 0) {
+      ['L', 'C', 'R'].forEach(function (lane) {
+        var us = idle.filter(function (u) { return !assign[u.id] && u.type !== 'archer' && u.wing === lane; });
+        if (us.length < 2 || !us.some(function (u) { return !u.group; })) return;
+        push({ kind: 'group', ids: us.map(function (u) { return u.id; }) });
+      });
+    }
     // HAUL: carriers keep their home / loop order; a carrier whose order got lost goes home
     carriers.forEach(function (c) {
       if (!c.order || (c.order.kind !== 'home' && c.order.kind !== 'loop')) {
@@ -723,7 +786,7 @@
   }
 
 
-  var API = { plan: plan, deploy: deploy, chooseTemplate: chooseTemplate, TEMPLATES: TEMPLATE_NAMES, templateCells: templateCells, posture: posture, threat: threat, risk: risk, evalAttack: evalAttack, mapGold: mapGold, limitLead: limitLead, LEVELS: LEVELS, W0: W0, W: W,
+  var API = { plan: plan, deploy: deploy, thinkMs: thinkMs, buySpot: buySpot, chooseTemplate: chooseTemplate, TEMPLATES: TEMPLATE_NAMES, templateCells: templateCells, posture: posture, threat: threat, risk: risk, evalAttack: evalAttack, mapGold: mapGold, limitLead: limitLead, LEVELS: LEVELS, W0: W0, W: W,
     _: { chooseStrikes: chooseStrikes, sequence: sequence, shots: shots, buys: buys, permute: permute, predict: predict, holdSet: holdSet, moves: moves } };
   if (BC.ai) BC.ai.treasure = API;
   return { aitreasure: API };

@@ -16,8 +16,8 @@
  * (The older TREASURE='{…}' environment variable still works and is applied first.) `--json` makes `fun` print JSON instead of the
  * table; `--jobs k` sets the worker threads of `fun` / `gates` / `templates` (default: CPU count, max 8; 1 = in-process).
  *
- * The 5:00 match clock (ADDENDUM 19) is played as TURNS.clock rounds: after that many full rounds the sim calls timeUp(rs) (points
- * decide). `deploy` starts with cfg.deployPhase and both AIs deploy via their templates (BC.ai.treasure.deploy), then beginBattle.
+ * ADDENDUM 22: matches run in REAL TIME — each AI plans every AI.think[level] ms of battle time and the battle is ticked in
+ * TIME.stepMs steps; the 5:00 clock is TIME.clockMs of battle time, then timeUp(rs) (points decide). `deploy` starts with cfg.deployPhase and both AIs deploy via their templates (BC.ai.treasure.deploy), then beginBattle.
  * Players (p1 / p2): rookie | veteran | warlord | footOnly (a veteran that buys only foot) | grenOnly (only grenadiers) | spam (only
  * archers and cannons). The AI never reads the dice seed; seeds are base + k × 7919. */
 'use strict';
@@ -68,6 +68,8 @@ function onlyBuyer(types) {
         if (!TR.check(sim, b)) { TR.apply(sim, b); out.push(Object.assign({}, b)); tries = 0; } else tries++;
       }
     });
+    // the leftover money is hidden from the veteran so it plans no buys (its orders would name units that never exist)
+    sim.purse[side] = 0; sim.elixir[side] = 0;
     return out.concat(AIT.plan(sim, side, 'veteran').filter(x => x.kind !== 'buy'));
   };
 }
@@ -80,11 +82,11 @@ function policy(name) {
 
 const levelOf = name => (AIT.LEVELS.indexOf(name) >= 0 ? name : 'veteran');
 /** play one match; returns { rs, rejects, ms: [plan times], fights, hpLoss, timeline, leadChanges, templates, fall, … }
- *  o = { deploy: bool, templates: { p1, p2 } (force), clock: rounds (default TURNS.clock; 0 = only the round cap), verbose,
+ *  o = { deploy: bool, templates: { p1, p2 } (force), clockMs: battle ms (default TIME.clockMs; 0 = only the engine cap), verbose,
  *  onEvents(rs, side, input, events) — a hook for the play-by-play log } */
 function play(seed, p1, p2, o) {
   o = o || {};
-  const cfg = { seed, armies: { p1: 'tokugawa', p2: 'maurya' }, ai: { p1: p1, p2: p2 }, human: [], deployPhase: !!o.deploy };
+  const cfg = { seed, armies: { p1: 'tokugawa', p2: 'maurya' }, ai: { p1: levelOf(p1), p2: levelOf(p2) }, human: [], deployPhase: !!o.deploy, rt: true };
   const rs = TR.create(cfg);
   const pol = { p1: policy(p1), p2: policy(p2) };
   const templates = { p1: null, p2: null };
@@ -93,54 +95,66 @@ function play(seed, p1, p2, o) {
     const tp = o.templates || {}, pick = {};
     ['p1', 'p2'].forEach(s => { pick[s] = tp[s] || AIT.chooseTemplate(rs, s, levelOf(s === 'p1' ? p1 : p2)); });
     ['p1', 'p2'].forEach(s => { templates[s] = AIT.deploy(rs, s, { template: pick[s] }).template; });
-    TR.beginBattle(rs);
+    TR.beginBattle(rs, true);   // ADDENDUM 21: forced (the sims auto-place anything left)
   }
-  const clock = o.clock != null ? o.clock : (D.TREASURE_V8.TURNS.clock || 0);
-  const fall = { p1: null, p2: null };   // round each General fell
+  // ADDENDUM 22: REAL TIME — the battle is ticked in TIME.stepMs steps; each AI plans every AI.think[level] ms of battle time
+  // (p1 first on the same step); the 5:00 clock = TIME.clockMs of battle time, then timeUp (points); TIME.capMs is the engine's cap
+  const T = D.TREASURE_V8.TIME, step = T.stepMs;
+  const clockMs = o.clockMs != null ? o.clockMs : T.clockMs;
+  const fall = { p1: null, p2: null };   // battle second each General fell
   const mapGold0 = rs.islands.reduce((s, i) => s + i.gold, 0);
-  let rejects = 0, fights = 0, guard = 0, goldBy12 = null, maxUnits = 0, leader = 0, leadChanges = 0;
+  let rejects = 0, fights = 0, guard = 0, goldBy12 = null, maxUnits = 0, leader = 0, leadChanges = 0, firstFight = null, flips = 0;
   const ms = [], timeline = [];
   const hpLoss = { cannon: 0, archer: 0, fight: 0 };
   const forts = { hits: 0, destroyed: [], blocked: 0 };
-  while (!rs.over && guard++ < 200) {
-    const side = rs.side;
-    const t0 = now();
-    const ins = pol[side](rs, side);
-    ms.push(now() - t0);
-    for (const inp of ins) {
-      if (rs.over) break;
-      const r = TR.apply(rs, inp);
-      if (!r.ok) { rejects++; if (o.verbose) console.error('reject', seed, rs.round, side, JSON.stringify(inp), r.why); continue; }
-      for (const e of r.events) {
-        if (e.t === 'generalFall') fall[e.side] = rs.round;
-        if (e.t === 'fight') fights++;
-        if (e.t === 'damage' && e.by === 'cannon') hpLoss.cannon += e.dmg || 0;
-        if (e.t === 'damage' && e.by === 'archer') hpLoss.archer += e.dmg || 0;
-        if (e.t === 'casualty') hpLoss.fight += e.dmg || 0;
-        if (e.t === 'fortHit') { forts.hits++; if (e.blocked) forts.blocked++; }
-        if (e.t === 'fortDestroyed') forts.destroyed.push(e.island);
-      }
-      if (o.onEvents) o.onEvents(rs, side, inp, r.events);
+  const owner = {}; rs.islands.forEach(i => { owner[i.id] = i.owner; });
+  const next = { p1: 0, p2: 0 }, lv = { p1: levelOf(p1), p2: levelOf(p2) };
+  const maxSteps = Math.ceil((T.capMs + 2 * step) / step);
+  function feed(side, inp, r) {
+    if (!r.ok) { rejects++; if (o.verbose) console.error('reject', seed, rs.t, side, JSON.stringify(inp), r.why); return; }
+    for (const e of r.events) {
+      if (e.t === 'generalFall') fall[e.side] = Math.round(rs.t / 1000);
+      if (e.t === 'fight') { fights++; if (firstFight == null) firstFight = rs.t; }
+      if (e.t === 'damage' && e.by === 'cannon') hpLoss.cannon += e.dmg || 0;
+      if (e.t === 'damage' && e.by === 'archer') hpLoss.archer += e.dmg || 0;
+      if (e.t === 'casualty') hpLoss.fight += e.dmg || 0;
+      if (e.t === 'fortHit') { forts.hits++; if (e.blocked) forts.blocked++; }
+      if (e.t === 'fortDestroyed') forts.destroyed.push(e.island);
+      if (e.t === 'capture') { if (owner[e.island] && owner[e.island] !== 'npc' && owner[e.island] !== e.side) flips++; owner[e.island] = e.side; }
     }
-    // the score after every turn: the leader (+1 p1, −1 p2, 0 level) and how often the lead flips
-    const a = TR.score(rs, 'p1').total, b = TR.score(rs, 'p2').total, l = a > b ? 1 : a < b ? -1 : 0;
-    timeline.push([rs.round, a, b]);
-    if (l && leader && l !== leader) leadChanges++;
-    if (l) leader = l;
+    if (o.onEvents) o.onEvents(rs, side, inp, r.events);
+  }
+  while (!rs.over && guard++ < maxSteps) {
+    for (const side of ['p1', 'p2']) {
+      if (rs.over || rs.t < next[side]) continue;
+      const t0 = now();
+      const ins = pol[side](rs, side);
+      ms.push(now() - t0);
+      next[side] = rs.t + AIT.thinkMs(lv[side]);
+      for (const inp of ins) { if (rs.over) break; feed(side, inp, TR.apply(rs, inp)); }
+    }
+    if (rs.over) break;
+    feed(null, { kind: 'tick', ms: step }, TR.apply(rs, { kind: 'tick', ms: step }));
+    if (rs.t % 5000 === 0) {
+      // the score every 5 s: the leader (+1 p1, −1 p2, 0 level) and how often the lead flips
+      const a = TR.score(rs, 'p1').total, b = TR.score(rs, 'p2').total, l = a > b ? 1 : a < b ? -1 : 0;
+      timeline.push([rs.t / 1000, a, b]);
+      if (l && leader && l !== leader) leadChanges++;
+      if (l) leader = l;
+    }
     maxUnits = Math.max(maxUnits, rs.units.length);
     if (rs.round === 13 && goldBy12 == null) goldBy12 = mapGold0 - rs.islands.reduce((s, i) => s + i.gold, 0);
-    // the 5:00 clock: after `clock` full rounds the time is up (points decide)
-    if (!rs.over && clock && rs.round > clock) { const ev = TR.timeUp(rs); if (o.onEvents) o.onEvents(rs, rs.side, { kind: 'timeUp' }, ev); }
+    if (!rs.over && clockMs && rs.t >= clockMs) feed(null, { kind: 'timeUp' }, TR.apply(rs, { kind: 'timeUp' }));
   }
   if (goldBy12 == null) goldBy12 = mapGold0 - rs.islands.reduce((s, i) => s + i.gold, 0);
-  return { rs, rejects, ms, fights, hpLoss, goldBy12, cfg, maxUnits, templates, fall, timeline, leadChanges, forts };
+  return { rs, rejects, ms, fights, hpLoss, goldBy12, cfg, maxUnits, templates, fall, timeline, leadChanges, forts, firstFight, flips };
 }
 
 /** the compact per-game record every report aggregates (also what a worker thread sends back) */
 function record(r, p1, p2) {
   const rs = r.rs, ov = rs.over;
   const rec = { seed: r.cfg.seed, p1, p2, over: !!ov, winner: ov ? ov.winner : null, reason: ov ? ov.reason : null, round: ov ? ov.round : null,
-    fights: r.fights, fall: r.fall, hp: r.hpLoss, leadChanges: r.leadChanges, goldBy12: r.goldBy12, maxUnits: r.maxUnits,
+    fights: r.fights, fall: r.fall, firstFight: r.firstFight, flips: r.flips, secs: ov ? Math.round(rs.t / 1000) : null, hp: r.hpLoss, leadChanges: r.leadChanges, goldBy12: r.goldBy12, maxUnits: r.maxUnits,
     rejects: r.rejects, msMed: med(r.ms), msMax: Math.max.apply(null, r.ms), templates: r.templates, forts: { hits: r.forts.hits, destroyed: r.forts.destroyed.length, blocked: r.forts.blocked },
     score: ov ? { p1: ov.score.p1.total, p2: ov.score.p2.total } : null,
     castle: rs.stats.p1.captures.island + rs.stats.p2.captures.island > 0 && (rs.islands.find(i => i.id === 'big').owner !== 'npc' || rs.castleChangedAt != null),
@@ -201,6 +215,10 @@ function aggregate(recs, p1, p2) {
     // ADDENDUM 19: matches where a General fell (either side / both), how often the side that felled the first one won, its round
     generalFall: { any: r1(gf.any / N * 100), both: r1(gf.both / N * 100), fellerWon: gf.any ? r1(gf.fellerWon / gf.any * 100) : null, round: med(gf.rounds) },
     rounds: { median: med(fin.map(x => x.round)), p90: pct(fin.map(x => x.round), 0.9), max: Math.max.apply(null, fin.map(x => x.round)) },
+    // ADDENDUM 22: battle seconds per match, the first melee contact (s), fort ownership flips (captures from the other side)
+    secs: { median: med(fin.map(x => x.secs)), max: Math.max.apply(null, fin.map(x => x.secs)) },
+    firstFight: med(recs.filter(x => x.firstFight != null).map(x => x.firstFight / 1000)),
+    fortFlips: { perMatch: r1(fin.reduce((a, x) => a + (x.flips || 0), 0) / N), anyPct: r1(fin.filter(x => x.flips > 0).length / N * 100) },
     fights: { median: med(fin.map(x => x.fights)), p90: pct(fin.map(x => x.fights), 0.9) },
     firstGold: { p1: med(S(s => s.firstGold, 'p1')), p2: med(S(s => s.firstGold, 'p2')) }, firstBuy: { p1: med(S(s => s.firstBuy, 'p1')), p2: med(S(s => s.firstBuy, 'p2')) },
     lootBuyBy8: { p1: r1(S(s => s.lootBy8 ? 1 : 0, 'p1').reduce((a, b) => a + b, 0) / N * 100), p2: r1(S(s => s.lootBy8 ? 1 : 0, 'p2').reduce((a, b) => a + b, 0) / N * 100) },
@@ -281,14 +299,16 @@ async function gates(n, jobs) {
   ok('veteran v rookie (both seats)', both(vr, rv), both(vr, rv) >= 65, '≥ 65 %');
   ok('warlord v veteran (both seats)', both(wv, vw), both(wv, vw) >= 56, '≥ 56 %');
   ok('veteran mirror: P1 share of decisive', vv.p1ShareDecisive, vv.p1ShareDecisive >= 45 && vv.p1ShareDecisive <= 55, '45–55 %');
-  // ADDENDUM 19: the match runs until a wipe-out or the 5:00 clock (TURNS.clock rounds here); the round cap must never bite
-  const CLK = D.TREASURE_V8.TURNS.clock, LIM = D.TREASURE_V8.TURNS.limit;
-  ok('rounds median / max (clock ' + CLK + ', cap ' + LIM + ')', vv.rounds.median + ' / ' + vv.rounds.max, vv.rounds.max <= CLK + 1, '≤ clock + 1');
+  // ADDENDUM 22: real time — the match runs until a wipe-out or the 5:00 clock (TIME.clockMs); the battle-time cap must never bite
+  const CLK = D.TREASURE_V8.TIME.clockMs / 1000, LIM = D.TREASURE_V8.TIME.capMs / 1000;
+  ok('match seconds median / max (clock ' + CLK + ' s, cap ' + LIM + ' s)', vv.secs.median + ' / ' + vv.secs.max, vv.secs.max <= CLK + 1, '≤ clock');
+  ok('first melee contact (median s)', vv.firstFight, vv.firstFight >= 8 && vv.firstFight <= 12, '8–12 s');
+  ok('forts change hands (flips per match / matches with a flip)', vv.fortFlips.perMatch + ' / ' + vv.fortFlips.anyPct + ' %', vv.fortFlips.anyPct >= 50, '≥ 50 % of matches');
   ok('endings wipe / time / rout / limit (report)', [vv.ends.wipe, vv.ends.time, vv.ends.rout, vv.ends.limit].join(' / '), vv.ends.limit === 0, 'cap never reached');
   ok('General falls: any / both / feller won / round (report)', [vv.generalFall.any, vv.generalFall.both, vv.generalFall.fellerWon, vv.generalFall.round].join(' / '), true, 'report');
   ok('draws', vv.ends.draw, vv.ends.draw <= 5, '≤ 5 %');
   ok('fights per match (median)', vv.fights.median, vv.fights.median >= 18 && vv.fights.median <= 30, '18–30');
-  ok('first gold banked median (p1 / p2)', vv.firstGold.p1 + ' / ' + vv.firstGold.p2, vv.firstGold.p1 >= 4 && vv.firstGold.p1 <= 7 && vv.firstGold.p2 >= 4 && vv.firstGold.p2 <= 7, 'round 4–7');
+  ok('first gold banked median (p1 / p2; a round = TIME.roundMs)', vv.firstGold.p1 + ' / ' + vv.firstGold.p2, vv.firstGold.p1 >= 4 && vv.firstGold.p1 <= 7 && vv.firstGold.p2 >= 4 && vv.firstGold.p2 <= 7, 'round 4–7');
   ok('map gold collected by round 12', vv.goldBy12.pct, vv.goldBy12.pct >= 70, '≥ 70 %');
   ok('kill bounty earned per side (median)', vv.bounty.p1 + ' / ' + vv.bounty.p2, vv.bounty.p1 >= 5 && vv.bounty.p2 >= 5, '≥ 5 gold');
   ok('elixir buys rarer than gold buys (median, p1 / p2)', vv.elixirBuys.p1 + ':' + vv.goldBuys.p1 + ' / ' + vv.elixirBuys.p2 + ':' + vv.goldBuys.p2,
@@ -382,6 +402,10 @@ async function fun(n, jobs) {
   const vv = P.vv, dd = P.dd, rows = [];
   const ok = (group, name, val, pass, target) => rows.push({ group, metric: name, value: val, target, pass: !!pass });
   ok('fights', 'melee fights per match (median)', vv.fights.median, vv.fights.median >= 18 && vv.fights.median <= 30, '18–30');
+  // ADDENDUM 22: real time
+  ok('time', 'first melee contact (median s)', vv.firstFight + ' s', vv.firstFight >= 8 && vv.firstFight <= 12, '8–12 s');
+  ok('time', 'match length (median / max s)', vv.secs.median + ' / ' + vv.secs.max + ' s', vv.secs.max <= D.TREASURE_V8.TIME.clockMs / 1000, '≤ the 5:00 clock');
+  ok('time', 'forts change hands (flips per match)', vv.fortFlips.perMatch + ' (' + vv.fortFlips.anyPct + ' % of matches)', vv.fortFlips.anyPct >= 50, '≥ 50 % of matches');
   ok('fights', 'cannon share of HP losses', vv.cannonShare + ' %', vv.cannonShare >= 20 && vv.cannonShare <= 35, '20–35 %');
   ok('fights', 'archer share of HP losses', vv.archerShare + ' %', vv.archerShare > 5 && vv.archerShare <= 30, '5–30 % (meaningful, not dominant)');
   ok('fights', 'melee share of HP losses (report)', vv.meleeShare + ' %', true, 'report');
@@ -412,7 +436,7 @@ async function fun(n, jobs) {
   const games = Object.keys(P).reduce((s, k) => s + P[k].n, 0) + Object.keys(tp.games).reduce((s, k) => s + tp.games[k], 0) / 2;
   const ms = now() - t0;
   return { n, perSeat: m, perTemplatePair: tn, rows, owner: ownerPatterns(), pass: rows.filter(r => r.pass).length, of: rows.length,
-    extra: { mirror: { rounds: vv.rounds, ends: vv.ends, hpPerMatch: vv.hpPerMatch, accuracy: vv.accuracy, buys: vv.buys, banked: vv.banked, generalFall: vv.generalFall, aiMs: vv.aiMs },
+    extra: { mirror: { secs: vv.secs, firstFight: vv.firstFight, fortFlips: vv.fortFlips, rounds: vv.rounds, ends: vv.ends, hpPerMatch: vv.hpPerMatch, accuracy: vv.accuracy, buys: vv.buys, banked: vv.banked, generalFall: vv.generalFall, aiMs: vv.aiMs },
       deploy: { p1Win: dd.p1Win, p2Win: dd.p2Win, draws: dd.draws }, templates: tp.rate },
     timing: { games: Math.round(games), seconds: r1(ms / 1000), msPerGame: r1(ms / Math.max(1, games)), jobs: jobsOf(jobsArg) } };
 }
@@ -443,9 +467,12 @@ function logMatch(seed, p1, p2, deploy) {
   let rsRef = null;
   const nm = id => String(id);
   const hp = (u) => u ? u.hp + '/' + TR.hpMax(u.type) : '';
+  // ADDENDUM 22: real time — every line is stamped with the battle clock (m:ss.s); a score line every 10 s
+  const clock = t => Math.floor(t / 60000) + ':' + ('0' + ((t % 60000) / 1000).toFixed(1)).slice(-4);
   function onEvents(rs, side, inp, evs) {
     rsRef = rs;
     const turn = 'R' + rs.round + ' ' + side;
+    const n0 = L.length;
     evs.forEach(e => {
       if (e.t === 'turnEnd') { scoreLine(rs); return; }
       if (e.t === 'turnStart') { L.push(''); L.push('── R' + e.round + ' ' + e.side + ' to move · gold ' + e.gold + ' · elixir ' + e.elixir); return; }
@@ -469,8 +496,10 @@ function logMatch(seed, p1, p2, deploy) {
       else if (e.t === 'generalFall') L.push('  !!!   THE ' + e.side + ' GENERAL FALLS (struck by ' + (e.from || e.by) + ') — ' + e.ids.length + ' units routed: ' + e.ids.join(', ') + ' · morale ' + JSON.stringify(e.morale));
       else if (e.t === 'cannonWreck') L.push('  WRECK ' + e.cannon + ' wrecked');
       else if (e.t === 'silenced') L.push('        ' + e.cannon + ' silenced (no gunner)');
-      else if (e.t === 'over') L.push('  OVER  winner ' + (e.winner || 'none') + ' · ' + e.reason + ' · round ' + e.round);
+      else if (e.t === 'over') L.push('  OVER  winner ' + (e.winner || 'none') + ' · ' + e.reason + ' · ' + clock(rs.t));
     });
+    for (let i = n0; i < L.length; i++) if (/^  \S/.test(L[i])) L[i] = clock(rs.t).padStart(6) + L[i];
+    if (inp && inp.kind === 'tick' && rs.t % 10000 === 0 && !rs.over) { L.push(''); L.push('── ' + clock(rs.t) + ' · gold ' + rs.purse.p1 + ' / ' + rs.purse.p2 + ' · elixir ' + rs.elixir.p1 + ' / ' + rs.elixir.p2); scoreLine(rs); }
     void turn;
   }
   function scoreLine(rs) {
@@ -479,16 +508,16 @@ function logMatch(seed, p1, p2, deploy) {
     L.push('  = score p1 ' + a.total + ' (gold ' + a.gold + ', kills ' + a.kills + (a.general ? ', General' : '') + ') v p2 ' + b.total + ' (gold ' + b.gold + ', kills ' + b.kills + (b.general ? ', General' : '') +
       ') · figures ' + n1 + ' v ' + n2 + ' · Generals ' + rs.camps.p1.hp + ' / ' + rs.camps.p2.hp + ' HP · forts ' + rs.islands.map(i => i.id + ' ' + (i.rubble ? 'rubble' : i.hp + '/' + i.hpMax) + ' (' + i.owner + ')').join(', '));
   }
-  L.push('── R1 p1 to move');
+  L.push('── 0:00.0 battle starts (real time)');
   const r = play(seed, p1, p2, { deploy: !!deploy, onEvents });
   const rs = r.rs, ov = rs.over;
   const head = '=== seed ' + seed + ' · ' + p1 + ' (p1, ' + rs.cfg.armies.p1 + ') v ' + p2 + ' (p2, ' + rs.cfg.armies.p2 + ') · ' + (deploy ? 'deploy phase, templates ' + r.templates.p1 + ' v ' + r.templates.p2 : 'default start') + ' ===';
   const tot = Math.max(1, r.hpLoss.cannon + r.hpLoss.archer + r.hpLoss.fight);
-  const tail = ['', '=== result: ' + (ov ? (ov.winner || 'draw') + ' · ' + ov.reason + ' · round ' + ov.round + ' · score p1 ' + ov.score.p1.total + ' v p2 ' + ov.score.p2.total : 'unfinished') + ' ===',
+  const tail = ['', '=== result: ' + (ov ? (ov.winner || 'draw') + ' · ' + ov.reason + ' · ' + clock(rs.t) + ' · score p1 ' + ov.score.p1.total + ' v p2 ' + ov.score.p2.total : 'unfinished') + ' ===',
     'fights ' + r.fights + ' · lead changes ' + r.leadChanges + ' · HP lost: cannon ' + r.hpLoss.cannon + ' (' + Math.round(r.hpLoss.cannon / tot * 100) + '%), arrows ' + r.hpLoss.archer +
     ' (' + Math.round(r.hpLoss.archer / tot * 100) + '%), melee ' + r.hpLoss.fight + ' (' + Math.round(r.hpLoss.fight / tot * 100) + '%) · forts hit ' + r.forts.hits + ' (blocked shots ' + r.forts.blocked + '), destroyed ' + (r.forts.destroyed.join(', ') || 'none') +
-    ' · Generals fallen: ' + (['p1', 'p2'].filter(s => r.fall[s] != null).map(s => s + ' (R' + r.fall[s] + ')').join(', ') || 'none'),
-    'score timeline (after each turn, round: p1-p2): ' + r.timeline.filter((x, i) => i % 2 === 1 || i === r.timeline.length - 1).map(x => x[0] + ':' + x[1] + '-' + x[2]).join(' '),
+    ' · Generals fallen: ' + (['p1', 'p2'].filter(s => r.fall[s] != null).map(s => s + ' (' + r.fall[s] + ' s)').join(', ') || 'none'),
+    'score timeline (every 5 s, second: p1-p2): ' + r.timeline.map(x => x[0] + ':' + x[1] + '-' + x[2]).join(' '),
     'buys p1 ' + JSON.stringify(rs.stats.p1.buys) + ' · p2 ' + JSON.stringify(rs.stats.p2.buys)];
   void X; void rsRef; void hp;
   return [head].concat(L, tail).join('\n');

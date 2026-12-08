@@ -19,7 +19,7 @@ test('capacity: infantry 1, a rider 2; archers, gunners and cannons carry nothin
 });
 
 test('load → home → unload: the full gold loop of a rider carrier', () => {
-  const rs = fresh(2);
+  const rs = fresh(2, { auto: false });   // ADDENDUM 21: no auto-march (an idle rider would march off the fort)
   only(rs, ['p1:H-L', 'p2:CN-L']);
   const isl = TR.island(rs, 'w'); isl.owner = 'p1';
   put(rs, 'p1:H-L', isl.x, isl.y);
@@ -42,7 +42,7 @@ test('load → home → unload: the full gold loop of a rider carrier', () => {
 test('a killed carrier drops a sack; the other side picks it up', () => {
   let done = null;
   for (let s = 1; s < 80 && !done; s++) {
-    const r = fresh(s);
+    const r = fresh(s, { auto: false });
     only(r, ['p1:F-L', 'p1:A-R', 'p2:F-R', 'p2:CN-L', 'p2:G-L']);   // (p1:A-R stays home: a wiped-out side would end the match)
     put(r, 'p1:F-L', 180, 500); TR.unit(r, 'p1:F-L').gold = 1;
     TR.unit(r, 'p1:F-L').hp = TR.dmgPts('cannon', 'foot'); // ADDENDUM 20: wounded — one more ball fells the carrier
