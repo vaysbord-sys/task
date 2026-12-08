@@ -13,6 +13,9 @@
  *          (a flank command waits for its running fight period).
  *   events { t:'flank', side, lane, cmd, line, by: 'input'|'auto', objective } · { t:'flankHorn', side, lane, ms } ·
  *          { t:'flankArrive', side, lane, cmd, objective? } · { t:'parting', id, by, side, hp, hpMax, dmg, faces, totals, killed }
+ *          · { t:'stallBreak', side, lane } (tuning round 2 FLANK.stall: a lane stood still next to the enemy → that side charges;
+ *          state f.actT / f.pushT; u.stuckP drops a personal attack order that made no progress) · FLANK.haul: one loader per held
+ *          lane fort with gold · contact rule: a flank member in melee contact always fights (chargeOk only gates charges from range)
  *   helpers TR.FLANK_CMDS · TR.LANE_FORT · TR.flankOf(rs, side, lane) → { cmd, line, since, hornT, objective, untilT } ·
  *          TR.flankUnits(rs, side, lane|'all') → ids · TR.flankPower(rs, side, lane) → { own, foe, ratio, front } (+ front, the
  *          flank's most advanced own y) · TR.flankOn(rs) · TR.flankAction(rs, idOrUnit) · TR.captureOf(rs, islandId) ·
@@ -168,7 +171,7 @@
     'routed', 'over', 'reject', 'bounty', 'elixir', 'crew', 'anchored', 'silenced', 'cannonWreck', 'generalFall', 'place', 'unplace',
     'deployed', 'timeUp', 'fortHit', 'splash', 'fortDestroyed', 'hold', 'group', 'ungroup', 'wave', 'aim',
     // design21 flank layer + shared code
-    'flank', 'flankHorn', 'flankArrive', 'parting', 'captureStart', 'capturing', 'captureStop', 'x2', 'moraleEnd', 'assist'];
+    'flank', 'flankHorn', 'flankArrive', 'parting', 'captureStart', 'capturing', 'captureStop', 'x2', 'moraleEnd', 'assist', 'stallBreak'];
   var DEPLOY_KINDS = { place: 1, unplace: 1, autoDeploy: 1, begin: 1 };
   var CANNON_STATES = ['ready', 'silenced'];                    // one gunner per cannon: ready (gunner alive) or silenced
   var LETTER = { foot: 'F', horse: 'H', archer: 'A', grenadier: 'GR', cannon: 'CN', gunner: 'G' };
@@ -487,8 +490,11 @@
     return null;
   }
   /** waypoints [pos, (flank waypoint), dest]: one detour at most around the first fort the straight line grazes */
-  function pathFrom(rs, pos, dest) {
+  function pathFrom(rs, pos, dest, side) {
     var step = K().FIELD.sample, df = destFort(rs, dest), here = islandAt(rs, pos);
+    // tuning round 2 (anti-stall): a walk whose target stands at the far gate of a fort the walker may not enter goes AROUND that
+    // fort (before: it walked into the wall and stood there, face to face with the enemy across the fort)
+    if (df && side && df !== here && !df.rubble && !fortCanEnter(rs, side, df) && dist(dest, df.gates[side]) > 1 && dist(dest, df.yards[side]) > 1) df = null;
     var dx = dest.x - pos.x, dy = dest.y - pos.y, L = Math.sqrt(dx * dx + dy * dy);
     var n = Math.floor(L / step), hit = null;
     for (var i = 1; i <= n && !hit; i++) {
@@ -505,6 +511,9 @@
       var v = dist(pos, w) + dist(w, dest);
       if (v < bv - 1e-9 || (Math.abs(v - bv) <= 1e-9 && best && w.x < best.x)) { bv = v; best = w; }
     });
+    // tuning round 2 (anti-stall): a unit already standing on that flank waypoint whose line still grazes the fort was wedged
+    // there for good (the owner's "armies standing side by side") — it walks along the fort's side past its rim instead
+    if (dist(pos, best) <= 12) best = pt(best.x, hit.y + (dest.y >= hit.y ? 1 : -1) * (hit.r + 20));
     return [pt(pos.x, pos.y), pt(best.x, best.y), pt(dest.x, dest.y)];
   }
   function pathOf(rs, id, dest) { var u = unit(rs, id); return u ? pathFrom(rs, u, dest) : []; }
@@ -540,7 +549,7 @@
       if (e.side === u.side || e.id === tid || !mobile(e) || dist(start, e) <= Z) return false;
       return !(tp && dist(e, tp) - X.CONTACT <= (X.JOIN[e.type] || 0));
     });
-    var wps = pathFrom(rs, p, dest), wi = 1, stop = 'budget', zocBy = null, unload = false;
+    var wps = pathFrom(rs, p, dest, u.side), wi = 1, stop = 'budget', zocBy = null, unload = false;
     if (dist(p, dest) < 0.5) return { to: p, stop: 'dest', path: walked, samples: samples, reached: true, unload: false };
     var guard = 0;
     while (budget > 1e-9 && wi < wps.length && guard++ < 2000) {
@@ -2287,6 +2296,8 @@
     }
     // melee: foot / grenadier / horse
     var post, e;
+    // tuning round 2 ANTI-STALL: a lane that stood still next to the enemy (stallStep) — this side's members charge
+    if (f.pushT != null && F.stall) { var pe = nearestFoe(rs, u, (F.stall.r || 150) + 100); if (pe) return { kind: 'fight', target: pe.id }; }
     // design21 tuning pass (FLANK.loot { r, chase }): a flank member picks up a gold sack lying within loot.r of it and runs down
     // an enemy gold carrier within loot.chase (on even terms) — the haul the veteran's personal jobs did by hand
     var LT = F.loot;
@@ -2297,6 +2308,13 @@
       var cr = null, cd = Infinity;
       rs.units.forEach(function (c) { if (c.side === foe && onField(c) && c.gold > 0 && dist(u, c) <= (LT.chase || 0) && dist(u, c) < cd - 1e-9) { cd = dist(u, c); cr = c; } });
       if (cr && chargeOk(rs, u, cr)) return { kind: 'fight', target: cr.id };
+    }
+    // tuning round 2 (FLANK.haul { r }): under a standing / advancing command a held own fort with gold left gets ONE loader — the
+    // flank's nearest free carrier within haul.r walks into the yard (loads() fills it and sends it home), as the veteran's LOAD job
+    var HL = F.haul;
+    if (HL && HL.r && (cmd === 'attack' || cmd === 'hold' || cmd === 'bombard') && capacity(u) > 0) {
+      var hi = haulFort(rs, u, HL.r);
+      if (hi) return { kind: 'post', to: pt(hi.yards[side].x, hi.yards[side].y) };
     }
     if (cmd === 'hold' || cmd === 'bombard' || (cmd === 'attack' && fortOurs(rs, side, isl))) {
       post = flankPost(rs, u, f, cmd);
@@ -2312,7 +2330,8 @@
     }
     e = nearestFoe(rs, u, aggroOf(rs, u));
     if (cmd === 'attack') {
-      if (e && chargeOk(rs, u, e)) return { kind: 'fight', target: e.id };
+      // (tuning round 2: an enemy in melee contact is always fought — chargeOk only stops a walk INTO a fight from range)
+      if (e && (dist(u, e) <= K().CONTACT || chargeOk(rs, u, e))) return { kind: 'fight', target: e.id };
       if (e) return { kind: 'wait', target: e.id };      // the wave closes up before it charges (no one-by-one arrival)
       var t = f.objective || (isl ? 'gate:' + isl.id : null);
       if (!t) return null;
@@ -2349,9 +2368,25 @@
         if (dv) return { kind: 'march', target: dv.id };
       } else if (paced(rs, u)) return { kind: 'wait', target: obj };
     } else if (paced(rs, u)) return { kind: 'wait', target: obj };
-    if (e && chargeOk(rs, u, e, (F.engage || {}).storm || 1)) return { kind: 'fight', target: e.id };
+    if (e && (dist(u, e) <= K().CONTACT || chargeOk(rs, u, e, (F.engage || {}).storm || 1))) return { kind: 'fight', target: e.id };
     if (e) return { kind: 'wait', target: e.id };
     return { kind: 'march', target: obj };
+  }
+  /** FLANK.haul: the lane fort u should walk into to load its gold (null: none) — the fort is ours, holds gold, and no own free
+   *  carrier stands inside; u is the flank's nearest free carrier (no order, not fighting, room to carry) within r of the yard */
+  function haulFort(rs, u, R) {
+    var side = u.side, lane = laneOfUnit(u), isl = laneFort(rs, lane);
+    if (!isl || isl.owner !== side || isl.gold <= 0) return null;
+    var y = isl.yards[side], best = null, bd = Infinity;
+    for (var i = 0; i < rs.units.length; i++) {
+      var o = rs.units[i];
+      if (o.side !== side || !onField(o) || !mobile(o) || carrying(o) || capacity(o) <= 0) continue;
+      if (islandAt(rs, o) === isl) return null;                      // a loader already stands inside
+      if (o.order || inFight(o) || laneOfUnit(o) !== lane) continue;
+      var d = dist(o, y);
+      if (d <= R && d < bd - 1e-9) { bd = d; best = o; }
+    }
+    return best === u ? isl : null;
   }
   /** the storm horn's gathering point: the centroid of the flank's mobile figures (its banner with none) */
   function stormGather(rs, side, lane) {
@@ -2385,6 +2420,7 @@
       u.clearT = null;
       if (u.order && !(carrying(u) && (u.order.kind === 'home' || u.order.kind === 'loop'))) { u.order = null; ev(rs, out, { t: 'order', id: u.id, order: null }); }
     });
+    if (F.stall && F.stall.ms) stallStep(rs, out);
     SIDES.forEach(function (side) {
       WINGS.forEach(function (lane) {
         if (rs.over) return;
@@ -2452,6 +2488,50 @@
           if (press && fp.foe > 0 && fp.ratio < (A.autoRetreat || 0.55)) setFlank(rs, side, lane, 'retreat', null, 'auto', out);
         }
       });
+    });
+  }
+  /** tuning round 2 ANTI-STALL (FLANK.stall { r, ms, quietMs }; the owner: "армии стоят рядом и не бьются"). Per lane: a lane is
+   *  active while a figure in it fights (stall.shots: or one of its weapons fired within quietMs — off: arrows and balls flying
+   *  over two armies that stand still is still a stall) (f.actT = the last active ms, on both sides'
+   *  flank state). When opposing mobile figures stand within r of each other in a lane that has been quiet for ms, the side with
+   *  more lane power (Σ power × hp share; a tie: fewer forts held, then fewer points, then both) gets f.pushT: its flank members
+   *  there charge the nearest enemy within r + 100 whatever the command or the local odds (chargeOk), until the lane fights again.
+   *  Events { t:'stallBreak', side, lane }. */
+  function stallStep(rs, out) {
+    var ST = FK().stall, t = rs.t || 0, R = ST.r || 150, Q = ST.quietMs || 4000;
+    // a melee unit's personal attack order that made no progress for stall.stuckMs (no fight, moved < 10: e.g. wedged between a
+    // fort and the field edge) is dropped — the unit goes back to its flank's command
+    if (ST.stuckMs) rs.units.forEach(function (u) {
+      if (!mobile(u) || weapon(u) || !u.order || u.order.kind !== 'attack' || inFight(u)) { u.stuckP = null; return; }
+      if (!u.stuckP || dist(u, u.stuckP) > 10) { u.stuckP = { x: u.x, y: u.y, t: t }; return; }
+      if (t - u.stuckP.t >= ST.stuckMs) { u.stuckP = null; u.order = null; ev(rs, out, { t: 'order', id: u.id, order: null, why: 'stuck' }); }
+    });
+    WINGS.forEach(function (lane) {
+      var f1 = rs.flank.p1[lane], f2 = rs.flank.p2[lane], inLane = [], act = false;
+      rs.units.forEach(function (u) {
+        if (!onField(u) || laneOf(u.x) !== lane) return;
+        if ((mobile(u) && u.actT > t) || (ST.shots && weapon(u) && u.firedT != null && t - u.firedT < Q)) act = true;
+        if (mobile(u) && alive(u)) inLane.push(u);
+      });
+      if (f1.actT == null) f1.actT = f2.actT = t;
+      if (act) { f1.actT = f2.actT = t; f1.pushT = f2.pushT = null; return; }
+      // a push that found no fight in another ms (its side's figures there are busy elsewhere): both sides push
+      if ((f1.pushT != null) !== (f2.pushT != null) && t - (f1.pushT != null ? f1.pushT : f2.pushT) >= ST.ms) {
+        [f1, f2].forEach(function (f, i) { if (f.pushT == null) { f.pushT = t; ev(rs, out, { t: 'stallBreak', side: SIDES[i], lane: lane }); } });
+        return;
+      }
+      if (f1.pushT != null || f2.pushT != null || t - f1.actT < ST.ms) return;
+      var near = inLane.some(function (u) { return u.side === 'p1' && inLane.some(function (v) { return v.side === 'p2' && dist(u, v) <= R; }); });
+      if (!near) return;
+      var pw = { p1: 0, p2: 0 };
+      inLane.forEach(function (u) { pw[u.side] += (power(u, true) || 0) * u.hp / hpMax(u.type); });
+      var who = pw.p1 > pw.p2 + 1e-9 ? ['p1'] : pw.p2 > pw.p1 + 1e-9 ? ['p2'] : null;
+      if (!who) {
+        var nf = function (s2) { return rs.islands.filter(function (i) { return i.owner === s2 && !i.rubble; }).length; };
+        var a = nf('p1'), b = nf('p2'), sa = score(rs, 'p1').total, sb = score(rs, 'p2').total;
+        who = a !== b ? [a < b ? 'p1' : 'p2'] : sa !== sb ? [sa < sb ? 'p1' : 'p2'] : ['p1', 'p2'];
+      }
+      who.forEach(function (s2) { rs.flank[s2][lane].pushT = t; ev(rs, out, { t: 'stallBreak', side: s2, lane: lane }); });
     });
   }
   /** a fort changed hands: a storm on it turns into hold (FLANK.storm.afterFort); an attack on it has arrived */
@@ -3052,7 +3132,7 @@
     flankAction: function (rs, id) { var u = typeof id === 'string' ? unit(rs, id) : id; return u && rs.flank ? flankAction(rs, u) : null; },
     moraleOn: moraleOn,
     shotBlocker: function (rs, cid, target) { var c = unit(rs, cid), T = typeof target === 'string' ? parseTarget(rs, target) : target; return c && T ? shotBlocker(rs, c, T, targetPoint(rs, c.side, T)) : null; },
-    _: { resOf: resOf, loserHits: loserHits, simWalk: simWalk, settle: settle, participants: participants, forces: forces, parseTarget: parseTarget,
+    _: { chargeOk: chargeOk, stallStep: stallStep, resOf: resOf, loserHits: loserHits, simWalk: simWalk, settle: settle, participants: participants, forces: forces, parseTarget: parseTarget,
       holders: holders, musterPoints: musterPoints, leadOf: leadOf, pushOut: pushOut, homeOrder: homeOrder, greedyMarks: greedyMarks,
       orderUnits: orderUnits, wreck: wreck, wreckCannon: wreckCannon, kin: kin, generalFall: generalFall, wipeCheck: wipeCheck,
       decidePoints: decidePoints, moraleFight: moraleFight, moraleShot: moraleShot, occupant: occupant, gunnerCell: gunnerCell,

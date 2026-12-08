@@ -243,12 +243,53 @@
     var shotT = shots(sim, side, level, strikes, rnd);
     var risky = {};
     // ADDENDUM 20: each shot's power-meter release quality q is drawn from the level's AI.aim range
-    shotT.list.forEach(function (s) { push({ kind: 'fire', cannon: s.cannon, target: s.target, q: aimQ(level, rnd) }); });
+    var SP0 = K().CANNON.splash, balls = [], forts = {}, campBall = false;
+    shotT.list = shotT.list.filter(function (s) {
+      // round 2: a shot at a figure an earlier ball of this plan may splash is dropped (it could be gone when the shot is applied)
+      // …and nothing after a ball at the enemy Camp (it may fell the General: the rout removes figures)
+      if (campBall) return false;
+      if (s.target.indexOf('camp:') === 0) campBall = true;
+      var tu = TR().unit(sim, s.target);
+      if (tu && SP0 && SP0.r && balls.some(function (b) { return b !== tu && dist(b, tu) <= SP0.r + 1; })) return false;
+      var c = TR().unit(sim, s.cannon);
+      // …and a second ball at / through a fort an earlier ball of this plan already strikes (it may be rubble by then)
+      if (c && c.type === 'cannon') {
+        var so = TR().shotOdds(sim, c.id, s.target) || {}, fid = s.target.indexOf('fort:') === 0 ? s.target.slice(5) : so.blocked || null;
+        if (fid && forts[fid]) return false;
+        if (fid) forts[fid] = 1;
+      }
+      if (tu && c && c.type === 'cannon') balls.push(tu);
+      // a ball at a held gate lands on one of its holders: each may be the splash centre
+      if (!tu && c && c.type === 'cannon' && s.target.indexOf('gate:') === 0) {
+        var gi = TR().island(sim, s.target.slice(5));
+        if (gi && gi.owner !== 'npc') TR()._.holders(sim, gi, gi.owner).forEach(function (h) { balls.push(h); });
+      }
+      return true;
+    });
+    // round 2: in real time the shots go LAST (after the orders), so a ball that fells a figure never voids an order of this plan;
+    // a weapon of a retreating lane (its parting strikes are rolled on the clone with a dummy seed) does not shoot
+    shotT.list = shotT.list.filter(function (s) { return !retreatIds[s.cannon]; });
+    var fireIns = shotT.list.map(function (s) { return { kind: 'fire', cannon: s.cannon, target: s.target, q: aimQ(level, rnd) }; });
+    function flushFires() { fireIns.forEach(function (f) { push(f); }); fireIns = []; }
+    if (!sim.rt) flushFires();
+    // tuning round 2 (AI.aimHold[level], real time): the AI aims like a player at the power meter — a weapon that reloads before
+    // the next plan is held ({ kind:'aim', on:true }) so it does not fire on its own at AIM.q; the next plan fires it with the
+    // level's AI.aim release (above), or lets it go (on:false → the automatic shot) when no target is worth an aimed ball.
+    // Before, ~99 % of the AI's shots were automatic: a weapon reloads between two plans and fires at once (the aim ladder was dead).
+    if (sim.rt && lv(A.aimHold, level)) aimHolds(sim, side, level, shotT.list, push, retreatIds);
     Object.keys(shotT.rem).forEach(function (t) { if (shotT.rem[t] <= 0) risky[t] = 1; });
     shotT.holders.forEach(function (id) { risky[id] = 1; });
+    // a cannonball's canister splash (CANNON.splash) may fell a wounded figure beside the target: no order may name one (round 2:
+    // with AI.aimHold most AI balls are fired from the plan, so this matters — before, splash kills turned later orders into rejects)
+    var SP = K().CANNON.splash;
+    if (SP && SP.r) shotT.list.forEach(function (s) {
+      var c = TR().unit(sim, s.cannon), tu = TR().unit(sim, s.target);
+      if (!c || c.type !== 'cannon' || !tu) return;
+      sim.units.forEach(function (e) { if (e.side !== side && e !== tu && dist(e, tu) <= SP.r + 1) risky[e.id] = 1; });
+    });
     // 4. attacks (with the joiners the odds need held in place), then orders for everyone else
     // (design21 §2.5: under the flank layer the rookie gives no personal orders at all)
-    if (flk && level === 'rookie') return out;
+    if (flk && level === 'rookie') { flushFires(); return out; }
     var busy = {};
     Object.keys(retreatIds).forEach(function (id) { busy[id] = 1; });
     strikes.forEach(function (s) {
@@ -267,16 +308,19 @@
       }
     });
     moves(sim, side, level, busy, push, jitter, pos, risky);
+    flushFires();
     if (!rs.rt) out.push({ kind: 'endTurn', side: side });
     return out;
   }
   /** design21 §2.5: the flank commands of `side` at `level` (input list, only the changes). everyMs overrides the cadence (the
    *  sim's flankLazy); force = decide now regardless of the cadence window */
-  function flankPlan(rs, side, level, everyMs, force) {
+  function flankPlan(rs, side, level, everyMs, force, style) {
     level = lvl(level);
     var out = [];
     if (!TR().flankOn || !TR().flankOn(rs) || rs.over || rs.phase === 'deploy') return out;
-    var F = K().FLANK, A = F.ai || {}, every = everyMs || lv(A.every, level) || 4000, step = Math.max(thinkMs(level), K().TIME.stepMs || 100);
+    // style (tuning round 2): a named override block of FLANK.ai (e.g. 'player' = the sim's flank-only player: no personal jobs
+    // back it up, so it leans on «Атаковать» / «Штурм» and retreats only when crushed)
+    var F = K().FLANK, A0 = F.ai || {}, A = style && A0[style] ? Object.assign({}, A0, A0[style]) : A0, every = everyMs || lv(A.every, level) || 4000, step = Math.max(thinkMs(level), K().TIME.stepMs || 100);
     if (!force && (rs.t || 0) % every >= step) return out;      // the cadence window (the caller plans every thinkMs)
     var foe = other(side), H = K().FIELD.h, t = rs.t || 0, late = t >= K().TIME.clockMs - ((K().ELIXIR.late || {}).ms || 60000);
     var army = 0;
@@ -309,6 +353,9 @@
       // tuning pass (ai.bombardHold): a standing flank — a hold, or an attack that already sits in its own fort — shoots with
       // «Обстрел» (focused, better-aimed fire) whenever the lane has a target for it
       if (A.bombardHold && level !== 'rookie' && (cmd === 'hold' || (cmd === 'attack' && ours)) && TR()._.bombardTarget(rs, side, lane)) cmd = 'bombard';
+      // tuning round 2 (ai.lateFortMs): forts score only when held at the whistle — in the last lateFortMs a standing flank that
+      // does not own its standing lane fort goes for it («Атаковать») instead of holding the line behind it
+      if (A.lateFortMs && cmd === 'hold' && !ours && melee >= 1 && t >= K().TIME.clockMs - A.lateFortMs) cmd = 'attack';
       if (cmd === 'storm') storming++;
       plans[lane] = { cmd: cmd, r: r, front: p.front };
     });
@@ -344,6 +391,19 @@
     buys(sim, side, 'veteran', push, rnd);
     if (!out.length) ['foot', 'archer', 'horse', 'grenadier'].some(function (t) { return push({ kind: 'buy', unit: t, pay: 'elixir' }); });
     return out;
+  }
+  /** AI.aimHold: hold the weapons that reload before the next plan; release a held, ready weapon this plan did not fire */
+  function aimHolds(rs, side, level, fired, push, skip) {
+    var X = K(), t = rs.t || 0, horizon = thinkMs(level) + (X.TIME.stepMs || 100), shot = {};
+    fired.forEach(function (s) { shot[s.cannon] = 1; });
+    rs.units.forEach(function (w) {
+      if (w.side !== side || (w.type !== 'cannon' && w.type !== 'archer') || !TR().onField(w) || shot[w.id] || w.order || (skip && skip[w.id])) return;
+      if (w.type === 'cannon' && !TR().crewed(rs, w)) return;
+      var R = w.type === 'archer' ? X.ARCHER : X.CANNON, left = w.firedT == null ? 0 : R.reloadMs - (t - w.firedT);
+      var held = w.holdT != null && w.holdT > t;
+      if (left > 0 && left <= horizon && !held) push({ kind: 'aim', cannon: w.id, on: true });
+      else if (left <= 0 && held) push({ kind: 'aim', cannon: w.id, on: false });
+    });
   }
   /** ADDENDUM 22: the battle-time interval (ms) between two plans of a level (the UI / sim call plan that often) */
   function thinkMs(level) { var T = AI().think || {}; return T[lvl(level)] || 1000; }

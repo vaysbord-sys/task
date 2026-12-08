@@ -480,12 +480,17 @@
     // (cfg.assist[side]) auto-retreat ratio and the elixir-full ms before an auto-deploy. Identical to design21 V1/V2/V3.json.
     FLANK:   { enabled: true, cmds: ['hold', 'attack', 'storm', 'bombard', 'retreat'], alias: { advance: 'attack' }, default: 'attack',
                lineY: 360, lineMin: 150, lineMax: 480, homeY: 150, leash: 100, reserveBack: 50, shooterBack: 75, screen: 50, pace: 75, reach: 120,
-               storm: { hornMs: 3000, gatherR: 100, diveR: 100, afterFort: 'hold', abort: 0.6, abortR: 200 }, bombard: { q: 0.3, sweetD: 440, archerD: 300, idleMs: 3000 },
+               storm: { hornMs: 3000, gatherR: 100, diveR: 100, afterFort: 'hold', abort: 0.6, abortR: 200 }, bombard: { q: 0.4, sweetD: 440, archerD: 300, idleMs: 3000 },   // round 2: q 0.3 → 0.4 (an «Обстрел» lane fires at q 0.9, above the veteran's aimed 0.7)
                retreat: { speedMul: 1.25, ms: 4000, parting: -3, then: 'hold' }, join: { pair: 2, catchUpMul: 1.2 }, power: { r: 260 },
                // tuning pass: engage = no piecemeal charge (a flank member charges when its local power ≥ k × the target's, storm k × storm);
                // storm.abort = a charge that falls under abort × the defenders within abortR of the objective turns to hold; bombard.q 0.1 → 0.3;
                // loot = a flank member picks up a sack within r and runs down an enemy carrier within chase
                engage: { r: 110, k: 1, storm: 0.8 }, loot: { r: 150, chase: 200 },
+               // tuning round 2: haul = under «Атаковать» / «Держать» / «Обстрел» a held lane fort with gold gets one loader (the flank's nearest
+               // free carrier within r walks into the yard); stall = ANTI-STALL (owner: "армии стоят рядом и не бьются"): a lane with opposing
+               // figures within r and no melee for ms → the stronger side charges (both after another ms); a personal attack order with no
+               // progress for stuckMs is dropped; shots false = arrows / balls do not count as activity
+               haul: { r: 260 }, stall: { r: 150, ms: 6000, quietMs: 4000, stuckMs: 3000, shots: false },
                // tuning pass: ret 0.55 → 0.35, hold 0.8 → 0.7, adv 1.25 → 0.9, minMelee 3 → 1, stick 0.15 → 0 (the AI's flanks attack unless clearly
                // out-powered: the side lanes, with 2 melee figures, never attacked); bombardHold 0 = a standing flank does not switch to «Обстрел»
                ai: { ret: 0.35, hold: 0.7, adv: 0.9, storm: 1.8, stormArmy: 0.8, stormLate: 0.6, minMelee: 1, bombardHold: 0,
@@ -494,7 +499,10 @@
                      // flank this much stronger storms an enemy-held lane fort's gate (0 = off: sim no gain)
                      // stick = hysteresis: an attacking flank keeps attacking down to r ≥ hold + stick; holdHere = an AI hold
                      // stops at the flank's front instead of walking back to lineY (sim: both 0 / off measured best)
-                     stick: 0, stormKeep: 1, stormGate: 0, holdHere: false },
+                     stick: 0, stormKeep: 1, stormGate: 0, holdHere: false,
+                     // round 2: player = the sim's flank-only player (flankPlan style 'player'; no personal jobs back it up): «Атаковать» everywhere,
+                     // «Обстрел» whenever it stands in its own fort with a target, never «Держать» / «Отступить» / «Штурм» (measured best, n = 120)
+                     player: { hold: 0, adv: 0, ret: 0, bombardHold: 1, storm: 99, stormArmy: 99, stormLate: 99 } },
                assist: { autoRetreat: 0.55, autoDeployCapMs: 2000 } },
     PASSENGERS: 4,
     // two currencies: gold (looting + kill bounty) and elixir (a slow passive trickle). Order cannon > archer > rider > infantry.
@@ -605,6 +613,9 @@
                // ADDENDUM 22: the AI thinks every think[level] ms of battle time (reaction speed is part of the ladder)
                // real-time ladder pass: rookie 1500 → 2000 (slower reactions), aim rookie [0, 0.3] → [0.45, 0.8] (its weakness is in decisions, not in a broken aim)
                think: { rookie: 2000, veteran: 1000, warlord: 800 },
+               // round 2: aimHold = the AI holds a weapon that reloads before its next plan and fires it aimed (AI.aim) — before, ~99 % of AI
+               // shots were automatic at AIM.q (the aim ladder was dead); the rookie fires on automatic like a newcomer
+               aimHold: { rookie: 0, veteran: 1, warlord: 1 },
                // ADDENDUM 20 judge (the "race" set, tools/treasure-sim.js fun / gates 400–800): overrides of the js/ai-treasure.js
                // brain weights. heavyBuy 3 → 1 + grenadier price 4: grenadiers a real buy choice; elixirKeep.veteran 4 → 0: no idle
                // elixir; assaultValue 99 → 1.3: a side whose army is worth 1.3× the foe's pushes for the Camp (anti-snowball, closer
