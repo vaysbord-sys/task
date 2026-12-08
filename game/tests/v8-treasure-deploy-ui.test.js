@@ -1070,11 +1070,17 @@ test('Cleanup 2: the fallen General — a grey medallion with the morale-down ba
 test('ADDENDUM 27 B UI: the Ставка + towers are drawn for both sides; a hit flashes and shows its HP bar, a fall shows the rubble and the banner; the overtime banner', async () => {
   const M = mount({ deploy: false });
   try {
-    const S = M.S, layer = () => M.q('[data-testid="tr-structs"]');
+    // merge pass: every structure part is its own box in the figures' layer (.tr-toks › .tr-st), stacked by its foot line
+    const S = M.S, boxes = () => Array.from(S.tokL.querySelectorAll('.tr-st')), layer = () => ({ innerHTML: boxes().map(b => b.innerHTML).join('') });
     S.rs.rt = true;                                                    // the real-time match (the game creates it with rt: true)
     S.ds = TR.clone(M.rs); M.X.renderAll(true);
-    assert.ok(layer(), 'the structures layer');
+    assert.equal(boxes().length, 8, 'two sides × (the Ставка back + front, 2 towers)');
+    assert.ok(boxes().every(b => b.parentNode === S.tokL && +b.style.zIndex > 0), 'in the token layer with a depth');
     assert.equal(layer().innerHTML.split('class="tr8-struct ').length - 1, 6, 'two sides × (the Ставка + 2 towers)');
+    const hb = boxes().find(b => b.dataset.struct === 'hq:p1' && b.dataset.part === 'back'), hf = boxes().find(b => b.dataset.struct === 'hq:p1' && b.dataset.part === 'front');
+    assert.ok(+hb.style.zIndex < +hf.style.zIndex, 'the tent behind the front stakes');
+    const gk = S.dom['p1:K'], gz = gk && +gk.el.style.zIndex;
+    assert.ok(gz && +hb.style.zIndex <= gz && gz <= +hf.style.zIndex, 'the General stands inside the ring: ' + [hb.style.zIndex, gz, hf.style.zIndex]);
     assert.ok(/data-id="hq:p1"/.test(layer().innerHTML) && /data-id="tower:p2:R"/.test(layer().innerHTML));
     // a hit → the flash class + the HP bar (the engine's own events through the live event path)
     const T = M.rs.structs.p2.L, out = [];

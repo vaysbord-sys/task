@@ -924,16 +924,26 @@ html[data-motion="reduced"] .cc-layer.tr-cc-top .sheet{ transform:none; }
 /* the quip bubble hangs a little lower than the points pill under the medallion (the pill pokes 6 px under the face), and the
    pill / badge sit above it: a quip never covers the score chip */
 .tr8:not(.desk) .tr-gsay{ top:calc(100% + 8px); }
+/* merge pass (Stage B): under its widget the quip covered the far Ставка — on a phone placeGsay() (js) moves it sideways into
+   the widest gap between the far structures on the speaker's side (left / max-width inline, three short lines there) */
+.tr8:not(.desk) .tr-gsay.st-gap .tr-gsay-t{ -webkit-line-clamp:3; }
+.tr8:not(.desk) .tr-gsay.st-gap::before{ display:none; }
 .tr-gen-face{ z-index:6; }
 .tr-gen-face .tr-pts, .tr-gen-face .tr-morale{ z-index:1; }   /* over the mourning band */
 
 /* ADDENDUM 27 STAGE B: the Ставка + the cannon towers (their own layer over the ground, under the figures); a hit flash; the
    tower's own cannonball; the overtime clock */
-.tr-structs{ position:absolute; inset:0; pointer-events:none; z-index:1; }
-.tr-structs > svg{ position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
-.tr8-struct{ transition:filter 140ms ease-out; }
-.tr8-struct.is-flash{ filter:brightness(1.7) saturate(.6); }
-.tr8-struct.is-flash .tr8-st-body{ animation:tr8-st-jolt 260ms ease-out 1; transform-box:fill-box; transform-origin:50% 100%; }
+/* merge pass: each structure part is a box in the figures' layer (.tr-toks), stacked by its foot line like the forts (.tr-bld) */
+.tr-st{ position:absolute; inset:0; pointer-events:none; }
+.tr-st > svg{ position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
+.tr8-struct, .tr8-struct-front{ transition:filter 140ms ease-out; }
+.tr8-struct.is-flash, .tr8-struct-front.is-flash{ filter:brightness(1.7) saturate(.6); }
+/* the team flags on the towers and the Ставка flutter in the live battle (Stage C's flutter; a low step rate, they are SVG) */
+.tr8.live .tr-st .tr8-pennant-cloth{ animation:tr8-flutter 2.8s steps(8) infinite; }
+.tr8.live .tr-st .tr8-hq .tr8-st-flag:nth-of-type(2n) .tr8-pennant-cloth{ animation-delay:-1.3s; }
+@media (prefers-reduced-motion: reduce){ .tr8.live .tr-st .tr8-pennant-cloth{ animation:none; } }
+html[data-motion="reduced"] .tr8.live .tr-st .tr8-pennant-cloth{ animation:none; }
+.tr8-struct.is-flash .tr8-st-body, .tr8-struct-front.is-flash .tr8-st-body{ animation:tr8-st-jolt 260ms ease-out 1; transform-box:fill-box; transform-origin:50% 100%; }
 @keyframes tr8-st-jolt{ 0%{ transform:translateX(0); } 30%{ transform:translateX(-2px); } 60%{ transform:translateX(2px); } 100%{ transform:translateX(0); } }
 .tr-ball-tw{ width:10px; height:10px; left:-5px; top:-5px; }
 .tr8 .tr-turn.ot .tr-clock{ color:#FFB547; }

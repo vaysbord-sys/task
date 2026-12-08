@@ -404,8 +404,8 @@
     S.depL = h('div.tr-dep', { 'aria-hidden': 'true', 'data-testid': 'tr-dep' });   // ADDENDUM 18: the deployment cells
     S.winL = h('div.tr-wins', { 'aria-hidden': 'true', 'data-testid': 'tr-wins' });   // the capturers' faces in the fort windows
     S.flL = h('div.tr-flL', { 'data-testid': 'tr-flL' });   // JUDGE §2.6: the flank banners, the enemy's command marks, capture rings
-    S.stL = h('div.tr-structs', { 'aria-hidden': 'true', 'data-testid': 'tr-structs' });   // ADDENDUM 27 B: the Ставка + towers
-    [S.ground, S.stL, S.winL, S.depL, S.planL, S.flL, S.tokL, S.aimL, S.fx, S.over, S.plate].forEach(function (x) { S.stage.appendChild(x); });
+    // ADDENDUM 27 B: the Ставка + towers stand in S.tokL (renderStructs: depth-sorted with the figures)
+    [S.ground, S.winL, S.depL, S.planL, S.flL, S.tokL, S.aimL, S.fx, S.over, S.plate].forEach(function (x) { S.stage.appendChild(x); });
     S.box.appendChild(S.stage);
     S.coach = h('div.tr-coach', { 'data-testid': 'tr-coach', 'aria-live': 'polite' });
     root.appendChild(S.coach);           // r2: the message lane lives in the top bar row — never over the enemy Camp / General
@@ -499,6 +499,7 @@
   function view() {
     var V = {
       el: S.stage, fxLayer: S.fx, overlay: S.over, laneLayer: function () { return null; }, sq: 44, N: 9, H: 600, state: null, units: S.dom,
+      busyRects: function () { return structBoxes(); },               // merge pass: a figure's bubble never covers a tower / the Ставка
       /* the top of the figure's head (the dice go above it; under the feet near the top edge) */
       anchor: function (id) {
         if (!S || id == null) return null;
@@ -821,10 +822,43 @@
     var g = S.gen && S.gen[rec.sd]; if (!g) return genNext();
     S.gNow = rec;
     g.sayT0.textContent = rec.text;
+    placeGsay(g);
     g.say.classList.remove('on'); void g.say.offsetWidth; g.say.classList.add('on');
     g.el.classList.add('talk');
     clearTimeout(S.gT);
     S.gT = setTimeout(genEnd, S.fast ? 900 : rec.ms);
+  }
+  /* merge pass (Stage B): on a phone a General's quip hangs under his widget — right over the far side's towers and Ставка. It
+     keeps its lane under the bar but slides sideways into the widest free gap between the far structures on the speaker's
+     half (or the whole width when none is wide enough there), so it never covers a structure; no structures → the CSS place. */
+  function placeGsay(g) {
+    var el = g && g.say; if (!el) return;
+    el.classList.remove('st-gap'); el.style.left = ''; el.style.right = ''; el.style.maxWidth = '';
+    if (!S || !S.root || S.root.classList.contains('desk') || !S.stage) return;
+    var boxes = structBoxes(); if (!boxes.length) return;
+    try {
+      var host = el.offsetParent || g.el, hr = host.getBoundingClientRect(), br = el.getBoundingClientRect(), sr = S.stage.getBoundingClientRect();
+      var top = br.top - sr.top, bot = top + Math.max(br.height, 44) + 12, W = sr.width, foe = g.el.classList.contains('foe');
+      var near = boxes.filter(function (b) { return b.top < bot && b.top + b.h > top; });
+      if (!near.length) return;
+      var pick = function (L) { return L.reduce(function (a, b) { return !a || b[1] - b[0] > a[1] - a[0] ? b : a; }, null); };
+      var gapsOf = function (list) {
+        var cuts = list.map(function (b) { return [b.left - 4, b.left + b.w + 4]; }).sort(function (a, b) { return a[0] - b[0]; }), gaps = [], x = 4;
+        cuts.forEach(function (c) { if (c[0] - x > 0) gaps.push([x, c[0]]); x = Math.max(x, c[1]); });
+        if (W - 4 - x > 0) gaps.push([x, W - 4]);
+        var mine = gaps.filter(function (q) { var m = (q[0] + q[1]) / 2; return foe ? m >= W / 2 : m <= W / 2; });
+        return pick(mine.filter(function (q) { return q[1] - q[0] >= 96; }));
+      };
+      // clear of every structure when there is room for a readable bubble; else clear of the Ставка (the corner tower's top
+      // may sit under it for those ~3 s)
+      var gp = gapsOf(near) || gapsOf(near.filter(function (b) { return b.hq; }));
+      if (!gp) return;
+      var w = Math.min(230, gp[1] - gp[0]), ox = sr.left - hr.left;
+      el.classList.add('st-gap');
+      el.style.maxWidth = Math.floor(w) + 'px';
+      if (foe) { el.style.left = 'auto'; el.style.right = Math.round(hr.right - (sr.left + gp[1])) + 'px'; }
+      else el.style.left = Math.round(gp[0] + ox) + 'px';
+    } catch (e) { /* layout */ }
   }
   function genEnd() {
     if (!S || !S.gNow) return;
@@ -1182,14 +1216,48 @@
     });
     return out;
   }
+  /* merge pass: each structure stands IN the figures' layer (S.tokL) at the depth of its foot line (ART().structFoot), like the
+     castle and the forts (renderBlds): a figure walking behind a tower or the Ставка is drawn behind it, in front of it over
+     it. The Ставка is two parts — its back half (the shadow, back stakes, the tent, the flags) at the tent's base and the front
+     half of its palisade at the ring's front — so the General (drawn with his feet between the two, hqGeneral) stands INSIDE
+     the ring. Each part is one box with its own field-size svg, redrawn only when its structure's hp / state / flash changes. */
   function renderStructs(force) {
-    if (!S || !S.stL) return;
-    var L = structRows(S.ds), fl = S.stFlash || {};
-    if (!L.length) { if (S.stL.innerHTML) S.stL.innerHTML = ''; S.stKey = ''; return; }
-    var key = L.map(function (x) { return x.id + ':' + Math.round(x.hp) + (x.down ? 'd' : '') + (fl[x.id] ? 'f' : ''); }).join('|') + '|' + S.sw + '|' + (S.ax || 1);
-    if (!force && key === S.stKey) return;
-    S.stKey = key;
-    try { S.stL.innerHTML = ART().structs(L, { flash: fl, img: (UIK().structImg || null) }); } catch (e) { console.warn('treasure structs', e); }
+    if (!S || !S.tokL) return;
+    var L = structRows(S.ds), fl = S.stFlash || {}, B = (S.sts = S.sts || {}), seen = {}, a = ART();
+    var k = (S.s || 6) / 10, AXv = S.ax || 1, img = UIK().structImg || null, base = S.sw + '|' + AXv;
+    var depth = !!a.structFoot;
+    L.forEach(function (x) {
+      var parts = depth && x.kind === 'hq' && !x.down ? ['back', 'front'] : ['all'];
+      parts.forEach(function (pt) {
+        var bid = x.id + '|' + pt, b = B[bid];
+        seen[bid] = 1;
+        if (!b) {
+          b = B[bid] = { el: h('div.tr-st', { 'aria-hidden': 'true', 'data-struct': x.id, 'data-part': pt, 'data-testid': 'tr-st-' + x.id + (pt === 'front' ? ':front' : '') }) };
+        }
+        if (b.el.parentNode !== S.tokL) S.tokL.insertBefore(b.el, S.tokL.firstChild);
+        var key = Math.round(x.hp) + (x.down ? 'd' : '') + (fl[x.id] ? 'f' : '') + '|' + base;
+        if (force || b.key !== key) {
+          b.key = key;
+          try { b.el.innerHTML = a.structs([x], { flash: fl, img: img, part: pt === 'all' ? null : pt }); } catch (e) { console.warn('treasure structs', e); }
+        }
+        var ft = depth ? a.structFoot(x) : null;
+        var z = ft ? String(depthZ((pt === 'back' ? ft.back : ft.front) * k)) : '1';
+        if (b.el.style.zIndex !== z) b.el.style.zIndex = z;
+      });
+    });
+    Object.keys(B).forEach(function (bid) { if (!seen[bid]) { if (B[bid].el.parentNode) B[bid].el.parentNode.removeChild(B[bid].el); delete B[bid]; } });
+  }
+  /** the boxes (stage px, relative to the stage) of the standing structures' bodies: a speech bubble keeps clear of them */
+  function structBoxes() {
+    var out = []; if (!S || !S.sts || !S.stage) return out;
+    var sr = S.stage.getBoundingClientRect();
+    Object.keys(S.sts).forEach(function (bid) {
+      if (!/\|(back|all)$/.test(bid)) return;
+      var g = S.sts[bid].el.querySelector('.tr8-st-k'); if (!g || !g.getBoundingClientRect) return;
+      var r = g.getBoundingClientRect(); if (!r || !r.width) return;
+      out.push({ left: r.left - sr.left, top: r.top - sr.top, w: r.width, h: r.height, hq: /^hq:/.test(bid) });
+    });
+    return out;
   }
   /** a structure took a hit: a short flash (the class drops after ~0.3 s), a small «−N» over it, a dust puff */
   function structFlash(id, ms) {
@@ -1388,7 +1456,10 @@
       if (veiled && sd !== ME) return;
       var c = ds.camps[sd], sp = ART().campSpot ? ART().campSpot(sd) : c, sz = tokPx('general');
       if (deploying) sp = { x: c.x, y: c.y };                         // the deployment board: the General on his own cell
-      out.push({ id: sd + ':K', kind: 'general', type: 'general', side: sd, x: sp.x, y: sp.y, size: sz, fallen: !!c.fallen,
+      // merge pass: with a Ставка the General stands INSIDE its palisade ring — feet in front of the tent door, behind the front
+      // stakes (ART().hqGeneral; applied after homeOut, which takes the formation's step from his campSpot line)
+      var gl = !deploying && ds.structs && ART().hqGeneral ? (1000 - ART().hqGeneral(sd) + 5 * sz / (S.s || 6)) - sp.y : 0;
+      out.push({ id: sd + ':K', kind: 'general', type: 'general', side: sd, x: sp.x, y: sp.y, size: sz, fallen: !!c.fallen, lift: gl,
         o: { type: 'general', side: sd, army: S.rs.cfg.armies[sd], slot: 'K', size: sz, hp: c.hp, hpMax: (K().HP || {}).camp || 3, label: T('tr.camp') } });
     });
     if (deploying) {
@@ -1398,6 +1469,7 @@
       homeOut(out);
       crewOut(out);
       spreadOut(out);
+      out.forEach(function (e) { if (e.kind === 'general' && e.lift) e.y += e.lift; });
     }
     (ds.sacks || []).forEach(function (sk) {
       var sz = tokPx('sack');

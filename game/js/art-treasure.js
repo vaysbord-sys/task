@@ -522,7 +522,24 @@
      little; the far side's structures stay mostly on the field). States: 'ok' (hp > 2/3), 'hit' (cracks, a broken crenel /
      torn cloth), 'low' (hp ≤ 1/3: a lean, smoke), 'down' (a rubble / burnt heap, a fallen flag). The HP bar shows only while
      damaged and not destroyed. o = { hp, hpMax, down, img, flash (a hit flash class), lane } */
-  var FAR_IN = 30;
+  /* merge pass (phone read): the structures are drawn ST_K × their design size, scaled about their centre, so a tower stands
+     ~1.4 × a rider and the Ставка is clearly the biggest thing in the back row. They take the same display step off their
+     engine spot as the start formation (homeOut: the General's CAMP_SPOT step — the near side 13 up, the far side 55 in), so a
+     figure on a neighbouring back-row cell stands level with them and the far ones keep their tops on the field. */
+  var ST_K = { tower: 1.5, hq: 1.75 }, TENT_K = 1.3, ST_STEP = { p1: -13, p2: 55 };
+  function stAt(side, y) { return Y(y) + ST_STEP[sideOf(side) === 'p2' ? 'p2' : 'p1']; }
+  function stScale(cx, cy, k) { return ' transform="translate(' + f(cx) + ' ' + f(cy) + ') scale(' + k + ') translate(' + f(-cx) + ' ' + f(-cy) + ')"'; }
+  /** structFoot(S) → FIELD-svg y of a structure's depth lines ({ kind, side, x, y }): back = where the Ставка's tent meets the
+   *  ground (its back half: the shadow, back stakes, the tent, the flags), front = the front of its palisade ring / a tower's
+   *  footing. The UI stacks each part in the figures' layer at that line (a figure whose feet are above it is drawn behind). */
+  function structFoot(S) {
+    var cy = stAt(S.side, S.y);
+    if (S.kind === 'hq') return { back: cy + 4 * ST_K.hq, front: cy + 22 * ST_K.hq };
+    return { back: cy + 20 * ST_K.tower, front: cy + 20 * ST_K.tower };
+  }
+  /** hqGeneral(side) → FIELD-svg y where the General's feet stand: inside the palisade ring, in front of the tent door and
+   *  behind the front stakes (between structFoot back and front) */
+  function hqGeneral(side, y) { return stAt(side, y == null ? (sideOf(side) === 'p2' ? 975 : 25) : y) + 14 * ST_K.hq; }
   function structState(o) {
     if (o.down) return 'down';
     var p = o.hpMax > 0 ? o.hp / o.hpMax : 1;
@@ -568,15 +585,15 @@
     o = o || {};
     // the far (p2) side's structures stand a little further in (as its General does, CAMP_SPOT): the body rises up-screen, so
     // drawn on its own back edge most of it would leave the field under the top bar
-    var sd = sideOf(side), p = pal(sd), st = structState(o), cx = XS(x), cy = Y(y) + (sideOf(side) === 'p2' ? FAR_IN : 0), sh = uid('s'), wg = uid('w'), sg = uid('g');
+    var sd = sideOf(side), p = pal(sd), st = structState(o), cx = XS(x), cy = stAt(sd, y), sh = uid('s'), wg = uid('w'), sg = uid('g');
     var d = x < 300 ? 1 : -1;                                      // the gun points toward the field centre
     var lean = st === 'low' ? ' transform="rotate(' + (-4 * d) + ' ' + f(cx) + ' ' + f(cy + 18) + ')"' : '';
     var s = '<g class="tr8-struct tr8-tower tr8-' + sd + ' is-' + st + (o.flash ? ' is-flash' : '') + '" data-id="' + esc(o.id || ('tower:' + sd)) + '" data-state="' + st + '">' +
-      '<defs>' + shadowDef(sh, p.sh, 0.4) + vgrad(wg, T.wood) + vgrad(sg, T.stone, 0.2, 0.2) + '</defs>' +
+      '<defs>' + shadowDef(sh, p.sh, 0.4) + vgrad(wg, T.wood) + vgrad(sg, T.stone, 0.2, 0.2) + '</defs><g class="tr8-st-k"' + stScale(cx, cy, ST_K.tower) + '>' +
       '<ellipse cx="' + f(cx) + '" cy="' + f(cy + 20) + '" rx="30" ry="9" fill="url(#' + sh + ')"/>';
-    if (st === 'down') return s + rubble(cx, cy + 10, 44, sd, false) + flagPole(cx - 6, cy + 14, 22, sd, d, true) + '</g>';
+    if (st === 'down') return s + rubble(cx, cy + 10, 44, sd, false) + flagPole(cx - 6, cy + 14, 22, sd, d, true) + '</g></g>';
     if (o.img) return s + '<image href="' + esc(o.img) + '" x="' + f(cx - 30) + '" y="' + f(cy - 42) + '" width="60" height="66" preserveAspectRatio="xMidYMax meet"/>' +
-      (st !== 'ok' ? cracks(cx, cy, 1) : '') + (st === 'low' ? smoke(cx + 8, cy - 40, 1) : '') + structBar(cx, sd === 'p2' ? cy + 26 : cy - 50, 40, o, sd) + '</g>';
+      (st !== 'ok' ? cracks(cx, cy, 1) : '') + (st === 'low' ? smoke(cx + 8, cy - 40, 1) : '') + structBar(cx, sd === 'p2' ? cy + 26 : cy - 50, 40, o, sd) + '</g></g>';
     s += '<g class="tr8-st-body"' + lean + '>' +
       // stone footing
       '<path d="M' + f(cx - 20) + ' ' + f(cy + 20) + 'L' + f(cx - 17) + ' ' + f(cy + 6) + 'H' + f(cx + 17) + 'L' + f(cx + 20) + ' ' + f(cy + 20) + 'Z" fill="url(#' + sg + ')" class="tr8-stone"/>' +
@@ -599,46 +616,70 @@
       (st !== 'ok' ? cracks(cx, cy - 4, 1) : '') + '</g>' +
       flagPole(cx - 16 * d, cy - 30, 22, sd, -d, false) +
       (st === 'low' ? smoke(cx + 6 * d, cy - 46, 1) : '');
-    return s + structBar(cx, sd === 'p2' ? cy + 26 : cy - 58, 40, o, sd) + '</g>';   // the far side's bar under it (on the field)
+    return s + structBar(cx, sd === 'p2' ? cy + 26 : cy - 58, 40, o, sd) + '</g></g>';   // the far side's bar under it (on the field)
   }
   /** hq(side, x, y, o) → FIELD '<g>': the Ставка — a team pavilion (tent) inside a ring of wooden palisade stakes with two
    *  fluttering team flags; the General's token stands in front of the tent (campSpot) */
   function hq(side, x, y, o) {
     o = o || {};
-    var sd = sideOf(side), p = pal(sd), st = structState(o), cx = XS(x), cy = Y(y) + (sideOf(side) === 'p2' ? FAR_IN : 0), sh = uid('s'), tg = uid('t');
-    var s = '<g class="tr8-struct tr8-hq tr8-' + sd + ' is-' + st + (o.flash ? ' is-flash' : '') + '" data-id="' + esc(o.id || ('hq:' + sd)) + '" data-state="' + st + '">' +
-      '<defs>' + shadowDef(sh, p.sh, 0.38) + vgrad(tg, p.c, 0.3, 0.25) + '</defs>' +
-      '<ellipse cx="' + f(cx) + '" cy="' + f(cy + 8) + '" rx="54" ry="22" fill="url(#' + sh + ')"/>' +
-      // trodden ground inside the ring
-      '<ellipse cx="' + f(cx) + '" cy="' + f(cy + 4) + '" rx="44" ry="17" fill="' + T.sand + '" opacity=".55" class="tr8-sand"/>';
-    if (st === 'down') return s + rubble(cx, cy + 2, 60, sd, true) + flagPole(cx - 30, cy + 8, 26, sd, 1, true) + flagPole(cx + 30, cy + 8, 26, sd, -1, true) + '</g>';
-    // the back half of the palisade ring (behind the tent)
+    var sd = sideOf(side), p = pal(sd), st = structState(o), cx = XS(x), cy = stAt(sd, y), sh = uid('s'), tg = uid('t'), K0 = ST_K.hq;
+    var part = o.part === 'back' || o.part === 'front' ? o.part : null;
+    // the stakes of the palisade ring (ellipse rx 46 / ry 18 round the tent); front = the near half (drawn over the General)
     var stakes = function (from, to, front) {
-      var out = '';
-      for (var a = from; a <= to; a += 1) {
+      var out = '', sh2 = '', n = 0;
+      for (var a = from; a <= to + 1e-6; a += 0.7, n++) {
         var t = a / 14 * Math.PI, sx = cx + Math.cos(t) * 46, sy = cy + 4 + Math.sin(t) * 18;
-        if ((st !== 'ok' && (a === 3 || a === 9)) || (st === 'low' && (a === 5 || a === 11 || a === 16))) continue;   // broken stakes
-        var hgt = front ? 13 : 11;
-        out += '<path d="M' + f(sx - 2.6) + ' ' + f(sy) + 'V' + f(sy - hgt) + 'l2.6 -3.4l2.6 3.4V' + f(sy) + 'Z" fill="' + (front ? T.wood : T.woodSh) + '" class="tr8-wood"/>';
+        var ai = Math.round(a);
+        if ((st !== 'ok' && (ai === 3 || ai === 9 || ai === 20)) || (st === 'low' && (ai === 5 || ai === 11 || ai === 16 || ai === 24))) continue;   // broken stakes
+        var hgt = (front ? 15 : 12) + (n % 3 === 1 ? 1.5 : 0);
+        out += 'M' + f(sx - 3) + ' ' + f(sy) + 'V' + f(sy - hgt) + 'l3 -4l3 4V' + f(sy) + 'Z';
+        sh2 += 'M' + f(sx + 0.6) + ' ' + f(sy) + 'V' + f(sy - hgt - 0.5) + 'l2.4 3.2V' + f(sy) + 'Z';
       }
-      return out;
+      if (!out) return '';
+      // two rope bindings run along the ring through the stakes (the ring reads as one fence, not loose sticks)
+      var rail = function (h) {
+        var d = '', t0 = from / 14 * Math.PI, t1 = to / 14 * Math.PI, k = 12;
+        for (var q = 0; q <= k; q++) { var tt = t0 + (t1 - t0) * q / k; d += (q ? 'L' : 'M') + f(cx + Math.cos(tt) * 46) + ' ' + f(cy + 4 + Math.sin(tt) * 18 - h); }
+        return d;
+      };
+      return '<g class="tr8-palisade' + (front ? ' is-front' : '') + '"><path d="' + out + '" fill="' + (front ? T.wood : T.woodSh) + '" stroke="' + T.woodDk + '" stroke-width=".8" class="tr8-wood"/>' +
+        '<path d="' + sh2 + '" fill="' + (front ? T.woodSh : T.woodDk) + '" opacity=".55"/>' +
+        '<path d="' + rail(front ? 4 : 3) + rail(front ? 10 : 8) + '" fill="none" stroke="' + T.woodDk + '" stroke-width="1.3" opacity=".8"/></g>';
     };
+    var cls = function (extra) { return 'tr8-' + sd + ' is-' + st + (o.flash ? ' is-flash' : '') + extra; };
+    if (part === 'front') {
+      if (st === 'down') return '';
+      return '<g class="tr8-struct-front tr8-hq-front ' + cls('') + '" data-of="' + esc(o.id || ('hq:' + sd)) + '"><g class="tr8-st-k"' + stScale(cx, cy, K0) + '>' +
+        '<g class="tr8-st-body">' + stakes(0, 14, true) + '</g></g></g>';
+    }
+    var s = '<g class="tr8-struct tr8-hq ' + cls('') + '" data-id="' + esc(o.id || ('hq:' + sd)) + '" data-state="' + st + '">' +
+      '<defs>' + shadowDef(sh, p.sh, 0.38) + vgrad(tg, p.c, 0.3, 0.25) + '</defs><g class="tr8-st-k"' + stScale(cx, cy, K0) + '>' +
+      '<ellipse cx="' + f(cx) + '" cy="' + f(cy + 8) + '" rx="56" ry="23" fill="url(#' + sh + ')"/>' +
+      // trodden ground inside the ring
+      '<ellipse cx="' + f(cx) + '" cy="' + f(cy + 4) + '" rx="44" ry="17" fill="' + T.sand + '" opacity=".6" class="tr8-sand"/>';
+    if (st === 'down') return s + rubble(cx, cy + 2, 60, sd, true) + flagPole(cx - 30, cy + 8, 26, sd, 1, true) + flagPole(cx + 30, cy + 8, 26, sd, -1, true) + '</g></g>';
     s += '<g class="tr8-st-body">' + stakes(14, 28, false);
+    // the pavilion stands a size up inside the ring (TENT_K about its door sill), so it shows round the General in front of it
+    s += '<g class="tr8-hq-tent"' + stScale(cx, cy + 4, TENT_K) + '>';
     if (o.img) s += '<image href="' + esc(o.img) + '" x="' + f(cx - 32) + '" y="' + f(cy - 40) + '" width="64" height="50" preserveAspectRatio="xMidYMax meet"/>';
     else s +=
       // the pavilion: a pitched roof over a cloth wall, team-coloured, a gold finial and a dark door flap
       '<path d="M' + f(cx - 24) + ' ' + f(cy + 4) + 'V' + f(cy - 12) + 'H' + f(cx + 24) + 'V' + f(cy + 4) + 'Z" fill="#F3EAD3"/>' +
+      '<path d="M' + f(cx + 8) + ' ' + f(cy + 4) + 'V' + f(cy - 12) + 'H' + f(cx + 24) + 'V' + f(cy + 4) + 'Z" fill="#D9CCAE"/>' +
       '<path d="M' + f(cx - 24) + ' ' + f(cy - 12) + 'H' + f(cx + 24) + 'V' + f(cy - 8) + 'H' + f(cx - 24) + 'Z" fill="' + p.lo + '" opacity=".7"/>' +
-      '<path d="M' + f(cx - 30) + ' ' + f(cy - 11) + 'Q' + f(cx - 10) + ' ' + f(cy - 20) + ' ' + f(cx) + ' ' + f(cy - 34) + 'Q' + f(cx + 10) + ' ' + f(cy - 20) + ' ' + f(cx + 30) + ' ' + f(cy - 11) + 'Z" fill="url(#' + tg + ')" class="tr8-team-fill"/>' +
+      '<path d="M' + f(cx - 30) + ' ' + f(cy - 11) + 'Q' + f(cx - 10) + ' ' + f(cy - 20) + ' ' + f(cx) + ' ' + f(cy - 34) + 'Q' + f(cx + 10) + ' ' + f(cy - 20) + ' ' + f(cx + 30) + ' ' + f(cy - 11) + 'Z" fill="url(#' + tg + ')" stroke="' + p.lo + '" stroke-width="1" class="tr8-team-fill"/>' +
       '<path d="M' + f(cx) + ' ' + f(cy - 34) + 'V' + f(cy - 11) + 'M' + f(cx - 15) + ' ' + f(cy - 17) + 'L' + f(cx - 13) + ' ' + f(cy - 11) + 'M' + f(cx + 15) + ' ' + f(cy - 17) + 'L' + f(cx + 13) + ' ' + f(cy - 11) + '" stroke="' + p.hi + '" stroke-width="1.2" opacity=".7"/>' +
+      // a scalloped valance along the roof's edge
+      '<path d="M' + f(cx - 28) + ' ' + f(cy - 11) + 'q3.5 4 7 0q3.5 4 7 0q3.5 4 7 0q3.5 4 7 0q3.5 4 7 0q3.5 4 7 0q3.5 4 7 0q3.5 4 7 0" fill="' + GOLD.c + '" opacity=".85"/>' +
       '<path d="M' + f(cx - 6) + ' ' + f(cy + 4) + 'V' + f(cy - 6) + 'Q' + f(cx) + ' ' + f(cy - 10) + ' ' + f(cx + 6) + ' ' + f(cy - 6) + 'V' + f(cy + 4) + 'Z" fill="' + T.open + '"/>' +
-      '<circle cx="' + f(cx) + '" cy="' + f(cy - 36) + '" r="2.6" fill="' + GOLD.c + '"/>' +
       (st !== 'ok' ? '<path d="M' + f(cx + 10) + ' ' + f(cy - 22) + 'l6 4l-3 3l5 3" stroke="' + p.lo + '" stroke-width="2" fill="none" stroke-linecap="round"/>' + cracks(cx - 14, cy - 2, 0.8) : '');
-    // the front half of the ring (in front of the tent) and the two flags on the ring
-    s += stakes(0, 14, true) + '</g>' +
-      flagPole(cx - 40, cy + 2, 30, sd, 1, false) + flagPole(cx + 40, cy + 2, 30, sd, -1, false) +
+    s += (o.img ? '' : flagPole(cx, cy - 33, 20, sd, 1, false)) + '</g>';
+    // the whole ring when not split (the UI draws the front half as its own part, in front of the General)
+    s += (part ? '' : stakes(0, 14, true)) + '</g>' +
+      // the team banner on the tent's ridge and a flag on each side of the ring (they flutter: .tr8-pennant-cloth)
+      flagPole(cx - 44, cy + 3, 34, sd, 1, false) + flagPole(cx + 44, cy + 3, 34, sd, -1, false) +
       (st === 'low' ? smoke(cx + 16, cy - 30, 1.1) : '');
-    return s + structBar(cx, sd === 'p2' ? cy + 30 : cy - 50, 52, o, sd) + '</g>';
+    return s + structBar(cx, sd === 'p2' ? cy + 30 : cy - 62, 52, o, sd) + '</g></g>';
   }
   /** structs(list, o) → '<svg viewBox>' the same box as field(): every structure of `list` ({ id, kind 'hq'|'tower', side, x, y,
    *  hp, hpMax, down, img? }), the far ones first; o = { flash: { id: true }, img: { 'hq:p1': path, … } | fn(s) } */
@@ -647,7 +688,7 @@
     var L = (list || []).slice().sort(function (a, b) { return b.y - a.y; }), s = '';
     L.forEach(function (S) {
       var img = S.img || (typeof o.img === 'function' ? o.img(S) : o.img && o.img[S.id]) || null;
-      var so = { id: S.id, hp: S.hp, hpMax: S.hpMax, down: !!S.down, img: img, flash: !!(o.flash && o.flash[S.id]) };
+      var so = { id: S.id, hp: S.hp, hpMax: S.hpMax, down: !!S.down, img: img, flash: !!(o.flash && o.flash[S.id]), part: o.part || null };
       s += S.kind === 'hq' ? hq(S.side, S.x, S.y, so) : tower(S.side, S.x, S.y, so);
     });
     var FWX = f(600 * AX), w = o.width != null ? o.width : '100%', h = o.height != null ? o.height : '100%';
@@ -1391,7 +1432,7 @@
   var api = {
     VERSION: 3, SIZE: SIZE, PAL: PAL, ISLANDS: ISLANDS, CROP: CROP, NPC_SKIN: NPC_SKIN, RIDER: RIDER, ARCHER: ARCHER, CREW: CREW,
     // field space
-    field: field, island: island, bldFoot: bldFoot, camp: camp, tower: tower, hq: hq, structs: structs, structState: structState, path: path, rings: rings, aim: aim, reticle: reticle, impact: impact, ball: ball, flag: flag, overlay: overlay,
+    field: field, island: island, bldFoot: bldFoot, camp: camp, tower: tower, hq: hq, structs: structs, structState: structState, structFoot: structFoot, hqGeneral: hqGeneral, ST_K: ST_K, path: path, rings: rings, aim: aim, reticle: reticle, impact: impact, ball: ball, flag: flag, overlay: overlay,
     // pixel space
     token: token, tokenParts: tokenParts, guard: guard, figure: figure, cart: cartArt, cannon: cannonArt, horse: horseArt, goldChip: goldChip, sack: sack, chest: chest, pile: pile,
     ring: ring, badge: badge, cursor: cursor, coinFly: coinFly, stamp: stamp, banner: banner, shopIcon: shopIcon, buyTile: buyTile, portrait: portrait, peek: peek, winGeom: winGeom,

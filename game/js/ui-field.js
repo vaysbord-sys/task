@@ -614,6 +614,8 @@
       });
       if (!f.diceGone) (f.spots || []).forEach(function (p) { var z = s * (f.kingFight ? 1.0 : 0.85); busy.push({ left: p.x - z / 2, top: p.y - z / 2 - 10, w: z, h: z + 20 }); });
     });
+    // a host may name more boxes a bubble keeps clear of (BASH BATTLE: the Ставка and the towers), in fxLayer px
+    if (typeof V.busyRects === 'function') { try { (V.busyRects() || []).forEach(function (r) { if (r && r.w > 0) busy.push(r); }); } catch (e) { /* host */ } }
     var L = V.fxLayer;
     if (L && L.querySelectorAll) Array.prototype.forEach.call(L.querySelectorAll('.ff-die, .ff-word, .ff-plate, .ff-gap, .ff-bub'), function (el) {
       if (o.self && el === o.self) return;

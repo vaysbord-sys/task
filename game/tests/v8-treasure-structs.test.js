@@ -43,6 +43,45 @@ test('B1: the deploy zone is carved around the structures (4 rows of 50: three c
   assert.ok(!at(SK.hq.x, SK.hq.y), 'no cell under the Ставка');
   assert.ok(!at(SK.tower.L.x, SK.tower.L.y) && !at(SK.tower.R.x, SK.tower.R.y), 'no cell under a tower');
   assert.ok(cells.length >= 30, 'the zone keeps its other cells: ' + cells.length);
+  // merge with Stage A (DEPLOY.rows 4): 11 × 4 − 3 = 41 of 44 cells, both sides
+  assert.equal(X.DEPLOY.rows, 4);
+  assert.equal(cells.length, 41); assert.equal(TR.deployCells(rs, 'p2').length, 41);
+});
+
+test('merge: forgiving drops (Stage A nearestDrop) never land on a structure cell', () => {
+  const xy = p => p && [p.x, p.y];
+  const d = rt(3, { deployPhase: true });
+  ['p1', 'p2'].forEach(s => {
+    const back = s === 'p1' ? 25 : 975, from = { x: 300, y: s === 'p1' ? -60 : 1060 };
+    [SK.hq.x, SK.tower.L.x, SK.tower.R.x].forEach(x => {
+      const c = TR.nearestDrop(d, s, from, { x, y: back });
+      assert.ok(c, s + ' a cell for a drop on ' + x);
+      assert.ok(!(c.y === back && (c.x === SK.hq.x || c.x === SK.tower.L.x || c.x === SK.tower.R.x)), s + ' not the structure cell ' + JSON.stringify(c));
+    });
+  });
+  // a drop on the corner tower goes to a free neighbour (equidistant: the back-row one first, A1's tie rule)
+  assert.deepEqual(xy(TR.nearestDrop(d, 'p1', null, { x: 50, y: 25 })), [100, 25]);
+  assert.deepEqual(xy(TR.nearestDrop(d, 'p1', null, { x: 300, y: 25 })), [250, 25]);
+  // live buys too: a card dropped on a structure cell is placed off it (the engine's taken-cell rule), nearestDrop offers a free cell
+  const rs = rt(7, { auto: false }); rs.elixir.p1 = 40;
+  const ev = ok(rs, { kind: 'buy', side: 'p1', unit: 'foot', x: 550, y: 25 }).find(e => e.t === 'buy');
+  assert.ok(ev && !(ev.x === 550 && ev.y === 25), 'not on the tower: ' + JSON.stringify(ev && [ev.x, ev.y]));
+  const c = TR.nearestDrop(rs, 'p1', null, { x: 550, y: 25 });
+  assert.ok(c && !(c.x === 550 && c.y === 25));
+  assert.equal(TR.check(rs, { kind: 'buy', side: 'p1', unit: 'foot', x: c.x, y: c.y }), null, 'the offered cell buys');
+});
+
+test('merge: Stage A «capture» / «help» coexist with the storm → tower objectives', () => {
+  const rs = rt(13);
+  const cmd = (l, c) => { ok(rs, { kind: 'flank', side: 'p1', lane: l, cmd: c }); return rs.flank.p1[l].objective; };
+  assert.equal(cmd('L', 'capture'), 'gate:w', 'capture → the lane fort');
+  assert.equal(cmd('C', 'capture'), 'gate:big', 'centre capture → the castle');
+  rs.islands.forEach(i => { i.owner = 'p1'; });
+  assert.equal(cmd('L', 'capture'), 'gate:w', 'capture stays on the fort even when it is ours');
+  assert.equal(cmd('L', 'storm'), 'tower:p2:L', 'storm past an own fort → the lane tower');
+  assert.equal(cmd('C', 'storm'), 'hq:p2');
+  cmd('R', 'help');
+  assert.equal(rs.flank.p1.R.cmd, 'help');
 });
 
 test('B1: structures take damage from melee, cannons and grenadiers, and fall (towerHit / towerDown / hqDown)', () => {
