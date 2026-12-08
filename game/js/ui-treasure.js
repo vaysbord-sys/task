@@ -1740,7 +1740,8 @@
   function tap(P) {
     var any = P.any, t = now();
     if (S.buySel && S.phase === 'live') {
-      var bt = S.buySel, cell = ENG.zoneCell(fromStage(P.x, P.y, S.s, S.sx)), row = rowOf(bt), why = ENG.buyWhy(bt, row ? row.pay : null, cell);
+      // ADDENDUM 27 A1: a tap in your half lands on the nearest free cell of your rows (further up it disarms the card)
+      var bp = fromStage(P.x, P.y, S.s, S.sx), bt = S.buySel, cell = (ENG.zoneCell(bp) || nearZone(bp)) ? ENG.dropCell(null, bp) : null, row = rowOf(bt), why = ENG.buyWhy(bt, row ? row.pay : null, cell);
       if (cell && !why) { buyAt(bt, cell); return; }
       S.buySel = null; markTiles(); renderZone(); renderCmd();
       if (cell) { sound('miss'); toast(T('tr.reject.' + why)); }
@@ -2774,21 +2775,49 @@
     haptic(8);
     renderTokens(); renderHand();
   }
-  /** where a drag would land: { strip } over the command bar, { out } off the field, else the snapped zone cell and the engine's
-      why (null = it goes there; 'zone' = outside your three rows; 'taken') */
+  /* ADDENDUM 27 A1 — FORGIVING PLACEMENT (the deployment and the live cards): a figure lands where the finger lets go; a release
+     outside your rows or on a taken cell goes to the nearest free cell along the drag (TR.nearestDrop: the ray from where the
+     drag started through the release point, onto your rows). Only a drop over the cards / the command bar cancels. */
+  /** stage px → engine tenths, NOT clamped onto the field (a release off the field still has a direction) */
+  function fromStageRaw(sx, sy) { return { x: sx / (S.sx || S.s) * 10, y: 1000 - sy / S.s * 10 }; }
+  /** a client point → engine tenths (unclamped) */
+  function fieldAt(cx, cy) { var r = S.stage.getBoundingClientRect(); return fromStageRaw(cx - r.left, cy - r.top); }
+  /** is a client point over the cards / the command bar (below the field)? A drop there cancels */
+  function overBar(cx, cy) {
+    if (!S.cmd || !S.stage) return false;
+    var cr = S.cmd.getBoundingClientRect(), r = S.stage.getBoundingClientRect();
+    return cx >= cr.left && cx <= cr.right && cy >= cr.top && cy <= cr.bottom && cy > r.bottom;
+  }
+  /** within two rows of your zone (a TAP there with an armed card / figure is forgiven onto your rows; further up it disarms —
+      a drag release is always forgiven) */
+  function nearZone(p) { var D = K().DEPLOY || { cell: 50, rows: 4 }, z = D.rows * D.cell + 2 * D.cell; return ME === 'p2' ? p.y >= 1000 - z : p.y <= z; }
+  /** where a drag would land: { strip } over the command bar, else the forgiving zone cell (TR.nearestDrop) and the engine's why
+      (null = it goes there; 'taken' = your rows are full) */
   function depTarget(cx, cy, D) {
     // the lifted figure (not the finger under it) decides: your bottom row borders the command bar, the finger sits below it
-    var cr = S.cmd.getBoundingClientRect(), r = S.stage.getBoundingClientRect(), fx = cx, fy = cy - (D.lift || 0);
-    if (fx >= cr.left && fx <= cr.right && fy >= cr.top && fy <= cr.bottom && fy > r.bottom) return { strip: true };
-    if (fx < r.left || fx > r.right || fy < r.top || fy > r.bottom) return { out: true };
-    return depCellAt(fx - r.left, fy - r.top, D.id);
+    var fx = cx, fy = cy - (D.lift || 0);
+    if (overBar(fx, fy)) return { strip: true };
+    return depDrop(depFrom(D), fieldAt(fx, fy), D.id);
   }
-  /** the zone cell under a stage point and whether unit `id` may go there (TR.check, no mutation) */
-  function depCellAt(sx, sy, id) {
-    var p = fromStage(sx, sy, S.s, S.sx), c = TR().snapCell(ME, p.x, p.y);
-    if (!c) return { why: 'zone', at: p };
+  /** where a deployment drag started, in engine tenths: the dragged figure's cell, else the widget under the finger */
+  function depFrom(D) {
+    if (D.src === 'board' && D.id) { var u = TR().unit(S.rs, D.id); if (u && u.x != null) return { x: u.x, y: u.y }; }
+    return D.x0 != null ? fieldAt(D.x0, D.y0 - (D.lift || 0)) : null;
+  }
+  /** the forgiving cell for unit `id` released at `to` (dragged from `from`) and whether it may go there (TR.check) */
+  function depDrop(from, to, id) {
+    var c = null;
+    try { c = TR().nearestDrop(S.rs, ME, from, to, id ? { id: id } : null); } catch (e) { c = TR().snapCell(ME, to.x, to.y); }
+    if (!c) return { why: 'taken', at: to };
     var why = id ? TR().check(S.rs, { kind: 'place', side: ME, id: id, x: c.x, y: c.y }) : 'unknown';
     return { cell: c, why: why || null };
+  }
+  /** the zone cell for a TAP at a stage point: your rows → that cell (a taken one → the nearest free); elsewhere in your half →
+      the nearest free cell of your rows; further up → { why: 'zone' } (the tap disarms) */
+  function depCellAt(sx, sy, id) {
+    var p = fromStage(sx, sy, S.s, S.sx);
+    if (!TR().snapCell(ME, p.x, p.y) && !nearZone(p)) return { why: 'zone', at: p };
+    return depDrop(null, p, id);
   }
   function depDragMove(cx, cy) {
     var D = S.dep && S.dep.drag; if (!D) return;
@@ -2802,8 +2831,7 @@
     var D = S.dep && S.dep.drag; if (!D) return;
     var t = depTarget(cx, cy, D);
     depDragEnd(null, false);
-    if (t.strip) { if (D.src === 'board') depUnplace(D.id); return; }
-    if (t.out) { if (D.src === 'board') sound('miss'); return; }        // back where it was / back in the hand
+    if (t.strip) { if (D.src === 'board') depUnplace(D.id); return; }   // over the cards: back in the hand / cancelled
     if (t.why) { depReject(D, t.why); return; }
     depPlaceAt(D.id, t.cell);
   }
@@ -2995,6 +3023,13 @@
       try { return TR().check(S.rs, Object.assign({ side: ME }, ENG.buy(t, pay, cell))) || null; } catch (e) { return 'input'; }
     },
     zoneCell: function (pt) { try { return TR().snapCell(ME, pt.x, pt.y); } catch (e) { return null; } },
+    /** ADDENDUM 27 A1: the forgiving drop cell (TR.nearestDrop: from = where the drag started, to = the release; both engine
+        tenths, unclamped) → a free cell of your rows, null when they are full; an engine without it: the snapped cell */
+    dropCell: function (from, to) {
+      var G = TR();
+      try { if (typeof G.nearestDrop === 'function') return G.nearestDrop(S.rs, ME, from, to); } catch (e) { /* fall back */ }
+      return ENG.zoneCell({ x: clamp(Math.round(to.x), 0, 600), y: clamp(Math.round(to.y), 0, 1000) });
+    },
     cells: function () { try { return TR().deployCells(S.rs, ME) || []; } catch (e) { return []; } },
     level: function () { return (S && S.meta && S.meta.opponent) || 'veteran'; },
     thinkMs: function () {
@@ -3047,9 +3082,18 @@
      = { cmd, line, since, … }, helpers TR.FLANK_CMDS / TR.flankOf / TR.flankUnits / TR.flankPower, events flank / flankHorn /
      flankArrive / parting. Feature-detected: until the engine has it, a command is emulated through today's order / attack / stop
      inputs by the voice executor's flankPlan (js/voice.js — the same emulation the voice uses); without either the strip stays hidden. */
-  var FLANK_CMDS = ['hold', 'attack', 'storm', 'bombard', 'retreat'];
+  /* ADDENDUM 27 A3: the flank buttons read «Левый фланг» / «Центр» / «Правый фланг»; a TAP opens a vertical menu attached
+     above the button (never over the cards): Атаковать · Штурм · Захватить форт (the centre: замок) · Держать линию · Обстрел ·
+     На помощь · Отступить, with the «Все фланги» and «Помощник» chips on top — it replaces the arc fan (S.fan, the tr-fan-*
+     test ids and the swipes stay). A4: each button carries a small mic icon: a HOLD on the button scopes what you say to that
+     flank (the voice controller's holdStart / holdEnd); on touch the first tap on the mic icon switches the voice on
+     (pointerdown is not a user gesture there); where voice is unavailable the icons are dimmed with a «?» and explain
+     themselves (the top-bar mic's sheet); a hold then selects the flank as before. */
+  var FLANK_CMDS = ['hold', 'attack', 'storm', 'bombard', 'retreat', 'capture', 'help'];
+  var MENU_CMDS = ['attack', 'storm', 'capture', 'hold', 'bombard', 'help', 'retreat'];
   var FL_W = { foot: 1, archer: 1.5, grenadier: 2, horse: 2, cannon: 3, gunner: 0.5 };
-  var FL0 = { holdMs: 400, swipePx: 22, fanMs: 2500, hornMs: 3000, warnR: 0.5, warnMs: 5000, goR: 1.8, waverGapMs: 30000, chgMs: 2600 };
+  var FL0 = { holdMs: 400, swipePx: 22, fanMs: 6000, hornMs: 3000, warnR: 0.5, warnMs: 5000, goR: 1.8, waverGapMs: 30000, chgMs: 2600 };
+  function VC() { return BC.voice || null; }
   /** does the engine know the flank command? its helpers say so; else check() must answer something other than 'input'
       ('phase' / 'over' come before the kind is read, so they prove nothing) */
   function flankEngine(rs) {
@@ -3058,7 +3102,7 @@
     try { var w = G.check(rs, { kind: 'flank', side: ME, lane: 'C', cmd: 'hold' }); return w !== 'input' && w !== 'phase' && w !== 'over'; } catch (e) { return false; }
   }
   /** 'engine' (the real flank input) · 'emu' (emulated through the voice executor's flankPlan) · null (no flank strip) */
-  function flankMode(rs) { return flankEngine(rs) ? 'engine' : (BC.voice && typeof BC.voice.flankPlan === 'function' ? 'emu' : null); }
+  function flankMode(rs) { var V = VC(); return flankEngine(rs) ? 'engine' : (V && typeof V.flankPlan === 'function' ? 'emu' : null); }
   function flankUnitIds(rs, side, lane) {
     var G = TR();
     if (lane !== 'all' && G && typeof G.flankUnits === 'function') { try { var r = G.flankUnits(rs, side, lane); if (Array.isArray(r)) return r.slice(); } catch (e) { /* stub */ } }
@@ -3098,13 +3142,17 @@
     if (dy >= thr) return 'retreat';
     return null;
   }
-  /** the fan's geometry over a third whose centre is cx and whose top edge is baseY (root px; W = root width): 5 discs on an arc
-      above, the scope / helper chips under it; everything stays above baseY (never over the cards) and inside the screen */
-  function fanSpots(cx, baseY, W) {
-    var dx = W < 380 ? 66 : 72, LIFT = [0, 16, 24, 16, 0], m = 2 * dx + 36;
-    cx = W > 2 * m ? clamp(cx, m, W - m) : W / 2;
-    var items = FLANK_CMDS.map(function (c, i) { return { cmd: c, x: Math.round(cx + (i - 2) * dx), y: Math.round(baseY - 80 - LIFT[i]) }; });
-    return { cx: Math.round(cx), items: items, chips: { x: Math.round(cx), y: Math.round(baseY - 32) }, top: Math.round(baseY - 80 - 24 - 26) };
+  /** ADDENDUM 27 A3: the menu's geometry above a flank button whose centre is cx and whose top edge is baseY (root px; W = root
+      width, H0 = the room above the button): n items stacked upward + the chips row on top. → { left, width, bottom, top, itemH,
+      cx }: the box stays above baseY (never over the cards) and inside the screen; the items shrink (down to 34 px) when the
+      room is short */
+  function menuGeom(cx, baseY, W, n, H0) {
+    n = n || MENU_CMDS.length;
+    var width = Math.min(214, Math.max(150, W - 16)), chipsH = 38, pad = 6;
+    var room = (H0 != null ? H0 : baseY) - 10, itemH = clamp(Math.floor((room - chipsH - 2 * pad) / n), 34, W >= 700 ? 46 : 42);
+    var left = clamp(Math.round(cx - width / 2), 8, Math.max(8, W - 8 - width));
+    var hh = n * itemH + chipsH + 2 * pad, bottom = Math.round(baseY - 6);
+    return { left: left, width: width, bottom: bottom, top: bottom - hh, itemH: itemH, chipsH: chipsH, cx: Math.round(cx) };
   }
   /** a fort's capture progress → {side, p ∈ [0, 1]} or null. Engine (FORTS.captureMs): isl.capture = {side, p} or {side, ms}
       (ms elapsed of FORTS.captureMs) or {side, since} (battle time it started) */
@@ -3136,18 +3184,29 @@
   function flIcon(cmd, sz) { try { return ART().flankIcon(cmd, sz) || ''; } catch (e) { return ''; } }
 
   /** the strip's DOM (built once per buildCmd into the reserved row) */
+  var FL_MIC = '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/>' +
+    '<path d="M6 11a6 6 0 0 0 12 0M12 17v4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
   function buildFlanks() {
     var row = S.flankRow; row.innerHTML = ''; S.flB = {};
     WINGS.forEach(function (w) {
       var ic = h('span.tr-fl-ic', { 'aria-hidden': 'true' }), nm = h('span.tr-fl-nm', T('tr.flank.' + w)), q = h('span.tr-fl-q', { 'aria-hidden': 'true' });
+      var mic = h('span.tr-fl-mic', { 'data-testid': 'tr-fl-mic-' + w, 'data-state': 'off', 'aria-hidden': 'true', html: FL_MIC });
       var own = h('i.tr-fl-own'), bar = h('i.tr-fl-bar', { 'aria-hidden': 'true', 'data-testid': 'tr-fl-bar-' + w }, own);
-      var b = h('button.tr-fl', { type: 'button', 'data-lane': w, 'data-testid': 'tr-fl-' + w, 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, h('span.tr-fl-r1', ic, nm), q, bar);
+      var b = h('button.tr-fl', { type: 'button', 'data-lane': w, 'data-testid': 'tr-fl-' + w, 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, h('span.tr-fl-r1', ic, nm, mic), q, bar);
       b.addEventListener('pointerdown', function (e) { flDown(e, w); });
       b.addEventListener('click', function (e) { e.preventDefault(); if (e.detail === 0) toggleFan(w); });   // the keyboard
       b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-      S.flB[w] = { el: b, ic: ic, nm: nm, q: q, own: own, bar: bar, cmd: '' };
+      S.flB[w] = { el: b, ic: ic, nm: nm, q: q, own: own, bar: bar, mic: mic, cmd: '' };
       row.appendChild(b);
     });
+  }
+  /** the voice as the flank mics see it: 'na' (unavailable / blocked: dimmed, «?»), 'off' (available, not switched on), 'on'
+      (switched on: a hold talks), 'talk' (this lane is held and listening) */
+  function micState(lane) {
+    var V = VC(), st = V && V.state ? V.state() : 'detached';
+    if (!V || st === 'detached' || st === 'unsupported' || st === 'denied') return 'na';
+    if (V.holding && V.holding() === lane) return 'talk';
+    return V.enabled && V.enabled() ? 'on' : 'off';
   }
   /** the strip follows the flanks (the chrome cadence): icon, power bar, the newbie pulses; «Двойной эликсир» */
   function renderFlanks() {
@@ -3184,7 +3243,10 @@
       setText(B.q, warn ? T('tr.flank.backQ') : go ? T('tr.flank.stormQ') : '');
       B.el.classList.toggle('all', !!(S.fan && S.fan.all));
       B.el.classList.toggle('open', !!(S.fan && (S.fan.all || S.fan.lane === w)));
-      var tip = T('tr.flank.tip', { f: flName(w), c: T('tr.flank.cmd.' + st.cmd) });
+      var ms = micState(w);
+      if (B.mic && B.mic.dataset.state !== ms) { B.mic.dataset.state = ms; B.mic.title = ms === 'na' ? T('vc.unsup.title') : T('tr.flank.mic', { f: flName(w) }); }
+      B.el.classList.toggle('talk', ms === 'talk');
+      var tip = T(ms === 'na' ? 'tr.flank.tip' : 'tr.flank.tipV', { f: flName(w), c: T('tr.flank.cmd.' + st.cmd) });
       if (B.el.title !== tip) { B.el.title = tip; B.el.setAttribute('aria-label', tip); }
       B.el.disabled = !live;
     });
@@ -3240,9 +3302,10 @@
   function flDown(e, lane) {
     if (!S || S.phase !== 'live' || S.rs.over || !S.flMode) return;
     if (e.button != null && e.button > 0) return;
-    var P = { lane: lane, x0: e.clientX, y0: e.clientY, id: e.pointerId, moved: false, long: false };
+    var tg = e.target, onMic = !!(tg && tg.closest && tg.closest('.tr-fl-mic'));
+    var P = { lane: lane, x0: e.clientX, y0: e.clientY, id: e.pointerId, moved: false, long: false, mic: onMic, mouse: e.pointerType === 'mouse' };
     S.flPtr = P;
-    P.holdT = setTimeout(function () { if (S && S.flPtr === P && !P.moved) { P.long = true; haptic(12); flankSelect(lane); } }, FL0.holdMs);
+    P.holdT = setTimeout(function () { if (S && S.flPtr === P && !P.moved) { P.long = true; haptic(12); P.talk = flHold(lane, P.mouse); } }, FL0.holdMs);
     var mv = function (ev) {
       if (ev.pointerId !== P.id) return;
       var dx = ev.clientX - P.x0, dy = ev.clientY - P.y0;
@@ -3254,7 +3317,11 @@
       document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
       if (!S || S.flPtr !== P) return;
       S.flPtr = null;
+      // A4: release ends listening — the last phrase runs, scoped to this flank (a cancelled pointer drops it)
+      if (P.talk) { flTalkEnd(lane, ev.type === 'pointercancel'); return; }
       if (P.long || ev.type === 'pointercancel') return;
+      // the mic icon: pointerup is a user gesture on touch too — the dictation may start right here
+      if (P.mic && !P.moved) { micTap(lane); return; }
       flGesture(lane, ev.clientY - P.y0, P.moved);
     };
     document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
@@ -3265,6 +3332,41 @@
     if (c) { closeFan(); return flankCmd(lane, c, 'swipe'); }
     if (!moved) toggleFan(lane);
     return null;
+  }
+  /** A4: a long press on a flank button. Voice switched on → hold-to-talk for that flank (true). Available but off: with a mouse
+      the press itself is a user gesture, so the voice switches on and talks; on touch the mic icon has to be tapped first (a
+      hint, the icon pulses). No voice here → the old long press (the flank becomes the selected squad). */
+  function flHold(lane, mouse) {
+    var V = VC(), ms = micState(lane);
+    if (ms === 'na' || !V || !V.holdStart) { flankSelect(lane); return false; }
+    if (ms === 'off') {
+      if (!mouse) {
+        toast(T('tr.flank.micFirst'));
+        var mk = S.flB[lane] && S.flB[lane].mic; if (mk) { mk.classList.remove('nudge'); void mk.offsetWidth; mk.classList.add('nudge'); }
+        return false;
+      }
+      try { V.enable(); } catch (e) { /* voice */ }
+      if (!(V.enabled && V.enabled())) { flankSelect(lane); return false; }
+    }
+    closeFan();
+    var ok = false; try { ok = !!V.holdStart(lane); } catch (e) { ok = false; }
+    renderFlanks();
+    return ok;
+  }
+  function flTalkEnd(lane, cancel) {
+    var V = VC();
+    try { if (V && V.holdEnd) V.holdEnd(lane, !!cancel); } catch (e) { /* voice */ }
+    renderFlanks();
+  }
+  /** A4: a tap on a flank's mic icon: no voice here → the explanation sheet (as the top-bar mic); off → switch it on now (inside
+      the tap: the platform dictation needs a user gesture) and keep it running; on → how to talk to a flank */
+  function micTap(lane) {
+    var V = VC(), ms = micState(lane);
+    if (!V) return null;
+    if (ms === 'na') { try { if (V.explain) V.explain(); else V.tap(); } catch (e) { /* voice */ } return 'explain'; }
+    if (ms === 'off') { try { V.enable(); } catch (e) { /* voice */ } renderFlanks(); toast(T(V.enabled && V.enabled() ? 'tr.flank.micOn' : 'tr.flank.micHint')); return 'on'; }
+    toast(T('tr.flank.micHint'));
+    return 'hint';
   }
   /** long press: the whole flank becomes the selected squad (drag any of its figures to order all of them) */
   function flankSelect(lane) {
@@ -3283,24 +3385,28 @@
     sound('tap');
     var b = S.flB[lane].el, r0 = S.root.getBoundingClientRect(), rb = b.getBoundingClientRect();
     var W = r0.width || (typeof window !== 'undefined' ? window.innerWidth : 390) || 390;
-    var sp = fanSpots(rb.left + rb.width / 2 - r0.left, rb.top - r0.top - 4, W);
-    var F = { lane: lane, all: false, btn: {}, sp: sp };
-    F.el = h('div.tr-fan', { role: 'menu', 'data-testid': 'tr-fan', 'data-lane': lane, 'aria-label': flName(lane) });
-    var bg = h('i.tr-fan-bg', { 'aria-hidden': 'true' }); bg.style.left = sp.cx + 'px'; bg.style.top = (sp.items[2].y + 40) + 'px';
-    F.el.appendChild(bg);
-    sp.items.forEach(function (it) {
-      var bt = h('button.tr-fan-b', { type: 'button', role: 'menuitem', 'data-cmd': it.cmd, 'data-testid': 'tr-fan-' + it.cmd, 'aria-label': T('tr.flank.cmd.' + it.cmd), title: T('tr.flank.cmd.' + it.cmd) },
-        h('span.tr-fan-ic', { 'aria-hidden': 'true', html: flIcon(it.cmd, 26) }), h('span.tr-fan-l', T('tr.flank.short.' + it.cmd)));
-      bt.style.left = it.x + 'px'; bt.style.top = it.y + 'px';
-      bt.addEventListener('click', function (e) { e.preventDefault(); pickFan(it.cmd); });
-      F.btn[it.cmd] = bt; F.el.appendChild(bt);
-    });
+    var g = menuGeom(rb.left + rb.width / 2 - r0.left, rb.top - r0.top, W, MENU_CMDS.length);
+    var F = { lane: lane, all: false, btn: {}, sp: g };
+    F.el = h('div.tr-fan.tr-flm', { role: 'menu', 'data-testid': 'tr-fan', 'data-lane': lane, 'aria-label': flName(lane) });
+    F.el.style.left = g.left + 'px'; F.el.style.width = g.width + 'px'; F.el.style.top = g.top + 'px'; F.el.style.height = (g.bottom - g.top) + 'px';
+    F.el.style.setProperty('--ih', g.itemH + 'px');
+    // the little pointer that ties the menu to its button
+    var tip = h('i.tr-flm-tip', { 'aria-hidden': 'true' }); tip.style.left = clamp(g.cx - g.left, 18, g.width - 18) + 'px';
     F.allB = h('button.tr-fan-chip.all', { type: 'button', 'data-testid': 'tr-fan-all', 'aria-pressed': 'false' }, T('tr.flank.all'));
     F.allB.addEventListener('click', function (e) { e.preventDefault(); fanAll(); });
-    F.asB = h('button.tr-fan-chip.assist', { type: 'button', 'data-testid': 'tr-fan-assist', 'aria-pressed': String(!!S.assist) }, T(S.assist ? 'tr.assist.on' : 'tr.assist.off'));
+    // «Помощник» (the owner's chip text; on / off is the pressed state + its title — «Помощник: вкл.» did not fit the chip)
+    F.asB = h('button.tr-fan-chip.assist', { type: 'button', 'data-testid': 'tr-fan-assist', 'aria-pressed': String(!!S.assist), title: T(S.assist ? 'tr.assist.on' : 'tr.assist.off') }, T('tr.assist'));
     F.asB.addEventListener('click', function (e) { e.preventDefault(); toggleAssist(); });
-    var chips = h('div.tr-fan-chips', F.allB, F.asB); chips.style.left = sp.chips.x + 'px'; chips.style.top = sp.chips.y + 'px';
-    F.el.appendChild(chips);
+    F.el.appendChild(h('div.tr-fan-chips', F.allB, F.asB));
+    var list = h('div.tr-flm-list');
+    MENU_CMDS.forEach(function (c) {
+      var lab = menuLabel(c, lane);
+      var bt = h('button.tr-fan-b', { type: 'button', role: 'menuitemradio', 'data-cmd': c, 'data-testid': 'tr-fan-' + c, 'aria-label': lab, title: lab },
+        h('span.tr-fan-ic', { 'aria-hidden': 'true', html: flIcon(c, 22) }), h('span.tr-fan-l', lab));
+      bt.addEventListener('click', function (e) { e.preventDefault(); pickFan(c); });
+      F.btn[c] = bt; list.appendChild(bt);
+    });
+    F.el.appendChild(list); F.el.appendChild(tip);
     ['pointerdown', 'touchstart', 'mousedown'].forEach(function (t) { F.el.addEventListener(t, function (e) { if (e && e.stopPropagation) e.stopPropagation(); armFan(); }); });
     S.root.appendChild(F.el);
     S.fan = F;
@@ -3310,11 +3416,17 @@
     markFan(); armFan(); renderFlanks();
     return F;
   }
+  /** a menu item's text: «Штурм» (the short form), «Захватить форт» — the centre's lane fort is the castle: «Захватить замок» */
+  function menuLabel(c, lane) {
+    if (c === 'capture') return T(lane === 'C' ? 'tr.flank.menu.captureC' : 'tr.flank.menu.capture');
+    if (c === 'storm') return T('tr.flank.menu.storm');
+    return T('tr.flank.cmd.' + c);
+  }
   function armFan() { if (!S || !S.fan) return; var F = S.fan; clearTimeout(F.t); F.t = setTimeout(function () { if (S && S.fan === F) closeFan(); }, FL0.fanMs); if (F.t && F.t.unref) F.t.unref(); }
   function markFan() {
     var F = S && S.fan; if (!F) return;
     var cur = F.all ? null : flankStateOf(S.rs, ME, F.lane, S.flEmu).cmd;
-    FLANK_CMDS.forEach(function (c) { F.btn[c].classList.toggle('cur', c === cur); F.btn[c].setAttribute('aria-checked', String(c === cur)); });
+    MENU_CMDS.forEach(function (c) { F.btn[c].classList.toggle('cur', c === cur); F.btn[c].setAttribute('aria-checked', String(c === cur)); });
     F.allB.setAttribute('aria-pressed', String(F.all)); F.allB.classList.toggle('on', F.all);
     F.el.classList.toggle('all', F.all);
   }
@@ -3344,7 +3456,7 @@
   function toggleAssist() {
     if (!S) return;
     S.assist = !S.assist; hints().flankAssist = S.assist; saveP(); applyAssist(); sound('tap');
-    if (S.fan) { setText(S.fan.asB, T(S.assist ? 'tr.assist.on' : 'tr.assist.off')); S.fan.asB.setAttribute('aria-pressed', String(S.assist)); armFan(); }
+    if (S.fan) { S.fan.asB.setAttribute('title', T(S.assist ? 'tr.assist.on' : 'tr.assist.off')); S.fan.asB.setAttribute('aria-pressed', String(S.assist)); armFan(); }
     renderFlanks();
   }
   /** send one flank command (lane L / C / R / 'all'): the engine's flank input, or its emulation (the voice executor's flankPlan) */
@@ -3384,17 +3496,18 @@
       d.el.classList.add('fl-hit');
       setTimeout(function () { try { d.el.classList.remove('fl-hit'); } catch (e) { /* gone */ } }, 1000);
     });
-    genSay(ME, T('tr.flank.say.' + cmd, { f: flName(lane) }), 1800, 3, 'flankSay');
+    genSay(ME, T('tr.flank.say.' + (cmd === 'capture' && lane === 'C' ? 'captureC' : cmd), { f: flName(lane) }), 1800, 3, 'flankSay');
     haptic(10);
     S.ds = TR().clone(S.rs);
     renderFlanks(); renderFlankField(); renderTokens();
   }
   /** the engine's flank events (§2.2) and the late-game ones; true = handled here */
-  var FL_EV = { flank: 1, flankHorn: 1, flankArrive: 1, parting: 1, x2: 1, doubleElixir: 1, elixirLate: 1, rally: 1, moraleEnd: 1 };
+  var FL_EV = { flank: 1, flankHorn: 1, flankArrive: 1, parting: 1, x2: 1, doubleElixir: 1, elixirLate: 1, rally: 1, moraleEnd: 1, help: 1 };
   function flankEvent(e) {
     if (!e || !FL_EV[e.t]) return false;
     var tn = clockNow(), ls = e.lane === 'all' ? WINGS : [e.lane];
     if (e.t === 'flank') { if (e.side === ME && e.by === 'auto') ls.forEach(function (w) { S.flChg[w] = tn; }); }
+    else if (e.t === 'help') { if (e.side === ME && e.to) { S.flChg[e.to] = tn; toast(T('tr.flank.helpTo', { f: flName(e.lane), t: flName(e.to) })); } }
     else if (e.t === 'flankHorn') {
       var ms = ((K().FLANK || {}).storm || {}).hornMs || FL0.hornMs;
       ls.forEach(function (w) { S.flHorn[e.side === ME ? w : 'foe' + w] = { until: tn + ms, side: e.side }; });
@@ -3584,12 +3697,13 @@
     markTiles(); renderZone();
     if (S.buySel) coach('card', 'tr.coach.card');
   }
-  /** the cell of your rows under a client point (the card ghost floats above the finger: its feet decide) → {cell, why} */
-  function zoneAt(t, cx, cy) {
-    var r = S.stage.getBoundingClientRect();
-    if (cx < r.left || cx > r.right || cy < r.top || cy > r.bottom) return null;
-    var pt = fromStage(cx - r.left, cy - r.top, S.s, S.sx), cell = ENG.zoneCell(pt), row = rowOf(t);
-    if (!cell) return { cell: null, why: 'zone' };
+  /** where card t dropped at a client point lands (the card ghost floats above the finger: its feet decide) → {cell, why}, or
+      null over the cards / the command bar (cancel). ADDENDUM 27 A1: never refused for a missed cell — off your rows or on a
+      taken cell it goes to the nearest free cell along the drag (D = the drag: x0 / y0 / lift, where it started) */
+  function zoneAt(t, cx, cy, D) {
+    if (overBar(cx, cy)) return null;
+    var from = D && D.x0 != null ? fieldAt(D.x0, D.y0 - (D.lift || 0)) : null, cell = ENG.dropCell(from, fieldAt(cx, cy)), row = rowOf(t);
+    if (!cell) return { cell: null, why: 'taken' };
     return { cell: cell, why: ENG.buyWhy(t, row ? row.pay : null, cell) };
   }
   function tileDown(e, t) {
@@ -3610,7 +3724,7 @@
       }
       if (!D.moved) return;
       if (D.ghost) D.ghost.style.transform = 'translate(' + Math.round(ev.clientX - D.size / 2) + 'px,' + Math.round(ev.clientY - D.lift - D.size / 2) + 'px)';
-      var z = zoneAt(t, ev.clientX, ev.clientY - D.lift), k = z && z.cell ? z.cell.x + ',' + z.cell.y + ',' + z.why : '';
+      var z = zoneAt(t, ev.clientX, ev.clientY - D.lift, D), k = z && z.cell ? z.cell.x + ',' + z.cell.y + ',' + z.why : '';
       if (k !== D.hk) { D.hk = k; S.zoneHover = z && z.cell ? z : null; renderZone(); }
     };
     var up = function (ev) {
@@ -3620,7 +3734,7 @@
       if (D.ghost && D.ghost.parentNode) D.ghost.parentNode.removeChild(D.ghost);
       setTimeout(function () { if (S && S.tileDrag === D) S.tileDrag = null; }, 0);
       if (!D.moved || !S) return;
-      var z = ev.type === 'pointercancel' ? null : zoneAt(t, ev.clientX, ev.clientY - D.lift);
+      var z = ev.type === 'pointercancel' ? null : zoneAt(t, ev.clientX, ev.clientY - D.lift, D);
       S.zoneHover = null; S.tileDrag = null; renderZone();
       if (!z) return;
       if (z.cell && !z.why) buyAt(t, z.cell);
@@ -4417,12 +4531,14 @@
     say: function (q, sd) { return say(q, sd); }, genSay: function (sd, t, ms, pri, key) { return genSay(sd, t, ms, pri, key); },
     // JUDGE §2.6 «Фланги»: the pure helpers and the strip's handlers (the real gesture code)
     FLANK_CMDS: FLANK_CMDS, FL0: FL0, flankEngine: flankEngine, flankMode: flankMode, flankPower: flankPower, flankStateOf: flankStateOf, swipeCmd: swipeCmd,
-    fanSpots: fanSpots, captureOf: captureOf, x2Of: x2Of, flankUnitIds: flankUnitIds,
+    menuGeom: menuGeom, MENU_CMDS: MENU_CMDS, menuLabel: menuLabel, micState: micState, captureOf: captureOf, x2Of: x2Of, flankUnitIds: flankUnitIds,
     // design21 V2 «Пика и картечь»: the squad card, per-type caps, the canister splash
     capWhy: capWhy, splashIds: splashIds, splashAt: function (ids) { return splashAt(ids); }, squadGhost: function (t, sz, n) { return squadGhost(t, sz, n); },
     flank: {
       tap: function (lane) { return S ? toggleFan(lane) : null; }, swipe: function (lane, dy) { return S ? flGesture(lane, dy, true) : null; },
       long: function (lane) { return S ? flankSelect(lane) : null; }, pick: function (cmd) { return pickFan(cmd); }, all: function () { fanAll(); },
+      hold: function (lane, mouse) { return S ? flHold(lane, mouse !== false) : null; }, release: function (lane, cancel) { flTalkEnd(lane, cancel); },
+      mic: function (lane) { return S ? micTap(lane) : null; },
       assist: function () { toggleAssist(); }, close: function () { closeFan(); }, fan: function () { return S ? S.fan : null; },
       cmd: function (lane, cmd) { return flankCmd(lane, cmd, 'test'); }, state: function (lane) { return S ? flankStateOf(S.rs, ME, lane, S.flEmu) : null; },
       render: function () { if (S) { renderFlanks(); renderFlankField(); } }, x2: function (on) { if (S) { S.x2Force = !!on; renderFlanks(); renderElixir(); } },

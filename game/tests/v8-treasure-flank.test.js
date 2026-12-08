@@ -13,7 +13,7 @@ const tick = (rs, n) => { let evs = []; for (let i = 0; i < (n || 1) && !rs.over
 const F = X.FLANK;
 
 test('contract: commands, default state, helpers', () => {
-  assert.deepEqual(TR.FLANK_CMDS, ['hold', 'attack', 'storm', 'bombard', 'retreat']);
+  assert.deepEqual(TR.FLANK_CMDS, ['hold', 'attack', 'storm', 'bombard', 'retreat', 'capture', 'help']);   // ADDENDUM 27 A3: + capture, help
   assert.deepEqual(TR.LANE_FORT, { L: 'w', C: 'big', R: 'e' });
   const rs = rt();
   ['p1', 'p2'].forEach(s => ['L', 'C', 'R'].forEach(l => {

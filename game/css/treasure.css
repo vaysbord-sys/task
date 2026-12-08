@@ -746,10 +746,11 @@ html[data-motion="reduced"] .cc-layer.tr-cc-top .sheet{ transform:none; }
 .tr-fl:focus{ outline:none; } .tr-fl:focus-visible{ box-shadow:inset 0 0 0 2px #FFC93C; }
 .tr-fl:active{ transform:scale(.97); }
 .tr-fl:disabled{ opacity:.55; cursor:default; }
-.tr-fl-r1{ display:flex; align-items:center; justify-content:center; gap:5px; min-width:0; }
+.tr-fl-r1{ display:flex; align-items:center; justify-content:center; gap:4px; min-width:0; }
 .tr-fl-ic{ display:flex; flex:none; color:#FFE08A; }
-.tr-fl-ic .tr-flic{ display:block; width:18px; height:18px; }
-.tr-fl-nm{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:800 13px/1 var(--f-display); letter-spacing:.01em; }
+.tr-fl-ic .tr-flic{ display:block; width:16px; height:16px; }
+.tr-fl[data-cmd="capture"] .tr-fl-ic{ color:#FFD27A; } .tr-fl[data-cmd="help"] .tr-fl-ic{ color:#7FE0A6; }
+.tr-fl-nm{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:800 11.5px/1 var(--f-display); letter-spacing:0; }   /* ADDENDUM 27: «Правый фланг», a slightly smaller font */
 .tr-fl[data-cmd="attack"] .tr-fl-ic{ color:#FFFFFF; }
 .tr-fl[data-cmd="hold"] .tr-fl-ic{ color:#8FD3FF; } .tr-fl[data-cmd="storm"] .tr-fl-ic{ color:#FFC93C; }
 .tr-fl[data-cmd="bombard"] .tr-fl-ic{ color:#FF9F5A; } .tr-fl[data-cmd="retreat"] .tr-fl-ic{ color:#FF8B7E; }
@@ -764,34 +765,60 @@ html[data-motion="reduced"] .cc-layer.tr-cc-top .sheet{ transform:none; }
 .tr-fl.warn{ box-shadow:inset 0 0 0 2px #FF6B5A; animation:tr-fl-pulse 1.1s ease-in-out infinite; }
 .tr-fl.go{ box-shadow:inset 0 0 0 2px #FFC93C; animation:tr-fl-pulse 1.1s ease-in-out infinite; }
 .tr-fl.open, .tr-fl.all{ background:rgba(255,201,60,.24); box-shadow:inset 0 0 0 2px #FFC93C; }
+/* the strip's first-battle pulse class is «coach»: board.css has a global .coach overlay rule (pointer-events:none, opacity 0,
+   inset 0, z 45) that made the whole strip untappable during that first battle — undo it here */
+.tr8 .tr-cmd .tr-flanks.coach{ position:relative; inset:auto; z-index:auto; opacity:1; pointer-events:auto; transition:none; }
 .tr-flanks.coach::after{ content:''; position:absolute; inset:-3px; border-radius:13px; pointer-events:none; box-shadow:0 0 0 2px #FFC93C; animation:tr-fl-coach 1.4s ease-out 3; }
 @keyframes tr-fl-pulse{ 0%, 100%{ filter:none; } 50%{ filter:brightness(1.3); } }
 @keyframes tr-fl-coach{ 0%{ box-shadow:0 0 0 0 rgba(255,201,60,.9); } 100%{ box-shadow:0 0 0 10px rgba(255,201,60,0); } }
-.tr8.low .tr-fl-nm{ font-size:12px; } .tr8.low .tr-fl-ic .tr-flic{ width:16px; height:16px; } .tr8.low .tr-fl{ padding-bottom:6px; }
-.tr8.desk .tr-fl-nm{ font-size:15px; }
-/* the fan: 5 round commands on an arc over the field above the tapped third (never over the cards), the scope + helper chips */
-.tr-fan{ position:absolute; inset:0; z-index:1700; pointer-events:none; }
-.tr-fan-bg{ position:absolute; width:400px; height:200px; transform:translate(-50%, -50%); border-radius:50%; pointer-events:none;
-  background:radial-gradient(closest-side, rgba(14,6,40,.62), rgba(14,6,40,.35) 60%, rgba(14,6,40,0)); animation:tr-fan-in .16s ease-out both; }
-.tr-fan-b{ position:absolute; width:62px; height:72px; margin:-26px 0 0 -31px; padding:0; border:0; background:none; color:#fff; cursor:pointer; pointer-events:auto;
-  display:flex; flex-direction:column; align-items:center; gap:3px; -webkit-tap-highlight-color:transparent; touch-action:manipulation; animation:tr-fan-in .18s cubic-bezier(.34,1.56,.64,1) both; }
-.tr-fan-ic{ width:52px; height:52px; flex:none; border-radius:50%; display:grid; place-items:center; color:#fff;
-  background:linear-gradient(180deg, #4A2FA8 0%, #2B1670 100%); box-shadow:0 3px 0 #160A3E, 0 4px 12px rgba(0,0,0,.45), inset 0 0 0 2px rgba(255,255,255,.22); }
-.tr-fan-ic .tr-flic{ width:26px; height:26px; }
-.tr-fan-l{ font:800 12px/1 var(--f-ui); white-space:nowrap; padding:2px 6px; border-radius:7px; background:rgba(14,6,40,.78); }
-.tr-fan-b.cur .tr-fan-ic{ background:linear-gradient(180deg, #FFCE57, #E59A1C); color:#3A1D00; box-shadow:0 3px 0 #9A5A06, 0 0 14px rgba(255,201,60,.6), inset 0 0 0 2px rgba(255,255,255,.5); }
-.tr-fan-b:active .tr-fan-ic{ transform:translateY(2px); box-shadow:0 1px 0 #160A3E; }
-.tr-fan-b:focus{ outline:none; } .tr-fan-b:focus-visible .tr-fan-ic{ box-shadow:0 0 0 3px #FFC93C; }
+.tr8.low .tr-fl-nm{ font-size:10.5px; } .tr8.low .tr-fl-ic .tr-flic{ width:16px; height:16px; } .tr8.low .tr-fl{ padding-bottom:6px; }
+.tr8.desk .tr-fl-nm{ font-size:13.5px; }
+/* ADDENDUM 27 A3: the flank MENU (replaces the arc fan): a vertical list of large text items with icons attached above the tapped
+   button (never over the cards), the «Все фланги» / «Помощник» chips on top, a small pointer down to the button */
+.tr-fan.tr-flm{ position:absolute; z-index:1700; display:flex; flex-direction:column; gap:0; padding:6px; box-sizing:border-box; border-radius:16px;
+  background:rgba(20,8,52,.95); box-shadow:0 10px 28px rgba(0,0,0,.5), inset 0 0 0 1.5px rgba(255,255,255,.14); pointer-events:auto;
+  transform-origin:50% 100%; animation:tr-flm-in .16s cubic-bezier(.22,1,.36,1) both; }
+.tr-flm-list{ display:flex; flex-direction:column; flex:1; min-height:0; }
+.tr-fan-b{ position:relative; display:flex; align-items:center; gap:10px; width:100%; height:var(--ih, 40px); flex:none; margin:0; padding:0 10px 0 6px; border:0;
+  border-radius:11px; background:none; color:#fff; cursor:pointer; text-align:left; -webkit-tap-highlight-color:transparent; touch-action:manipulation; }
+.tr-fan-b + .tr-fan-b::before{ content:''; position:absolute; left:44px; right:8px; top:0; height:1px; background:rgba(255,255,255,.08); }
+.tr-fan-ic{ width:30px; height:30px; flex:none; border-radius:9px; display:grid; place-items:center; color:#fff;
+  background:linear-gradient(180deg, #4A2FA8 0%, #2B1670 100%); box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.2); }
+.tr-fan-ic .tr-flic{ width:20px; height:20px; }
+.tr-fan-l{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:800 15px/1.1 var(--f-ui); }
+.tr-fan-b:active{ background:rgba(255,255,255,.12); }
+.tr-fan-b.cur{ background:rgba(255,201,60,.18); }
+.tr-fan-b.cur .tr-fan-ic{ background:linear-gradient(180deg, #FFCE57, #E59A1C); color:#3A1D00; }
+.tr-fan-b.cur .tr-fan-l{ color:#FFE08A; }
+.tr-fan-b:focus{ outline:none; } .tr-fan-b:focus-visible{ box-shadow:inset 0 0 0 2px #FFC93C; }
 .tr-fan-b[data-cmd="retreat"] .tr-fan-ic{ background:linear-gradient(180deg, #A83A30, #6E1A14); }
-.tr-fan.all .tr-fan-ic{ box-shadow:0 3px 0 #160A3E, 0 0 0 3px #FFC93C; }
-.tr-fan-chips{ position:absolute; transform:translateX(-50%); display:flex; gap:6px; pointer-events:auto; animation:tr-fan-in .18s ease-out both; }
-.tr-fan-chip{ height:28px; padding:0 11px; border:0; border-radius:14px; cursor:pointer; white-space:nowrap; color:#fff; font:800 12.5px/1 var(--f-ui);
-  background:rgba(14,6,40,.85); box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.28); touch-action:manipulation; }
+.tr-fan-b[data-cmd="help"] .tr-fan-ic{ background:linear-gradient(180deg, #2F8F5B, #17583A); }
+.tr-fan.all .tr-fan-ic{ box-shadow:0 0 0 2px #FFC93C; }
+.tr-fan-chips{ display:flex; gap:6px; flex:none; height:32px; margin-bottom:6px; }
+.tr-fan-chip{ flex:1 1 0; min-width:0; height:30px; padding:0 8px; border:0; border-radius:15px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  color:#fff; font:800 12px/1 var(--f-ui); background:rgba(255,255,255,.08); box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.24); touch-action:manipulation; }
 .tr-fan-chip.all.on{ background:#FFC93C; color:#3A1D00; box-shadow:none; }
 .tr-fan-chip.assist[aria-pressed="true"]{ box-shadow:inset 0 0 0 1.5px #6CE38A; }
+.tr-fan-chip.assist::before{ content:''; display:inline-block; width:7px; height:7px; margin-right:6px; border-radius:4px; vertical-align:1px; background:rgba(255,255,255,.35); }
+.tr-fan-chip.assist[aria-pressed="true"]::before{ background:#6CE38A; }
 .tr-fan-chip:focus{ outline:none; } .tr-fan-chip:focus-visible{ box-shadow:0 0 0 3px #FFC93C; }
-@keyframes tr-fan-in{ from{ opacity:0; transform:translateY(14px) scale(.7); } to{ opacity:1; } }
-.tr-fan-bg{ animation-name:tr-fan-bg; } @keyframes tr-fan-bg{ from{ opacity:0; } to{ opacity:1; } }
+.tr-flm-tip{ position:absolute; bottom:-7px; width:14px; height:14px; margin-left:-7px; transform:rotate(45deg); background:rgba(20,8,52,.95);
+  box-shadow:1.5px 1.5px 0 rgba(255,255,255,.14); pointer-events:none; }
+@keyframes tr-flm-in{ from{ opacity:0; transform:translateY(10px) scale(.96); } to{ opacity:1; transform:none; } }
+/* A4: the flank button's mic icon (hold the button and speak); dimmed with a «?» where voice is unavailable */
+.tr-fl-mic{ position:absolute; right:3px; bottom:2px; width:15px; height:15px; border-radius:8px; display:grid; place-items:center; color:#fff;
+  background:rgba(255,255,255,.12); opacity:.85; }   /* in the corner beside the power bar: the lane name keeps the row («Правый фланг» fits at 360 px) */
+.tr-flanks .tr-fl-bar{ right:22px; }
+.tr-fl-mic::after{ content:''; position:absolute; inset:-9px -7px; }   /* a bigger tap target than the glyph */
+.tr-fl-mic svg{ display:block; width:10px; height:10px; }
+.tr-fl-mic[data-state="on"]{ background:rgba(255,138,61,.35); opacity:1; }
+.tr-fl-mic[data-state="talk"]{ background:linear-gradient(180deg, #FF8A3D, #F2600C); opacity:1; box-shadow:0 0 0 0 rgba(255,138,61,.7); animation:vc-pulse 1.2s ease-out infinite; }
+.tr-fl-mic[data-state="na"]{ opacity:.45; }
+.tr-fl-mic[data-state="na"]::before{ content:'?'; position:absolute; right:-5px; bottom:-4px; width:11px; height:11px; border-radius:6px; background:#5A4A8A; color:#fff;
+  font:700 8px/11px system-ui, sans-serif; text-align:center; }
+.tr-fl-mic.nudge{ animation:tr-fl-nudge .5s ease-in-out 2; }
+@keyframes tr-fl-nudge{ 0%, 100%{ transform:none; } 30%{ transform:scale(1.35); background:rgba(255,138,61,.6); } }
+.tr-fl.talk{ background:rgba(255,138,61,.22); box-shadow:inset 0 0 0 2px #FF8A3D; }
 /* on the field: a small banner per lane with its command, the enemy's marks on the top edge, the storm horn, the capture rings */
 .tr-flL{ position:absolute; inset:0; pointer-events:none; z-index:3; }
 .tr-flb{ position:absolute; width:0; height:0; }
@@ -821,7 +848,7 @@ html[data-motion="reduced"] .cc-layer.tr-cc-top .sheet{ transform:none; }
 .tr-w-elx.x2 .tr-elxw{ box-shadow:inset 0 0 0 1px #FFE08A, 0 0 6px rgba(255,201,60,.6); }
 .tr-w-elx.x2 .tr-elxw-n{ color:#FFE08A; }
 .tr-w-elx.x2::after{ content:'×2'; flex:none; padding:1px 5px; border-radius:6px; background:#FFC93C; color:#3A1D00; font:900 11px/1.2 var(--f-display); }
-@media (prefers-reduced-motion: reduce){ .tr-fl.warn, .tr-fl.go, .tr-flanks.coach::after, .tr-flb-horn, .tr-fan-b, .tr-fan-bg, .tr-fan-chips, .tr-flb.fresh .tr-flb-flag{ animation:none; } }
+@media (prefers-reduced-motion: reduce){ .tr-fl.warn, .tr-fl.go, .tr-flanks.coach::after, .tr-flb-horn, .tr-fan.tr-flm, .tr-fl-mic, .tr-flb.fresh .tr-flb-flag{ animation:none; } }
 /* the voice mic in the top bar beside ☰ (out of the field: it covered enemy figures) — same 44 px target */
 .tr-mic-slot{ display:flex; flex:none; }
 .tr-mic-slot:empty{ display:none; }
@@ -859,7 +886,7 @@ html[data-motion="reduced"] .cc-layer.tr-cc-top .sheet{ transform:none; }
 .tr8.live .tr-u{ will-change:transform; }
 .tr8.desk .tr-mic-slot{ position:absolute; left:46px; top:calc(50% + 2px); transform:translateY(-50%); }
 /* desktop: the strip sits in the side panel, so the fan reads as a solid popover over the panel summary */
-.tr8.desk .tr-fan-bg{ width:360px; height:190px; transform:translate(-50%, -66%); border-radius:24px; animation:none; background:rgba(20,8,52,.94); box-shadow:0 10px 30px rgba(0,0,0,.45); }
+.tr8.desk .tr-fan.tr-flm{ animation:none; }
 
 /* design21 V2 «Пика и картечь»: the squad card (×2 on its art), a card at its per-type cap (grey + «макс»), the canister burst */
 .tr-tile-max, .tr-card-max{ position:absolute; top:4px; right:4px; z-index:3; display:none; padding:2px 6px 3px; border-radius:8px; background:rgba(10,12,24,.82);

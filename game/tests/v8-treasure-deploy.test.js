@@ -10,7 +10,7 @@ const dep = (seed, extra) => fresh(seed, Object.assign({ deployPhase: true }, ex
 const cellKey = u => u.x + ',' + u.y;
 
 test('deploy knobs and the start of a deploy-phase game: every starting unit in the hand, nothing else accepted', () => {
-  assert.deepEqual(X.DEPLOY, { cell: 50, rows: 3, seconds: 30 });
+  assert.deepEqual(X.DEPLOY, { cell: 50, rows: 4, seconds: 30 });   // ADDENDUM 27 A2: rows 3 → 4
   const rs = dep(1);
   assert.equal(rs.phase, 'deploy'); assert.equal(rs.round, 1);
   assert.equal(rs.units.length, 32);   // design21 V2: 16 a side
@@ -33,14 +33,14 @@ test('deploy knobs and the start of a deploy-phase game: every starting unit in 
   ['phase', 'zone', 'taken', 'unknown'].forEach(w => assert.ok(TR.WHYS.indexOf(w) >= 0, w));
 });
 
-test('deployCells: 11 × 3 cells a side (x = 50k, y = 25 / 75 / 125, p2 mirrored), the General\'s cell excluded, free flags', () => {
+test('deployCells: 11 × 4 cells a side (x = 50k, y = 25 / 75 / 125 / 175, p2 mirrored), the General\'s cell excluded, free flags', () => {
   const rs = dep(2);
   for (const s of ['p1', 'p2']) {
-    const cs = TR.deployCells(rs, s), ys = s === 'p1' ? [25, 75, 125] : [975, 925, 875];
-    assert.equal(cs.length, 32);
+    const cs = TR.deployCells(rs, s), ys = s === 'p1' ? [25, 75, 125, 175] : [975, 925, 875, 825];
+    assert.equal(cs.length, 43);
     cs.forEach(c => { assert.equal(c.x % 50, 0); assert.ok(c.x >= 50 && c.x <= 550); assert.ok(ys.indexOf(c.y) >= 0); assert.equal(c.free, true); });
     assert.ok(!cs.some(c => c.x === 300 && c.y === ys[0]), 'the General\'s cell is not offered');
-    assert.equal(new Set(cs.map(cellKey)).size, 32);
+    assert.equal(new Set(cs.map(cellKey)).size, 43);
   }
   TR.place(rs, 'p1', 'F-L', 150, 125);
   assert.equal(TR.deployCells(rs, 'p1').find(c => c.x === 150 && c.y === 125).free, false);
@@ -54,8 +54,8 @@ test('place: snaps to the nearest cell centre; zone / taken / phase / unknown er
   assert.deepEqual(r.events.map(e => [e.t, e.id, e.x, e.y]), [['place', 'p1:F-L', 150, 125]]);
   const u = TR.unit(rs, 'p1:F-L'); assert.equal(u.placed, true); assert.deepEqual([u.x, u.y], [150, 125]);
   assert.deepEqual(TR.hand(rs, 'p1'), { horse: 3, archer: 3, foot: 4, grenadier: 1, cannon: 2 });
-  // outside the zone (row 4, the enemy half, off the field), the General's cell, another unit's cell, unknown keys
-  assert.equal(TR.place(rs, 'p1', 'F-CL', 250, 160).why, 'zone');
+  // outside the zone (row 5, the enemy half, off the field), the General's cell, another unit's cell, unknown keys
+  assert.equal(TR.place(rs, 'p1', 'F-CL', 250, 210).why, 'zone');
   assert.equal(TR.place(rs, 'p1', 'F-CL', 250, 900).why, 'zone');
   assert.equal(TR.place(rs, 'p1', 'F-CL', -5, 50).why, 'zone');
   assert.equal(TR.place(rs, 'p2', 'F-CL', 250, 100).why, 'zone', 'p2 deploys at the top only');

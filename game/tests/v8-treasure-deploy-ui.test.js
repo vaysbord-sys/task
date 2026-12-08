@@ -721,12 +721,13 @@ test('V8 flank 2: emulated (today\'s engine): the strip shows 3 thirds; tap → 
       assert.ok(b && b.getAttribute('data-cmd') === 'attack', l + ': the default command «Атаковать»');
       assert.ok(M.q('[data-testid="tr-fl-bar-' + l + '"]'), l + ': its power bar');
     }
-    assert.deepEqual(['L', 'C', 'R'].map(l => M.q('[data-testid="tr-fl-' + l + '"] .tr-fl-nm').textContent), ['Левый', 'Центр', 'Правый']);
-    // tap 1: the fan
+    assert.deepEqual(['L', 'C', 'R'].map(l => M.q('[data-testid="tr-fl-' + l + '"] .tr-fl-nm').textContent), ['Левый фланг', 'Центр', 'Правый фланг']);
+    // tap 1: the menu (ADDENDUM 27 A3: a vertical list above the button)
     X.flank.tap('L');
     const fan = M.q('[data-testid="tr-fan"]');
-    assert.ok(fan && S.fan && S.fan.lane === 'L', 'the fan opens over the left third');
-    assert.deepEqual(['hold', 'attack', 'storm', 'bombard', 'retreat'].map(c => !!M.q('[data-testid="tr-fan-' + c + '"]')), [true, true, true, true, true]);
+    assert.ok(fan && S.fan && S.fan.lane === 'L', 'the menu opens above the left button');
+    assert.deepEqual(['attack', 'storm', 'capture', 'hold', 'bombard', 'help', 'retreat'].map(c => !!M.q('[data-testid="tr-fan-' + c + '"]')), [true, true, true, true, true, true, true]);
+    assert.deepEqual(Array.from(fan.querySelectorAll('.tr-fan-l')).map(e => e.textContent), ['Атаковать', 'Штурм', 'Захватить форт', 'Держать линию', 'Обстрел', 'На помощь', 'Отступить']);
     assert.ok(M.q('[data-testid="tr-fan-attack"]').classList.contains('cur'), 'the current command is highlighted');
     assert.ok(M.q('[data-testid="tr-fan-all"]') && M.q('[data-testid="tr-fan-assist"]'), '«Все фланги» + «Помощник» chips');
     assert.ok(!S.cmd.contains(fan), 'the fan lives over the field, not inside the command bar');

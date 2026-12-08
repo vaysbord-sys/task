@@ -22,12 +22,12 @@
   },
   {
    "seed": 175,
-   "hash": "3fd6edc0",
-   "rounds": 10,
+   "hash": "5c788b32",
+   "rounds": 12,
    "reason": "wipe",
    "winner": "p2",
-   "fights": 62,
-   "inputs": 2304
+   "fights": 70,
+   "inputs": 2717
   },
   {
    "seed": 212,
