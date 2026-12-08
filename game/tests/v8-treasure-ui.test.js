@@ -195,9 +195,9 @@ test('V8 UI 10: every tr.* string the screen uses exists in EN and RU; RU has no
     assert.ok(!/[A-Za-z]/.test(RU[k].replace(/\{[a-zA-Z]+\}/g, '').replace(/BASH BATTLE/g, '')), 'RU without Latin: ' + k + ' = ' + RU[k]);
   }
   assert.ok(!EN['tr.cannonTaken'], 'the old «captured» line is gone');
-  // the how-to: five short lines
-  for (let i = 1; i <= 5; i++) assert.ok(RU['tr.howto.' + i].length <= 60 && EN['tr.howto.' + i].length <= 60, 'short how-to line ' + i);
-  assert.equal(X.HOWTO.length, 5);
+  // the how-to: six short lines (line 0 = the deployment, ADDENDUM 18)
+  for (let i = 0; i <= 5; i++) assert.ok(RU['tr.howto.' + i].length <= 60 && EN['tr.howto.' + i].length <= 60, 'short how-to line ' + i);
+  assert.equal(X.HOWTO.length, 6);
 });
 
 test('V8 UI 11: wiring — index.html loads the art + screen scripts and both CSS files; the build bundles them; the CSS keeps the minimal look', () => {

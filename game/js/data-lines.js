@@ -747,9 +747,10 @@
   // ironic, historically flavoured; short (RU ≤ 46, EN ≤ 50) so a bubble stays within two lines beside the face.
   // Events (from the speaker's side): start · kill (we felled one) · loss (we lost one) · bigWon / bigLost (a big melee) ·
   // gold (gold banked at home) · foeGenFell (their General fell) · ownGenFell (the speaker himself is struck down — his
-  // parting words; the battle goes on, ADDENDUM 19) · clock (time is running out).
+  // parting words; the battle goes on, ADDENDUM 19) · clock (time is running out) · deploy (a tactical hint while you place
+  // your troops, ADDENDUM 18) · reveal (his reaction when the veil lifts off the enemy army).
   // ---------------------------------------------------------------------------------------------------------------
-  var TR_GEN_EVENTS = ['start', 'kill', 'loss', 'bigWon', 'bigLost', 'gold', 'foeGenFell', 'ownGenFell', 'clock'];
+  var TR_GEN_EVENTS = ['start', 'kill', 'loss', 'bigWon', 'bigLost', 'gold', 'foeGenFell', 'ownGenFell', 'clock', 'deploy', 'reveal'];
   var TR_GEN = {
     tokugawa: {
       start: [['Patience. Then a spear. Mostly the spear.', 'Терпение. Потом копьё. В основном копьё.'],
@@ -778,7 +779,13 @@
         ['A trifle. Well, a rather large trifle.', 'Пустяк. Ну, довольно крупный пустяк.']],
       clock: [['The sun is setting. Finish it.', 'Солнце садится. Заканчивайте.'],
         ['The incense stick is almost gone.', 'Палочка благовоний почти сгорела.'],
-        ['Little time. Even Ieyasu hurries now.', 'Времени мало. Даже Иэясу торопится.']]
+        ['Little time. Even Ieyasu hurries now.', 'Времени мало. Даже Иэясу торопится.']],
+      deploy: [['Riders on a flank. Strike from the side.', 'Конницу на фланг. Ударим сбоку.'],
+        ['Spears in front, bows behind. Old wisdom.', 'Копья вперёд, луки за ними. Старая мудрость.'],
+        ['Hide the guns where they least expect.', 'Пушки туда, где их не ждут.']],
+      reveal: [['So that is their plan. Amusing.', 'Так вот их замысел. Забавно.'],
+        ['I have seen worse. At Sekigahara.', 'Видал и хуже. При Сэкигахаре.'],
+        ['They stand like a tea ceremony. Attack!', 'Стоят, как на чайной церемонии. В атаку!']]
     },
     maurya: {
       start: [['Arthashastra, book ten: win.', 'Артхашастра, книга десятая: побеждать.'],
@@ -807,7 +814,13 @@
         ['Carry on. Take my notes. Not my purse.', 'Продолжайте. Берите записи. Не кошелёк.']],
       clock: [['The water clock drips. Hurry.', 'Водяные часы капают. Быстрее.'],
         ['Time is money. Stop wasting it.', 'Время — деньги. Не тратьте его.'],
-        ['Count the gold and the losses. Quickly.', 'Считайте золото и потери. Быстро.']]
+        ['Count the gold and the losses. Quickly.', 'Считайте золото и потери. Быстро.']],
+      deploy: [['Elephants to the centre. Spies to the flanks.', 'Слонов в центр. Шпионов на фланги.'],
+        ['A good formation saves a great deal.', 'Хороший строй — большая экономия.'],
+        ['Archers behind the foot. As the book says.', 'Лучников за пехотой. Как в книге.']],
+      reveal: [['The spies were right. Mostly.', 'Шпионы не соврали. Почти.'],
+        ['Their plan is visible. And cheap.', 'Их замысел виден. И дёшев.'],
+        ['Expected. Enter it in the ledger.', 'Ожидаемо. Внесите в книгу.']]
     },
     china: {
       start: [['Sun Tzu said: know your enemy. Hello.', 'Сунь-цзы велел знать врага. Здравствуйте.'],
@@ -836,7 +849,13 @@
         ['Go on without me. Mind my fan.', 'Продолжайте без меня. Берегите веер.']],
       clock: [['The incense is almost ash. Hurry.', 'Благовоние почти истлело. Быстрее.'],
         ['The east wind waits for no one.', 'Восточный ветер никого не ждёт.'],
-        ['Little time. Fewer poems, more deeds.', 'Времени мало. Меньше стихов, больше дел.']]
+        ['Little time. Fewer poems, more deeds.', 'Времени мало. Меньше стихов, больше дел.']],
+      deploy: [['Show weakness where you are strong.', 'Покажи слабость там, где силён.'],
+        ['Cavalry on the wing, like the wind.', 'Конницу на крыло, подобно ветру.'],
+        ['A clever formation is half the victory.', 'Хитрый строй — половина победы.']],
+      reveal: [['As I foresaw in the stars.', 'Как я и предвидел по звёздам.'],
+        ['Their formation has a hole. I see it.', 'В их строю дыра. Я её вижу.'],
+        ['Hm. They read books too.', 'Хм. Они тоже читали книги.']]
     },
     _default: {
       start: [['To your posts. Try to look fierce.', 'По местам. Постарайтесь выглядеть грозно.'],
@@ -865,7 +884,13 @@
         ['Only a flesh wound. A big one.', 'Пустяк, а не рана. Большой.']],
       clock: [['Time is running out.', 'Время на исходе.'],
         ['The sun is low. Hurry.', 'Солнце низко. Быстрее.'],
-        ['Little time left.', 'Времени почти не осталось.']]
+        ['Little time left.', 'Времени почти не осталось.']],
+      deploy: [['Place them well. No time to shuffle later.', 'Ставь с умом. Переставлять некогда.'],
+        ['Strong flank, or strong centre? Choose.', 'Сильный фланг или центр? Выбирай.'],
+        ['Archers behind, spears in front.', 'Лучники сзади, копья спереди.']],
+      reveal: [['So that is their army. Hm.', 'Вот оно, их войско. Хм.'],
+        ['Not bad. Not good either.', 'Неплохо. Но и не хорошо.'],
+        ['Now we know. Forward!', 'Теперь мы знаем. Вперёд!']]
     }
   };
 

@@ -26,7 +26,7 @@ html.tr8-on, html.tr8-on body{ overscroll-behavior:none; }
 .tr-gen.me.on{ background:rgba(61,123,240,.30); box-shadow:inset 0 0 0 1.5px rgba(120,166,255,.55); }
 .tr-gen.foe.on{ background:rgba(238,85,68,.26); box-shadow:inset 0 0 0 1.5px rgba(255,140,124,.5); }
 .tr-gen-face{ flex:none; width:40px; height:40px; border-radius:50%; display:block; box-shadow:0 2px 6px rgba(0,0,0,.35); }
-.tr-gen-face svg{ display:block; width:40px; height:40px; }
+.tr-gen-face > svg{ display:block; width:40px; height:40px; }
 .tr-gen-info{ display:flex; flex-direction:column; justify-content:center; gap:4px; min-width:0; }
 .tr-gen.foe .tr-gen-info{ align-items:flex-end; }
 .tr-gen-r1{ display:flex; align-items:center; gap:7px; min-width:0; }
@@ -83,13 +83,14 @@ button.tr-pill:active{ transform:scale(.96); }
 .tr-top .menu-btn.tr-menu{ position:relative; overflow:visible; }
 .tr-top .menu-btn.tr-menu::after{ content:''; position:absolute; left:50%; top:50%; width:44px; height:46px; transform:translate(-50%, -50%); border-radius:23px; }
 .tr8.desk .tr-top{ padding:4px 4px 0; gap:10px; }
-.tr8.desk .tr-gen{ flex:0 0 auto; min-width:220px; height:50px; }
+.tr8.desk .tr-gen{ flex:0 0 auto; min-width:300px; height:50px; }
+.tr8.desk .tr-gsay{ max-width:244px; }   /* the quip stays over its own widget: the battle clock in the middle chip stays readable */
 .tr8.desk .tr-turn{ height:50px; min-width:64px; }
 .tr8.desk .tr-top{ justify-content:center; } .tr8.desk .tr-top .menu-btn.tr-menu{ position:absolute; left:4px; top:calc(50% + 2px); transform:translateY(-50%); }
 
 .tr8.low .tr-top{ padding-top:2px; }
 .tr8.low .tr-gen, .tr8.low .tr-turn{ height:44px; }
-.tr8.low .tr-gen-face, .tr8.low .tr-gen-face svg{ width:36px; height:36px; }
+.tr8.low .tr-gen-face, .tr8.low .tr-gen-face > svg{ width:36px; height:36px; }
 @media (max-width:374px){ .tr-top{ gap:4px; padding-left:4px; padding-right:4px; } .tr-gen{ gap:4px; padding-right:6px; } .tr-gen.foe{ padding-left:6px; padding-right:4px; }
   .tr-turn{ min-width:44px; padding:0 4px; } .tr-top .menu-btn.tr-menu{ width:30px; min-width:30px; } }
 
@@ -499,3 +500,129 @@ button.tr-pill:active{ transform:scale(.96); }
 .cc-layer.tr-cc-top.in .sheet{ transform:translateY(0); }
 .cc-layer.tr-cc-top.out .sheet{ transform:translateY(-100%); }
 html[data-motion="reduced"] .cc-layer.tr-cc-top .sheet{ transform:none; }
+
+/* ================================================================== ADDENDUM 18: the DEPLOYMENT board (js/ui-treasure.js §deployment)
+   your three rows lit as cells (free = a soft white square, taken = barely there), the rest of the field dimmed; the snap cell
+   under a dragged / armed figure lights green (it goes there) or red (it cannot), with a faint preview of the figure on it */
+.tr-dep{ position:absolute; inset:0; z-index:1; pointer-events:none; opacity:0; transition:opacity .35s; }
+.tr-dep.on{ opacity:1; }
+.tr-dep > svg{ position:absolute; inset:0; width:100%; height:100%; }
+.tr-dep-dim{ fill:#0B0626; fill-opacity:.5; }
+.tr-dep-zone{ fill:#FFFFFF; fill-opacity:.06; stroke:#FFE7A0; stroke-opacity:.75; stroke-width:2.4; }
+.tr-cell{ stroke-width:1.6; }
+.tr-cell.free{ fill:#FFFFFF; fill-opacity:.16; stroke:#FFFFFF; stroke-opacity:.6; }
+.tr-cell.taken{ fill:#0B0626; fill-opacity:.1; stroke:#FFFFFF; stroke-opacity:.18; }
+.tr-dep.armed .tr-cell.free{ animation:tr-cell-armed 1s ease-in-out infinite alternate; }
+@keyframes tr-cell-armed{ from{ fill-opacity:.12; } to{ fill-opacity:.34; } }
+.tr-cell.hover.ok{ fill:#6CFF8E; fill-opacity:.42; stroke:#D8FFE0; stroke-opacity:1; stroke-width:2.6; }
+.tr-cell.hover.bad{ fill:#FF5B4A; fill-opacity:.4; stroke:#FFD2CC; stroke-opacity:1; stroke-width:2.6; }
+.tr-dep-pre{ position:absolute; left:0; top:0; opacity:.45; filter:saturate(.6); }
+.tr-dep-pre svg{ width:100%; height:100%; display:block; overflow:visible; }
+.tr-dep-ghost{ position:fixed; left:0; top:0; z-index:2000; pointer-events:none; filter:drop-shadow(0 10px 10px rgba(0,0,0,.45)); }
+.tr-dep-ghost svg{ width:100%; height:100%; display:block; overflow:visible; transform:scale(1.12); transform-origin:50% 60%; }
+.tr-u.dep{ transition:transform .12s ease-out; }
+.tr-u.picked .tr-u-fig{ transform:translateY(-5px) scale(1.08); filter:drop-shadow(0 0 6px rgba(255,236,150,.95)); }
+.tr-u.lifted .tr-u-art{ opacity:.28; filter:saturate(0); }
+.tr-u.nope .tr-u-fig{ animation:tr-nope .32s ease-in-out; }
+.tr8.revealing .tr-u{ transition:transform .45s var(--ease-out, ease-out); }
+/* the veil over the enemy half while it deploys; it lifts at «В бой!» */
+.tr-veil{ position:absolute; left:0; right:0; top:0; height:40%; z-index:900; pointer-events:none; display:flex; align-items:center; justify-content:center;
+  border-radius:18px 18px 0 0; opacity:0; transition:opacity .5s, transform .7s var(--ease-out, ease-out);
+  background:linear-gradient(180deg, rgba(16,8,46,.96) 0%, rgba(22,12,58,.93) 62%, rgba(22,12,58,0) 100%); }
+.tr-veil.on{ opacity:1; }
+.tr-veil.lift{ opacity:0; transform:translateY(-24%); }
+.tr-veil-t{ margin-bottom:12%; padding:8px 16px; border-radius:14px; background:rgba(255,255,255,.08); font:800 14px/1.2 var(--f-ui); color:rgba(255,255,255,.88); letter-spacing:.01em; text-align:center; max-width:86%; }
+.tr-veil-t::after{ content:''; display:inline-block; width:6px; height:6px; margin-left:8px; border-radius:50%; background:#FF8B76; vertical-align:2px; animation:tr-blink 1s ease-in-out infinite; }
+/* the hand: the same tall widgets as the shop, one per type (any number), «×N» top-right, «бесплатно» over the price band */
+.tr-hand{ position:absolute; inset:0; display:none; grid-template-columns:repeat(var(--n, 4), minmax(0, 1fr)) minmax(0, 1.22fr); gap:5px; }
+.tr-cmd.deploy .tr-hand{ display:grid; }
+.tr-cmd.deploy .tr-shop, .tr-cmd.deploy .tr-types{ visibility:hidden; pointer-events:none; }
+.tr-cmd.deploy .tr-wallet{ display:none; }
+.tr-htile .tr-hand-n{ position:absolute; right:4px; top:4px; min-width:24px; height:20px; padding:0 6px; border-radius:10px; background:rgba(8,10,34,.82); color:#fff;
+  font:900 13px/20px var(--f-display); text-align:center; font-variant-numeric:tabular-nums; pointer-events:none; box-shadow:0 1px 0 rgba(0,0,0,.4); }
+.tr-htile .tr-hand-free{ position:absolute; left:0; right:0; bottom:0; display:flex; align-items:center; justify-content:center; pointer-events:none;
+  background:linear-gradient(180deg, #5FD38A, #2E9A5C); color:#0B2A16; font:900 11.5px/1 var(--f-ui); letter-spacing:.02em; border-radius:0 0 13px 13px;
+  box-shadow:inset 0 1.5px 0 rgba(255,255,255,.45); }
+.tr-htile[aria-pressed="true"]{ transform:translateY(-4px); box-shadow:0 0 0 2.5px #FFE7A0, 0 6px 14px rgba(0,0,0,.45); }
+.tr-htile.off{ cursor:default; }
+.tr-htile.off .tr-tile-pic{ filter:saturate(0) brightness(.55); }
+.tr-htile.off .tr-hand-free{ background:#4A4E62; color:rgba(255,255,255,.45); box-shadow:none; }
+.tr-htile.off .tr-hand-n{ background:rgba(8,10,34,.6); color:rgba(255,255,255,.5); }
+.tr-cmd.drop .tr-hand{ outline:2.5px solid rgba(255,231,160,.9); outline-offset:2px; border-radius:14px; }
+.tr-cmd.drop .tr-htile{ filter:brightness(1.12); }
+.tr8.low .tr-htile .tr-hand-free{ font-size:10px; letter-spacing:0; }
+@media (max-width:374px){ .tr-htile .tr-hand-free{ font-size:9.5px; letter-spacing:0; } }
+/* the deploy strip (instead of the wallet): «Осталось расставить: N» + the «Как обычно» chip */
+.tr-depbar{ flex:none; height:24px; display:none; align-items:center; justify-content:space-between; gap:8px; padding:0 3px 0 12px; border-radius:12px; background:rgba(255,255,255,.065); }
+.tr-cmd.deploy .tr-depbar{ display:flex; }
+.tr-dep-n{ font:800 12.5px/1 var(--f-ui); color:rgba(255,255,255,.85); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tr-dep-n.done{ color:#9CF5B4; }
+.tr-dep-auto{ flex:none; height:20px; padding:0 10px; border:0; border-radius:10px; background:#FFE7A0; color:#3A2400; font:900 11.5px/20px var(--f-ui); cursor:pointer; touch-action:manipulation; }
+.tr-dep-auto:active{ transform:translateY(1px); }
+.tr8.low .tr-depbar{ height:21px; } .tr8.low .tr-dep-auto{ height:18px; line-height:18px; }
+.tr8.desk .tr-depbar{ height:34px; border-radius:14px; } .tr8.desk .tr-dep-n{ font-size:14px; } .tr8.desk .tr-dep-auto{ height:26px; line-height:26px; font-size:13px; border-radius:13px; }
+.tr8.desk .tr-hand{ position:relative; inset:auto; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; }
+.tr8.desk .tr-hand .tr-htile{ height:128px; }
+.tr8.desk .tr-hand .tr-end{ grid-column:1 / -1; height:60px; }
+.tr8.desk .tr-cmd.deploy .tr-shop, .tr8.desk .tr-cmd.deploy .tr-types{ display:none; }   /* in the panel the hand stacks in place of the shop */
+/* «В бой!» = the End widget while deploying (a hold = «Как обычно»); it glows when every troop is placed */
+.tr-end.go{ background:linear-gradient(180deg, #8CF59F 0%, #3FC86A 60%, #24A04F 100%); color:#06280F; box-shadow:inset 0 2px 0 rgba(255,255,255,.5), 0 3px 0 #17733A; }
+.tr-end.go .tr-end-ic{ color:#0D4A20; }
+.tr-end.go.ready{ animation:tr-go 1.1s ease-in-out infinite; }
+@keyframes tr-go{ 50%{ filter:brightness(1.15); box-shadow:inset 0 2px 0 rgba(255,255,255,.5), 0 3px 0 #17733A, 0 0 0 4px rgba(140,245,159,.35); } }
+/* the thin timer along the End widget's bottom: the deployment's 30 s, then each of your turns' 15 s (red in the last 5 s) */
+.tr-end-bar{ position:absolute; left:8px; right:8px; bottom:5px; height:4px; border-radius:2px; background:rgba(0,0,0,.18); overflow:hidden; opacity:0; transition:opacity .2s; pointer-events:none; }
+.tr-end-bar.on{ opacity:1; }
+.tr-end-bar i{ position:absolute; inset:0; transform-origin:0 50%; background:rgba(60,30,0,.65); border-radius:2px; transition:transform .2s linear; }
+.tr-end.go .tr-end-bar i{ background:rgba(6,40,15,.6); }
+.tr-end-bar.late i{ background:#D2231A; }
+.tr-end-bar.late{ animation:tr-blink .5s ease-in-out infinite; }
+
+/* ================================================================== ADDENDUM 19: the battle clock, the points, the General's fall */
+.tr-clock{ font:900 17px/1 var(--f-display); font-variant-numeric:tabular-nums; letter-spacing:.01em; }
+.tr-turn.late .tr-clock{ color:#FF6A55; animation:tr-blink 1s ease-in-out infinite; }
+.tr-turn .tr-turn-w span{ white-space:nowrap; }
+.tr-turn[data-mode="dep"]{ gap:2px; min-width:54px; }
+.tr-ring{ position:relative; width:30px; height:30px; display:flex; align-items:center; justify-content:center; }
+.tr-ring-arc{ position:absolute; inset:0; border-radius:50%;
+  background:conic-gradient(#8CF59F calc(var(--p, 100) * 1%), rgba(255,255,255,.14) 0);
+  -webkit-mask:radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3.5px)); mask:radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3.5px)); }
+.tr-ring-n{ position:relative; font:900 14px/1 var(--f-display); font-variant-numeric:tabular-nums; }
+.tr-turn.late .tr-ring-arc{ background:conic-gradient(#FF6A55 calc(var(--p, 100) * 1%), rgba(255,255,255,.14) 0); }
+.tr-turn.late .tr-ring-n{ color:#FF8B76; }
+.tr-turn-w.dep{ color:#B9F7C6; }
+.tr8.low .tr-ring{ width:26px; height:26px; } .tr8.low .tr-ring-n{ font-size:12.5px; } .tr8.low .tr-clock{ font-size:15.5px; }
+.tr8.desk .tr-clock{ font-size:20px; }
+/* the points: a gold pill hanging on the General's medallion; the morale-down badge (his General fell) on the other corner */
+.tr-gen-face{ position:relative; }
+.tr-pts{ position:absolute; left:50%; bottom:-6px; transform:translateX(-50%); display:inline-flex; align-items:center; gap:1px; height:15px; padding:0 4px 0 2px; border-radius:8px;
+  background:linear-gradient(180deg, #FFE27A, #FFB82E); color:#4A2A00; font:900 11px/1 var(--f-display); white-space:nowrap; font-variant-numeric:tabular-nums;
+  box-shadow:0 1px 0 rgba(60,30,0,.55); pointer-events:auto; }
+.tr-gen-face .tr-pts .tr-ic{ width:10px; height:10px; display:block; }
+.tr-gen-face .tr-morale .tr-ic{ width:11px; height:11px; display:block; }
+.tr-pts.ping{ animation:tr-ping .38s var(--ease-out, ease-out); }
+.tr-morale{ display:none; position:absolute; right:-4px; top:-3px; width:16px; height:16px; border-radius:50%; background:#D2231A; color:#fff; align-items:center; justify-content:center;
+  box-shadow:0 1px 3px rgba(0,0,0,.5); }
+.tr-gen.foe .tr-morale{ right:auto; left:-4px; }
+.tr-gen.fallen .tr-morale{ display:flex; }
+.tr-gen.fallen .tr-gen-face > svg{ filter:grayscale(.85) brightness(.7); }
+.tr-morale.ping, .tr-gen-face.ping{ animation:tr-ping .5s var(--ease-out, ease-out); }
+/* a fallen General stays on his Camp, greyed and down on one knee */
+.tr-u.fallen .tr-u-art{ filter:grayscale(1) brightness(.62); opacity:.7; transform:rotate(-14deg) translateY(4px); transform-origin:50% 90%; transition:filter .4s, transform .4s; }
+/* two-line banner (the General's fall, a points finish) */
+.tr8 > .tr-banner.two{ flex-direction:column; gap:3px; white-space:normal; text-align:center; padding:7px 18px 8px; }
+.tr-banner.two b{ font:900 17px/1.1 var(--f-display); }
+.tr-banner.two small{ font:800 12.5px/1.2 var(--f-ui); opacity:.92; }
+/* the results: the points breakdown (you : foe) */
+.res-tr-score{ width:100%; display:flex; flex-direction:column; gap:2px; padding:8px 12px; border-radius:14px; background:rgba(14,6,40,.55); }
+.res-tr-sr{ display:grid; grid-template-columns:minmax(0, 1fr) 52px 52px; align-items:center; gap:6px; min-height:20px; }
+.res-tr-sl{ font:700 12.5px/1.2 var(--f-ui); color:rgba(255,255,255,.78); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.res-tr-sr b{ font:900 15px/1 var(--f-display); text-align:center; font-variant-numeric:tabular-nums; color:#fff; }
+.res-tr-sr b.me{ color:#A9C8FF; } .res-tr-sr b.foe{ color:#FFB3A8; }
+.res-tr-sh small{ font:800 10.5px/1 var(--f-ui); text-align:center; color:rgba(255,255,255,.6); text-transform:uppercase; letter-spacing:.04em; }
+.res-tr-sh .res-tr-sl{ font-weight:900; color:#FFE08A; }
+.res-tr-sr.tot{ border-top:1px solid rgba(255,255,255,.14); padding-top:4px; margin-top:2px; }
+.res-tr-sr.tot .res-tr-sl{ color:#fff; font-weight:900; }
+.res-tr-sr.tot b{ font-size:18px; }
+.res-tr-sr b.dec{ color:#FFD24A; text-shadow:0 0 10px rgba(255,201,60,.5); }
+@media (prefers-reduced-motion: reduce){ .tr-end-bar.late, .tr-turn.late .tr-clock, .tr-end.go.ready, .tr-dep.armed .tr-cell.free{ animation:none; } }

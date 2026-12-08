@@ -896,7 +896,7 @@
     M._aiToken++; M.unpause && M.unpause();
     M.state = null; M.prelude = null; M.busy = false; M._playing = false;
     var lvl = ['rookie', 'veteran', 'warlord'].indexOf(o.opponent) >= 0 ? o.opponent : 'veteran';
-    var rs = BC.treasure.create({ seed: o.seed >>> 0, armies: { p1: o.army, p2: o.rival }, ai: { p1: null, p2: lvl }, human: ['p1'] });
+    var rs = BC.treasure.create({ seed: o.seed >>> 0, armies: { p1: o.army, p2: o.rival }, ai: { p1: null, p2: lvl }, human: ['p1'], deployPhase: o.deploy !== false });   // ADDENDUM 18: the player deploys first
     var meta = { kind: 'quick', opponent: lvl, army: o.army, rival: o.rival, humanSide: 'p1', treasure: true, startedAt: Date.now() };
     if (!progress.treasurePlayed) { progress.treasurePlayed = true; saveProgress(); }   // the «НОВОЕ» ribbon goes after the first match
     go('treasure', { rs: rs, meta: meta });
@@ -912,7 +912,8 @@
     meta = Object.assign({}, meta || {}, { treasure: { reason: o.reason || 'surrender', round: o.round != null ? o.round : rs.round,
       campHp: o.campHp || { p1: rs.camps && rs.camps.p1 ? rs.camps.p1.hp : null, p2: rs.camps && rs.camps.p2 ? rs.camps.p2.hp : null },
       castle: o.castle !== undefined ? o.castle : (bigIsl ? bigIsl.owner || null : null),
-      banked: o.banked || { p1: st.goldBanked || 0, p2: foe.goldBanked || 0 }, stats: st, foe: foe, winner: o.winner || null, army: armies.p1 } });
+      banked: o.banked || { p1: st.goldBanked || 0, p2: foe.goldBanked || 0 }, stats: st, foe: foe, winner: o.winner || null, army: armies.p1,
+      score: o.score || (BC.treasure && BC.treasure.score && rs.stats ? { p1: BC.treasure.score(rs, 'p1'), p2: BC.treasure.score(rs, 'p2') } : null), fallen: o.fallen || null } });   // ADDENDUM 19: the points
     progress.matches++;
     if (won) { progress.wins++; progress.lossStreak = 0; }
     else if (draw) { progress.draws = (progress.draws || 0) + 1; }

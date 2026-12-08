@@ -685,7 +685,23 @@
       try { var army = (A().progress.lastSetup || {}).army; var re = BC.data.ROSTER[g.army || army] && BC.data.ROSTER[g.army || army][best.slot]; if (re) nm = ui().TX(re.name); } catch (e) { /* roster */ }
       hero = h('div.res-auto-k.res-tr-hero', { 'data-testid': 'res-tr-hero' }, '⭐ ' + T('tr.res.hero', { name: nm, line: T('tr.moment.' + best.x.moment) }));
     }
-    return h('div.res-treasure', { 'data-testid': 'res-treasure' }, chips, line2, hero);
+    return h('div.res-treasure', { 'data-testid': 'res-treasure' }, scoreTable(g), chips, line2, hero);
+  }
+  /** V8 BASH BATTLE (ADDENDUM 19): the points breakdown — gold home, kills (×2), the enemy General (+10), the total — you : foe,
+   *  the winning total lit (testid res-tr-score); null when the match carries no score */
+  function scoreTable(g) {
+    var sc = g && g.score; if (!sc || !sc.p1 || !sc.p2) return null;
+    var pt = function (s, k) { var p = s.points || {}; return p[k] != null ? p[k] : (k === 'gold' ? s.gold : k === 'kills' ? (s.kills || 0) * 2 : (s.general ? 10 : 0)); };
+    var won = sc.p1.total > sc.p2.total ? 'p1' : sc.p2.total > sc.p1.total ? 'p2' : null;
+    var row = function (key, label, a, b, cls) {
+      return h('div.res-tr-sr' + (cls ? '.' + cls : ''), { 'data-testid': 'res-tr-s-' + key }, h('span.res-tr-sl', label), h('b.me' + (cls && won === 'p1' ? '.dec' : ''), String(a)), h('b.foe' + (cls && won === 'p2' ? '.dec' : ''), String(b)));
+    };
+    return h('div.res-tr-score', { 'data-testid': 'res-tr-score' },
+      h('div.res-tr-sr.res-tr-sh', h('span.res-tr-sl', T('tr.res.score')), h('small.me', T('tr.res.me')), h('small.foe', T('tr.res.them'))),
+      row('gold', T('tr.res.sGold'), pt(sc.p1, 'gold'), pt(sc.p2, 'gold')),
+      row('kills', T('tr.res.sKills', { a: sc.p1.kills || 0, b: sc.p2.kills || 0 }), pt(sc.p1, 'kills'), pt(sc.p2, 'kills')),
+      row('general', T('tr.res.sGen'), pt(sc.p1, 'general') ? '+' + pt(sc.p1, 'general') : '—', pt(sc.p2, 'general') ? '+' + pt(sc.p2, 'general') : '—'),
+      row('total', T('tr.res.sTotal'), sc.p1.total, sc.p2.total, 'tot'));
   }
   var results = {};
   results.mount = function (el, p) {
@@ -788,7 +804,7 @@
     var sgm = r.meta && r.meta.siege && typeof r.meta.siege === 'object' ? r.meta.siege : null;   // V6 «Осада»: its own reasons
     if (sgm && sgm.reason) reason = 'sg.reason.' + sgm.reason;
     var trm = r.meta && r.meta.treasure && typeof r.meta.treasure === 'object' ? r.meta.treasure : null;   // V8 «Сокровища»: its own reasons
-    if (trm && trm.reason) reason = 'tr.reason.' + trm.reason;
+    if (trm && trm.reason) reason = 'tr.reason.' + (trm.reason === 'wipe' && !won && !draw ? 'wipeLost' : trm.reason);   // ADDENDUM 19: your army wiped out
     var info = h('div.res-info',
       h('div.res-reason', { 'data-testid': 'res-reason' }, T(reason)),
       !won && !draw && !hot && over.reason === 'regicide' ? h('div.res-coach.stroke-sm', T(sgm ? 'sg.res.kingTip' : 'res.guardKing')) : null,   // Siege: no «!» marks there; the tip names the royal guard
@@ -982,5 +998,5 @@
 
   return { screens: { hub: hub, tutorial: tutorial, howto: howto, army: army, results: results, settings: settings, match: match,
     howtoCarousel: howtoCarousel, settingsSheet: settingsSheet, lessonDone: lessonDone, chooser: chooser, chFromRoster: chFromRoster, rosterOf: rosterOf,
-    breakdownCard: breakdownCard, scoreOf: scoreOf, siegeTally: siegeTally, siegeBlock: siegeBlock, treasureBlock: treasureBlock } };
+    breakdownCard: breakdownCard, scoreOf: scoreOf, siegeTally: siegeTally, siegeBlock: siegeBlock, treasureBlock: treasureBlock, scoreTable: scoreTable } };
 });

@@ -39,12 +39,21 @@
   function K() { return (BC.data && BC.data.TREASURE_V8) || {}; }
   var UI0 = { tokenPx: { foot: 40, archer: 41, horse: 46, cart: 78, cannon: 56, gunner: 38, general: 48, gate: 56, sack: 34, wreck: 70 }, hitPx: 48, dragPx: 8, dblMs: 320,
     holdMs: 220, pull: [20, 110], aimRange: [100, 666], aimDeg: 70, snap: 50, marchMs: 1100, aiMaxMs: 2600, idleHintMs: 6000, idleEveryMs: 9000,
-    fightMs: 2300, buyHoldMs: 450, bubblesPerSideTurn: 1 };
+    fightMs: 2300, buyHoldMs: 450, bubblesPerSideTurn: 1,
+    // OWNER-FIX-2 ADDENDUM 19: the 5:00 battle clock, ~15 s per human turn, a flat charge per enemy turn (see the clock section);
+    // ADDENDUM 18: the deployment countdown comes from TREASURE_V8.DEPLOY.seconds (30)
+    clockMs: 300000, turnMs: 15000, aiChargeMs: 2000, lateMs: 30000, tickMs: 200, autoHoldMs: 650 };
   /** the UI knobs: UI0, with TREASURE_V8.UI timing values on top (token sizes stay the full-figure ones of BC.art8.SIZE) */
   function UIK() {
     var u = K().UI || {}, o = {};
     Object.keys(UI0).forEach(function (k) { o[k] = k !== 'tokenPx' && k !== 'marchMs' && k !== 'aiMaxMs' && k !== 'idleHintMs' && k !== 'idleEveryMs' && k !== 'dblMs' && k !== 'holdMs' && u[k] != null ? u[k] : UI0[k]; });
+    o.deployMs = ((K().DEPLOY || {}).seconds || 30) * 1000;
     return o;
+  }
+  /** mm:ss of a clock in ms (rounded UP to the second, so «0:00» means it is over) */
+  function fmtClock(ms) {
+    var s = Math.max(0, Math.ceil((ms || 0) / 1000)), m = Math.floor(s / 60), r = s % 60;
+    return m + ':' + (r < 10 ? '0' : '') + r;
   }
   var ME = 'p1', FOE = 'p2';
   var WINGS = ['L', 'C', 'R'];
@@ -259,6 +268,8 @@
     if (kind === 'camp') return '<svg class="tr-ic tr-ic-camp" width="' + s + '" height="' + s + '" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 18V8h2v2h2V8h4v2h2V8h2v10z" fill="currentColor" opacity=".9"/><path d="M10 1v6" stroke="currentColor" stroke-width="1.4"/><path d="M10 1.4h4.4l-1.2 1.4 1.2 1.4H10z" fill="currentColor"/><path d="M8.6 18v-3.4a1.4 1.4 0 0 1 2.8 0V18z" fill="#140A33" opacity=".55"/></svg>';
     if (kind === 'anchor') return '<svg class="tr-ic tr-ic-anchor" width="' + s + '" height="' + s + '" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="4.4" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 6.4v10.2M6.4 9.4h7.2M3.8 11.6Q4.4 16.6 10 16.6Q15.6 16.6 16.2 11.6" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>';
     if (kind === 'hourglass') return '<svg class="tr-ic tr-ic-wait" width="' + s + '" height="' + s + '" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.5h10M5 17.5h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M6.4 3v2.6Q6.4 8 10 10Q13.6 8 13.6 5.6V3M6.4 17v-2.6Q6.4 12 10 10Q13.6 12 13.6 14.4V17" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round"/><path d="M8 16.2Q8 14 10 13Q12 14 12 16.2Z" fill="currentColor"/></svg>';
+    if (kind === 'star') return '<svg class="tr-ic tr-ic-star" width="' + s + '" height="' + s + '" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.8l2.5 5.2 5.6.7-4.1 3.9 1 5.6L10 14.5l-5 2.7 1-5.6L1.9 7.7l5.6-.7z" fill="#FFC93C" stroke="#B9770E" stroke-width="1.2" stroke-linejoin="round"/></svg>';
+    if (kind === 'down') return '<svg class="tr-ic tr-ic-down" width="' + s + '" height="' + s + '" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v12M4.6 10l5.4 5.6 5.4-5.6" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     if (kind === 'swords') return '<svg class="tr-ic" width="' + s + '" height="' + s + '" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3l9 9M17 3l-9 9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M10 13l-3 3M10 13l3 3M4.6 14.6l1.8 1.8M15.4 14.6l-1.8 1.8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
     return '';
   }
@@ -287,7 +298,7 @@
     });
   }
   function skip() {
-    if (!S || S.phase === 'plan' || S.phase === 'over') return;
+    if (!S || S.phase === 'plan' || S.phase === 'over' || S.phase === 'deploy') return;
     if (S.fast) return;
     S.fast = true;
     S.waits.forEach(function (w) { clearTimeout(w.t); w.res(); }); S.waits = [];
@@ -307,7 +318,8 @@
     var rs = p.rs;
     S = { el: el, rs: rs, ds: TR().clone(rs), meta: p.meta || {}, tok: {}, dom: {}, phase: 'plan', fast: false, waits: [], skips: [],
       sel: { wing: null, type: 'all', unit: null }, ptr: null, lastTap: null, fireSel: null, ghosts: [], spoke: {}, fought: false,
-      groundKey: '', laneT: 0, laneQ: [], laneNow: null, idleT: 0, lastInput: now(), banked0: { p1: rs.banked.p1, p2: rs.banked.p2 }, done: false, aimAngle: {}, wrecks: [], popIds: {} };
+      groundKey: '', laneT: 0, laneQ: [], laneNow: null, idleT: 0, lastInput: now(), banked0: { p1: rs.banked.p1, p2: rs.banked.p2 }, done: false, aimAngle: {}, wrecks: [], popIds: {},
+      clk: { match: UIK().clockMs, turn: UIK().turnMs, dep: UIK().deployMs }, dep: null, fallen: {}, hidden: false };
     var root = h('div.tr8.match', { 'data-testid': 'treasure' });
     S.root = root;
     el.appendChild(root);
@@ -323,7 +335,8 @@
     S.fx = h('div.b-fx.tr-fx', { 'aria-hidden': 'true' });
     S.over = h('div.b-over.tr-over');
     S.plate = h('div.tr-plate', { 'data-testid': 'tr-odds', 'aria-live': 'polite' });
-    [S.ground, S.planL, S.tokL, S.aimL, S.fx, S.over, S.plate].forEach(function (x) { S.stage.appendChild(x); });
+    S.depL = h('div.tr-dep', { 'aria-hidden': 'true', 'data-testid': 'tr-dep' });   // ADDENDUM 18: the deployment cells
+    [S.ground, S.depL, S.planL, S.tokL, S.aimL, S.fx, S.over, S.plate].forEach(function (x) { S.stage.appendChild(x); });
     S.box.appendChild(S.stage);
     S.coach = h('div.tr-coach', { 'data-testid': 'tr-coach', 'aria-live': 'polite' });
     root.appendChild(S.coach);           // r2: the message lane lives in the top bar row — never over the enemy Camp / General
@@ -340,7 +353,13 @@
     layout();
     S.onResize = function () { layout(); };
     window.addEventListener('resize', S.onResize);
-    startPlayerTurn(true);
+    // the clocks (ADDENDUM 18 / 19): one ticker drives the deployment countdown, the 5:00 battle clock and the 15 s turn timer
+    S.onVis = function () { if (!S) return; S.hidden = !!(typeof document !== 'undefined' && document.hidden); S.tickLast = clockNow(); };
+    if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', S.onVis);
+    S.tickLast = clockNow();
+    S.tickT = setInterval(tick, UIK().tickMs);
+    if (S.tickT && S.tickT.unref) S.tickT.unref();
+    if (rs.phase === 'deploy') startDeploy(); else startPlayerTurn(true);
     var hs = hints();
     if (!hs.treasureHowto2) { hs.treasureHowto2 = true; hs.treasureHowto = true; saveP(); howto(true); }
     else firstWords();
@@ -348,6 +367,10 @@
   screen.unmount = function () {
     if (!S) return;
     window.removeEventListener('resize', S.onResize);
+    clearInterval(S.tickT);
+    if (typeof document !== 'undefined' && document.removeEventListener) document.removeEventListener('visibilitychange', S.onVis);
+    if (S.dep && S.dep.drag && S.dep.drag.ghost && S.dep.drag.ghost.parentNode) S.dep.drag.ghost.parentNode.removeChild(S.dep.drag.ghost);
+    clearTimeout(S.endHoldT);
     clearTimeout(S.idleT); clearTimeout(S.laneT); clearTimeout(S.ghostT); if (S.depthRaf && typeof cancelAnimationFrame !== 'undefined') cancelAnimationFrame(S.depthRaf);
     S.waits.forEach(function (w) { clearTimeout(w.t); }); S.waits = [];
     if (S.ptr && S.ptr.holdT) clearTimeout(S.ptr.holdT);
@@ -360,6 +383,7 @@
   screen.onLang = function () { if (!S) return; buildTop(); buildCmd(); renderCmd(); };
   screen.onKey = function (e) {
     if (!S) return false;
+    if (e.key === 'Enter' && S.phase === 'deploy') { finishDeploy(); return true; }
     if (e.key === 'Enter' && S.phase === 'plan') { endTurn(); return true; }
     if (e.key === 'Escape' && (S.sel.wing || S.sel.unit)) { S.sel.wing = null; S.sel.unit = null; S.fireSel = null; renderAll(); renderCmd(); return true; }
     // BASH BATTLE is a single manual mode: no wing keyboard shortcuts (wings are not exposed)
@@ -460,12 +484,17 @@
       var kills = h('span.tr-kills', { 'data-testid': 'tr-kills-' + sd });
       var hp = h('span.tr-hp.' + (me ? 'me' : 'foe'), { 'data-testid': 'tr-camp-' + sd });
       var drops = h('span.tr-drops', { 'data-testid': me ? 'tr-elixir-top' : 'tr-elixir-' + sd });
+      // ADDENDUM 19: the side's POINTS (score().total) as a gold pill hanging on the face medallion, next to the kills; the
+      // morale-down marker (the General fell) as a small red badge on the medallion's other corner
+      var pts = h('span.tr-pts', { 'data-testid': 'tr-pts-' + sd });
+      var mor = h('span.tr-morale', { 'data-testid': 'tr-morale-' + sd, html: icon('down', 10) });
+      face.appendChild(pts); face.appendChild(mor);
       // the bubble lies over the bar beside the face (UI-FIXES #3): the inner span clamps it to two lines
       var sayT0 = h('span.tr-gsay-t');
       var say = h('div.tr-gsay', { 'data-testid': 'tr-gsay-' + sd, 'aria-live': 'polite' }, sayT0);
       var el = h('div.tr-gen.' + (me ? 'me' : 'foe'), { 'data-testid': 'tr-gen-' + sd },
         face, h('span.tr-gen-info', h('span.tr-gen-r1', kills, hp), drops), say);
-      S.gen[sd] = { el: el, face: face, kills: kills, hp: hp, drops: drops, say: say, sayT0: sayT0 };
+      S.gen[sd] = { el: el, face: face, kills: kills, hp: hp, drops: drops, say: say, sayT0: sayT0, pts: pts, mor: mor };
     });
     var menuB = ui().menuButton ? ui().menuButton(function () { return { kind: 'treasure', onQuit: quit, onHowto: function () { howto(false); } }; }) : null;
     if (menuB) menuB.classList.add('tr-menu');
@@ -492,20 +521,23 @@
   }
   function renderTop() {
     if (!S || !S.roundEl || !S.gen) return;
-    var rs = S.rs, lim = ((K().TURNS || {}).limit || 17) + (rs.overtime ? ((K().TURNS || {}).overtime || 1) : 0);
-    var mine = rs.side === ME && !rs.over;
-    S.roundEl.innerHTML = '';
-    S.roundEl.appendChild(h('span.tr-turn-n', h('b', String(Math.min(rs.round, lim))), h('small', '/' + lim)));
-    S.roundEl.appendChild(h('span.tr-turn-w.' + (mine ? 'mine' : 'foe'), h('i.tr-dot.' + (mine ? 'mine' : 'foe')), rs.over ? '' : (mine ? T('tr.yourTurnS') : T('tr.foeTurnS'))));
-    S.roundEl.title = (mine ? T('tr.yourTurn') : T('tr.foeTurn')) + ' · ' + T('tr.round', { n: Math.min(rs.round, lim), max: lim }) + ' · ' + T('tr.leftT', { n: Math.max(0, lim - rs.round + 1) });
-    S.roundEl.classList.toggle('late', rs.round >= lim - 2);
+    var rs = S.rs;
+    renderChip();
     var cm = S.ds.camps, max = (K().HP || {}).camp || 3, cap = (K().ELIXIR || {}).cap || 10, st = S.ds.stats || rs.stats || {};
+    var dep = S.phase === 'deploy';
     ['p1', 'p2'].forEach(function (sd) {
       var g = S.gen[sd], n = (st[sd] && st[sd].kills) || 0;
-      g.el.classList.toggle('on', !rs.over && rs.side === sd);
+      g.el.classList.toggle('on', !rs.over && !dep && rs.side === sd);
       g.el.title = T(sd === ME ? 'tr.gen.me' : 'tr.gen.foe');
       g.kills.innerHTML = icon('swords', 13) + '<b>' + n + '</b>';
       g.kills.title = T('tr.kills', { n: n });
+      // ADDENDUM 19: the points (banked gold + 2 per kill + 10 for the enemy General) and the morale marker
+      var sc = ptsOf(sd);
+      if (g.pts.dataset.v !== String(sc.total)) { g.pts.dataset.v = String(sc.total); g.pts.innerHTML = icon('star', 10) + '<b>' + sc.total + '</b>'; }
+      g.pts.title = T('tr.pts', { n: sc.total }) + ' · ' + T('tr.ptsTip');
+      var fell = !!(S.fallen[sd] || (cm[sd] && cm[sd].fallen));
+      g.el.classList.toggle('fallen', fell);
+      g.mor.title = fell ? T('tr.moraleDown') : '';
       // the Camp's lives (= the General's): a small Camp tower names the pips (UI-FIXES #9), then one pip per life
       g.hp.innerHTML = icon('camp', 12);
       g.hp.setAttribute('aria-label', T('tr.campHp', { hp: cm[sd].hp }));
@@ -521,6 +553,141 @@
       S.elxEl.innerHTML = icon('elixir', 16) + '<b>' + S.ds.elixir[ME] + '</b><small>/' + cap + '</small>';
       S.wallet.title = T('tr.purse', { n: S.ds.purse[ME] }) + ' · ' + T('tr.elixirTip', { n: S.ds.elixir[ME], cap: cap });
     }
+    if (S.depBar) renderDepBar();
+  }
+  function setText(el, t) { if (el && el.textContent !== t) el.textContent = t; }
+  /** a side's points on the display state (ADDENDUM 19: banked gold + 2 per kill + 10 for the enemy General) */
+  function ptsOf(sd) {
+    try { return TR().score(S.ds, sd); } catch (e) { return { gold: 0, kills: 0, general: 0, total: 0 }; }
+  }
+  /** the turn chip (ADDENDUM 18 / 19), replacing the old «1/17»: during the deployment a ring that empties over the 30 s around
+      the seconds left; in battle the 5:00 battle clock (mm:ss, red in the last 30 s) over a small «whose turn» line. Built once
+      per mode, then only its numbers change (it repaints every tick). */
+  function renderChip() {
+    if (!S || !S.roundEl) return;
+    var rs = S.rs, el = S.roundEl, U = UIK(), mode = S.phase === 'deploy' ? 'dep' : 'clk';
+    if (el.dataset.mode !== mode) {
+      el.dataset.mode = mode; el.innerHTML = '';
+      if (mode === 'dep') {
+        S.chipNum = h('b.tr-ring-n', { 'data-testid': 'tr-dep-left' });
+        S.chipRing = h('span.tr-ring', h('i.tr-ring-arc'), S.chipNum);
+        S.chipWho = h('span.tr-turn-w.dep', T('tr.dep.titleS'));
+        el.appendChild(S.chipRing); el.appendChild(S.chipWho);
+      } else {
+        S.chipNum = h('b.tr-clock', { 'data-testid': 'tr-clock', role: 'timer' });
+        S.chipWho = h('span.tr-turn-w');
+        el.appendChild(h('span.tr-turn-n', S.chipNum)); el.appendChild(S.chipWho);
+      }
+    }
+    if (mode === 'dep') {
+      var left = Math.max(0, S.clk.dep), secs = Math.ceil(left / 1000);
+      setText(S.chipNum, String(secs));
+      S.chipRing.style.setProperty('--p', (clamp(left / U.deployMs, 0, 1) * 100).toFixed(1));
+      el.classList.toggle('late', secs <= 5);
+      el.title = T('tr.dep.title') + ' · ' + T('tr.dep.secs', { n: secs });
+    } else {
+      var ms = Math.max(0, S.clk.match), mine = rs.side === ME && !rs.over, who = rs.over ? '' : mine ? 'mine' : 'foe';
+      setText(S.chipNum, fmtClock(ms));
+      el.classList.toggle('late', ms <= U.lateMs);
+      el.setAttribute('aria-label', T('tr.clock', { t: fmtClock(ms) }));
+      if (S.chipWho.dataset.who !== who) {
+        S.chipWho.dataset.who = who; S.chipWho.className = 'tr-turn-w ' + who; S.chipWho.innerHTML = '';
+        if (who) { S.chipWho.appendChild(h('i.tr-dot.' + who)); S.chipWho.appendChild(h('span', mine ? T('tr.yourTurnS') : T('tr.foeTurnS'))); }
+      }
+      el.title = T('tr.clock', { t: fmtClock(ms) }) + (who ? ' · ' + (mine ? T('tr.yourTurn') : T('tr.foeTurn')) : '');
+    }
+    renderTurnBar();
+  }
+  /** the thin timer on the End widget: the deployment's 30 s, then each of your turns' 15 s (red in the last 5 s) */
+  function renderTurnBar() {
+    if (!S || !S.endBar) return;
+    var U = UIK(), rs = S.rs, p = null, late = false;
+    if (S.phase === 'deploy') { p = S.clk.dep / U.deployMs; late = S.clk.dep <= 5000; }
+    else if (S.phase === 'plan' && rs.side === ME && !rs.over) { p = S.clk.turn / U.turnMs; late = S.clk.turn <= 5000; }
+    S.endBar.classList.toggle('on', p != null);
+    S.endBar.classList.toggle('late', late);
+    if (p != null) S.endBarI.style.transform = 'scaleX(' + clamp(p, 0, 1).toFixed(3) + ')';
+  }
+
+  /* ---------------------------------------------------------------- the clocks (OWNER-FIX-2 ADDENDUM 18 / 19)
+     One ticker (every tickMs) feeds three clocks, all paused while the ☰ menu, the how-to (or another non-game sheet) is open or
+     the app is hidden:
+       - the DEPLOYMENT countdown (TREASURE_V8.DEPLOY.seconds = 30 s): runs while you arrange; at 0 → beginBattle;
+       - the 5:00 BATTLE clock (deployment excluded) = THINKING time, never animation time: it runs live while you plan your
+         turn (S.phase 'plan'), stands still while anything animates (marches, the d20 duels, shots, the enemy's moves) and
+         charges every enemy turn a flat aiChargeMs (2 s — the AI decides at once; its long animations must not eat your
+         match). So the match is ≈ 18 full rounds when you use your whole 15 s (the sim's TURNS.clock), and the clock never
+         runs out in the middle of a fight. At 0 → timeUp → the normal end of match (points decide);
+       - the 15 s TURN timer of each of your turns (thin bar on the End widget): at 0 → passTurn (standing orders still run).
+     Time comes from clockNow() (injectable for the tests: _.setClock); _.tick(ms) advances the clocks by hand. */
+  var clockFn = null;
+  function clockNow() { return clockFn ? clockFn() : now(); }
+  /** is the game paused for the clocks? the app hidden, or a sheet that is not part of play (the buy sheet and the character
+      card are part of play: the clock keeps running under them) */
+  function paused() {
+    if (!S) return true;
+    if (S.hidden) return true;
+    if (typeof document === 'undefined' || !document.querySelectorAll) return false;
+    var ls = document.querySelectorAll('.layer:not(.out)');
+    for (var i = 0; i < ls.length; i++) {
+      var c = ls[i].classList;
+      if (!c.contains('tr-buy-sheet') && !c.contains('tr-cc-top') && !c.contains('cc-layer')) return true;
+    }
+    return false;
+  }
+  function tick() {
+    if (!S) return;
+    var t = clockNow(), dt = t - (S.tickLast || t);
+    S.tickLast = t;
+    advance(clamp(dt, 0, 1000));                                       // a throttled tab never jumps the clocks by more than 1 s
+  }
+  /** advance the clocks by dt ms (the ticker, or a test) */
+  function advance(dt) {
+    if (!S || S.done || !(dt > 0) || paused()) return;
+    var rs = S.rs;
+    if (S.phase === 'deploy') {
+      S.clk.dep -= dt;
+      if (S.clk.dep <= 0) { S.clk.dep = 0; finishDeploy(true); return; }
+      renderChip();
+      return;
+    }
+    if (S.phase !== 'plan' || rs.side !== ME || rs.over) return;
+    S.clk.match -= dt; S.clk.turn -= dt;
+    if (S.clk.match <= 60000) voiceClock();
+    if (S.clk.match <= 0) { S.clk.match = 0; renderChip(); clockOut(); return; }
+    if (S.clk.turn <= 0) { S.clk.turn = 0; renderChip(); turnOut(); return; }
+    renderChip();
+  }
+  /** cut short whatever the finger is doing (a drag, an aim, a held shop card) — a timer ran out under it */
+  function dropGesture() {
+    if (!S) return;
+    if (S.ptr && S.ptr.holdT) clearTimeout(S.ptr.holdT);
+    S.ptr = null; S.preview = null; S.fireSel = null;
+    if (S.aim) { S.aimAngle[S.aim.cid] = 0; S.aim = null; }
+    if (S.aimL) S.aimL.innerHTML = '';
+    if (S.tileDrag) { clearTimeout(S.tileDrag.holdT); if (S.tileDrag.ghost && S.tileDrag.ghost.parentNode) S.tileDrag.ghost.parentNode.removeChild(S.tileDrag.ghost); S.tileDrag = null; }
+    if (S.dep && S.dep.drag) depDragEnd(null, true);
+    hidePlate();
+  }
+  /** the 15 s turn timer ran out: the turn passes (ADDENDUM 19 — passTurn; your standing orders still resolve) */
+  function turnOut() {
+    if (!S || S.phase !== 'plan' || S.rs.side !== ME || S.rs.over) return;
+    dropGesture();
+    toast(T('tr.turnOut'));
+    endTurn(true);
+  }
+  /** the 5:00 battle clock ran out: timeUp → the match ends by points through the normal end-of-match flow */
+  function clockOut() {
+    if (!S || S.rs.over || S.done) return;
+    dropGesture();
+    if (S.shopSheet) { try { S.shopSheet.close(); } catch (e) { /* gone */ } }
+    S.tok = {};                                                       // anything still playing stops here
+    try { TR().timeUp(S.rs); } catch (e) { console.warn('treasure timeUp', e); }
+    S.ds = TR().clone(S.rs);
+    renderAll();
+    banner(T('tr.timeUpB'), 'warn', 1400);
+    sound('banner');
+    if (S.rs.over) endMatch();
   }
   /* ---------------------------------------------------------------- the Generals' voice (UI-FIXES #3)
      A General speaks from his HUD widget: the bubble lies OVER the top bar, beside his face (never over the army on the field,
@@ -641,12 +808,37 @@
       S.typeB[t] = b; S.typeRow.appendChild(b);
     });
     // «End turn» = the 5th widget of the same row (same height, accent colour), far right under the thumb
-    S.endB = h('button.tr-end', { type: 'button', 'data-testid': 'tr-end' }, h('span.tr-end-ic', { 'aria-hidden': 'true', html: END_IC }), h('span.tr-end-l'));
-    S.endB.addEventListener('click', function () { sound('tap'); if (S && S.phase !== 'plan') { skip(); return; } endTurn(); });
+    S.endBarI = h('i');
+    S.endBar = h('span.tr-end-bar', { 'aria-hidden': 'true', 'data-testid': 'tr-turn-bar' }, S.endBarI);
+    S.endB = h('button.tr-end', { type: 'button', 'data-testid': 'tr-end' }, h('span.tr-end-ic', { 'aria-hidden': 'true', html: END_IC }), h('span.tr-end-l'), S.endBar);
+    S.endB.addEventListener('click', function () {
+      if (!S) return;
+      if (S.endHeld) { S.endHeld = false; return; }                   // the long press already arranged «as usual»
+      sound('tap');
+      if (S.phase === 'deploy') { finishDeploy(); return; }
+      if (S.phase !== 'plan') { skip(); return; }
+      endTurn();
+    });
+    // ADDENDUM 18: a long press on «В бой!» = «Как обычно» (the standard formation) — the chip in the strip does the same
+    S.endB.addEventListener('pointerdown', function () {
+      if (!S || S.phase !== 'deploy') return;
+      clearTimeout(S.endHoldT); S.endHeld = false;
+      S.endHoldT = setTimeout(function () { if (S && S.phase === 'deploy') { S.endHeld = true; haptic(12); depAuto(); } }, UIK().autoHoldMs);
+    });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (k) { S.endB.addEventListener(k, function () { if (S) clearTimeout(S.endHoldT); }); });
     S.shopRow.appendChild(S.endB);
+    // ADDENDUM 18: the deployment HAND — the same tall widgets, one per starting type (from hand(): any type the engine deals,
+    // grenadiers included), each with its remaining count and «бесплатно»; End turn becomes «В бой!» (moved in by renderCmd)
+    S.handRow = h('div.tr-hand', { role: 'group', 'aria-label': T('tr.dep.hand'), 'data-testid': 'tr-hand' });
+    S.handB = {};
+    // the strip above the widgets while deploying: how many are still to place + the «Как обычно» chip
+    S.depLeft = h('span.tr-dep-n', { 'data-testid': 'tr-dep-count' });
+    S.depAutoB = h('button.tr-dep-auto', { type: 'button', 'data-testid': 'tr-dep-auto', title: T('tr.dep.autoTip') }, T('tr.dep.auto'));
+    S.depAutoB.addEventListener('click', function () { sound('tap'); depAuto(); });
+    S.depBar = h('div.tr-depbar', { 'data-testid': 'tr-depbar' }, S.depLeft, S.depAutoB);
     // the troop-type filter (types-on) only ever showed while a WING was selected; BASH BATTLE exposes no wings (ADDENDUM 4),
     // so it stays built (an overlay over the buy widgets, End turn stays visible) but is unreachable in this mode
-    S.row1 = h('div.tr-row1', S.shopRow, S.typeRow);
+    S.row1 = h('div.tr-row1', S.shopRow, S.typeRow, S.handRow);
     S.wingB = {};
     WINGS.forEach(function (w) {   // kept (detached, hidden) so any legacy reference and the 'tr-wing-' test hook still resolve
       var b = h('button.tr-wing', { type: 'button', 'data-wing': w, 'data-testid': 'tr-wing-' + w, 'aria-pressed': 'false', title: T('tr.wing.' + w) }, h('span.tr-wing-l', T('tr.wingS.' + w)));
@@ -654,8 +846,8 @@
     });
     S.hintEl = h('div.tr-cmd-hint', { 'data-testid': 'tr-cmd-hint' });
     S.sumEl = h('div.tr-sum', { 'data-testid': 'tr-sum', 'aria-live': 'polite' });   // desktop: the turn / economy summary
-    c.appendChild(S.sumEl); c.appendChild(S.wallet); c.appendChild(S.row1); c.appendChild(S.hintEl);
-    S.tileWH = null;
+    c.appendChild(S.sumEl); c.appendChild(S.wallet); c.appendChild(S.depBar); c.appendChild(S.row1); c.appendChild(S.hintEl);
+    S.tileWH = null; S.handWH = null;
   }
   var END_IC = '<svg class="tr-ic" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l7 7-7 7M12 5l7 7-7 7" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   /** the buy widgets' real pixel size (the tile svg is drawn at it, so the crop is exact for any aspect) */
@@ -735,7 +927,23 @@
   }
   function renderCmd() {
     if (!S) return;
-    var rs = S.rs, plan = S.phase === 'plan' && rs.side === ME && !rs.over;
+    var rs = S.rs, plan = S.phase === 'plan' && rs.side === ME && !rs.over, dep = S.phase === 'deploy';
+    S.cmd.classList.toggle('deploy', dep);
+    if (dep) {
+      // ADDENDUM 18: the HAND instead of the shop (no buying while deploying); «В бой!» is the 5th widget
+      S.cmd.classList.remove('locked'); S.cmd.classList.remove('types-on');
+      if (S.endB.parentNode !== S.handRow) S.handRow.appendChild(S.endB);
+      renderHand();
+      S.endB.querySelector('.tr-end-l').textContent = T('tr.dep.go');
+      S.endB.disabled = false; S.endB.classList.remove('foe'); S.endB.classList.add('go');
+      S.endB.setAttribute('aria-disabled', 'false');
+      S.endB.title = T('tr.dep.goTip');
+      S.hintEl.textContent = T('tr.dep.hint');
+      renderSum(); renderTop();
+      return;
+    }
+    S.endB.classList.remove('go'); S.endB.title = '';
+    if (S.endB.parentNode !== S.shopRow) S.shopRow.appendChild(S.endB);
     S.cmd.classList.toggle('locked', !plan);
     S.cmd.classList.toggle('types-on', !!S.sel.wing && plan);
     if (S.sel.wing) {
@@ -768,9 +976,9 @@
       tk += S.tileWH ? '@' + S.tileWH.w + 'x' + S.tileWH.h : '';
       if (pic && pic.dataset.k !== tk) { pic.dataset.k = tk; pic.innerHTML = buyTileHtml(t, r, false); }
     });
-    S.endB.querySelector('.tr-end-l').textContent = plan ? T('tr.endTurn') : (rs.over ? T('tr.reject.over') : T('tr.foeTurn'));
+    S.endB.querySelector('.tr-end-l').textContent = plan ? T('tr.endTurn') : (rs.over ? T('tr.reject.over') : S.phase === 'reveal' ? T('tr.dep.go') : T('tr.foeTurn'));
     S.endB.disabled = !plan && (rs.over || S.phase === 'over');
-    S.endB.classList.toggle('foe', !plan);
+    S.endB.classList.toggle('foe', !plan && S.phase !== 'reveal');
     S.endB.setAttribute('aria-disabled', String(!plan));
     S.hintEl.textContent = plan ? (S.sel.unit ? T('tr.coach.wing') : T('tr.coach.pick')) : (!rs.over ? T('tr.skip') : '');
     renderSum();
@@ -780,9 +988,9 @@
   /** the desktop summary (hidden on phones): army size, gold brought home and islands held — you : foe — and the turns left */
   function renderSum() {
     if (!S || !S.sumEl) return;
-    var rs = S.ds, lim = ((K().TURNS || {}).limit || 17) + (S.rs.overtime ? ((K().TURNS || {}).overtime || 1) : 0);
+    var rs = S.ds;
     // every figure on the field counts (cannons and their gunners too): «Army 16 : 16» matches what you see (UI-FIXES #9)
-    var cnt = function (sd) { return rs.units.filter(function (u) { return u.side === sd; }).length; };
+    var cnt = function (sd) { return rs.units.filter(function (u) { return u.side === sd && u.placed !== false; }).length; };
     var isl = function (sd) { return rs.islands.filter(function (i) { return i.owner === sd; }).length; };
     var row = function (lab, a, b) { return h('div.tr-sum-r', h('span', lab), h('b', h('i.me', String(a)), ' : ', h('i.foe', String(b)))); };
     S.sumEl.innerHTML = '';
@@ -790,7 +998,7 @@
     S.sumEl.appendChild(row(T('tr.sum.army'), cnt(ME), cnt(FOE)));
     S.sumEl.appendChild(row(T('tr.sum.home'), (rs.banked || {})[ME] || 0, (rs.banked || {})[FOE] || 0));
     S.sumEl.appendChild(row(T('tr.sum.isles'), isl(ME), isl(FOE)));
-    S.sumEl.appendChild(h('div.tr-sum-r', h('span', T('tr.sum.left')), h('b', String(Math.max(0, lim - (S.rs.round || 1) + 1)))));
+    S.sumEl.appendChild(row(T('tr.sum.pts'), ptsOf(ME).total, ptsOf(FOE).total));      // ADDENDUM 19: the points (the clock is up top)
   }
   function tapWing(w) {
     if (!S || S.phase !== 'plan') return;
@@ -831,7 +1039,11 @@
     var ds = S.ds, G = TR(), out = [], sel = S.sel, rs = S.rs, plan = S.phase === 'plan' && rs.side === ME;
     var wingSet = null, aimC = S.aim ? S.aim.cid : null;
     if (sel.wing && plan) { wingSet = {}; wingIds(rs, ME, sel.wing, sel.type, true).ids.forEach(function (id) { wingSet[id] = 1; }); }
+    // ADDENDUM 18: while deploying, a unit still in the hand is not on the field, and the enemy army stays under the veil
+    var deploying = S.phase === 'deploy', veiled = deploying || !!S.veiled;
     ds.units.forEach(function (u) {
+      if (u.placed === false || u.x == null) return;
+      if (veiled && u.side !== ME) return;
       var mine = u.side === ME, size = tokPx(u.type);
       var cann = u.type === 'cannon' ? u : (u.type === 'gunner' ? G.unit(ds, u.cannon) : null);
       var selNow = plan && mine && (sel.unit === u.id || (wingSet && wingSet[u.id]) || S.fireSel === u.id || (cann && (S.fireSel === cann.id || aimC === cann.id || sel.unit === cann.id)));
@@ -890,13 +1102,20 @@
     });
     Object.keys(inFort).forEach(function (key) { inFort[key].list.forEach(function (e) { e.inFort = inFort[key].isl.id; }); });
     ['p1', 'p2'].forEach(function (sd) {
+      if (veiled && sd !== ME) return;
       var c = ds.camps[sd], sp = ART().campSpot ? ART().campSpot(sd) : c, sz = tokPx('general');
-      out.push({ id: sd + ':K', kind: 'general', type: 'general', side: sd, x: sp.x, y: sp.y, size: sz,
+      if (deploying) sp = { x: c.x, y: c.y };                         // the deployment board: the General on his own cell
+      out.push({ id: sd + ':K', kind: 'general', type: 'general', side: sd, x: sp.x, y: sp.y, size: sz, fallen: !!c.fallen,
         o: { type: 'general', side: sd, army: S.rs.cfg.armies[sd], slot: 'K', size: sz, hp: c.hp, hpMax: (K().HP || {}).camp || 3, label: T('tr.camp') } });
     });
-    homeOut(out);
-    crewOut(out);
-    spreadOut(out);
+    if (deploying) {
+      // the deployment board: every own figure stands exactly on its cell (no General-line step, no pile-up passes)
+      out.forEach(function (e) { if (e.kind === 'unit') { e.home = true; e.dep = true; if (e.o) e.o.defend = false; } });
+    } else {
+      homeOut(out);
+      crewOut(out);
+      spreadOut(out);
+    }
     (ds.sacks || []).forEach(function (sk) {
       var sz = tokPx('sack');
       out.push({ id: sk.id, kind: 'sack', type: 'sack', side: 'npc', x: sk.x, y: sk.y, size: sz, o: { gold: sk.gold, size: sz } });
@@ -926,13 +1145,21 @@
     });
     out.forEach(function (e) {
       if (e.kind !== 'unit' || e.inFort) return;
-      var key = String(e.id).split(':')[1], r = rows[key];
-      if (!r) return;
-      var ry = e.side === 'p2' ? H - r.y : r.y;
-      if (Math.abs(e.x - r.x) > 0.5 || Math.abs(e.y - ry) > 0.5) return;
-      e.y = ry + (dy[e.side] || 0); e.home = true;
+      var key = String(e.id).split(':')[1], r = rows[key], ry = r ? (e.side === 'p2' ? H - r.y : r.y) : null;
+      var onLine = r && Math.abs(e.x - r.x) <= 0.5 && Math.abs(e.y - ry) <= 0.5;
+      // ADDENDUM 18: a figure the player (or the AI) DEPLOYED stands on a zone cell of its side — the whole custom formation
+      // takes the same step as the lineup, so its rows stay on the tile pitch and the General's line
+      if (!onLine && !onCell(e)) return;
+      e.y = e.y + (dy[e.side] || 0); e.home = true;
       if (e.o) e.o.defend = false;
     });
+  }
+  /** does a drawn unit stand exactly on a deployment cell centre of its own zone (x = 50k, own rows 1..3)? */
+  function onCell(e) {
+    var D = K().DEPLOY || { cell: 50, rows: 3 }, W = (K().FIELD || {}).w || 600, H = (K().FIELD || {}).h || 1000;
+    var oy = e.side === 'p2' ? H - e.y : e.y;
+    if (!(e.x >= D.cell && e.x <= W - D.cell) || e.x % D.cell !== 0) return false;
+    return oy > 0 && oy < D.rows * D.cell && (oy - D.cell / 2) % D.cell === 0;
   }
   /** r2: a gunner standing at its gun is drawn clear of the barrel — one each side, ~0.6 of the gun's width from its centre
       (display only; the engine keeps GUNNER.dx) */
@@ -1137,6 +1364,10 @@
       // not in this wing's order: tinted (saturate + brightness) at full opacity — never ghosted
       d.el.classList.toggle('dim', !!(e.o && e.o.dim));
       d.el.classList.toggle('spent', !!e.spent && !(e.o && e.o.sel));
+      d.el.classList.toggle('fallen', !!e.fallen);                    // ADDENDUM 19: a fallen General stays, greyed, on his Camp
+      d.el.classList.toggle('dep', !!e.dep);                          // ADDENDUM 18: a figure you may still move on the board
+      d.el.classList.toggle('picked', !!(e.dep && S.dep && S.dep.pick === e.id));
+      d.el.classList.toggle('lifted', !!(S.dep && S.dep.drag && S.dep.drag.id === e.id));
       // the small cues, minimal: an anchor when a cannon can no longer move, a cross when silenced, an hourglass on your
       // freshly bought figure (it acts next turn)
       var st = e.state || (e.o && e.o.fresh && e.side === ME && S.phase === 'plan' ? 'fresh' : '');
@@ -1150,7 +1381,11 @@
           d.el.appendChild(d.cue);
         }
       }
-      if (d.isNew) { d.isNew = false; if (S.popIds && S.popIds[e.id]) { delete S.popIds[e.id]; pop(d); } }
+      if (d.isNew) {
+        d.isNew = false;
+        if (S.revealIds && S.revealIds[e.id] != null) { var rd = S.revealIds[e.id]; delete S.revealIds[e.id]; revealPop(d, rd); }
+        else if (S.popIds && S.popIds[e.id]) { delete S.popIds[e.id]; pop(d); }
+      }
     });
     Object.keys(S.dom).forEach(function (id) {
       if (seen[id]) return;
@@ -1249,6 +1484,8 @@
     if (!S) return;
     try { A().firstGesture && A().firstGesture(); } catch (x) { /* audio */ }
     S.lastInput = now(); idleArm();
+    if (S.phase === 'deploy') { depDown(e); return; }
+    if (S.phase === 'reveal') return;
     if (S.phase !== 'plan') { skip(); return; }
     if (S.ptr) return;
     var p = local(e), own = hitAt(p, 'own'), any = hitAt(p, 'any');
@@ -1265,6 +1502,7 @@
   function onMove(e) {
     if (!S || !S.ptr || e.pointerId !== S.ptr.id) return;
     var P = S.ptr, p = local(e); P.x = p.x; P.y = p.y;
+    if (P.dep) { depMove(P, e); return; }
     if (P.mode === 'aim') { updateAim(); return; }
     if (P.mode === 'down') {
       var dx = P.x - P.x0, dy = P.y - P.y0;
@@ -1277,12 +1515,14 @@
     var P = S.ptr; S.ptr = null;
     clearTimeout(P.holdT);
     try { S.stage.releasePointerCapture(e.pointerId); } catch (x) { /* fine */ }
+    if (P.dep) { if (S.phase === 'deploy') depUp(P, e); return; }
     if (P.mode === 'aim') { endAim(P); return; }
     if (P.mode === 'drag') { endDrag(P); return; }
     if (P.mode === 'down') tap(P);
   }
   function onCancel(e) {
     if (!S || !S.ptr || e.pointerId !== S.ptr.id) return;
+    if (S.ptr.dep) { S.ptr = null; if (S.dep && S.dep.drag) depDragEnd(null, true); return; }
     clearTimeout(S.ptr.holdT); S.ptr = null; S.preview = null;
     if (S.aim) { S.aimAngle[S.aim.cid] = 0; S.aim = null; }
     S.aimL.innerHTML = ''; hidePlate(); renderTokens(); renderPlan();
@@ -1831,28 +2071,393 @@
   }
   function firstWords() {
     if (!S || !BC.lines || !BC.lines.say || !BC.field || !BC.field.quip) return;
-    var tok = S.tok;
+    var tok = S.tok, dep = S.phase === 'deploy';
     setTimeout(function () {
       if (!S || S.tok !== tok) return;
       var ar = S.rs.cfg.armies, t = BC.lines.say(ar.p2, 'matchStart', S.rs.cfg.seed + ':tr', lang());
       if (t) genSay(FOE, t, 3000, 3);                                   // the enemy General taunts from his HUD widget,
-      voice(ME, 'start', 3);                                            // yours answers in his own voice,
-      var hs = hints();                                                 // and, the first matches, names the per-turn budget
-      if ((hs.tr8budget | 0) < 3) {
-        hs.tr8budget = (hs.tr8budget | 0) + 1; saveP();
-        var B = (K().BUDGET || {}).move || {};
-        genSay(ME, T('tr.coach.budget', { h: B.horse != null ? B.horse : 1, f: B.foot != null ? B.foot : 2, a: B.archer != null ? B.archer : 1 }), 3600, 2, 'budget');
+      if (dep && S.phase === 'deploy') {
+        // ADDENDUM 18: while you deploy, your General gives a tactical hint in his own voice, and (the first matches) says how
+        var hs0 = hints();
+        if ((hs0.tr8deploy | 0) < 3) { hs0.tr8deploy = (hs0.tr8deploy | 0) + 1; saveP(); genSay(ME, T('tr.dep.hint'), 4200, 3, 'dephint'); }
+        voice(ME, 'deploy', 3);
+        return;
       }
+      voice(ME, 'start', 3);                                            // yours answers in his own voice,
+      battleCoach();
     }, 700);
+  }
+  /** the first matches: your General names the per-turn budget */
+  function battleCoach() {
+    if (!S) return;
+    var hs = hints();
+    if ((hs.tr8budget | 0) < 3) {
+      hs.tr8budget = (hs.tr8budget | 0) + 1; saveP();
+      var B = (K().BUDGET || {}).move || {};
+      genSay(ME, T('tr.coach.budget', { h: B.horse != null ? B.horse : 1, f: B.foot != null ? B.foot : 2, a: B.archer != null ? B.archer : 1 }), 3600, 2, 'budget');
+    }
+  }
+
+  /* ---------------------------------------------------------------- the DEPLOYMENT (OWNER-FIX-2 ADDENDUM 18)
+     The match opens on the deployment board: your three rows lit as cells (free / taken), the rest of the field dimmed, the
+     enemy half under a veil while the AI deploys behind it. The bottom strip DEALS the starting troops: one widget per type
+     (figure, «×N», «бесплатно»). Drag a widget onto a cell (the cell under the figure lights green, or red with the reason), or
+     tap a widget and then a cell; a placed figure can be dragged to another cell or back onto the strip; tap a figure, then a
+     cell, to move it. «Как обычно» (the chip in the strip, or a long press on «В бой!») sets the standard formation. «В бой!» —
+     or the 30 s running out — calls beginBattle (the engine places whatever is left), the veil lifts and the enemy appears row
+     by row; then the widgets are the paid shop again. */
+  function handOf() { try { return TR().hand(S.rs, ME) || {}; } catch (e) { return {}; } }
+  /** the hand's types in the shop's order (cannon, archer, horse, foot), any type the engine adds (grenadiers …) after them */
+  function handTypes(hd) {
+    return Object.keys(hd || handOf()).sort(function (a, b) { var ia = SHOP.indexOf(a), ib = SHOP.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || (a < b ? -1 : 1); });
+  }
+  function handLeft(hd) { hd = hd || handOf(); var n = 0; Object.keys(hd).forEach(function (t) { n += hd[t] | 0; }); return n; }
+  /** the next own unit of this type still in the hand (a gunner is never dealt: it comes with its cannon) */
+  function unitOfType(t) {
+    var us = S.rs.units;
+    for (var i = 0; i < us.length; i++) if (us[i].side === ME && us[i].placed === false && us[i].type === t) return us[i].id;
+    return null;
+  }
+  function startDeploy() {
+    S.phase = 'deploy'; S.veiled = true;
+    S.dep = { sel: null, pick: null, drag: null, hover: null, press: null, allSaid: false };
+    S.clk.dep = UIK().deployMs;
+    // the enemy deploys at once — hidden behind the veil until the battle starts
+    try { var ai = AI(); if (ai && ai.deploy) ai.deploy(S.rs, FOE, { level: S.meta.opponent || 'veteran' }); } catch (e) { console.warn('treasure ai deploy', e); }
+    S.ds = TR().clone(S.rs);
+    if (S.stage && !S.veil) {
+      S.veil = h('div.tr-veil', { 'data-testid': 'tr-veil', 'aria-live': 'polite' }, h('span.tr-veil-t', T('tr.dep.veil')));
+      S.stage.appendChild(S.veil);
+    }
+    renderAll(true); renderCmd(); renderDeploy();
+  }
+  /** the deployment layer: the dimmed field outside your zone, the zone cells (free / taken), the snap cell under a dragged or
+      armed figure (green = it goes there, red = it cannot) with a faint preview of the figure standing on it */
+  function renderDeploy() {
+    if (!S || !S.depL) return;
+    var on = S.phase === 'deploy';
+    S.depL.classList.toggle('on', on);
+    S.depL.classList.toggle('armed', !!(on && S.dep && (S.dep.sel || S.dep.pick)));
+    if (S.veil) S.veil.classList.toggle('on', on || S.phase === 'reveal');
+    if (!on) { if (S.depL.innerHTML) S.depL.innerHTML = ''; return; }
+    var D = K().DEPLOY || { cell: 50, rows: 3 }, cs = D.cell, AX = S.ax || 1, W = 600 * AX, g = 3, frags = [];
+    var cells = []; try { cells = TR().deployCells(S.rs, ME); } catch (e) { cells = []; }
+    var zone = D.rows * cs, vy0 = ME === 'p2' ? zone : 1000 - zone;                       // the zone band in viewBox y
+    frags.push('<path class="tr-dep-dim" d="M0 0H' + W + 'V1000H0Z M0 ' + vy0 + 'V' + (vy0 + zone) + 'H' + W + 'V' + vy0 + 'Z" fill-rule="evenodd"/>');
+    frags.push('<rect class="tr-dep-zone" x="1" y="' + (vy0 + 1) + '" width="' + (W - 2) + '" height="' + (zone - 2) + '" rx="10"/>');
+    var rect = function (c, cls) {
+      return '<rect class="' + cls + '" x="' + ((c.x - cs / 2) * AX + g).toFixed(1) + '" y="' + (1000 - c.y - cs / 2 + g) + '" width="' + (cs * AX - 2 * g).toFixed(1) + '" height="' + (cs - 2 * g) + '" rx="7"/>';
+    };
+    cells.forEach(function (c) { frags.push(rect(c, 'tr-cell ' + (c.free ? 'free' : 'taken'))); });
+    var hv = S.dep && S.dep.hover;
+    if (hv && hv.cell) frags.push(rect(hv.cell, 'tr-cell hover ' + (hv.why ? 'bad' : 'ok')));
+    var html = ART().overlay(frags);
+    // the snap preview: a faint copy of the dragged figure standing on its cell
+    var dr = S.dep && S.dep.drag;
+    if (hv && hv.cell && !hv.why && dr && dr.type) {
+      var sz = tokPx(dr.type), p = px(hv.cell.x, hv.cell.y);
+      html += '<div class="tr-dep-pre" style="width:' + sz + 'px;height:' + sz + 'px;transform:translate(' + Math.round(p.x - sz / 2) + 'px,' + Math.round(p.y - sz / 2) + 'px)">' + depFigure(dr.type, sz, hv.cell.x) + '</div>';
+    }
+    S.depL.innerHTML = html;
+  }
+  /** a figure of your army for the drag ghost / the snap preview (a cannon without its gunner, facing inward like on the field) */
+  function depFigure(type, sz, x) {
+    var o = { type: type === 'gunner' ? 'foot' : type, side: ME, army: army(ME), size: sz };
+    if (type === 'gunner') o.crewman = true;
+    if (type === 'cannon') { o.gunner = false; o.dir = (x != null ? x : 300) < 300 ? 1 : -1; }
+    try { return ART().token(o); } catch (e) { return ''; }
+  }
+  /** a hand widget's picture: the buy-tile figure at the widget's real size (its price band is covered by «бесплатно») */
+  function handTileHtml(t) {
+    var wh = S.handWH || S.tileWH || { w: 72, h: 100 };
+    var o = { type: t === 'gunner' ? 'foot' : t, side: ME, army: army(ME), name: T('tr.unit.' + t), label: T('tr.unit.' + t), gold: '', elixir: null, w: wh.w, h: wh.h };
+    if (t === 'cannon') { var gA = ((K().ART || {})[culture(ME)] || {}).gunner; if (gA && gA[0]) o.art = 'assets/cut/' + gA[0] + '.webp'; }
+    try { return ART().buyTile(o); } catch (e) { return ''; }
+  }
+  function renderHand() {
+    if (!S || !S.handRow) return;
+    var hd = handOf(), types = handTypes(hd), key = types.join(',');
+    if (S.handRow.dataset.k !== key) {
+      S.handRow.dataset.k = key;
+      Object.keys(S.handB || {}).forEach(function (t) { var b = S.handB[t]; if (b.parentNode) b.parentNode.removeChild(b); });
+      S.handB = {};
+      types.forEach(function (t) {
+        var band = h('span.tr-hand-free', T('tr.dep.free'));
+        var b = h('button.tr-tile.bt.tr-htile', { type: 'button', 'data-unit': t, 'data-testid': 'tr-hand-' + t, 'aria-pressed': 'false' },
+          h('span.tr-tile-pic', { 'aria-hidden': 'true' }), h('span.tr-hand-n', { 'data-testid': 'tr-hand-n-' + t }), band);
+        b.addEventListener('pointerdown', function (e) { handDown(e, t); });
+        b.addEventListener('click', function (e) { e.preventDefault(); if (S && S.dep && S.dep.press && S.dep.press.moved) return; handTap(t); });
+        b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+        S.handB[t] = b;
+        S.handRow.insertBefore(b, S.endB && S.endB.parentNode === S.handRow ? S.endB : null);
+      });
+      S.handRow.style.setProperty('--n', String(types.length || 1));
+    }
+    // the widgets are drawn at their real size (measured), like the buy widgets
+    var b0 = S.handB[types[0]];
+    if (b0 && b0.getBoundingClientRect) {
+      var r = b0.getBoundingClientRect(), w = Math.round(r.width), hh = Math.round(r.height);
+      if (w > 20 && hh > 20 && (!S.handWH || S.handWH.w !== w || S.handWH.h !== hh)) S.handWH = { w: w, h: hh };
+    }
+    var bandH = Math.round(clamp(((S.handWH || {}).h || 100) * 0.22, 20, 32));
+    types.forEach(function (t) {
+      var b = S.handB[t], n = hd[t] | 0, pic = b.querySelector('.tr-tile-pic');
+      b.classList.toggle('off', !n);
+      b.setAttribute('aria-pressed', String(!!(S.dep && S.dep.sel === t)));
+      b.setAttribute('aria-label', T('tr.unit.' + t) + ' ×' + n + ' · ' + T('tr.dep.free'));
+      b.title = T('tr.unit.' + t) + ' · ' + T('tr.info.' + t);
+      setText(b.querySelector('.tr-hand-n'), '×' + n);
+      b.querySelector('.tr-hand-free').style.height = bandH + 'px';
+      var tk = S.handWH ? S.handWH.w + 'x' + S.handWH.h : '-';
+      if (pic && pic.dataset.k !== tk) { pic.dataset.k = tk; pic.innerHTML = handTileHtml(t); }
+    });
+    S.endB.classList.toggle('ready', !handLeft(hd));
+  }
+  /** the strip over the widgets while deploying: «Осталось: N» (or «Все на местах») and the «Как обычно» chip */
+  function renderDepBar() {
+    if (!S || !S.depBar) return;
+    var n = handLeft();
+    setText(S.depLeft, n ? T('tr.dep.left', { n: n }) : T('tr.dep.all'));
+    S.depLeft.classList.toggle('done', !n);
+    setText(S.depAutoB, T('tr.dep.auto'));
+  }
+  function handTap(t) {
+    if (!S || S.phase !== 'deploy') return;
+    if (!(handOf()[t] > 0)) { depReject({ src: 'hand', type: t }, 'none'); return; }
+    sound('tap');
+    S.dep.pick = null;
+    S.dep.sel = S.dep.sel === t ? null : t;
+    if (S.dep.sel) coach('depcell', 'tr.dep.pickCell');
+    renderTokens(); renderHand(); renderDeploy();
+  }
+  /** a press on a hand widget: a tap selects it (handTap), a drag carries one of its figures onto the board */
+  function handDown(e, t) {
+    if (!S || S.phase !== 'deploy' || !S.dep) return;
+    var D = { src: 'hand', type: t, id: null, x0: e.clientX, y0: e.clientY, pid: e.pointerId, moved: false, lift: e.pointerType === 'mouse' ? 18 : 44 };
+    S.dep.press = D;
+    var mv = function (ev) {
+      if (ev.pointerId !== D.pid || !S || !S.dep) return;
+      var dx = ev.clientX - D.x0, dy = ev.clientY - D.y0;
+      if (!D.moved && !D.dead && Math.sqrt(dx * dx + dy * dy) > UIK().dragPx * 1.2) {
+        D.id = unitOfType(t);
+        if (!D.id) { D.dead = true; depReject(D, 'none'); return; }
+        D.moved = true; depDragStart(D);
+      }
+      if (D.moved) depDragMove(ev.clientX, ev.clientY);
+    };
+    var up = function (ev) {
+      if (ev.pointerId !== D.pid) return;
+      document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+      if (D.moved && S && S.dep && S.dep.drag === D) { if (ev.type === 'pointercancel') depDragEnd(null, true); else depDragDrop(ev.clientX, ev.clientY); }
+      setTimeout(function () { if (S && S.dep && S.dep.press === D) S.dep.press = null; }, 0);
+    };
+    document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+  }
+  function depDragStart(D) {
+    S.dep.drag = D; S.dep.sel = null; S.dep.pick = null;
+    var sz = tokPx(D.type);
+    D.size = sz;
+    if (typeof document !== 'undefined' && document.body) {
+      D.ghost = h('div.tr-dep-ghost', { 'aria-hidden': 'true' });
+      D.ghost.style.width = sz + 'px'; D.ghost.style.height = sz + 'px';
+      D.ghost.innerHTML = depFigure(D.type, sz, D.src === 'board' ? (TR().unit(S.rs, D.id) || {}).x : 300);
+      document.body.appendChild(D.ghost);
+    }
+    haptic(8);
+    renderTokens(); renderHand();
+  }
+  /** where a drag would land: { strip } over the command bar, { out } off the field, else the snapped zone cell and the engine's
+      why (null = it goes there; 'zone' = outside your three rows; 'taken') */
+  function depTarget(cx, cy, D) {
+    // the lifted figure (not the finger under it) decides: your bottom row borders the command bar, the finger sits below it
+    var cr = S.cmd.getBoundingClientRect(), r = S.stage.getBoundingClientRect(), fx = cx, fy = cy - (D.lift || 0);
+    if (fx >= cr.left && fx <= cr.right && fy >= cr.top && fy <= cr.bottom && fy > r.bottom) return { strip: true };
+    if (fx < r.left || fx > r.right || fy < r.top || fy > r.bottom) return { out: true };
+    return depCellAt(fx - r.left, fy - r.top, D.id);
+  }
+  /** the zone cell under a stage point and whether unit `id` may go there (TR.check, no mutation) */
+  function depCellAt(sx, sy, id) {
+    var p = fromStage(sx, sy, S.s, S.sx), c = TR().snapCell(ME, p.x, p.y);
+    if (!c) return { why: 'zone', at: p };
+    var why = id ? TR().check(S.rs, { kind: 'place', side: ME, id: id, x: c.x, y: c.y }) : 'unknown';
+    return { cell: c, why: why || null };
+  }
+  function depDragMove(cx, cy) {
+    var D = S.dep && S.dep.drag; if (!D) return;
+    if (D.ghost) D.ghost.style.transform = 'translate(' + Math.round(cx - D.size / 2) + 'px,' + Math.round(cy - (D.lift || 0) - D.size / 2) + 'px)';
+    var t = depTarget(cx, cy, D);
+    S.cmd.classList.toggle('drop', !!(t.strip && D.src === 'board'));
+    var hv = t.cell ? { cell: t.cell, why: t.why } : null, k = hv ? hv.cell.x + ',' + hv.cell.y + ',' + hv.why : '';
+    if (k !== D.hk) { D.hk = k; S.dep.hover = hv; renderDeploy(); }
+  }
+  function depDragDrop(cx, cy) {
+    var D = S.dep && S.dep.drag; if (!D) return;
+    var t = depTarget(cx, cy, D);
+    depDragEnd(null, false);
+    if (t.strip) { if (D.src === 'board') depUnplace(D.id); return; }
+    if (t.out) { if (D.src === 'board') sound('miss'); return; }        // back where it was / back in the hand
+    if (t.why) { depReject(D, t.why); return; }
+    depPlaceAt(D.id, t.cell);
+  }
+  function depDragEnd(t, cancel) {
+    if (!S || !S.dep) return;
+    var D = S.dep.drag; S.dep.drag = null; S.dep.hover = null;
+    if (D && D.ghost && D.ghost.parentNode) D.ghost.parentNode.removeChild(D.ghost);
+    if (S.cmd) S.cmd.classList.remove('drop');
+    void t; void cancel;
+    renderTokens(); renderHand(); renderDeploy();
+  }
+  /** a refused placement: the widget (or the figure) shakes and the reason shows in the lane */
+  function depReject(D, why) {
+    sound('miss'); haptic(20);
+    toast(why === 'none' ? T('tr.dep.none') : T('tr.reject.' + (why || 'zone')));
+    var el = D && D.src === 'hand' ? S.handB && S.handB[D.type] : (D && S.dom[D.id] ? S.dom[D.id].el : null);
+    if (el) { el.classList.remove('nope'); void el.offsetWidth; el.classList.add('nope'); }
+    renderDeploy();
+  }
+  /** place (or move) one of your figures on a cell through the engine; a cannon brings its gunner */
+  function depPlaceAt(id, c) {
+    if (!S || S.phase !== 'deploy' || !id || !c) return null;
+    var r = TR().place(S.rs, ME, id, c.x, c.y);
+    if (!r.ok) { depReject({ src: 'board', id: id, type: (TR().unit(S.rs, id) || {}).type }, r.why); return r; }
+    sound('tap'); haptic(8);
+    (r.events || []).forEach(function (ev) { if (ev.t === 'place' && !S.dom[ev.id]) S.popIds[ev.id] = 1; });
+    depChanged();
+    return r;
+  }
+  /** a figure back into the hand (a cannon takes its gunner along; a gunner dropped on the strip brings his cannon too) */
+  function depUnplace(id) {
+    if (!S || S.phase !== 'deploy' || !id) return null;
+    var u = TR().unit(S.rs, id); if (!u) return null;
+    if (u.type === 'gunner' && u.cannon) id = u.cannon;
+    var r = TR().unplace(S.rs, ME, id);
+    if (!r.ok) { depReject({ src: 'board', id: id }, r.why); return r; }
+    sound('tap');
+    if (S.dep.pick === id) S.dep.pick = null;
+    depChanged();
+    return r;
+  }
+  /** «Как обычно»: the standard formation (every figure back on its lineup cell) */
+  function depAuto() {
+    if (!S || S.phase !== 'deploy') return;
+    dropGesture();
+    S.rs.units.forEach(function (u) { if (u.side === ME && u.placed !== false && u.type !== 'gunner') TR().unplace(S.rs, ME, u.id); });
+    S.rs.units.forEach(function (u) { if (u.side === ME && u.placed !== false) TR().unplace(S.rs, ME, u.id); });
+    var evs = TR().autoDeploy(S.rs, ME) || [];
+    evs.forEach(function (ev) { if (ev.t === 'place') S.popIds[ev.id] = 1; });
+    S.dep.sel = null; S.dep.pick = null;
+    sound('buy');
+    Object.keys(S.dom).forEach(function (id) { var d = S.dom[id]; if (d.e && d.e.kind === 'unit' && d.e.side === ME) { if (d.el.parentNode) d.el.parentNode.removeChild(d.el); delete S.dom[id]; } });
+    depChanged();
+  }
+  function depChanged() {
+    S.ds = TR().clone(S.rs);
+    var hd = handOf();
+    if (S.dep.sel && !(hd[S.dep.sel] > 0)) S.dep.sel = null;
+    renderAll(); renderCmd(); renderDeploy();
+    if (!handLeft(hd) && !S.dep.allSaid) { S.dep.allSaid = true; genSay(ME, T('tr.dep.allSet'), 2600, 2, 'depall'); pulse(S.endB); }
+  }
+  /** a press on the board while deploying: drag an own figure, or a tap (pick a figure / put the armed one on a cell) */
+  function depDown(e) {
+    if (S.ptr || !S.dep) return;
+    var p = local(e), own = hitAt(p, 'own');
+    S.ptr = { id: e.pointerId, x0: p.x, y0: p.y, x: p.x, y: p.y, t0: now(), own: own, any: hitAt(p, 'any'), mode: 'down', dep: true, lift: e.pointerType === 'mouse' ? 0 : 30 };
+    try { S.stage.setPointerCapture(e.pointerId); } catch (x) { /* old browser */ }
+    if (e.preventDefault) e.preventDefault();
+  }
+  function depMove(P, e) {
+    if (P.mode === 'down') {
+      var dx = P.x - P.x0, dy = P.y - P.y0;
+      if (Math.sqrt(dx * dx + dy * dy) <= UIK().dragPx) return;
+      if (!P.own || P.own.kind !== 'unit') { P.mode = 'none'; return; }
+      var u = TR().unit(S.rs, P.own.id); if (!u) { P.mode = 'none'; return; }
+      P.mode = 'drag';
+      P.drag = { src: 'board', id: u.id, type: u.type, lift: P.lift };
+      depDragStart(P.drag);
+    }
+    if (P.mode === 'drag') depDragMove(e.clientX, e.clientY);
+  }
+  function depUp(P, e) {
+    if (P.mode === 'drag') { depDragDrop(e.clientX, e.clientY); return; }
+    if (P.mode === 'down') depTap(P);
+  }
+  function depTap(P) {
+    var t = now(), any = P.any;
+    if (S.lastTap && any && S.lastTap.id === any.id && t - S.lastTap.t <= UIK().dblMs) { S.lastTap = null; openCard(any); return; }
+    S.lastTap = { t: t, x: P.x, y: P.y, id: any ? any.id : null };
+    if (P.own && P.own.kind === 'unit') {
+      sound('tap');
+      S.dep.sel = null;
+      S.dep.pick = S.dep.pick === P.own.id ? null : P.own.id;
+      if (S.dep.pick) coach('depcell', 'tr.dep.pickCell');
+      renderTokens(); renderHand(); renderDeploy();
+      return;
+    }
+    var c = depCellAt(P.x, P.y, S.dep.pick || (S.dep.sel ? unitOfType(S.dep.sel) : null));
+    if (S.dep.pick || S.dep.sel) {
+      var id = S.dep.pick || unitOfType(S.dep.sel);
+      if (c.why || !c.cell) { depReject(S.dep.pick ? { src: 'board', id: id } : { src: 'hand', type: S.dep.sel }, c.why || 'zone'); return; }
+      S.dep.pick = null;
+      depPlaceAt(id, c.cell);
+      return;
+    }
+    if (c.cell && !hints().tr8deptap) { hints().tr8deptap = true; saveP(); showCoach(T('tr.dep.hint'), 'dephint'); }
+  }
+  /** «В бой!» or the countdown at 0: beginBattle (the engine places what is left), the veil lifts, the enemy appears row by
+      row, your General reacts — then your first turn. → a promise (the tests wait for it) */
+  function finishDeploy(auto) {
+    if (!S || S.phase !== 'deploy') return Promise.resolve();
+    dropGesture();
+    S.dep.sel = null; S.dep.pick = null;
+    var evs = [];
+    try { evs = TR().beginBattle(S.rs) || []; } catch (e) { console.warn('treasure beginBattle', e); }
+    if (S.rs.phase === 'deploy') return Promise.resolve();
+    var tok = S.tok = {};
+    S.phase = 'reveal';
+    S.ds = TR().clone(S.rs);
+    evs.forEach(function (ev) { if (ev.t === 'place' && ev.side === ME) S.popIds[ev.id] = 1; });
+    if (S.root) S.root.classList.add('revealing');                    // the formation steps onto the General's line smoothly
+    S.handRow.dataset.k = '';
+    renderAll(true); renderCmd(); renderDeploy();
+    sound('banner');
+    banner(T(auto ? 'tr.dep.timeUp' : 'tr.dep.goB'), 'mine', 1200);
+    if (S.veil) S.veil.classList.add('lift');
+    var quick = reduced() || instant();
+    return wait(quick ? 0 : 380).then(function () {
+      if (!alive(tok)) return;
+      S.veiled = false;
+      // the enemy army appears from its edge, row by row (front rows last)
+      S.revealIds = {};
+      var H = (K().FIELD || {}).h || 1000;
+      S.ds.units.forEach(function (u) { if (u.side === FOE) S.revealIds[u.id] = quick ? 0 : Math.round(Math.max(0, (H - u.y - 25) / 50) * 130 + u.x / 600 * 140); });
+      S.revealIds[FOE + ':K'] = 0;
+      renderTokens();
+      return wait(quick ? 0 : 950);
+    }).then(function () {
+      if (!alive(tok)) return;
+      if (S.veil && S.veil.parentNode) S.veil.parentNode.removeChild(S.veil);
+      S.veil = null; S.revealIds = null;
+      if (S.root) S.root.classList.remove('revealing');
+      startPlayerTurn(true);
+      voice(ME, 'reveal', 3);
+      battleCoach();
+    });
+  }
+  /** a figure of the revealed enemy army appears (fades in, drops onto its cell) */
+  function revealPop(d, delay) {
+    if (!d || !d.fig || S.fast || reduced()) return;
+    try { d.fig.animate([{ opacity: 0, transform: 'translateY(-16px) scale(.9)' }, { opacity: 1, transform: 'none' }], { duration: 380, delay: delay || 0, easing: 'cubic-bezier(.34,1.3,.64,1)', fill: 'backwards' }); } catch (e) { /* no WAAPI */ }
   }
 
   /* ---------------------------------------------------------------- the turn: end turn → playback → the enemy → your turn */
-  function endTurn() {
+  /** End turn (auto = the 15 s turn timer ran out → TR.passTurn, ADDENDUM 19) */
+  function endTurn(auto) {
     if (!S || S.phase !== 'plan' || S.rs.side !== ME || S.rs.over) return;
     S.sel.unit = null; S.sel.wing = null; S.fireSel = null; S.preview = null; hidePlate(); S.aimL.innerHTML = '';
     if (S.shopSheet) { try { S.shopSheet.close(); } catch (e) { /* gone */ } }
     clearTimeout(S.idleT);
-    var res = TR().apply(S.rs, { kind: 'endTurn' });
+    var res = auto === true ? { ok: true, events: TR().passTurn(S.rs) || [] } : TR().apply(S.rs, { kind: 'endTurn' });
+    if (res.ok && auto === true && res.events.length === 1 && res.events[0].t === 'reject') res = { ok: false, why: res.events[0].why };
     if (!res.ok) { toast(T('tr.reject.' + res.why)); return; }
     var tok = S.tok = {};
     S.phase = 'play'; S.fast = false; S.ghosts = []; renderAll(); renderCmd();
@@ -1874,6 +2479,9 @@
   function aiTurn(tok) {
     if (!alive(tok)) return;
     S.phase = 'ai'; S.fast = false; S.ghosts = []; S.spoke = {}; S.gSpoke = {};
+    // the battle clock charges the enemy's turn a flat aiChargeMs (its animations never eat the match; see the clocks section)
+    S.clk.match -= UIK().aiChargeMs;
+    if (S.clk.match <= 0) { S.clk.match = 0; renderChip(); clockOut(); return; }
     renderAll(); renderCmd();
     banner(T('tr.foeTurn'), 'foe', 800);
     var lvl = S.meta.opponent || 'veteran', plan = [];
@@ -1921,14 +2529,15 @@
     S.phase = 'plan'; S.fast = false; S.spoke = {}; S.gSpoke = {};
     S.ds = TR().clone(S.rs);
     S.aimAngle = {};
+    S.clk.turn = UIK().turnMs;                                         // a fresh 15 s for this turn (ADDENDUM 19)
+    S.tickLast = clockNow();
     renderAll(); renderCmd();
     if (!first) banner(T('tr.yourTurn'), 'mine', 800);
     clearTimeout(S.ghostT);
     if (S.ghosts && S.ghosts.length) { var gtok = S.tok; S.ghostT = setTimeout(function () { if (S && S.tok === gtok) { S.ghosts = []; renderPlan(); } }, 1800); }
     var G = TR(), rs = S.rs;
     var eng = rs.units.filter(function (u) { return u.side === ME && G.mobile(u) && !G.fresh(rs, u) && !G.carrying(u) && inContact(rs, u.id); });
-    var lim0 = ((K().TURNS || {}).limit || 17), cl = typeof rs.clockMs === 'number' ? rs.clockMs : (rs.clock && typeof rs.clock.left === 'number' ? rs.clock.left : null);
-    if (rs.round >= lim0 - 1 || (cl != null && cl <= 60000)) voiceClock();   // the time is running out: your General hurries you
+    if (S.clk.match <= 60000 || rs.round >= ((K().TURNS || {}).limit || 40) - 1) voiceClock();   // the time is running out: your General hurries you
     if (eng.length) coach('contact', 'tr.coach.contact');
     else if (!first) {
       if (shopRows(rs, ME).some(function (r) { return r.pay; }) && !hints().tr8shop2) { hints().tr8shop2 = true; saveP(); showCoach(T('tr.coach.shop'), 'shop'); }
@@ -2149,6 +2758,15 @@
       case 'walls': renderGround(true); banner(T('tr.walls'), 'warn', 1400); sound('banner'); var wq2 = quipFor(e); if (wq2) say(wq2, ME); return wait(560);
       case 'drums': banner(T('tr.drums'), 'warn', 1400); sound('banner'); voiceClock(); return wait(560);
       case 'overtime': banner(T('tr.overtime'), 'warn', 1400); sound('banner'); return wait(560);
+      case 'generalFall': return playGeneralFall(e, tok);
+      case 'routed': {
+        // ADDENDUM 19: the routed third of a fallen General's army (ids[]) runs off the field; a single routed id is a unit the
+        // casualty already took off
+        if (e.ids && e.ids.length) e.ids.forEach(function (id, k) { runOff(id, k); });
+        else if (e.id && G.unit(ds, e.id) && !G.unit(S.rs, e.id)) removeUnit(e.id, true);
+        return null;
+      }
+      case 'timeUp': return null;
       case 'turnStart': S.spoke = {}; if (e.gold != null) ds.purse[e.side] = e.gold; if (e.elixir != null) ds.elixir[e.side] = e.elixir; return null;
       case 'buy': return null;
       case 'over': return null;
@@ -2156,6 +2774,44 @@
     // a General struck down (ADDENDUM 19 — the engine's own event name): his last words, the other General's comment
     if (/^(general|gen|king)(Fell|Fall|Down|Dead|Killed)$/i.test(String(e.t))) { var gs0 = e.side || String(e.id || '').slice(0, 2); if (gs0 === 'p1' || gs0 === 'p2') voiceGenFell(gs0); }
     return null;
+  }
+  /** ADDENDUM 19: a General fell — NOT the end: the banner «Полководец пал! Треть войска бежит, боевой дух упал», his widget
+      greys with the morale-down marker, his figure stays greyed on the Camp, the routed third runs off the field, the two
+      Generals speak (his parting words, the other's comment) */
+  function playGeneralFall(e, tok) {
+    var sd = e.side; if (sd !== 'p1' && sd !== 'p2') return null;
+    S.fallen[sd] = 1;
+    var ds = S.ds;
+    if (ds.camps[sd]) { ds.camps[sd].hp = 0; ds.camps[sd].fallen = true; }
+    if ((e.by === 'p1' || e.by === 'p2') && ds.stats && ds.stats[e.by]) ds.stats[e.by].general = 1;
+    renderTokens(); renderTop();
+    if (S.gen && S.gen[sd]) { pulse(S.gen[sd].mor); pulse(S.gen[sd].face); }
+    if (S.gen && (e.by === 'p1' || e.by === 'p2')) pulse(S.gen[e.by].pts);
+    var d = S.dom[sd + ':K'];
+    if (d && BC.anim) { try { BC.anim.hit(d.fig, { sq: d.size }); } catch (x) { /* anim */ } }
+    banner(T('tr.genFall.t'), sd === ME ? 'loss' : 'win', 2800, T('tr.genFall.s'));
+    sound('banner');
+    try { BC.field.shake && BC.field.shake(5, 220); } catch (x) { /* field */ }
+    voiceGenFell(sd);
+    (e.ids || []).forEach(function (id, k) { runOff(id, k); });
+    void tok;
+    return wait(1500);
+  }
+  /** a routed figure turns and runs off toward its own edge, fading (display only; the engine already removed it) */
+  function runOff(id, k) {
+    var ds = S.ds, u = TR().unit(ds, id), d = S.dom[id];
+    ds.units = ds.units.filter(function (x) { return x.id !== id; });
+    if (!d || d.dying) return;
+    d.dying = true;
+    var fin = function () { if (d.el.parentNode) d.el.parentNode.removeChild(d.el); if (S && S.dom[id] === d) delete S.dom[id]; };
+    if (S.fast || reduced() || !d.fig.animate) { fin(); return; }
+    var away = ((u && u.side) || String(id).slice(0, 2)) === 'p2' ? -1 : 1, dx = (k % 2 ? 1 : -1) * (8 + (k % 3) * 5), dl = (k | 0) * 80;
+    d.el.classList.add('routed');
+    try {
+      d.fig.animate([{ transform: 'none', opacity: 1 }, { transform: 'translate(' + (dx * 0.2) + 'px,' + (-away * 6) + 'px) scaleX(-1)', opacity: 1, offset: 0.18 },
+        { transform: 'translate(' + dx + 'px,' + (away * 80) + 'px) scaleX(-1)', opacity: 0 }], { duration: 950, delay: dl, easing: 'ease-in', fill: 'forwards' });
+    } catch (x) { fin(); return; }
+    setTimeout(fin, 1000 + dl);
   }
   /** where a bounty was earned: the killed unit's last spot (it may be gone already), a gate, a Camp */
   function bountyAt(from) {
@@ -2375,7 +3031,11 @@
     // HUD r4: the lane now floats over the field — one text layer: live speech bubbles on the field step aside while it shows
     try { if (BC.field && BC.field.hush) BC.field.hush(); } catch (e) { /* field */ }
     var el = rec.kind === 'banner' ? S.banner : S.coach;
-    if (rec.kind === 'banner') { el.textContent = rec.text; el.className = 'tr-banner on ' + (rec.cls || ''); }
+    if (rec.kind === 'banner') {
+      if (rec.sub) { el.innerHTML = ''; el.appendChild(h('b', rec.text)); el.appendChild(h('small', rec.sub)); }   // a two-line banner
+      else el.textContent = rec.text;
+      el.className = 'tr-banner on ' + (rec.cls || '') + (rec.sub ? ' two' : '');
+    }
     else { el.textContent = rec.text; el.className = 'tr-coach on' + (rec.kind === 'toast' ? ' toast' : '') + (rec.cls && rec.cls !== 'toast' ? ' ' + rec.cls : ''); }
     clearTimeout(S.laneT);
     S.laneT = setTimeout(laneEnd, S.fast ? 300 : rec.ms);
@@ -2386,7 +3046,7 @@
     if (rec.kind === 'banner') S.banner.className = 'tr-banner'; else S.coach.classList.remove('on');
     S.laneT = setTimeout(laneNext, 160);
   }
-  function banner(text, cls, ms) { lanePush({ kind: 'banner', text: text, cls: cls || '', ms: ms || 1200 }); }
+  function banner(text, cls, ms, sub) { lanePush({ kind: 'banner', text: text, cls: cls || '', ms: ms || 1200, sub: sub || null }); }
   function coach(key, textKey) {
     if (!S) return;
     var hs = hints(), hk = 'tr8' + key;
@@ -2541,8 +3201,11 @@
     renderCmd();
     var rs = S.rs, o = rs.over || {}, won = o.winner === ME, fast = instant();
     var tok = S.tok = {};
-    var txt = T('tr.reason.' + (o.reason || 'surrender'));
-    banner(txt, won ? 'win' : (o.winner ? 'loss' : 'draw'), 2600);
+    var rk = o.reason === 'wipe' && o.winner && !won ? 'wipeLost' : (o.reason || 'surrender');
+    var txt = T('tr.reason.' + rk), sc = o.score || {};
+    // ADDENDUM 19: a match decided by points says the score under the reason
+    var sub = (o.reason === 'time' || o.reason === 'limit' || o.reason === 'draw') && sc.p1 && sc.p2 ? T('tr.ptsVs', { a: sc[ME].total, b: sc[FOE].total }) : null;
+    banner(txt, won ? 'win' : (o.winner ? 'loss' : 'draw'), 2600, sub);
     sound(won ? 'banner' : 'tap');
     if (BC.anim && o.winner) {
       var figs = [];
@@ -2563,9 +3226,10 @@
   }
 
   /* ---------------------------------------------------------------- «Как играть в Сокровища» (first match + ☰): five short lines */
-  var HOWTO = [['wing', 'tr.howto.1'], ['gold', 'tr.howto.2'], ['shop', 'tr.howto.3'], ['cannon', 'tr.howto.4'], ['dice', 'tr.howto.5']];
+  var HOWTO = [['deploy', 'tr.howto.0'], ['wing', 'tr.howto.1'], ['gold', 'tr.howto.2'], ['shop', 'tr.howto.3'], ['cannon', 'tr.howto.4'], ['dice', 'tr.howto.5']];
   function howtoPic(kind, side, ar) {
     var a = ART();
+    if (kind === 'deploy') return a.figure({ type: 'foot', side: side, army: ar, size: 44 });
     if (kind === 'wing') return a.figure({ type: 'horse', side: side, army: ar, size: 44 });
     if (kind === 'gold') return icon('gold', 30);
     if (kind === 'shop') return icon('elixir', 30);
@@ -2577,7 +3241,7 @@
     var list = h('ol.tr-howto-l');
     HOWTO.forEach(function (x) {
       var pic = h('span.tr-howto-pic', { 'aria-hidden': 'true' }); pic.innerHTML = howtoPic(x[0], 'p1', ar);
-      list.appendChild(h('li', pic, h('span.tr-howto-t', T(x[1], { hp: (D.HP || {}).camp || 3, n: (D.TURNS || {}).limit || 17 }))));
+      list.appendChild(h('li', pic, h('span.tr-howto-t', T(x[1], { hp: (D.HP || {}).camp || 3, n: (D.TURNS || {}).limit || 17, s: (D.DEPLOY || {}).seconds || 30 }))));
     });
     return h('div.tr-howto', { 'data-testid': 'tr-howto' }, list, h('p.tr-howto-win', T('tr.howto.win', { hp: (D.HP || {}).camp || 3, n: (D.TURNS || {}).limit || 17 })));
   }
@@ -2595,5 +3259,14 @@
     fightView: fightView, quipFor: quipFor, shopRows: shopRows, resultState: resultState, densify: densify, clsOfSlot: clsOfSlot, dispId: dispId, icon: icon,
     TYPES: TYPES, SHOP: SHOP, WINGS: WINGS, UIK: UIK, readyNow: readyNow, spentWhy: spentWhy, spentText: spentText, dropsSvg: dropsSvg, howtoNode: howtoNode, HOWTO: HOWTO,
     S: function () { return S; }, renderAll: function (f) { if (S) { renderAll(f); renderCmd(); } }, act: function (inp) { return act(inp); }, endTurn: function () { endTurn(); }, skip: function () { skip(); },
-    openCard: function (id) { var d = S && S.dom[id]; return d ? openCard(d.e) : null; } } } };
+    openCard: function (id) { var d = S && S.dom[id]; return d ? openCard(d.e) : null; },
+    // ADDENDUM 18 / 19: the deployment handlers, the clocks, the points
+    fmtClock: fmtClock, onCell: onCell, handTypes: handTypes,
+    setClock: function (fn) { clockFn = typeof fn === 'function' ? fn : null; }, tick: function () { tick(); }, advance: function (ms) { advance(ms); },
+    paused: function () { return paused(); }, ptsOf: function (sd) { return S ? ptsOf(sd) : null; },
+    hand: function () { return S ? handOf() : null; }, handTap: function (t) { handTap(t); }, cellTap: function (x, y) { if (!S) return; var p = px(x, y); depTap({ x: p.x, y: p.y, own: null, any: null }); },
+    unitTap: function (id) { var d = S && S.dom[id]; if (d) depTap({ x: d.cx, y: d.cy, own: d.e, any: d.e }); },
+    place: function (id, x, y) { return S ? depPlaceAt(id, TR().snapCell(ME, x, y)) : null; }, unplace: function (id) { return depUnplace(id); },
+    auto: function () { depAuto(); }, go: function () { return finishDeploy(false); }, turnOut: function () { turnOut(); }, clockOut: function () { clockOut(); },
+    play: function (evs) { if (!S) return Promise.resolve(); var tok = S.tok = {}; return playEvents(evs, tok, {}); } } } };
 });
