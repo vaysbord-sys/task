@@ -162,7 +162,7 @@ test('V8 deploy UI 4: the 30 s deployment countdown at 0 → beginBattle (the en
   } finally { M.done(); }
 });
 
-test('V8 clock UI 1: the 15 s turn timer → passTurn; it never runs during animations and pauses while hidden or under the menu', async () => {
+test('V8 clock UI 1: the 15 s turn timer → passTurn; the 5:00 runs in real time (animations too) and pauses while hidden or under the menu', async () => {
   const M = mount({ deploy: false });
   try {
     assert.equal(M.S.phase, 'plan'); assert.equal(M.rs.side, 'p1');
@@ -181,11 +181,26 @@ test('V8 clock UI 1: the 15 s turn timer → passTurn; it never runs during anim
     assert.notEqual(M.S.phase, 'plan', 'the turn passed');
     assert.ok(M.log.toasts.some(t => /врем|ход/i.test(t)), 'a toast says why');
     assert.ok(M.rs.side === 'p2' || M.rs.round > round0, 'passTurn');
-    const m0 = M.S.clk.match;
-    // during playback / the enemy's turn the clock does not run from the ticker
+    const m0 = M.S.clk.match, turn0 = M.S.clk.turn, ph0 = M.S.phase;
+    // owner: the 5:00 is real time — playback and the enemy's turn eat it too; the 15 s turn timer stays yours only
     for (let i = 0; i < 5; i++) M.clock.add(1000);
-    assert.ok(M.S.phase === 'plan' || M.S.clk.match >= m0 - 2000, 'animations never eat the clock (only the flat enemy charge)');
+    assert.ok(M.S.clk.match <= m0 - 4000, 'animations and the enemy turn run the real-time clock ' + (m0 - M.S.clk.match));
+    if (ph0 !== 'plan' && M.S.phase !== 'plan') assert.equal(M.S.clk.turn, turn0, 'the turn timer runs only on your turn');
+    assert.equal(M.X.UIK().animMul, 0.5, 'every animation plays twice as fast');
     await settle(M, 8000);
+  } finally { M.done(); }
+});
+
+test('V8 clock UI 1b: the clock hitting 0 during the enemy turn lets the animation finish, then the match ends by points', async () => {
+  const M = mount({ deploy: false });
+  try {
+    M.X.endTurn();
+    assert.notEqual(M.S.phase, 'plan');
+    M.S.clk.match = 500; M.X.advance(800);
+    assert.equal(M.S.clk.match, 0);
+    assert.ok(!M.rs.over || M.rs.over.reason === 'time', 'no cut mid-animation');
+    await settle(M, 12000);
+    assert.ok(M.rs.over, 'the match ended at the turn change ' + M.S.phase + ' ' + M.S.clkDue); assert.ok(['time', 'draw'].indexOf(M.rs.over.reason) >= 0, 'by the clock: ' + M.rs.over.reason);
   } finally { M.done(); }
 });
 

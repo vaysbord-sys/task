@@ -461,6 +461,7 @@ button.tr-pill:active{ transform:scale(.96); }
 .res-tr-chip.res-tr-g b{ color:#FFE08A; } .res-tr-chip.res-tr-x b{ color:#C9F2A8; }
 .res-tr-chip.dec{ background:rgba(255,201,60,.18); }
 .res-tr-line, .res-tr-hero{ font:700 12.5px/1.3 var(--f-ui); color:rgba(255,255,255,.75); text-align:center; }
+.res-tr-hero{ position:relative; z-index:3; padding:3px 10px; border-radius:11px; background:rgba(20,12,60,.72); }
 /* r2: the heroes stay ≥ 16 px inside the screen (weapons clipped at the sides only), and the winner / MVP plates wear the mode's
    card language (the navy shop-card gradient, the soft top highlight and the dark under-edge; no gold outline) */
 .results.res-trm .res-podium{ margin-left:16px; margin-right:16px; clip-path:inset(-400px 0 -60px 0); }

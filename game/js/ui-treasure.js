@@ -42,8 +42,12 @@
     fightMs: 2300, buyHoldMs: 450, bubblesPerSideTurn: 1,
     // OWNER-FIX-2 ADDENDUM 19: the 5:00 battle clock, ~15 s per human turn, a flat charge per enemy turn (see the clock section);
     // ADDENDUM 18: the deployment countdown comes from TREASURE_V8.DEPLOY.seconds (30)
-    clockMs: 300000, turnMs: 15000, aiChargeMs: 2000, lateMs: 30000, tickMs: 200, autoHoldMs: 650 };
+    clockMs: 300000, turnMs: 15000, aiChargeMs: 0, lateMs: 30000, tickMs: 200, autoHoldMs: 650,
+    // owner (after ADDENDUM 20): the 5:00 is REAL time, animations included — so every animation plays twice as fast
+    animMul: 0.5 };
   /** the UI knobs: UI0, with TREASURE_V8.UI timing values on top (token sizes stay the full-figure ones of BC.art8.SIZE) */
+  /** the animation speed factor (0.5 = twice as fast: the 5:00 battle clock counts real time) */
+  function AM() { var m = UI0.animMul; return m > 0 && m <= 1 ? m : 1; }
   function UIK() {
     var u = K().UI || {}, o = {};
     Object.keys(UI0).forEach(function (k) { o[k] = k !== 'tokenPx' && k !== 'marchMs' && k !== 'aiMaxMs' && k !== 'idleHintMs' && k !== 'idleEveryMs' && k !== 'dblMs' && k !== 'holdMs' && u[k] != null ? u[k] : UI0[k]; });
@@ -246,12 +250,27 @@
       var hs = (rs.stats && rs.stats[sd] && rs.stats[sd].heroes) || {};
       Object.keys(hs).forEach(function (slot) {
         var x = hs[slot]; if (!x || !(x.kills > 0) || slot === 'K') return;
-        board.push({ id: sd + '-' + slot, side: sd, army: ar[sd], cls: clsOfSlot(slot), rid: ar[sd] + '.' + slot, hp: x.routed ? 0 : 1, maxHp: 1, kos: x.kills, blocks: 0 });
+        // a hero with no roster character of his own (a 3rd/4th archer or rider, a grenadier) shows as his troop type with his
+        // own figure — never as the chess class («Ладья») with a stranger's portrait
+        var ty = slotType(rs, sd, slot), ros = ((BC.data && BC.data.ROSTER) || {})[ar[sd]] || {}, own = ros[slot] && ty !== 'grenadier';
+        var u0 = null; (rs.units || []).forEach(function (u) { if (u.side === sd && u.slot === slot) u0 = u; });
+        var pc = { id: sd + '-' + slot, side: sd, army: ar[sd], cls: clsOfSlot(slot), rid: own ? ar[sd] + '.' + slot : ar[sd] + '.tr-' + slot, hp: x.routed ? 0 : 1, maxHp: 1, kos: x.kills, blocks: 0, type: ty };
+        if (!own && u0 && u0.art && u0.type !== 'cannon') pc.skin = u0.art;
+        board.push(pc);
       });
     });
     return { board: board, players: { p1: { army: ar.p1, captured: [] }, p2: { army: ar.p2, captured: [] } },
       cfg: { tier: 'v4', seed: rs.cfg ? rs.cfg.seed : 0, armies: ar, human: ['p1'] },
       over: { winner: o.winner || null, reason: 'tr-' + (o.reason || 'surrender'), draw: !o.winner }, ply: rs.ply || 0, treasure: true };
+  }
+  /** slotType(rs, side, slot) → the troop type of a roster slot: the only type whose TREASURE_V8.SLOTS list names it, else the
+      unit on it (null when unknown) */
+  function slotType(rs, side, slot) {
+    // the slot's own type first (a freed slot can be reused by a bought unit of another type), then the unit on it
+    var SL = K().SLOTS || {}, hit = Object.keys(SL).filter(function (k) { return k !== 'gunner' && (SL[k] || []).indexOf(slot) >= 0; });
+    if (hit.length === 1) return hit[0];
+    var t = null; (rs.units || []).forEach(function (u) { if (u.side === side && u.slot === slot) t = u.type; });
+    return t || null;
   }
   /** densify(points, step) → the points with extra ones so no segment is longer than step (one hop per segment) */
   function densify(pts, step) {
@@ -293,7 +312,7 @@
   /* ---------------------------------------------------------------- waits that a tap can cut short */
   function wait(ms) {
     if (!S) return Promise.resolve();
-    var m = S.fast ? Math.min(ms, 30) : ms;
+    var m = S.fast ? Math.min(ms, 30) : Math.round(ms * AM());
     return new Promise(function (res) {
       var rec = { res: res, t: 0 };
       rec.t = setTimeout(function () { if (S) S.waits = S.waits.filter(function (x) { return x !== rec; }); res(); }, m);
@@ -624,11 +643,10 @@
      One ticker (every tickMs) feeds three clocks, all paused while the ☰ menu, the how-to (or another non-game sheet) is open or
      the app is hidden:
        - the DEPLOYMENT countdown (TREASURE_V8.DEPLOY.seconds = 30 s): runs while you arrange; at 0 → beginBattle;
-       - the 5:00 BATTLE clock (deployment excluded) = THINKING time, never animation time: it runs live while you plan your
-         turn (S.phase 'plan'), stands still while anything animates (marches, the d20 duels, shots, the enemy's moves) and
-         charges every enemy turn a flat aiChargeMs (2 s — the AI decides at once; its long animations must not eat your
-         match). So the match is ≈ 18 full rounds when you use your whole 15 s (the sim's TURNS.clock), and the clock never
-         runs out in the middle of a fight. At 0 → timeUp → the normal end of match (points decide);
+       - the 5:00 BATTLE clock (deployment excluded) = REAL time (owner's call after ADDENDUM 20): it runs through your turns,
+         the enemy's and every animation, and all animations play at animMul (0.5 = twice as fast) to keep the match lively. A
+         fight or march still playing when it hits 0 finishes first; the time-up lands at the next turn change (S.clkDue). At 0
+         → timeUp → the normal end of match (points decide);
        - the 15 s TURN timer of each of your turns (thin bar on the End widget): at 0 → passTurn (standing orders still run).
      Time comes from clockNow() (injectable for the tests: _.setClock); _.tick(ms) advances the clocks by hand. */
   var clockFn = null;
@@ -662,10 +680,15 @@
       renderChip();
       return;
     }
-    if (S.phase !== 'plan' || rs.side !== ME || rs.over) return;
-    S.clk.match -= dt; S.clk.turn -= dt;
+    if (rs.over) return;
+    // the 5:00 runs in REAL time through the whole battle (your turn, the enemy's, every animation); a fight or a march that
+    // is playing when it hits 0 finishes first — the time-up lands at the next turn change (S.clkDue)
+    S.clk.match -= dt;
     if (S.clk.match <= 60000) voiceClock();
-    if (S.clk.match <= 0) { S.clk.match = 0; renderChip(); clockOut(); return; }
+    var mineNow = S.phase === 'plan' && rs.side === ME;
+    if (S.clk.match <= 0) { S.clk.match = 0; renderChip(); if (mineNow) clockOut(); else S.clkDue = true; return; }
+    if (!mineNow) { renderChip(); return; }
+    S.clk.turn -= dt;
     if (S.clk.turn <= 0) { S.clk.turn = 0; renderChip(); turnOut(); return; }
     renderChip();
   }
@@ -1979,7 +2002,7 @@
     var cd = S.dom[c.id]; if (cd && BC.anim) { try { BC.anim.hit(cd.fig, { sq: cd.size, tone: 'soft' }); } catch (e) { /* anim */ } }
     var ball = h('div.tr-ball', { 'aria-hidden': 'true' });
     S.over.appendChild(ball);
-    var ms = S.fast || instant() ? 60 : 560, lift = Math.min(56, Math.abs(to.y - from.y) * 0.22 + 18);   // a short, low arc
+    var ms = S.fast || instant() ? 60 : Math.round(560 * AM()), lift = Math.min(56, Math.abs(to.y - from.y) * 0.22 + 18);   // a short, low arc
     if (ball.animate && !reduced()) {
       ball.animate([{ transform: 'translate(' + from.x + 'px,' + from.y + 'px) scale(.8)' },
         { transform: 'translate(' + ((from.x + to.x) / 2) + 'px,' + ((from.y + to.y) / 2 - lift) + 'px) scale(1.25)', offset: 0.5 },
@@ -2047,7 +2070,7 @@
     var c = h('div.tr-coin', { 'aria-hidden': 'true' }); c.innerHTML = icon(kind === 'elixir' ? 'elixir' : 'gold', 22) + (n > 1 ? '<b>' + n + '</b>' : '');
     document.body.appendChild(c);
     var x0 = r0.left + x - 11, y0 = r0.top + y - 11, x1 = r1.left + 12, y1 = r1.top + r1.height / 2 - 11;
-    var ms = S.fast ? 80 : 650;
+    var ms = S.fast ? 80 : Math.round(650 * AM());
     if (c.animate && !reduced()) c.animate([{ transform: 'translate(' + x0 + 'px,' + y0 + 'px) scale(1)' }, { transform: 'translate(' + ((x0 + x1) / 2) + 'px,' + (Math.min(y0, y1) - 50) + 'px) scale(1.15)', offset: 0.45 },
       { transform: 'translate(' + x1 + 'px,' + y1 + 'px) scale(.7)' }], { duration: ms, easing: 'ease-in', fill: 'forwards' });
     else c.style.transform = 'translate(' + x1 + 'px,' + y1 + 'px)';
@@ -2496,7 +2519,7 @@
     S.phase = 'ai'; S.fast = false; S.ghosts = []; S.spoke = {}; S.gSpoke = {};
     // the battle clock charges the enemy's turn a flat aiChargeMs (its animations never eat the match; see the clocks section)
     S.clk.match -= UIK().aiChargeMs;
-    if (S.clk.match <= 0) { S.clk.match = 0; renderChip(); clockOut(); return; }
+    if (S.clkDue || S.clk.match <= 0) { S.clk.match = 0; renderChip(); clockOut(); return; }
     renderAll(); renderCmd();
     banner(T('tr.foeTurn'), 'foe', 800);
     var lvl = S.meta.opponent || 'veteran', plan = [];
@@ -2546,6 +2569,7 @@
     S.aimAngle = {};
     S.clk.turn = UIK().turnMs;                                         // a fresh 15 s for this turn (ADDENDUM 19)
     S.tickLast = clockNow();
+    if (S.clkDue || S.clk.match <= 0) { S.clk.match = 0; renderAll(); renderCmd(); clockOut(); return; }   // time ran out during the last animation
     renderAll(); renderCmd();
     if (!first) banner(T('tr.yourTurn'), 'mine', 800);
     clearTimeout(S.ghostT);
@@ -2583,7 +2607,7 @@
     var moves = grp.filter(function (e) { return e.t === 'move' || e.t === 'retreat'; }), G = TR(), ds = S.ds;
     if (o.foe) moves.forEach(function (e) { if (e.t === 'move' && e.path && e.path.length > 1) S.ghosts.push({ points: e.path, side: FOE }); });
     var anyMove = moves.some(function (e) { return e.t === 'move'; });
-    var ms = S.fast || instant() ? 0 : (anyMove ? UIK().marchMs : 380);
+    var ms = S.fast || instant() ? 0 : Math.round((anyMove ? UIK().marchMs : 380) * AM());
     moves.forEach(function (e) { var u = G.unit(ds, e.id); if (u) { u.x = e.to.x; u.y = e.to.y; } });
     renderTokens(); renderPlan();
     if (ms > 0 && BC.anim) {
@@ -2824,7 +2848,7 @@
     d.el.classList.add('routed');
     try {
       d.fig.animate([{ transform: 'none', opacity: 1 }, { transform: 'translate(' + (dx * 0.2) + 'px,' + (-away * 6) + 'px) scaleX(-1)', opacity: 1, offset: 0.18 },
-        { transform: 'translate(' + dx + 'px,' + (away * 80) + 'px) scaleX(-1)', opacity: 0 }], { duration: 950, delay: dl, easing: 'ease-in', fill: 'forwards' });
+        { transform: 'translate(' + dx + 'px,' + (away * 80) + 'px) scaleX(-1)', opacity: 0 }], { duration: Math.round(950 * AM()), delay: dl, easing: 'ease-in', fill: 'forwards' });
     } catch (x) { fin(); return; }
     setTimeout(fin, 1000 + dl);
   }
@@ -2918,7 +2942,7 @@
     box.appendChild(el);
     placeDuel(el, e);
     el.style.visibility = '';
-    var k = 0.42, rollMs = rm ? 0 : Math.round(3070 * k), tok = S.tok, done;
+    var k = Math.max(0.24, 0.42 * AM()), rollMs = rm ? 0 : Math.round(3070 * k), tok = S.tok, done;
     sound('dieThrow');
     var rolls = dice.map(function (d, i) {
       if (!d.die) return Promise.resolve();
@@ -3272,7 +3296,7 @@
 
   return { treasureui: { screen: screen, howto: howto, buySheet: function (t) { return buySheet(t); }, _: { fit: fit, toStage: toStage, fromStage: fromStage, aimMap: aimMap,
     snapTarget: snapTarget, homeOut: homeOut, freeSpots: freeSpots, vbox: vbox, HOME: HOME, scales: scales, liveP: liveP, nearestWing: nearestWing, wingIds: wingIds, typeCounts: typeCounts, inContact: inContact, tokenOpts: tokenOpts, hpMax: hpMax,
-    fightView: fightView, quipFor: quipFor, shopRows: shopRows, resultState: resultState, densify: densify, clsOfSlot: clsOfSlot, dispId: dispId, icon: icon,
+    fightView: fightView, quipFor: quipFor, shopRows: shopRows, resultState: resultState, densify: densify, clsOfSlot: clsOfSlot, slotType: slotType, dispId: dispId, icon: icon,
     TYPES: TYPES, SHOP: SHOP, WINGS: WINGS, UIK: UIK, readyNow: readyNow, spentWhy: spentWhy, spentText: spentText, dropsSvg: dropsSvg, howtoNode: howtoNode, HOWTO: HOWTO,
     S: function () { return S; }, renderAll: function (f) { if (S) { renderAll(f); renderCmd(); } }, act: function (inp) { return act(inp); }, endTurn: function () { endTurn(); }, skip: function () { skip(); },
     openCard: function (id) { var d = S && S.dom[id]; return d ? openCard(d.e) : null; },

@@ -374,8 +374,10 @@
     var art = p.skin ? cut(p.skin) : (promoArt ? cut(promoArt) : (r ? cut(r.art) : cut(FALLBACK_ART[army][cls] || FALLBACK_ART[army].P)));
     var d = null;
     if (sc && typeof sc.describe === 'function') { try { d = sc.describe(p); } catch (e) { d = null; } }
-    var name = (sc && sc.names && sc.names[p.id]) ? TX(sc.names[p.id]) : (r ? TX(r.name) : (p.name ? TX(p.name) : T('cls.' + cls)));
-    var title = d && d.title ? TX(d.title) : (r ? TX(r.title) : T('cls.' + cls));
+    // BASH BATTLE: a troop type with no roster character (the grenadier) is named by its type, never by the chess class («Ладья»)
+    var tk = p.type ? 'tr.unit.' + p.type : null, tn = tk ? T(tk) : null, role = tn && tn !== tk ? tn : T('cls.' + cls);
+    var name = (sc && sc.names && sc.names[p.id]) ? TX(sc.names[p.id]) : (r ? TX(r.name) : (p.name ? TX(p.name) : role));
+    var title = d && d.title ? TX(d.title) : (r ? TX(r.title) : role);
     if (p.promoted) title = T('match.captain');
     if (p.npc) title = T('m3.npc.title') + ' · ' + T('m3.npc.' + p.npc.kind);   // V3 round 5: a neutral NPC
     else if (p.hired) title = T('m3.hired') + ' · ' + T('m3.npc.' + p.hired.kind);   // round 5: a hired NPC
@@ -904,6 +906,12 @@
   };
   /** the end of a Treasure match: progress, the V6 barracks record (squad leaders + the General, §12), then the shared results
    *  screen with the Treasure block (meta.treasure). opts.toHub (☰ Quit): straight to the hub. */
+  /** your heroes' troop types by roster slot (the results name a rosterless hero by his type) */
+  function heroTypes(rs) {
+    var o = {}, hs = (rs.stats && rs.stats.p1 && rs.stats.p1.heroes) || {}, f = BC.treasureui && BC.treasureui._ && BC.treasureui._.slotType;
+    Object.keys(hs).forEach(function (sl) { var t = null; try { t = f ? f(rs, 'p1', sl) : null; } catch (e) { t = null; } if (t) o[sl] = t; });
+    return o;
+  }
   M.finishTreasure = function (rs, meta, opts) {
     var o = rs.over || {}, won = o.winner === 'p1', draw = !o.winner && !!rs.over;
     var st = (rs.stats && rs.stats.p1) || {}, foe = (rs.stats && rs.stats.p2) || {};
@@ -913,7 +921,8 @@
       campHp: o.campHp || { p1: rs.camps && rs.camps.p1 ? rs.camps.p1.hp : null, p2: rs.camps && rs.camps.p2 ? rs.camps.p2.hp : null },
       castle: o.castle !== undefined ? o.castle : (bigIsl ? bigIsl.owner || null : null),
       banked: o.banked || { p1: st.goldBanked || 0, p2: foe.goldBanked || 0 }, stats: st, foe: foe, winner: o.winner || null, army: armies.p1,
-      score: o.score || (BC.treasure && BC.treasure.score && rs.stats ? { p1: BC.treasure.score(rs, 'p1'), p2: BC.treasure.score(rs, 'p2') } : null), fallen: o.fallen || null } });   // ADDENDUM 19: the points
+      score: o.score || (BC.treasure && BC.treasure.score && rs.stats ? { p1: BC.treasure.score(rs, 'p1'), p2: BC.treasure.score(rs, 'p2') } : null), fallen: o.fallen || null,
+      heroTypes: heroTypes(rs) } });   // ADDENDUM 19: the points
     progress.matches++;
     if (won) { progress.wins++; progress.lossStreak = 0; }
     else if (draw) { progress.draws = (progress.draws || 0) + 1; }

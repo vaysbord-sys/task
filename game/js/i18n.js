@@ -1679,6 +1679,7 @@
     ['tr.res.reward', '+{gold} gold · +{xp} XP', '+{gold} золота · +{xp} опыта'],
     ['tr.res.level', 'Level {n}!', 'Уровень {n}!'],
     ['tr.res.hero', '{name}: {line}', '{name}: {line}'],
+    ['tr.res.someone', 'A warrior', 'Воин'],
     ['tr.moment.island', 'took an island', 'взял остров'],
     ['tr.moment.cannon', 'wrecked a cannon', 'разбил пушку'],
     ['tr.moment.underdog', 'won against the odds', 'победил вопреки шансам'],

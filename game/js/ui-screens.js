@@ -682,7 +682,9 @@
     Object.keys(hs).forEach(function (slot) { var x = hs[slot]; if (x && x.moment && (!best || (x.kills || 0) > (best.x.kills || 0))) best = { slot: slot, x: x }; });
     if (best) {
       var nm = best.slot;
-      try { var army = (A().progress.lastSetup || {}).army; var re = BC.data.ROSTER[g.army || army] && BC.data.ROSTER[g.army || army][best.slot]; if (re) nm = ui().TX(re.name); } catch (e) { /* roster */ }
+      var hty = (g.heroTypes || {})[best.slot];
+      try { var army = (A().progress.lastSetup || {}).army; var re = BC.data.ROSTER[g.army || army] && BC.data.ROSTER[g.army || army][best.slot]; if (re && hty !== 'grenadier') nm = ui().TX(re.name); } catch (e) { /* roster */ }
+      if (nm === best.slot) nm = hty ? T('tr.unit.' + hty) : T('tr.res.someone');   // never a raw slot id («R3») in the text
       hero = h('div.res-auto-k.res-tr-hero', { 'data-testid': 'res-tr-hero' }, '⭐ ' + T('tr.res.hero', { name: nm, line: T('tr.moment.' + best.x.moment) }));
     }
     return h('div.res-treasure', { 'data-testid': 'res-treasure' }, scoreTable(g), chips, line2, hero);
