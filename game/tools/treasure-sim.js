@@ -1,8 +1,13 @@
 #!/usr/bin/env node
 /* TIMURAJI · Treasure («Сокровища», V8) balance sim — headless AI v AI matches through the public engine API.
- *   node tools/treasure-sim.js [n=200] [p1=veteran] [p2=veteran] [base=1]     → JSON metrics (contract §18)
+ *   node tools/treasure-sim.js [n=200] [p1=veteran] [p2=veteran] [base=1] [deploy]  → JSON metrics (contract §18)
  *   node tools/treasure-sim.js fixture                                          → rewrites tests/fixtures/v8-treasure-golden.json
  *   node tools/treasure-sim.js gates [n=500]                                    → every gate row of §18 with pass / fail
+ *   node tools/treasure-sim.js templates [n=20] [level=veteran]                 → deploy-phase games: every AI deployment template
+ *                                                                                 against every other (both seats), win rate per template
+ * The 5:00 match clock (ADDENDUM 19) is played as TURNS.clock rounds: after that many full rounds the sim calls timeUp(rs)
+ * (points decide). `deploy` (or play(…, { deploy: true })) starts with cfg.deployPhase and lets both AIs deploy via their
+ * templates (BC.ai.treasure.deploy), then beginBattle.
  * p1 / p2 = rookie | veteran | warlord | footOnly (a veteran that buys only foot).
  * Knob override without editing data.js: TREASURE='{"MOVE":{"foot":75}}' node tools/treasure-sim.js 300
  * The AI never reads the dice seed; seeds are base + k × 7919. */
@@ -36,12 +41,25 @@ function policy(name) {
   return function (rs, side) { return AIT.plan(rs, side, name); };
 }
 
-/** play one match; returns { rs, rejects, ms: [plan times], fights, log } */
+const levelOf = name => (AIT.LEVELS.indexOf(name) >= 0 ? name : 'veteran');
+/** play one match; returns { rs, rejects, ms: [plan times], fights, log, templates }
+ *  o = { deploy: bool (deployment phase, both AIs deploy by template), templates: { p1, p2 } (force), clock: rounds (default
+ *  TURNS.clock; 0 = no clock, only the round cap), verbose } */
 function play(seed, p1, p2, o) {
   o = o || {};
-  const cfg = { seed, armies: { p1: 'tokugawa', p2: 'maurya' }, ai: { p1: p1, p2: p2 }, human: [] };
+  const cfg = { seed, armies: { p1: 'tokugawa', p2: 'maurya' }, ai: { p1: p1, p2: p2 }, human: [], deployPhase: !!o.deploy };
   const rs = TR.create(cfg);
   const pol = { p1: policy(p1), p2: policy(p2) };
+  const templates = { p1: null, p2: null };
+  if (o.deploy) {
+    // both choose blind (as in the UI, where the AI deploys before the player is done), then deploy
+    const tp = o.templates || {}, pick = {};
+    ['p1', 'p2'].forEach(s => { pick[s] = tp[s] || AIT.chooseTemplate(rs, s, levelOf(s === 'p1' ? p1 : p2)); });
+    ['p1', 'p2'].forEach(s => { templates[s] = AIT.deploy(rs, s, { template: pick[s] }).template; });
+    TR.beginBattle(rs);
+  }
+  const clock = o.clock != null ? o.clock : (D.TREASURE_V8.TURNS.clock || 0);
+  const fall = { p1: null, p2: null };   // round each General fell
   const mapGold0 = rs.islands.reduce((s, i) => s + i.gold, 0);
   let rejects = 0, fights = 0, guard = 0, goldBy12 = null, maxUnits = 0;
   const ms = [];
@@ -56,6 +74,7 @@ function play(seed, p1, p2, o) {
       const r = TR.apply(rs, inp);
       if (!r.ok) { rejects++; if (o.verbose) console.error('reject', seed, rs.round, side, JSON.stringify(inp), r.why); continue; }
       for (const e of r.events) {
+        if (e.t === 'generalFall') fall[e.side] = rs.round;
         if (e.t === 'fight') fights++;
         if (e.t === 'damage' && e.by === 'cannon') hpLoss.cannon++;
         if (e.t === 'casualty') hpLoss.fight += e.hits;
@@ -63,22 +82,33 @@ function play(seed, p1, p2, o) {
     }
     maxUnits = Math.max(maxUnits, rs.units.length);
     if (rs.round === 13 && goldBy12 == null) goldBy12 = mapGold0 - rs.islands.reduce((s, i) => s + i.gold, 0);
+    // the 5:00 clock: after `clock` full rounds the time is up (points decide)
+    if (!rs.over && clock && rs.round > clock) TR.timeUp(rs);
   }
   if (goldBy12 == null) goldBy12 = mapGold0 - rs.islands.reduce((s, i) => s + i.gold, 0);
-  return { rs, rejects, ms, fights, hpLoss, goldBy12, cfg, maxUnits };
+  return { rs, rejects, ms, fights, hpLoss, goldBy12, cfg, maxUnits, templates, fall };
 }
 
-function sim(n, p1, p2, base) {
+function sim(n, p1, p2, base, o) {
+  o = o || {};
+  const gf = { any: 0, both: 0, fellerWon: 0, rounds: [] };
   const out = { n: 0, p1: p1, p2: p2, wins: { p1: 0, p2: 0 }, draws: 0, reasons: {}, rounds: [], fights: [], firstGold: { p1: [], p2: [] },
     firstBuy: { p1: [], p2: [] }, lootBuyBy8: { p1: 0, p2: 0 }, goldBy12: [], buys: { p1: [], p2: [] }, cannonHp: 0, allHp: 0, guardsKilled: 0,
     guardsByCannon: 0, castle: 0, rejects: 0, ms: [], unfinished: 0, banked: { p1: [], p2: [] }, bounty: { p1: [], p2: [] },
     elixirBuys: { p1: [], p2: [] }, goldBuys: { p1: [], p2: [] }, crews: 0, units: [], purseEnd: [], elixirEnd: [] };
   for (let k = 0; k < n; k++) {
     const seed = (base || 1) + k * 7919;
-    const r = play(seed, p1, p2);
+    const r = play(seed, p1, p2, o);
     const rs = r.rs, ov = rs.over;
     out.n++;
     if (!ov) { out.unfinished++; continue; }
+    const fs = ['p1', 'p2'].filter(s => r.fall[s] != null);
+    if (fs.length) {
+      gf.any++; if (fs.length === 2) gf.both++;
+      const first = fs.sort((a, b) => r.fall[a] - r.fall[b])[0];   // the side whose General fell first
+      gf.rounds.push(r.fall[first]);
+      if (ov.winner && ov.winner !== first) gf.fellerWon++;
+    }
     if (ov.winner) out.wins[ov.winner]++; else out.draws++;
     out.reasons[ov.reason] = (out.reasons[ov.reason] || 0) + 1;
     out.rounds.push(ov.round);
@@ -106,16 +136,19 @@ function sim(n, p1, p2, base) {
   }
   const N = out.n - out.unfinished, dec = out.wins.p1 + out.wins.p2;
   const reasonsPct = {}; Object.keys(out.reasons).forEach(k => { reasonsPct[k] = +(out.reasons[k] / N * 100).toFixed(1); });
-  const ends = { camp: 0, limit: 0, rout: 0, draw: 0, other: 0 };
+  const ends = { wipe: 0, time: 0, limit: 0, rout: 0, draw: 0, other: 0 };
   Object.keys(out.reasons).forEach(k => {
     const c = out.reasons[k];
-    if (k === 'camp') ends.camp += c; else if (/^limit/.test(k)) ends.limit += c; else if (k === 'rout') ends.rout += c; else if (k === 'draw') ends.draw += c; else ends.other += c;
+    if (ends[k] != null) ends[k] += c; else if (/^limit/.test(k)) ends.limit += c; else ends.other += c;
   });
   Object.keys(ends).forEach(k => { ends[k] = +(ends[k] / N * 100).toFixed(1); });
   return {
     n: out.n, p1: p1, p2: p2, p1Win: +(out.wins.p1 / N * 100).toFixed(1), p2Win: +(out.wins.p2 / N * 100).toFixed(1), draws: +(out.draws / N * 100).toFixed(1),
     p1ShareDecisive: dec ? +(out.wins.p1 / dec * 100).toFixed(1) : null,
-    ends, reasons: reasonsPct, rounds: { median: med(out.rounds), p90: pct(out.rounds, 0.9), max: Math.max.apply(null, out.rounds) },
+    ends, reasons: reasonsPct,
+    // ADDENDUM 19: matches where a General fell (either side / both), how often the side that felled the first one won, its round
+    generalFall: { any: +(gf.any / N * 100).toFixed(1), both: +(gf.both / N * 100).toFixed(1), fellerWon: gf.any ? +(gf.fellerWon / gf.any * 100).toFixed(1) : null, round: med(gf.rounds) },
+    rounds: { median: med(out.rounds), p90: pct(out.rounds, 0.9), max: Math.max.apply(null, out.rounds) },
     fights: { median: med(out.fights), p90: pct(out.fights, 0.9) },
     firstGold: { p1: med(out.firstGold.p1), p2: med(out.firstGold.p2) }, firstBuy: { p1: med(out.firstBuy.p1), p2: med(out.firstBuy.p2) },
     lootBuyBy8: { p1: +(out.lootBuyBy8.p1 / N * 100).toFixed(1), p2: +(out.lootBuyBy8.p2 / N * 100).toFixed(1) },
@@ -158,11 +191,11 @@ function gates(n) {
   ok('veteran v rookie (both seats)', both(vr, rv), both(vr, rv) >= 70, '≥ 70 %');
   ok('warlord v veteran (both seats)', both(wv, vw), both(wv, vw) >= 60, '≥ 60 %');
   ok('veteran mirror: P1 share of decisive', vv.p1ShareDecisive, vv.p1ShareDecisive >= 45 && vv.p1ShareDecisive <= 55, '45–55 %');
-  const LIM = D.TREASURE_V8.TURNS.limit, OT = D.TREASURE_V8.TURNS.overtime;
-  ok('rounds median / p90 / max', [vv.rounds.median, vv.rounds.p90, vv.rounds.max].join(' / '), vv.rounds.median >= 12 && vv.rounds.median <= 17 && vv.rounds.p90 <= Math.min(18, LIM) && vv.rounds.max <= LIM + OT, '12–17 / ≤ ' + Math.min(18, LIM) + ' / ≤ ' + (LIM + OT));
-  ok('endings camp', vv.ends.camp, vv.ends.camp >= 45 && vv.ends.camp <= 75, '45–75 %');
-  ok('endings limit', vv.ends.limit, vv.ends.limit >= 20 && vv.ends.limit <= 50, '20–50 %');
-  ok('endings rout', vv.ends.rout, vv.ends.rout <= 15, '≤ 15 %');
+  // ADDENDUM 19: the match runs until a wipe-out or the 5:00 clock (TURNS.clock rounds here); the round cap must never bite
+  const CLK = D.TREASURE_V8.TURNS.clock, LIM = D.TREASURE_V8.TURNS.limit;
+  ok('rounds median / max (clock ' + CLK + ', cap ' + LIM + ')', vv.rounds.median + ' / ' + vv.rounds.max, vv.rounds.max <= CLK + 1, '≤ clock + 1');
+  ok('endings wipe / time / rout / limit (report)', [vv.ends.wipe, vv.ends.time, vv.ends.rout, vv.ends.limit].join(' / '), vv.ends.limit === 0, 'cap never reached');
+  ok('General falls: any / both / feller won / round (report)', [vv.generalFall.any, vv.generalFall.both, vv.generalFall.fellerWon, vv.generalFall.round].join(' / '), true, 'report');
   ok('draws', vv.ends.draw, vv.ends.draw <= 5, '≤ 5 %');
   ok('fights per match (median)', vv.fights.median, vv.fights.median >= 18 && vv.fights.median <= 30, '18–30');
   ok('first gold banked median (p1 / p2)', vv.firstGold.p1 + ' / ' + vv.firstGold.p2, vv.firstGold.p1 >= 4 && vv.firstGold.p1 <= 7 && vv.firstGold.p2 >= 4 && vv.firstGold.p2 <= 7, 'round 4–7');
@@ -175,17 +208,44 @@ function gates(n) {
   ok('cannon share of HP losses', vv.cannonShare, vv.cannonShare >= 10 && vv.cannonShare <= 30, '10–30 %');
   ok('guards killed by cannons', vv.guardsByCannon, vv.guardsByCannon <= 40, '≤ 40 %');
   ok('big castle captured', vv.castle, vv.castle >= 90, '≥ 90 %');
+  // the deployment-phase path (both veterans deploy by their own template choice) stays fair
+  const dd = sim(n, 'veteran', 'veteran', 1, { deploy: true });
+  ok('deploy-phase veteran mirror: P1 share of decisive', dd.p1ShareDecisive, dd.p1ShareDecisive >= 42 && dd.p1ShareDecisive <= 58, '42–58 %');
   ok('footOnly v veteran (both seats)', both(fv, vf), both(fv, vf) <= 45, '≤ 45 %');
   ok('figures on the field (median / max, both sides)', vv.figuresOnField.median + ' / ' + vv.figuresOnField.max, vv.figuresOnField.median <= 42, 'median ≤ 42');
   ok('AI plan ms median / max', vv.aiMs.median + ' / ' + vv.aiMs.max, vv.aiMs.median <= 30 && vv.aiMs.max <= 100, '≤ 30 / ≤ 100');
   ok('rejected inputs (all pairings)', [wr, rw, vr, rv, wv, vw, vv, fv, vf].reduce((s, x) => s + x.rejects, 0), [wr, rw, vr, rv, wv, vw, vv, fv, vf].every(x => x.rejects === 0), '0');
-  return { n, rows, mirror: vv };
+  return { n, rows, mirror: vv, deploy: dd };
+}
+
+/** every AI deployment template against every other (deploy phase, both seats, n games per ordered pair, `level` mirror):
+ *  win rate per template over its decisive games against the OTHER templates (same-template games left out) */
+function templates(n, level) {
+  level = level || 'veteran';
+  const T = AIT.TEMPLATES, w = {}, g = {}, pair = {};
+  T.forEach(t => { w[t] = 0; g[t] = 0; });
+  let k = 0;
+  T.forEach(a => T.forEach(b => {
+    if (a === b) return;
+    for (let i = 0; i < n; i++) {
+      const r = play(11 + (k++) * 7919, level, level, { deploy: true, templates: { p1: a, p2: b } }), ov = r.rs.over;
+      if (!ov || !ov.winner) continue;
+      g[a]++; g[b]++;
+      const win = ov.winner === 'p1' ? a : b;
+      w[win]++;
+      const key = a < b ? a + '|' + b : b + '|' + a;
+      pair[key] = pair[key] || { [a]: 0, [b]: 0 }; pair[key][win]++;
+    }
+  }));
+  const rate = {}; T.forEach(t => { rate[t] = g[t] ? +(w[t] / g[t] * 100).toFixed(1) : null; });
+  return { n, level, rate, games: g, pairs: pair };
 }
 
 if (require.main === module) {
   const a = process.argv.slice(2);
   if (a[0] === 'fixture') fixture();
   else if (a[0] === 'gates') console.log(JSON.stringify(gates(+(a[1] || 500)), null, 1));
-  else console.log(JSON.stringify(sim(+(a[0] || 200), a[1] || 'veteran', a[2] || 'veteran', +(a[3] || 1)), null, 1));
+  else if (a[0] === 'templates') console.log(JSON.stringify(templates(+(a[1] || 20), a[2] || 'veteran'), null, 1));
+  else console.log(JSON.stringify(sim(+(a[0] || 200), a[1] || 'veteran', a[2] || 'veteran', +(a[3] || 1), { deploy: a[4] === 'deploy' }), null, 1));
 }
-module.exports = { play, sim, gates, policy };
+module.exports = { play, sim, gates, policy, templates };

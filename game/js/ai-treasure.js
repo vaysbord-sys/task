@@ -42,9 +42,12 @@
     campHit: 3.5, campLow: 1, defendR: 110, assaultValue: 1.3, interceptTurns: 1, minEv: 0.5, holdBig: 1, screenR: 260,
     assaultRound: { rookie: 99, veteran: 15, warlord: 14 }, gateWin: { rookie: 0, veteran: 0.5, warlord: 0.48 },
     reserveDefend: 0, raidPower: 6, goldDone: 8, stageCamp: 75, rallyBack: 240, rallyR: 70, stormPower: 0, holdWin: 0.72,
-    cannonUntil: 0, shotMin: 0.85, footShot: 0.5, cartShot: 1, horseShot: 1, gateShot: 1.5, gateKeep: 1, cartGold: 6, defendRW: 340, reserveDefendW: 1,
+    // ADDENDUM 19 retune: every kill now scores (2 points + its bounty) and a shot costs nothing, so veteran / warlord fire at
+    // almost any target in range (shotMin 0.85 → 0.1; a foot kill is worth a full hit, a rider hit half a kill) and keep buying
+    // archers (archerKeep 2 → 6) — before, the rookie (who always shoots) out-scored them on kills
+    cannonUntil: 0, shotMin: 0.1, footShot: 1.1, cartShot: 1, horseShot: 0.8, gateShot: 1.5, gateKeep: 1, cartGold: 6, defendRW: 340, reserveDefendW: 1,
     gunnerShot: 1.2, silence: 2, elixirKeep: { veteran: 4 }, recrewTurns: 2, cannonHit: 3, cannonShot: 1.4, bold: { warlord: 0.12 }, boldCamp: { veteran: 0.05, warlord: 0.15 },
-    archerKeep: 2, archerShot: 0.8,
+    archerKeep: 6, archerShot: 0.8, strikeShot: 0.25,
     campWin: { rookie: 0, veteran: 0.5, warlord: 0.48 }, despWin: 0.25, despRounds: 4, castleLate: 4, castleLateV: 12
   };
   /** a weight that may be given per level ({ rookie, veteran, warlord }) or as one number */
@@ -81,7 +84,8 @@
     var vDef = 1, winB = 0;
     if (pv.walkIn) {
       // walking into an empty island: worth its gold; the castle counts more as the drums near; an empty small fort ~nothing
-      var wv = T.kind !== 'gate' ? 1 : T.isl.gold > 0 ? T.isl.gold + 2 : T.isl.id === 'big' ? (rs.round >= K().TURNS.limit - 4 ? 4 : 0.6) : 0.1;
+      // (ADDENDUM 19: the castle itself no longer decides the end — only its gold counts)
+      var wv = T.kind !== 'gate' ? 1 : T.isl.gold > 0 ? T.isl.gold + 2 : T.isl.id === 'big' ? 0.6 : 0.1;
       return { pv: pv, ev: wv, ok: pv.reachable && wv > W().minEv };
     }
     if (T.kind === 'unit') {
@@ -116,18 +120,15 @@
     }
     return { pv: pv, ev: ev, ok: ok && pv.reachable };
   }
-  /** who wins if the match ended now (the limit chain: Camp HP, castle, banked gold, army value): +1 side, −1 foe, 0 even */
+  /** who wins if the match ended now (ADDENDUM 19: by points — banked gold + kills + the General; tie → kills): +1 side, −1 foe, 0 even */
   function limitLead(rs, side) {
-    var foe = other(side), c = rs.camps[side].hp - rs.camps[foe].hp;
-    if (c) return c > 0 ? 1 : -1;
-    var big = TR().island(rs, 'big');
-    if (big && big.owner !== 'npc') return big.owner === side ? 1 : -1;
-    var g = rs.banked[side] - rs.banked[foe];
-    if (g) return g > 0 ? 1 : -1;
-    var v = TR().value(rs, side) - TR().value(rs, foe);
-    return v > 0 ? 1 : v < 0 ? -1 : 0;
+    var a = TR().score(rs, side), b = TR().score(rs, other(side));
+    if (a.total !== b.total) return a.total > b.total ? 1 : -1;
+    return a.kills > b.kills ? 1 : a.kills < b.kills ? -1 : 0;
   }
-  function desperate(rs, side) { return rs.round >= K().TURNS.limit - W().despRounds && limitLead(rs, side) < 0; }
+  /** the round the AI expects the match to end: the 5:00 clock as rounds (TURNS.clock; the round cap if unset) */
+  function endRound() { var T = K().TURNS; return T.clock || T.limit; }
+  function desperate(rs, side) { return rs.round >= endRound() - W().despRounds && limitLead(rs, side) < 0; }
 
   /** the side's posture this turn: loot (islands still hold gold) or assault (go for the enemy Camp) */
   function posture(rs, side, level) {
@@ -145,7 +146,7 @@
     level = lvl(level);
     var R = BC.rng, A = AI();
     var out = [];
-    if (rs.over || rs.side !== side) return out;
+    if (rs.over || rs.side !== side || rs.phase === 'deploy') return out;
     var rnd = R.mulberry32(R.hash32(rs.aiSeed >>> 0, rs.ply, 7));
     var noise = A.noise[level] || 0;
     function jitter(v) { return noise ? v * (1 + noise * (2 * rnd() - 1)) : v; }
@@ -287,11 +288,12 @@
   function assaultTarget(rs, side, u, t) {
     if (t.indexOf('camp:') === 0) return true;
     var foeCamp = rs.camps[other(side)];
-    if (t.indexOf('gate:') === 0) return t === 'gate:big' && rs.round >= K().TURNS.limit - 4;
+    if (t.indexOf('gate:') === 0) { var gi = TR().island(rs, t.slice(5)); return !!gi && gi.gold > 0; }
     var e = TR().unit(rs, t);
     if (!e) return false;
     if (e.gold > 0 || e.type === 'cannon') return true;
     if (dist(e, rs.camps[side]) < W().defendR) return true;
+    if (foeCamp.fallen) return true;     // ADDENDUM 19: the enemy General is down — every enemy troop is the objective now
     return dist(e, foeCamp) < dist(u, foeCamp) + 40;
   }
   function chooseStrikes(rs, side, level, jitter, pos) {
@@ -360,6 +362,9 @@
     var cannons = rs.units.filter(function (u) { return u.side === side && (u.type === 'cannon' || u.type === 'archer') && !TR().canFire(rs, u.id); });
     var focus = {};
     if (level === 'warlord') strikes.forEach(function (s) { focus[s.target] = 1; });
+    // a target this turn's melee already goes for: a shot that kills it would cancel that fight (its strike turns risky), so
+    // veteran / warlord shoot elsewhere when they can (strikeShot multiplies such a shot's value)
+    var struck = {}; strikes.forEach(function (s) { struck[s.target] = 1; });
     var raid = {};
     rs.islands.forEach(function (isl) { if (isl.owner !== side && (isl.gold > 0 || isl.id === 'big')) raid[isl.id] = 1; });
     cannons.forEach(function (c) {
@@ -387,6 +392,7 @@
               u.type === 'gunner' ? w.gunnerShot + (lastGunner(rs, u) ? w.silence : 0) : w.footShot;
             if (u.gold > 0) v += u.gold * 0.5;
             if (focus[t.target] && rem[t.target] > 1) v += 2;
+            if (struck[t.target] && rem[t.target] <= 1) v *= w.strikeShot;
           } else if (t.target.indexOf('gate:') === 0) v = raid[t.target.slice(5)] ? w.gateShot : 1;
           else v = 3;
           v *= t.p / 100;
@@ -438,7 +444,8 @@
     }
 
     // DEFEND: enemies near the own Camp → enough power between them and the Camp (Camp helpers)
-    var invaders = rs.units.filter(function (u) { return u.side === foe && TR().mobile(u) && dist(u, camp) < (level === 'warlord' ? w.defendRW : w.defendR); });
+    // (a fallen General's Camp can no longer be attacked: nothing to defend there)
+    var invaders = camp.fallen ? [] : rs.units.filter(function (u) { return u.side === foe && TR().mobile(u) && dist(u, camp) < (level === 'warlord' ? w.defendRW : w.defendR); });
     if (invaders.length) {
       var invF = 0; invaders.forEach(function (u) { invF += TR().power(u, false); });
       var ds = nearest(idle, camp, 8), got = 0, picked = [];
@@ -461,11 +468,8 @@
       nearest(idle, c, 1, function (u) { return u.type === 'foot' && dist(u, c) - X.CONTACT <= X.MOVE.foot * w.recrewTurns; })
         .forEach(function (u) { take(u, pt(spot.x, c.y + (side === 'p1' ? 40 : -40)), 'recrew'); });
     });
-    // HOLD big late (veteran and warlord): the castle decides the limit
+    // (ADDENDUM 19: no late castle hold — the castle no longer decides the end, points do)
     var big = TR().island(rs, 'big');
-    if (level !== 'rookie' && big.owner === side && rs.round >= X.TURNS.limit - 3) {
-      nearest(idle, big, level === 'warlord' ? w.holdBig + 1 : w.holdBig).forEach(function (u) { take(u, pt(big.yards[side].x, big.yards[side].y)); });
-    }
     // SCREEN (warlord): a horse squad between our carrier and the nearest enemy
     if (level === 'warlord') {
       carriers.forEach(function (c) {
@@ -490,16 +494,21 @@
       objectives.push({ kind: 'gate', id: isl.id, tp: isl.gates[side], v: islandValue(isl, w) });
     });
     var storm = false;
-    if (assault) {
+    if (assault && foeCamp.fallen) {
+      // ADDENDUM 19: the enemy General is down (his Camp is no target any more) → hunt the rest: a wipe-out wins at once
+      var foes = rs.units.filter(function (u) { return u.side === foe && TR().onField(u); });
+      if (foes.length) {
+        var hx = 0, hy = 0; foes.forEach(function (u) { hx += u.x; hy += u.y; });
+        objectives.push({ kind: 'hunt', id: 'hunt', tp: pt(hx / foes.length, hy / foes.length), v: 14 });
+      }
+    } else if (assault) {
       // gather at a rally point short of the enemy Camp, storm once enough power stands at or beyond it
       var rallyY = foeCamp.y - fwd(side) * w.rallyBack, near = 0;
       rs.units.forEach(function (u) { if (u.side === side && TR().mobile(u) && !TR().carrying(u) && fwd(side) * (u.y - rallyY) >= -w.rallyR) near += TR().power(u, false); });
-      storm = near >= w.stormPower || rs.round >= X.TURNS.limit - 3 || foeCamp.hp <= 2;
+      storm = near >= w.stormPower || rs.round >= endRound() - 3 || foeCamp.hp <= 2;
       if (storm) objectives.push({ kind: 'camp', id: 'camp', tp: foeCamp, v: 14 + (X.HP.camp - foeCamp.hp) * 2 });
       else objectives.push({ kind: 'rally', id: 'rally', tp: pt(foeCamp.x, rallyY), v: 14 });
     }
-    // late, an enemy-held castle is worth retaking before the limit (it decides the tie-break)
-    if (assault && level !== 'rookie' && big.owner !== side && rs.round >= X.TURNS.limit - w.castleLate) objectives.push({ kind: 'gate', id: 'big', tp: big.gates[side], v: w.castleLateV });
     if (!objectives.length) objectives.push({ kind: 'hold', id: 'big', tp: big.gates[side], v: 3 });
     var groups = {};
     idle.filter(function (u) { return !assign[u.id]; }).forEach(function (u) {
@@ -517,7 +526,7 @@
     Object.keys(groups).sort().forEach(function (key) {
       var g = groups[key], o = g.o;
       // a stable spot per unit (lateral by uid) so the group does not reshuffle every turn
-      g.us.forEach(function (u) { take(u, slotFor(rs, side, o.tp, u, o.kind === 'camp' ? w.stageCamp : o.kind === 'rally' ? 0 : w.stage), 'obj:' + o.kind); });
+      g.us.forEach(function (u) { take(u, slotFor(rs, side, o.tp, u, o.kind === 'camp' ? w.stageCamp : o.kind === 'rally' || o.kind === 'hunt' ? 0 : w.stage), 'obj:' + o.kind); });
     });
     // emit orders (skip when the unit already has the same move order or already stands there)
     Object.keys(assign).sort(function (a, b) { return TR().unit(rs, a).uid - TR().unit(rs, b).uid; }).forEach(function (id) {
@@ -543,7 +552,107 @@
     return r.to;
   }
 
-  var API = { plan: plan, posture: posture, threat: threat, risk: risk, evalAttack: evalAttack, mapGold: mapGold, limitLead: limitLead, LEVELS: LEVELS, W0: W0, W: W,
+  // ---------------------------------------------------------------- deployment (OWNER-FIX-2 ADDENDUM 18)
+  /* deploy(rs, side, opts) → { template, events }: places every starting unit of `side` through BC.treasure.place() on the cells
+   * of one formation TEMPLATE (own frame: x, row 1..3 counted from the own edge; p2 mirrors y only, like the engine lineup), then
+   * autoDeploy() for anything left (a gunner that found no room). opts = { level, template } — template forces one (sim / tests).
+   * Templates (cells per unit type; units of a type are assigned left → right by their default x; each cannon brings its gunner
+   * one row behind):
+   *   classic       the default chess formation (horses on the King's row, archers, then infantry + flank cannons in front)
+   *   leftHook      3 horses + 2 foot massed on the left front, the rest of the foot behind them, cannons on the right flank
+   *   rightHook     the mirror of leftHook
+   *   centrePunch   a cavalry wedge in the centre (one horse in the front gap, three right behind the infantry), archers on
+   *                 the wings, cannons on the flanks
+   *   archerScreen  archers in the front row, the infantry behind them, horses on the King's row
+   *   refusedLeft   the left held back by both cannons (row 2) behind an archer screen; infantry and cavalry massed right
+   *   refusedRight  the mirror of refusedLeft
+   * chooseTemplate(rs, side, level) → name, deterministic from rs.aiSeed + side + level (never the dice seed): rookie mostly
+   * classic; veteran / warlord a weighted spread, and a little counter-aware when the opponent's placement is already known
+   * (enemy mobile troops massed on one side → refuse that flank; massed in the centre → archer screen). The UI calls it
+   * before the player is done, so the counter only fires when ≥ 6 enemy mobile units already stand on the field. */
+  var TEMPLATE_NAMES = ['classic', 'leftHook', 'rightHook', 'centrePunch', 'archerScreen', 'refusedLeft', 'refusedRight'];
+  var TPL = {
+    classic:      { cannon: [[50, 3], [550, 3]], archer: [[150, 2], [250, 2], [350, 2], [450, 2]], horse: [[100, 1], [200, 1], [400, 1], [500, 1]], foot: [[150, 3], [250, 3], [350, 3], [450, 3]] },
+    leftHook:     { cannon: [[450, 3], [550, 3]], horse: [[50, 3], [100, 3], [150, 3], [100, 2]], foot: [[200, 3], [250, 3], [150, 2], [200, 2]], archer: [[300, 3], [350, 3], [250, 2], [350, 2]] },
+    centrePunch:  { cannon: [[50, 3], [550, 3]], foot: [[200, 3], [250, 3], [350, 3], [400, 3]], horse: [[300, 3], [250, 2], [300, 2], [350, 2]], archer: [[100, 2], [150, 2], [450, 2], [500, 2]] },
+    archerScreen: { cannon: [[50, 3], [550, 3]], archer: [[150, 3], [250, 3], [350, 3], [450, 3]], foot: [[150, 2], [250, 2], [350, 2], [450, 2]], horse: [[100, 1], [200, 1], [400, 1], [500, 1]] },
+    refusedLeft:  { cannon: [[100, 2], [200, 2]], archer: [[50, 3], [100, 3], [150, 3], [200, 3]], foot: [[300, 3], [350, 3], [400, 3], [300, 2]], horse: [[450, 3], [500, 3], [550, 3], [500, 2]] }
+  };
+  function mirrorTpl(t) {
+    var o = {};
+    Object.keys(t).forEach(function (k) { o[k] = t[k].map(function (c) { return [K().FIELD.w - c[0], c[1]]; }); });
+    return o;
+  }
+  TPL.rightHook = null; TPL.refusedRight = null;       // built lazily (they need the field width)
+  function tpl(name) {
+    if (name === 'rightHook') return TPL.rightHook || (TPL.rightHook = mirrorTpl(TPL.leftHook));
+    if (name === 'refusedRight') return TPL.refusedRight || (TPL.refusedRight = mirrorTpl(TPL.refusedLeft));
+    return TPL[name] || TPL.classic;
+  }
+  /** the template's target cells for the side's units in hand-or-field: [{ id, x, y }] (cannons first) */
+  function templateCells(rs, side, name) {
+    var T = tpl(name), D = K().DEPLOY || { cell: 50 }, H = K().FIELD.h, out = [], def = {};
+    K().LINEUP.forEach(function (r) { def[side + ':' + r.key] = r.x; });
+    ['cannon', 'horse', 'foot', 'archer'].forEach(function (type) {
+      var us = rs.units.filter(function (u) { return u.side === side && u.type === type; })
+        .sort(function (a, b) { return (def[a.id] != null ? def[a.id] : 300) - (def[b.id] != null ? def[b.id] : 300) || a.uid - b.uid; });
+      var cells = (T[type] || []).slice().sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+      us.forEach(function (u, i) {
+        var c = cells[i]; if (!c) return;
+        var y = c[1] * D.cell - D.cell / 2;
+        out.push({ id: u.id, x: c[0], y: side === 'p2' ? H - y : y });
+      });
+    });
+    return out;
+  }
+  function chooseTemplate(rs, side, level) {
+    level = lvl(level);
+    var R = BC.rng, rnd = R.mulberry32(R.hash32(rs.aiSeed >>> 0, 0xDE9, side === 'p1' ? 1 : 2));
+    var r0 = rnd(), r1 = rnd(), r2 = rnd();
+    if (level === 'rookie') {
+      if (r0 < 0.7) return 'classic';
+      return TEMPLATE_NAMES[1 + Math.floor(r1 * (TEMPLATE_NAMES.length - 1))];
+    }
+    // a little counter-aware: only when the opponent's placement is already known
+    var foes = rs.units.filter(function (u) { return u.side === other(side) && TR().mobile(u) && TR().onField(u); });
+    if (foes.length >= 6 && r2 < (level === 'warlord' ? 0.6 : 0.35)) {
+      var m = 0, hc = 0, h = 0;
+      foes.forEach(function (u) { m += u.x - K().FIELD.w / 2; if (u.type === 'horse') { h++; if (Math.abs(u.x - K().FIELD.w / 2) <= 100) hc++; } });
+      m /= foes.length;
+      if (m < -60) return 'refusedLeft';
+      if (m > 60) return 'refusedRight';
+      if (h && hc * 2 >= h) return 'archerScreen';
+    }
+    var wts = { classic: 1.4, leftHook: 1, rightHook: 1, centrePunch: 1.2, archerScreen: 1.2, refusedLeft: 0.8, refusedRight: 0.8 }, sum = 0;
+    TEMPLATE_NAMES.forEach(function (n) { sum += wts[n]; });
+    var pick = r1 * sum;
+    for (var i = 0; i < TEMPLATE_NAMES.length; i++) { pick -= wts[TEMPLATE_NAMES[i]]; if (pick < 0) return TEMPLATE_NAMES[i]; }
+    return 'classic';
+  }
+  function deploy(rs, side, opts) {
+    opts = opts || {};
+    var name = opts.template && TEMPLATE_NAMES.indexOf(opts.template) >= 0 ? opts.template : chooseTemplate(rs, side, opts.level);
+    var events = [];
+    if (rs.phase !== 'deploy') return { template: name, events: events };
+    // start from an empty zone (a re-deploy moves everything), then the template cell by cell
+    rs.units.forEach(function (u) { if (u.side === side && TR().onField(u) && u.type !== 'gunner') events = events.concat(TR().unplace(rs, side, u.id).events); });
+    rs.units.forEach(function (u) { if (u.side === side && TR().onField(u)) events = events.concat(TR().unplace(rs, side, u.id).events); });
+    templateCells(rs, side, name).forEach(function (c) {
+      var r = TR().place(rs, side, c.id, c.x, c.y);
+      if (!r.ok && r.why === 'taken') {
+        // the cell is held (a gunner pushed beside its gun, or the player's / an earlier placement): the nearest free cell
+        var best = null, bd = Infinity;
+        TR().deployCells(rs, side).forEach(function (f) { if (!f.free) return; var d = dist(f, c); if (d < bd - 1e-9) { bd = d; best = f; } });
+        if (best) r = TR().place(rs, side, c.id, best.x, best.y);
+      }
+      events = events.concat(r.events || []);
+    });
+    events = events.concat(TR().autoDeploy(rs, side));
+    return { template: name, events: events };
+  }
+
+
+  var API = { plan: plan, deploy: deploy, chooseTemplate: chooseTemplate, TEMPLATES: TEMPLATE_NAMES, templateCells: templateCells, posture: posture, threat: threat, risk: risk, evalAttack: evalAttack, mapGold: mapGold, limitLead: limitLead, LEVELS: LEVELS, W0: W0, W: W,
     _: { chooseStrikes: chooseStrikes, sequence: sequence, shots: shots, buys: buys, permute: permute, predict: predict, holdSet: holdSet, moves: moves } };
   if (BC.ai) BC.ai.treasure = API;
   return { aitreasure: API };

@@ -44,9 +44,9 @@ test('deterministic, and no peeking: the same plan for a different dice seed; pl
 
 test('the rookie ignores the defender\'s helpers; the veteran counts them', () => {
   const rs = fresh(8);
-  only(rs, ['p1:F-L', 'p2:F-R', 'p2:F-C', 'p2:F-L', 'p2:CN-C']);
+  only(rs, ['p1:F-L', 'p2:F-R', 'p2:F-CR', 'p2:F-L', 'p2:CN-C']);
   put(rs, 'p1:F-L', 300, 300);
-  put(rs, 'p2:F-R', 300, 370); put(rs, 'p2:F-C', 230, 420); put(rs, 'p2:F-L', 370, 420);
+  put(rs, 'p2:F-R', 300, 370); put(rs, 'p2:F-CR', 230, 420); put(rs, 'p2:F-L', 370, 420);
   const pv = TR.preview(rs, 'p1:F-L', 'p2:F-R');
   assert.ok(pv.joinD.length >= 2, 'the target has helpers');
   const rk = AIT.evalAttack(rs, 'p1:F-L', 'p2:F-R', 'rookie');
@@ -96,8 +96,8 @@ test('cannon crew states: the manual AI never orders a cannon to move; the gunne
   });
   // an enemy cannon with its (single, so last) gunner in range: the veteran shoots the gunner to silence the gun
   const rs = fresh(7);
-  only(rs, ['p1:CN-L', 'p1:G-L', 'p2:CN-L', 'p2:G-L', 'p2:F-C']);
-  put(rs, 'p2:F-C', 590, 990);
+  only(rs, ['p1:CN-L', 'p1:G-L', 'p2:CN-L', 'p2:G-L', 'p2:F-CR']);
+  put(rs, 'p2:F-CR', 590, 990);
   const move = (id, x, y) => { const c = TR.unit(rs, id); c.x = x; c.y = y; (c.gunners || []).forEach((g, i) => { const u = g && TR.unit(rs, g); if (u) { const sp = TR.gunnerSpot(c, i); u.x = sp.x; u.y = sp.y; } }); };
   move('p1:CN-L', 300, 400); move('p2:CN-L', 300, 650);
   assert.equal(TR.cannonState(rs, 'p2:CN-L'), 'ready');

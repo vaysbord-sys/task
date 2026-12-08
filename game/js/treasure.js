@@ -27,7 +27,15 @@
  *   crewed(rs, c)   cannonState(rs, c) → 'ready'|'anchored'|'silenced'   gunnersOf(rs, c)   gunnerSpot(c, i)
  *   crewable(rs, cannonId) → own foot ids that may re-crew it now
  *   capacity(u)   value(rs, side)   threat(rs, side, point)   targetPoint(rs, side, target)   pseudo(rs, id)   shim(rs)
- *   result(rs)   hash(rs)   replay(cfg, log)   bonus(F)   odds(bA, bD)   clone(rs)   SIDES other WHYS REASONS EVENTS */
+ *   result(rs)   hash(rs)   replay(cfg, log)   bonus(F)   odds(bA, bD)   clone(rs)   SIDES other WHYS REASONS EVENTS
+ * OWNER-FIX-2 ADDENDUM 18 (deployment; the full contract is the comment block of the deployment section below):
+ *   create({ deployPhase: true }) → phase 'deploy'   deployCells(rs, side)   place(rs, side, key, x, y)   unplace(rs, side, key)
+ *   autoDeploy(rs, side)   beginBattle(rs)   hand(rs, side)
+ * OWNER-FIX-2 ADDENDUM 19 (end of match): the General's fall (Camp HP 0) is not defeat — a third of that army is written off
+ *   and the rest fight with broken morale (MORALE); a side with no troop left loses at once (reason 'wipe'); the 5:00 clock is
+ *   the UI's: timeUp(rs) ends the match by points (score(rs, side) → { gold, kills, general, total, points }); passTurn(rs)
+ *   ends a turn whose timer ran out; TURNS.limit is only a safety cap (scored by points, reason 'limit'). rs.over carries
+ *   score: { p1, p2 } and fallen: { p1, p2 }. */
 (function (root, factory) {
   var api = factory(root.BC || (typeof require === 'function' ? requireAll() : {}));
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -48,11 +56,16 @@
   var KINDS = ['horse', 'foot', 'archer', 'cannon', 'gunner'];  // every unit type on the field (BASH BATTLE: no carts)
   var PAYS = ['gold', 'elixir'];
   var WHYS = ['turn', 'over', 'unit', 'fresh', 'fired', 'carrying', 'acted', 'target', 'reload', 'moved', 'range', 'gold', 'elixir',
-    'cap', 'cannonCap', 'crew', 'anchored', 'budget', 'input'];
-  var REASONS = ['camp', 'rout', 'limitCamp', 'limitCastle', 'limitGold', 'limitValue', 'draw', 'surrender'];
+    'cap', 'cannonCap', 'crew', 'anchored', 'budget', 'input', 'phase', 'zone', 'taken', 'unknown'];
+  // ADDENDUM 19: wipe (all enemy troops destroyed), time (the 5:00 clock ran out: points), limit (the round safety cap: points),
+  // draw (equal points and kills), rout (no mobile troop and no money for one), surrender. The older reasons ('camp' and the
+  // 'limit*' tie-break chain) no longer occur; they stay listed for old saves / texts.
+  var REASONS = ['wipe', 'time', 'limit', 'rout', 'draw', 'surrender', 'camp', 'limitCamp', 'limitCastle', 'limitGold', 'limitValue'];
   var EVENTS = ['turnStart', 'turnEnd', 'order', 'move', 'zoc', 'buy', 'fire', 'damage', 'fight', 'casualty', 'retreat', 'enter',
     'capture', 'surrender', 'wreck', 'load', 'unload', 'drop', 'pickup', 'campHit', 'walls', 'drums', 'overtime',
-    'routed', 'over', 'reject', 'bounty', 'elixir', 'crew', 'anchored', 'silenced', 'cannonWreck'];
+    'routed', 'over', 'reject', 'bounty', 'elixir', 'crew', 'anchored', 'silenced', 'cannonWreck', 'generalFall', 'place', 'unplace',
+    'deployed', 'timeUp'];
+  var DEPLOY_KINDS = { place: 1, unplace: 1, autoDeploy: 1, begin: 1 };
   var CANNON_STATES = ['ready', 'silenced'];                    // one gunner per cannon: ready (gunner alive) or silenced
   var LETTER = { foot: 'F', horse: 'H', archer: 'A', cannon: 'CN', gunner: 'G' };
 
@@ -148,6 +161,12 @@
   function inBand(side, p) { var b = K().FIELD.band; return side === 'p1' ? p.y <= b : p.y >= K().FIELD.h - b; }
   function fresh(rs, u) { return u.spawnRound === rs.round; }
   function carrying(u) { return u.gold > 0; }
+  /** on the field = not waiting in the deployment hand (ADDENDUM 18: u.placed === false until placed) */
+  function onField(u) { return !!u && u.placed !== false; }
+  /** ADDENDUM 19: a side whose General has fallen fights on with broken morale */
+  function broken(rs, side) { return !!(rs.camps[side] && rs.camps[side].fallen); }
+  function moraleFight(rs, side) { return broken(rs, side) ? ((K().MORALE || {}).fight || 0) : 0; }
+  function moraleShot(rs, side) { return broken(rs, side) ? ((K().MORALE || {}).shot || 0) : 0; }
 
   // ---------------------------------------------------------------- dice tables
   function bonus(F) { var B = K().BONUS; F = F | 0; return F <= 0 ? 0 : F >= B.length ? B[B.length - 1] : B[F]; }
@@ -197,7 +216,9 @@
       captures: { island: 0 }, cannonsWrecked: 0, campHits: 0, heroes: {},
       // extras for the sim / results: damage dealt by cannon vs by melee (hp, guards, camp), gold spent, first loot-funded buy,
       // kill bounty earned, elixir buys, re-crews
-      dmgCannon: 0, dmgArcher: 0, dmgFight: 0, spent: 0, firstLootBuyRound: null, bounty: 0, elixirSpent: 0, elixirBuys: 0, crews: 0 };
+      dmgCannon: 0, dmgArcher: 0, dmgFight: 0, spent: 0, firstLootBuyRound: null, bounty: 0, elixirSpent: 0, elixirBuys: 0, crews: 0,
+      // ADDENDUM 19: felled the enemy General (0 / 1), own figures written off when the own General fell
+      general: 0, routedByFall: 0 };
   }
   // ---------------------------------------------------------------- art keys (the UI draws one cutout per unit)
   function culture(army) { var X = K(); return (X.CULTURE && X.CULTURE[army]) || 'jp'; }
@@ -242,7 +263,7 @@
     var seed = (cfg.seed == null ? 1 : cfg.seed) >>> 0;
     var c = { seed: seed, armies: { p1: (cfg.armies && cfg.armies.p1) || 'tokugawa', p2: (cfg.armies && cfg.armies.p2) || 'maurya' },
       ai: { p1: (cfg.ai && cfg.ai.p1) || null, p2: cfg.ai && cfg.ai.p2 !== undefined ? cfg.ai.p2 : 'veteran' },
-      human: cfg.human ? cfg.human.slice() : ['p1'] };
+      human: cfg.human ? cfg.human.slice() : ['p1'], deployPhase: !!cfg.deployPhase };
     var H = X.FIELD.h, campHp = X.HP.camp;
     var rs = {
       v: 8, cfg: c, diceSeed: RNG().hash32(seed, 1, 0), aiSeed: RNG().hash32(seed, 2, 0), k: 0, round: 1, side: 'p1', ply: 0,
@@ -251,7 +272,7 @@
       manual: cfg.manual !== false, acts: { horse: 0, foot: 0, archer: 0 }, actIds: {},
       phase: 'plan', purse: { p1: X.GOLD.start, p2: X.GOLD.start + (X.GOLD.P2_BONUS || 0) }, banked: { p1: 0, p2: 0 },
       elixir: { p1: X.ELIXIR.start, p2: X.ELIXIR.start + (X.ELIXIR.P2_BONUS || 0) }, artN: { p1: {}, p2: {} },
-      camps: { p1: { x: X.CAMP.x, y: X.CAMP.y, hp: campHp, general: 'p1:K' }, p2: { x: X.CAMP.x, y: H - X.CAMP.y, hp: campHp, general: 'p2:K' } },
+      camps: { p1: { x: X.CAMP.x, y: X.CAMP.y, hp: campHp, general: 'p1:K', fallen: false }, p2: { x: X.CAMP.x, y: H - X.CAMP.y, hp: campHp, general: 'p2:K', fallen: false } },
       units: [], islands: X.ISLANDS.map(function (r) { return mkIsland(r); }), sacks: [], cmd: [], nextUid: 1, sackN: 0, fightN: 0,
       castleChangedAt: null, overtime: false, stats: { p1: blankStats(), p2: blankStats() }, over: null, log: []
     };
@@ -259,6 +280,11 @@
       BC.data.treasureLineup(s).forEach(function (row) { rs.units.push(dressUnit(rs, mkUnit(rs, row, s, rs.nextUid++))); });
     });
     SIDES.forEach(function (s) { rs.units.forEach(function (u) { if (u.side === s) hero(rs, s, u.slot); }); });
+    // ADDENDUM 18: the deployment phase — every starting unit is in the hand (placed false, no position) until placed
+    if (c.deployPhase) {
+      rs.phase = 'deploy';
+      rs.units.forEach(function (u) { u.placed = false; u.x = null; u.y = null; });
+    }
     return rs;
   }
   function hero(rs, side, slot) {
@@ -287,9 +313,9 @@
   /** is `target` a legal attack target for `side`? (own unit, a sack, an island the side owns, the own camp → no) */
   function attackTargetOk(rs, side, T) {
     if (!T) return false;
-    if (T.kind === 'unit') return T.unit.side !== side;
+    if (T.kind === 'unit') return T.unit.side !== side && onField(T.unit);
     if (T.kind === 'gate') return T.island.owner !== side;
-    if (T.kind === 'camp') return T.side !== side;
+    if (T.kind === 'camp') return T.side !== side && !rs.camps[T.side].fallen;   // a fallen General's Camp is no target any more
     return false;
   }
   /** inside defenders of an island held by `owner`: highest hp first, ties lower uid */
@@ -444,14 +470,14 @@
   function engaged(rs, id) {
     var u = unit(rs, id); if (!u || !mobile(u)) return false;
     var R = K().MOVE[u.type] + K().CONTACT;
-    if (rs.units.some(function (e) { return e.side !== u.side && dist(u, e) <= R; })) return true;
+    if (rs.units.some(function (e) { return e.side !== u.side && onField(e) && dist(u, e) <= R; })) return true;
     return rs.islands.some(function (isl) { return isl.owner !== u.side && dist(u, isl.gates[u.side]) <= R && (isl.owner !== 'npc' || isl.guards[u.side] > 0); });
   }
   /** enemy power that could join a fight at `point` in its next turn (MOVE + JOIN reach) */
   function threat(rs, side, point) {
     var X = K(), F = 0;
     rs.units.forEach(function (e) {
-      if (e.side === side || !mobile(e)) return;
+      if (e.side === side || !mobile(e) || !onField(e)) return;
       if (dist(e, point) - X.CONTACT <= X.MOVE[e.type] + X.JOIN[e.type]) F += power(e, true);
     });
     return F;
@@ -465,7 +491,7 @@
     if (u.type === 'gunner') return Math.floor(P.cannon / 4);
     return P.foot * u.hp;
   }
-  function value(rs, side) { var v = 0; rs.units.forEach(function (u) { if (u.side === side) v += unitValue(u); }); return v; }
+  function value(rs, side) { var v = 0; rs.units.forEach(function (u) { if (u.side === side && onField(u)) v += unitValue(u); }); return v; }
 
   // ---------------------------------------------------------------- validation
   function inputSide(rs, input) { return input.side || rs.side; }
@@ -603,7 +629,7 @@
   }
   /** can this unit still be (re)ordered to move / attack this turn under the budget? */
   function canAct(rs, id) {
-    var u = unit(rs, id); if (!u || u.side !== rs.side || rs.over) return false;
+    var u = unit(rs, id); if (!u || u.side !== rs.side || rs.over || rs.phase === 'deploy') return false;
     if (!mobile(u)) return false;
     if (!rs.manual || (rs.actIds && rs.actIds[u.uid])) return true;
     return ((rs.acts && rs.acts[u.type]) || 0) < moveCap(u.type);
@@ -613,6 +639,9 @@
     if (!input || typeof input !== 'object') return 'input';
     var side = inputSide(rs, input);
     if (rs.over) return 'over';
+    if (DEPLOY_KINDS[input.kind]) return deployWhy(rs, input);
+    if (rs.phase === 'deploy') return 'phase';                     // nothing but deployment until beginBattle
+    if (input.kind === 'timeUp') return null;
     if (side !== rs.side) return 'turn';
     switch (input.kind) {
       case 'order': {
@@ -648,6 +677,7 @@
   function apply(rs, input) {
     var why = check(rs, input), out = [];
     if (why) return { ok: false, why: why, events: [{ t: 'reject', why: why, input: input, ply: rs.ply }] };
+    if (DEPLOY_KINDS[input.kind]) return deployApply(rs, input);
     var side = inputSide(rs, input);
     var logged = Object.assign({}, input, { side: side });
     rs.log.push(clone(logged));
@@ -660,7 +690,9 @@
       case 'crew': doCrew(rs, side, input.cannon, input.id, out); break;
       case 'endTurn': endTurn(rs, out); break;
       case 'surrender': finish(rs, other(side), 'surrender', out); break;
+      case 'timeUp': ev(rs, out, { t: 'timeUp', round: rs.round, side: rs.side }); decidePoints(rs, 'time', out); break;
     }
+    if (!rs.over) wipeCheck(rs, out);
     return { ok: true, events: out, why: null };
   }
 
@@ -747,7 +779,11 @@
       if (T.kind === 'unit' && T.unit.type === 'cart') mods += X.cart;
       if (T.kind === 'gate' && T.island.owner === 'npc') mods += X.guard || 0;
     }
-    return { d: d, base: base, mods: mods, p: clamp(base + mods, X.min, X.cap), inRange: d <= X.range, cover: cover, cart: !isArcher && T.kind === 'unit' && T.unit.type === 'cart' };
+    // ADDENDUM 19: a side whose General fell shoots worse (MORALE.shot percentage points, still floored at the weapon's min)
+    var morale = moraleShot(rs, side);
+    mods += morale;
+    return { d: d, base: base, mods: mods, p: clamp(base + mods, X.min, X.cap), inRange: d <= X.range, cover: cover, morale: morale,
+      cart: !isArcher && T.kind === 'unit' && T.unit.type === 'cart' };
   }
   function fireTargets(rs, cid) {
     var c = unit(rs, cid); if (!c) return [];
@@ -761,7 +797,7 @@
       out.push({ target: t, x: p.x, y: p.y, d: so.d, p: so.p });
     }
     // every enemy figure: the gun itself (its own HP) and each gunner are separate targets
-    rs.units.forEach(function (u) { if (u.side !== side) add(u.id); });
+    rs.units.forEach(function (u) { if (u.side !== side && onField(u)) add(u.id); });
     rs.islands.forEach(function (isl) { add('gate:' + isl.id); });  // skipped for archers by fireTargetOk
     add('camp:' + other(side));
     return out;
@@ -770,6 +806,7 @@
     var c = unit(rs, cid);
     if (!c || !weapon(c)) return 'unit';
     if (rs.over) return 'over';
+    if (rs.phase === 'deploy') return 'phase';
     if (c.side !== rs.side) return 'turn';
     if (fresh(rs, c)) return 'fresh';
     if (c.type === 'cannon' && !crewed(rs, c)) return 'crew';
@@ -791,7 +828,7 @@
       var cp = rs.camps[T.side]; cp.hp = Math.max(0, cp.hp - 1); st.campHits++;
       ev(rs, out, { t: 'damage', target: target, by: by, hits: 1, hp: cp.hp, killed: cp.hp <= 0 });
       ev(rs, out, { t: 'campHit', side: T.side, hp: cp.hp, by: cid });
-      if (cp.hp <= 0) finish(rs, side, 'camp', out);
+      if (cp.hp <= 0) generalFall(rs, T.side, side, cid, out);
       return;
     }
     if (T.kind === 'gate') {
@@ -992,14 +1029,14 @@
       P.terrain = rs.round >= X.TURNS.sudden ? X.TERRAIN.campLate : X.TERRAIN.camp;
     }
     rs.units.forEach(function (u) {
-      if (u.side !== side || u === att || !mobile(u) || u.acted || acted[u.uid] || carrying(u) || fresh(rs, u)) return;
+      if (u.side !== side || u === att || !mobile(u) || !onField(u) || u.acted || acted[u.uid] || carrying(u) || fresh(rs, u)) return;
       if (joinOk(u, tp)) P.joinA.push(u);
     });
     var autoIn = P.island && (T.kind === 'gate' || T.kind === 'unit') && P.island.owner === foe ? holders(rs, P.island, foe) : [];
     // the gunners of an attacked cannon always defend it
     if (P.mainKind === 'cannon') autoIn = autoIn.concat(gunnersOf(rs, P.main));
     rs.units.forEach(function (u) {
-      if (u.side !== foe || u === P.main || u.type === 'cannon') return;
+      if (u.side !== foe || u === P.main || u.type === 'cannon' || !onField(u)) return;
       if (autoIn.indexOf(u) >= 0) { P.joinD.push(u); return; }
       if (u.helped || helped[u.uid]) return;
       // gunners help only right at their post (JOIN.gunner = 0: within CONTACT of the target point)
@@ -1062,9 +1099,10 @@
     var tp = P.tp, w = simWalk(rs, att, tp, { tp: tp, targetId: target });
     var L = pathLen(pathFrom(rs, att, tp)) - K().CONTACT;
     if (P.walkIn) return { walkIn: true, aF: 0, dF: 0, aB: 0, dB: 0, terrain: 0, spear: false, riderBonus: 0, joinA: [], joinD: [], win: 1, clash: 0, lose: 0, hitsDef: 0, hitsAtt: 0, reachable: w.stop === 'arrive', turns: turnsFor(att, L) };
-    var f = forces(rs, att, T, P), rvf = riderEdge(att, P, f.open), aB = f.bA + rvf;
-    var o = odds(aB, f.bD + P.terrain);
-    return { aF: f.Fa, dF: f.Fd, aB: aB, dB: f.bD, terrain: P.terrain, spear: f.spear, riderBonus: rvf, joinA: P.joinA.map(function (u) { return u.id; }),
+    var f = forces(rs, att, T, P), rvf = riderEdge(att, P, f.open), mA = moraleFight(rs, att.side), mD = P.mainKind === 'guards' ? 0 : moraleFight(rs, P.foe);
+    var aB = f.bA + rvf;
+    var o = odds(aB + mA, f.bD + P.terrain + mD);
+    return { aF: f.Fa, dF: f.Fd, aB: aB, dB: f.bD, terrain: P.terrain, spear: f.spear, riderBonus: rvf, moraleA: mA, moraleD: mD, joinA: P.joinA.map(function (u) { return u.id; }),
       joinD: P.joinD.map(function (u) { return u.id; }), win: o.win, clash: o.clash, lose: o.lose, hitsDef: o.hitsDef, hitsAtt: o.hitsAtt,
       reachable: w.stop === 'arrive', turns: turnsFor(att, L), gate: P.gate, walkIn: false };
   }
@@ -1167,10 +1205,12 @@
       return;
     }
     var f = forces(rs, att, T, P);
-    var rvf = riderEdge(att, P, f.open), aB = f.bA + rvf;
+    // ADDENDUM 19 morale: a side whose General fell adds MORALE.fight to its d20 total (in the totals below, attack or defence)
+    var mA = moraleFight(rs, side), mD = P.mainKind === 'guards' ? 0 : moraleFight(rs, P.foe);
+    var rvf = riderEdge(att, P, f.open), aB = f.bA + rvf + mA;
     P.joinA.forEach(function (u) { u.acted = true; });
     P.joinD.forEach(function (u) { u.helped = true; });
-    var bDt = f.bD + P.terrain, pw = odds(aB, bDt).win;
+    var bDt = f.bD + P.terrain + mD, pw = odds(aB, bDt).win;
     var a = RNG().d20(rs.diceSeed, rs.ply, rs.k++), d = RNG().d20(rs.diceSeed, rs.ply, rs.k++);
     var res = resOf(a, d, aB, bDt);
     var winner = res > 0 ? 'att' : res < 0 ? 'def' : null, m = Math.abs(res);
@@ -1194,12 +1234,12 @@
     else dRows.push(row(P.main, power(P.main, false)));
     P.joinD.forEach(function (u) { dRows.push(row(u, power(u, false))); });
     var sides = {
-      att: { side: side, main: att.id, units: aRows, raw: f.rawA, F: f.Fa, cap: f.cap, bonus: f.bA, riderBonus: rvf, terrain: 0, roll: a, total: a + aB },
-      def: { side: defSide, main: defId, units: dRows, raw: f.rawD, F: f.Fd, cap: f.cap, bonus: f.bD, terrain: P.terrain, roll: d, total: d + bDt }
+      att: { side: side, main: att.id, units: aRows, raw: f.rawA, F: f.Fa, cap: f.cap, bonus: f.bA, riderBonus: rvf, morale: mA, terrain: 0, roll: a, total: a + aB },
+      def: { side: defSide, main: defId, units: dRows, raw: f.rawD, F: f.Fd, cap: f.cap, bonus: f.bD, morale: mD, terrain: P.terrain, roll: d, total: d + bDt }
     };
     var fe = ev(rs, out, { t: 'fight', id: fid, att: att.id, def: defId, attSide: side, defSide: defSide, target: target,
       joinA: P.joinA.map(function (u) { return u.id; }), joinD: P.joinD.map(function (u) { return u.id; }), Fa: f.Fa, Fd: f.Fd, bA: f.bA,
-      bD: f.bD, riderBonus: rvf, terrain: P.terrain, spear: f.spear, faces: [a, d], totals: { att: a + aB, def: d + bDt }, res: res, winner: winner, m: m,
+      bD: f.bD, riderBonus: rvf, moraleA: mA, moraleD: mD, terrain: P.terrain, spear: f.spear, faces: [a, d], totals: { att: a + aB, def: d + bDt }, res: res, winner: winner, m: m,
       result: winner || 'clash', hitsAtt: hitsAtt, hitsDef: hitsDef, p: pw, men: totalMen, sides: sides,
       big: rs.fightN === 1 || (T.kind === 'gate' && T.island.id === 'big') || T.kind === 'camp' || totalMen >= 8,
       killedAtt: [], killedDef: [], defWiped: false, wrecked: false });
@@ -1230,7 +1270,7 @@
         enter(rs, att, P.island, out); capture(rs, P.island, side, att, true, out);
       }
     }
-    if (P.mainKind === 'camp' && P.camp.hp <= 0) finish(rs, side, 'camp', out);
+    if (P.mainKind === 'camp' && P.camp.hp <= 0) generalFall(rs, P.foe, side, att.id, out);
   }
 
   // ---------------------------------------------------------------- loads, pickups, unload
@@ -1334,6 +1374,7 @@
       resolveFight(rs, a, c.target, out);
       var a2 = unit(rs, c.id); if (a2 && a2.side === side) a2.order = null;
     }
+    if (!rs.over) wipeCheck(rs, out);
     if (rs.over) return;
     // 3. loads and pickups; carriers standing in the own band unload
     loads(rs, side, out);
@@ -1375,28 +1416,264 @@
     // rout: no mobile unit and neither gold nor elixir for a footman
     if (!rs.units.some(function (u) { return u.side === s && mobile(u); }) && rs.purse[s] < X.PRICE.foot && rs.elixir[s] < X.PRICE_ELIXIR.foot) finish(rs, other(s), 'rout', out);
   }
-  function decideLimit(rs, out) {
-    var c1 = rs.camps.p1.hp, c2 = rs.camps.p2.hp, big = island(rs, 'big');
-    if (c1 !== c2) return finish(rs, c1 > c2 ? 'p1' : 'p2', 'limitCamp', out);
-    if (big && big.owner !== 'npc') return finish(rs, big.owner, 'limitCastle', out);
-    if (rs.banked.p1 !== rs.banked.p2) return finish(rs, rs.banked.p1 > rs.banked.p2 ? 'p1' : 'p2', 'limitGold', out);
-    var v1 = value(rs, 'p1'), v2 = value(rs, 'p2');
-    if (v1 !== v2) return finish(rs, v1 > v2 ? 'p1' : 'p2', 'limitValue', out);
-    return finish(rs, null, 'draw', out);
+  /** the round safety cap (TURNS.limit) is scored like a time-out, by points (ADDENDUM 19) */
+  function decideLimit(rs, out) { decidePoints(rs, 'limit', out); }
+
+  // ---------------------------------------------------------------- ADDENDUM 19: the General's fall, points, wipe-out, time-up
+  /* The General's fall (Camp HP 0) is NOT defeat. generalFall(rs, side, killer, by):
+   *   - the Camp is marked fallen (it can no longer be attacked or shot; its HP stays 0);
+   *   - ceil(n / MORALE.rout) of the side's n remaining units are written off at once — the rearmost first (nearest the own
+   *     Camp, ties lower uid); a cannon goes together with its gunner(s) (they count as units); never the whole army (a group
+   *     that would take the last units is skipped). Carried gold drops as sacks. No bounty / kills for them (routed, not slain);
+   *   - every survivor of that side fights on with broken morale: MORALE.fight on its d20 totals, MORALE.shot on its shots;
+   *   - the killer scores SCORE.general (stats.general = 1).
+   * Events: { t: 'generalFall', side, by: killerSide, from: unit id that struck, ids: [written off] } then { t: 'routed', side,
+   * ids, cause: 'general' } (one summary event; no per-unit routed events for these). */
+  function generalFall(rs, side, killer, by, out) {
+    var cp = rs.camps[side];
+    if (cp.fallen) return [];
+    cp.fallen = true; cp.hp = 0;
+    if (killer === 'p1' || killer === 'p2') rs.stats[killer].general = 1;
+    var mine = rs.units.filter(function (u) { return u.side === side && onField(u); });
+    var n = mine.length, want = Math.ceil(n / ((K().MORALE || {}).rout || 3)), gone = [];
+    mine.sort(function (a, b) { return dist(a, cp) - dist(b, cp) || a.uid - b.uid; });
+    for (var i = 0; i < mine.length && gone.length < want; i++) {
+      var u = mine[i];
+      if (gone.indexOf(u.id) >= 0) continue;
+      var c = u.type === 'cannon' ? u : u.type === 'gunner' ? unit(rs, u.cannon) : null;
+      var grp = c ? [c].concat(gunnersOf(rs, c)) : [u];
+      if (gone.length + grp.length >= n) continue;              // never the whole army
+      grp.forEach(function (g) { if (gone.indexOf(g.id) < 0) gone.push(g.id); });
+    }
+    gone.forEach(function (id) {
+      var g = unit(rs, id); if (!g) return;
+      if (g.gold > 0) dropSack(rs, g, g.gold, out);
+      rs.units.splice(rs.units.indexOf(g), 1);
+      hero(rs, side, g.slot).routed = true;
+    });
+    rs.stats[side].routedByFall += gone.length;
+    ev(rs, out, { t: 'generalFall', side: side, by: killer || null, from: by || null, ids: gone.slice(),
+      morale: { fight: moraleFight(rs, side), shot: moraleShot(rs, side) } });
+    ev(rs, out, { t: 'routed', side: side, ids: gone.slice(), cause: 'general' });
+    return gone;
+  }
+  /** score(rs, side) → { gold, kills, general, total, points: { gold, kills, general } }: banked gold, enemy figures this side
+   *  killed (stats.kills), 1 if it felled the enemy General; total = the points of ADDENDUM 19 (SCORE weights) */
+  function score(rs, side) {
+    var S = K().SCORE || { gold: 1, kill: 2, general: 10 }, st = rs.stats[side];
+    var pts = { gold: rs.banked[side] * S.gold, kills: st.kills * S.kill, general: st.general ? S.general : 0 };
+    return { gold: rs.banked[side], kills: st.kills, general: st.general ? 1 : 0, total: pts.gold + pts.kills + pts.general, points: pts };
+  }
+  /** end by points: higher total wins; tie → more kills; then a draw (reason 'draw') */
+  function decidePoints(rs, reason, out) {
+    var a = score(rs, 'p1'), b = score(rs, 'p2'), w = null;
+    if (a.total !== b.total) w = a.total > b.total ? 'p1' : 'p2';
+    else if (a.kills !== b.kills) w = a.kills > b.kills ? 'p1' : 'p2';
+    return finish(rs, w, w ? reason : 'draw', out);
+  }
+  /** all troops of a side destroyed (no unit of it left on the field) → the other side wins at once ('wipe') */
+  function wipeCheck(rs, out) {
+    if (rs.over || rs.phase === 'deploy') return;
+    for (var i = 0; i < SIDES.length; i++) {
+      var s = SIDES[i];
+      if (!rs.units.some(function (u) { return u.side === s && onField(u); })) return finish(rs, other(s), 'wipe', out);
+    }
   }
   function finish(rs, winner, reason, out) {
     if (rs.over) return;
     var big = island(rs, 'big');
     rs.over = { winner: winner, reason: reason, round: rs.round, campHp: { p1: rs.camps.p1.hp, p2: rs.camps.p2.hp },
-      castle: big ? big.owner : 'npc', banked: { p1: rs.banked.p1, p2: rs.banked.p2 }, value: { p1: value(rs, 'p1'), p2: value(rs, 'p2') } };
+      castle: big ? big.owner : 'npc', banked: { p1: rs.banked.p1, p2: rs.banked.p2 }, value: { p1: value(rs, 'p1'), p2: value(rs, 'p2') },
+      score: { p1: score(rs, 'p1'), p2: score(rs, 'p2') }, fallen: { p1: !!rs.camps.p1.fallen, p2: !!rs.camps.p2.fallen } };
     rs.phase = 'over';
     ev(rs, out, Object.assign({ t: 'over' }, clone(rs.over)));
   }
 
+  // ---------------------------------------------------------------- deployment (OWNER-FIX-2 ADDENDUM 18)
+  /* DEPLOY API — the contract the UI builds on.
+   * Knobs: TREASURE_V8.DEPLOY = { cell: 50, rows: 3, seconds: 30 }. The zone of a side = its own tile rows 1..rows
+   *   (p1: y ≤ rows × cell = 150; p2: y ≥ 1000 − 150 = 850). Cell centres: x = 50k (k 1..11; the art's tile pattern is shifted so
+   *   its tiles are centred there) × y = 25 / 75 / 125 (p1; p2 mirrored: 975 / 925 / 875). One unit per cell; the General's cell
+   *   (the Camp, x 300 on row 1) is always taken (the General is fixed, never placed). 32 free cells for the 16 starting figures.
+   * create({ …, deployPhase: true }) → rs.phase === 'deploy', round not started; every starting unit has placed === false and
+   *   x = y = null (in the hand). Unplaced units are not on the field: no movement / combat / vision / AI / scoring. Every other
+   *   input (order, fire, buy, endTurn, timeUp …) is refused with why 'phase'. Without deployPhase the game starts exactly as
+   *   before: the default formation (LINEUP) placed, phase 'plan', no `placed` field on the units.
+   * deployCells(rs, side) → [{ x, y, free }] every zone cell centre (rows from the own edge, x ascending), the General's excluded.
+   * place(rs, side, key, x, y) → { ok, x, y, why, events }. key = 'H-L' (LINEUP key) or the full id 'p1:H-L'. (x, y) snaps to the
+   *   nearest zone cell centre; why ∈ 'zone' (outside the own zone / the field) | 'taken' (another own unit or the General
+   *   there) | 'phase' (not in deployment) | 'unknown' (no such unit of that side). Moving an already placed unit = the same
+   *   call (its own cell counts as free). A cannon brings its gunner: one cell BEHIND it (toward the own edge) if free and in the
+   *   zone, else the first free in-zone neighbour (left, right, behind-left, behind-right, front, front-left, front-right); if none
+   *   is free the call still succeeds and the gunner stays in the hand (autoDeploy / beginBattle place it later). A cannon may
+   *   take the cell of its own gunner (the gunner then moves behind / beside it). The gunner may also be placed on its own.
+   *   events: [{ t: 'place', side, id, x, y }] for the unit (and its gunner; { t: 'unplace' } if the gunner had to go to the hand).
+   * unplace(rs, side, key) → { ok, why, events }: back to the hand (a cannon takes its gunner along); events [{ t: 'unplace', side, id }].
+   * autoDeploy(rs, side) → events: every still-unplaced unit of that side on its default formation cell (LINEUP; a gunner behind
+   *   its placed cannon), or the nearest free zone cell to it (ties: the row nearer the own edge, then lower x).
+   * beginBattle(rs) → events: autoDeploys both sides (p1 then p2), drops the `placed` flags, sets phase 'plan' / round 1 / p1 to
+   *   move — exactly the state shape a non-deploy game starts with — and emits { t: 'deployed', units: { p1: [{ id, x, y }], p2 } }.
+   *   Not in deployment → [{ t: 'reject', why: 'phase' }].
+   * hand(rs, side) → { horse, archer, foot, cannon }: unplaced starting units by type (a gunner is part of its cannon's card).
+   * All of these are deterministic and logged in rs.log as inputs { kind: 'place' | 'unplace' | 'autoDeploy' | 'begin', side, … }
+   * (apply() takes the same inputs), so replay(cfg, rs.log) reproduces a deployed match. */
+  function DP() { return K().DEPLOY || { cell: 50, rows: 3, seconds: 30 }; }
+  /** the zone cell centre nearest (x, y) for `side`, or null when outside the side's zone / the field */
+  function snapCell(side, x, y) {
+    var D = DP(), W = K().FIELD.w, H = K().FIELD.h;
+    if (typeof x !== 'number' || typeof y !== 'number' || !isFinite(x) || !isFinite(y) || x < 0 || x > W || y < 0 || y > H) return null;
+    var oy = my(side, y);
+    if (oy > D.rows * D.cell) return null;
+    var cx = clamp(Math.round(x / D.cell) * D.cell, D.cell, W - D.cell);
+    var r = clamp(Math.floor(oy / D.cell), 0, D.rows - 1);
+    return pt(cx, my(side, r * D.cell + D.cell / 2));
+  }
+  function deployCellsRaw(side) {
+    var D = DP(), W = K().FIELD.w, out = [];
+    for (var r = 0; r < D.rows; r++) for (var x = D.cell; x <= W - D.cell; x += D.cell) out.push(pt(x, my(side, r * D.cell + D.cell / 2)));
+    return out;
+  }
+  function campCell(rs, side) { var c = rs.camps[side]; return snapCell(side, c.x, c.y); }
+  /** who stands on a cell of `side`'s zone: 'K' (the General), a unit, or null; `ignore` = ids treated as absent */
+  function occupant(rs, side, c, ignore) {
+    var k = campCell(rs, side);
+    if (k && k.x === c.x && k.y === c.y) return 'K';
+    for (var i = 0; i < rs.units.length; i++) {
+      var u = rs.units[i];
+      if (u.side !== side || !onField(u) || (ignore && ignore.indexOf(u.id) >= 0)) continue;
+      var uc = snapCell(side, u.x, u.y);
+      if (uc && uc.x === c.x && uc.y === c.y) return u;
+    }
+    return null;
+  }
+  function deployCells(rs, side) {
+    var k = campCell(rs, side);
+    return deployCellsRaw(side).filter(function (c) { return !(k && c.x === k.x && c.y === k.y); })
+      .map(function (c) { return { x: c.x, y: c.y, free: !occupant(rs, side, c) }; });
+  }
+  function resolveId(side, key) { return typeof key !== 'string' ? null : key.indexOf(':') >= 0 ? key : side + ':' + key; }
+  /** a unit of `side` the deployment may move (the General is not a unit: never placed) */
+  function deployUnit(rs, side, key) {
+    var u = unit(rs, resolveId(side, key));
+    return u && u.side === side ? u : null;
+  }
+  function setAt(rs, u, c, out) {
+    u.placed = true; u.x = c.x; u.y = c.y;
+    ev(rs, out, { t: 'place', side: u.side, id: u.id, x: c.x, y: c.y });
+  }
+  function toHand(rs, u, out) {
+    if (u.placed === false) return;
+    u.placed = false; u.x = null; u.y = null;
+    ev(rs, out, { t: 'unplace', side: u.side, id: u.id });
+  }
+  /** the cell for cannon c's gunner g: behind, else the first free in-zone neighbour (see the contract above); null = none */
+  function gunnerCell(rs, side, c, g) {
+    var D = DP(), b = side === 'p1' ? -D.cell : D.cell, s = D.cell;   // b = one row toward the own edge
+    var order = [[0, b], [-s, 0], [s, 0], [-s, b], [s, b], [0, -b], [-s, -b], [s, -b]];
+    for (var i = 0; i < order.length; i++) {
+      var x = c.x + order[i][0], y = c.y + order[i][1], cc = snapCell(side, x, y);
+      if (!cc || cc.x !== x || cc.y !== y) continue;              // off the zone / the field (no snapping for neighbours)
+      if (!occupant(rs, side, cc, [g.id])) return cc;
+    }
+    return null;
+  }
+  function bringGunners(rs, c, out) {
+    (c.gunners || []).forEach(function (gid) {
+      var g = gid ? unit(rs, gid) : null; if (!g) return;
+      var gc = gunnerCell(rs, c.side, c, g);
+      if (gc) setAt(rs, g, gc, out); else toHand(rs, g, out);
+    });
+  }
+  function placeWhy(rs, input) {
+    var side = input.side, u = deployUnit(rs, side, input.id);
+    if (!u) return 'unknown';
+    var c = snapCell(side, input.x, input.y);
+    if (!c) return 'zone';
+    var ign = [u.id];
+    if (u.type === 'cannon') (u.gunners || []).forEach(function (g) { if (g) ign.push(g); });
+    if (occupant(rs, side, c, ign)) return 'taken';
+    return null;
+  }
+  function deployWhy(rs, input) {
+    if (rs.phase !== 'deploy') return 'phase';
+    if (input.kind !== 'begin' && SIDES.indexOf(input.side) < 0) return 'unknown';
+    if (input.kind === 'place') return placeWhy(rs, input);
+    if (input.kind === 'unplace') return deployUnit(rs, input.side, input.id) ? null : 'unknown';
+    return null;
+  }
+  function doPlace(rs, input, out) {
+    var u = deployUnit(rs, input.side, input.id), c = snapCell(input.side, input.x, input.y);
+    if (u.type === 'cannon') (u.gunners || []).forEach(function (gid) {
+      // the cannon may take its own gunner's cell: lift the gunner first, it is re-placed behind / beside the gun below
+      var g = gid ? unit(rs, gid) : null, gc = g && onField(g) ? snapCell(g.side, g.x, g.y) : null;
+      if (gc && gc.x === c.x && gc.y === c.y) toHand(rs, g, out);
+    });
+    setAt(rs, u, c, out);
+    if (u.type === 'cannon') bringGunners(rs, u, out);
+    return c;
+  }
+  function nearestFree(rs, side, want) {
+    var best = null, bd = Infinity;
+    deployCellsRaw(side).forEach(function (c) {      // rows from the own edge, x ascending: ties keep the earlier cell
+      if (occupant(rs, side, c)) return;
+      var d = dist(c, want);
+      if (d < bd - 1e-9) { bd = d; best = c; }
+    });
+    return best;
+  }
+  function doAutoDeploy(rs, side, out) {
+    var rows = {};
+    K().LINEUP.forEach(function (r) { rows[side + ':' + r.key] = r; });
+    rs.units.forEach(function (u) {
+      if (u.side !== side || u.placed !== false) return;
+      var want = null;
+      if (u.type === 'gunner') { var c = unit(rs, u.cannon); if (c && onField(c)) want = gunnerCell(rs, side, c, u); }
+      if (!want) { var r = rows[u.id]; want = r ? snapCell(side, r.x, my(side, r.y)) : null; }
+      if (!want) want = pt(K().CAMP.x, my(side, K().CAMP.y));
+      var c2 = occupant(rs, side, want) ? nearestFree(rs, side, want) : want;
+      if (c2) setAt(rs, u, c2, out);
+    });
+  }
+  function doBegin(rs, out) {
+    SIDES.forEach(function (s) { doAutoDeploy(rs, s, out); });
+    var units = { p1: [], p2: [] };
+    rs.units.forEach(function (u) { delete u.placed; units[u.side].push({ id: u.id, x: u.x, y: u.y }); });
+    rs.phase = 'plan'; rs.round = 1; rs.side = 'p1'; rs.ply = 0;
+    ev(rs, out, { t: 'deployed', units: units });
+  }
+  function deployApply(rs, input) {
+    var out = [], res = { ok: true, why: null, events: out };
+    rs.log.push(clone(input));
+    if (input.kind === 'place') { var c = doPlace(rs, input, out); res.x = c.x; res.y = c.y; }
+    else if (input.kind === 'unplace') {
+      var u = deployUnit(rs, input.side, input.id);
+      toHand(rs, u, out);
+      if (u.type === 'cannon') (u.gunners || []).forEach(function (g) { var gu = g ? unit(rs, g) : null; if (gu) toHand(rs, gu, out); });
+    } else if (input.kind === 'autoDeploy') doAutoDeploy(rs, input.side, out);
+    else if (input.kind === 'begin') doBegin(rs, out);
+    return res;
+  }
+  function place(rs, side, key, x, y) {
+    var r = apply(rs, { kind: 'place', side: side, id: resolveId(side, key), x: x, y: y });
+    return { ok: r.ok, x: r.ok ? r.x : null, y: r.ok ? r.y : null, why: r.why || null, events: r.events };
+  }
+  function unplace(rs, side, key) { var r = apply(rs, { kind: 'unplace', side: side, id: resolveId(side, key) }); return { ok: r.ok, why: r.why || null, events: r.events }; }
+  function autoDeploy(rs, side) { return apply(rs, { kind: 'autoDeploy', side: side }).events; }
+  function beginBattle(rs) { return apply(rs, { kind: 'begin', side: 'p1' }).events; }
+  function hand(rs, side) {
+    var h = { horse: 0, archer: 0, foot: 0, cannon: 0 };
+    rs.units.forEach(function (u) { if (u.side === side && u.placed === false && h[u.type] != null) h[u.type]++; });
+    return h;
+  }
+  /** ADDENDUM 19: the 5:00 match clock ran out (the UI's wall clock) → the match ends by points; returns the events */
+  function timeUp(rs) { return apply(rs, { kind: 'timeUp', side: rs.side }).events; }
+  /** ADDENDUM 19: the ~15 s turn timer ran out → the turn passes (the normal endTurn: standing orders still resolve) */
+  function passTurn(rs) { return apply(rs, { kind: 'endTurn', side: rs.side }).events; }
+
   // ---------------------------------------------------------------- queries for the UI / AI
   function result(rs) { return rs.over ? clone(rs.over) : null; }
-  function canOrder(rs, ids) { if (rs.over) return 'over'; return orderWhy(rs, rs.side, ids, null); }
-  function canBuy(rs, side, type, pay) { if (rs.over) return 'over'; if (side !== rs.side) return 'turn'; return buyWhy(rs, side, type, pay || 'gold'); }
+  function canOrder(rs, ids) { if (rs.over) return 'over'; if (rs.phase === 'deploy') return 'phase'; return orderWhy(rs, rs.side, ids, null); }
+  function canBuy(rs, side, type, pay) { if (rs.over) return 'over'; if (rs.phase === 'deploy') return 'phase'; if (side !== rs.side) return 'turn'; return buyWhy(rs, side, type, pay || 'gold'); }
   /** shop rows: { unit, price (gold), priceElixir, why (gold buy), whyElixir } — why null = buyable now */
   function shop(rs, side) {
     return TYPES.map(function (t) {
@@ -1415,7 +1692,7 @@
       var p = targetPoint(rs, side, T), w = simWalk(rs, u, p, { tp: p, targetId: t });
       out.push({ target: t, x: p.x, y: p.y, kind: T.kind, reachable: w.stop === 'arrive', turns: turnsFor(u, pathLen(pathFrom(rs, u, p)) - K().CONTACT) });
     }
-    rs.units.forEach(function (e) { if (e.side !== side) add(e.id); });
+    rs.units.forEach(function (e) { if (e.side !== side && onField(e)) add(e.id); });
     rs.islands.forEach(function (isl) { add('gate:' + isl.id); });
     add('camp:' + other(side));
     return out;
@@ -1423,7 +1700,7 @@
   /** the UI pseudo-piece for the character card / bubbles: unit, gate guards ('gate:<isl>:<side>') or the General ('pX:K') */
   var NPC_SKIN = { big: 'npc-thug', w: 'npc-robber', e: 'npc-monk' };
   function pseudo(rs, id) {
-    if (/^p[12]:K$/.test(id)) { var s = id.slice(0, 2); return { id: id, side: s, army: rs.cfg.armies[s], cls: 'K', rid: rs.cfg.armies[s] + '.K', slot: 'K', general: true, hp: rs.camps[s].hp }; }
+    if (/^p[12]:K$/.test(id)) { var s = id.slice(0, 2); return { id: id, side: s, army: rs.cfg.armies[s], cls: 'K', rid: rs.cfg.armies[s] + '.K', slot: 'K', general: true, hp: rs.camps[s].hp, fallen: !!rs.camps[s].fallen }; }
     if (id.indexOf('gate:') === 0) {
       var parts = id.split(':'), isl = island(rs, parts[1]);
       return { id: id, side: 'npc', cls: 'P', skin: NPC_SKIN[parts[1]] || 'npc-thug', island: parts[1], guards: isl ? isl.guards[parts[2] || 'p1'] : 0 };
@@ -1432,7 +1709,7 @@
     return { id: u.id, side: u.side, army: u.army, cls: u.slot[0], rid: u.army + '.' + u.slot, slot: u.slot, type: u.type, wing: u.wing,
       men: men(u), hp: u.hp, maxHp: startHp(u.type), gold: u.gold, art: u.art || null, mount: u.mount || null, passengers: u.passengers ? u.passengers.slice() : null,
       gunners: u.gunners ? u.gunners.slice() : null, cannon: u.cannon || null, state: cannonState(rs, u),
-      wins: u.wins || 0, rank: rankOf(u.wins), wounded: wounded(u), defending: defending(rs, u) };
+      wins: u.wins || 0, rank: rankOf(u.wins), wounded: wounded(u), defending: onField(u) && defending(rs, u), placed: onField(u) };
   }
   function shim(rs) {
     var board = rs.units.map(function (u) { return pseudo(rs, u.id); });
@@ -1471,9 +1748,13 @@
     replay: replay, bonus: bonus, odds: odds, clone: clone, dist: dist, inBand: inBand, islandAt: islandAt, mobile: mobile, carrying: carrying,
     fresh: function (rs, u) { return fresh(rs, typeof u === 'string' ? unit(rs, u) : u); }, turnsFor: turnsFor, pathLen: pathLen,
     SIDES: SIDES, WINGS: WINGS, TYPES: TYPES, WHYS: WHYS, REASONS: REASONS, EVENTS: EVENTS, other: other,
+    // ADDENDUM 18 deployment + ADDENDUM 19 end of match
+    deployCells: deployCells, place: place, unplace: unplace, autoDeploy: autoDeploy, beginBattle: beginBattle, hand: hand,
+    score: score, timeUp: timeUp, passTurn: passTurn, onField: onField, broken: broken, snapCell: snapCell,
     _: { resOf: resOf, loserHits: loserHits, simWalk: simWalk, settle: settle, participants: participants, forces: forces, parseTarget: parseTarget,
       holders: holders, musterPoints: musterPoints, leadOf: leadOf, pushOut: pushOut, homeOrder: homeOrder, greedyMarks: greedyMarks,
-      orderUnits: orderUnits, wreck: wreck, wreckCannon: wreckCannon, kin: kin }
+      orderUnits: orderUnits, wreck: wreck, wreckCannon: wreckCannon, kin: kin, generalFall: generalFall, wipeCheck: wipeCheck,
+      decidePoints: decidePoints, moraleFight: moraleFight, moraleShot: moraleShot, occupant: occupant, gunnerCell: gunnerCell }
   };
   return { treasure: API };
 });

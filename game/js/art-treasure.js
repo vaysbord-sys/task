@@ -277,7 +277,7 @@
     var defs = '<defs>' +
       '<linearGradient id="' + g + '" x1="0" y1="0" x2="0" y2="1">' +
         '<stop offset="0" stop-color="#8BC660" class="tr8-g0"/><stop offset=".5" stop-color="#97CE6B" class="tr8-g1"/><stop offset="1" stop-color="#8BC660" class="tr8-g0"/></linearGradient>' +
-      '<pattern id="' + tile + '" width="100" height="100" patternUnits="userSpaceOnUse">' +
+      '<pattern id="' + tile + '" width="100" height="100" patternUnits="userSpaceOnUse" patternTransform="matrix(' + f(AX) + ' 0 0 1 ' + f(25 * AX) + ' 0)">' +
         '<rect width="50" height="50" fill="#FFFFFF"/><rect x="50" y="50" width="50" height="50" fill="#FFFFFF"/></pattern>' +
       '<radialGradient id="' + vig + '" cx=".5" cy=".5" r=".78"><stop offset=".6" stop-color="#16300C" stop-opacity="0" class="tr8-vig"/><stop offset="1" stop-color="#16300C" stop-opacity=".14" class="tr8-vig"/></radialGradient>' +
       '<linearGradient id="' + bandA + '" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="' + PAL.p1.c + '" stop-opacity=".13" class="tr8-band-p1"/><stop offset="1" stop-color="' + PAL.p1.c + '" stop-opacity="0" class="tr8-band-p1"/></linearGradient>' +

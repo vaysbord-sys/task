@@ -72,13 +72,13 @@ test('fight events: both sides in full for the dice (units, force, bonus, terrai
 
 test('riders: 2 hits, one figure; power 2 in the open; the spear wall (≥ 3 foot defending in the open) blocks them to 1', () => {
   const rs = fresh(1);
-  only(rs, ['p1:H-C', 'p2:F-L', 'p2:F-C', 'p2:F-R']);
-  put(rs, 'p1:H-C', 300, 400); put(rs, 'p2:F-C', 300, 460); put(rs, 'p2:F-L', 240, 480); put(rs, 'p2:F-R', 360, 480);
-  assert.equal(TR.men(TR.unit(rs, 'p1:H-C')), 1);
-  let pv = TR.preview(rs, 'p1:H-C', 'p2:F-C');
+  only(rs, ['p1:H-CL', 'p2:F-L', 'p2:F-CR', 'p2:F-R']);
+  put(rs, 'p1:H-CL', 300, 400); put(rs, 'p2:F-CR', 300, 460); put(rs, 'p2:F-L', 240, 480); put(rs, 'p2:F-R', 360, 480);
+  assert.equal(TR.men(TR.unit(rs, 'p1:H-CL')), 1);
+  let pv = TR.preview(rs, 'p1:H-CL', 'p2:F-CR');
   assert.equal(pv.spear, true); assert.equal(pv.aF, 1); assert.equal(pv.dF, 3);
   put(rs, 'p2:F-L', 30, 900); put(rs, 'p2:F-R', 570, 900);
-  pv = TR.preview(rs, 'p1:H-C', 'p2:F-C');
+  pv = TR.preview(rs, 'p1:H-CL', 'p2:F-CR');
   assert.equal(pv.spear, false); assert.equal(pv.aF, 2); assert.equal(pv.dF, 1);
 });
 
@@ -123,21 +123,21 @@ test('the Camp: the General + helpers, riders count 1, camp terrain until SUDDEN
 
 test('joiners: once per turn (the attacker acts, a defender helps once), greedy in command order', () => {
   const rs = fresh(4);
-  only(rs, ['p1:F-L', 'p1:F-R', 'p1:F-C', 'p2:F-L', 'p2:F-R']);
+  only(rs, ['p1:F-L', 'p1:F-R', 'p1:F-CR', 'p2:F-L', 'p2:F-R']);
   put(rs, 'p2:F-L', 250, 400); put(rs, 'p2:F-R', 350, 400);
-  put(rs, 'p1:F-L', 250, 340); put(rs, 'p1:F-R', 350, 340); put(rs, 'p1:F-C', 300, 320);
+  put(rs, 'p1:F-L', 250, 340); put(rs, 'p1:F-R', 350, 340); put(rs, 'p1:F-CR', 300, 320);
   ok(rs, { kind: 'attack', id: 'p1:F-L', target: 'p2:F-L' });
   const pv = TR.preview(rs, 'p1:F-R', 'p2:F-R');
-  assert.ok(pv.joinA.indexOf('p1:F-C') < 0, 'F-C already joins F-L\'s fight');
+  assert.ok(pv.joinA.indexOf('p1:F-CR') < 0, 'F-CR already joins F-L\'s fight');
   const pv0 = TR.preview(rs, 'p1:F-L', 'p2:F-L');
-  assert.ok(pv0.joinA.indexOf('p1:F-C') >= 0, 'the first command takes the shared helper');
+  assert.ok(pv0.joinA.indexOf('p1:F-CR') >= 0, 'the first command takes the shared helper');
 });
 
 test('kill bounty: the winner of a melee earns BOUNTY per kill into the purse, not the banked loot', () => {
   const v = firstSeed(1, 120, s => {
     const rs = fresh(s); rs.manual = false;
-    only(rs, ['p1:F-L', 'p1:F-CL', 'p1:F-C', 'p2:F-R']);
-    put(rs, 'p1:F-L', 300, 400); put(rs, 'p1:F-CL', 360, 380); put(rs, 'p1:F-C', 240, 380); put(rs, 'p2:F-R', 300, 460);
+    only(rs, ['p1:F-L', 'p1:F-CL', 'p1:F-CR', 'p2:F-R']);
+    put(rs, 'p1:F-L', 300, 400); put(rs, 'p1:F-CL', 360, 380); put(rs, 'p1:F-CR', 240, 380); put(rs, 'p2:F-R', 300, 460);
     const p0 = rs.purse.p1;
     const ev = ok(rs, { kind: 'attack', id: 'p1:F-L', target: 'p2:F-R' }).concat(ok(rs, { kind: 'endTurn' }));
     const f = ev.find(e => e.t === 'fight');

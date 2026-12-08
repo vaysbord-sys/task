@@ -13,15 +13,16 @@ function ok(rs, input) { const r = TR.apply(rs, input); if (!r.ok) throw new Err
 function why(rs, input) { return TR.check(rs, input); }
 /** end the current side's turn and the other side's too (back to the same side, next round) */
 function pass(rs) { const a = ok(rs, { kind: 'endTurn' }); if (rs.over) return a; return a.concat(ok(rs, { kind: 'endTurn' })); }
-/** play one AI-vs-AI match; returns { rs, rejects, plans } */
+/** play one AI-vs-AI match (the 5:00 clock as TURNS.clock rounds, then timeUp — as tools/treasure-sim.js); returns { rs, rejects, plans } */
 function match(seed, p1, p2) {
   const rs = TR.create({ seed, ai: { p1, p2 }, human: [] });
   let rejects = 0, plans = 0;
-  const lv = { p1, p2 };
+  const lv = { p1, p2 }, clock = X.TURNS.clock || 0;
   for (let guard = 0; !rs.over && guard < 200; guard++) {
     const s = rs.side, ins = AIT.plan(rs, s, lv[s]);
     plans++;
     for (const i of ins) { if (rs.over) break; const r = TR.apply(rs, i); if (!r.ok) rejects++; }
+    if (!rs.over && clock && rs.round > clock) TR.timeUp(rs);
   }
   return { rs, rejects, plans };
 }

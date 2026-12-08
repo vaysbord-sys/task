@@ -1618,6 +1618,16 @@
     ['tr.reason.limitValue', 'Drums: the bigger army wins', 'Барабаны: войско больше'],
     ['tr.reason.draw', 'A draw', 'Ничья'],
     ['tr.reason.surrender', 'Surrender', 'Сдача'],
+    // ADDENDUM 19: the General's fall is not defeat; wipe-out wins at once, else the clock ends it by points
+    ['tr.reason.wipe', 'The enemy army is wiped out', 'Вражеское войско уничтожено'],
+    ['tr.reason.time', 'Time is up: more points win', 'Время вышло: победа по очкам'],
+    ['tr.reason.limit', 'The last round: more points win', 'Последний раунд: победа по очкам'],
+    ['tr.generalFall', 'The General has fallen! A third of the army flees', 'Полководец пал! Треть войска бежит'],
+    // ADDENDUM 18: deployment rejects
+    ['tr.reject.phase', 'Not during deployment', 'Не во время расстановки'],
+    ['tr.reject.zone', 'Only your first three rows', 'Только твои первые три ряда'],
+    ['tr.reject.taken', 'That square is taken', 'Клетка занята'],
+    ['tr.reject.unknown', 'No such troop', 'Нет такого бойца'],
     ['tr.res.banked', 'Gold brought home', 'Принесено золота'],
     ['tr.res.bankedVs', 'Gold home · you : foe', 'Принесено · ты : враг'],
     ['tr.res.prize', 'reward +{n} gold', 'награда +{n} золота'],

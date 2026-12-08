@@ -378,31 +378,47 @@
     BOUNTY:  { foot: 1, horse: 1, archer: 1, gunner: 1, guard: 1, cannon: 2, cart: 2 }, // gold per kill (into the purse, not banked)
     GOLD:    { start: 3, big: 12, small: 6, P2_BONUS: 1 },
     CAPS:    { units: 14, cannons: 3 }, // units = mobile figures a side may BUY up to (the lineup has 12: room for 2 buys)
-    TURNS:   { limit: 17, sudden: 11, overtime: 1, firstMove: 1 }, // firstMove: p1's round-1 walk factor (first-move tempo)
-    // p1 rows; p2 = the same rows with y mirrored (treasureLineup). OWNER-FIX-2 ADDENDUM 17: a CHESS formation on the faint
-    // 50 × 50 tile grid — each row sits on a tile-row centre, counted from the own edge:
-    //   row 1 (y = 25, the edge row): the General (the Camp, x 300) + the 3 riders — 2 left of him, 1 right (4 pieces on one
-    //          row with the General fixed at the centre cannot be symmetric; even 100-step gaps: 100 · 200 · [300] · 400);
-    //   row 2 (y = 75): the 4 archers, evenly between the two gunners (each gunner directly behind its cannon, GUNNER.dy);
-    //   row 3 (y = 125): the 5 infantry in the centre + a cannon on each flank.
-    // NET per side: 2 cannons (1 gunner each) + 4 archers + 3 riders + 5 infantry = 16 figures (+ the General).
+    // OWNER-FIX-2 ADDENDUM 19: the match runs on a 5:00 wall CLOCK (the UI's; deployment not counted) — the engine ends it with
+    // timeUp(rs). limit is now only a SAFETY CAP on rounds (scored by points like a time-out); overtime is gone (the castle no
+    // longer decides the end). clock = the round budget tools/treasure-sim.js plays as "5 minutes": ~10 s per human turn + a
+    // fast AI turn with its march / dice animations (~6–7 s) ≈ 16–17 s a round → 300 / 16.7 ≈ 18 rounds.
+    TURNS:   { limit: 40, sudden: 11, overtime: 0, firstMove: 1, clock: 18 }, // firstMove: p1's round-1 walk factor (first-move tempo)
+    // ADDENDUM 19: the General's fall (Camp HP 0) is NOT defeat. rout: that side writes off ceil(remaining units / rout) of its
+    // units at once — the rearmost first (nearest its own Camp; a cannon goes with its gunner), never all; the rest fight on with
+    // MORALE broken for the rest of the match: fight = added to that side's d20 total in every fight (attacking or defending),
+    // shot = added to the hit chance (percentage points) of its cannons and archers. Its Camp can no longer be attacked or shot.
+    MORALE:  { rout: 3, fight: -2, shot: -15 },
+    // ADDENDUM 19: the winner at time-out (or at the round cap) by POINTS = banked gold × gold + enemy figures killed × kill +
+    // general if this side felled the enemy General. Tie → more kills, then a draw. All enemy troops destroyed → immediate win.
+    SCORE:   { gold: 1, kill: 2, general: 10 },
+    // ADDENDUM 18: the DEPLOYMENT phase (cfg.deployPhase). The zone = the own tile rows 1..rows (p1 y ≤ rows × cell, p2 mirrored);
+    // cells are cell × cell with centres x = 50k (k 1..11; the art's tile pattern is shifted to match) and y = 25 / 75 / 125.
+    // seconds = the UI countdown. One unit per cell; the General's cell (CAMP) is taken.
+    DEPLOY:  { cell: 50, rows: 3, seconds: 30 },
+    // p1 rows; p2 = the same rows with y mirrored (treasureLineup). OWNER-FIX-2 ADDENDUM 17/18: a CHESS formation on the faint
+    // 50 × 50 tile grid (tile centres x = 50k, y = 25 / 75 / 125 counted from the own edge):
+    //   row 1 (y = 25, the edge row): horses 100 · 200 | the General (the Camp, x 300) | 400 · 500 (symmetric);
+    //   row 2 (y = 75): gunner 50 · archers 150 · 250 · 350 · 450 · gunner 550 (each gunner straight behind its gun, GUNNER.dy);
+    //   row 3 (y = 125): cannon 50 · infantry 150 · 250 · 350 · 450 · cannon 550 (archers and infantry share columns, the
+    //          horses stand in the gaps: a checkered look).
+    // NET per side: 2 cannons (1 gunner each) + 4 archers + 4 riders + 4 infantry = 16 figures (+ the General); 12 of them mobile.
     LINEUP:  [
-      { key: 'CN-L', type: 'cannon', wing: 'L', slot: 'B1', x: 70,  y: 125, hp: 2, gunners: ['G-L'] },
-      { key: 'G-L',  type: 'gunner', wing: 'L', slot: 'P6', x: 70,  y: 75,  hp: 1, cannon: 'CN-L' },
-      { key: 'CN-R', type: 'cannon', wing: 'R', slot: 'B2', x: 530, y: 125, hp: 2, gunners: ['G-R'] },
-      { key: 'G-R',  type: 'gunner', wing: 'R', slot: 'P7', x: 530, y: 75,  hp: 1, cannon: 'CN-R' },
-      { key: 'A-L',  type: 'archer', wing: 'L', slot: 'R1', x: 162, y: 75,  hp: 1 },
-      { key: 'A-CL', type: 'archer', wing: 'C', slot: 'R3', x: 254, y: 75,  hp: 1 },
-      { key: 'A-CR', type: 'archer', wing: 'C', slot: 'R4', x: 346, y: 75,  hp: 1 },
-      { key: 'A-R',  type: 'archer', wing: 'R', slot: 'R2', x: 438, y: 75,  hp: 1 },
+      { key: 'CN-L', type: 'cannon', wing: 'L', slot: 'B1', x: 50,  y: 125, hp: 2, gunners: ['G-L'] },
+      { key: 'G-L',  type: 'gunner', wing: 'L', slot: 'P6', x: 50,  y: 75,  hp: 1, cannon: 'CN-L' },
+      { key: 'CN-R', type: 'cannon', wing: 'R', slot: 'B2', x: 550, y: 125, hp: 2, gunners: ['G-R'] },
+      { key: 'G-R',  type: 'gunner', wing: 'R', slot: 'P7', x: 550, y: 75,  hp: 1, cannon: 'CN-R' },
+      { key: 'A-L',  type: 'archer', wing: 'L', slot: 'R1', x: 150, y: 75,  hp: 1 },
+      { key: 'A-CL', type: 'archer', wing: 'C', slot: 'R3', x: 250, y: 75,  hp: 1 },
+      { key: 'A-CR', type: 'archer', wing: 'C', slot: 'R4', x: 350, y: 75,  hp: 1 },
+      { key: 'A-R',  type: 'archer', wing: 'R', slot: 'R2', x: 450, y: 75,  hp: 1 },
       { key: 'H-L',  type: 'horse',  wing: 'L', slot: 'N1', x: 100, y: 25,  hp: 2 },
-      { key: 'H-C',  type: 'horse',  wing: 'C', slot: 'Q',  x: 200, y: 25,  hp: 2 },
-      { key: 'H-R',  type: 'horse',  wing: 'R', slot: 'N2', x: 400, y: 25,  hp: 2 },
-      { key: 'F-L',  type: 'foot',   wing: 'L', slot: 'P1', x: 160, y: 125, hp: 1 },
-      { key: 'F-CL', type: 'foot',   wing: 'L', slot: 'P2', x: 230, y: 125, hp: 1 },
-      { key: 'F-C',  type: 'foot',   wing: 'C', slot: 'P3', x: 300, y: 125, hp: 1 },
-      { key: 'F-CR', type: 'foot',   wing: 'R', slot: 'P4', x: 370, y: 125, hp: 1 },
-      { key: 'F-R',  type: 'foot',   wing: 'R', slot: 'P5', x: 440, y: 125, hp: 1 }
+      { key: 'H-CL', type: 'horse',  wing: 'C', slot: 'Q',  x: 200, y: 25,  hp: 2 },
+      { key: 'H-CR', type: 'horse',  wing: 'C', slot: 'N3', x: 400, y: 25,  hp: 2 },
+      { key: 'H-R',  type: 'horse',  wing: 'R', slot: 'N2', x: 500, y: 25,  hp: 2 },
+      { key: 'F-L',  type: 'foot',   wing: 'L', slot: 'P1', x: 150, y: 125, hp: 1 },
+      { key: 'F-CL', type: 'foot',   wing: 'L', slot: 'P2', x: 250, y: 125, hp: 1 },
+      { key: 'F-CR', type: 'foot',   wing: 'R', slot: 'P4', x: 350, y: 125, hp: 1 },
+      { key: 'F-R',  type: 'foot',   wing: 'R', slot: 'P5', x: 450, y: 125, hp: 1 }
     ],
     // art keys (assets/cut/<key>.webp) per culture; armies map to a culture. Riders: JP horse riders, IN elephant riders.
     CULTURE: { tokugawa: 'jp', maurya: 'in', china: 'cn' },
@@ -424,15 +440,17 @@
     ],
     CAMP:    { x: 300, y: 25 },
     // a bought figure stands at home (inside FIELD.band) on the first spot clear of the own figures by SPACING: at the start the
-    // three tile rows at the own edge are full, so first the free back corners beside the riders, then the front flanks, then
-    // the gaps just ahead of row 3 (free once the infantry march); a bought cannon takes a flank emplacement of row 3 first
-    SPAWN:   [[480, 20], [40, 20], [560, 20], [20, 160], [580, 160], [195, 160], [405, 160], [265, 160], [335, 160]],
-    EMPLACE: [[70, 125], [530, 125], [300, 160]],
-    SLOTS:   { foot: ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8'], horse: ['N1', 'N2', 'Q'], archer: ['R1', 'R2', 'R3', 'R4'], cannon: ['B1', 'B2'], gunner: ['P6', 'P7', 'P8'] },
+    // three tile rows at the own edge are full, so first the two back corners, then the gaps just ahead of row 3, then the
+    // front flanks; a bought cannon takes a flank emplacement of row 3 first
+    SPAWN:   [[20, 20], [580, 20], [100, 160], [500, 160], [200, 160], [400, 160], [300, 160], [20, 160], [580, 160]],
+    EMPLACE: [[50, 125], [550, 125], [300, 160]],
+    SLOTS:   { foot: ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8'], horse: ['N1', 'N2', 'Q', 'N3', 'N4'], archer: ['R1', 'R2', 'R3', 'R4'], cannon: ['B1', 'B2'], gunner: ['P6', 'P7', 'P8'] },
     // the AI (js/ai-treasure.js): the level table; BRAIN = the weights tools/treasure-sim.js tuned
-    AI:      { noise: { rookie: 0.25, veteran: 0.2, warlord: 0 }, attackP: { rookie: 0, veteran: 0.55, warlord: 0.45 },
-               fireP: { rookie: 0.6, veteran: 1, warlord: 1 }, carrierRisk: { rookie: 1, veteran: 0.4, warlord: 0.3 },
-               seqTop: { rookie: 0, veteran: 0, warlord: 3 }, assaultRound: { rookie: 99, veteran: 8, warlord: 7 } },
+    // ADDENDUM 19 retune (tools/treasure-sim.js): warlord noise 0 → 0.1 — with no jitter every warlord unit picks the very same
+    // objective and the army clumps; a little spread wins more (warlord v rookie 67 → 82 %, v veteran 37 → 51 % at 60 seeds)
+    AI:      { noise: { rookie: 0.25, veteran: 0.2, warlord: 0.1 }, attackP: { rookie: 0, veteran: 0.55, warlord: 0.45 },
+               fireP: { rookie: 0.4, veteran: 1, warlord: 1 }, carrierRisk: { rookie: 1, veteran: 0.4, warlord: 0.3 },
+               seqTop: { rookie: 0, veteran: 0, warlord: 3 }, assaultRound: { rookie: 99, veteran: 8, warlord: 11 } },
     UI:      { tokenPx: { foot: 44, horse: 52, archer: 44, cannon: 40, gunner: 40, camp: 64, gate: 36 }, hitPx: 48, dragPx: 8, dblMs: 300,
                holdMs: 200, pull: [20, 110], aimRange: [100, 666], aimDeg: 70, snap: 50, marchMs: 1200, aiMaxMs: 2500,
                idleHintMs: 5000, idleEveryMs: 7000, ghostTurns: 1, bubblesPerSideTurn: 1 }

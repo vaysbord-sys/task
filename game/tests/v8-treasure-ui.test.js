@@ -92,11 +92,11 @@ test('V8 UI 4: wing selection — no gunners, cannons only with the cannon filte
   assert.ok(!X.wingIds(rs, 'p1', 'C', 'all').ids.includes(h.id));
   h.gold = 0;
   // an enemy next to a unit: out of a plain march, in for an attack drag
-  const f = rs.units.find(u => u.side === 'p1' && u.type === 'foot' && u.wing === 'C');
+  const f = rs.units.find(u => u.side === 'p1' && u.type === 'foot' && u.wing === 'L');
   const e = rs.units.find(u => u.side === 'p2' && u.type === 'foot');
   e.x = f.x; e.y = f.y + 60;
   assert.equal(X.inContact(rs, f.id), true);
-  const plain = X.wingIds(rs, 'p1', 'C', 'all'), att = X.wingIds(rs, 'p1', 'C', 'all', true);
+  const plain = X.wingIds(rs, 'p1', 'L', 'all'), att = X.wingIds(rs, 'p1', 'L', 'all', true);
   assert.ok(!plain.ids.includes(f.id) && plain.contact >= 1); assert.ok(att.ids.includes(f.id));
 });
 
@@ -128,9 +128,9 @@ test('V8 UI 6: shop rows — a tap pays gold when it can, elixir when gold is sh
 test('V8 UI 7: fightView — both d20 faces and totals, the defender bonus includes the terrain; camp / gate ids map to display ids', () => {
   assert.equal(X.dispId('camp:p2'), 'p2:K');
   assert.equal(X.dispId('gate:big', 'p1'), 'gate:big:p1');
-  assert.equal(X.dispId('p1:F-C'), 'p1:F-C');
-  const e = { t: 'fight', id: 4, ply: 9, attSide: 'p1', defSide: 'p2', att: 'p1:F-C', def: 'p2:F-C', faces: [14, 6], totals: [16, 9], result: 'att', p: 0.62,
-    sides: { att: { bonus: 2, terrain: 0, roll: 14, total: 16 }, def: { bonus: 1, terrain: 2, roll: 6, total: 9 } }, killedDef: ['p2:F-C'], killedAtt: [], hitsDef: 1, hitsAtt: 0 };
+  assert.equal(X.dispId('p1:F-CR'), 'p1:F-CR');
+  const e = { t: 'fight', id: 4, ply: 9, attSide: 'p1', defSide: 'p2', att: 'p1:F-CR', def: 'p2:F-CR', faces: [14, 6], totals: [16, 9], result: 'att', p: 0.62,
+    sides: { att: { bonus: 2, terrain: 0, roll: 14, total: 16 }, def: { bonus: 1, terrain: 2, roll: 6, total: 9 } }, killedDef: ['p2:F-CR'], killedAtt: [], hitsDef: 1, hitsAtt: 0 };
   const v = X.fightView(e);
   assert.deepEqual(v.faces, [14, 6]); assert.deepEqual(v.totals, [16, 9]);
   assert.deepEqual(v.mods, { att: 2, def: 3 });
@@ -147,11 +147,11 @@ test('V8 UI 8: the ironic lines — each event maps to a line that exists in EN 
     [{ t: 'fire', hit: false, p: 80, cannon: 'p1:CN-L' }, {}, 'missHigh'],
     [{ t: 'fight', faces: [20, 3], att: 'a', def: 'b', attSide: 'p1', result: 'att' }, {}, 'nat20'],
     [{ t: 'fight', faces: [12, 9], att: 'a', def: 'b', attSide: 'p1', result: 'att', p: 0.3 }, {}, 'winLow'],
-    [{ t: 'cannonWreck', cannon: 'p2:CN-L' }, { speaker: 'p1:F-C' }, 'cannonWreck'],
-    [{ t: 'silenced', cannon: 'p2:CN-L' }, { speaker: 'p1:F-C' }, 'silenced'],
+    [{ t: 'cannonWreck', cannon: 'p2:CN-L' }, { speaker: 'p1:F-CR' }, 'cannonWreck'],
+    [{ t: 'silenced', cannon: 'p2:CN-L' }, { speaker: 'p1:F-CR' }, 'silenced'],
     [{ t: 'anchored', cannon: 'p2:CN-L' }, { speaker: 'p2:G-L1' }, 'anchored'],
     [{ t: 'wreck', crew: ['p1:x1', 'p1:x2', 'p1:x3', 'p1:x4'] }, {}, 'cartWreck'],
-    [{ t: 'capture', island: 'big', by: 'p1:H-C' }, {}, 'castleTaken'],
+    [{ t: 'capture', island: 'big', by: 'p1:H-CL' }, {}, 'castleTaken'],
     [{ t: 'campHit', side: 'p2' }, {}, 'campHit']
   ];
   for (const [e, ctx, ev] of cases) {
@@ -215,7 +215,7 @@ test('V8 UI 11: wiring — index.html loads the art + screen scripts and both CS
   assert.ok(!/(Clash Royale|Royale|Supercell)/i.test(js + css), 'no commercial game names');
 });
 
-test('V8 UI r3 / ADDENDUM 17: the start lineup IS the engine formation, drawn on the General line, marked home, no shields; a moved figure is drawn where it is', () => {
+test('V8 UI r3 / ADDENDUM 17-18: the start lineup IS the engine formation, drawn on the General line, marked home, no shields; a moved figure is drawn where it is', () => {
   const rs = mk(7), unitsOut = () => rs.units.map(u => ({ id: u.id, kind: 'unit', type: u.type, side: u.side, x: u.x, y: u.y, size: 60, o: { defend: true } }));
   // no remap table any more: x always stays the engine x; without the Generals' drawn spots y stays the engine y too
   assert.deepEqual(X.HOME, {});
@@ -226,15 +226,15 @@ test('V8 UI r3 / ADDENDUM 17: the start lineup IS the engine formation, drawn on
   out = unitsOut().concat([{ id: 'p1:K', kind: 'general', side: 'p1', x: 300, y: 38 }, { id: 'p2:K', kind: 'general', side: 'p2', x: 300, y: 920 }]);
   X.homeOut(out);
   const at = id => out.find(e => e.id === id);
-  ['H-L', 'H-C', 'H-R'].forEach(k => { assert.equal(at('p1:' + k).y, 38); assert.equal(at('p2:' + k).y, 920); });
-  assert.equal(at('p1:A-CL').y - at('p1:H-L').y, 50); assert.equal(at('p1:F-C').y - at('p1:A-CL').y, 50);
-  assert.equal(at('p2:H-L').y - at('p2:A-CL').y, 50); assert.equal(at('p2:A-CL').y - at('p2:F-C').y, 50);
+  ['H-L', 'H-CL', 'H-CR', 'H-R'].forEach(k => { assert.equal(at('p1:' + k).y, 38); assert.equal(at('p2:' + k).y, 920); });
+  assert.equal(at('p1:A-CL').y - at('p1:H-L').y, 50); assert.equal(at('p1:F-CR').y - at('p1:A-CL').y, 50);
+  assert.equal(at('p2:H-L').y - at('p2:A-CL').y, 50); assert.equal(at('p2:A-CL').y - at('p2:F-CR').y, 50);
   assert.equal(at('p1:G-L').x, at('p1:CN-L').x, 'the gunner is drawn straight behind its gun');
   assert.equal(at('p1:CN-L').y - at('p1:G-L').y, 50);
   // the engine state is untouched
-  assert.equal(TR.unit(rs, 'p1:F-C').x, 300); assert.equal(TR.unit(rs, 'p1:F-C').y, 125, 'engine lineup unchanged');
+  assert.equal(TR.unit(rs, 'p1:F-CR').x, 350); assert.equal(TR.unit(rs, 'p1:F-CR').y, 125, 'engine lineup unchanged');
   // a moved figure is drawn where it stands (no step, not home, keeps its shield)
-  const moved = [{ id: 'p1:F-C', kind: 'unit', type: 'foot', side: 'p1', x: 260, y: 400, size: 60, o: { defend: true } }, { id: 'p1:K', kind: 'general', side: 'p1', x: 300, y: 38 }];
+  const moved = [{ id: 'p1:F-CR', kind: 'unit', type: 'foot', side: 'p1', x: 260, y: 400, size: 60, o: { defend: true } }, { id: 'p1:K', kind: 'general', side: 'p1', x: 300, y: 38 }];
   X.homeOut(moved); assert.deepEqual([moved[0].x, moved[0].y], [260, 400]);
   assert.ok(!moved[0].home); assert.equal(moved[0].o.defend, true);
 });

@@ -10,9 +10,9 @@ const { TR, X, fresh, only, put, ok, why, pass, firstSeed } = require('./v8-trea
 
 function range(d) {
   const rs = fresh(1);
-  only(rs, ['p1:CN-L', 'p1:G-L1', 'p1:G-L2', 'p2:F-C']);
-  put(rs, 'p1:CN-L', 180, 50); put(rs, 'p2:F-C', 180, 50 + d); // x = 180: clear of every fort
-  return TR.shotOdds(rs, 'p1:CN-L', 'p2:F-C');
+  only(rs, ['p1:CN-L', 'p1:G-L1', 'p1:G-L2', 'p2:F-CR']);
+  put(rs, 'p1:CN-L', 180, 50); put(rs, 'p2:F-CR', 180, 50 + d); // x = 180: clear of every fort
+  return TR.shotOdds(rs, 'p1:CN-L', 'p2:F-CR');
 }
 test('the owner curve: 80 / 60 / 40 at 333 / 500 / 666, cap 80 closer, out of range past 666', () => {
   assert.equal(range(333).p, 80);
@@ -25,29 +25,29 @@ test('the owner curve: 80 / 60 / 40 at 333 / 500 / 666, cap 80 closer, out of ra
 
 test('mods: cover −15 (a gate, or a unit inside a fort), clamp 10–90', () => {
   const rs = fresh(2);
-  only(rs, ['p1:CN-L', 'p1:G-L', 'p2:F-C']);
+  only(rs, ['p1:CN-L', 'p1:G-L', 'p2:F-CR']);
   put(rs, 'p1:CN-L', 300, 300);
-  put(rs, 'p2:F-C', 300, 400); // 100 steps away, in the open: base 80, no mods
-  let so = TR.shotOdds(rs, 'p1:CN-L', 'p2:F-C');
+  put(rs, 'p2:F-CR', 300, 400); // 100 steps away, in the open: base 80, no mods
+  let so = TR.shotOdds(rs, 'p1:CN-L', 'p2:F-CR');
   assert.equal(so.cover, false); assert.equal(so.mods, 0); assert.equal(so.p, 80);
   const big = TR.island(rs, 'big');
   so = TR.shotOdds(rs, 'p1:CN-L', 'gate:big');
   assert.equal(so.cover, true); assert.equal(so.mods, X.CANNON.cover + (X.CANNON.guard || 0));
   assert.equal(so.p, Math.max(X.CANNON.min, Math.min(X.CANNON.cap, so.base + so.mods)));
-  big.owner = 'p2'; put(rs, 'p2:F-C', big.x, big.y);
-  so = TR.shotOdds(rs, 'p1:CN-L', 'p2:F-C');
+  big.owner = 'p2'; put(rs, 'p2:F-CR', big.x, big.y);
+  so = TR.shotOdds(rs, 'p1:CN-L', 'p2:F-CR');
   assert.equal(so.cover, true); // a unit standing inside a fort is under cover
 });
 
 test('archer ranged strike: weaker and shorter than the cannon, no cover maths, units only', () => {
   const rs = fresh(2);
-  only(rs, ['p1:A-L', 'p2:F-C']);
-  put(rs, 'p1:A-L', 300, 300); put(rs, 'p2:F-C', 300, 300 + 180);
-  const a = TR.shotOdds(rs, 'p1:A-L', 'p2:F-C');
+  only(rs, ['p1:A-L', 'p2:F-CR']);
+  put(rs, 'p1:A-L', 300, 300); put(rs, 'p2:F-CR', 300, 300 + 180);
+  const a = TR.shotOdds(rs, 'p1:A-L', 'p2:F-CR');
   assert.ok(a.inRange); assert.ok(a.p >= X.ARCHER.min && a.p <= X.ARCHER.cap);
   assert.ok(a.p < 80, 'weaker than the cannon curve'); assert.equal(a.cover, false);
-  put(rs, 'p2:F-C', 300, 300 + X.ARCHER.range + 20);
-  assert.equal(TR.shotOdds(rs, 'p1:A-L', 'p2:F-C').inRange, false, 'shorter range than the cannon');
+  put(rs, 'p2:F-CR', 300, 300 + X.ARCHER.range + 20);
+  assert.equal(TR.shotOdds(rs, 'p1:A-L', 'p2:F-CR').inRange, false, 'shorter range than the cannon');
   // an archer shoots units, never gates or the camp
   assert.equal(TR.canFire(rs, 'p1:A-L'), null);
   assert.equal(why(rs, { kind: 'fire', cannon: 'p1:A-L', target: 'gate:big' }), 'target');
@@ -73,8 +73,8 @@ test('fire targets: the gun and its gunner are separate targets', () => {
 
 test('reload: a cannon fires every other own turn; a fired cannon cannot move', () => {
   const rs = fresh(4);
-  put(rs, 'p2:F-C', 80, 400); // an enemy footman within the left cannon's range
-  ok(rs, { kind: 'fire', cannon: 'p1:CN-L', target: 'p2:F-C' });
+  put(rs, 'p2:F-CR', 80, 400); // an enemy footman within the left cannon's range
+  ok(rs, { kind: 'fire', cannon: 'p1:CN-L', target: 'p2:F-CR' });
   assert.equal(TR.canFire(rs, 'p1:CN-L'), 'reload');
   assert.equal(why(rs, { kind: 'order', ids: ['p1:CN-L'], to: { x: 80, y: 150 } }), 'fired');
   pass(rs);
@@ -134,9 +134,9 @@ test('the gun itself: HP.cannon hits (shots count) wreck it; its surviving gunne
 test('melee on a gun: the gun takes the hits first, its gunner defends it (and takes the overflow)', () => {
   const v = firstSeed(1, 120, s => {
     const rs = fresh(s); rs.manual = false; // let several riders mass on the gun for the test
-    only(rs, ['p1:H-L', 'p1:H-C', 'p1:H-R', 'p2:CN-L', 'p2:G-L']);
+    only(rs, ['p1:H-L', 'p1:H-CL', 'p1:H-R', 'p2:CN-L', 'p2:G-L']);
     closeGuns(rs);
-    put(rs, 'p1:H-L', 80, 540); put(rs, 'p1:H-C', 140, 520); put(rs, 'p1:H-R', 20, 520);
+    put(rs, 'p1:H-L', 80, 540); put(rs, 'p1:H-CL', 140, 520); put(rs, 'p1:H-R', 20, 520);
     const pv = TR.preview(rs, 'p1:H-L', 'p2:CN-L');
     assert.deepEqual(pv.joinD.slice().sort(), ['p2:G-L']);
     const ev = ok(rs, { kind: 'attack', id: 'p1:H-L', target: 'p2:CN-L' }).concat(ok(rs, { kind: 'endTurn' }));
@@ -168,18 +168,18 @@ test('re-crew: an own foot unit next to a cannon that lost its gunner takes the 
 
 test('cavalry > infantry: a rider charging foot in the open adds RIDER_VS_FOOT to its d20 total', () => {
   const rs = fresh(6); rs.manual = false;
-  only(rs, ['p1:H-L', 'p2:F-C']);
-  put(rs, 'p1:H-L', 300, 460); put(rs, 'p2:F-C', 300, 500);
-  const pv = TR.preview(rs, 'p1:H-L', 'p2:F-C');
+  only(rs, ['p1:H-L', 'p2:F-CR']);
+  put(rs, 'p1:H-L', 300, 460); put(rs, 'p2:F-CR', 300, 500);
+  const pv = TR.preview(rs, 'p1:H-L', 'p2:F-CR');
   assert.equal(pv.riderBonus, X.RIDER_VS_FOOT);
-  const ev = ok(rs, { kind: 'attack', id: 'p1:H-L', target: 'p2:F-C' }).concat(ok(rs, { kind: 'endTurn' }));
+  const ev = ok(rs, { kind: 'attack', id: 'p1:H-L', target: 'p2:F-CR' }).concat(ok(rs, { kind: 'endTurn' }));
   const f = ev.find(e => e.t === 'fight');
   assert.ok(f); assert.equal(f.riderBonus, X.RIDER_VS_FOOT);
   assert.equal(f.totals.att, f.faces[0] + f.bA + X.RIDER_VS_FOOT);
   // no edge vs a non-foot defender
-  const rs2 = fresh(6); rs2.manual = false; only(rs2, ['p1:H-L', 'p2:H-C']);
-  put(rs2, 'p1:H-L', 300, 460); put(rs2, 'p2:H-C', 300, 500);
-  assert.equal(TR.preview(rs2, 'p1:H-L', 'p2:H-C').riderBonus, 0);
+  const rs2 = fresh(6); rs2.manual = false; only(rs2, ['p1:H-L', 'p2:H-CL']);
+  put(rs2, 'p1:H-L', 300, 460); put(rs2, 'p2:H-CL', 300, 500);
+  assert.equal(TR.preview(rs2, 'p1:H-L', 'p2:H-CL').riderBonus, 0);
 });
 
 test('the Camp loses 1 to a cannon hit', () => {
@@ -191,8 +191,8 @@ test('the Camp loses 1 to a cannon hit', () => {
 
 test('rolls: the shot roll comes from the dice seed and ply, not from Math.random', () => {
   const a = fresh(9), b = fresh(9);
-  put(a, 'p2:F-C', 80, 400); put(b, 'p2:F-C', 80, 400);
-  const ea = ok(a, { kind: 'fire', cannon: 'p1:CN-L', target: 'p2:F-C' }).find(e => e.t === 'fire');
-  const eb = ok(b, { kind: 'fire', cannon: 'p1:CN-L', target: 'p2:F-C' }).find(e => e.t === 'fire');
+  put(a, 'p2:F-CR', 80, 400); put(b, 'p2:F-CR', 80, 400);
+  const ea = ok(a, { kind: 'fire', cannon: 'p1:CN-L', target: 'p2:F-CR' }).find(e => e.t === 'fire');
+  const eb = ok(b, { kind: 'fire', cannon: 'p1:CN-L', target: 'p2:F-CR' }).find(e => e.t === 'fire');
   assert.deepEqual(ea, eb);
 });

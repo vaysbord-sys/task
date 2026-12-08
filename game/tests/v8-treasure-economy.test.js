@@ -43,7 +43,7 @@ test('a killed carrier drops a sack; the other side picks it up', () => {
   let done = null;
   for (let s = 1; s < 80 && !done; s++) {
     const r = fresh(s);
-    only(r, ['p1:F-L', 'p2:F-R', 'p2:CN-L', 'p2:G-L']);
+    only(r, ['p1:F-L', 'p1:A-R', 'p2:F-R', 'p2:CN-L', 'p2:G-L']);   // (p1:A-R stays home: a wiped-out side would end the match)
     put(r, 'p1:F-L', 180, 500); TR.unit(r, 'p1:F-L').gold = 1;
     const c = TR.unit(r, 'p2:CN-L'); c.x = 180; c.y = 700;
     c.gunners.forEach((g, i) => { const u = TR.unit(r, g), sp = TR.gunnerSpot(c, i); u.x = sp.x; u.y = sp.y; });
