@@ -8,25 +8,29 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { TR, X, fresh, only, put, ok, why, pass } = require('./v8-treasure-helpers.js');
 
-test('lineup (ADDENDUM 18): one figure = one unit — 2 cannons (1 gunner each), 4 archers, 4 riders, 4 infantry a side; p2 mirrored', () => {
+test('lineup (ADDENDUM 18 + 20): one figure = one unit — 2 cannons (1 gunner each), 4 archers, 4 riders, 4 infantry, START.grenadier (2) grenadiers a side; p2 mirrored', () => {
   const rs = fresh(1);
   for (const s of ['p1', 'p2']) {
     const us = TR.unitsOf(rs, s);
     const by = t => us.filter(u => u.type === t);
-    assert.equal(us.length, 16);
+    assert.equal(X.START.grenadier, 2);
+    assert.equal(us.length, 16 + X.START.grenadier);
     assert.equal(by('cannon').length, 2);
     assert.equal(by('gunner').length, 2);
     assert.equal(by('cart').length, 0, 'no carts');
     assert.equal(by('archer').length, 4);
     assert.equal(by('horse').length, 4);
     assert.equal(by('foot').length, 4);
-    assert.equal(us.filter(TR.mobile).length, 12);
+    assert.equal(by('grenadier').length, X.START.grenadier);
+    assert.equal(us.filter(TR.mobile).length, 14);
     assert.equal(X.CAPS.units - us.filter(TR.mobile).length, 2, 'room under the unit cap for 2 buys');
     us.forEach(u => assert.equal(u.placed, undefined, 'a normal start has no placed flag'));
-    by('foot').forEach(u => { assert.equal(u.hp, X.HP.foot); assert.equal(u.hp, 1); assert.equal(TR.men(u), 1); });
-    by('archer').forEach(u => { assert.equal(u.hp, X.HP.archer); assert.equal(u.hp, 1); assert.equal(TR.men(u), 1); });
-    by('horse').forEach(u => { assert.equal(u.hp, X.HP.rider); assert.equal(u.hp, 2); assert.equal(TR.men(u), 1); });
-    by('gunner').forEach(u => { assert.equal(u.hp, 1); assert.ok(TR.unit(rs, u.cannon).gunners.indexOf(u.id) >= 0); });
+    // ADDENDUM 20: every figure has 100 HP points; the weapon decides the share a hit takes (X.DAMAGE)
+    by('foot').forEach(u => { assert.equal(u.hp, X.HP.foot); assert.equal(u.hp, 100); assert.equal(TR.men(u), 1); });
+    by('archer').forEach(u => { assert.equal(u.hp, X.HP.archer); assert.equal(u.hp, 100); assert.equal(TR.men(u), 1); });
+    by('horse').forEach(u => { assert.equal(u.hp, X.HP.rider); assert.equal(u.hp, 100); assert.equal(TR.men(u), 1); });
+    by('grenadier').forEach(u => { assert.equal(u.hp, X.HP.grenadier); assert.equal(u.hp, 100); assert.equal(TR.men(u), 1); });
+    by('gunner').forEach(u => { assert.equal(u.hp, X.HP.gunner); assert.ok(TR.unit(rs, u.cannon).gunners.indexOf(u.id) >= 0); });
     const sgn = s === 'p1' ? 1 : -1, back = s === 'p1' ? 0 : X.FIELD.h;
     by('cannon').forEach(c => {
       assert.equal(c.hp, X.HP.cannon);
@@ -40,20 +44,23 @@ test('lineup (ADDENDUM 18): one figure = one unit — 2 cannons (1 gunner each),
     // a chess formation on the 50 x 50 tiles: centres x = 50k, rows counted from the own edge (25 / 75 / 125)
     us.forEach(u => assert.equal(u.x % 50, 0, u.id + ' on a tile column'));
     const row = n => us.filter(u => u.y === back + sgn * (n * 50 - 25)).sort((a, b) => a.x - b.x);
-    assert.equal(row(1).length + row(2).length + row(3).length, 16, 'every figure stands on a tile-row centre of rows 1–3');
+    assert.equal(row(1).length + row(2).length + row(3).length, us.length, 'every figure stands on a tile-row centre of rows 1–3');
     // row 1: horses 100 · 200 | the General 300 | 400 · 500 (symmetric now)
     assert.deepEqual(row(1).map(u => u.x), [100, 200, 400, 500]);
     assert.ok(row(1).every(u => u.type === 'horse'));
     assert.equal(rs.camps[s].y, back + sgn * 25); assert.equal(rs.camps[s].x, 300);
     // row 2: gunner 50 · archers 150 250 350 450 · gunner 550
     assert.deepEqual(row(2).map(u => u.type + u.x), ['gunner50', 'archer150', 'archer250', 'archer350', 'archer450', 'gunner550']);
-    // row 3: cannon 50 · foot 150 250 350 450 · cannon 550 (archers and infantry share columns)
-    assert.deepEqual(row(3).map(u => u.type + u.x), ['cannon50', 'foot150', 'foot250', 'foot350', 'foot450', 'cannon550']);
+    // row 3: cannon 50 · foot 150 · grenadier 200 · foot 250 350 · grenadier 400 · foot 450 · cannon 550 (archers and infantry share columns)
+    assert.deepEqual(row(3).map(u => u.type + u.x), ['cannon50', 'foot150', 'grenadier200', 'foot250', 'foot350', 'grenadier400', 'foot450', 'cannon550']);
     us.forEach(u => assert.ok(sgn * (u.y - back) <= 150, u.id + ' within 3 rows of the own edge'));
     // left / right symmetric, every type
     us.forEach(u => assert.ok(us.some(o => o.type === u.type && o.y === u.y && o.x === 600 - u.x), u.id + ' has a mirror twin'));
   }
+  let gi = 0;
   X.LINEUP.forEach(row => {
+    // ADDENDUM 20: only the first START.grenadier grenadier rows are fielded (the rest are spare cells for a larger START)
+    if (row.type === 'grenadier' && gi++ >= X.START.grenadier) { assert.equal(TR.unit(rs, 'p1:' + row.key), null); return; }
     const a = TR.unit(rs, 'p1:' + row.key), b = TR.unit(rs, 'p2:' + row.key);
     assert.equal(a.x, row.x); assert.equal(a.y, row.y);
     assert.equal(b.x, row.x); assert.equal(b.y, X.FIELD.h - row.y);
@@ -160,10 +167,10 @@ test('rejects: every why the engine can give', () => {
   ['budget', 'crew', 'elixir'].forEach(w => assert.ok(TR.WHYS.indexOf(w) >= 0));
 });
 
-test('manual action budget: move 1 rider, 2 infantry, 1 archer per turn; over-budget is rejected; stop frees it; cannons never move', () => {
+test('manual action budget: move 2 riders, 2 infantry, 1 archer per turn; over-budget is rejected; stop frees it; cannons never move', () => {
   const rs = fresh(37);
   const b0 = TR.budget(rs, 'p1');
-  assert.deepEqual([b0.move.horse.cap, b0.move.foot.cap, b0.move.archer.cap], [1, 2, 1]);
+  assert.deepEqual([b0.move.horse.cap, b0.move.foot.cap, b0.move.archer.cap], [2, 2, 1]); // ADDENDUM 20 judge: horse 1 → 2
   assert.deepEqual(b0.fire, { cannon: 1, archer: 1 });
   // two infantry are fine; a third is over budget
   ok(rs, { kind: 'order', ids: ['p1:F-L'], to: { x: 90, y: 300 } });
@@ -173,9 +180,10 @@ test('manual action budget: move 1 rider, 2 infantry, 1 archer per turn; over-bu
   assert.equal(TR.canAct(rs, 'p1:F-CR'), false);
   assert.equal(TR.canAct(rs, 'p1:F-L'), true, 're-ordering an already-moved unit is free');
   ok(rs, { kind: 'order', ids: ['p1:F-L'], to: { x: 95, y: 320 } }); // re-order: still free
-  // one rider, one archer
+  // two riders, one archer
   ok(rs, { kind: 'order', ids: ['p1:H-L'], to: { x: 120, y: 300 } });
-  assert.equal(why(rs, { kind: 'order', ids: ['p1:H-CL'], to: { x: 300, y: 300 } }), 'budget');
+  ok(rs, { kind: 'order', ids: ['p1:H-CL'], to: { x: 300, y: 300 } });
+  assert.equal(why(rs, { kind: 'order', ids: ['p1:H-CR'], to: { x: 420, y: 300 } }), 'budget');
   ok(rs, { kind: 'order', ids: ['p1:A-L'], to: { x: 210, y: 300 } });
   assert.equal(why(rs, { kind: 'order', ids: ['p1:A-R'], to: { x: 390, y: 300 } }), 'budget');
   // stop frees the budget again
@@ -298,7 +306,7 @@ test('the General falls to a cannon shot (ADDENDUM 19): NOT over — a third rou
     rs.round = 3;
     const ev = ok(rs, { kind: 'fire', cannon: 'p1:CN-L', target: 'camp:p2' });
     const f = ev.find(e => e.t === 'fire');
-    assert.equal(f.p, 80);
+    assert.equal(f.p, TR.curveAt(X.CANNON.CURVE, f.d), 'ADDENDUM 20: the distance curve (175 steps: about half)');
     if (f.hit) { done = rs; evs = ev; }
   }
   assert.ok(done);
@@ -306,10 +314,11 @@ test('the General falls to a cannon shot (ADDENDUM 19): NOT over — a third rou
   assert.equal(done.camps.p2.hp, 0); assert.equal(done.camps.p2.fallen, true);
   const gf = evs.find(e => e.t === 'generalFall'), ro = evs.find(e => e.t === 'routed');
   assert.equal(gf.side, 'p2'); assert.equal(gf.by, 'p1');
-  assert.equal(gf.ids.length, Math.ceil(16 / X.MORALE.rout), 'a third (rounded up) of the 16 written off');
+  const n0 = 16 + X.START.grenadier;
+  assert.equal(gf.ids.length, Math.ceil(n0 / X.MORALE.rout), 'a third (rounded up) of the ' + n0 + ' written off');
   assert.deepEqual(ro.ids, gf.ids); assert.equal(ro.cause, 'general');
   gf.ids.forEach(id => assert.equal(TR.unit(done, id), null, id + ' gone'));
-  assert.equal(TR.unitsOf(done, 'p2').length, 16 - gf.ids.length);
+  assert.equal(TR.unitsOf(done, 'p2').length, n0 - gf.ids.length);
   assert.equal(done.stats.p1.general, 1);
   assert.equal(TR.score(done, 'p1').points.general, X.SCORE.general);
   // the Camp can no longer be attacked or shot
@@ -337,7 +346,7 @@ test('the General\'s fall: the rearmost go first, a cannon with its gunner, neve
   assert.deepEqual(TR._.generalFall(r2, 'p2', 'p1', null, []), []);
   assert.ok(TR.unit(r2, 'p2:F-L'));
   // morale: the shot odds of a broken side drop by MORALE.shot; the fight preview counts MORALE.fight
-  const r3 = fresh(23); put(r3, 'p2:CN-L', 300, 600); r3.round = 3; r3.side = 'p2';
+  const r3 = fresh(23); put(r3, 'p2:CN-L', 150, 600); r3.round = 3; r3.side = 'p2'; // x 150: a clear line past the west fort
   const p0 = TR.shotOdds(r3, 'p2:CN-L', 'p1:F-L').p;
   r3.camps.p2.fallen = true; r3.camps.p2.hp = 0;
   const p1 = TR.shotOdds(r3, 'p2:CN-L', 'p1:F-L');
@@ -356,6 +365,7 @@ test('wipe-out (ADDENDUM 19): the last enemy troop destroyed → an immediate wi
     const rs = fresh(s);
     only(rs, ['p1:CN-L', 'p1:G-L', 'p2:F-L']);
     put(rs, 'p2:F-L', 50, 400); rs.round = 3;
+    TR.unit(rs, 'p2:F-L').hp = TR.dmgPts('cannon', 'foot'); // ADDENDUM 20: already wounded — one more ball fells him
     const ev = ok(rs, { kind: 'fire', cannon: 'p1:CN-L', target: 'p2:F-L' });
     if (ev.find(e => e.t === 'fire').hit) done = { rs, ev };
   }
@@ -421,7 +431,7 @@ test('walls and drums: sudden death at TURNS.sudden, drums at LIMIT − 2', () =
 test('queries: shop (both currencies), targetsFor, pseudo, shim, result, value, unitsOf', () => {
   const rs = fresh(18);
   const shop = TR.shop(rs, 'p1');
-  assert.deepEqual(shop.map(r => r.unit).sort(), ['archer', 'cannon', 'foot', 'horse']);
+  assert.deepEqual(shop.map(r => r.unit).sort(), ['archer', 'cannon', 'foot', 'grenadier', 'horse']);
   shop.forEach(r => { assert.equal(r.price, X.PRICE[r.unit]); assert.equal(r.priceElixir, X.PRICE_ELIXIR[r.unit]); });
   assert.equal(shop.find(r => r.unit === 'foot').why, null);
   assert.equal(shop.find(r => r.unit === 'cannon').why, 'gold');
@@ -431,7 +441,7 @@ test('queries: shop (both currencies), targetsFor, pseudo, shim, result, value, 
   assert.ok(ts.some(t => t.target === 'camp:p2' && t.reachable === false));
   assert.equal(TR.pseudo(rs, 'p1:K').general, true);
   assert.equal(TR.pseudo(rs, 'gate:big:p1').guards, 0, 'castles are unguarded');
-  assert.equal(TR.shim(rs).board.length, 34); // 16 units a side + 2 camps
+  assert.equal(TR.shim(rs).board.length, 2 * (16 + X.START.grenadier) + 2); // 18 units a side + 2 camps
   assert.equal(TR.result(rs), null);
   assert.equal(TR.value(rs, 'p1'), TR.value(rs, 'p2'));
   assert.deepEqual(TR.CANNON_STATES, ['ready', 'silenced']);

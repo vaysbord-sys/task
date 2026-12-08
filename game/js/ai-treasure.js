@@ -39,16 +39,25 @@
   /** brain weights (tuned with tools/treasure-sim.js); BRAIN in the knobs overrides them */
   var W0 = {
     stage: 105, lateral: 40, vOwn: 1.15, vFoot: 1, vRider: 1.5, vCrew: 1.2, goldWin: 0.9, castle: 6, islandMin: 1,
-    campHit: 3.5, campLow: 1, defendR: 110, assaultValue: 1.3, interceptTurns: 1, minEv: 0.5, holdBig: 1, screenR: 260,
+    campHit: 3.5, campLow: 1, defendR: 110, assaultValue: 99, interceptTurns: 1, minEv: 0.5, holdBig: 1, screenR: 260,
     assaultRound: { rookie: 99, veteran: 15, warlord: 14 }, gateWin: { rookie: 0, veteran: 0.5, warlord: 0.48 },
-    reserveDefend: 0, raidPower: 6, goldDone: 8, stageCamp: 75, rallyBack: 240, rallyR: 70, stormPower: 0, holdWin: 0.72,
+    // ADDENDUM 20: goldDone 8 → −1 and assaultValue 1.3 → 99 — the early march on the Camp lost games (see AI.assaultRound)
+    reserveDefend: 0, raidPower: 6, goldDone: -1, stageCamp: 75, rallyBack: 240, rallyR: 70, stormPower: 0, holdWin: 0.72,
     // ADDENDUM 19 retune: every kill now scores (2 points + its bounty) and a shot costs nothing, so veteran / warlord fire at
     // almost any target in range (shotMin 0.85 → 0.1; a foot kill is worth a full hit, a rider hit half a kill) and keep buying
     // archers (archerKeep 2 → 6) — before, the rookie (who always shoots) out-scored them on kills
     cannonUntil: 0, shotMin: 0.1, footShot: 1.1, cartShot: 1, horseShot: 0.8, gateShot: 1.5, gateKeep: 1, cartGold: 6, defendRW: 340, reserveDefendW: 1,
     gunnerShot: 1.2, silence: 2, elixirKeep: { veteran: 4 }, recrewTurns: 2, cannonHit: 3, cannonShot: 1.4, bold: { warlord: 0.12 }, boldCamp: { veteran: 0.05, warlord: 0.15 },
-    archerKeep: 6, archerShot: 0.8, strikeShot: 0.25,
-    campWin: { rookie: 0, veteran: 0.5, warlord: 0.48 }, despWin: 0.25, despRounds: 4, castleLate: 4, castleLateV: 12
+    // ADDENDUM 20: archerKeep 6 → 2 — an arrow now takes half a footman (DAMAGE.archer), six archers were six weak swords
+    archerKeep: 2, archerShot: 0.8, strikeShot: 0.25,
+    campWin: { rookie: 0, veteran: 0.5, warlord: 0.48 }, despWin: 0.25, despRounds: 4, castleLate: 4, castleLateV: 12,
+    // ADDENDUM 20: vGren = value of one melee hit on a grenadier (2 hits fell it, like a rider); grenShot = value of a shot that
+    // would fell a grenadier (scaled by the share of its HP a hit takes, like every shot); grenKeep = buy a grenadier (gold) while
+    // fewer than this many stand and the foe's melee force is at least grenNeed × ours (checked before archers); fortShot = value of one cannon hit on an enemy-owned fort (0 = never
+    // shoot forts on purpose, a blocked line is then never taken either); fortHeld = × when enemy troops shelter in it;
+    // heavyBuy = with nothing else to buy, a grenadier instead of a rider while fewer than this many stand (0 = off). Play-tests:
+    // with 0 a foot-only / grenadier-only buyer beat the veteran (50 / 61 %) — riders (power 1 at a gate) were the wrong buy
+    vGren: 1.5, grenShot: 1.2, grenKeep: 2, grenNeed: 1.1, heavyBuy: 3, fortShot: 0.12, fortHeld: 2.5
   };
   /** a weight that may be given per level ({ rookie, veteran, warlord }) or as one number */
   function lv(v, level) { return v && typeof v === 'object' ? (v[level] || 0) : (v || 0); }
@@ -68,7 +77,9 @@
     rs.sacks.forEach(function (s) { g += s.gold; });
     return g;
   }
-  function vPerHit(u, w) { return u.type === 'horse' ? w.vRider : u.type === 'cart' ? w.vCrew : w.vFoot; }
+  function vPerHit(u, w) { return u.type === 'horse' ? w.vRider : u.type === 'grenadier' ? w.vGren : u.type === 'cart' ? w.vCrew : w.vFoot; }
+  /** melee hits the enemy General has taken (ADDENDUM 20: his HP in points / the melee damage per hit) */
+  function campHitsTaken(cp) { return (TR().hpMax('general') - cp.hp) / TR().dmgPts('melee', 'general'); }
   /** is this gunner the last one of its cannon (its death silences the gun)? */
   function lastGunner(rs, g) { return g && g.type === 'gunner' && TR().gunnersOf(rs, g.cannon).length <= 1; }
   function islandValue(isl, w) { return Math.max(w.islandMin, isl.gold + (isl.id === 'big' ? w.castle : 0)); }
@@ -99,7 +110,7 @@
       vDef = islandValue(isl, w) / Math.max(1, g) * 0.6 + 0.4;
     } else {
       var cp = rs.camps[other(side)];
-      vDef = w.campHit + w.campLow * (K().HP.camp - cp.hp);
+      vDef = w.campHit + w.campLow * campHitsTaken(cp);
     }
     var ev = pv.hitsDef * vDef + pv.win * winB - pv.hitsAtt * w.vOwn * vPerHit(u, w);
     var ok;
@@ -169,7 +180,8 @@
     // 3. shots (a target gets at most as many shots as it has hits left, so no later shot or attack finds it gone)
     var shotT = shots(sim, side, level, strikes, rnd);
     var risky = {};
-    shotT.list.forEach(function (s) { push({ kind: 'fire', cannon: s.cannon, target: s.target }); });
+    // ADDENDUM 20: each shot's power-meter release quality q is drawn from the level's AI.aim range
+    shotT.list.forEach(function (s) { push({ kind: 'fire', cannon: s.cannon, target: s.target, q: aimQ(level, rnd) }); });
     Object.keys(shotT.rem).forEach(function (t) { if (shotT.rem[t] <= 0) risky[t] = 1; });
     shotT.holders.forEach(function (id) { risky[id] = 1; });
     // 4. attacks (with the joiners the odds need held in place), then orders for everyone else
@@ -192,6 +204,11 @@
     return out;
   }
 
+  /** a release quality q for one shot: uniform in AI.aim[level] = [lo, hi] (rounded to 0.01 so logs stay readable) */
+  function aimQ(level, rnd) {
+    var r = (AI().aim || {})[level] || [0.5, 0.5], v = r[0] + (r[1] - r[0]) * rnd();
+    return Math.round(Math.max(0, Math.min(1, v)) * 100) / 100;
+  }
   /** the fewest joiners (strongest first) that bring the attack to comfortable odds; the others may march on */
   function holdSet(rs, side, level, s) {
     var att = TR().unit(rs, s.id), T = TR()._.parseTarget(rs, s.target);
@@ -244,6 +261,10 @@
     var foeCarry = theirs.some(function (u) { return u.gold > 0; });
     var cannons = mine.filter(function (u) { return u.type === 'cannon'; }).length;
     var archers = function () { return TR().unitsOf(rs, side).filter(function (u) { return u.type === 'archer'; }).length; };
+    var grens = function () { return TR().unitsOf(rs, side).filter(function (u) { return u.type === 'grenadier'; }).length; };
+    /** the side's melee force: the sum of its mobile units' open-ground power (ADDENDUM 20: grenadiers are bought when the foe's is
+     *  at least grenNeed × ours) */
+    var meleeF = function (s2) { var f = 0; TR().unitsOf(rs, s2).forEach(function (u) { if (TR().mobile(u)) f += TR().power(u, true); }); return f; };
     var danger = theirs.some(function (u) { return TR().mobile(u) && dist(u, rs.camps[side]) < (level === 'warlord' ? w.defendRW : w.defendR) + 50; });
     // elixir first (it only trickles in, and the unit cap would waste it): a rider (a footman when the Camp is in danger) once it
     // can, keeping elixirKeep in reserve
@@ -259,9 +280,11 @@
       var pick;
       if (danger) pick = 'foot';
       else if (riders > 5 && mine.filter(function (u) { return u.type === 'foot'; }).length < 4) pick = 'foot';
+      else if (P.grenadier && grens() < w.grenKeep && purse() >= P.grenadier && meleeF(foe) >= w.grenNeed * meleeF(side)) pick = 'grenadier'; // ADDENDUM 20: heavy melee when out-muscled
       else if (archers() < w.archerKeep && purse() >= P.archer) pick = 'archer'; // keep a couple of archers for ranged support
       else if (foeCarry && purse() >= P.horse) pick = 'horse';                   // a rider to chase an enemy carrier
       else if (purse() >= P.cannon && cannons < 3 && rs.round <= w.cannonUntil) pick = 'cannon';
+      else if (w.heavyBuy && P.grenadier && purse() >= P.grenadier && grens() < w.heavyBuy) pick = 'grenadier'; // ADDENDUM 20
       else if (purse() >= P.horse) pick = 'horse';
       else pick = 'foot';
       if (!push({ kind: 'buy', unit: pick, pay: 'gold' })) {
@@ -347,15 +370,33 @@
   }
 
   // ---------------------------------------------------------------- cannon shots
+  /** what is left of a fire target, in HP points (ADDENDUM 20; guards: their count, a held gate: its holders' HP, a fort: its
+   *  structural hits) */
   function hitsLeft(rs, side, t) {
     var u = TR().unit(rs, t);
     if (u) return u.hp;
+    if (t.indexOf('fort:') === 0) { var fi = TR().island(rs, t.slice(5)); return fi && !fi.rubble ? fi.hp : 0; }
     if (t.indexOf('gate:') === 0) {
       var isl = TR().island(rs, t.slice(5));
       if (isl.owner === 'npc') return isl.guards[side];
       var n = 0; TR()._.holders(rs, isl, isl.owner).forEach(function (h) { n += h.hp; }); return n;
     }
     return rs.camps[other(side)].hp;
+  }
+  /** HP points one hit of weapon c takes from target t (ADDENDUM 20; shelter in a standing fort halves a cannonball) */
+  function shotPts(rs, side, c, t) {
+    var by = c.type === 'archer' ? 'archer' : 'cannon', u = TR().unit(rs, t);
+    if (t.indexOf('fort:') === 0) return 1;
+    if (t.indexOf('camp:') === 0) return TR().dmgPts(by, 'general');
+    if (!u && t.indexOf('gate:') === 0) {
+      // a held gate: the ball strikes its first holder (an NPC guard stack loses 1)
+      var gi = TR().island(rs, t.slice(5)), hs = gi && gi.owner !== 'npc' ? TR()._.holders(rs, gi, gi.owner) : [];
+      u = hs[0] || null;
+    }
+    if (!u) return 1;
+    var pts = TR().dmgPts(by, u.type), isl = TR().islandAt(rs, u), F = K().FORTS || {};
+    if (by === 'cannon' && isl && !isl.rubble && F.shelter != null) pts = Math.max(1, Math.round(pts * F.shelter / 100));
+    return pts;
   }
   function shots(rs, side, level, strikes, rnd) {
     var A = AI(), w = W(), out = [], rem = {}, held = [], shotUnits = {};
@@ -367,6 +408,13 @@
     var struck = {}; strikes.forEach(function (s) { struck[s.target] = 1; });
     var raid = {};
     rs.islands.forEach(function (isl) { if (isl.owner !== side && (isl.gold > 0 || isl.id === 'big')) raid[isl.id] = 1; });
+    /** value of one cannon hit on fort `isl` (ADDENDUM 20): only an ENEMY-owned fort (an own or neutral fort is never worth
+     *  a ball on purpose — play-tests had veteran guns pounding neutral walls from round 1); more while enemy troops shelter in it */
+    function fortV(isl) {
+      if (!isl || isl.rubble || isl.owner === side || isl.owner === 'npc' || !isl.owner || !(w.fortShot > 0)) return 0;
+      var held2 = TR()._.holders(rs, isl, isl.owner).length > 0;
+      return w.fortShot * (held2 ? w.fortHeld : 1) * (1 + (isl.hpMax - isl.hp) / Math.max(1, isl.hpMax));
+    }
     cannons.forEach(function (c) {
       if (level === 'rookie' && rnd() >= A.fireP.rookie) return;
       var ts = TR().fireTargets(rs, c.id).filter(function (t) {
@@ -383,25 +431,39 @@
       var best = null, bv = -1;
       ts.forEach(function (t) {
         var v;
-        if (level === 'rookie') v = 1000 - t.d;
+        if (t.blocked) {
+          // ADDENDUM 15/20: the line is blocked — the ball will hit that fort for sure; only worth it when the fort is
+          v = fortV(TR().island(rs, t.blocked));
+          if (level === 'rookie' && v <= 0) return;
+          if (v <= 0) return;
+        } else if (t.target.indexOf('fort:') === 0) {
+          v = fortV(TR().island(rs, t.target.slice(5))) * t.p / 100;
+          if (level === 'rookie') return;
+        } else if (level === 'rookie') v = 1000 - t.d;
         else {
           var u = TR().unit(rs, t.target);
           if (u) {
-            v = u.type === 'cart' ? w.cartShot : u.type === 'horse' ? w.horseShot :
-              u.type === 'cannon' ? (TR().cannonState(rs, u) === 'silenced' ? 0.3 : w.cannonShot * (u.hp <= 1 ? 2 : 1)) :
+            v = u.type === 'cart' ? w.cartShot : u.type === 'horse' ? w.horseShot : u.type === 'grenadier' ? w.grenShot :
+              u.type === 'cannon' ? (TR().cannonState(rs, u) === 'silenced' ? 0.3 : w.cannonShot * (u.hp <= shotPts(rs, side, c, t.target) ? 2 : 1)) :
               u.type === 'gunner' ? w.gunnerShot + (lastGunner(rs, u) ? w.silence : 0) : w.footShot;
+            // ADDENDUM 20: a hit takes only a share of the HP — worth that share of a kill (a wounded target is a better shot)
+            if (u.type !== 'cannon') v *= Math.min(1, shotPts(rs, side, c, t.target) / Math.max(1, rem[t.target]));
             if (u.gold > 0) v += u.gold * 0.5;
-            if (focus[t.target] && rem[t.target] > 1) v += 2;
-            if (struck[t.target] && rem[t.target] <= 1) v *= w.strikeShot;
+            if (focus[t.target] && rem[t.target] > shotPts(rs, side, c, t.target)) v += 2;
+            if (struck[t.target] && rem[t.target] <= shotPts(rs, side, c, t.target)) v *= w.strikeShot;
+            // ADDENDUM 20: a shot that could fell this turn's melee target would cancel that fight (the strike turns risky and
+            // is dropped) — and with HP a shot rarely fells anything, so the fight is worth more: veteran / warlord hold fire
+            if (struck[t.target] && rem[t.target] <= shotPts(rs, side, c, t.target) && !(w.strikeShot > 0.99)) v = -1;
           } else if (t.target.indexOf('gate:') === 0) v = raid[t.target.slice(5)] ? w.gateShot : 1;
           else v = 3;
           v *= t.p / 100;
         }
         if (v > bv + 1e-9) { bv = v; best = t; }
       });
-      if (!best || (level !== 'rookie' && bv < W().shotMin)) return;
+      if (!best || (level !== 'rookie' && bv < W().shotMin && !best.blocked && best.target.indexOf('fort:') !== 0)) return;
+      if (!best || (level !== 'rookie' && (best.blocked || best.target.indexOf('fort:') === 0) && bv < W().shotMin * 0.5)) return;
       out.push({ cannon: c.id, target: best.target });
-      rem[best.target]--;
+      if (!best.blocked) rem[best.target] -= shotPts(rs, side, c, best.target);
       if (TR().unit(rs, best.target)) shotUnits[best.target] = 1;
       if (best.target.indexOf('gate:') === 0) {
         var isl = TR().island(rs, best.target.slice(5));
@@ -505,8 +567,8 @@
       // gather at a rally point short of the enemy Camp, storm once enough power stands at or beyond it
       var rallyY = foeCamp.y - fwd(side) * w.rallyBack, near = 0;
       rs.units.forEach(function (u) { if (u.side === side && TR().mobile(u) && !TR().carrying(u) && fwd(side) * (u.y - rallyY) >= -w.rallyR) near += TR().power(u, false); });
-      storm = near >= w.stormPower || rs.round >= endRound() - 3 || foeCamp.hp <= 2;
-      if (storm) objectives.push({ kind: 'camp', id: 'camp', tp: foeCamp, v: 14 + (X.HP.camp - foeCamp.hp) * 2 });
+      storm = near >= w.stormPower || rs.round >= endRound() - 3 || foeCamp.hp <= 2 * TR().dmgPts('melee', 'general');
+      if (storm) objectives.push({ kind: 'camp', id: 'camp', tp: foeCamp, v: 14 + campHitsTaken(foeCamp) * 2 });
       else objectives.push({ kind: 'rally', id: 'rally', tp: pt(foeCamp.x, rallyY), v: 14 });
     }
     if (!objectives.length) objectives.push({ kind: 'hold', id: 'big', tp: big.gates[side], v: 3 });
@@ -566,17 +628,25 @@
    *   archerScreen  archers in the front row, the infantry behind them, horses on the King's row
    *   refusedLeft   the left held back by both cannons (row 2) behind an archer screen; infantry and cavalry massed right
    *   refusedRight  the mirror of refusedLeft
+   * ADDENDUM 20: every template also lists grenadier cells — a preference list of 5 (the first START.grenadier are used; the
+   * classic / archer screen put them in the infantry row between the footmen, the hooks next to the massed wing, the refused
+   * flanks with the massed wing). A taken or missing cell falls back to the nearest free cell like any other unit.
    * chooseTemplate(rs, side, level) → name, deterministic from rs.aiSeed + side + level (never the dice seed): rookie mostly
    * classic; veteran / warlord a weighted spread, and a little counter-aware when the opponent's placement is already known
    * (enemy mobile troops massed on one side → refuse that flank; massed in the centre → archer screen). The UI calls it
    * before the player is done, so the counter only fires when ≥ 6 enemy mobile units already stand on the field. */
   var TEMPLATE_NAMES = ['classic', 'leftHook', 'rightHook', 'centrePunch', 'archerScreen', 'refusedLeft', 'refusedRight'];
   var TPL = {
-    classic:      { cannon: [[50, 3], [550, 3]], archer: [[150, 2], [250, 2], [350, 2], [450, 2]], horse: [[100, 1], [200, 1], [400, 1], [500, 1]], foot: [[150, 3], [250, 3], [350, 3], [450, 3]] },
-    leftHook:     { cannon: [[450, 3], [550, 3]], horse: [[50, 3], [100, 3], [150, 3], [100, 2]], foot: [[200, 3], [250, 3], [150, 2], [200, 2]], archer: [[300, 3], [350, 3], [250, 2], [350, 2]] },
-    centrePunch:  { cannon: [[50, 3], [550, 3]], foot: [[200, 3], [250, 3], [350, 3], [400, 3]], horse: [[300, 3], [250, 2], [300, 2], [350, 2]], archer: [[100, 2], [150, 2], [450, 2], [500, 2]] },
-    archerScreen: { cannon: [[50, 3], [550, 3]], archer: [[150, 3], [250, 3], [350, 3], [450, 3]], foot: [[150, 2], [250, 2], [350, 2], [450, 2]], horse: [[100, 1], [200, 1], [400, 1], [500, 1]] },
-    refusedLeft:  { cannon: [[100, 2], [200, 2]], archer: [[50, 3], [100, 3], [150, 3], [200, 3]], foot: [[300, 3], [350, 3], [400, 3], [300, 2]], horse: [[450, 3], [500, 3], [550, 3], [500, 2]] }
+    classic:      { cannon: [[50, 3], [550, 3]], archer: [[150, 2], [250, 2], [350, 2], [450, 2]], horse: [[100, 1], [200, 1], [400, 1], [500, 1]], foot: [[150, 3], [250, 3], [350, 3], [450, 3]],
+                    grenadier: [[200, 3], [400, 3], [300, 3], [100, 3], [500, 3]] },
+    leftHook:     { cannon: [[450, 3], [550, 3]], horse: [[50, 3], [100, 3], [150, 3], [100, 2]], foot: [[200, 3], [250, 3], [150, 2], [200, 2]], archer: [[300, 3], [350, 3], [250, 2], [350, 2]],
+                    grenadier: [[50, 2], [300, 2], [200, 1], [100, 1], [400, 1]] },
+    centrePunch:  { cannon: [[50, 3], [550, 3]], foot: [[200, 3], [250, 3], [350, 3], [400, 3]], horse: [[300, 3], [250, 2], [300, 2], [350, 2]], archer: [[100, 2], [150, 2], [450, 2], [500, 2]],
+                    grenadier: [[150, 3], [450, 3], [200, 2], [400, 2], [100, 3]] },
+    archerScreen: { cannon: [[50, 3], [550, 3]], archer: [[150, 3], [250, 3], [350, 3], [450, 3]], foot: [[150, 2], [250, 2], [350, 2], [450, 2]], horse: [[100, 1], [200, 1], [400, 1], [500, 1]],
+                    grenadier: [[200, 3], [400, 3], [300, 3], [100, 3], [500, 3]] },
+    refusedLeft:  { cannon: [[100, 2], [200, 2]], archer: [[50, 3], [100, 3], [150, 3], [200, 3]], foot: [[300, 3], [350, 3], [400, 3], [300, 2]], horse: [[450, 3], [500, 3], [550, 3], [500, 2]],
+                    grenadier: [[250, 3], [400, 2], [350, 2], [450, 2], [550, 2]] }
   };
   function mirrorTpl(t) {
     var o = {};
@@ -593,10 +663,11 @@
   function templateCells(rs, side, name) {
     var T = tpl(name), D = K().DEPLOY || { cell: 50 }, H = K().FIELD.h, out = [], def = {};
     K().LINEUP.forEach(function (r) { def[side + ':' + r.key] = r.x; });
-    ['cannon', 'horse', 'foot', 'archer'].forEach(function (type) {
+    ['cannon', 'horse', 'foot', 'archer', 'grenadier'].forEach(function (type) {
       var us = rs.units.filter(function (u) { return u.side === side && u.type === type; })
         .sort(function (a, b) { return (def[a.id] != null ? def[a.id] : 300) - (def[b.id] != null ? def[b.id] : 300) || a.uid - b.uid; });
-      var cells = (T[type] || []).slice().sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+      // grenadier cells are listed in preference order (only START.grenadier of them are used): take the first n, then sort
+      var cells = (T[type] || []).slice(0, type === 'grenadier' ? us.length : undefined).sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
       us.forEach(function (u, i) {
         var c = cells[i]; if (!c) return;
         var y = c[1] * D.cell - D.cell / 2;

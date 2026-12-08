@@ -47,11 +47,11 @@ html.tr8-on, html.tr8-on body{ overscroll-behavior:none; }
 .tr-turn-w .tr-dot{ width:6px; height:6px; box-shadow:none; }
 /* a General's speech bubble (UI-FIXES #3): it lies OVER the top bar, right beside his face (a small tail points at it) — never
    over the army on the field, never over the desktop side panel; at most two short lines (the inner span clamps) */
-.tr-gsay{ position:absolute; top:50%; left:46px; z-index:5; width:max-content; min-height:34px; max-width:min(48vw, 270px);
+.tr-gsay{ position:absolute; top:50%; left:46px; z-index:5; width:max-content; min-height:34px; max-width:min(calc(100% - 50px), 270px);
   display:flex; align-items:center; padding:5px 11px 6px; border-radius:13px;
   background:#FFFFFF; color:#1B1640; font:800 12.5px/1.2 var(--f-ui); text-align:left; pointer-events:none; opacity:0; transform:translateY(-50%) translateX(-6px) scale(.94); transform-origin:0 50%;
   transition:opacity .18s, transform .22s var(--ease-spring, ease-out); box-shadow:0 4px 14px rgba(0,0,0,.4); white-space:normal; }
-.tr-gsay-t{ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.tr-gsay-t{ display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
 .tr-gsay::before{ content:''; position:absolute; left:-4px; top:calc(50% - 5px); width:10px; height:10px; background:#FFFFFF; transform:rotate(45deg); border-radius:2px; }
 .tr-gen.foe .tr-gsay{ left:auto; right:46px; transform:translateY(-50%) translateX(6px) scale(.94); transform-origin:100% 50%; text-align:right; }
 .tr-gen.foe .tr-gsay::before{ left:auto; right:-4px; }
@@ -60,7 +60,8 @@ html.tr8-on, html.tr8-on body{ overscroll-behavior:none; }
 /* the speaking General's face lifts a touch */
 .tr-gen.talk .tr-gen-face{ transform:scale(1.08); transition:transform .2s var(--ease-out, ease-out); }
 .tr8.low .tr-gsay{ left:42px; min-height:30px; font-size:12px; } .tr8.low .tr-gen.foe .tr-gsay{ left:auto; right:42px; }
-@media (max-width:374px){ .tr-gsay{ font-size:11.5px; padding:4px 9px 5px; max-width:52vw; } }
+/* the bubble stays inside its own widget (its % is the widget's width), so it never covers the clock chip in the middle */
+@media (max-width:480px){ .tr-gsay{ font-size:11.5px; line-height:1.15; padding:3px 8px 4px; min-height:30px; max-width:calc(100% - 48px); } }
 .tr-pill{ height:32px; display:inline-flex; align-items:center; gap:5px; padding:0 10px 0 7px; border-radius:16px; background:var(--tr-chip); border:0; color:#fff;
   font:800 15px/1 var(--f-display); letter-spacing:.01em; white-space:nowrap; font-variant-numeric:tabular-nums; flex:none; }
 .tr-pill small{ font:700 11px/1 var(--f-ui); opacity:.55; margin-left:-2px; }
@@ -222,9 +223,9 @@ button.tr-pill:active{ transform:scale(.96); }
 .tr-w-elx small{ font:700 11px/1 var(--f-ui); opacity:.55; margin-left:-2px; }
 .tr-w-gold.ping, .tr-w-elx.ping{ animation:tr-ping .38s var(--ease-out, ease-out); }
 .tr-row1{ position:relative; flex:1 1 auto; min-height:0; }
-.tr-shop, .tr-types{ position:absolute; inset:0; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)) minmax(0, 1.22fr); gap:5px; transition:opacity .16s, transform .2s var(--ease-out, ease-out); }
+.tr-shop, .tr-types{ position:absolute; inset:0; display:grid; grid-template-columns:repeat(var(--n, 5), minmax(0, 1fr)) minmax(0, 1.22fr); gap:5px; transition:opacity .16s, transform .2s var(--ease-out, ease-out); }
 /* the troop-type filter (only with a wing selected — unreachable in BASH BATTLE): an overlay over the 4 buy widgets; End turn stays */
-.tr-types{ right:calc((100% - 20px) * 1.22 / 5.22 + 5px); grid-template-columns:repeat(5, minmax(0, 1fr)); opacity:0; transform:translateY(6px); pointer-events:none; }
+.tr-types{ right:calc((100% - 25px) * 1.22 / 6.22 + 5px); grid-template-columns:repeat(5, minmax(0, 1fr)); opacity:0; transform:translateY(6px); pointer-events:none; }
 .tr-cmd.types-on .tr-shop .tr-tile{ opacity:0; pointer-events:none; }
 .tr-cmd.types-on .tr-types{ opacity:1; transform:none; pointer-events:auto; }
 /* shop cards — the Siege reserve-card look (Addendum C): the figure fills the card and is cropped by it, the team colour as the
@@ -541,7 +542,7 @@ html[data-motion="reduced"] .cc-layer.tr-cc-top .sheet{ transform:none; }
 .tr-htile .tr-hand-n{ position:absolute; right:4px; top:4px; min-width:24px; height:20px; padding:0 6px; border-radius:10px; background:rgba(8,10,34,.82); color:#fff;
   font:900 13px/20px var(--f-display); text-align:center; font-variant-numeric:tabular-nums; pointer-events:none; box-shadow:0 1px 0 rgba(0,0,0,.4); }
 .tr-htile .tr-hand-free{ position:absolute; left:0; right:0; bottom:0; display:flex; align-items:center; justify-content:center; pointer-events:none;
-  background:linear-gradient(180deg, #5FD38A, #2E9A5C); color:#0B2A16; font:900 11.5px/1 var(--f-ui); letter-spacing:.02em; border-radius:0 0 13px 13px;
+  background:linear-gradient(180deg, #5FD38A, #2E9A5C); color:#0B2A16; font:900 11.5px/1 var(--f-ui); letter-spacing:.02em; white-space:nowrap; overflow:hidden; border-radius:0 0 13px 13px;
   box-shadow:inset 0 1.5px 0 rgba(255,255,255,.45); }
 .tr-htile[aria-pressed="true"]{ transform:translateY(-4px); box-shadow:0 0 0 2.5px #FFE7A0, 0 6px 14px rgba(0,0,0,.45); }
 .tr-htile.off{ cursor:default; }
@@ -551,6 +552,7 @@ html[data-motion="reduced"] .cc-layer.tr-cc-top .sheet{ transform:none; }
 .tr-cmd.drop .tr-hand{ outline:2.5px solid rgba(255,231,160,.9); outline-offset:2px; border-radius:14px; }
 .tr-cmd.drop .tr-htile{ filter:brightness(1.12); }
 .tr8.low .tr-htile .tr-hand-free{ font-size:10px; letter-spacing:0; }
+@media (max-width:480px){ .tr-htile .tr-hand-free{ font-size:9.5px; letter-spacing:-.01em; } }
 @media (max-width:374px){ .tr-htile .tr-hand-free{ font-size:9.5px; letter-spacing:0; } }
 /* the deploy strip (instead of the wallet): «Осталось расставить: N» + the «Как обычно» chip */
 .tr-depbar{ flex:none; height:24px; display:none; align-items:center; justify-content:space-between; gap:8px; padding:0 3px 0 12px; border-radius:12px; background:rgba(255,255,255,.065); }

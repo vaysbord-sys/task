@@ -70,7 +70,10 @@ test('V8 UI 3: the slingshot — pulling back (down for p1) shoots forward; a sh
   const list = [{ target: 'a', x: 100, y: 400 }, { target: 'b', x: 300, y: 420 }];
   assert.equal(X.snapTarget(list, { x: 290, y: 410 }, 60).target, 'b');
   assert.equal(X.snapTarget(list, { x: 500, y: 900 }, 60), null);
-  assert.ok(X.liveP(100) > X.liveP(500), 'closer is surer');
+  // ADDENDUM 20: the owner's curve — about half near the gun, best just past the forts, rare deep in the enemy half
+  assert.equal(X.liveP(100), 50);
+  assert.ok(X.liveP(440) > X.liveP(100), 'just past the forts is surest');
+  assert.ok(X.liveP(625) < X.liveP(100), 'deep shots are rare');
   assert.equal(X.liveP(99999), 0);
 });
 
@@ -84,7 +87,7 @@ test('V8 UI 4: wing selection — no gunners, cannons only with the cannon filte
   const cn = X.wingIds(rs, 'p1', 'L', 'cannon');
   assert.deepEqual(cn.ids.map(id => TR.unit(rs, id).type), ['cannon'], 'the cannon filter takes the crewed cannon');
   const tc = X.typeCounts(rs, 'p1', 'L');
-  assert.equal(tc.cannon, 1); assert.equal(tc.all, tc.cart + tc.horse + tc.foot + tc.archer);
+  assert.equal(tc.cannon, 1); assert.equal(tc.all, tc.cart + tc.horse + tc.foot + tc.archer + tc.grenadier);
   assert.equal(tc.archer, 1, 'the left wing has one archer');
   // a gold carrier stays out of a march
   const h = rs.units.find(u => u.side === 'p1' && u.type === 'horse' && u.wing === 'C');
@@ -115,7 +118,7 @@ test('V8 UI 6: shop rows — a tap pays gold when it can, elixir when gold is sh
   const rs = mk(5);
   rs.purse.p1 = 10; rs.elixir.p1 = 0;
   let r = X.shopRows(rs, 'p1');
-  assert.deepEqual(r.map(x => x.unit).sort(), ['archer', 'cannon', 'foot', 'horse']);
+  assert.deepEqual(r.map(x => x.unit).sort(), ['archer', 'cannon', 'foot', 'grenadier', 'horse']);
   assert.equal(r.find(x => x.unit === 'foot').pay, 'gold');
   rs.purse.p1 = 0; rs.elixir.p1 = K.PRICE_ELIXIR.horse;
   r = X.shopRows(rs, 'p1');
@@ -313,8 +316,8 @@ test('V8 BASH BATTLE: one manual mode — renamed, wing toggle gone, action-budg
   assert.ok(!/'tr-budget'/.test(js) && !/function buildBudget\(/.test(js) && !/\.tr-budget\{/.test(css), 'no budget chip strip');
   assert.ok(/G\.canAct\(rs, u\.id\)/.test(js) && /G\.canFire\(rs, u\.id\)/.test(js), 'the board state reads the engine budget (canAct / canFire)');
   assert.ok(/classList\.toggle\('spent'/.test(js) && /\.tr-u\.spent \.tr-u-art\{/.test(css), 'spent figures are dimmed on the board');
-  // the shop offers the four BASH BATTLE unit types (cannon, archer, rider, infantry) and no cart
-  assert.ok(/var SHOP = \['cannon', 'archer', 'horse', 'foot'\]/.test(js), 'shop types are cannon/archer/horse/foot');
+  // the shop offers the five BASH BATTLE unit types (cannon, archer, rider, grenadier — ADDENDUM 20 —, infantry) and no cart
+  assert.ok(/var SHOP = \['cannon', 'archer', 'horse', 'grenadier', 'foot'\]/.test(js), 'shop types are cannon/archer/horse/grenadier/foot');
   // price-split buy tiles use the art buyTile
   assert.ok(/ART\(\)\.buyTile\(/.test(js), 'tiles render via A.buyTile (price-split)');
   assert.ok(/\.tr-tile\.bt /.test(css) && /\.tr-card\.bt /.test(css), 'price-split tile / card styles present');
@@ -363,23 +366,26 @@ test('V8 HUD r4: top = ☰ + two General widgets (face, kills, Camp, elixir drop
   // bottom: the wallet strip (gold + elixir, opens the buy sheet) and the tiles drawn at their measured size
   assert.ok(/'tr-wallet'/.test(js) && /\.tr-wallet\{/.test(css), 'wallet strip');
   assert.ok(/function measureTiles\(/.test(js) && /S\.tileWH\.w/.test(js), 'buy tiles drawn at the real widget size');
-  assert.ok(/grid-template-columns:repeat\(4, minmax\(0, 1fr\)\) minmax\(0, 1\.22fr\)/.test(css), '4 buy widgets + a wider End turn in one row');
+  assert.ok(/grid-template-columns:repeat\(var\(--n, 5\), minmax\(0, 1fr\)\) minmax\(0, 1\.22fr\)/.test(css) && /S\.shopRow\.style\.setProperty\('--n', String\(SHOP\.length\)\)/.test(js), 'every buy widget (5 with the grenadier) + a wider End turn in one row');
 });
 
 test('UI-FIXES #1: only figures that truly cannot act are spent; an ordered one stays re-orderable; the toast names the type budget', () => {
   const rs = mk(7);
   rs.manual = true;
   const horses = rs.units.filter(u => u.side === 'p1' && u.type === 'horse');
-  assert.ok(horses.length >= 2 && K.BUDGET.move.horse === 1);
+  const HB = K.BUDGET.move.horse;   // the judge's balance set: 2 riders a turn
+  assert.ok(horses.length > HB && HB >= 1);
   horses.forEach(u => assert.equal(X.spentWhy(rs, u), null, u.id + ' ready at the start'));
-  const r = TR.apply(rs, { kind: 'order', ids: [horses[0].id], to: { x: horses[0].x, y: horses[0].y + 200 } });
-  assert.ok(r.ok, 'order ' + r.why);
+  for (let i = 0; i < HB; i++) {
+    const r = TR.apply(rs, { kind: 'order', ids: [horses[i].id], to: { x: horses[i].x, y: horses[i].y + 200 } });
+    assert.ok(r.ok, 'order ' + r.why);
+  }
   assert.equal(X.spentWhy(rs, horses[0]), null, 'the ordered rider may be re-ordered: not dimmed (its end marker shows)');
-  horses.slice(1).forEach(u => assert.equal(X.spentWhy(rs, u), 'budget', u.id + ' — the rider budget is used'));
+  horses.slice(HB).forEach(u => assert.equal(X.spentWhy(rs, u), 'budget', u.id + ' — the rider budget is used'));
   const foot = rs.units.find(u => u.side === 'p1' && u.type === 'foot');
   assert.equal(X.spentWhy(rs, foot), null, 'other types keep their budget (no false «no actions left»)');
-  assert.equal(X.spentText(horses[1], 'budget'), RU['tr.spent.horse'].replace('{n}', '1'));
-  assert.ok(/Всадник уже ходил — 1 за ход/.test(X.spentText(horses[1], 'budget')));
+  assert.equal(X.spentText(horses[HB], 'budget'), RU['tr.spent.horse'].replace('{n}', String(HB)));
+  assert.ok(new RegExp('Всадник уже ходил — ' + HB + ' за ход').test(X.spentText(horses[HB], 'budget')));
   for (const t of ['horse', 'foot', 'archer']) { assert.ok(EN['tr.spent.' + t] && RU['tr.spent.' + t] && !/[A-Za-z]/.test(RU['tr.spent.' + t].replace(/\{n\}/g, '')), t); assert.ok(RU['tr.gc.used.' + t]); }
   const js = read('js/ui-treasure.js'), css = read('css/treasure.css');
   assert.ok(/end: 'dot', quiet: !only\[u\.id\]/.test(js), 'every own standing order draws its path + end dot');
@@ -400,7 +406,7 @@ test('UI-FIXES #3: every army\'s General has his own short voice for every battl
   for (const ev of ['start', 'kill', 'loss', 'bigWon', 'bigLost', 'gold', 'ownGenFell', 'foeGenFell', 'clock']) assert.ok(js.includes("'" + ev + "'"), 'the screen voices ' + ev);
   assert.ok(/genSay\(ME, text, ms \|\| 3400, 2/.test(js), 'coach hints are spoken by your General');
   assert.ok(/\.tr-gsay\{ position:absolute; top:50%; left:46px;/.test(css), 'the bubble sits over the bar, beside the face — not under the widget over the army');
-  assert.ok(/-webkit-line-clamp:2/.test(css), 'two lines at most');
+  assert.ok(/-webkit-line-clamp:3/.test(css) && /max-width:min\(calc\(100% - 50px\)/.test(css), 'three short lines at most, inside its own widget (never over the clock)');
 });
 
 test('UI-FIXES #2/#6: the gun group carries ONE flag (the gunner\'s); the gunner has a linstock; the cannon tile frames the gun', () => {

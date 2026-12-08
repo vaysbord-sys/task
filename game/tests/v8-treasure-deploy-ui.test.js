@@ -57,7 +57,8 @@ test('V8 deploy UI 1: the match opens in the deployment — free hand widgets pe
     assert.equal(M.rs.phase, 'deploy'); assert.equal(M.S.phase, 'deploy');
     const hd = M.X.hand(), types = M.X.handTypes(hd);
     assert.ok(types.length >= 4, 'one widget per type in the hand');
-    assert.deepEqual(types.slice(0, 4).filter(t => ['cannon', 'archer', 'horse', 'foot'].indexOf(t) >= 0).length, 4, 'the shop order first');
+    assert.deepEqual(types.filter(t => ['cannon', 'archer', 'horse', 'foot', 'grenadier'].indexOf(t) >= 0).length, types.length, 'only the shop types');
+    assert.ok(types.indexOf('grenadier') >= 0, 'the grenadiers are dealt too (ADDENDUM 20)');
     for (const t of types) {
       const b = M.q('[data-testid="tr-hand-' + t + '"]'); assert.ok(b, 'widget ' + t);
       assert.equal(M.q('[data-testid="tr-hand-n-' + t + '"]').textContent, '×' + hd[t]);
