@@ -11,6 +11,8 @@
  *                                                                 q and damage; fights; forts; the General's fall; the score timeline)
  *   node tools/treasure-sim.js tune [n=120]                     → the real-time tuning table (ladder, pace, endings, artillery
  *                                                                 share, seats; n per pairing, cross pairings split over seats)
+ *   node tools/treasure-sim.js head [n=80]                      → the V2 headline table (mirror n; vet v rookie, flank-only and
+ *                                                                 cards-only v veteran n each over both seats), with ± noise
  *   node tools/treasure-sim.js fixture                          → rewrites tests/fixtures/v8-treasure-golden.json
  *
  * Every command takes  --params <file.json>  : the JSON is DEEP-MERGED over BC.data.TREASURE_V8 for that run (objects merge key by
@@ -101,6 +103,11 @@ function policy(name) {
   if (name === 'assist') return (rs, side) => AIT.assist(rs, side).concat(cards(rs, side));
   // diagnostics: the veteran's buys only (no orders) / the veteran's orders only (no buys)
   if (name === 'vetBuys') return function (rs, side) { return AIT.plan(rs, side, 'veteran').filter(x => x.kind === 'buy'); };
+  // diagnostics (tuning pass): the veteran's plan keeping only some input kinds — flank + buys + shots (no personal orders) /
+  // everything but the shots
+  if (name === 'flankAI') return (rs, side) => AIT.flankPlan(rs, side, 'veteran').concat(cards(rs, side));   // flank, but cfg.ai set (the AI's auto q)
+  if (name === 'vetShots') return function (rs, side) { return AIT.plan(rs, side, 'veteran').filter(x => x.kind === 'flank' || x.kind === 'buy' || x.kind === 'fire'); };
+  if (name === 'vetNoShots') return function (rs, side) { return AIT.plan(rs, side, 'veteran').filter(x => x.kind !== 'fire'); };
   if (name === 'vetNoBuy') return function (rs, side) { const c = TR.clone(rs); c.purse[side] = 0; c.elixir[side] = 0; return AIT.plan(c, side, 'veteran'); };
   return function (rs, side) { return AIT.plan(rs, side, name); };
 }
@@ -538,6 +545,32 @@ async function tune(n, jobs) {
     seconds: r1((now() - t0) / 1000)
   };
 }
+/** the design21 V2 HEADLINE table (tuning passes): veteran mirror n games; veteran v rookie, flank-only v veteran and cards-only v
+ *  veteran n games each split over both seats; every row with its ± (1 σ binomial) noise */
+async function head(n, jobs) {
+  const t0 = now(), h = Math.max(2, Math.round(n / 2));
+  const P = await pairings([
+    { key: 'vv', n, p1: 'veteran', p2: 'veteran', base: 1 },
+    { key: 'vr', n: h, p1: 'veteran', p2: 'rookie', base: 1 }, { key: 'rv', n: h, p1: 'rookie', p2: 'veteran', base: 5 },
+    { key: 'kv', n: h, p1: 'flank', p2: 'veteran', base: 1 }, { key: 'vk', n: h, p1: 'veteran', p2: 'flank', base: 5 },
+    { key: 'cv', n: h, p1: 'cards', p2: 'veteran', base: 1 }, { key: 'vc', n: h, p1: 'veteran', p2: 'cards', base: 5 }], jobs);
+  const vv = P.vv, sd = (p, k) => r1(Math.sqrt(Math.max(1, p) * Math.max(1, 100 - p) / Math.max(1, k)));
+  const nf = Math.round(vv.generalFall.any * vv.n / 100);
+  const row = (name, v, k, target) => ({ metric: name, value: v, pm: sd(v, k), n: k, target });
+  const rows = [
+    row('cannon share of HP losses', vv.cannonShare, vv.n, '18–28'),
+    row('wipe-outs', vv.ends.wipe, vv.n, '25–45'),
+    row('the General falls (any)', vv.generalFall.any, vv.n, '20–35'),
+    row('feller wins', vv.generalFall.fellerWon, nf, '65–85'),
+    row('grenadiers bought (mirror)', vv.grenadierBought, vv.n, '25–75'),
+    row('veteran v rookie (both seats)', both(P.vr, P.rv), 2 * h, '65–85'),
+    row('flank-only v veteran (both seats)', both(P.kv, P.vk), 2 * h, '40–50'),
+    row('cards-only v veteran (both seats)', both(P.cv, P.vc), 2 * h, '≤ flank − 10'),
+    row('P1 share of decisive (mirror)', vv.p1ShareDecisive, vv.n, '45–55')];
+  return { n, rows, extra: { fights: vv.fights.median, flips: vv.fortFlips.perMatch, archerShare: vv.archerShare, margin: vv.margin.relMedian, ends: vv.ends,
+    fallRound: vv.generalFall.round, cmds: vv.cmds, destroyed: vv.forts.destroyedPct, kvEnds: P.kv.ends, vkEnds: P.vk.ends, kvFall: P.kv.generalFall, vkFall: P.vk.generalFall,
+    rejects: Object.keys(P).reduce((s, k) => s + P[k].rejects, 0) }, seconds: r1((now() - t0) / 1000) };
+}
 function printFun(r) {
   const L = [];
   L.push('BASH BATTLE — FUN / COMPETITIVE report (ADDENDUM 20) · veteran mirror n=' + r.n + ', cross pairings ' + r.perSeat + ' per seat, templates ' + r.perTemplatePair + ' per ordered pair');
@@ -637,6 +670,7 @@ function cli() {
   else if (a[0] === 'gates') gates(+(a[1] || 500), jobsArg).then(out);
   else if (a[0] === 'templates') templates(+(a[1] || 20), a[2] || 'veteran', jobsArg).then(out);
   else if (a[0] === 'fun') fun(+(a[1] || 400), jobsArg).then(r => console.log(json ? JSON.stringify(r, null, 1) : printFun(r)));
+  else if (a[0] === 'head') head(+(a[1] || 80), jobsArg).then(r => { r.rows.forEach(x => console.log(x.metric.padEnd(36) + String(x.value).padStart(6) + ' ± ' + String(x.pm).padEnd(5) + ' n=' + String(x.n).padEnd(4) + ' target ' + x.target)); console.log(JSON.stringify(r.extra)); console.log('seconds', r.seconds); });
   else if (a[0] === 'tune') tune(+(a[1] || 120), jobsArg).then(r => console.log(JSON.stringify(r)));
   else if (a[0] === 'log') console.log(logMatch(+(a[1] || 1), a[2], a[3], a[4] === 'deploy'));
   else {
@@ -652,4 +686,4 @@ if (wt && !wt.isMainThread && wt.workerData && wt.workerData.specs) {
   wt.parentPort.postMessage(res);
 } else if (require.main === module) cli();
 
-module.exports = { play, sim, gates, tune, policy, templates, fun, logMatch, merge, loadParams, applyParams, aggregate, record, ownerPatterns };
+module.exports = { play, sim, gates, tune, head, policy, templates, fun, logMatch, merge, loadParams, applyParams, aggregate, record, ownerPatterns };

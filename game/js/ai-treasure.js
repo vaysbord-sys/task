@@ -95,7 +95,10 @@
     rookieWin: 0.5, rookieWait: 0.3, rookieStop: 0.35, counterHorse: 4, grenMax: 4, warCannon: 1, rookieBuy: { foot: 1, horse: 2, archer: 1, grenadier: 2, cannon: 0.5 },
     // design21 flank layer: holding lines make shooters pay — under the flank layer veteran / warlord keep flankArchers archers
     // and buy cannons up to CAPS.cannons (flankCannon)
-    flankArchers: { veteran: 4, warlord: 4 }, flankCannon: { veteran: 1, warlord: 1 }
+    flankArchers: { veteran: 4, warlord: 4 }, flankCannon: { veteran: 1, warlord: 1 },
+    // tuning pass: swarmFoot = enemy foot figures that read as a foot swarm (the counter-buy); capFallback = the cards tried, in
+    // order, when the wanted one is capped (null: horse, grenadier, foot, archer)
+    swarmFoot: 6, capFallback: null, grenNeedRt: null, heavyBuyRt: null
   };
   /** a weight that may be given per level ({ rookie, veteran, warlord }) or as one number */
   function lv(v, level) { return v && typeof v === 'object' ? (v[level] || 0) : (v || 0); }
@@ -303,6 +306,9 @@
       else if (melee >= A.minMelee && (r > A.adv || (f.cmd === 'attack' && r >= A.hold + (A.stick || 0)))) cmd = 'attack';
       else if (level !== 'rookie' && r >= A.hold && r <= A.adv && TR()._.bombardTarget(rs, side, lane)) cmd = 'bombard';
       else cmd = 'hold';
+      // tuning pass (ai.bombardHold): a standing flank — a hold, or an attack that already sits in its own fort — shoots with
+      // «Обстрел» (focused, better-aimed fire) whenever the lane has a target for it
+      if (A.bombardHold && level !== 'rookie' && (cmd === 'hold' || (cmd === 'attack' && ours)) && TR()._.bombardTarget(rs, side, lane)) cmd = 'bombard';
       if (cmd === 'storm') storming++;
       plans[lane] = { cmd: cmd, r: r, front: p.front };
     });
@@ -452,7 +458,9 @@
       theirs.forEach(function (u) { if (TR().onField(u) && fc[u.type] != null) { fc[u.type]++; fn++; } });
       var counter = null;
       if (level !== 'rookie' && fn >= 5) {
-        if (fc.foot >= 6 && fc.foot >= 0.6 * fn) counter = cannons < K().CAPS.cannons && !TR().canBuy(rs, side, 'cannon', 'elixir') ? 'cannon' : 'grenadier';
+        // (BRAIN.swarmFoot: the foot count that makes a swarm; the tuning pass raised it 6 → 8 so two foot-squad buyers do not
+        // read each other as swarms and buy grenadiers in every mirror match)
+        if (fc.foot >= (w.swarmFoot || 6) && fc.foot >= 0.6 * fn) counter = cannons < K().CAPS.cannons && !TR().canBuy(rs, side, 'cannon', 'elixir') ? 'cannon' : 'grenadier';
         else if (fc.archer + fc.cannon >= 5 && fc.archer + fc.cannon >= 0.5 * fn) counter = 'horse';
         else if (fc.grenadier >= 3 && fc.grenadier >= 0.5 * fn) counter = 'archer';
       }
@@ -473,13 +481,15 @@
         if (danger) want = 'foot';
         else if (counter && !TR().canBuy(rs, side, counter, 'elixir')) want = counter;
         else if (level === 'warlord' && lanePw(foe, 'horse') >= w.counterHorse && grens() < w.grenMax) want = 'grenadier';   // counter-buy: heavy foot v cavalry
-        else if (P.grenadier && grens() < w.grenKeep && meleeF(foe) >= w.grenNeed * meleeF(side)) want = 'grenadier';
+        else if (P.grenadier && grens() < w.grenKeep && meleeF(foe) >= (w.grenNeedRt != null ? w.grenNeedRt : w.grenNeed) * meleeF(side)) want = 'grenadier';   // (grenNeedRt: the real-time elixir threshold)
         else if (archers() < (flkB ? Math.max(w.archerKeep, lv(w.flankArchers, level)) : w.archerKeep)) want = 'archer';
         else if ((level === 'warlord' || (flkB && lv(w.flankCannon, level))) && cannons < K().CAPS.cannons && w.warCannon) want = 'cannon';
-        else if (w.heavyBuy && grens() < w.heavyBuy) want = 'grenadier';
+        else if ((w.heavyBuyRt != null ? w.heavyBuyRt : w.heavyBuy) && grens() < (w.heavyBuyRt != null ? w.heavyBuyRt : w.heavyBuy)) want = 'grenadier';   // (heavyBuyRt: real time)
         else want = 'horse';
         // CAPS.type (design21): a capped type falls back to the next card instead of hoarding the bar
-        if (capped(want)) { want = ['horse', 'grenadier', 'foot', 'archer'].filter(function (t2) { return !capped(t2); })[0]; if (!want) break; }
+        // (BRAIN.capFallback: the order of the fallback cards; tuning pass: horse, archer, foot — grenadiers were bought in every
+        // match only because the riders hit their cap)
+        if (capped(want)) { want = (w.capFallback || ['horse', 'grenadier', 'foot', 'archer']).filter(function (t2) { return !capped(t2); })[0]; if (!want) break; }
         if (bar() - (danger ? 0 : keepE) < PE[want]) break;
         if (!push({ kind: 'buy', unit: want, pay: 'elixir' })) break;
         if (want === 'cannon') cannons++;
