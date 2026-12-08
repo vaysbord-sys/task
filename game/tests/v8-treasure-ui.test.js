@@ -496,3 +496,9 @@ test('V8 flank UI 5: strings — every flank / x2 / capture / helper key in EN +
   const css = read('css/treasure.css');
   for (const c of ['.tr-flanks.on', '.tr-fl-bar', '.tr-fan-b', '.tr-fan-chip', '.tr-flb', '.tr-fle', '.tr-cap', '.tr-pp', '.tr-w-elx.x2', '.tr-mic-slot']) assert.ok(css.includes(c), c);
 });
+
+test('V8 UI x2: «Двойной эликсир» lights only from the x2 event or the last minute, never from flankArrive', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../js/ui-treasure.js'), 'utf8');
+  assert.ok(/else if \(e\.t === 'x2' \|\| e\.t === 'doubleElixir' \|\| e\.t === 'elixirLate'\) S\.x2Ev = true;/.test(src));
+  assert.ok(!/\n\s*else S\.x2Ev = true;/.test(src), 'no catch-all that turns any flank event into double elixir');
+});

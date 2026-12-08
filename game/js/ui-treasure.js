@@ -3396,7 +3396,7 @@
       var d = S.dom[e.id];
       if (d && e.dmg) floatText(d.cx, d.cy - d.size * 0.8, '−' + e.dmg, 'dmg');   // the parting strike's loss, on the field
     } else if (e.t === 'rally' || e.t === 'moraleEnd') banner(T('tr.rally'), 'rally', 1600);
-    else S.x2Ev = true;
+    else if (e.t === 'x2' || e.t === 'doubleElixir' || e.t === 'elixirLate') S.x2Ev = true;
     renderFlankField();
     return true;
   }
