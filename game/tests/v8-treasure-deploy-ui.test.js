@@ -1104,12 +1104,19 @@ test('ADDENDUM 27 B UI: the Ставка + towers are drawn for both sides; a hi
     M.X.rtEvents(out2);
     assert.ok(/data-id="tower:p2:L" data-state="down"/.test(layer().innerHTML), 'the rubble');
     assert.ok(M.log.toasts.some(t => /Вражеская башня разрушена/.test(t)), 'the banner: ' + JSON.stringify(M.log.toasts.slice(-3)));
+    // HQ FIX: the first tower down opens the enemy Ставка — the dome drops, a pill «Ставка открыта!» hangs over it
+    assert.ok(out2.some(e => e.t === 'hqOpen' && e.side === 'p2'));
+    const pill = S.over.querySelector('[data-testid="tr-hqopen"]');
+    assert.ok(pill && /Ставка открыта!/.test(pill.textContent), 'the open-Ставка pill');
+    assert.ok(!/tr8-hq-shield/.test(boxes().filter(b => b.dataset.struct === 'hq:p2').map(b => b.innerHTML).join('')), 'no dome on the open Ставка');
+    assert.ok(/tr8-hq-shield/.test(boxes().filter(b => b.dataset.struct === 'hq:p1').map(b => b.innerHTML).join('')), 'our Ставка still shielded');
     // 1–1 at the whistle → overtime 1: «Овертайм: эликсир ×2», the battle goes on
     const out3 = []; TR._.structHit(M.rs, M.rs.structs.p1.R, 'p2', null, 'cannon', 999, out3); M.X.rtEvents(out3);
     S.clk.match = 50; M.X.advance(100);
     assert.ok(M.rs.ot && M.rs.ot.n === 1 && !M.rs.over);
     for (let k = 0; k < 60 && !M.log.toasts.some(t => t === 'Овертайм: эликсир ×2'); k++) { await new Promise(r => setTimeout(r, 100)); M.clock.add(100); }   // the lane shows one line at a time
     assert.ok(M.log.toasts.some(t => t === 'Овертайм: эликсир ×2'), 'the overtime banner: ' + JSON.stringify(M.log.toasts.slice(-4)));
+    assert.ok(!M.log.toasts.some(t => t === 'Ставка открыта!'), 'the open-Ставка line is a pill over the Ставка, not a lane banner');
     assert.equal(S.phase, 'live');
   } finally { M.done(); }
 });

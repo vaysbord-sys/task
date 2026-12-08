@@ -28,9 +28,11 @@ test('B1: each side has a Ставка at the back centre and two towers at the 
     assert.equal(hq.y, back, s + ' Ставка on its own back edge');
     assert.equal(TR.structList(rs, s).length, 3);
   });
-  // the camp:side target is the Ставка now
-  assert.equal(TR.laneStruct(rs, 'p2', 'C').id, 'hq:p2');
+  // the centre storms the Ставка — once it is open (HQ FIX: while both towers stand the centre goes for a tower)
+  assert.equal(TR.laneStruct(rs, 'p2', 'C').id, 'tower:p2:L');
   assert.equal(TR.laneStruct(rs, 'p2', 'L').id, 'tower:p2:L');
+  fell(rs, 'p2', 'R', 'p1');
+  assert.equal(TR.laneStruct(rs, 'p2', 'C').id, 'hq:p2');
   // the turn mode keeps no structures in play
   assert.equal(TR.structOn(fresh(1)), false);
 });
@@ -79,7 +81,7 @@ test('merge: Stage A «capture» / «help» coexist with the storm → tower obj
   rs.islands.forEach(i => { i.owner = 'p1'; });
   assert.equal(cmd('L', 'capture'), 'gate:w', 'capture stays on the fort even when it is ours');
   assert.equal(cmd('L', 'storm'), 'tower:p2:L', 'storm past an own fort → the lane tower');
-  assert.equal(cmd('C', 'storm'), 'hq:p2');
+  assert.equal(cmd('C', 'storm'), 'tower:p2:L', 'the Ставка shielded: the centre storms a tower first (HQ FIX)');
   cmd('R', 'help');
   assert.equal(rs.flank.p1.R.cmd, 'help');
 });
@@ -150,6 +152,7 @@ test('B1: a tower\'s cannon auto-fires at an enemy in range (range, damage, relo
 test('B1: the General stands in the Ставка — its HP follows the Ставка down', () => {
   const rs = rt(6);
   const hq = st(rs, 'p2', 'hq');
+  fell(rs, 'p2', 'L', 'p1');                                          // HQ FIX: a tower down opens the Ставка
   const out = []; TR._.structHit(rs, hq, 'p1', null, 'cannon', Math.ceil(hq.hpMax * 0.7), out);
   assert.ok(hq.hp < hq.hpMax);
   assert.ok(!rs.over);
@@ -157,6 +160,7 @@ test('B1: the General stands in the Ставка — its HP follows the Став
 
 test('B2: the Ставка destroyed → an instant win (reason hq)', () => {
   const rs = rt(7);
+  fell(rs, 'p2', 'R', 'p1');                                          // HQ FIX: a tower down opens the Ставка
   const out = fell(rs, 'p2', 'hq', 'p1');
   assert.ok(out.some(e => e.t === 'hqDown' && e.side === 'p2'));
   assert.ok(rs.over);
@@ -251,10 +255,11 @@ test('B3: the storm objective is the lane\'s enemy tower (the centre: the Ста
   const storm = l => { ok(rs, { kind: 'flank', side: 'p1', lane: l, cmd: 'storm' }); return rs.flank.p1[l].objective; };
   assert.equal(storm('L'), 'tower:p2:L');
   assert.equal(storm('R'), 'tower:p2:R');
-  assert.equal(storm('C'), 'hq:p2');
-  // a fallen tower → the Ставка
+  assert.equal(storm('C'), 'tower:p2:L', 'the Ставка shielded: the centre storms a tower first (HQ FIX)');
+  // a fallen tower → the Ставка (it is open now: the centre goes for it too)
   fell(rs, 'p2', 'L', 'p1');
   assert.equal(TR._.stormStruct(rs, 'p1', 'L'), 'hq:p2');
+  assert.equal(TR._.stormStruct(rs, 'p1', 'C'), 'hq:p2');
 });
 
 test('B3: AI v AI — the AI attacks towers (structure hits in every match; a structure falls in most)', () => {

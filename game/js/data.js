@@ -636,12 +636,19 @@
     // cannon per ball (archers never hurt structures). gun = the tower's cannon: range from the tower centre, reloadMs, a flat
     // hit %, damage = CANNON.dmgRt / DAMAGE.cannon × pct %, splash like CANNON.splash. ot = the overtimes after an even 5:00
     // (B2): ms each, elixir mul per overtime. targetBonus = hit % a cannon adds against a structure (a big target).
+    // HQ FIX (owner, after a browser match lost at 2:59 to ONE elephant rider with both towers standing): hq.shield = the Ставка
+    // takes no damage while BOTH of its towers stand («башни прикрывают Ставку»; the AI / flank storms go for a tower first);
+    // threat = an enemy figure within a structure's r + threat of its centre is "at" it: the towers shoot such a figure first,
+    // up to gun.cover away (both corner towers cover the whole palisade), the defenders answer it (defend: melee figures on
+    // «Держать» / «Отступить» / «Обстрел» or at home — own y ≤ FLANK.homeY + home — within reach); general = the General fights
+    // from inside his palisade: every periodMs a hit % roll on the nearest enemy within hq.r + r, pct % of a melee hit
     // V9 (ADDENDUM 29 §3): hq.gun = the Ставка's own cannon (V9 only) — the tower gun (STRUCT.gun) with these keys overriding it
-    STRUCT:  { hq: { x: 300, y: 25, r: 40, hp: 300, generalAt: 0.5, gun: { range: 250, reloadMs: 5000, hit: 60 } },
+    STRUCT:  { hq: { x: 300, y: 25, r: 40, hp: 300, generalAt: 0.5, shield: true, gun: { range: 250, reloadMs: 5000, hit: 60 } }, threat: 90,
+               general: { r: 60, periodMs: 2500, hit: 60, pct: 50 }, defend: { reach: 300, home: 60 },
                // merge pass (sim): tower hp 140 → 110 (a tower fell in 59 % of 5:00s, the overtime came in 43–50 %), gun range
                // 230 → 270 (the corner towers now also cover the Ставка at the back centre, 250 away — it fell to raids in 16 %)
                tower: { L: { x: 50, y: 25 }, R: { x: 550, y: 25 }, r: 30, hp: 110 },
-               gun: { range: 270, reloadMs: 4000, hit: 65, pct: 100, splash: { r: 35, pct: 50 } },
+               gun: { range: 270, cover: 400, reloadMs: 4000, hit: 65, pct: 100, splash: { r: 35, pct: 50 } },
                dmg: { melee: { foot: 10, archer: 5, horse: 10, grenadier: 24, gunner: 5 }, cannon: 20 },
                targetBonus: 10, ot: { ms: 60000, mul: [2, 3] } },
     // OWNER-FIX-2 ADDENDUM 29 — V9 «Экономика и командование» (real time only; js/treasure.js V9 section). on = the default of

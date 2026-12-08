@@ -201,7 +201,15 @@ test('voice 4: executor — attack: the nearest foe in each unit\'s lane (or the
   bc.ids.forEach(id => assert.equal(TR.unit(rs, id).order.target, 'fort:big'));
   rs = battle();
   const [g] = run(rs, 'всадники атакуйте генерала');
-  g.ids.forEach(id => assert.equal(TR.unit(rs, id).order.target, 'camp:p2'));
+  // HQ FIX: the General's Ставка is shielded while both towers stand — the riders go for a tower first; once one falls, the Ставка
+  if (rs.structs && TR.hqShielded(rs, 'p2')) {
+    assert.ok(g.ids.length);
+    g.ids.forEach(id => assert.match(TR.unit(rs, id).order.target, /^tower:p2:[LR]$/));
+    rs = battle(); rs.structs.p2.L.down = true; rs.structs.p2.L.hp = 0;
+    const [g2] = run(rs, 'всадники атакуйте генерала');
+    assert.ok(g2.ids.length);
+    g2.ids.forEach(id => assert.equal(TR.unit(rs, id).order.target, 'camp:p2'));
+  } else g.ids.forEach(id => assert.equal(TR.unit(rs, id).order.target, 'camp:p2'));
 });
 
 test('voice 5: executor — retreat to the own rows in the same lane; empty scope → no inputs (why none); the engine flank command is used when it exists', () => {
@@ -760,9 +768,12 @@ test('voice 20 (ADDENDUM 28): «дальше» / «продолжайте» / "g
   }
   const rs = rtBattle();
   assert.deepEqual(say(rs, 'вперёд', 'ru', 'C').p.inputs, [{ kind: 'flank', lane: 'C', cmd: 'attack' }]);
-  // without the engine's flank input: personal orders on the enemy Camp
+  // without the engine's flank input: personal orders on the enemy Camp — HQ FIX: while its towers cover it, on a tower first
   const e = V.plan(rs, 'p1', V.parse('левый фланг дальше', 'ru', CTX)[0], EMU);
-  assert.ok(e.inputs.length && e.inputs.every(i => (i.target || '') === 'camp:p2'), JSON.stringify(e.inputs));
+  assert.ok(e.inputs.length && e.inputs.every(i => /^tower:p2:[LR]$/.test(i.target || '')), JSON.stringify(e.inputs));
+  rs.structs.p2.L.down = true; rs.structs.p2.L.hp = 0;
+  const e2 = V.plan(rs, 'p1', V.parse('левый фланг дальше', 'ru', CTX)[0], EMU);
+  assert.ok(e2.inputs.length && e2.inputs.every(i => (i.target || '') === 'camp:p2'), 'open: the Ставка ' + JSON.stringify(e2.inputs));
 });
 
 test('voice 21 (ADDENDUM 28): voice deploy in the battle → elixir cards on the lane\'s third of MY zone (melee front row, archers / cannons back row); counts, caps and the cards\' refusals', () => {
