@@ -337,47 +337,83 @@
   // ===================== V8 «Сокровища» / Treasure (js/treasure.js, js/ai-treasure.js; contract scratchpad v8/V8-contract.md) =====================
   /** TREASURE_V8: the Treasure knobs. Coordinates are integer tenths of a step on a 60 × 100 field (x 0..600, y 0..1000), p1 at
    *  y = 0 (the bottom of the screen); p2 is the mirror in y only. T = tuned by tools/treasure-sim.js within the contract ranges;
-   *  the rest is fixed by the judge (never the d20 mapping, the bonus table, the 80 / 60 / 40 cannon curve or hits-to-kill
-   *  1 / 2 / 4). Not frozen: tests mutate a knob and restore it; the sim merges TREASURE='{…}' from the environment. */
+   *  the rest is fixed by the judge (never the d20 mapping or the bonus table). OWNER-FIX-2 ADDENDUM 20 replaced the 80 / 60 / 40
+   *  cannon line by the CANNON.CURVE distance table and hits-to-kill by the HP / DAMAGE model. Not frozen: tests mutate a knob and
+   *  restore it; tools/treasure-sim.js deep-merges a --params <file.json> (or TREASURE='{…}' from the environment) over it. */
   const TREASURE_V8 = {
     FIELD:   { w: 600, h: 1000, band: 160, sample: 5 },
     CONTACT: 80, SPACING: 60, RETREAT: 40, PICKUP: 40,
     ZOC:     80, // entering this distance of an enemy mobile unit stops a walk (zone of control; cannons and gunners exert none)
     SETTLE_MIN: 0.25, // a settle never ends closer than SPACING × this to an own unit when it can help it (no stacked figures)
     // BASH BATTLE (owner fix #2 ADDENDUM 4 + 5): ONE manual action-budget mode. One figure = one unit. Unit types are ONLY
-    // cannon (+ its single gunner), archer (ranged), cavalry (rider), infantry — NO carts, NO NPC guards (castles / gold are
-    // unguarded: a unit walks in, grabs gold, carries it home). Hits to kill: infantry 1, archer 1, rider 2, gunner 1, the gun
-    // itself HP.cannon. Each cannon has exactly ONE gunner: it fires while the gunner lives; gunner killed (1 hit) OR the gun
+    // cannon (+ its single gunner), archer (ranged), cavalry (rider), infantry, grenadier (ADDENDUM 20) — NO carts, NO NPC guards
+    // (castles / gold are unguarded: a unit walks in, grabs gold, carries it home). HP / DAMAGE below decide how many hits each
+    // takes. Each cannon has exactly ONE gunner: it fires while the gunner lives; gunner killed OR the gun
     // destroyed ⇒ silenced (no anchored middle state). cart / guard knobs kept as harmless leftovers (unreachable; no cart /
     // guard units ever spawn). Tuning (tools/treasure-sim.js gates 500): see the gate report in the round notes.
-    MOVE:    { horse: 190, foot: 140, archer: 140, cannon: 23, gunner: 0, cart: 220 },
-    JOIN:    { foot: 70, horse: 90, archer: 70, gunner: 0, cannon: 0, cart: 90 },
-    POWER:   { foot: 1, archer: 1, crew: 1, guard: 1, gunner: 1, rider: 2, riderBlocked: 1, general: 1, cannon: 0, spearWall: 3 },
+    // OWNER-FIX-2 ADDENDUM 20: GRENADIER ('grenadier') — heavy infantry: slower than foot (MOVE), fights like a rider (POWER 2 in
+    // the open AND at a gate — no riderBlocked drop, no RIDER_VS_FOOT edge against it), tougher (DAMAGE % per hit below), a bit
+    // pricier than foot (PRICE). Counts as infantry for the spear wall; carries CARRY.grenadier gold.
+    MOVE:    { horse: 190, foot: 140, archer: 140, grenadier: 110, cannon: 23, gunner: 0, cart: 220 },
+    JOIN:    { foot: 70, horse: 90, archer: 70, grenadier: 70, gunner: 0, cannon: 0, cart: 90 },
+    POWER:   { foot: 1, archer: 1, crew: 1, guard: 1, gunner: 1, rider: 2, riderBlocked: 1, grenadier: 2, general: 1, cannon: 0, spearWall: 3 },
     RIDER_VS_FOOT: 3,   // cavalry > infantry: a rider leading an attack whose defenders are all foot adds this to its d20 total
+    RIDER_VS_GRENADIER: 0, // ...and this against a grenadier main defender (heavy infantry stands up to cavalry)
     CAP:     { open: 16, gate: 10 },
     JOIN_CAP: null,
     BONUS:   [0, 0, 5, 8, 10, 12, 13, 14, 15, 16, 17, 17, 18, 19, 19, 20, 20],
     TERRAIN: { big: 4, small: 2, camp: 2, campLate: 0 },
     HITS:    { div: 5, max: 4, narrow: 2 },
-    HP:      { foot: 1, archer: 1, rider: 2, gunner: 1, cannon: 2, camp: 3, cart: 4 },
-    CANNON:  { range: 666, max: 80, k: 12, cover: -15, cart: 10, min: 10, cap: 90, reload: 2, guard: 0 },
-    // ARCHER ranged strike (weaker and shorter than a cannon, no slingshot / cover maths): base% falls off faster, lower cap,
-    // reloads every own turn. Fires at enemy units only (not gates / camp — see fireTargetOk).
-    ARCHER:  { range: 360, max: 60, k: 14, base0: 7000, min: 15, cap: 65, reload: 1 },
+    // OWNER-FIX-2 ADDENDUM 20 HP MODEL: every unit has HP points; HP = the FULL HP per type (keys: horse → rider, the General →
+    // camp). Damage is a % of the target's full HP per hit (DAMAGE): points = round(full × % / 100), at least 1. A unit at 0 HP is
+    // a casualty (kills / bounty / score count it). The UI shows hp / full.
+    HP:      { foot: 100, archer: 100, rider: 100, grenadier: 100, gunner: 100, cannon: 100, camp: 100, cart: 100 },
+    // % of the target's full HP one hit takes, per weapon and target type. melee: one fight "hit" (HITS: loserHits 1–4) — a footman
+    // / archer / gunner falls to 1, a rider / grenadier / gun to 2, the General to 3 (today's hit counts kept). cannon: the owner's
+    // fractions — a ball never kills a full-HP unit (foot −1/2, horse −1/3, archer −1/2, General −1/4, grenadier −1/4).
+    // archer: an arrow, weaker than a ball (arrows target units only).
+    DAMAGE:  { melee:  { foot: 100, archer: 100, gunner: 100, horse: 50, grenadier: 50, cannon: 50, general: 34, cart: 25 },
+               cannon: { foot: 50, archer: 50, gunner: 50, horse: 34, grenadier: 25, cannon: 50, general: 25, cart: 25 },
+               archer: { foot: 50, archer: 50, gunner: 50, horse: 25, grenadier: 25, cannon: 25, general: 25, cart: 25 } },
+    // OWNER-FIX-2 ADDENDUM 20 ACCURACY: CURVE = piecewise-linear [distance from the gun (tenths), hit %] (owner's anchors; the guns
+    // stand at y 125, the forts on the centre line y 500 ± r, so the fort line is d ≈ 300–420 from a gun):
+    //   short of the fort line ≈ 50 % · just BEYOND the forts (d ≈ 440, y ≈ 565) the sweet spot ≈ 80 % · d 560 (y ≈ 685) ≈ 30 %
+    //   · the middle of the enemy half (y 750, d 625) ≈ 18 % · the enemy's own rows (d ≈ 700–760) ≈ 8–12 %. Beyond range: no shot.
+    // p = clamp(round(curve(d) × lerp(AIM.mul, q) + lerp(AIM.add, q)) + mods, min, min(cap, 99)); q = the power-meter release
+    // quality (ADDENDUM 16, 0..1; AIM.q when a fire input carries none). mods: cover (target inside a STANDING fort), morale, cart.
+    CANNON:  { range: 760, CURVE: [[0, 50], [300, 50], [380, 66], [440, 80], [500, 62], [560, 30], [625, 18], [700, 12], [760, 8]],
+               cover: -15, cart: 10, min: 3, cap: 90, reload: 2, guard: 0 },
+    // ARCHER ranged strike: its own curve (no sweet spot: a plain fall-off), shorter range, lower cap, reloads every own turn.
+    // Fires at enemy units only (not gates / camp / forts — see fireTargetOk); arrows fly OVER forts (never blocked).
+    ARCHER:  { range: 360, CURVE: [[0, 60], [120, 55], [240, 38], [360, 20]], min: 5, cap: 75, reload: 1 },
+    // the power-meter release quality q ∈ [0, 1] (ADDENDUM 16): AIM.q when a fire input carries none (UI default / tests);
+    // factor at q = lerp(mul[0], mul[1], q) on the curve plus lerp(add[0], add[1], q) points. q = 0.5 → ×1 + 0 (the bare curve).
+    // Play-test retune: [0.7, 1.3] / ±5 left too little room for skill once a ball no longer kills outright (veteran lost to the
+    // rookie); [0.5, 1.5] / ±8 makes a clean release worth ~+50 % — at the sweet spot a perfect release still stops at CANNON.cap.
+    AIM:     { q: 0.5, mul: [0.5, 1.5], add: [-8, 8] },
+    // OWNER-FIX-2 ADDENDUM 15/20 FORTS: a cannon shot whose line (gun → target point) crosses a STANDING fort / castle footprint
+    // (not the fort the target stands in / is, not the one the gun stands in) hits that fort instead (always; the nearest along the
+    // line): fort HP −1 (hp: small 10, castle 15 hits). At 0 the fort is RUBBLE: passable for everyone, no shelter / cover, no
+    // terrain bonus; its gold and owner stay. shelter = % of the cannon damage a unit inside a standing fort takes. targetBonus =
+    // hit % added when a fort itself is the target (a big target). blockOwn: own forts block too (false: only the others').
+    // block: false switches line-of-sight blocking off altogether (for comparison runs).
+    FORTS:   { hp: { big: 15, small: 10 }, shelter: 50, targetBonus: 10, blockOwn: true, block: true },
     GUNNER:  { dx: 0, dy: -50, per: 1 }, // one gunner per cannon, standing one tile row BEHIND the gun (toward the own edge; ADDENDUM 13/17)
-    CARRY:   { foot: 1, rider: 2, archer: 0, cart: 6 }, // archers are ranged support: they carry no gold
+    CARRY:   { foot: 1, rider: 2, archer: 0, grenadier: 1, cart: 6 }, // archers are ranged support: they carry no gold
     // BASH BATTLE manual per-turn ACTION BUDGET (the only control scheme). fire: at most one shot per cannon and per archer
     // (already enforced by reload / firedRound). move: at most this many DISTINCT units of each type may be (re)ordered to a new
     // spot / attack this turn. Cannons never move in this mode. Buying, firing, re-crewing and 'stop' do not spend the move budget.
-    BUDGET:  { move: { horse: 1, foot: 2, archer: 1 }, fire: { cannon: 1, archer: 1 } },
+    BUDGET:  { move: { horse: 1, foot: 2, archer: 1, grenadier: 1 }, fire: { cannon: 1, archer: 1 } },
     PASSENGERS: 4,
     // two currencies: gold (looting + kill bounty) and elixir (a slow passive trickle). Order cannon > archer > rider > infantry.
-    PRICE:   { foot: 2, horse: 3, archer: 4, cannon: 8, cart: 6 },
-    PRICE_ELIXIR: { foot: 3, horse: 5, archer: 6, cannon: 10, cart: 8 },
+    PRICE:   { foot: 2, horse: 3, archer: 4, grenadier: 3, cannon: 8, cart: 6 },
+    PRICE_ELIXIR: { foot: 3, horse: 5, archer: 6, grenadier: 4, cannon: 10, cart: 8 },
     ELIXIR:  { start: 1, per: 1, cap: 10, P2_BONUS: 0 }, // P2_BONUS: extra start elixir for the side that moves second
-    BOUNTY:  { foot: 1, horse: 1, archer: 1, gunner: 1, guard: 1, cannon: 2, cart: 2 }, // gold per kill (into the purse, not banked)
+    BOUNTY:  { foot: 1, horse: 1, archer: 1, grenadier: 1, gunner: 1, guard: 1, cannon: 2, cart: 2 }, // gold per kill (into the purse, not banked)
     GOLD:    { start: 3, big: 12, small: 6, P2_BONUS: 1 },
-    CAPS:    { units: 14, cannons: 3 }, // units = mobile figures a side may BUY up to (the lineup has 12: room for 2 buys)
+    CAPS:    { units: 16, cannons: 3 }, // units = mobile figures a side may BUY up to (the lineup has 14 with 2 grenadiers: room for 2 buys)
+    // ADDENDUM 20: START.grenadier = grenadiers in the starting lineup / deployment hand (0..5): the first n grenadier rows of LINEUP
+    START:   { grenadier: 2 },
     // OWNER-FIX-2 ADDENDUM 19: the match runs on a 5:00 wall CLOCK (the UI's; deployment not counted) — the engine ends it with
     // timeUp(rs). limit is now only a SAFETY CAP on rounds (scored by points like a time-out); overtime is gone (the castle no
     // longer decides the end). clock = the round budget tools/treasure-sim.js plays as "5 minutes": ~10 s per human turn + a
@@ -418,17 +454,26 @@
       { key: 'F-L',  type: 'foot',   wing: 'L', slot: 'P1', x: 150, y: 125, hp: 1 },
       { key: 'F-CL', type: 'foot',   wing: 'L', slot: 'P2', x: 250, y: 125, hp: 1 },
       { key: 'F-CR', type: 'foot',   wing: 'R', slot: 'P4', x: 350, y: 125, hp: 1 },
-      { key: 'F-R',  type: 'foot',   wing: 'R', slot: 'P5', x: 450, y: 125, hp: 1 }
+      { key: 'F-R',  type: 'foot',   wing: 'R', slot: 'P5', x: 450, y: 125, hp: 1 },
+      // ADDENDUM 20 grenadiers: row 3 in the gaps of the infantry line (the first START.grenadier of these rows, in this order;
+      // hp in LINEUP is ignored since the HP model — every unit starts at its full HP)
+      { key: 'GR-L',  type: 'grenadier', wing: 'L', slot: 'P3', x: 200, y: 125, hp: 1 },
+      { key: 'GR-R',  type: 'grenadier', wing: 'R', slot: 'P8', x: 400, y: 125, hp: 1 },
+      { key: 'GR-C',  type: 'grenadier', wing: 'C', slot: 'E3', x: 300, y: 125, hp: 1 },
+      { key: 'GR-LL', type: 'grenadier', wing: 'L', slot: 'E4', x: 100, y: 125, hp: 1 },
+      { key: 'GR-RR', type: 'grenadier', wing: 'R', slot: 'E5', x: 500, y: 125, hp: 1 }
     ],
     // art keys (assets/cut/<key>.webp) per culture; armies map to a culture. Riders: JP horse riders, IN elephant riders.
+    // ADDENDUM 20 grenadier: the heaviest-looking existing cutout per army (re-used art, taken OUT of the foot list so a grenadier
+    // reads differently from a footman): jp the dark armoured samurai, in the brute, cn the rook (tower) figure.
     CULTURE: { tokugawa: 'jp', maurya: 'in', china: 'cn' },
     ART: {
-      jp: { foot: ['jp-ashigaru', 'jp-young-samurai', 'jp-dark-samurai', 'jp-ronin-kenshin'], rider: ['jp-rider', 'jp-cavalry-shingen'],
-            archer: ['jp-archer'], gunner: ['jp-ashigaru'], cannon: 'cannon', mount: 'horse' },
-      in: { foot: ['in-warrior', 'in-spear-maiden', 'in-mace-warrior', 'in-brute'], rider: ['in-elephant-rider'],
-            archer: ['in-archer'], gunner: ['in-warrior'], cannon: 'cannon', mount: 'elephant' },
-      cn: { foot: ['china-pawn', 'china-bishop', 'china-rook', 'china-queen'], rider: ['china-knight'],
-            archer: ['china-bishop'], gunner: ['china-pawn'], cannon: 'cannon', mount: 'horse' }
+      jp: { foot: ['jp-ashigaru', 'jp-young-samurai', 'jp-ronin-kenshin'], rider: ['jp-rider', 'jp-cavalry-shingen'],
+            archer: ['jp-archer'], gunner: ['jp-ashigaru'], grenadier: ['jp-dark-samurai'], cannon: 'cannon', mount: 'horse' },
+      in: { foot: ['in-warrior', 'in-spear-maiden', 'in-mace-warrior'], rider: ['in-elephant-rider'],
+            archer: ['in-archer'], gunner: ['in-warrior'], grenadier: ['in-brute'], cannon: 'cannon', mount: 'elephant' },
+      cn: { foot: ['china-pawn', 'china-bishop', 'china-queen'], rider: ['china-knight'],
+            archer: ['china-bishop'], gunner: ['china-pawn'], grenadier: ['china-rook'], cannon: 'cannon', mount: 'horse' }
     },
     // shared castles / gold piles, p1-facing values; gates / yards keyed by the side they face. UNGUARDED (guards 0 everywhere):
     // a unit walks into an unowned castle and takes it; gold loads from GOLD.big / GOLD.small; TERRAIN.big / small applies only
@@ -444,20 +489,26 @@
     // front flanks; a bought cannon takes a flank emplacement of row 3 first
     SPAWN:   [[20, 20], [580, 20], [100, 160], [500, 160], [200, 160], [400, 160], [300, 160], [20, 160], [580, 160]],
     EMPLACE: [[50, 125], [550, 125], [300, 160]],
-    SLOTS:   { foot: ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8'], horse: ['N1', 'N2', 'Q', 'N3', 'N4'], archer: ['R1', 'R2', 'R3', 'R4'], cannon: ['B1', 'B2'], gunner: ['P6', 'P7', 'P8'] },
+    SLOTS:   { grenadier: ['P3', 'P8', 'E3', 'E4', 'E5', 'E6', 'E7'], foot: ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8'], horse: ['N1', 'N2', 'Q', 'N3', 'N4'], archer: ['R1', 'R2', 'R3', 'R4'], cannon: ['B1', 'B2'], gunner: ['P6', 'P7', 'P8'] },
     // the AI (js/ai-treasure.js): the level table; BRAIN = the weights tools/treasure-sim.js tuned
     // ADDENDUM 19 retune (tools/treasure-sim.js): warlord noise 0 → 0.1 — with no jitter every warlord unit picks the very same
     // objective and the army clumps; a little spread wins more (warlord v rookie 67 → 82 %, v veteran 37 → 51 % at 60 seeds)
     AI:      { noise: { rookie: 0.25, veteran: 0.2, warlord: 0.1 }, attackP: { rookie: 0, veteran: 0.55, warlord: 0.45 },
                fireP: { rookie: 0.4, veteran: 1, warlord: 1 }, carrierRisk: { rookie: 1, veteran: 0.4, warlord: 0.3 },
-               seqTop: { rookie: 0, veteran: 0, warlord: 3 }, assaultRound: { rookie: 99, veteran: 8, warlord: 11 } },
-    UI:      { tokenPx: { foot: 44, horse: 52, archer: 44, cannon: 40, gunner: 40, camp: 64, gate: 36 }, hitPx: 48, dragPx: 8, dblMs: 300,
+               // ADDENDUM 20 play-tests: the march on the enemy Camp (assault posture from round 8 / 11) lost games — with the action
+               // budget (2 foot + 1 rider + 1 archer + 1 grenadier move a turn) the army arrives piecemeal and feeds kills; the AIs now
+               // hold the fort line (99 = never by the clock) and only gamble on the Camp when desperate (BRAIN.despRounds)
+               seqTop: { rookie: 0, veteran: 0, warlord: 3 }, assaultRound: { rookie: 99, veteran: 99, warlord: 99 },
+               // ADDENDUM 20: the power-meter release quality q each level draws per shot: uniform in [lo, hi] (0..1)
+               aim: { rookie: [0, 0.5], veteran: [0.45, 0.9], warlord: [0.6, 1] } },
+    UI:      { tokenPx: { foot: 44, horse: 52, archer: 44, grenadier: 48, cannon: 40, gunner: 40, camp: 64, gate: 36 }, hitPx: 48, dragPx: 8, dblMs: 300,
                holdMs: 200, pull: [20, 110], aimRange: [100, 666], aimDeg: 70, snap: 50, marchMs: 1200, aiMaxMs: 2500,
                idleHintMs: 5000, idleEveryMs: 7000, ghostTurns: 1, bubblesPerSideTurn: 1 }
   };
   /** the Treasure lineup of one side: LINEUP rows with ids side + ':' + key, y mirrored for p2 (fresh objects) */
   function treasureLineup(side) {
-    return TREASURE_V8.LINEUP.map(function (r) {
+    var ng = TREASURE_V8.START && TREASURE_V8.START.grenadier != null ? TREASURE_V8.START.grenadier : 2, gi = 0;
+    return TREASURE_V8.LINEUP.filter(function (r) { return r.type !== 'grenadier' || gi++ < ng; }).map(function (r) {
       const o = Object.assign({}, r);
       o.id = side + ':' + r.key; o.side = side;
       if (r.gunners) o.gunners = r.gunners.map(function (g) { return side + ':' + g; });

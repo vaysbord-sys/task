@@ -37,7 +37,7 @@
   function ART() { return BC.art8; }
   function h() { return BC.ui.h.apply(null, arguments); }
   function K() { return (BC.data && BC.data.TREASURE_V8) || {}; }
-  var UI0 = { tokenPx: { foot: 40, archer: 41, horse: 46, cart: 78, cannon: 56, gunner: 38, general: 48, gate: 56, sack: 34, wreck: 70 }, hitPx: 48, dragPx: 8, dblMs: 320,
+  var UI0 = { tokenPx: { foot: 40, archer: 41, grenadier: 44, horse: 46, cart: 78, cannon: 56, gunner: 38, general: 48, gate: 56, sack: 34, wreck: 70 }, hitPx: 48, dragPx: 8, dblMs: 320,
     holdMs: 220, pull: [20, 110], aimRange: [100, 666], aimDeg: 70, snap: 50, marchMs: 1100, aiMaxMs: 2600, idleHintMs: 6000, idleEveryMs: 9000,
     fightMs: 2300, buyHoldMs: 450, bubblesPerSideTurn: 1 };
   /** the UI knobs: UI0, with TREASURE_V8.UI timing values on top (token sizes stay the full-figure ones of BC.art8.SIZE) */
@@ -50,8 +50,9 @@
   var WINGS = ['L', 'C', 'R'];
   var TYPES = ['all', 'cart', 'horse', 'foot', 'cannon'];          // the owner's order: carts, horse, foot, cannons («Все» first)
   // BASH BATTLE (owner fix #2 ADDENDUM 4/5): the buyable unit types — cannon · archer · rider · infantry (no carts)
-  var SHOP = ['cannon', 'archer', 'horse', 'foot'];
-  var HPK = { foot: 'foot', horse: 'rider', cart: 'cart', gunner: 'gunner', cannon: 'cannon' };
+  // OWNER-FIX-2 ADDENDUM 20: + the grenadier (heavy infantry), between the rider and the footman
+  var SHOP = ['cannon', 'archer', 'horse', 'grenadier', 'foot'];
+  var HPK = { foot: 'foot', horse: 'rider', cart: 'cart', gunner: 'gunner', cannon: 'cannon', grenadier: 'grenadier', archer: 'archer', general: 'camp' };
   var MARCH = { move: 1, zoc: 1, order: 1 };
   function other(s) { return s === 'p1' ? 'p2' : 'p1'; }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -85,11 +86,12 @@
   function toStage(x, y, s, sx) { return { x: x / 10 * (sx || s), y: (100 - y / 10) * s }; }
   /** stage px → engine tenths, clamped onto the field */
   function fromStage(px, py, s, sx) { return { x: clamp(Math.round(px / (sx || s) * 10), 0, 600), y: clamp(Math.round(1000 - py / s * 10), 0, 1000) }; }
-  /** the cannon's live hit chance at distance d (tenths) without a target's modifiers (the reticle while it is not locked) */
+  /** the cannon's live hit chance at distance d (tenths) without a target's modifiers (the reticle while it is not locked);
+      ADDENDUM 20: the engine's distance curve CANNON.CURVE at the default release quality (AIM.q) */
   function liveP(d) {
-    var C = K().CANNON || { max: 80, k: 12, min: 10, cap: 90, range: 666 };
+    var C = K().CANNON || {};
     if (d > C.range) return 0;
-    return clamp(Math.min(C.max, Math.floor((12000 - C.k * d) / 100)), C.min, C.cap);
+    return clamp(Math.round(TR().accuracy('cannon', d).p0), C.min || 0, Math.min(C.cap || 95, 99));
   }
   /** aimMap(dx, dy, side, from) → {len, deg, range, to, ok}: the slingshot. (dx, dy) = the pull, finger − barrel in screen px; the
       shot goes the opposite way, clamped to ±aimDeg from forward (up for p1); pull length pull[0]..pull[1] px → range
@@ -113,7 +115,7 @@
   }
   /** the wing nearest an x (tenths): the drop of a shop card on the base band */
   function nearestWing(x) { return x < 200 ? 'L' : x < 400 ? 'C' : 'R'; }
-  /** a unit type's full HP (TREASURE_V8.HP: foot 1, rider 2, cart 4, gunner 1, the gun itself 2) */
+  /** a unit type's full HP (ADDENDUM 20 HP model: TREASURE_V8.HP points, 100 by default; tokens / the card show hp / full) */
   function hpMax(type) { var H = K().HP || {}; return H[HPK[type] || type] || 1; }
   /** inContact(rs, id): an enemy figure within CONTACT + ZOC of this mobile unit — face to face, so it is commanded one by one
       (wing marches leave it where it fights; a wing drag ONTO a target still takes it) */
@@ -142,7 +144,7 @@
   }
   /** typeCounts(rs, side, wing) → {all, cart, horse, foot, cannon}: the figures of a wing per type (the filter row) */
   function typeCounts(rs, side, wing) {
-    var G = TR(), c = { all: 0, cart: 0, horse: 0, foot: 0, archer: 0, cannon: 0 };
+    var G = TR(), c = { all: 0, cart: 0, horse: 0, foot: 0, archer: 0, grenadier: 0, cannon: 0 };
     (G.wingUnits(rs, side, wing, null) || []).forEach(function (id) { var u = G.unit(rs, id); if (!u || u.type === 'gunner') return; if (c[u.type] != null) c[u.type]++; if (u.type !== 'cannon') c.all++; });
     return c;
   }
@@ -150,7 +152,8 @@
       shows its 4 passengers' faces, a cannon is drawn without its built-in gunner (its two gunners are units of their own) */
   function tokenOpts(u, c) {
     c = c || {};
-    var t = u.type === 'gunner' ? 'foot' : u.type;
+    // gunners and grenadiers (ADDENDUM 20: heavy infantry, drawn as a foot figure with its own art, token ×1.1) are infantry figures
+    var t = u.type === 'gunner' || u.type === 'grenadier' ? 'foot' : u.type;
     var o = { type: t, side: u.side, army: u.army, slot: u.slot, size: c.size || UI0.tokenPx[u.type] || 44, hp: u.hp, hpMax: c.hpMax || hpMax(u.type), gold: u.gold || 0 };
     if (u.art && (t === 'foot' || t === 'horse')) o.art = 'assets/cut/' + u.art + '.webp';
     if (t === 'cart') { o.crew = (u.passengers || []).slice(0, 4); o.men = o.crew.length || 4; }
@@ -594,6 +597,7 @@
     var fA = ART().footArt || function (n) { return n; }, rA = ART().riderArt || function (n) { return n; };
     if (t === 'foot') return '<img alt="" draggable="false" src="' + ART().getBase() + 'assets/cut/' + fA((A8.foot || [])[1] || (A8.foot || [])[0] || 'jp-ashigaru') + '.webp">';
     if (t === 'archer') return '<img alt="" draggable="false" src="' + ART().getBase() + 'assets/cut/' + fA((A8.archer || [])[0] || 'jp-archer') + '.webp">';
+    if (t === 'grenadier') return '<img alt="" draggable="false" src="' + ART().getBase() + 'assets/cut/' + fA((A8.grenadier || A8.foot || [])[0] || 'jp-dark-samurai') + '.webp">';
     if (t === 'horse') return '<img alt="" draggable="false" src="' + ART().getBase() + 'assets/cut/' + rA((A8.rider || [])[0] || 'jp-rider') + '.webp">';
     if (t === 'cart') return ART().figure({ type: 'cart', side: side, army: army(side), vb: full ? '-3 3 84 56' : '1 7 55 47', w: full ? 168 : 110, h: full ? 112 : 94 });
     // the gun with its ONE gunner beside the barrel (OWNER-FIX-2 ADDENDUM 2 #8), pointing at the enemy (up the field)
@@ -605,7 +609,9 @@
       band with an optional elixir chip. `row` (a shopRows entry) carries the live gold / elixir prices and the locked flag. */
   function buyTileHtml(t, row, full) {
     var P = K().PRICE || {}, PE = K().PRICE_ELIXIR || {};
-    var o = { type: t === 'gunner' ? 'foot' : t, side: ME, army: army(ME), name: T('tr.unit.' + t), label: T('tr.unit.' + t),
+    var A8g = ((K().ART || {})[culture(ME)] || {}).grenadier;
+    var o = { type: t === 'gunner' || t === 'grenadier' ? 'foot' : t, side: ME, army: army(ME), name: T('tr.unit.' + t), label: T('tr.unit.' + t),
+      art: t === 'grenadier' && A8g && A8g[0] ? 'assets/cut/' + A8g[0] + '.webp' : undefined,
       gold: row && row.price != null ? row.price : P[t],
       elixir: row && row.priceElixir != null ? row.priceElixir : (PE[t] != null ? PE[t] : null),
       locked: row ? !!(row.why && row.whyElixir) : false,

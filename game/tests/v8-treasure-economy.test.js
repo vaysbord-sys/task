@@ -45,6 +45,7 @@ test('a killed carrier drops a sack; the other side picks it up', () => {
     const r = fresh(s);
     only(r, ['p1:F-L', 'p1:A-R', 'p2:F-R', 'p2:CN-L', 'p2:G-L']);   // (p1:A-R stays home: a wiped-out side would end the match)
     put(r, 'p1:F-L', 180, 500); TR.unit(r, 'p1:F-L').gold = 1;
+    TR.unit(r, 'p1:F-L').hp = TR.dmgPts('cannon', 'foot'); // ADDENDUM 20: wounded — one more ball fells the carrier
     const c = TR.unit(r, 'p2:CN-L'); c.x = 180; c.y = 700;
     c.gunners.forEach((g, i) => { const u = TR.unit(r, g), sp = TR.gunnerSpot(c, i); u.x = sp.x; u.y = sp.y; });
     put(r, 'p2:F-R', 180, 620);
@@ -91,7 +92,7 @@ test('buying with gold or elixir: the price in that currency, one figure, fresh 
   b = ev.find(e => e.t === 'buy');
   assert.equal(b.pay, 'elixir'); assert.equal(b.cost, X.PRICE_ELIXIR.foot);
   assert.equal(rs.elixir.p1, 10 - X.PRICE_ELIXIR.foot); assert.equal(rs.purse.p1, 30 - X.PRICE.horse);
-  assert.equal(TR.unit(rs, b.id).hp, 1);
+  assert.equal(TR.unit(rs, b.id).hp, X.HP.foot);
   ev = ok(rs, { kind: 'buy', unit: 'archer' });
   const c = TR.unit(rs, ev.find(e => e.t === 'buy').id);
   assert.ok(/^p1:A\d+$/.test(c.id)); assert.equal(c.hp, X.HP.archer); assert.equal(c.type, 'archer');

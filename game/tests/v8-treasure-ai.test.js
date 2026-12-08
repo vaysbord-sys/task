@@ -99,7 +99,8 @@ test('cannon crew states: the manual AI never orders a cannon to move; the gunne
   only(rs, ['p1:CN-L', 'p1:G-L', 'p2:CN-L', 'p2:G-L', 'p2:F-CR']);
   put(rs, 'p2:F-CR', 590, 990);
   const move = (id, x, y) => { const c = TR.unit(rs, id); c.x = x; c.y = y; (c.gunners || []).forEach((g, i) => { const u = g && TR.unit(rs, g); if (u) { const sp = TR.gunnerSpot(c, i); u.x = sp.x; u.y = sp.y; } }); };
-  move('p1:CN-L', 300, 400); move('p2:CN-L', 300, 650);
+  // ADDENDUM 20: off the centre line — the castle (300,500) would block the ball (the line passes between it and the west fort)
+  move('p1:CN-L', 180, 400); move('p2:CN-L', 180, 650);
   assert.equal(TR.cannonState(rs, 'p2:CN-L'), 'ready');
   const shot = AIT.plan(rs, 'p1', 'veteran').find(i => i.kind === 'fire');
   assert.ok(shot);

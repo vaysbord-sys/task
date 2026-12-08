@@ -70,7 +70,10 @@ test('V8 UI 3: the slingshot — pulling back (down for p1) shoots forward; a sh
   const list = [{ target: 'a', x: 100, y: 400 }, { target: 'b', x: 300, y: 420 }];
   assert.equal(X.snapTarget(list, { x: 290, y: 410 }, 60).target, 'b');
   assert.equal(X.snapTarget(list, { x: 500, y: 900 }, 60), null);
-  assert.ok(X.liveP(100) > X.liveP(500), 'closer is surer');
+  // ADDENDUM 20: the owner's curve — about half near the gun, best just past the forts, rare deep in the enemy half
+  assert.equal(X.liveP(100), 50);
+  assert.ok(X.liveP(440) > X.liveP(100), 'just past the forts is surest');
+  assert.ok(X.liveP(625) < X.liveP(100), 'deep shots are rare');
   assert.equal(X.liveP(99999), 0);
 });
 
@@ -84,7 +87,7 @@ test('V8 UI 4: wing selection — no gunners, cannons only with the cannon filte
   const cn = X.wingIds(rs, 'p1', 'L', 'cannon');
   assert.deepEqual(cn.ids.map(id => TR.unit(rs, id).type), ['cannon'], 'the cannon filter takes the crewed cannon');
   const tc = X.typeCounts(rs, 'p1', 'L');
-  assert.equal(tc.cannon, 1); assert.equal(tc.all, tc.cart + tc.horse + tc.foot + tc.archer);
+  assert.equal(tc.cannon, 1); assert.equal(tc.all, tc.cart + tc.horse + tc.foot + tc.archer + tc.grenadier);
   assert.equal(tc.archer, 1, 'the left wing has one archer');
   // a gold carrier stays out of a march
   const h = rs.units.find(u => u.side === 'p1' && u.type === 'horse' && u.wing === 'C');
@@ -115,7 +118,7 @@ test('V8 UI 6: shop rows — a tap pays gold when it can, elixir when gold is sh
   const rs = mk(5);
   rs.purse.p1 = 10; rs.elixir.p1 = 0;
   let r = X.shopRows(rs, 'p1');
-  assert.deepEqual(r.map(x => x.unit).sort(), ['archer', 'cannon', 'foot', 'horse']);
+  assert.deepEqual(r.map(x => x.unit).sort(), ['archer', 'cannon', 'foot', 'grenadier', 'horse']);
   assert.equal(r.find(x => x.unit === 'foot').pay, 'gold');
   rs.purse.p1 = 0; rs.elixir.p1 = K.PRICE_ELIXIR.horse;
   r = X.shopRows(rs, 'p1');
@@ -313,8 +316,8 @@ test('V8 BASH BATTLE: one manual mode — renamed, wing toggle gone, action-budg
   assert.ok(!/'tr-budget'/.test(js) && !/function buildBudget\(/.test(js) && !/\.tr-budget\{/.test(css), 'no budget chip strip');
   assert.ok(/G\.canAct\(rs, u\.id\)/.test(js) && /G\.canFire\(rs, u\.id\)/.test(js), 'the board state reads the engine budget (canAct / canFire)');
   assert.ok(/classList\.toggle\('spent'/.test(js) && /\.tr-u\.spent \.tr-u-art\{/.test(css), 'spent figures are dimmed on the board');
-  // the shop offers the four BASH BATTLE unit types (cannon, archer, rider, infantry) and no cart
-  assert.ok(/var SHOP = \['cannon', 'archer', 'horse', 'foot'\]/.test(js), 'shop types are cannon/archer/horse/foot');
+  // the shop offers the five BASH BATTLE unit types (cannon, archer, rider, grenadier — ADDENDUM 20 —, infantry) and no cart
+  assert.ok(/var SHOP = \['cannon', 'archer', 'horse', 'grenadier', 'foot'\]/.test(js), 'shop types are cannon/archer/horse/grenadier/foot');
   // price-split buy tiles use the art buyTile
   assert.ok(/ART\(\)\.buyTile\(/.test(js), 'tiles render via A.buyTile (price-split)');
   assert.ok(/\.tr-tile\.bt /.test(css) && /\.tr-card\.bt /.test(css), 'price-split tile / card styles present');
