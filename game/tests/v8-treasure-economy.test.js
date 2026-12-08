@@ -111,8 +111,11 @@ test('buying with gold or elixir: the price in that currency, one figure, fresh 
 
 test('prices: the owner ladder (ADDENDUM 23/23b) foot 1 · grenadier 2 · horse 3 · archer 3 · cannon 4, the same in both currencies; bounty values', () => {
   const order = P => P.cannon > P.archer && P.archer >= P.horse && P.horse > P.grenadier && P.grenadier > P.foot && P.foot >= 1;
-  assert.ok(order(X.PRICE)); assert.ok(order(X.PRICE_ELIXIR));
-  TR.TYPES.forEach(t => assert.equal(X.PRICE_ELIXIR[t], X.PRICE[t], t));
+  assert.ok(order(X.PRICE));
+  // design21 V2: the elixir card «Пехота ×2» costs 2 for SQUAD.foot = 2 figures — the same ladder per figure
+  const perFig = {}; TR.TYPES.forEach(t => { perFig[t] = X.PRICE_ELIXIR[t] / ((X.SQUAD || {})[t] || 1); });
+  assert.ok(order(perFig));
+  TR.TYPES.forEach(t => assert.equal(perFig[t], X.PRICE[t], t));
   ['foot', 'horse', 'archer', 'gunner', 'cannon'].forEach(k => assert.ok(X.BOUNTY[k] >= 1, 'bounty ' + k));
   assert.ok(X.BOUNTY.cannon >= X.BOUNTY.gunner);
   assert.equal(TR.priceOf('archer', 'gold'), X.PRICE.archer); assert.equal(TR.priceOf('archer', 'elixir'), X.PRICE_ELIXIR.archer);
@@ -123,7 +126,8 @@ test('caps: units (mobile figures a side may buy up to) and cannons', () => {
   const rs = fresh(5);
   rs.purse.p1 = 200;
   while (!why(rs, { kind: 'buy', unit: 'foot' })) ok(rs, { kind: 'buy', unit: 'foot' });
-  assert.equal(why(rs, { kind: 'buy', unit: 'foot' }), 'cap');
+  // V2 lineup: 12 mobile figures (5 foot) + 3 foot = CAPS.units 15 and CAPS.type.foot 8 at once — the per-type limit reports first
+  assert.equal(why(rs, { kind: 'buy', unit: 'foot' }), 'typeCap');
   assert.equal(why(rs, { kind: 'buy', unit: 'horse', pay: 'elixir' }), rs.elixir.p1 < X.PRICE_ELIXIR.horse ? 'elixir' : 'cap');
   assert.equal(TR.unitsOf(rs, 'p1').filter(TR.mobile).length, X.CAPS.units);
   while (!why(rs, { kind: 'buy', unit: 'cannon' })) ok(rs, { kind: 'buy', unit: 'cannon' });
@@ -144,4 +148,36 @@ test('ADDENDUM 24: in a real-time battle troops are bought with elixir only (a g
   // the knob restores gold buys (comparison runs)
   X.BUY.gold = true;
   try { assert.equal(TR.check(rs, { kind: 'buy', unit: 'foot', pay: 'gold', side: 'p1' }), null); } finally { X.BUY.gold = false; }
+});
+
+test('design21 V2 squad card «Пехота ×2»: shop row.n, one buy lands SQUAD.foot figures on adjacent free cells, the caps bound it', () => {
+  assert.deepEqual(X.SQUAD, { foot: 2 });
+  const rs = TR.create({ seed: 41, rt: true });
+  const row = TR.shop(rs, 'p1').find(r => r.unit === 'foot');
+  assert.equal(row.n, 2); assert.equal(row.priceElixir, 2);
+  assert.equal(TR.shop(rs, 'p1').find(r => r.unit === 'horse').n, 1);
+  assert.equal(TR.squadN(rs, 'foot'), 2); assert.equal(TR.squadN(rs, 'archer'), 1);
+  rs.elixir.p1 = 10;
+  const foot0 = TR.unitsOf(rs, 'p1').filter(u => u.type === 'foot').length;
+  const r = TR.apply(rs, { kind: 'buy', unit: 'foot', side: 'p1', x: 300, y: 125 });    // a card dropped on a free zone cell
+  assert.ok(r.ok, r.why);
+  const b = r.events.find(e => e.t === 'buy');
+  assert.equal(b.x, 300); assert.equal(b.y, 125);
+  assert.equal(b.n, 2); assert.equal(b.ids.length, 2); assert.equal(b.ids[0], b.id);
+  assert.equal(rs.elixir.p1, 10 - X.PRICE_ELIXIR.foot, 'one price for the whole squad');
+  const [a, c] = b.ids.map(id => TR.unit(rs, id));
+  assert.ok(a.x !== c.x || a.y !== c.y, 'two cells');
+  assert.ok(Math.hypot(a.x - c.x, a.y - c.y) <= 75, 'adjacent cells');
+  assert.equal(a.wing, c.wing, 'one lane');
+  assert.equal(TR.unitsOf(rs, 'p1').filter(u => u.type === 'foot').length, foot0 + 2);
+  // the caps: one figure short of CAPS.type.foot → the squad lands just one figure
+  rs.elixir.p1 = 10;
+  assert.ok(TR.apply(rs, { kind: 'buy', unit: 'foot', side: 'p1' }).ok);   // 7 foot + a squad of 2 → capped at 8 (one figure)
+  assert.equal(TR.unitsOf(rs, 'p1').filter(u => u.type === 'foot').length, X.CAPS.type.foot);
+  assert.equal(TR.check(rs, { kind: 'buy', unit: 'foot', side: 'p1' }), 'typeCap');
+  // the unit cap: a full army buys nothing ('cap')
+  assert.equal(TR.unitsOf(rs, 'p1').filter(TR.mobile).length, X.CAPS.units);
+  assert.equal(TR.check(rs, { kind: 'buy', unit: 'horse', side: 'p1' }), 'cap');
+  // a turn game (no rt) keeps one figure per buy
+  assert.equal(TR.squadN(fresh(2), 'foot'), 1);
 });

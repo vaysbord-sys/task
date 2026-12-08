@@ -8,22 +8,22 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { TR, X, fresh, only, put, ok, why, pass } = require('./v8-treasure-helpers.js');
 
-test('lineup (ADDENDUM 18 + 20): one figure = one unit — 2 cannons (1 gunner each), 4 archers, 4 riders, 4 infantry, START.grenadier (2) grenadiers a side; p2 mirrored', () => {
+test('lineup (design21 V2 «Пика и картечь»): one figure = one unit — 2 cannons (1 gunner each), 3 archers, 3 riders, 5 infantry, START.grenadier (1) grenadier a side; p2 mirrored', () => {
   const rs = fresh(1);
   for (const s of ['p1', 'p2']) {
     const us = TR.unitsOf(rs, s);
     const by = t => us.filter(u => u.type === t);
-    assert.equal(X.START.grenadier, 2);
-    assert.equal(us.length, 16 + X.START.grenadier);
+    assert.equal(X.START.grenadier, 1);
+    assert.equal(us.length, 15 + X.START.grenadier);
     assert.equal(by('cannon').length, 2);
     assert.equal(by('gunner').length, 2);
     assert.equal(by('cart').length, 0, 'no carts');
-    assert.equal(by('archer').length, 4);
-    assert.equal(by('horse').length, 4);
-    assert.equal(by('foot').length, 4);
+    assert.equal(by('archer').length, 3);
+    assert.equal(by('horse').length, 3);
+    assert.equal(by('foot').length, 5);
     assert.equal(by('grenadier').length, X.START.grenadier);
-    assert.equal(us.filter(TR.mobile).length, 14);
-    assert.equal(X.CAPS.units - us.filter(TR.mobile).length, 2, 'room under the unit cap for 2 buys');
+    assert.equal(us.filter(TR.mobile).length, 12);
+    assert.equal(X.CAPS.units - us.filter(TR.mobile).length, 3, 'room under the unit cap for 3 figures');
     us.forEach(u => assert.equal(u.placed, undefined, 'a normal start has no placed flag'));
     // ADDENDUM 20: every figure has 100 HP points; the weapon decides the share a hit takes (X.DAMAGE)
     by('foot').forEach(u => { assert.equal(u.hp, X.HP.foot); assert.equal(u.hp, 100); assert.equal(TR.men(u), 1); });
@@ -45,17 +45,17 @@ test('lineup (ADDENDUM 18 + 20): one figure = one unit — 2 cannons (1 gunner e
     us.forEach(u => assert.equal(u.x % 50, 0, u.id + ' on a tile column'));
     const row = n => us.filter(u => u.y === back + sgn * (n * 50 - 25)).sort((a, b) => a.x - b.x);
     assert.equal(row(1).length + row(2).length + row(3).length, us.length, 'every figure stands on a tile-row centre of rows 1–3');
-    // row 1: horses 100 · 200 | the General 300 | 400 · 500 (symmetric now)
-    assert.deepEqual(row(1).map(u => u.x), [100, 200, 400, 500]);
+    // row 1: horses 100 · 200 | the General 300 | 500 (V2: three riders)
+    assert.deepEqual(row(1).map(u => u.x), [100, 200, 500]);
     assert.ok(row(1).every(u => u.type === 'horse'));
     assert.equal(rs.camps[s].y, back + sgn * 25); assert.equal(rs.camps[s].x, 300);
-    // row 2: gunner 50 · archers 150 250 350 450 · gunner 550
-    assert.deepEqual(row(2).map(u => u.type + u.x), ['gunner50', 'archer150', 'archer250', 'archer350', 'archer450', 'gunner550']);
-    // row 3: cannon 50 · foot 150 · grenadier 200 · foot 250 350 · grenadier 400 · foot 450 · cannon 550 (archers and infantry share columns)
-    assert.deepEqual(row(3).map(u => u.type + u.x), ['cannon50', 'foot150', 'grenadier200', 'foot250', 'foot350', 'grenadier400', 'foot450', 'cannon550']);
+    // row 2: gunner 50 · archers 150 300 450 · gunner 550
+    assert.deepEqual(row(2).map(u => u.type + u.x), ['gunner50', 'archer150', 'archer300', 'archer450', 'gunner550']);
+    // row 3: cannon 50 · foot 150 200 250 · grenadier 350 · foot 400 450 · cannon 550 (V2: the pike line, one grenadier at the centre)
+    assert.deepEqual(row(3).map(u => u.type + u.x), ['cannon50', 'foot150', 'foot200', 'foot250', 'grenadier350', 'foot400', 'foot450', 'cannon550']);
     us.forEach(u => assert.ok(sgn * (u.y - back) <= 150, u.id + ' within 3 rows of the own edge'));
-    // left / right symmetric, every type
-    us.forEach(u => assert.ok(us.some(o => o.type === u.type && o.y === u.y && o.x === 600 - u.x), u.id + ' has a mirror twin'));
+    // V2 is not left / right symmetric any more (3 riders, 3 archers, 5 foot); the guns and their gunners still are
+    us.filter(u => u.type === 'cannon' || u.type === 'gunner').forEach(u => assert.ok(us.some(o => o.type === u.type && o.y === u.y && o.x === 600 - u.x), u.id + ' has a mirror twin'));
   }
   let gi = 0;
   X.LINEUP.forEach(row => {
@@ -189,7 +189,7 @@ test('manual action budget: move 2 riders, 2 infantry, 1 archer per turn; over-b
   // two riders, one archer
   ok(rs, { kind: 'order', ids: ['p1:H-L'], to: { x: 120, y: 300 } });
   ok(rs, { kind: 'order', ids: ['p1:H-CL'], to: { x: 300, y: 300 } });
-  assert.equal(why(rs, { kind: 'order', ids: ['p1:H-CR'], to: { x: 420, y: 300 } }), 'budget');
+  assert.equal(why(rs, { kind: 'order', ids: ['p1:H-R'], to: { x: 420, y: 300 } }), 'budget');
   ok(rs, { kind: 'order', ids: ['p1:A-L'], to: { x: 210, y: 300 } });
   assert.equal(why(rs, { kind: 'order', ids: ['p1:A-R'], to: { x: 390, y: 300 } }), 'budget');
   // stop frees the budget again
@@ -322,8 +322,8 @@ test('the General falls to a cannon shot (ADDENDUM 19): NOT over — a third rou
   assert.equal(done.camps.p2.hp, 0); assert.equal(done.camps.p2.fallen, true);
   const gf = evs.find(e => e.t === 'generalFall'), ro = evs.find(e => e.t === 'routed');
   assert.equal(gf.side, 'p2'); assert.equal(gf.by, 'p1');
-  const n0 = 16 + X.START.grenadier;
-  assert.equal(gf.ids.length, Math.ceil(n0 / X.MORALE.rout), 'a third (rounded up) of the ' + n0 + ' written off');
+  const n0 = 15 + X.START.grenadier;
+  assert.equal(gf.ids.length, Math.ceil(n0 / X.MORALE.rout), '1 / MORALE.rout (rounded up) of the ' + n0 + ' written off');
   assert.deepEqual(ro.ids, gf.ids); assert.equal(ro.cause, 'general');
   gf.ids.forEach(id => assert.equal(TR.unit(done, id), null, id + ' gone'));
   assert.equal(TR.unitsOf(done, 'p2').length, n0 - gf.ids.length);
@@ -338,7 +338,9 @@ test('the General falls to a cannon shot (ADDENDUM 19): NOT over — a third rou
   assert.equal(TR._.moraleShot(done, 'p1'), 0); assert.equal(TR._.moraleFight(done, 'p1'), 0);
 });
 
-test('the General\'s fall: the rearmost go first, a cannon with its gunner, never the whole army; morale in fights and shots', () => {
+test('the General\'s fall: the rearmost go first, a cannon with its gunner, never the whole army; morale in fights and shots', (t) => {
+  // the write-off rule at MORALE.rout 3 (V2 plays 8: one in eight)
+  const rout0 = X.MORALE.rout; X.MORALE.rout = 3; t.after(() => { X.MORALE.rout = rout0; });
   const rs = fresh(21);
   // p2 keeps: its cannon CN-L + gunner G-L (rearmost row 2/3 at x 50), H-L (row 1), and a far forward footman
   only(rs, ['p1:H-L', 'p1:CN-R', 'p1:G-R', 'p2:CN-L', 'p2:G-L', 'p2:H-L', 'p2:F-R']);
@@ -441,6 +443,8 @@ test('queries: shop (both currencies), targetsFor, pseudo, shim, result, value, 
   const shop = TR.shop(rs, 'p1');
   assert.deepEqual(shop.map(r => r.unit).sort(), ['archer', 'cannon', 'foot', 'grenadier', 'horse']);
   shop.forEach(r => { assert.equal(r.price, X.PRICE[r.unit]); assert.equal(r.priceElixir, X.PRICE_ELIXIR[r.unit]); });
+  // design21 V2 squad card: row.n = figures one buy lands (TREASURE_V8.SQUAD; real time only — this is a turn game: 1)
+  shop.forEach(r => assert.equal(r.n, 1));
   assert.equal(shop.find(r => r.unit === 'foot').why, null);
   assert.equal(shop.find(r => r.unit === 'cannon').why, 'gold');
   assert.equal(shop.find(r => r.unit === 'cannon').whyElixir, 'elixir');
@@ -449,7 +453,7 @@ test('queries: shop (both currencies), targetsFor, pseudo, shim, result, value, 
   assert.ok(ts.some(t => t.target === 'camp:p2' && t.reachable === false));
   assert.equal(TR.pseudo(rs, 'p1:K').general, true);
   assert.equal(TR.pseudo(rs, 'gate:big:p1').guards, 0, 'castles are unguarded');
-  assert.equal(TR.shim(rs).board.length, 2 * (16 + X.START.grenadier) + 2); // 18 units a side + 2 camps
+  assert.equal(TR.shim(rs).board.length, 2 * (15 + X.START.grenadier) + 2); // 16 units a side + 2 camps
   assert.equal(TR.result(rs), null);
   assert.equal(TR.value(rs, 'p1'), TR.value(rs, 'p2'));
   assert.deepEqual(TR.CANNON_STATES, ['ready', 'silenced']);

@@ -13,9 +13,9 @@ test('deploy knobs and the start of a deploy-phase game: every starting unit in 
   assert.deepEqual(X.DEPLOY, { cell: 50, rows: 3, seconds: 30 });
   const rs = dep(1);
   assert.equal(rs.phase, 'deploy'); assert.equal(rs.round, 1);
-  assert.equal(rs.units.length, 36);
+  assert.equal(rs.units.length, 32);   // design21 V2: 16 a side
   rs.units.forEach(u => { assert.equal(u.placed, false); assert.equal(u.x, null); assert.equal(u.y, null); });
-  for (const s of ['p1', 'p2']) assert.deepEqual(TR.hand(rs, s), { horse: 4, archer: 4, foot: 4, grenadier: 2, cannon: 2 });
+  for (const s of ['p1', 'p2']) assert.deepEqual(TR.hand(rs, s), { horse: 3, archer: 3, foot: 5, grenadier: 1, cannon: 2 });
   // the General is fixed (not a unit, never placed); the Camp stays where it is
   assert.deepEqual([rs.camps.p1.x, rs.camps.p1.y, rs.camps.p2.x, rs.camps.p2.y], [300, 25, 300, 975]);
   // nothing but deployment: buy, order, fire, endTurn, timeUp all refused with 'phase'
@@ -53,7 +53,7 @@ test('place: snaps to the nearest cell centre; zone / taken / phase / unknown er
   assert.deepEqual([r.ok, r.x, r.y, r.why], [true, 150, 125, null]);
   assert.deepEqual(r.events.map(e => [e.t, e.id, e.x, e.y]), [['place', 'p1:F-L', 150, 125]]);
   const u = TR.unit(rs, 'p1:F-L'); assert.equal(u.placed, true); assert.deepEqual([u.x, u.y], [150, 125]);
-  assert.deepEqual(TR.hand(rs, 'p1'), { horse: 4, archer: 4, foot: 3, grenadier: 2, cannon: 2 });
+  assert.deepEqual(TR.hand(rs, 'p1'), { horse: 3, archer: 3, foot: 4, grenadier: 1, cannon: 2 });
   // outside the zone (row 4, the enemy half, off the field), the General's cell, another unit's cell, unknown keys
   assert.equal(TR.place(rs, 'p1', 'F-CL', 250, 160).why, 'zone');
   assert.equal(TR.place(rs, 'p1', 'F-CL', 250, 900).why, 'zone');
@@ -119,8 +119,8 @@ test('unplace: back to the hand (a cannon takes its gunner); unknown key', () =>
   assert.equal(r.ok, true);
   assert.deepEqual(r.events.map(e => [e.t, e.id]), [['unplace', 'p1:CN-L'], ['unplace', 'p1:G-L']]);
   assert.equal(TR.unit(rs, 'p1:G-L').placed, false); assert.equal(TR.unit(rs, 'p1:CN-L').x, null);
-  assert.deepEqual(TR.hand(rs, 'p1'), { horse: 3, archer: 4, foot: 4, grenadier: 2, cannon: 2 });
-  r = TR.unplace(rs, 'p1', 'H-L'); assert.ok(r.ok); assert.equal(TR.hand(rs, 'p1').horse, 4);
+  assert.deepEqual(TR.hand(rs, 'p1'), { horse: 2, archer: 3, foot: 5, grenadier: 1, cannon: 2 });
+  r = TR.unplace(rs, 'p1', 'H-L'); assert.ok(r.ok); assert.equal(TR.hand(rs, 'p1').horse, 3);
   assert.equal(TR.unplace(rs, 'p1', 'zzz').why, 'unknown');
   assert.ok(TR.unplace(rs, 'p1', 'H-L').ok, 'unplacing a unit in the hand is a no-op');
 });
@@ -128,7 +128,7 @@ test('unplace: back to the hand (a cannon takes its gunner); unknown key', () =>
 test('autoDeploy fills the default formation (or the nearest free cell); beginBattle = the same shape as a normal start', () => {
   const rs = dep(7), normal = fresh(7);
   const ev = TR.autoDeploy(rs, 'p1');
-  assert.equal(ev.length, 18); assert.ok(ev.every(e => e.t === 'place'));
+  assert.equal(ev.length, 16); assert.ok(ev.every(e => e.t === 'place'));
   TR.unitsOf(rs, 'p1').forEach(u => { const n = TR.unit(normal, u.id); assert.deepEqual([u.x, u.y], [n.x, n.y], u.id + ' on its default cell'); });
   assert.deepEqual(TR.hand(rs, 'p1'), { horse: 0, archer: 0, foot: 0, grenadier: 0, cannon: 0 });
   // a default cell taken → the nearest free cell
@@ -138,11 +138,11 @@ test('autoDeploy fills the default formation (or the nearest free cell); beginBa
   const h = TR.unit(r2, 'p2:H-L');
   assert.ok(h.placed); assert.notDeepEqual([h.x, h.y], [100, 975]);
   assert.equal(Math.hypot(h.x - 100, h.y - 975), 50, 'a neighbouring cell');
-  assert.equal(new Set(TR.unitsOf(r2, 'p2').map(cellKey)).size, 18, 'one unit per cell');
+  assert.equal(new Set(TR.unitsOf(r2, 'p2').map(cellKey)).size, 16, 'one unit per cell');
   // beginBattle: both sides autoDeployed, the flags dropped, phase plan / round 1 / p1 — the same state as a normal start
   const evs = TR.beginBattle(rs);
   const d = evs.find(e => e.t === 'deployed');
-  assert.ok(d); assert.equal(d.units.p1.length, 18); assert.equal(d.units.p2.length, 18);
+  assert.ok(d); assert.equal(d.units.p1.length, 16); assert.equal(d.units.p2.length, 16);
   assert.equal(rs.phase, 'plan'); assert.equal(rs.round, 1); assert.equal(rs.side, 'p1'); assert.equal(rs.ply, 0);
   rs.units.forEach(u => assert.equal('placed' in u, false));
   // ADDENDUM 22: beginBattle starts the real-time clock (rs.rt, t 0); everything else = the normal start
@@ -170,7 +170,7 @@ test('a deployed match replays exactly from its log (place / unplace / autoDeplo
   assert.deepEqual(rs.log.slice(0, 3).map(i => i.kind), ['place', 'place', 'unplace']);
 });
 
-test('AI deployment: every template, both sides, valid (all 18 placed, one per cell, all in the zone, not the General\'s cell)', () => {
+test('AI deployment: every template, both sides, valid (all 16 placed, one per cell, all in the zone, not the General\'s cell)', () => {
   assert.ok(AIT.TEMPLATES.length >= 4 && AIT.TEMPLATES.length <= 8);
   for (const t of AIT.TEMPLATES) {
     for (const s of ['p1', 'p2']) {
@@ -179,7 +179,7 @@ test('AI deployment: every template, both sides, valid (all 18 placed, one per c
       assert.equal(r.template, t);
       const us = TR.unitsOf(rs, s);
       assert.ok(us.every(u => u.placed === true), t + ' ' + s + ': all placed');
-      assert.equal(new Set(us.map(cellKey)).size, 18, t + ' ' + s + ': one per cell');
+      assert.equal(new Set(us.map(cellKey)).size, 16, t + ' ' + s + ': one per cell');
       const cells = new Set(TR.deployCells(rs, s).map(cellKey));
       us.forEach(u => assert.ok(cells.has(cellKey(u)), t + ' ' + s + ' ' + u.id + ' in the zone, not the General\'s cell'));
       // the template is laid out exactly (no fallback needed), and each gunner stands next to its cannon
@@ -220,7 +220,7 @@ test('AI deployment: deterministic choice from the seed + level; rookie mostly c
     AIT.deploy(rs, 'p1', { template: 'leftHook' });
     const t = AIT.deploy(rs, 'p2', { level: 'warlord' }).template;
     if (t === 'refusedLeft') refused++;
-    assert.equal(new Set(TR.unitsOf(rs, 'p2').map(cellKey)).size, 18);
+    assert.equal(new Set(TR.unitsOf(rs, 'p2').map(cellKey)).size, 16);
   }
   assert.ok(refused >= 10, 'counter-aware sometimes ' + refused);
   // deploy over an already placed side (the UI may have auto-placed it): still a clean template

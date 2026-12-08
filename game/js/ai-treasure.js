@@ -29,7 +29,8 @@
  * design21 FLANK LAYER (§2.5): with the flank layer on (BC.treasure.flankOn(rs)) plan() first emits flankPlan(rs, side, level):
  *   per lane r = flankPower(...).ratio → retreat (enemies in our half and r < ai.ret, unless the flank already stands at home) /
  *   storm (lane fort ours and r ≥ ai.storm or the flank's power ≥ ai.stormArmy × the enemy army, ai.stormLate in the last minute;
- *   the rookie never before ai.rookieNoStormMs) / attack (r > ai.adv and ≥ ai.minMelee melee units) / bombard (ai.hold ≤ r ≤
+ *   the rookie never before ai.rookieNoStormMs; a storm under way goes on while its lane power ≥ ai.stormKeep × the lane's
+ *   defenders; ai.stormGate > 0 also storms an enemy-held lane fort's gate) / attack (r > ai.adv and ≥ ai.minMelee melee units) / bombard (ai.hold ≤ r ≤
  *   ai.adv and a lane weapon has a target; not the rookie) / hold. A flank keeps a command ≥ ai.minKeepMs (a retreat excepted);
  *   decisions come every ai.every[level] ms of battle time (rookie 12 s, veteran 4 s, warlord 2 s). Warlord combos: a lane that
  *   bombarded for minKeepMs storms at r ≥ 1 (Обстрел → Штурм); while one lane storms the others hold unless clearly stronger;
@@ -202,13 +203,20 @@
     var rnd = R.mulberry32(R.hash32(rs.aiSeed >>> 0, rs.ply, rs.rt ? (side === 'p1' ? 71 : 72) : 7));
     var noise = A.noise[level] || 0;
     function jitter(v) { return noise ? v * (1 + noise * (2 * rnd() - 1)) : v; }
-    var sim = TR().clone(rs);
+    var sim = TR().clone(rs), bsim = null;
     sim.diceSeed = 0; // never used: shots are only marked on the clone, the AI never sees a roll before it happens
     function push(inp) {
       inp = Object.assign({ side: side }, inp);
       // ADDENDUM 22: a card is dropped on a cell of the own deploy zone (the lane it will march up)
       if (inp.kind === 'buy' && sim.rt && inp.x == null) { var bc = buySpot(sim, side, inp.unit, level, rnd); inp.x = bc.x; inp.y = bc.y; }
       if (TR().check(sim, inp)) return false;
+      // a buy must also hold on the untouched state: a retreat's parting strikes, rolled on the clone with a dummy seed, may
+      // have felled own figures there that still stand in the real match (the caps would refuse the card)
+      if (inp.kind === 'buy' && sim.rt) {
+        if (!bsim) bsim = TR().clone(rs);
+        if (TR().check(bsim, inp)) return false;
+        TR().apply(bsim, inp);
+      }
       if (inp.kind === 'fire') { var c = TR().unit(sim, inp.cannon); c.firedRound = sim.round; c.firedT = sim.t; }
       else TR().apply(sim, inp);
       out.push(inp);
@@ -287,6 +295,10 @@
       else if (ours && melee >= 1 && (level !== 'rookie' || t >= (A.rookieNoStormMs || 0)) &&
                melee >= (A.minMelee || 1) && (sr >= A.storm || p.own >= (late ? A.stormLate : A.stormArmy) * army ||
                 (level === 'warlord' && f.cmd === 'bombard' && t - f.since >= A.minKeepMs && sr >= 1.2))) cmd = 'storm';
+      // a storm under way keeps going while the lane still out-weighs its defenders (ai.stormKeep) — no walk back mid-charge
+      else if (f.cmd === 'storm' && melee >= 1 && sr >= (A.stormKeep || 1)) cmd = 'storm';
+      // the enemy still holds the lane fort: a clearly stronger flank storms through its gate (ai.stormGate; 0 = never)
+      else if (!ours && A.stormGate && level !== 'rookie' && melee >= (A.minMelee || 1) && sr >= A.stormGate) cmd = 'storm';
       // hysteresis (FLANK.ai.stick): an attacking flank keeps attacking until r falls below ai.hold
       else if (melee >= A.minMelee && (r > A.adv || (f.cmd === 'attack' && r >= A.hold + (A.stick || 0)))) cmd = 'attack';
       else if (level !== 'rookie' && r >= A.hold && r <= A.adv && TR()._.bombardTarget(rs, side, lane)) cmd = 'bombard';
@@ -445,8 +457,11 @@
         else if (fc.grenadier >= 3 && fc.grenadier >= 0.5 * fn) counter = 'archer';
       }
       var CT = K().CAPS.type || {}, flkB = TR().flankOn && TR().flankOn(rs);
+      // the squad card (TREASURE_V8.SQUAD, foot ×2) lands as many figures as CAPS.units / CAPS.type leave room for; a full army buys nothing
+      var full = function () { return TR().unitsOf(rs, side).filter(function (u) { return TR().mobile(u); }).length >= K().CAPS.units; };
       var capped = function (t2) {
         if (t2 === 'cannon') return cannons >= K().CAPS.cannons;
+        if (full()) return true;
         var n2 = 0; TR().unitsOf(rs, side).forEach(function (u) { if (u.type === t2 && TR().onField(u)) n2++; });
         return CT[t2] != null && n2 >= CT[t2];
       };
@@ -850,9 +865,9 @@
    * Templates (cells per unit type; units of a type are assigned left → right by their default x; each cannon brings its gunner
    * one row behind):
    *   classic       the default chess formation (horses on the King's row, archers, then infantry + flank cannons in front)
-   *   leftHook      3 horses + 2 foot massed on the left front, the rest of the foot behind them, cannons on the right flank
+   *   leftHook      3 horses + 2 foot massed on the left front, the other 3 foot behind them, cannons on the right flank
    *   rightHook     the mirror of leftHook
-   *   centrePunch   a cavalry wedge in the centre (one horse in the front gap, three right behind the infantry), archers on
+   *   centrePunch   a cavalry wedge in the centre (one horse in the front gap, two right behind the infantry), archers on
    *                 the wings, cannons on the flanks
    *   archerScreen  archers in the front row, the infantry behind them, horses on the King's row
    *   refusedLeft   the left held back by both cannons (row 2) behind an archer screen; infantry and cavalry massed right
@@ -866,16 +881,17 @@
    * before the player is done, so the counter only fires when ≥ 6 enemy mobile units already stand on the field. */
   var TEMPLATE_NAMES = ['classic', 'leftHook', 'rightHook', 'centrePunch', 'archerScreen', 'refusedLeft', 'refusedRight'];
   var TPL = {
-    classic:      { cannon: [[50, 3], [550, 3]], archer: [[150, 2], [250, 2], [350, 2], [450, 2]], horse: [[100, 1], [200, 1], [400, 1], [500, 1]], foot: [[150, 3], [250, 3], [350, 3], [450, 3]],
-                    grenadier: [[200, 3], [400, 3], [300, 3], [100, 3], [500, 3]] },
-    leftHook:     { cannon: [[450, 3], [550, 3]], horse: [[50, 3], [100, 3], [150, 3], [100, 2]], foot: [[200, 3], [250, 3], [150, 2], [200, 2]], archer: [[300, 3], [350, 3], [250, 2], [350, 2]],
-                    grenadier: [[50, 2], [300, 2], [200, 1], [100, 1], [400, 1]] },
-    centrePunch:  { cannon: [[50, 3], [550, 3]], foot: [[200, 3], [250, 3], [350, 3], [400, 3]], horse: [[300, 3], [250, 2], [300, 2], [350, 2]], archer: [[100, 2], [150, 2], [450, 2], [500, 2]],
-                    grenadier: [[150, 3], [450, 3], [200, 2], [400, 2], [100, 3]] },
-    archerScreen: { cannon: [[50, 3], [550, 3]], archer: [[150, 3], [250, 3], [350, 3], [450, 3]], foot: [[150, 2], [250, 2], [350, 2], [450, 2]], horse: [[100, 1], [200, 1], [400, 1], [500, 1]],
-                    grenadier: [[200, 3], [400, 3], [300, 3], [100, 3], [500, 3]] },
-    refusedLeft:  { cannon: [[100, 2], [200, 2]], archer: [[50, 3], [100, 3], [150, 3], [200, 3]], foot: [[300, 3], [350, 3], [400, 3], [300, 2]], horse: [[450, 3], [500, 3], [550, 3], [500, 2]],
-                    grenadier: [[250, 3], [400, 2], [350, 2], [450, 2], [550, 2]] }
+    // design21 V2 lineup: 3 horses, 3 archers, 5 foot, START.grenadier grenadier(s), 2 cannons — classic = the default formation
+    classic:      { cannon: [[50, 3], [550, 3]], archer: [[150, 2], [300, 2], [450, 2]], horse: [[100, 1], [200, 1], [500, 1]],
+                    foot: [[150, 3], [200, 3], [250, 3], [400, 3], [450, 3]], grenadier: [[350, 3], [300, 3], [100, 3], [500, 3]] },
+    leftHook:     { cannon: [[450, 3], [550, 3]], horse: [[50, 3], [100, 3], [150, 3]], foot: [[200, 3], [250, 3], [100, 2], [150, 2], [200, 2]],
+                    archer: [[300, 3], [350, 3], [250, 2]], grenadier: [[50, 2], [300, 2], [200, 1], [100, 1], [400, 1]] },
+    centrePunch:  { cannon: [[50, 3], [550, 3]], foot: [[150, 3], [200, 3], [250, 3], [350, 3], [400, 3]], horse: [[300, 3], [250, 2], [350, 2]],
+                    archer: [[100, 2], [150, 2], [450, 2]], grenadier: [[450, 3], [200, 2], [400, 2], [100, 3], [500, 3]] },
+    archerScreen: { cannon: [[50, 3], [550, 3]], archer: [[150, 3], [300, 3], [450, 3]], foot: [[150, 2], [250, 2], [300, 2], [350, 2], [450, 2]],
+                    horse: [[100, 1], [200, 1], [500, 1]], grenadier: [[200, 3], [400, 3], [250, 3], [100, 3], [500, 3]] },
+    refusedLeft:  { cannon: [[100, 2], [200, 2]], archer: [[50, 3], [100, 3], [150, 3]], foot: [[200, 3], [300, 3], [350, 3], [400, 3], [300, 2]],
+                    horse: [[450, 3], [500, 3], [550, 3]], grenadier: [[250, 3], [400, 2], [350, 2], [450, 2], [550, 2]] }
   };
   function mirrorTpl(t) {
     var o = {};

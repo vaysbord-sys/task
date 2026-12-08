@@ -196,13 +196,15 @@ test('SPEAR.cancelsRiderEdge: a spear wall cancels the rider\'s edge', () => {
   assert.equal(TR._.riderEdge(att, P, true, true), 0);
 });
 
-test('CAPS.type: a type at its field limit cannot be bought (cap)', () => {
+test('CAPS.type: a type at its field limit cannot be bought (typeCap); squads count figure by figure', () => {
   const rs = rt();
   only(rs, ['p1:F-L', 'p2:F-R']);
-  let n = 1;
-  while (n < X.CAPS.type.foot) { rs.elixir.p1 = 10; ok(rs, { kind: 'buy', side: 'p1', unit: 'foot', pay: 'elixir' }); n++; }
+  const foot = () => TR.unitsOf(rs, 'p1').filter(u => u.type === 'foot').length;
+  while (foot() < X.CAPS.type.foot) { rs.elixir.p1 = 10; ok(rs, { kind: 'buy', side: 'p1', unit: 'foot', pay: 'elixir' }); }
+  assert.equal(foot(), X.CAPS.type.foot, 'never over the limit (1 + 2 + 2 + 2 + the last squad cut to 1)');
   rs.elixir.p1 = 10;
-  assert.equal(why(rs, { kind: 'buy', side: 'p1', unit: 'foot', pay: 'elixir' }), 'cap');
+  assert.ok(TR.WHYS.includes('typeCap'));
+  assert.equal(why(rs, { kind: 'buy', side: 'p1', unit: 'foot', pay: 'elixir' }), 'typeCap');
   assert.equal(why(rs, { kind: 'buy', side: 'p1', unit: 'archer', pay: 'elixir' }), null);
 });
 

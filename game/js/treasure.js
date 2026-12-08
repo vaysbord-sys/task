@@ -22,7 +22,7 @@
  *   - MORALE.ms 30000: the General's fall breaks morale for ms (TR.moraleOn), then event { t:'moraleEnd', side } (camp.rallied)
  *   - TERRAIN.homeFallen 2: the home bonus a defender keeps near its fallen General (home 3 while he stands)
  *   - SPEAR.cancelsRiderEdge: a spear wall (≥ 2 foot) also cancels the rider's +edge
- *   - CAPS.type { foot 8, archer 6, horse 6, grenadier 4 }: own figures of a type on the field → buy why 'cap'
+ *   - CAPS.type { foot 8, archer 5, horse 5, grenadier 3 }: own figures of a type on the field → buy why 'typeCap'
  *   - FORTS.captureMs 3000: an emptied fort is taken only after ms with one side inside and no living enemy: isl.capture =
  *     { side, since, p 0..1 } while it runs; events captureStart { island, side, ms } / capturing (every 500 ms) / captureStop,
  *     then capture; TR.captureOf → { side, ms, of, pct }
@@ -30,6 +30,19 @@
  *     score().forts (count); real time only
  *   - cfg.assist { p1, p2 } («Помощник»): engine auto-retreat (FLANK.assist.autoRetreat); (+ deviation) the logged input
  *     { kind:'assist', side, on } toggles it mid-match (event assist) so a replay stays exact — do not mutate rs.cfg directly
+ *
+ * design21 PHASE 2 — V2 «Пика и картечь» (JUDGE §3 V2; knobs in TREASURE_V8, real time unless noted):
+ *   - LINEUP 3 horses · 3 archers · 5 foot · START.grenadier 1 · 2 cannons with 1 gunner each; CAPS.units 15
+ *   - SQUAD { foot: 2 } «Пехота ×2»: one buy for PRICE_ELIXIR.foot 2 lands n figures on the drop cell and the nearest free zone
+ *     cells, same lane, cut by CAPS.type / CAPS.units (the first figure always comes); TR.shop rows carry n (TR.squadN(rs, type));
+ *     the buy event adds n and ids [all figures]; a per-type limit refuses with why 'typeCap' (the unit limit stays 'cap')
+ *   - CANNON.splash { r 40, pct 50 }: every other enemy within r of a unit hit takes pct % of that ball → one event { t:'splash',
+ *     side, cannon, at, r, ids } then { t:'damage', splash: true } per figure; CANNON.dmgRt overrides DAMAGE.cannon % for units
+ *   - RIDER_VS_SHOOTER 3: a rider leading a charge at a gun or a gunner adds this (riderEdge); SPEAR.holdBonus 2: a spear wall
+ *     adds it to its total (preview / fight dB, spearHold); GRENADIER.ignoresFortTerrain: a grenadier attacking a fort (gate or
+ *     a holder inside) ignores TERRAIN.big / small; JOIN_CAP 6
+ *   - storm waves keep their id past the AUTO.wave span; a member past the banner charges instead of walking back; the horn's
+ *     wave takes the figures within 2 × gatherR of the gathering (stragglers pair up later)
  */
 /*
  *
@@ -145,7 +158,7 @@
   var KINDS = ['horse', 'foot', 'archer', 'grenadier', 'cannon', 'gunner'];  // every unit type on the field (BASH BATTLE: no carts)
   var PAYS = ['gold', 'elixir'];
   var WHYS = ['turn', 'over', 'unit', 'fresh', 'fired', 'carrying', 'acted', 'target', 'reload', 'moved', 'range', 'gold', 'elixir',
-    'cap', 'cannonCap', 'crew', 'anchored', 'budget', 'input', 'phase', 'zone', 'taken', 'unknown', 'hand', 'pay'];   // (the flank whys side / lane / cmd stay out: a malformed program input, no player toast)
+    'cap', 'cannonCap', 'crew', 'anchored', 'budget', 'input', 'phase', 'zone', 'taken', 'unknown', 'hand', 'pay', 'typeCap'];   // (the flank whys side / lane / cmd stay out: a malformed program input, no player toast)
   // ADDENDUM 19: wipe (all enemy troops destroyed), time (the 5:00 clock ran out: points), limit (the round safety cap: points),
   // draw (equal points and kills), rout (no mobile troop and no money for one), surrender. The older reasons ('camp' and the
   // 'limit*' tie-break chain) no longer occur; they stay listed for old saves / texts.
@@ -153,7 +166,7 @@
   var EVENTS = ['turnStart', 'turnEnd', 'order', 'move', 'zoc', 'buy', 'fire', 'damage', 'fight', 'casualty', 'retreat', 'enter',
     'capture', 'surrender', 'wreck', 'load', 'unload', 'drop', 'pickup', 'campHit', 'walls', 'drums', 'overtime',
     'routed', 'over', 'reject', 'bounty', 'elixir', 'crew', 'anchored', 'silenced', 'cannonWreck', 'generalFall', 'place', 'unplace',
-    'deployed', 'timeUp', 'fortHit', 'fortDestroyed', 'hold', 'group', 'ungroup', 'wave', 'aim',
+    'deployed', 'timeUp', 'fortHit', 'splash', 'fortDestroyed', 'hold', 'group', 'ungroup', 'wave', 'aim',
     // design21 flank layer + shared code
     'flank', 'flankHorn', 'flankArrive', 'parting', 'captureStart', 'capturing', 'captureStop', 'x2', 'moraleEnd', 'assist'];
   var DEPLOY_KINDS = { place: 1, unplace: 1, autoDeploy: 1, begin: 1 };
@@ -749,7 +762,7 @@
     var mine = unitsOf(rs, side);
     if (type === 'cannon') return mine.filter(function (u) { return u.type === 'cannon'; }).length >= X.CAPS.cannons ? 'cannonCap' : null;
     var CT = X.CAPS.type;          // design21 §3: per-type limit of own mobile figures on the field
-    if (CT && CT[type] != null && mine.filter(function (u) { return u.type === type && onField(u); }).length >= CT[type]) return 'cap';
+    if (CT && CT[type] != null && mine.filter(function (u) { return u.type === type && onField(u); }).length >= CT[type]) return 'typeCap';
     return mine.filter(mobile).length >= X.CAPS.units ? 'cap' : null;
   }
   /** own foot units that may re-crew cannon `cid` now (it misses a gunner; not fresh / acted / carrying; within CONTACT) */
@@ -1124,6 +1137,9 @@
   function shotDmg(rs, by, u) {
     var pts = dmgPts(by, u.type);
     if (by === 'cannon') {
+      // real time: CANNON.dmgRt overrides DAMAGE.cannon % for the figures it lists (V2 tuning)
+      var DR = rs.rt && (K().CANNON || {}).dmgRt;
+      if (DR && DR[u.type] != null) pts = Math.max(1, Math.round(hpMax(u.type) * DR[u.type] / 100));
       var isl = islandAt(rs, u), F = K().FORTS || {};
       if (isl && !isl.rubble && F.shelter != null) pts = Math.max(1, Math.round(pts * F.shelter / 100));
     }
@@ -1183,7 +1199,29 @@
     st.kills += lost; st.cannonKills += lost; rs.stats[u.side].losses += lost; hero(rs, side, c.slot).kills += lost;
     ev(rs, out, { t: 'damage', target: u.id, by: by, hits: 1, dmg: before2 - u.hp, hp: u.hp, hpMax: hpMax(u.type), killed: u.hp <= 0,
       sheltered: dmg < dmgPts(by, u.type) });
+    var at = pt(u.x, u.y), uid0 = u.id;
     if (u.hp <= 0) killUnit(rs, u, side, cid, out);
+    if (by === 'cannon') splash(rs, side, c, at, uid0, out);
+  }
+  /** design21 V2 canister splash (CANNON.splash { r, pct }): a ball that hits a figure also hits every OTHER enemy figure within r
+   *  of it for pct % of the HP a hit would take from that figure (at least 1 point); events damage { splash: true } */
+  function splash(rs, side, c, at, exceptId, out) {
+    var SP = (K().CANNON || {}).splash;
+    if (!SP || !(SP.r > 0) || !(SP.pct > 0)) return;
+    var st = rs.stats[side], hit = rs.units.filter(function (v) { return v.side !== side && v.id !== exceptId && onField(v) && dist(v, at) <= SP.r; });
+    if (!hit.length) return;
+    // one summary event for the UI's canister burst, then a damage event { splash: true } per figure hit
+    ev(rs, out, { t: 'splash', side: side, cannon: c.id, at: { x: at.x, y: at.y }, r: SP.r, ids: hit.map(function (v) { return v.id; }) });
+    hit.forEach(function (v) {
+      if (!unit(rs, v.id)) return;
+      var b = v.hp, d = Math.max(1, Math.round(shotDmg(rs, 'cannon', v) * SP.pct / 100));
+      v.hp = Math.max(0, v.hp - d);
+      st.hpCannon += b - v.hp;
+      var lost = v.hp <= 0 ? 1 : 0;
+      st.kills += lost; st.cannonKills += lost; rs.stats[v.side].losses += lost; hero(rs, side, c.slot).kills += lost;
+      ev(rs, out, { t: 'damage', target: v.id, by: 'cannon', hits: 1, dmg: b - v.hp, hp: v.hp, hpMax: hpMax(v.type), killed: v.hp <= 0, splash: true });
+      if (v.hp <= 0) killUnit(rs, v, side, c.id, out);
+    });
   }
   /** a unit at 0 hp leaves the field: the killer's bounty, then a cart offloads its passengers, a cannon is wrecked (its gunners
    *  walk on as infantry), anything else is removed (its gold drops as a sack) */
@@ -1328,6 +1366,17 @@
       hp: hp, spawnRound: rs.round }, side, uid));
     rs.units.push(u);
     var h = hero(rs, side, u.slot); h.routed = false;
+    // design21 V2 squad cards (SQUAD[type] = figures per buy, real time): the extra figures take the nearest free zone cells and
+    // join the same lane; per-type / unit caps bound the squad (at least the first figure always comes)
+    var squad = [], room = squadRoom(rs, side, type);   // (the first figure is already counted)
+    for (var si = 1; si < squadN(rs, type) && room > 0; si++, room--) {
+      var c2 = p && nearestFree(rs, side, p);
+      if (!c2) break;
+      var uid2 = rs.nextUid++;
+      var u2 = dressUnit(rs, mkUnit(rs, { id: side + ':' + LETTER[type] + uid2, type: type, wing: w, slot: freeSlot(rs, side, type), x: c2.x, y: c2.y,
+        hp: hp, spawnRound: rs.round }, side, uid2));
+      rs.units.push(u2); hero(rs, side, u2.slot).routed = false; squad.push(u2.id);
+    }
     var gunners = [];
     if (type === 'cannon') {
       for (var i = 0; i < X.GUNNER.per; i++) {
@@ -1339,7 +1388,15 @@
       }
     }
     ev(rs, out, { t: 'buy', side: side, unit: type, pay: pay, cost: cost, purse: rs.purse[side], elixir: rs.elixir[side], id: u.id,
-      gunners: gunners, topUp: false, x: u.x, y: u.y, lane: u.wing });
+      gunners: gunners, topUp: false, x: u.x, y: u.y, lane: u.wing, n: 1 + squad.length, ids: [u.id].concat(squad) });
+  }
+  /** figures per buy of a type (TREASURE_V8.SQUAD, real time only; 1 otherwise) */
+  function squadN(rs, type) { var Q = K().SQUAD; return rs && rs.rt && Q && Q[type] > 1 ? Q[type] : 1; }
+  /** how many more own figures of `type` the caps allow (CAPS.type[type], CAPS.units over mobile figures) */
+  function squadRoom(rs, side, type) {
+    var X = K(), mine = unitsOf(rs, side), CT = X.CAPS.type, r = X.CAPS.units - mine.filter(mobile).length;
+    if (CT && CT[type] != null) r = Math.min(r, CT[type] - mine.filter(function (u) { return u.type === type && onField(u); }).length);
+    return r;
   }
 
   // ---------------------------------------------------------------- fights
@@ -1374,6 +1431,8 @@
       P.mainKind = 'camp'; P.camp = rs.camps[T.side]; P.gate = true;
       P.terrain = rs.round >= X.TURNS.sudden ? X.TERRAIN.campLate : X.TERRAIN.camp;
     }
+    // design21 V2 GRENADIER.ignoresFortTerrain: the fort-breaker ignores a fort's terrain (TERRAIN.big / small) when it attacks
+    if (att.type === 'grenadier' && (X.GRENADIER || {}).ignoresFortTerrain && P.island && P.mainKind !== 'camp') P.terrain = 0;
     rs.units.forEach(function (u) {
       if (u.side !== side || u === att || !mobile(u) || !onField(u) || u.acted || acted[u.uid] || carrying(u) || fresh(rs, u)) return;
       if (joinOk(u, tp)) P.joinA.push(u);
@@ -1414,7 +1473,9 @@
       P.joinD.forEach(function (u) { ownD -= power(u, false); });
       fa = joinCap(fa, ownA, X.JOIN_CAP); fd = joinCap(fd, ownD, X.JOIN_CAP);
     }
-    return { Fa: fa, Fd: fd, bA: bonus(fa), bD: bonus(fd), spear: spear, open: open, riderOpen: riderOpen, rawA: rawA, rawD: rawD, cap: cap };
+    // design21 V2 SPEAR.holdBonus: a defending spear wall (≥ POWER.spearWall foot) adds holdBonus to its total against riders
+    var hb = spear ? ((X.SPEAR || {}).holdBonus || 0) : 0;
+    return { Fa: fa, Fd: fd, bA: bonus(fa), bD: bonus(fd) + hb, spear: spear, spearHold: hb, open: open, riderOpen: riderOpen, rawA: rawA, rawD: rawD, cap: cap };
   }
   /** greedy helper state of the queued commands before this one (who would have acted / helped) */
   function greedyMarks(rs, uptoId) {
@@ -1434,8 +1495,10 @@
   }
   /** cavalry > infantry: a rider leading a charge in the open whose main defender is foot / archer adds RIDER_VS_FOOT to its d20 */
   function riderEdge(att, P, open, spear) {
-    if (!att || att.type !== 'horse' || !open || P.mainKind !== 'unit' || !P.main) return 0;
+    if (!att || att.type !== 'horse' || !open || (P.mainKind !== 'unit' && P.mainKind !== 'cannon') || !P.main) return 0;
     if (spear && (K().SPEAR || {}).cancelsRiderEdge) return 0;     // design21 §3: a spear wall cancels the rider's edge too
+    // design21 V2 RIDER_VS_SHOOTER: riders ride down gunners and guns
+    if (P.mainKind === 'cannon' || P.main.type === 'gunner') return K().RIDER_VS_SHOOTER || 0;
     if (P.main.type === 'grenadier') return K().RIDER_VS_GRENADIER || 0;
     return (P.main.type === 'foot' || P.main.type === 'archer') ? (K().RIDER_VS_FOOT || 0) : 0;
   }
@@ -1756,7 +1819,10 @@
   function updateWaves(rs, side, out) {
     var W = waveKnob(rs);
     if (!W || !rs.auto) return;
-    rs.units.forEach(function (u) { if (u.wave && u.side === side && (u.order || my(side, u.y) > W.y + W.span)) u.wave = null; });
+    rs.units.forEach(function (u) {
+      // a storm's charge waves (flank layer) keep their id past the rally span: only an order or a new command clears them
+      if (u.wave && u.side === side && (u.order || (my(side, u.y) > W.y + W.span && !(flankOn(rs) && rs.flank[side][laneOfUnit(u)] && rs.flank[side][laneOfUnit(u)].cmd === 'storm')))) u.wave = null;
+    });
     var st = rs.wave || (rs.wave = { p1: {}, p2: {} });
     st = st[side] || (st[side] = {});
     WINGS.forEach(function (l) {
@@ -1811,7 +1877,7 @@
     var A = (K().AUTO || {}).shot || {}, side = w.side, by = w.type === 'archer' ? 'archer' : 'cannon', best = null, bv = 0;
     fireTargets(rs, w.id).forEach(function (t) {
       var v = 0;
-      if (t.blocked) v = fortValue(rs, side, island(rs, t.blocked), A);
+      if (t.blocked) v = fortValue(rs, side, island(rs, t.blocked), A) * (A.blocked != null ? A.blocked : 1);   // V2: AUTO.shot.blocked
       else if (t.target.indexOf('fort:') === 0) v = fortValue(rs, side, island(rs, t.target.slice(5)), A) * t.p / 100;
       else if (t.target.indexOf('camp:') === 0) v = (A.camp || 0) * t.p / 100;
       else if (t.target.indexOf('gate:') === 0) v = 0;              // its holders are targets of their own
@@ -2225,7 +2291,7 @@
       if (ec) return { kind: 'fight', target: ec.id };
       return dist(u, g) <= gR ? { kind: 'stand' } : { kind: 'post', to: g };
     }
-    if (!u.wave) {
+    if (!u.wave && my(side, u.y) < my(side, banner.y) - gR) {
       var el = nearestFoe(rs, u, K().CONTACT);
       if (el) return { kind: 'fight', target: el.id };
       return dist(u, banner) <= gR ? { kind: 'stand' } : { kind: 'post', to: banner, mul: (F.join || {}).catchUpMul || 1.2 };
@@ -2263,7 +2329,10 @@
     if (f.cmd === 'bombard' && f.objective && canShootNow(rs, w)) {
       var t = normTarget(w, f.objective), T = parseTarget(rs, t);
       if (T && T.kind === 'fort' && w.type === 'archer') T = null;
-      if (T && fireTargetOk(rs, w.side, T, w) && shotOdds(rs, w.id, T).inRange) return { target: t, q: qb };
+      var so0 = T && fireTargetOk(rs, w.side, T, w) ? shotOdds(rs, w.id, T) : null;
+      // never into a line blocked by a fort that is not the enemy's (own / neutral forts would eat the ball)
+      var bi = so0 && so0.blocked ? island(rs, so0.blocked) : null;
+      if (so0 && so0.inRange && (!bi || (bi.owner !== w.side && bi.owner !== 'npc'))) return { target: t, q: qb };
     }
     var b = autoShot(rs, w);
     if (!b) return null;
@@ -2292,7 +2361,9 @@
           if (f.hornT != null && rs.t >= f.hornT) {
             f.hornT = null;
             var wid = 'w' + (rs.waveN = (rs.waveN || 0) + 1), ids = [];
-            idle.forEach(function (u) { if (mobile(u)) { u.wave = wid; ids.push(u.id); } });
+            // the charge wave: the figures at the gathering (a straggler far behind joins later as a «late» pair)
+            var hg = stormGather(rs, side, lane), hR = 2 * ((F.storm || {}).gatherR || 100);
+            idle.forEach(function (u) { if (mobile(u) && dist(u, hg) <= hR) { u.wave = wid; ids.push(u.id); } });
             ev(rs, out, { t: 'wave', side: side, lane: lane, wave: wid, ids: ids, storm: true });
           } else if (f.hornT == null) {
             var banner = pt((K().LANES || {})[lane] || 300, my(side, f.line)), R = (F.storm || {}).gatherR || 100;
@@ -2837,7 +2908,8 @@
   /** shop rows: { unit, price (gold), priceElixir, why (gold buy), whyElixir } — why null = buyable now */
   function shop(rs, side) {
     return TYPES.map(function (t) {
-      return { unit: t, price: K().PRICE[t], priceElixir: K().PRICE_ELIXIR[t], why: canBuy(rs, side, t, 'gold'), whyElixir: canBuy(rs, side, t, 'elixir') };
+      return { unit: t, price: K().PRICE[t], priceElixir: K().PRICE_ELIXIR[t], why: canBuy(rs, side, t, 'gold'), whyElixir: canBuy(rs, side, t, 'elixir'),
+        n: squadN(rs, t) };    // design21 V2: figures per buy (the «Пехота ×2» squad card)
     });
   }
   function wingUnits(rs, side, wing, type) {
@@ -2922,7 +2994,7 @@
     paceOf: function (rs, id) { var u = typeof id === 'string' ? unit(rs, id) : id; return u ? paceOf(rs, u) : 0; },
     holding: function (u) { return holding(u); }, LANE_FORT: LANE_FORT,
     // design21 §2.2 flank layer + §3 shared code
-    FLANK_CMDS: FLANK_CMDS, flankOf: flankOf, flankUnits: flankUnits, flankPower: flankPower, captureOf: captureOf, flankOn: flankOn,
+    squadN: squadN, FLANK_CMDS: FLANK_CMDS, flankOf: flankOf, flankUnits: flankUnits, flankPower: flankPower, captureOf: captureOf, flankOn: flankOn,
     flankAction: function (rs, id) { var u = typeof id === 'string' ? unit(rs, id) : id; return u && rs.flank ? flankAction(rs, u) : null; },
     moraleOn: moraleOn,
     shotBlocker: function (rs, cid, target) { var c = unit(rs, cid), T = typeof target === 'string' ? parseTarget(rs, target) : target; return c && T ? shotBlocker(rs, c, T, targetPoint(rs, c.side, T)) : null; },
@@ -2931,7 +3003,7 @@
       orderUnits: orderUnits, wreck: wreck, wreckCannon: wreckCannon, kin: kin, generalFall: generalFall, wipeCheck: wipeCheck,
       decidePoints: decidePoints, moraleFight: moraleFight, moraleShot: moraleShot, occupant: occupant, gunnerCell: gunnerCell,
       autoAction: autoAction, orderTargetOk: orderTargetOk, normTarget: normTarget, nearestFoe: nearestFoe, canShootNow: canShootNow,
-      flankPost: flankPost, bombardTarget: bombardTarget, setFlank: setFlank, updateCaptures: updateCaptures, laneFort: laneFort, riderEdge: riderEdge }
+      flankPost: flankPost, bombardTarget: bombardTarget, setFlank: setFlank, updateCaptures: updateCaptures, laneFort: laneFort, riderEdge: riderEdge, shotDmg: shotDmg, splash: splash }
   };
   return { treasure: API };
 });

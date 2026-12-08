@@ -76,7 +76,10 @@ test('riders: 2 hits, one figure; power 2 in the open; the spear wall (≥ 3 foo
   put(rs, 'p1:H-CL', 300, 400); put(rs, 'p2:F-CR', 300, 460); put(rs, 'p2:F-L', 240, 480); put(rs, 'p2:F-R', 360, 480);
   assert.equal(TR.men(TR.unit(rs, 'p1:H-CL')), 1);
   let pv = TR.preview(rs, 'p1:H-CL', 'p2:F-CR');
-  assert.equal(pv.spear, true); assert.equal(pv.aF, X.POWER.riderBlocked); assert.equal(pv.dF, 3);
+  assert.equal(pv.spear, true); assert.equal(pv.aF, X.POWER.riderBlocked);
+  // V2 JOIN_CAP 6: 3 foot (one footman's own bonus 0 + at most 6 from helpers) count 2; SPEAR.holdBonus adds to the wall's total
+  assert.equal(X.JOIN_CAP, 6); assert.equal(pv.dF, 2);
+  assert.equal(pv.dB, TR.bonus(2) + X.SPEAR.holdBonus); assert.equal(pv.riderBonus, 0, 'SPEAR.cancelsRiderEdge: no RIDER_VS_FOOT');
   put(rs, 'p2:F-L', 30, 900); put(rs, 'p2:F-R', 570, 900);
   pv = TR.preview(rs, 'p1:H-CL', 'p2:F-CR');
   assert.equal(pv.spear, false); assert.equal(pv.aF, 2); assert.equal(pv.dF, 1);

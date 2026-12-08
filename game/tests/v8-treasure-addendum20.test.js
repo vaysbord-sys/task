@@ -28,7 +28,7 @@ test('ADDENDUM 20 knobs: every number is a named TREASURE_V8 param', () => {
   assert.equal(typeof X.FORTS.shelter, 'number'); assert.equal(X.FORTS.block, true);
   ['rookie', 'veteran', 'warlord'].forEach(l => { const a = X.AI.aim[l]; assert.ok(a[0] >= 0 && a[1] <= 1 && a[0] <= a[1], 'AI.aim.' + l); });
   assert.ok(X.AI.aim.rookie[1] <= X.AI.aim.warlord[1] && X.AI.aim.rookie[0] <= X.AI.aim.veteran[0] && X.AI.aim.veteran[0] <= X.AI.aim.warlord[0], 'better levels release better');
-  assert.equal(X.START.grenadier, 2);
+  assert.equal(X.START.grenadier, 1);   // design21 V2: one grenadier a side at the start
 });
 
 // ---------------------------------------------------------------- HP model
@@ -42,7 +42,7 @@ test('HP model: a cannonball takes ½ of a footman, ⅓ of a horse, ½ of an arc
   ['foot', 'horse', 'archer', 'general', 'grenadier', 'gunner', 'cannon'].forEach(t => assert.ok(TR.dmgPts('cannon', t) < TR.hpMax(t), t + ' survives one ball'));
   // the same 100-point scale for melee and arrows (real-time pass: fights every 2.5 s, so smaller hits): foot 2, rider / grenadier 3,
   // General 2 (turn mode; real time uses FIGHT.general)
-  assert.equal(TR.hitsToKill('melee', 'foot'), 2);
+  assert.equal(TR.hitsToKill('melee', 'foot'), 1);   // design21 V2 + V1's lethal melee row (DAMAGE.melee foot 100)
   assert.equal(TR.hitsToKill('melee', 'horse'), 3);
   assert.equal(TR.hitsToKill('melee', 'grenadier'), 3);
   assert.equal(TR.hitsToKill('melee', 'general'), 2);
@@ -118,10 +118,11 @@ test('fire takes an optional q in [0, 1]: it is used for the roll and recorded i
   put(rs, 'p2:F-CR', 80, 400);
   assert.equal(why(rs, { kind: 'fire', cannon: 'p1:CN-L', target: 'p2:F-CR', q: 1.5 }), 'input');
   assert.equal(why(rs, { kind: 'fire', cannon: 'p1:CN-L', target: 'p2:F-CR', q: -0.1 }), 'input');
+  const odds = TR.shotOdds(rs, 'p1:CN-L', 'p2:F-CR', 0.9).p;
   const ev = ok(rs, { kind: 'fire', cannon: 'p1:CN-L', target: 'p2:F-CR', q: 0.9 });
   const f = ev.find(e => e.t === 'fire');
   assert.equal(f.q, 0.9);
-  assert.equal(f.p, TR.shotOdds(fresh(4), 'p1:CN-L', 'p2:F-CR', 0.9).p === 0 ? 0 : f.p);
+  assert.equal(f.p, odds, 'the roll uses the odds at q 0.9');
   assert.equal(rs.log[rs.log.length - 1].q, 0.9, 'q is logged');
   // replayable: an untouched start, a shot with q, replayed from the log
   const r0 = fresh(4), t0 = TR.fireTargets(r0, 'p1:CN-L')[0].target;
@@ -252,7 +253,7 @@ test('shelter: a unit inside a standing fort takes FORTS.shelter % of a cannonba
 test('grenadier: engine stats — rider power everywhere, slower than foot, tougher, a bit pricier, no cavalry edge against it', () => {
   assert.ok(TR.TYPES.indexOf('grenadier') >= 0);
   assert.ok(X.MOVE.grenadier < X.MOVE.foot, 'slower than foot');
-  assert.equal(X.POWER.grenadier, X.POWER.rider, 'fights like a rider');
+  assert.ok(X.POWER.grenadier > X.POWER.foot && X.POWER.grenadier <= X.POWER.rider, 'design21 V2: heavier than foot, up to a rider (1.5)');
   assert.ok(TR.hitsToKill('melee', 'grenadier') > TR.hitsToKill('melee', 'foot'), 'more HP in melee');
   assert.ok(TR.dmgPts('cannon', 'grenadier') < TR.dmgPts('cannon', 'foot'), 'tougher against cannon');
   assert.ok(X.PRICE.grenadier > X.PRICE.foot && X.PRICE.grenadier <= X.PRICE.foot + 2, 'a bit pricier than foot');

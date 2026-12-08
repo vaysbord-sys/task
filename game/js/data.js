@@ -356,17 +356,25 @@
     // pricier than foot (PRICE). Counts as infantry for the spear wall; carries CARRY.grenadier gold.
     MOVE:    { horse: 190, foot: 140, archer: 140, grenadier: 110, cannon: 23, gunner: 0, cart: 220 },
     JOIN:    { foot: 70, horse: 90, archer: 70, grenadier: 70, gunner: 0, cannon: 0, cart: 90 },
-    POWER:   { foot: 1, archer: 1, crew: 1, guard: 1, gunner: 1, rider: 2, riderBlocked: 1.5, grenadier: 2, general: 1, cannon: 0, spearWall: 3 },
-    RIDER_VS_FOOT: 3,   // cavalry > infantry: a rider leading an attack whose defenders are all foot adds this to its d20 total
+    // design21 V2 «Пика и картечь» (ADDENDUM 26, owner chose V2): spear wall from 2 foot (was 3), grenadier power 1.5 (was 2), rider edge 4 (was 3)
+    POWER:   { foot: 1, archer: 1, crew: 1, guard: 1, gunner: 1, rider: 2, riderBlocked: 1.5, grenadier: 1.5, general: 1, cannon: 0, spearWall: 2 },
+    RIDER_VS_FOOT: 4,   // cavalry > infantry: a rider leading an attack whose defenders are all foot adds this to its d20 total
     RIDER_VS_GRENADIER: 0, // ...and this against a grenadier main defender (heavy infantry stands up to cavalry)
     CAP:     { open: 16, gate: 10 },
-    JOIN_CAP: null,
+    JOIN_CAP: 6,          // V2: joiners add at most 6 of power over the own force
+    // V2 RIDER_VS_SHOOTER: a rider leading a charge in the open at a gunner or a gun adds this (archers get RIDER_VS_FOOT)
+    RIDER_VS_SHOOTER: 3,
+    // V2 grenadier gate rule: a grenadier attacking a fort (gate / a holder inside) ignores TERRAIN.big / small
+    GRENADIER: { ignoresFortTerrain: true },
+    // V2 squad cards: figures per buy (real time). «Пехота ×2» = 2 foot for PRICE_ELIXIR.foot 2 (the per-figure ladder, half the
+    // taps); BC.treasure.shop rows carry it as .n; the caps bound a squad (at least one figure)
+    SQUAD: { foot: 2 },
     BONUS:   [0, 0, 5, 8, 10, 12, 13, 14, 15, 16, 17, 17, 18, 19, 19, 20, 20],
     // ADDENDUM 22: home = d20 bonus of a defender within homeR of its own standing General (real time only: the spawn zone holds)
     // homeFallen (design21 §3): the home bonus that survives the own General's fall (about half of home; 0 = none)
     TERRAIN: { big: 4, small: 2, camp: 2, campLate: 0, home: 3, homeR: 220, homeFallen: 2 },
     // SPEAR (design21 §3): cancelsRiderEdge — a spear wall (≥ POWER.spearWall infantry defending in the open) also cancels RIDER_VS_FOOT
-    SPEAR:   { cancelsRiderEdge: true },
+    SPEAR:   { cancelsRiderEdge: true, holdBonus: 2 },   // V2 holdBonus: a defending spear wall adds this against riders
     HITS:    { div: 5, max: 4, narrow: 2 },
     // OWNER-FIX-2 ADDENDUM 20 HP MODEL: every unit has HP points; HP = the FULL HP per type (keys: horse → rider, the General →
     // camp). Damage is a % of the target's full HP per hit (DAMAGE): points = round(full × % / 100), at least 1. A unit at 0 HP is
@@ -380,7 +388,8 @@
     // REAL-TIME PASS (ADDENDUM 22–24, tools/treasure-sim.js tune): fights now come every FIGHT.periodMs (2.5 s) and arrows every
     // 3 s, so a hit takes less: melee foot / archer / gunner 2 hits, rider / grenadier / gun 3 (a rider ≈ 3 footmen of value at
     // 3 elixir v 1); arrows foot 20 / heavy 10. The owner's cannon fractions are unchanged.
-    DAMAGE:  { melee:  { foot: 50, archer: 50, gunner: 50, horse: 34, grenadier: 34, cannon: 34, general: 50, cart: 25 },
+    // design21 V2 + V1's lethal melee row (the judge's rule: V2 wipes < 25 % → DAMAGE.melee foot / archer / gunner 50 → 100);
+    DAMAGE:  { melee:  { foot: 100, archer: 100, gunner: 100, horse: 34, grenadier: 34, cannon: 34, general: 50, cart: 25 },
                cannon: { foot: 50, archer: 50, gunner: 50, horse: 34, grenadier: 25, cannon: 50, general: 25, cart: 25 },
                archer: { foot: 20, archer: 20, gunner: 20, horse: 10, grenadier: 10, cannon: 10, general: 10, cart: 10 } },
     // OWNER-FIX-2 ADDENDUM 20 ACCURACY: CURVE = piecewise-linear [distance from the gun (tenths), hit %] (owner's anchors; the guns
@@ -390,10 +399,14 @@
     // p = clamp(round(curve(d) × lerp(AIM.mul, q) + lerp(AIM.add, q)) + mods, min, min(cap, 99)); q = the power-meter release
     // quality (ADDENDUM 16, 0..1; AIM.q when a fire input carries none). mods: cover (target inside a STANDING fort), morale, cart.
     CANNON:  { range: 760, CURVE: [[0, 50], [300, 50], [380, 66], [440, 80], [500, 62], [560, 30], [625, 18], [700, 12], [760, 8]],
-               cover: -15, cart: 10, min: 3, cap: 90, reload: 2, reloadMs: 7000, guard: 0 },   // real-time pass: reloadMs 10000 → 7000
+               cover: -15, cart: 10, min: 3, cap: 90, reload: 2, reloadMs: 10000, guard: 0,   // real-time pass: reloadMs 10000 → 7000; V2 6000 → 10000 (rolling guns: cannon share 49 %)
+               splash: { r: 40, pct: 50 },     // V2 canister splash: every other enemy within r of a hit takes pct % of a hit
+               // V2 tuning round 2 (real time only; the owner's DAMAGE.cannon fractions stay for turn play): a ball takes a third of a
+               // light figure, a quarter of a rider — with splash the guns did 39 % of the damage and shredded every storm short of the Camp
+               dmgRt: { foot: 34, archer: 34, gunner: 34, horse: 25, grenadier: 25 } },
     // ARCHER ranged strike: its own curve (no sweet spot: a plain fall-off), shorter range, lower cap, reloads every own turn.
     // Fires at enemy units only (not gates / camp / forts — see fireTargetOk); arrows fly OVER forts (never blocked).
-    ARCHER:  { range: 360, CURVE: [[0, 60], [120, 55], [240, 38], [360, 20]], min: 5, cap: 75, reload: 1, reloadMs: 3000 },   // reloadMs 6000 → 3000
+    ARCHER:  { range: 360, CURVE: [[0, 60], [120, 55], [240, 38], [360, 20]], min: 5, cap: 75, reload: 1, reloadMs: 5000 },   // reloadMs 6000 → 3000; V2 5000
     // the power-meter release quality q ∈ [0, 1] (ADDENDUM 16): AIM.q when a fire input carries none (UI default / tests);
     // factor at q = lerp(mul[0], mul[1], q) on the curve plus lerp(add[0], add[1], q) points. q = 0.5 → ×1 + 0 (the bare curve).
     // Play-test retune: [0.7, 1.3] / ±5 left too little room for skill once a ball no longer kills outright (veteran lost to the
@@ -434,7 +447,7 @@
     // knobs (TURNS.sudden …), previewMs = the travel time reach() / preview() count as "reachable".
     // Real-time pass (owner: "foot slower, cavalry faster, grenadiers a bit slower than foot, archers like foot"): foot 36 u/s
     // (0.72 tile/s), horse 58 (1.6× foot), grenadier 29 (0.8×), archer = foot, cannon 15 (0.4×); first contact ≈ 6–7 s.
-    SPEED:   { horse: 58, foot: 36, archer: 36, grenadier: 29, cannon: 15, gunner: 0, cart: 58 },
+    SPEED:   { horse: 58, foot: 36, archer: 36, grenadier: 26, cannon: 15, gunner: 0, cart: 58 },   // V2 grenadier 29 → 26
     // aimHoldMs: a held cannon / archer ({ kind:'aim', on:true } while the player aims) lets go by itself after this long
     TIME:    { stepMs: 100, clockMs: 300000, capMs: 360000, roundMs: 16000, previewMs: 3000, aimHoldMs: 4000 },
     // ADDENDUM 22: a melee engagement resolves every periodMs per attacker (the d20 fight; its joiners / helpers wait as long);
@@ -444,7 +457,7 @@
     // Real-time pass: periodMs 5000 → 2500 / hitsMax 2 → 1 (a fight resolves in a couple of seconds, the UI rolls on-field dice each
     // period) with the smaller DAMAGE.melee above; general 10 → 25 (elixir-only armies refill evenly: a push that reaches the
     // General must be able to fell him, or every match ends on the clock)
-    FIGHT:   { periodMs: 2500, hitsMax: 1, general: 25 },
+    FIGHT:   { periodMs: 3000, hitsMax: 2, general: 50 },   // V2: 2500 / 1 / 25 → 3000 / 2 / 34; tuning round 2: 34 → 50 (two melee hits fell him: falls 15 → 21 %)
     // ADDENDUM 21 AUTO: idle-unit behaviour. aggro = extra reach (tenths) beyond MOVE + CONTACT within which an idle melee unit
     // charges the nearest enemy; shot = target values of the automatic ranged fire (cannons / archers; q = AIM.q) — value × hit
     // chance × the share of the target's HP one hit takes; fort = value of a cannon hit on an enemy-held fort (× fortHeld when
@@ -452,7 +465,8 @@
     // wave (real time, the owner's live-match finding): idle melee units gather at the rally line y (from the own edge, short of the
     // fort line) and their lane advances as ONE wave once frac of its idle units stand there (≥ min(min, all)) or waitMs after the
     // first arrived; the wave walks at its slowest member's pace until span past the line. y 0 = off.
-    AUTO:    { aggro: 0, wave: { y: 360, tol: 25, frac: 0.7, min: 3, waitMs: 6000, span: 260 }, shot: { foot: 1.1, archer: 1.1, horse: 0.8, grenadier: 1.2, gunner: 1.2, cannon: 1.4, camp: 3, fort: 0.2, fortHeld: 2.5, lastGunner: 2 } },
+    AUTO:    { aggro: 0, wave: { y: 360, tol: 25, frac: 0.7, min: 3, waitMs: 6000, span: 260 }, shot: { foot: 1.1, archer: 1.1, horse: 0.8, grenadier: 1.2, gunner: 1.2, cannon: 1.4, camp: 3, fort: 0.04, fortHeld: 2.5, lastGunner: 2, blocked: 0 } },   // V2 pass: fort 0.2 → 0.04 and blocked 0 (× the
+    // value of an automatic shot into a line a fort blocks; was 1): a fort fell in 100 % of the matches
     // design21 JUDGE §2 — the SHARED FLANK COMMAND LAYER («Фланги»; js/treasure.js flank section, real time only). Every side has
     // three flanks = the lanes (L / C / R); each holds one command (cmds) until changed; default «Атаковать» (wave to the lane fort,
     // take it and hold). lineY / lineMin / lineMax / homeY = hold-line y (own coordinates, from the own edge); leash = how far a
@@ -469,10 +483,12 @@
                storm: { hornMs: 3000, gatherR: 100, diveR: 100, afterFort: 'hold' }, bombard: { q: 0.1, sweetD: 440, archerD: 300, idleMs: 3000 },
                retreat: { speedMul: 1.25, ms: 4000, parting: -3, then: 'hold' }, join: { pair: 2, catchUpMul: 1.2 }, power: { r: 260 },
                ai: { ret: 0.55, hold: 0.8, adv: 1.25, storm: 1.8, stormArmy: 0.8, stormLate: 0.6, minMelee: 3,
-                     every: { rookie: 12000, veteran: 4000, warlord: 2000 }, minKeepMs: 6000, rookieNoStormMs: 120000,
+                     every: { rookie: 12000, veteran: 4000, warlord: 2000 }, minKeepMs: 20000, rookieNoStormMs: 120000,   // V2 pass: minKeepMs 6000 → 12000 (40 command changes a match → 10–30)
+                     // stormKeep = a storm under way goes on while the flank out-weighs the lane's defenders by this; stormGate = a
+                     // flank this much stronger storms an enemy-held lane fort's gate (0 = off: sim no gain)
                      // stick = hysteresis: an attacking flank keeps attacking down to r ≥ hold + stick; holdHere = an AI hold
                      // stops at the flank's front instead of walking back to lineY (sim: both 0 / off measured best)
-                     stick: 0, holdHere: false },
+                     stick: 0.15, stormKeep: 1, stormGate: 0, holdHere: false },
                assist: { autoRetreat: 0.55, autoDeployCapMs: 2000 } },
     PASSENGERS: 4,
     // two currencies: gold (looting + kill bounty) and elixir (a slow passive trickle). Order cannon > archer > rider > infantry.
@@ -480,17 +496,17 @@
     // either currency; in a REAL-TIME battle troops are bought with ELIXIR only (BUY.gold false → a gold buy is refused, why 'pay'):
     // gold only scores (points) and is taken home after the match. The turn mode (old saves / rule tests) still buys with gold.
     PRICE:   { foot: 1, grenadier: 2, horse: 3, archer: 3, cannon: 4, cart: 6 },
-    PRICE_ELIXIR: { foot: 1, grenadier: 2, horse: 3, archer: 3, cannon: 4, cart: 6 },
+    PRICE_ELIXIR: { foot: 2, grenadier: 2, horse: 3, archer: 3, cannon: 4, cart: 6 },   // V2: foot 2 = the «Пехота ×2» squad (SQUAD.foot)
     BUY:     { gold: false },
     // perSec = the continuous fill in real time: 0.3 → a horse every 10 s, a cannon every 13 s; cap 8 (a full bar in ~27 s)
     // late = «Двойной эликсир» (design21 §3): the fill × mul in the last ms of the 5:00 clock (TIME.clockMs); event elixirLate once
-    ELIXIR:  { start: 2, per: 1, cap: 8, P2_BONUS: 0, perSec: 0.3, late: { ms: 60000, mul: 2 } }, // P2_BONUS: extra start elixir for the side that moves second (turn mode)
+    ELIXIR:  { start: 3, per: 1, cap: 10, P2_BONUS: 0, perSec: 0.3, late: { ms: 60000, mul: 2 } },   // V2: start 3, cap 10 // P2_BONUS: extra start elixir for the side that moves second (turn mode)
     BOUNTY:  { foot: 1, horse: 1, archer: 1, grenadier: 1, gunner: 1, guard: 1, cannon: 2, cart: 2 }, // gold per kill (into the purse, not banked)
     GOLD:    { start: 3, big: 12, small: 6, P2_BONUS: 0 }, // ADDENDUM 20 judge: P2_BONUS 1 → 0 (deploy-phase P1 share 42 → 48 %)
     // type (design21 §3): per-type limit of own mobile figures on the field (a buy over it → why 'cap'); judge V1 values
-    CAPS:    { units: 16, cannons: 3, type: { foot: 8, archer: 6, horse: 6, grenadier: 4 } }, // units = mobile figures a side may BUY up to (the lineup has 14 with 2 grenadiers: room for 2 buys)
+    CAPS:    { units: 15, cannons: 3, type: { foot: 8, archer: 5, horse: 5, grenadier: 3 } },   // V2 caps // units = mobile figures a side may BUY up to (the lineup has 14 with 2 grenadiers: room for 2 buys)
     // ADDENDUM 20: START.grenadier = grenadiers in the starting lineup / deployment hand (0..5): the first n grenadier rows of LINEUP
-    START:   { grenadier: 2 },
+    START:   { grenadier: 1 },   // V2: one grenadier (GR-C)
     // OWNER-FIX-2 ADDENDUM 19: the match runs on a 5:00 wall CLOCK (the UI's; deployment not counted) — the engine ends it with
     // timeUp(rs). limit is now only a SAFETY CAP on rounds (scored by points like a time-out); overtime is gone (the castle no
     // longer decides the end). clock = the round budget tools/treasure-sim.js plays as "5 minutes": ~10 s per human turn + a
@@ -501,7 +517,7 @@
     // MORALE broken for the rest of the match: fight = added to that side's d20 total in every fight (attacking or defending),
     // shot = added to the hit chance (percentage points) of its cannons and archers. Its Camp can no longer be attacked or shot.
     // ms (design21 §3): the broken morale lasts ms of battle time after the fall, then «Знамя поднято!» (event banner); 0 = for good
-    MORALE:  { rout: 3, fight: -2, shot: -15, ms: 30000 },
+    MORALE:  { rout: 8, fight: -1, shot: -8, ms: 30000 },   // V2: rout 8, fight −1, shot −8
     // ADDENDUM 19: the winner at time-out (or at the round cap) by POINTS = banked gold × gold + enemy figures killed × kill +
     // general if this side felled the enemy General. Tie → more kills, then a draw. All enemy troops destroyed → immediate win.
     // fort (design21 §3, the owner must confirm): points per standing fort a side holds at the whistle (real time; small / castle);
@@ -517,29 +533,28 @@
     //   row 2 (y = 75): gunner 50 · archers 150 · 250 · 350 · 450 · gunner 550 (each gunner straight behind its gun, GUNNER.dy);
     //   row 3 (y = 125): cannon 50 · infantry 150 · 250 · 350 · 450 · cannon 550 (archers and infantry share columns, the
     //          horses stand in the gaps: a checkered look).
-    // NET per side: 2 cannons (1 gunner each) + 4 archers + 4 riders + 4 infantry = 16 figures (+ the General); 12 of them mobile.
+    // design21 V2 LINEUP (ADDENDUM 26): row 1 horses 100 · 200 | General 300 | 500; row 2 gunner 50 · archers 150 · 300 · 450 ·
+    // gunner 550; row 3 cannon 50 · foot 150 · 200 · 250 · grenadier 350 · foot 400 · 450 · cannon 550. NET per side: 2 cannons
+    // (1 gunner each) + 3 archers + 3 riders + 5 foot (the pike line) + START.grenadier 1 = 16 figures (+ the General); 12 mobile.
     LINEUP:  [
       { key: 'CN-L', type: 'cannon', wing: 'L', slot: 'B1', x: 50,  y: 125, hp: 2, gunners: ['G-L'] },
       { key: 'G-L',  type: 'gunner', wing: 'L', slot: 'P6', x: 50,  y: 75,  hp: 1, cannon: 'CN-L' },
       { key: 'CN-R', type: 'cannon', wing: 'R', slot: 'B2', x: 550, y: 125, hp: 2, gunners: ['G-R'] },
       { key: 'G-R',  type: 'gunner', wing: 'R', slot: 'P7', x: 550, y: 75,  hp: 1, cannon: 'CN-R' },
       { key: 'A-L',  type: 'archer', wing: 'L', slot: 'R1', x: 150, y: 75,  hp: 1 },
-      { key: 'A-CL', type: 'archer', wing: 'C', slot: 'R3', x: 250, y: 75,  hp: 1 },
-      { key: 'A-CR', type: 'archer', wing: 'C', slot: 'R4', x: 350, y: 75,  hp: 1 },
+      { key: 'A-CL', type: 'archer', wing: 'C', slot: 'R3', x: 300, y: 75,  hp: 1 },
       { key: 'A-R',  type: 'archer', wing: 'R', slot: 'R2', x: 450, y: 75,  hp: 1 },
       { key: 'H-L',  type: 'horse',  wing: 'L', slot: 'N1', x: 100, y: 25,  hp: 2 },
       { key: 'H-CL', type: 'horse',  wing: 'C', slot: 'Q',  x: 200, y: 25,  hp: 2 },
-      { key: 'H-CR', type: 'horse',  wing: 'C', slot: 'N3', x: 400, y: 25,  hp: 2 },
       { key: 'H-R',  type: 'horse',  wing: 'R', slot: 'N2', x: 500, y: 25,  hp: 2 },
       { key: 'F-L',  type: 'foot',   wing: 'L', slot: 'P1', x: 150, y: 125, hp: 1 },
-      { key: 'F-CL', type: 'foot',   wing: 'C', slot: 'P2', x: 250, y: 125, hp: 1 },
-      { key: 'F-CR', type: 'foot',   wing: 'C', slot: 'P4', x: 350, y: 125, hp: 1 },
+      { key: 'F-CL', type: 'foot',   wing: 'C', slot: 'P2', x: 200, y: 125, hp: 1 },
+      { key: 'F-C',  type: 'foot',   wing: 'C', slot: 'P3', x: 250, y: 125, hp: 1 },
+      { key: 'F-CR', type: 'foot',   wing: 'C', slot: 'P4', x: 400, y: 125, hp: 1 },
       { key: 'F-R',  type: 'foot',   wing: 'R', slot: 'P5', x: 450, y: 125, hp: 1 },
-      // ADDENDUM 20 grenadiers: row 3 in the gaps of the infantry line (the first START.grenadier of these rows, in this order;
-      // hp in LINEUP is ignored since the HP model — every unit starts at its full HP)
-      { key: 'GR-L',  type: 'grenadier', wing: 'C', slot: 'P3', x: 200, y: 125, hp: 1 },
-      { key: 'GR-R',  type: 'grenadier', wing: 'C', slot: 'P8', x: 400, y: 125, hp: 1 },
-      { key: 'GR-C',  type: 'grenadier', wing: 'C', slot: 'E3', x: 300, y: 125, hp: 1 },
+      // grenadiers: the first START.grenadier of these rows, in this order (hp in LINEUP is ignored since the HP model)
+      { key: 'GR-C',  type: 'grenadier', wing: 'C', slot: 'E3', x: 350, y: 125, hp: 1 },
+      { key: 'GR-L',  type: 'grenadier', wing: 'C', slot: 'P8', x: 300, y: 125, hp: 1 },
       { key: 'GR-LL', type: 'grenadier', wing: 'L', slot: 'E4', x: 100, y: 125, hp: 1 },
       { key: 'GR-RR', type: 'grenadier', wing: 'R', slot: 'E5', x: 500, y: 125, hp: 1 }
     ],
@@ -590,7 +605,7 @@
                // scores, comebacks); fortShot 0.12 → 0.2: forts get chipped (≥ 0.22 exposes a same-turn fort double-target reject).
                // real-time pass: assaultValue 1.3 → 1.15 and assaultMs 150 → 90 s (pushes for the Camp happen); fortShot 0.2 → 0.08 (guns pounded walls instead of men: cannon share 8 % → ~20 %); rookieStop = the
                // chance a rookie skips its buy wish in a plan
-               BRAIN: { heavyBuy: 1, elixirKeep: { veteran: 0 }, assaultValue: 1.15, assaultMs: 90000, fortShot: 0.08, rookieStop: 0.1,
+               BRAIN: { heavyBuy: 1, elixirKeep: { veteran: 0 }, assaultValue: 1.05, assaultMs: 90000, fortShot: 0.08, rookieStop: 0.1,
                        rookieBuy: { foot: 1, horse: 3, archer: 0.5, grenadier: 2, cannon: 0.3 } } },
     UI:      { tokenPx: { foot: 44, horse: 52, archer: 44, grenadier: 48, cannon: 40, gunner: 40, camp: 64, gate: 36 }, hitPx: 48, dragPx: 8, dblMs: 300,
                holdMs: 200, pull: [20, 110], aimRange: [100, 666], aimDeg: 70, snap: 50, marchMs: 1200, aiMaxMs: 2500,
