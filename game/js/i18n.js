@@ -1718,7 +1718,18 @@
     ['tr.sum.army', 'Army', 'Войско'],
     ['tr.sum.home', 'Gold home', 'Золото дома'],
     ['tr.sum.isles', 'Islands', 'Острова'],
-    ['tr.sum.left', 'Turns left', 'Ходов осталось']
+    ['tr.sum.left', 'Turns left', 'Ходов осталось'],
+    // UI-FIXES (independent review): the per-type budget named on a spent figure, the General's coaching voice, the walk-in pill
+    ['tr.spent.horse', 'A rider already moved: {n} a turn', 'Всадник уже ходил — {n} за ход'],
+    ['tr.spent.foot', 'Foot already moved: {n} a turn', 'Пехота уже ходила — {n} за ход'],
+    ['tr.spent.archer', 'An archer already moved: {n} a turn', 'Лучник уже ходил — {n} за ход'],
+    ['tr.coach.budget', 'Each turn: {h} rider, {f} foot, {a} archer. Choose well', 'За ход: {h} всадник, {f} пехоты, {a} лучник. Выбирай'],
+    ['tr.gc.used.horse', 'The rider has gone. The rest wait a turn', 'Всадник отходил. Остальные — в следующий ход'],
+    ['tr.gc.used.foot', 'The foot have moved. The rest wait a turn', 'Пехота отходила. Остальные — в следующий ход'],
+    ['tr.gc.used.archer', 'The archer has gone. The rest wait a turn', 'Лучник отходил. Остальные — в следующий ход'],
+    ['tr.pl.enter', 'Take the castle', 'Занять замок'],
+    ['tr.campLives', 'Camp lives — the General\'s', 'Жизни Ставки — жизни полководца'],
+    ['tr.ghostTip', 'The enemy\'s last moves', 'Последние ходы врага']
   ]);
   // ===== /V8 treasure =====
   // ------------------------------------------------------------------ language state

@@ -17,7 +17,7 @@ html.tr8-on, html.tr8-on body{ overscroll-behavior:none; }
 
 /* ---- the top bar (HUD r4, ADDENDUM 14/17): ☰ · YOUR General widget · the round · the ENEMY General widget (mirrored).
    A widget = the General's face medallion + kills (swords) + Camp pips + elixir droplets; the side whose turn it is glows.
-   The Generals' quips hang under their widgets (.tr-gsay). Gold is NOT up here (the wallet strip above the buy widgets). */
+   The Generals' quips lie over the bar beside their faces (.tr-gsay). Gold is NOT up here (the wallet strip above the buy widgets). */
 .tr-top{ grid-area:top; display:flex; align-items:center; gap:5px; padding:3px 6px 0; min-width:0; position:relative; z-index:1550; }
 .tr-grow{ flex:1 1 auto; min-width:0; }
 .tr-gen{ position:relative; flex:1 1 0; min-width:0; height:48px; display:flex; align-items:center; gap:6px; padding:4px 9px 4px 4px; border-radius:24px;
@@ -34,9 +34,10 @@ html.tr8-on, html.tr8-on body{ overscroll-behavior:none; }
 .tr-kills{ display:inline-flex; align-items:center; gap:3px; color:#FFD36B; font:900 15px/1 var(--f-display); font-variant-numeric:tabular-nums; }
 .tr-kills b{ color:#fff; }
 .tr-kills.ping, .tr-gen .tr-hp.ping, .tr-drops.ping{ animation:tr-ping .38s var(--ease-out, ease-out); }
-.tr-drops{ display:flex; height:11px; line-height:0; }
-.tr-drops svg{ display:block; width:auto; height:10px; }
-@media (max-width:374px){ .tr-drops svg{ height:8.5px; } }
+.tr-drops{ display:flex; height:14px; line-height:0; }
+/* UI-FIXES #9: five BIG droplets (each = 2 elixir, half-filled for an odd amount) instead of ten 7 px ones */
+.tr-drops svg{ display:block; width:auto; height:13.6px; }
+@media (max-width:374px){ .tr-drops svg{ height:12px; } }
 .tr-gen.foe .tr-drops{ opacity:.8; }
 .tr-turn{ flex:none; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; min-width:50px; height:48px; padding:0 6px; border-radius:14px; background:var(--tr-chip); }
 .tr-turn-n{ font:900 17px/1 var(--f-display); font-variant-numeric:tabular-nums; white-space:nowrap; }
@@ -44,15 +45,22 @@ html.tr8-on, html.tr8-on body{ overscroll-behavior:none; }
 .tr-turn.late .tr-turn-n b{ color:#FFD36B; }
 .tr-turn-w{ display:inline-flex; align-items:center; gap:4px; font:800 9.5px/1 var(--f-ui); letter-spacing:.02em; color:rgba(255,255,255,.75); white-space:nowrap; }
 .tr-turn-w .tr-dot{ width:6px; height:6px; box-shadow:none; }
-/* a General's speech bubble, hanging under his widget (white, dark text, a small tail toward the face) */
-.tr-gsay{ position:absolute; top:calc(100% + 9px); left:2px; z-index:5; width:max-content; max-width:min(250px, 72vw); padding:7px 11px 8px; border-radius:14px;
-  background:#FFFFFF; color:#1B1640; font:800 12.5px/1.25 var(--f-ui); text-align:left; pointer-events:none; opacity:0; transform:translateY(-4px) scale(.96); transform-origin:22px 0;
-  transition:opacity .18s, transform .22s var(--ease-spring, ease-out); box-shadow:0 6px 18px rgba(0,0,0,.35); white-space:normal; }
-.tr-gsay::before{ content:''; position:absolute; left:16px; top:-6px; width:12px; height:12px; background:#FFFFFF; transform:rotate(45deg); border-radius:2px; }
-.tr-gen.foe .tr-gsay{ left:auto; right:2px; transform-origin:calc(100% - 22px) 0; text-align:right; }
-.tr-gen.foe .tr-gsay::before{ left:auto; right:16px; }
-.tr-gsay.on{ opacity:1; transform:none; }
+/* a General's speech bubble (UI-FIXES #3): it lies OVER the top bar, right beside his face (a small tail points at it) — never
+   over the army on the field, never over the desktop side panel; at most two short lines (the inner span clamps) */
+.tr-gsay{ position:absolute; top:50%; left:46px; z-index:5; width:max-content; min-height:34px; max-width:min(48vw, 270px);
+  display:flex; align-items:center; padding:5px 11px 6px; border-radius:13px;
+  background:#FFFFFF; color:#1B1640; font:800 12.5px/1.2 var(--f-ui); text-align:left; pointer-events:none; opacity:0; transform:translateY(-50%) translateX(-6px) scale(.94); transform-origin:0 50%;
+  transition:opacity .18s, transform .22s var(--ease-spring, ease-out); box-shadow:0 4px 14px rgba(0,0,0,.4); white-space:normal; }
+.tr-gsay-t{ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.tr-gsay::before{ content:''; position:absolute; left:-4px; top:calc(50% - 5px); width:10px; height:10px; background:#FFFFFF; transform:rotate(45deg); border-radius:2px; }
+.tr-gen.foe .tr-gsay{ left:auto; right:46px; transform:translateY(-50%) translateX(6px) scale(.94); transform-origin:100% 50%; text-align:right; }
+.tr-gen.foe .tr-gsay::before{ left:auto; right:-4px; }
+.tr-gsay.on, .tr-gen.foe .tr-gsay.on{ opacity:1; transform:translateY(-50%); }
 .tr-gen.foe .tr-gsay.on{ background:#FFF1EE; } .tr-gen.foe .tr-gsay.on::before{ background:#FFF1EE; }
+/* the speaking General's face lifts a touch */
+.tr-gen.talk .tr-gen-face{ transform:scale(1.08); transition:transform .2s var(--ease-out, ease-out); }
+.tr8.low .tr-gsay{ left:42px; min-height:30px; font-size:12px; } .tr8.low .tr-gen.foe .tr-gsay{ left:auto; right:42px; }
+@media (max-width:374px){ .tr-gsay{ font-size:11.5px; padding:4px 9px 5px; max-width:52vw; } }
 .tr-pill{ height:32px; display:inline-flex; align-items:center; gap:5px; padding:0 10px 0 7px; border-radius:16px; background:var(--tr-chip); border:0; color:#fff;
   font:800 15px/1 var(--f-display); letter-spacing:.01em; white-space:nowrap; font-variant-numeric:tabular-nums; flex:none; }
 .tr-pill small{ font:700 11px/1 var(--f-ui); opacity:.55; margin-left:-2px; }
@@ -63,6 +71,7 @@ button.tr-pill:active{ transform:scale(.96); }
 .tr-dot.foe{ background:var(--tr-red); box-shadow:0 0 0 3px rgba(238,85,68,.22); }
 .tr-res.gold b{ color:#FFE08A; } .tr-res.elx b{ color:#F2C4FF; }
 .tr-hp{ display:inline-flex; align-items:center; gap:2.5px; }
+.tr-hp .tr-ic-camp{ display:block; margin-right:1px; }
 .tr-hp.me{ color:#8FB6FF; } .tr-hp.foe{ color:#FF9A8C; }
 .tr-hp i{ width:6px; height:10px; border-radius:2.5px; background:currentColor; }
 .tr-hp i.off{ opacity:.2; }
@@ -111,7 +120,9 @@ button.tr-pill:active{ transform:scale(.96); }
 .tr-u.dim .tr-u-art{ filter:saturate(.4) brightness(.55); }
 /* HUD r4 — the per-turn action budget ON THE BOARD: your figure that can no longer act this turn (moved / ordered, its type's
    moves used up, fired, just bought) is quietly greyed; the ones that can still act stay bright */
-.tr-u.spent .tr-u-art{ filter:saturate(.3) brightness(.92); opacity:.62; transition:filter .25s, opacity .25s; }
+/* UI-FIXES #1: «already acted», not «dead» — grey (no colour, a little darker) but nearly opaque, so it never turns into a
+   green ghost on the grass; only the figures that truly cannot act any more this turn get it */
+.tr-u.spent .tr-u-art{ filter:saturate(0) brightness(.8); opacity:.9; transition:filter .25s, opacity .25s; }
 /* r2: the selected figures lift (−4 px, ×1.06) */
 .tr-u.sel .tr-u-fig{ transform:translateY(-4px) scale(1.06); transition:transform .14s var(--ease-out, ease-out); }
 .tr-cue{ position:absolute; right:4%; bottom:4%; width:17px; height:17px; border-radius:6px; display:flex; align-items:center; justify-content:center;

@@ -661,16 +661,41 @@
     return '<g transform="translate(' + f(x) + ' ' + f(y) + ') scale(' + f(k || 1) + ')"><g class="tr8-fresh-mark"><path d="M0 -6 Q1 -1 6 0 Q1 1 0 6 Q-1 1 -6 0 Q-1 -1 0 -6 Z" fill="#FFFFFF"/></g></g>';
   }
   var GY = 48;
+  /* a gunner's linstock: a thin staff held upright beside him (foot on the ground at x, leaning out by `dir`), topped by the
+     forked match-holder with a glowing slow match and a wisp of smoke — reads at token size as "the man who fires the gun" */
+  function linstock(x, gy, h, dir) {
+    var tx = x + dir * 4, ty = gy - h * 1.02;
+    return '<g class="tr8-linstock"><path d="M' + f(x) + ' ' + f(gy) + 'L' + f(tx) + ' ' + f(ty) + '" stroke="#5A3A1C" stroke-width="2.2" stroke-linecap="round"/>' +
+      '<path d="M' + f(tx - 2.6) + ' ' + f(ty - 3.4) + 'Q' + f(tx) + ' ' + f(ty + 1.2) + ' ' + f(tx + 2.6) + ' ' + f(ty - 3.4) + '" stroke="#3A2A1A" stroke-width="1.5" fill="none" stroke-linecap="round"/>' +
+      '<circle cx="' + f(tx + dir * 2.6) + '" cy="' + f(ty - 3.8) + '" r="2.6" fill="#FF7A1A"/><circle cx="' + f(tx + dir * 2.6) + '" cy="' + f(ty - 3.8) + '" r="1.2" fill="#FFE27A"/>' +
+      '<path d="M' + f(tx + dir * 3) + ' ' + f(ty - 6.5) + 'q' + f(dir * 2.4) + ' -2.6 0 -5.2q' + f(-dir * 2.2) + ' -2.4 ' + f(dir * 0.6) + ' -5" stroke="#E8E4DC" stroke-opacity=".7" stroke-width="1.4" fill="none" stroke-linecap="round"/></g>';
+  }
+  /* the cutouts that already hold a bow */
+  var BOW_ART = { 'jp-archer': 1, 'in-archer': 1 };
+  function hasBow(src) { return !!BOW_ART[artName(src)]; }
+  /* a simple recurve bow held upright at the figure's front (centre y cy, length L): wooden limbs + the string */
+  function bowGlyph(x, cy, L, dir) {
+    var t = cy - L / 2, b = cy + L / 2, bend = dir * L * 0.26;
+    return '<g class="tr8-bow"><path d="M' + f(x) + ' ' + f(t) + 'Q' + f(x + bend * 0.2) + ' ' + f(t + L * 0.08) + ' ' + f(x + bend * 0.75) + ' ' + f(t + L * 0.3) +
+      'Q' + f(x + bend * 1.05) + ' ' + f(cy) + ' ' + f(x + bend * 0.75) + ' ' + f(b - L * 0.3) + 'Q' + f(x + bend * 0.2) + ' ' + f(b - L * 0.08) + ' ' + f(x) + ' ' + f(b) + '" stroke="#3B2412" stroke-width="3.4" fill="none" stroke-linecap="round"/>' +
+      '<path d="M' + f(x) + ' ' + f(t) + 'Q' + f(x + bend * 0.2) + ' ' + f(t + L * 0.08) + ' ' + f(x + bend * 0.75) + ' ' + f(t + L * 0.3) +
+      'Q' + f(x + bend * 1.05) + ' ' + f(cy) + ' ' + f(x + bend * 0.75) + ' ' + f(b - L * 0.3) + 'Q' + f(x + bend * 0.2) + ' ' + f(b - L * 0.08) + ' ' + f(x) + ' ' + f(b) + '" stroke="#B9783A" stroke-width="1.8" fill="none" stroke-linecap="round"/>' +
+      '<path d="M' + f(x) + ' ' + f(t) + 'L' + f(x) + ' ' + f(b) + '" stroke="#F4EBD8" stroke-opacity=".85" stroke-width=".8"/></g>';
+  }
   /** tokenInner(o) → { inner, type, side } — the drawing of one unit in the 64 × 64 box (shared by token / shopIcon / …) */
   function tokenInner(o) {
     var type = o.type || 'foot', side = sideOf(o.side || (type === 'guard' ? 'npc' : 'p1')), p = pal(side), flip = side === 'p2';
-    var sh = uid('s'), gl = uid('l'), body = '', shadow, rxS = 16, sx = 32, flagBy = null;
+    var sh = uid('s'), gl = uid('l'), body = '', shadow, rxS = 16, sx = 32, flagBy = null, flagX = null;
     // OWNER-FIX-2 ADDENDUM 6: team identity = a small back-banner flag floating above the head (blue you / red enemy; no
     // visible pole), plus the team-tinted soft ground shadow (+ enemy mirrored). NPC guards keep a plain grey shadow and no flag.
     var defs = '<defs>' + shadowDef(sh, p.sh, side === 'npc' ? 0.4 : 0.55) + glowDef(gl) + '</defs>';
     if (type === 'foot' || type === 'general' || type === 'archer') {
       var H = type === 'general' ? 60 : type === 'archer' ? 56 : 58, fg = figImg(unitArt(o), 32, GY, H, flip);
       body = fg.s;
+      // UI-FIXES #2: a cannon's crewman (the plain infantry art) carries a LINSTOCK — a staff with a smouldering match — so he
+      // never reads as just another footman; UI-FIXES #5: an archer drawn with a non-archer cutout (Shu has none) gets a bow
+      if (o.crewman) body = linstock(32 + (flip ? -1 : 1) * 15, GY, H, flip ? -1 : 1) + body;
+      if (type === 'archer' && !hasBow(unitArt(o))) body += bowGlyph(32 + (flip ? -1 : 1) * 15, GY - H * 0.52, H * 0.62, flip ? -1 : 1);
       rxS = clamp(fg.w * 0.42, 12, 20); flagBy = GY - H + 2;
     } else if (type === 'horse') {
       var fr = figImg(unitArt(o), 32, GY + 1, 66, flip);
@@ -696,9 +721,11 @@
       var crewed = !(o.gunner === false || o.crew === 0), cdir = cannonPose(o, flip).dir;
       body = '<g transform="translate(0 ' + (GY - 55) + ')">' + cannonG(o, flip) + '</g>';
       if (crewed) body = figImg(unitArt(o), 32 - cdir * 20, GY, 40, cdir < 0).s + body;
-      rxS = 24; sx = 32; flagBy = GY - 42;
+      // UI-FIXES #6: ONE flag per gun group — the gunner's. The gun itself carries none; its built-in gunner (cards, shop) does.
+      rxS = 24; sx = 32;
+      if (crewed) { flagBy = GY - 40; flagX = 32 - cdir * 20; }
     }
-    if (flagBy != null && side !== 'npc') body = headFlag(sx, flagBy, side, type === 'horse' ? 1 : 0.92) + body;
+    if (flagBy != null && side !== 'npc') body = headFlag(flagX != null ? flagX : sx, flagBy, side, type === 'horse' ? 1 : 0.92) + body;
     shadow = '<ellipse class="tr8-shd" cx="' + f(sx) + '" cy="' + f(GY) + '" rx="' + f(rxS) + '" ry="' + f(Math.max(4.2, rxS * 0.3)) + '" fill="url(#' + sh + ')"/>';
     var glow = '<ellipse class="tr8-glow" cx="' + f(sx) + '" cy="' + f(GY) + '" rx="' + f(rxS + 9) + '" ry="' + f(rxS * 0.36 + 4) + '" fill="url(#' + gl + ')" opacity="' + (o.sel ? 1 : 0) + '"/>';
     var marks = '';
@@ -800,23 +827,30 @@
       else dotted += 'L' + f(pts[i].x) + ' ' + f(pts[i].y);
       acc += L;
     }
-    var s = '<g class="tr8-path' + (o.ghost ? ' is-ghost' : '') + (o.attack ? ' is-attack' : '') + ' tr8-' + sideOf(o.side) + '" fill="none" stroke-linecap="round" stroke-linejoin="round">';
+    var s = '<g class="tr8-path' + (o.ghost ? ' is-ghost' : '') + (o.attack ? ' is-attack' : '') + (o.quiet ? ' is-quiet' : '') + ' tr8-' + sideOf(o.side) + '" fill="none" stroke-linecap="round" stroke-linejoin="round">';
+    var end = pts[pts.length - 1], d2 = dirAt(pts, total), ah = 10;
     if (o.ghost) {
-      s += '<path d="' + solid + (dotted ? dotted.replace(/^M[^L]*/, '') : '') + '" stroke="#FFFFFF" stroke-opacity=".38" stroke-width="3" class="tr8-path-solid"/>';
+      // UI-FIXES #9: the enemy's last move reads as THEIRS — a faint line in the team colour with a small arrowhead at its end
+      var gc = sideOf(o.side) === 'p2' ? '#FF8F7E' : sideOf(o.side) === 'p1' ? '#8DB4FF' : '#FFFFFF', gh = 7;
+      s += '<path d="' + solid + (dotted ? dotted.replace(/^M[^L]*/, '') : '') + '" stroke="' + gc + '" stroke-opacity=".55" stroke-width="3" class="tr8-path-solid"/>' +
+        '<path d="M' + f(end.x - d2.x * gh - d2.y * gh * 0.8) + ' ' + f(end.y - d2.y * gh + d2.x * gh * 0.8) + 'L' + f(end.x) + ' ' + f(end.y) + 'L' + f(end.x - d2.x * gh + d2.y * gh * 0.8) + ' ' + f(end.y - d2.y * gh - d2.x * gh * 0.8) + '" stroke="' + gc + '" stroke-opacity=".7" stroke-width="3"/>';
       return s + '</g>';
     }
-    s += '<path d="' + solid + (dotted ? dotted.replace(/^M[^L]*/, '') : '') + '" stroke="' + INK + '" stroke-opacity=".12" stroke-width="8"/>';
-    s += '<path d="' + solid + '" stroke="' + col + '" stroke-opacity=".9" stroke-width="4" class="tr8-path-solid"/>';
-    if (dotted) s += '<path d="' + dotted + '" stroke="' + col + '" stroke-opacity=".8" stroke-width="4.6" stroke-dasharray="0.1 11" class="tr8-path-dots"/>';
+    // o.quiet: a standing order of a figure that is not selected — the same path, thinner and softer (a calm field)
+    var qa = o.quiet ? 0.62 : 1, sw = o.quiet ? 3 : 4;
+    s += '<path d="' + solid + (dotted ? dotted.replace(/^M[^L]*/, '') : '') + '" stroke="' + INK + '" stroke-opacity="' + f(0.12 * qa) + '" stroke-width="' + (sw * 2) + '"/>';
+    s += '<path d="' + solid + '" stroke="' + col + '" stroke-opacity="' + f(0.9 * qa) + '" stroke-width="' + sw + '" class="tr8-path-solid"/>';
+    if (dotted) s += '<path d="' + dotted + '" stroke="' + col + '" stroke-opacity="' + f(0.8 * qa) + '" stroke-width="' + f(sw + 0.6) + '" stroke-dasharray="0.1 11" class="tr8-path-dots"/>';
     if (reach > 0) {
-      for (var k = reach; k < total - 8; k += reach) { var q = pointAt(pts, k); s += '<circle cx="' + f(q.x) + '" cy="' + f(q.y) + '" r="4.4" fill="' + col + '" stroke="none"/>'; }
+      for (var k = reach; k < total - 8; k += reach) { var q = pointAt(pts, k); s += '<circle cx="' + f(q.x) + '" cy="' + f(q.y) + '" r="' + (o.quiet ? 3.4 : 4.4) + '" fill="' + col + '" fill-opacity="' + f(qa) + '" stroke="none"/>'; }
     }
-    var end = pts[pts.length - 1], d2 = dirAt(pts, total), ah = 10;
-    if (o.attack) s += swordsGlyph(end.x, end.y, 1.15, '#FFFFFF');
-    else {
-      if (o.carry) s += sackGlyph(end.x, end.y - 6, 1.35);
-      else s += '<path d="M' + f(end.x - d2.x * ah - d2.y * ah * 0.75) + ' ' + f(end.y - d2.y * ah + d2.x * ah * 0.75) + 'L' + f(end.x) + ' ' + f(end.y) + 'L' + f(end.x - d2.x * ah + d2.y * ah * 0.75) + ' ' + f(end.y - d2.y * ah - d2.x * ah * 0.75) + '" stroke="' + col + '" stroke-opacity=".9" stroke-width="4"/>';
-    }
+    if (o.attack) s += swordsGlyph(end.x, end.y, o.quiet ? 0.95 : 1.15, '#FFFFFF');
+    else if (o.carry) s += sackGlyph(end.x, end.y - 6, 1.35);
+    else if (o.end === 'dot') {
+      // UI-FIXES #1/#7: a plain march ends on a plain end dot — where the figure will stand (a soft ground ring + a white dot)
+      s += '<ellipse class="tr8-path-end" cx="' + f(end.x) + '" cy="' + f(end.y) + '" rx="' + (o.quiet ? 9 : 11) + '" ry="' + (o.quiet ? 4.6 : 5.6) + '" fill="' + INK + '" fill-opacity="' + f(0.22 * qa) + '" stroke="' + col + '" stroke-opacity="' + f(0.85 * qa) + '" stroke-width="2.4"/>' +
+        '<circle cx="' + f(end.x) + '" cy="' + f(end.y) + '" r="' + (o.quiet ? 3 : 3.8) + '" fill="' + col + '" fill-opacity="' + f(0.95 * qa) + '" stroke="none"/>';
+    } else s += '<path d="M' + f(end.x - d2.x * ah - d2.y * ah * 0.75) + ' ' + f(end.y - d2.y * ah + d2.x * ah * 0.75) + 'L' + f(end.x) + ' ' + f(end.y) + 'L' + f(end.x - d2.x * ah + d2.y * ah * 0.75) + ' ' + f(end.y - d2.y * ah - d2.x * ah * 0.75) + '" stroke="' + col + '" stroke-opacity=".9" stroke-width="4"/>';
     return s + '</g>';
   }
   function pointAt(pts, d) { var acc = 0; for (var i = 1; i < pts.length; i++) { var L = seg(pts[i - 1], pts[i]); if (acc + L >= d) { var t = L ? (d - acc) / L : 0; return { x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * t, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * t }; } acc += L; } return pts[pts.length - 1]; }
@@ -1029,18 +1063,29 @@
     // the head top (hair, turban, helmet crest) reaches a little above the measured head box: 0.62 of its height above the centre
     return { x: cxT - hx * W, y: ph * m - (c[3] - c[4] * 0.62) * H, w: W, h: H };
   }
+  /* UI-FIXES #8: per-cutout tile framing — [zoom × TILE_FIG height, extra head-top margin × ph]. Big headgear (the Maurya turban,
+     the Shu helmet crest) and the big-headed cutouts are drawn ~15 % smaller with more headroom, so the head is never cut and
+     more of the body shows. */
+  var TILE_ADJ = { 'in-warrior': [0.84, 0.05], 'china-pawn': [0.84, 0.06], 'china-rook': [0.9, 0.03], 'china-queen': [0.92, 0.02], 'jp-ashigaru': [0.9, 0.02],
+    'in-archer': [0.94, 0.02], 'jp-archer': [0.95, 0.01], 'in-elephant': [0.92, 0.03], 'china-knight-r': [0.94, 0.02] };
   function tilePicture(type, o, w, ph) {
     var army = o.army, slot = o.slot || (type === 'horse' ? 'N1' : 'P1');
     if (type === 'cannon') {
-      // the gunner is the culture's plain infantryman (the same figure that crews the guns on the field)
-      var gsrc = o.art ? artSrc(o) : cut(CREW[cultureOf(army)][0]), gp = headPlace(gsrc, w * 0.33, ph, 1.2, 0.07);
-      var gun = cannonG({ dir: 1, angle: 0 }, false), k = Math.min(w / 50, ph / 40), gx = w * 0.66 - 32 * k, gy = ph * 1.05 - 55 * k;
-      return '<image href="' + esc(gsrc) + '" x="' + f(gp.x) + '" y="' + f(gp.y) + '" width="' + f(gp.w) + '" height="' + f(gp.h) + '" preserveAspectRatio="none"/>' +
+      // UI-FIXES #2: the GUN is the picture — barrel + wheels fill ~60 % of the tile, low and in front; its gunner (the plain
+      // infantryman who crews the guns on the field, smaller, with his linstock) stands behind it, upper left
+      var gsrc = o.art ? artSrc(o) : cut(CREW[cultureOf(army)][0]), gc = CROP[artName(gsrc)] || DEF_CROP;
+      var gH = Math.min(ph * 0.8, w * 1.0), gW = gH * gc[0] / gc[1], gxF = w * 0.27, gyF = ph * 0.06 + gH;
+      var k = Math.min(w * 0.82 / 38, ph * 0.56 / 26), gx = w * 0.6 - 32 * k, gy = ph * 0.97 - 56 * k;
+      var gun = cannonG({ dir: 1, angle: 0 }, false);
+      return linstock(gxF + gW * 0.32, gyF, gH * 0.74, 1) +
+        '<image href="' + esc(gsrc) + '" x="' + f(gxF - gW / 2) + '" y="' + f(gyF - gH) + '" width="' + f(gW) + '" height="' + f(gH) + '" preserveAspectRatio="none"/>' +
         '<g transform="translate(' + f(gx) + ' ' + f(gy) + ') scale(' + f(k) + ')">' + gun + '</g>';
     }
-    var src = unitArt({ type: type, army: army, slot: slot, art: o.art }), K2 = TILE_FIG[type] || TILE_FIG.foot;
-    var p = headPlace(src, w / 2, ph, K2[0], K2[1]);
-    return '<image href="' + esc(src) + '" x="' + f(p.x) + '" y="' + f(p.y) + '" width="' + f(p.w) + '" height="' + f(p.h) + '" preserveAspectRatio="none"/>';
+    var src = unitArt({ type: type, army: army, slot: slot, art: o.art }), K2 = TILE_FIG[type] || TILE_FIG.foot, adj = TILE_ADJ[artName(src)] || [1, 0];
+    var p = headPlace(src, w / 2, ph, K2[0] * adj[0], K2[1] + adj[1]);
+    var pic = '<image href="' + esc(src) + '" x="' + f(p.x) + '" y="' + f(p.y) + '" width="' + f(p.w) + '" height="' + f(p.h) + '" preserveAspectRatio="none"/>';
+    if (type === 'archer' && !hasBow(src)) pic += bowGlyph(w * 0.74, ph * 0.62, ph * 0.66, 1);
+    return pic;
   }
   /** portrait(o) → PIXEL '<svg>' a General's FACE for the HUD: head + a little of the shoulders cropped from the cutout (CROP
    *  head data) in a round team-tinted medallion; the enemy faces left (toward the centre of the bar).
