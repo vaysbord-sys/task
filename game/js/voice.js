@@ -1,0 +1,771 @@
+/* TIMURAJI · Battle Chess — voice.js (BC.voice): VOICE COMMANDS for BASH BATTLE, the real-time «Сокровища» / Treasure (V8) mode.
+ * OWNER-FIX-2 ADDENDUM 25 / 25b. Three layers, each usable on its own:
+ *
+ *   1. PARSER (pure, no DOM): parse(text, lang, ctx) → [intent, …] | null. RU + EN, morphology-tolerant (stems + a one-letter
+ *      fuzzy pass), several commands per phrase. Vocabulary = one table per language (VOCAB.ru, VOCAB.en): adding a language is
+ *      adding a table (and its 'xx-XX' code in LOCALE).
+ *        intent = { cmd: 'hold'|'attack'|'advance'|'storm'|'bombard'|'retreat'|'stop',
+ *                   scope: { lane?: 'L'|'C'|'R', type?: 'foot'|'archer'|'horse'|'grenadier'|'cannon', ids?: [unit id], all?: true },
+ *                   target?: { kind: 'unit', type, lane? } | { kind: 'castle' } | { kind: 'fort', lane? } | { kind: 'camp' } | { kind: 'nearest' },
+ *                   span: [from, to] (chars of the source text), words: 'the clause' }
+ *      Flanks are the 3 equal vertical thirds of the field (x 0–200 / 200–400 / 400–600 = BC.treasure.laneOf).
+ *      ctx.names = [{ id, parts: [normalised name words] }] (namesOf(rs, side) builds it from BC.data.ROSTER for the living units).
+ *   2. EXECUTOR: plan(rs, side, intent, TR?) → { inputs: [engine input], ids, lane, label } — maps an intent onto the CURRENT
+ *      engine inputs (order / attack / stop); when the engine accepts { kind: 'flank', lane, cmd } (feature-detected through
+ *      TR.check) a whole-flank scope uses it instead. execute(api, intent) applies the plan through api.apply.
+ *   3. RECOGNIZER + UI: attach(api) / detach(). Web Speech API (SpeechRecognition / webkitSpeechRecognition), continuous, interim
+ *      results, 3 alternatives; a command runs as soon as an INTERIM result holds a complete clause (makeTracker dedupes so the
+ *      final result does not fire it again, and upgrades it when a target arrives later). A round mic button on the field, the
+ *      «Голосовые приказы» sheet (4 examples → «Включить микрофон» → the browser prompt), states off / asking / listening /
+ *      denied / unsupported (button hidden), a 1-line live caption, a caption + flash for every executed order, localStorage
+ *      'bc1.voice' (on / off), the key V on desktop. debug holds the latency numbers.
+ *
+ *   api (given by js/ui-treasure.js) = { rs(): state, side: 'p1', apply(input) → result, toast(text), lang() → 'ru'|'en',
+ *        root: screen element, box?: field box, stage?: 60 × 100 stage, paused?() → true while hidden / menu / deploy / over,
+ *        names?: ctx.names, Recognition?: a constructor (tests) }
+ */
+(function (root, factory) {
+  var api = factory(root.BC || {});
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.BC = Object.assign(root.BC || {}, api);
+})(typeof self !== 'undefined' ? self : this, function (BC) {
+  'use strict';
+  if (!BC.treasure && typeof global !== 'undefined' && global.BC) BC = global.BC;
+  function TRg() { return BC.treasure || (typeof global !== 'undefined' && global.BC && global.BC.treasure) || null; }
+  function T(k, v) {
+    try { if (BC.ui && BC.ui.T) return BC.ui.T(k, v); } catch (e) { /* fall through */ }
+    try { if (BC.t) return BC.t(k, v); } catch (e) { /* none */ }
+    return k;
+  }
+
+  /* ================================================================ 1. vocabulary tables
+     A pattern 'abc' matches a word that STARTS with abc (a stem: covers the endings), '=abc' only the word itself.
+     Categories: verb (→ cmd), lane, type (own troops before the verb, enemy troops after it), all, tnoun (castle / fort / camp),
+     near (nearest), filler (flank, line …: meaningless glue that is skipped). */
+  var VOCAB = {
+    ru: {
+      verb: {
+        hold: ['вста', '=стой', '=стойте', 'стоя', '=стоп', '=стоим', 'держ', 'оборон', 'замр', '=месте', 'окоп'],
+        attack: ['атак', '=бей', '=бейте', '=бить', '=бой', '=бою', 'руби', 'напад', 'удар', 'круш', 'чардж'],
+        advance: ['вперед', 'наступ', 'марш', 'двига', '=иди', '=идите', '=идти', 'продвиг'],
+        storm: ['штурм', '=взять', '=возьми', '=возьмите', 'взят', 'захват', 'заня', '=займи', '=займите'],
+        bombard: ['обстрел', '=огонь', 'огн', 'стреля', 'стрель', '=пли', 'залп', 'пальб', 'бомб', 'выстрел', 'пали'],
+        retreat: ['назад', 'отступ', 'отход', 'отойд', 'отойт', 'отвод', 'домой', 'отбой'],
+        stop: ['отмен', 'отстав', 'вольно', 'продолж']
+      },
+      lane: { L: ['лев', '=слева', 'налев'], C: ['центр', 'середин', 'посередин', 'серед', 'средн'], R: ['прав', '=справа', 'направ'] },
+      type: {
+        foot: ['пехот', 'пехотин', 'пеш', 'копейщ', 'мечник', 'солдат'],
+        archer: ['лучн', 'стрелк', 'стрелок'],
+        horse: ['всадн', 'конниц', 'конн', '=конь', '=кони', '=коня', 'кавалер', 'слон', 'наездн'],
+        grenadier: ['гренад'],
+        cannon: ['пушк', 'пушек', 'пушеч', 'оруди', 'артилл', 'пушкар']
+      },
+      all: ['=все', '=всем', '=всех', '=вся', 'арми', 'войск'],
+      tnoun: { castle: ['замок', 'замк', 'цитадел', 'твердын'], fort: ['крепост', 'форт', 'башн', 'укреплен'],
+        camp: ['генерал', 'лагер', 'ставк', 'полковод', 'штаб', 'шатер', 'шатр'] },
+      near: ['ближайш', 'ближн', 'ближе'],
+      filler: ['фланг', 'крыл', 'сторон', 'лини']
+    },
+    en: {
+      verb: {
+        hold: ['hold', 'stand', '=stop', 'halt', '=stay', '=wait', 'defend', '=guard', '=freeze'],
+        attack: ['attack', 'charge', '=fight', '=kill', '=strike', '=engage'],
+        advance: ['advanc', 'forward', 'march', '=go', '=push', '=onward', '=onwards', '=move'],
+        storm: ['storm', '=take', 'captur', '=seize', 'assault', '=siege'],
+        bombard: ['=fire', 'bombard', 'shoot', 'volley', '=shell', '=blast'],
+        retreat: ['retreat', '=back', 'withdraw', '=home', '=fallback'],
+        stop: ['cancel', 'resume', '=carry', 'continue', '=dismiss']
+      },
+      lane: { L: ['left'], C: ['=centre', '=center', '=central', '=middle', '=mid'], R: ['right'] },
+      type: {
+        foot: ['=foot', 'infantr', 'footm', 'spear', 'pikem', 'soldier'],
+        archer: ['archer', 'bowm', '=bows'],
+        horse: ['rider', 'cavalr', '=horse', '=horses', 'horsem', 'knight', 'elephant'],
+        grenadier: ['grenad'],
+        cannon: ['cannon', '=gun', '=guns', '=gunner', '=gunners', 'artiller', '=battery']
+      },
+      all: ['=all', 'everyone', 'everybody', '=army', '=troops', '=whole'],
+      tnoun: { castle: ['castle', 'citadel', '=keep'], fort: ['=fort', '=forts', 'fortress', 'tower'], camp: ['general', '=camp', '=base', 'headquarter', '=hq', '=king'] },
+      near: ['nearest', 'closest', '=near'],
+      filler: ['flank', '=wing', '=side', '=line']
+    }
+  };
+  var LOCALE = { ru: 'ru-RU', en: 'en-US' };
+  var LANES = ['L', 'C', 'R'];
+  var LANE_X = { L: 100, C: 300, R: 500 };
+
+  /* ================================================================ text helpers */
+  /** lower case, ё → е, Latin diacritics stripped (ō → o); the same length as the source, so offsets map back */
+  function norm(s) {
+    s = String(s == null ? '' : s).toLowerCase().replace(/ё/g, 'е');
+    return s.replace(/[À-ɏ]/g, function (c) { try { var d = c.normalize('NFD')[0]; return d && d.length === 1 ? d : c; } catch (e) { return c; } });
+  }
+  function words(s) {
+    var out = [], re = /[a-z0-9а-я]+/g, m;
+    while ((m = re.exec(s))) out.push({ w: m[0], s: m.index, e: m.index + m[0].length });
+    return out;
+  }
+  function lev(a, b) {
+    if (a === b) return 0;
+    var m = a.length, n = b.length, i, j, prev = [], cur;
+    if (!m) return n; if (!n) return m;
+    for (j = 0; j <= n; j++) prev[j] = j;
+    for (i = 1; i <= m; i++) {
+      cur = [i];
+      for (j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+    return prev[n];
+  }
+  function hit(w, pat, fuzzy) {
+    if (pat[0] === '=') { var p = pat.slice(1); return w === p || (fuzzy && p.length >= 5 && lev(w, p) <= 1); }
+    if (w.indexOf(pat) === 0) return true;
+    if (!fuzzy || pat.length < 5 || w.length < pat.length) return false;
+    var miss = 0; for (var i = 0; i < pat.length; i++) if (w[i] !== pat[i] && ++miss > 1) return false;
+    return true;
+  }
+  function anyHit(w, list, fz) { for (var i = 0; i < list.length; i++) if (hit(w, list[i], fz)) return true; return false; }
+  function mapHit(w, map, fz) { for (var k in map) if (anyHit(w, map[k], fz)) return k; return null; }
+  /** the tables to try for a game language: its own first, then the others (different scripts do not collide) */
+  function tablesFor(lang) {
+    var out = [VOCAB[lang] || VOCAB.en];
+    Object.keys(VOCAB).forEach(function (k) { if (VOCAB[k] !== out[0]) out.push(VOCAB[k]); });
+    return out;
+  }
+  function classify1(w, V, fz) {
+    var k;
+    if ((k = mapHit(w, V.verb, fz))) return { cat: 'verb', val: k };
+    if ((k = mapHit(w, V.tnoun, fz))) return { cat: 'tnoun', val: k };
+    if (anyHit(w, V.near, fz)) return { cat: 'near', val: 1 };
+    if ((k = mapHit(w, V.type, fz))) return { cat: 'type', val: k };
+    if ((k = mapHit(w, V.lane, fz))) return { cat: 'lane', val: k };
+    if (anyHit(w, V.all, fz)) return { cat: 'all', val: 1 };
+    if (anyHit(w, V.filler, fz)) return { cat: 'filler', val: 1 };
+    return null;
+  }
+  /** a hero name word: the best roster unit(s) whose name part it matches (exact, a case ending, or one / two letters off) */
+  function nameHit(w, names) {
+    if (!names || !names.length || w.length < 3) return null;
+    var best = null, bs = 9;
+    names.forEach(function (n) {
+      (n.parts || []).forEach(function (p) {
+        if (p.length < 3) return;
+        var s = 9;
+        if (w === p) s = 0;
+        else if (p.length >= 4 && w.indexOf(p.slice(0, p.length - 1)) === 0 && w.length - p.length <= 2) s = 1;   // Мусаси → Мусасю
+        else if (p.length >= 5) { var d = lev(w, p); if (d <= (p.length >= 7 ? 2 : 1)) s = 1 + d; }
+        else if (p.length === 4 && lev(w, p) === 1 && w[0] === p[0]) s = 2;
+        if (s < bs) { bs = s; best = [n.id]; } else if (s === bs && s < 9 && best.indexOf(n.id) < 0) best.push(n.id);
+      });
+    });
+    return best ? { cat: 'name', val: best, score: bs } : null;
+  }
+  function classify(w, lang, names) {
+    var Ts = tablesFor(lang), r, i;
+    for (i = 0; i < Ts.length; i++) if ((r = classify1(w, Ts[i], false))) return r;
+    if ((r = nameHit(w, names))) return r;
+    if (w.length >= 5) for (i = 0; i < Ts.length; i++) if ((r = classify1(w, Ts[i], true))) return r;
+    return null;
+  }
+
+  /* ================================================================ 1. the parser */
+  function newClause(inherit) {
+    var c = { cmd: null, lanes: [], types: [], names: null, all: false, target: null, tLane: null, s: -1, e: -1 };
+    if (inherit) { c.lanes = inherit.lanes.slice(); c.types = inherit.types.slice(); c.names = inherit.names ? inherit.names.slice() : null; c.all = inherit.all; }
+    return c;
+  }
+  function hasScope(c) { return c.lanes.length || c.types.length || (c.names && c.names.length) || c.all; }
+  /** parse(text, lang, ctx) → [intent] (several commands in one phrase → several intents) or null (no command in it) */
+  function parse(text, lang, ctx) {
+    ctx = ctx || {};
+    var src = norm(text), ws = words(src), toks = [], known = 0, unknown = 0;
+    ws.forEach(function (x) {
+      var c = classify(x.w, lang || 'en', ctx.names);
+      if (c) { c.s = x.s; c.e = x.e; c.w = x.w; toks.push(c); known++; }
+      else if (x.w.length >= 3) unknown++;
+    });
+    if (!toks.length) return null;
+    var meaning = function (i) { for (var j = i; j < toks.length; j++) if (toks[j].cat !== 'filler') return toks[j]; return null; };
+    var cur = newClause(), clauses = [cur], lastScopeLane = false;
+    var start = function (inherit) { cur = newClause(inherit); clauses.push(cur); };
+    var mark = function (t) { if (cur.s < 0) cur.s = t.s; cur.e = t.e; };
+    for (var i = 0; i < toks.length; i++) {
+      var t = toks[i], nx = meaning(i + 1), nx2 = nx ? meaning(toks.indexOf(nx) + 1) : null;
+      switch (t.cat) {
+        case 'verb':
+          if (cur.cmd && cur.cmd !== t.val) start(cur);         // «вперёд и в атаку»: a new order for the same troops
+          if (!cur.cmd) cur.cmd = t.val;
+          mark(t); lastScopeLane = false; break;
+        case 'lane':
+          if (cur.cmd) {
+            // after the verb: «… центральную пушку» names the TARGET; «…, правый (фланг) в атаку» starts the next command
+            var tgtNext = nx && (nx.cat === 'tnoun' || nx.cat === 'near' || (nx.cat === 'type' && !(nx2 && nx2.cat === 'verb')));
+            if (tgtNext && !cur.target) { cur.tLane = t.val; mark(t); break; }
+            start(null);
+          }
+          if (cur.lanes.indexOf(t.val) < 0) cur.lanes.push(t.val);
+          mark(t); lastScopeLane = true; break;
+        case 'type':
+          if (cur.cmd) {
+            if (nx && nx.cat === 'verb') { start(null); cur.types.push(t.val); mark(t); break; }   // «…, лучники огонь»
+            if (!cur.target) { cur.target = { kind: 'unit', type: t.val }; if (cur.tLane) cur.target.lane = cur.tLane; mark(t); }
+            break;
+          }
+          if (cur.types.indexOf(t.val) < 0) cur.types.push(t.val);
+          mark(t); lastScopeLane = false; break;
+        case 'name':
+          if (cur.cmd) start(null);
+          if (!cur.names) cur.names = [];
+          cur.names.push({ ids: t.val, score: t.score, w: t.w });
+          mark(t); lastScopeLane = false; break;
+        case 'all':
+          if (cur.cmd) start(null);
+          cur.all = true; mark(t); lastScopeLane = false; break;
+        case 'tnoun':
+          if (!cur.cmd && t.val === 'fort' && lastScopeLane && i > 0 && toks[i - 1].cat === 'lane') cur.tLane = cur.lanes.pop();   // «левую крепость — штурм»
+          if (!cur.target) { cur.target = { kind: t.val }; if (cur.tLane && t.val === 'fort') cur.target.lane = cur.tLane; }
+          mark(t); lastScopeLane = false; break;
+        case 'near':
+          if (!cur.target && !(nx && nx.cat === 'type')) cur.target = { kind: 'nearest' };
+          mark(t); lastScopeLane = false; break;
+        default: break;
+      }
+    }
+    // a clause without a verb lends its scope to the previous order when that one had none («в атаку, центр»)
+    var out = [];
+    clauses.forEach(function (c, k) {
+      if (!c.cmd) {
+        var p = k > 0 ? clauses[k - 1] : null;
+        if (p && p.cmd && !hasScope(p) && hasScope(c)) { p.lanes = c.lanes; p.types = c.types; p.names = c.names; p.all = c.all; p.e = Math.max(p.e, c.e); }
+        return;
+      }
+      out.push(c);
+    });
+    if (!out.length) return null;
+    if (unknown > known * 2) return null;                       // mostly not an order (chatter that happens to hold a verb)
+    var intents = [];
+    out.forEach(function (c) {
+      var ids = null;
+      if (c.names && c.names.length) {
+        // several name words: the units named by most of them (Курода Камбэй → Kanbei, not Nagamasa)
+        var cnt = {};
+        c.names.forEach(function (n) { n.ids.forEach(function (id) { cnt[id] = (cnt[id] || 0) + 1; }); });
+        var mx = 0; Object.keys(cnt).forEach(function (id) { mx = Math.max(mx, cnt[id]); });
+        ids = Object.keys(cnt).filter(function (id) { return cnt[id] === mx; });
+      }
+      var lanes = c.lanes.length ? c.lanes : [null], types = c.types.length ? c.types : [null];
+      lanes.forEach(function (ln) {
+        types.forEach(function (ty) {
+          var sc = {};
+          if (ids) sc.ids = ids.slice();
+          else {
+            if (ln) sc.lane = ln;
+            if (ty) sc.type = ty;
+            if (c.all || (!ln && !ty)) sc.all = true;
+          }
+          var it = { cmd: c.cmd, scope: sc, span: [c.s, c.e], words: src.slice(c.s, c.e) };
+          if (c.target) it.target = Object.assign({}, c.target);
+          intents.push(it);
+        });
+      });
+    });
+    return intents;
+  }
+  /** the hero names of a side's living units (BC.data.ROSTER[army][slot].name {en, ru}; grenadiers have no roster hero) */
+  function namesOf(rs, side) {
+    var R = (BC.data && BC.data.ROSTER) || {}, out = [];
+    if (!rs || !rs.units) return out;
+    var army = rs.cfg && rs.cfg.armies ? rs.cfg.armies[side] : null, ros = R[army] || {};
+    rs.units.forEach(function (u) {
+      if (u.side !== side || !(u.hp > 0) || u.placed === false || u.type === 'grenadier') return;
+      var e = ros[u.slot]; if (!e || !e.name) return;
+      var parts = [];
+      ['ru', 'en'].forEach(function (l) { if (e.name[l]) words(norm(e.name[l])).forEach(function (x) { if (parts.indexOf(x.w) < 0) parts.push(x.w); }); });
+      out.push({ id: u.id, parts: parts, name: e.name });
+    });
+    return out;
+  }
+
+  /* ================================================================ 2. the executor */
+  function laneOfX(x) { var G = TRg(); return G && G.laneOf ? G.laneOf(x) : (x < 200 ? 'L' : x > 400 ? 'R' : 'C'); }
+  function liveUnits(rs, side) { return rs.units.filter(function (u) { return u.side === side && u.hp > 0 && u.placed !== false; }); }
+  function dist(a, b) { var dx = a.x - b.x, dy = a.y - b.y; return Math.sqrt(dx * dx + dy * dy); }
+  function centroid(us) { var x = 0, y = 0; us.forEach(function (u) { x += u.x; y += u.y; }); return { x: Math.round(x / us.length), y: Math.round(y / us.length) }; }
+  function myY(side, y) { return side === 'p2' ? 1000 - y : y; }
+  /** the player's living units an intent's scope names (gunners stand for their cannon, so they are left out) */
+  function scopeUnits(rs, side, scope) {
+    var us = liveUnits(rs, side).filter(function (u) { return u.type !== 'gunner'; });
+    if (scope.ids && scope.ids.length) {
+      var named = liveUnits(rs, side).filter(function (u) { return scope.ids.indexOf(u.id) >= 0; });
+      return named.map(function (u) { return u.type === 'gunner' && u.cannon ? (us.filter(function (c) { return c.id === u.cannon; })[0] || null) : u; })
+        .filter(function (u, i, a) { return u && a.indexOf(u) === i; });
+    }
+    if (scope.lane) us = us.filter(function (u) { return laneOfX(u.x) === scope.lane; });
+    if (scope.type) us = us.filter(function (u) { return u.type === scope.type; });
+    return us;
+  }
+  function isMobile(u) { return u.type !== 'cannon' && u.type !== 'gunner'; }
+  function isWeapon(u) { return u.type === 'cannon' || u.type === 'archer'; }
+  var VALUE = { cannon: 3, gunner: 2.5, horse: 2, grenadier: 2, archer: 1.5, foot: 1 };
+  /** the engine target string of an intent target for a group of own units (null = none fits) */
+  function targetOf(rs, side, tgt, us, scope) {
+    if (!tgt) return null;
+    var foe = side === 'p1' ? 'p2' : 'p1', c = us.length ? centroid(us) : { x: 300, y: myY(side, 200) };
+    if (tgt.kind === 'castle') return 'gate:big';
+    if (tgt.kind === 'camp') return 'camp:' + foe;
+    if (tgt.kind === 'fort') {
+      var ln = tgt.lane || scope.lane || laneOfX(c.x);
+      return 'gate:' + ({ L: 'w', C: 'big', R: 'e' })[ln];
+    }
+    if (tgt.kind === 'unit') {
+      var es = liveUnits(rs, foe).filter(function (e) { return e.type === tgt.type || (tgt.type === 'cannon' && e.type === 'gunner'); });
+      if (tgt.type === 'cannon') { var guns = es.filter(function (e) { return e.type === 'cannon'; }); if (guns.length) es = guns; }
+      if (!es.length) return null;
+      if (tgt.lane) {
+        var inLane = es.filter(function (e) { return laneOfX(e.x) === tgt.lane; });
+        // «центральную пушку» when no gun stands in the centre: the gun nearest to that third's middle
+        var ref = { x: LANE_X[tgt.lane], y: c.y };
+        es = inLane.length ? inLane : es;
+        es.sort(function (a, b) { return Math.abs(a.x - ref.x) - Math.abs(b.x - ref.x) || dist(a, c) - dist(b, c); });
+        if (!inLane.length) return es[0].id;
+      }
+      es.sort(function (a, b) { return dist(a, c) - dist(b, c); });
+      return es[0].id;
+    }
+    return null;
+  }
+  function nearestFoeIn(rs, side, u, lane) {
+    var foe = side === 'p1' ? 'p2' : 'p1', best = null, bd = Infinity;
+    liveUnits(rs, foe).forEach(function (e) {
+      if (lane && laneOfX(e.x) !== lane) return;
+      var d = dist(u, e); if (d < bd) { bd = d; best = e; }
+    });
+    return best;
+  }
+  /** the best target of a weapon in its own lane: what it can hit now (fireTargets p × value), else the nearest foe there */
+  function bestShot(rs, side, w, G) {
+    var lane = laneOfX(w.x), best = null, bv = 0;
+    try {
+      (G.fireTargets(rs, w.id) || []).forEach(function (t) {
+        if (!t || typeof t.target !== 'string' || t.target.indexOf(':') < 0 || t.blocked) return;
+        var e = G.unit(rs, t.target); if (!e || e.side === side) return;
+        if (laneOfX(e.x) !== lane) return;
+        var v = (t.p || 0) * (VALUE[e.type] || 1);
+        if (v > bv) { bv = v; best = e.id; }
+      });
+    } catch (e) { /* no previews */ }
+    if (best) return best;
+    var n = nearestFoeIn(rs, side, w, lane) || nearestFoeIn(rs, side, w, null);
+    return n ? n.id : null;
+  }
+  function flankOk(rs, side, G) {
+    try { return G.check(rs, { kind: 'flank', side: side, lane: 'C', cmd: 'hold' }) !== 'input'; } catch (e) { return false; }
+  }
+  /** plan(rs, side, intent, TR?) → { inputs, ids, lane, label, why } — the engine inputs that carry out one intent */
+  function plan(rs, side, intent, G) {
+    G = G || TRg();
+    var out = { inputs: [], ids: [], lane: intent && intent.scope ? intent.scope.lane || null : null, label: intent ? label(intent, rs, side) : '', cmd: intent ? intent.cmd : null, why: null };
+    if (!rs || !G || !intent) { out.why = 'none'; return out; }
+    var sc = intent.scope, us = scopeUnits(rs, side, sc), cmd = intent.cmd, tgt = intent.target;
+    if (cmd === 'bombard') { var ws = us.filter(isWeapon); if (!ws.length && sc.all) ws = scopeUnits(rs, side, { all: true }).filter(isWeapon); us = ws; }
+    if (!us.length) { out.why = 'none'; return out; }
+    var push = function (inp) { if (G.check(rs, Object.assign({ side: side }, inp)) == null) { out.inputs.push(inp); return true; } return false; };
+    var ids = function (list) { return list.map(function (u) { return u.id; }); };
+    // a whole flank (no type, no names) through the engine's flank command when it exists
+    if (sc.lane && !sc.type && !sc.ids && flankOk(rs, side, G)) {
+      var fin = { kind: 'flank', lane: sc.lane, cmd: cmd };
+      var ft = targetOf(rs, side, tgt, us, sc); if (ft) fin.target = ft;
+      if (cmd === 'storm' && !fin.target) fin.target = 'gate:big';
+      if (push(fin)) { out.ids = ids(us); return out; }
+    }
+    var mob = us.filter(isMobile), guns = us.filter(function (u) { return u.type === 'cannon'; });
+    var orderAt = function (list, target) {
+      if (!list.length || !target) return [];
+      if (push({ kind: 'order', ids: ids(list), target: target, one: true })) return list;
+      var done = []; list.forEach(function (u) { if (push({ kind: 'attack', id: u.id, target: target })) done.push(u); });
+      return done;
+    };
+    var hit = [];
+    switch (cmd) {
+      case 'hold': {
+        // a move order onto each unit's own spot (formation keeps the offsets) = hold there; cannons stay anyway
+        var act = mob.length ? mob : guns;
+        if (act.length && push({ kind: 'order', ids: ids(act), to: centroid(act), one: true })) hit = act;
+        break;
+      }
+      case 'stop':
+        if (push({ kind: 'stop', ids: ids(us) })) hit = us;
+        break;
+      case 'advance':
+      case 'attack': {
+        var t0 = targetOf(rs, side, tgt && tgt.kind !== 'nearest' ? tgt : null, us, sc);
+        if (t0) { hit = orderAt(us, t0); break; }
+        if (cmd === 'advance' && !(tgt && tgt.kind === 'nearest')) { if (push({ kind: 'stop', ids: ids(us) })) hit = us; break; }
+        // attack: everyone charges the nearest foe in his own lane (grouped by target: one order per target); none there → march
+        var by = {}, order = [], idle = [];
+        us.forEach(function (u) {
+          var e = nearestFoeIn(rs, side, u, tgt && tgt.kind === 'nearest' ? null : laneOfX(u.x));
+          if (!e) { idle.push(u); return; }
+          if (!by[e.id]) { by[e.id] = []; order.push(e.id); }
+          by[e.id].push(u);
+        });
+        order.forEach(function (eid) { hit = hit.concat(orderAt(by[eid], eid)); });
+        if (idle.length && push({ kind: 'stop', ids: ids(idle) })) hit = hit.concat(idle);
+        break;
+      }
+      case 'storm': {
+        var ts = targetOf(rs, side, tgt, us, sc);
+        if (!ts || (tgt && tgt.kind === 'nearest')) ts = 'gate:big';
+        hit = orderAt(us, ts);
+        break;
+      }
+      case 'bombard': {
+        var tb = tgt && tgt.kind !== 'nearest' ? targetOf(rs, side, tgt, us, sc) : null;
+        if (tb) { hit = orderAt(us, tb); break; }
+        var byT = {}, keys = [];
+        us.forEach(function (w) { var t = bestShot(rs, side, w, G); if (!t) return; if (!byT[t]) { byT[t] = []; keys.push(t); } byT[t].push(w); });
+        keys.forEach(function (t) { hit = hit.concat(orderAt(byT[t], t)); });
+        break;
+      }
+      case 'retreat': {
+        // back to the own rows (y 25 / 75 / 125 from the own edge) in the same lane, each unit in its own column
+        var rows = [125, 75, 25], n = 0;
+        mob.slice().sort(function (a, b) { return a.x - b.x; }).forEach(function (u) {
+          var to = { x: u.x, y: myY(side, rows[n % 3]) };
+          if (push({ kind: 'order', ids: [u.id], to: to, one: true })) { hit.push(u); n++; }
+        });
+        break;
+      }
+    }
+    out.ids = ids(hit);
+    if (!out.inputs.length) out.why = 'none';
+    return out;
+  }
+  /** execute(api, intent) → the plan, its inputs applied through api.apply (the screen's own input path) */
+  function execute(api, intent) {
+    var rs = api.rs && api.rs(), p = plan(rs, api.side || 'p1', intent, api.TR);
+    var okIds = [];
+    p.inputs.forEach(function (inp) { var r = null; try { r = api.apply(inp); } catch (e) { r = null; } if (r && r.ok !== false) okIds.push(inp); });
+    p.applied = okIds.length;
+    return p;
+  }
+
+  /* ---------------------------------------------------------------- captions */
+  function curLang() {
+    try { if (BC.ui && BC.ui.lang) return BC.ui.lang(); } catch (e) { /* none */ }
+    try { if (BC.i18n && BC.i18n.lang) return BC.i18n.lang(); } catch (e) { /* none */ }
+    return 'en';
+  }
+  /** the caption of an intent: «Правый фланг: держать линию», «Хаттори Хандзо: в атаку — пушка слева» */
+  function label(it, rs, side) {
+    var sc = it.scope || {}, head;
+    if (sc.ids && sc.ids.length) {
+      var L = curLang(), nm = rs ? namesOf(rs, side || 'p1') : [];
+      head = sc.ids.map(function (id) { var n = nm.filter(function (x) { return x.id === id; })[0]; return n ? (n.name[L] || n.name.en) : id; }).join(', ');
+    }
+    else {
+      var bits = [];
+      if (sc.type) bits.push(T('vc.type.' + sc.type));
+      if (sc.lane) bits.push(T('vc.lane.' + sc.lane));
+      head = bits.length ? bits.join(', ') : T('vc.all');
+    }
+    var s = head + ': ' + T('vc.cmd.' + it.cmd);
+    var tg = it.target;
+    if (tg) {
+      var tt = tg.kind === 'unit' ? T('vc.tgt.' + tg.type) + (tg.lane ? ' ' + T('vc.tgtLane.' + tg.lane) : '')
+        : tg.kind === 'fort' ? T('vc.tgt.fort') + (tg.lane ? ' ' + T('vc.tgtLane.' + tg.lane) : '') : T('vc.tgt.' + tg.kind);
+      s += ' — ' + tt;
+    }
+    return s;
+  }
+
+  /* ================================================================ 3a. interim / final dedupe
+     feed(resultIndex, alternatives, isFinal) → the intents to run now. Each result index keeps what already ran per intent
+     ordinal; an interim parse runs a clause the moment it is complete; a later (interim or final) parse of the same result runs
+     a clause again only when it CHANGED (a target, a scope arrived: an upgrade), so the final never repeats a command.
+     stable (≥ 1): how many consecutive identical interim parses a clause needs before it runs (1 = at once). */
+  function sig(it) { return JSON.stringify([it.cmd, it.scope, it.target || null]); }
+  function makeTracker(opts) {
+    opts = opts || {};
+    var stable = Math.max(1, opts.stable | 0 || 1), done = {}, seen = {};
+    return {
+      reset: function () { done = {}; seen = {}; },
+      done: function () { return done; },
+      feed: function (idx, alts, isFinal, lang, ctx) {
+        var list = null;
+        for (var a = 0; a < (alts || []).length; a++) { list = parse(alts[a], lang, ctx); if (list && list.length) break; }
+        if (!list) return [];
+        var key = String(idx), run = [];
+        done[key] = done[key] || {}; seen[key] = seen[key] || {};
+        list.forEach(function (it, k) {
+          var s = sig(it);
+          if (done[key][k] === s) return;
+          var sn = seen[key][k];
+          sn = sn && sn.s === s ? { s: s, n: sn.n + 1 } : { s: s, n: 1 };
+          seen[key][k] = sn;
+          if (!isFinal && sn.n < stable) return;
+          done[key][k] = s;
+          run.push(it);
+        });
+        return run;
+      }
+    };
+  }
+
+  /* ================================================================ 3b. recognizer + UI */
+  var PREF = 'bc1.voice';
+  function store() { try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (e) { return null; } }
+  function prefGet() { try { var s = store(); return s ? s.getItem(PREF) : null; } catch (e) { return null; } }
+  function prefSet(v) { try { var s = store(); if (s) s.setItem(PREF, v); } catch (e) { /* storage blocked */ } }
+  function nowMs() { try { return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now(); } catch (e) { return Date.now(); } }
+  function Ctor(api) {
+    if (api && api.Recognition !== undefined) return api.Recognition;
+    var w = typeof window !== 'undefined' ? window : null;
+    return w ? (w.SpeechRecognition || w.webkitSpeechRecognition || null) : null;
+  }
+  function el(tag, cls, attrs, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (attrs) Object.keys(attrs).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  var MIC_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/>' +
+    '<path d="M6 11a6 6 0 0 0 12 0M12 17v4M8.5 21h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  /** UI timings (ms): an order's caption, the flank / figure flash */
+  var OPTS = { capMs: 1600, flashMs: 900 };
+  var debug = { heardAt: 0, execAt: 0, procMs: 0, speechEndAt: 0, finalAt: 0, leadMs: 0, endToActionMs: null, last: '', log: [] };
+  var C = null;   // the attached controller
+
+  function attach(api) {
+    detach();
+    if (!api || typeof document === 'undefined') return null;
+    var R = Ctor(api);
+    C = { api: api, R: R, state: R ? 'off' : 'unsupported', enabled: false, rec: null, running: false, tracker: makeTracker({ stable: api.stable }),
+      starts: [], restartT: 0, pollT: 0, capT: 0, sheet: null, userAsked: false, pending: {} };
+    var host = api.box || api.root;
+    C.root = el('div', 'vc', { 'data-testid': 'vc' });
+    C.cap = el('div', 'vc-cap', { 'data-testid': 'vc-cap', 'aria-live': 'polite' });
+    C.root.appendChild(C.cap);
+    if (R) {
+      C.btn = el('button', 'vc-mic', { type: 'button', 'data-testid': 'vc-mic', 'data-state': 'off', 'aria-pressed': 'false' });
+      C.btn.innerHTML = MIC_SVG + '<i class="vc-ring" aria-hidden="true"></i>';
+      C.btn.addEventListener('click', function (e) { if (e && e.stopPropagation) e.stopPropagation(); tap(); });
+      ['pointerdown', 'touchstart', 'mousedown'].forEach(function (t) { C.btn.addEventListener(t, function (e) { if (e && e.stopPropagation) e.stopPropagation(); }); });
+      C.root.appendChild(C.btn);
+    }
+    if (host) host.appendChild(C.root);
+    C.onKey = function (e) {
+      if (!C || !e || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      var k = String(e.key || '').toLowerCase();
+      if (k !== 'v' && k !== 'м' && e.code !== 'KeyV') return;
+      var tg = e.target && e.target.tagName; if (tg === 'INPUT' || tg === 'TEXTAREA') return;
+      if (C.state === 'unsupported') return;
+      tap(); if (e.preventDefault) e.preventDefault();
+    };
+    C.onVis = function () { sync(); };
+    document.addEventListener('keydown', C.onKey);
+    document.addEventListener('visibilitychange', C.onVis);
+    C.pollT = setInterval(sync, 400); if (C.pollT && C.pollT.unref) C.pollT.unref();
+    if (R && prefGet() === 'on') C.enabled = true;   // remembered: it starts as soon as the battle runs (sync)
+    paint(); sync();
+    return C;
+  }
+  function detach() {
+    if (!C) return;
+    var c = C; C = null;
+    clearInterval(c.pollT); clearTimeout(c.restartT); clearTimeout(c.capT);
+    try { document.removeEventListener('keydown', c.onKey); document.removeEventListener('visibilitychange', c.onVis); } catch (e) { /* gone */ }
+    if (c.rec) { try { c.rec.onend = null; c.rec.abort(); } catch (e) { /* stopped */ } }
+    if (c.sheet && c.sheet.parentNode) c.sheet.parentNode.removeChild(c.sheet);
+    if (c.root && c.root.parentNode) c.root.parentNode.removeChild(c.root);
+  }
+  function paused() {
+    if (!C) return true;
+    if (typeof document !== 'undefined' && document.hidden) return true;
+    try { if (C.api.paused && C.api.paused()) return true; } catch (e) { return true; }
+    var rs = C.api.rs && C.api.rs();
+    return !rs || !!rs.over || rs.phase === 'deploy';
+  }
+  function gameLang() { try { return (C && C.api.lang && C.api.lang()) || 'en'; } catch (e) { return 'en'; } }
+  function paint() {
+    if (!C || !C.btn) return;
+    var st = C.state === 'listening' && paused() ? 'paused' : C.state;
+    C.btn.setAttribute('data-state', st);
+    C.btn.setAttribute('aria-pressed', C.enabled ? 'true' : 'false');
+    var tip = C.state === 'denied' ? T('vc.denied.title') : C.enabled ? T('vc.mic.on') : T('vc.mic.off');
+    C.btn.setAttribute('aria-label', tip); C.btn.setAttribute('title', tip);
+    if (C.root) C.root.setAttribute('data-state', st);
+  }
+  function setState(s) { if (!C) return; C.state = s; paint(); }
+  /** the mic button / key V */
+  function tap() {
+    if (!C || C.state === 'unsupported') return;
+    if (C.state === 'denied') { openSheet('denied'); return; }
+    if (prefGet() == null && !C.enabled) { openSheet('ask'); return; }
+    if (C.enabled) off(); else on();
+  }
+  function on() {
+    if (!C || !C.R) return;
+    C.enabled = true; C.userAsked = true; prefSet('on');
+    setState('asking');
+    start();                       // inside the tap: the browser asks for the microphone now
+  }
+  function off() {
+    if (!C) return;
+    C.enabled = false; prefSet('off');
+    stop(); setState('off'); caption('', '');
+  }
+  function start() {
+    if (!C || !C.R || C.running) return;
+    var r;
+    try { r = new C.R(); } catch (e) { setState('unsupported'); return; }
+    r.lang = LOCALE[gameLang()] || 'en-US';
+    r.continuous = true; r.interimResults = true; r.maxAlternatives = 3;
+    r.onstart = function () { if (!C || C.rec !== r) return; C.tracker.reset(); C.pending = {}; setState('listening'); caption(T('vc.listening'), 'heard'); };
+    r.onresult = function (e) { if (C && C.rec === r) onResult(e); };
+    r.onspeechend = function () { debug.speechEndAt = nowMs(); };
+    r.onerror = function (e) {
+      if (!C || C.rec !== r) return;
+      var er = e && e.error;
+      if (er === 'not-allowed' || er === 'service-not-allowed') {
+        C.enabled = false; C.running = false; setState('denied');
+        if (C.userAsked) openSheet('denied');
+      } else if (er === 'audio-capture') { C.enabled = false; setState('off'); try { C.api.toast(T('vc.noMic')); } catch (x) { /* none */ } }
+      // no-speech / aborted / network: the end handler restarts while enabled
+    };
+    r.onend = function () {
+      if (!C || C.rec !== r) return;
+      C.running = false; C.rec = null;
+      if (C.state === 'listening' || C.state === 'asking') setState(C.enabled ? 'listening' : 'off');
+      if (C.enabled && !paused()) {
+        var t = nowMs(); C.starts = C.starts.filter(function (x) { return t - x < 8000; });
+        var wait = C.starts.length >= 4 ? 3000 : 120;          // a restart storm (no mic, no network) backs off
+        clearTimeout(C.restartT); C.restartT = setTimeout(function () { if (C && C.enabled && !paused()) start(); }, wait);
+      }
+    };
+    C.rec = r; C.running = true; C.starts.push(nowMs());
+    if (C.state === 'off') setState('asking');
+    try { r.start(); } catch (e) { C.running = false; C.rec = null; }
+  }
+  function stop() {
+    if (!C) return;
+    clearTimeout(C.restartT);
+    var r = C.rec; C.rec = null; C.running = false;
+    if (r) { try { r.onend = null; r.abort(); } catch (e) { /* stopped */ } }
+  }
+  /** keep the recognizer running exactly while enabled and the battle is live (not hidden, not in the menu, not over) */
+  function sync() {
+    if (!C) return;
+    var want = C.enabled && C.state !== 'denied' && !paused();
+    if (want && !C.running) start();
+    else if (!want && C.running) { stop(); if (C.state === 'listening') caption('', ''); }
+    paint();
+  }
+  function onResult(e) {
+    var t0 = nowMs(), res = e.results, from = e.resultIndex || 0;
+    debug.heardAt = t0;
+    for (var i = from; i < res.length; i++) {
+      var r = res[i], alts = [];
+      for (var k = 0; k < (r.length || 0); k++) if (r[k] && r[k].transcript) alts.push(r[k].transcript);
+      if (!alts.length) continue;
+      if (!r.isFinal) caption(alts[0], 'heard');
+      var ctx = { names: (C.api.names && (typeof C.api.names === 'function' ? C.api.names() : C.api.names)) || namesOf(C.api.rs(), C.api.side || 'p1') };
+      var run = C.tracker.feed(i, alts, !!r.isFinal, gameLang(), ctx);
+      if (r.isFinal) {
+        // how much sooner the interim run was than waiting for this final result
+        debug.finalAt = nowMs();
+        var pend = C.pending[i]; if (pend != null) { debug.leadMs = Math.round(debug.finalAt - pend); delete C.pending[i]; }
+      }
+      run.forEach(function (it) { fire(it, t0, i, !!r.isFinal); });
+    }
+  }
+  function fire(it, t0, idx, isFinal) {
+    if (!C || paused()) return;
+    var p = execute(C.api, it);
+    var t1 = nowMs();
+    debug.execAt = t1; debug.procMs = Math.round((t1 - t0) * 10) / 10; debug.last = p.label;
+    // speech end → action (the browser's speechend; negative / null when the order ran while the player was still talking)
+    debug.endToActionMs = debug.speechEndAt && t1 - debug.speechEndAt < 5000 ? Math.round(t1 - debug.speechEndAt) : null;
+    if (!isFinal && C.pending[idx] == null) C.pending[idx] = t1;
+    debug.log.push({ at: Math.round(t1), interim: !isFinal, ms: debug.procMs, cmd: it.cmd, label: p.label, inputs: p.inputs.length });
+    if (debug.log.length > 30) debug.log.shift();
+    if (C.btn) C.btn.setAttribute('data-latency', String(debug.procMs));
+    if (!p.inputs.length) { caption(T('vc.none'), 'miss'); return; }
+    caption(p.label, 'cmd');
+    flash(p);
+  }
+  function caption(text, kind) {
+    if (!C || !C.cap) return;
+    if (kind === 'heard' && C.capHold) return;              // an order's caption stays a moment
+    C.cap.textContent = text || '';
+    C.cap.setAttribute('data-kind', kind || '');
+    C.cap.classList.toggle('on', !!text);
+    clearTimeout(C.capT);
+    if (kind === 'cmd' || kind === 'miss') {
+      C.capHold = true;
+      C.capT = setTimeout(function () { if (!C) return; C.capHold = false; caption(C.state === 'listening' ? T('vc.listening') : '', 'heard'); }, OPTS.capMs);
+    } else C.capHold = false;
+  }
+  function flash(p) {
+    if (!C) return;
+    var stage = C.api.stage || C.api.box;
+    if (stage && p.lane) {
+      var f = el('div', 'vc-flash vc-lane-' + p.lane, { 'aria-hidden': 'true' });
+      stage.appendChild(f);
+      setTimeout(function () { if (f.parentNode) f.parentNode.removeChild(f); }, OPTS.flashMs);
+    }
+    (p.ids || []).forEach(function (id) {
+      var t = null; try { t = (C.api.root || document).querySelector('.tr-u[data-id="' + id + '"]'); } catch (e) { t = null; }
+      if (!t) return;
+      t.classList.add('vc-hit');
+      setTimeout(function () { try { t.classList.remove('vc-hit'); } catch (e) { /* gone */ } }, OPTS.flashMs);
+    });
+  }
+  /** the sheet: 'ask' (explainer + «Включить микрофон») or 'denied' (how to allow the microphone) */
+  function openSheet(kind) {
+    if (!C) return;
+    closeSheet();
+    var sh = el('div', 'vc-sheet', { 'data-testid': 'vc-sheet', 'data-kind': kind, role: 'dialog', 'aria-modal': 'true' });
+    var card = el('div', 'vc-card');
+    var lang = gameLang() === 'ru' ? 'ru' : 'en';
+    sh.addEventListener('click', function (e) { if (e && e.target === sh) closeSheet(); });
+    if (kind === 'denied') {
+      card.appendChild(el('h3', 'vc-h', null, T('vc.denied.title')));
+      card.appendChild(el('p', 'vc-p', null, T('vc.denied.body')));
+      var ok = el('button', 'vc-go', { type: 'button', 'data-testid': 'vc-denied-ok' }, T('vc.denied.ok'));
+      ok.addEventListener('click', closeSheet);
+      card.appendChild(ok);
+    } else {
+      card.appendChild(el('div', 'vc-badge', { 'aria-hidden': 'true' })).innerHTML = MIC_SVG;
+      card.appendChild(el('h3', 'vc-h', null, T('vc.sheet.title')));
+      card.appendChild(el('p', 'vc-p', null, T('vc.sheet.lead')));
+      var ul = el('ul', 'vc-ex', { 'data-testid': 'vc-examples', lang: lang });
+      [1, 2, 3, 4].forEach(function (n) { ul.appendChild(el('li', null, null, T('vc.ex.' + n))); });
+      card.appendChild(ul);
+      card.appendChild(el('p', 'vc-note', null, T('vc.sheet.names')));
+      var go = el('button', 'vc-go', { type: 'button', 'data-testid': 'vc-enable' }, T('vc.sheet.go'));
+      go.addEventListener('click', function () { closeSheet(); on(); });
+      var later = el('button', 'vc-later', { type: 'button', 'data-testid': 'vc-later' }, T('vc.sheet.later'));
+      later.addEventListener('click', closeSheet);
+      card.appendChild(go); card.appendChild(later);
+      card.appendChild(el('p', 'vc-fine', null, T('vc.sheet.privacy')));
+    }
+    sh.appendChild(card);
+    ['pointerdown', 'touchstart', 'mousedown'].forEach(function (t) { sh.addEventListener(t, function (e) { if (e && e.stopPropagation) e.stopPropagation(); }); });
+    (C.api.root || document.body).appendChild(sh);
+    C.sheet = sh;
+  }
+  function closeSheet() { if (C && C.sheet) { if (C.sheet.parentNode) C.sheet.parentNode.removeChild(C.sheet); C.sheet = null; } }
+
+  var V = {
+    parse: parse, plan: plan, execute: execute, label: label, namesOf: namesOf, makeTracker: makeTracker,
+    attach: attach, detach: detach, tap: function () { tap(); }, enable: function () { on(); }, disable: function () { off(); },
+    state: function () { return C ? C.state : 'detached'; }, enabled: function () { return !!(C && C.enabled); },
+    supported: function () { return !!Ctor(null); }, debug: debug, opts: OPTS, VOCAB: VOCAB, LOCALE: LOCALE, PREF: PREF,
+    _: { norm: norm, words: words, lev: lev, classify: classify, scopeUnits: scopeUnits, targetOf: targetOf, sig: sig, ctl: function () { return C; },
+      sync: function () { sync(); }, onResult: function (e) { onResult(e); }, openSheet: function (k) { openSheet(k); } }
+  };
+  return { voice: V };
+});

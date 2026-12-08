@@ -394,12 +394,16 @@
     S.tickT = setInterval(tick, UIK().tickMs);
     if (S.tickT && S.tickT.unref) S.tickT.unref();
     if (rs.phase === 'deploy') startDeploy(); else startLive();
+    // ADDENDUM 25b: voice commands (js/voice.js) — the mic button on the field; a spoken order goes through act() like a drag
+    if (BC.voice && BC.voice.attach) try { BC.voice.attach({ rs: function () { return S && S.rs; }, side: ME, apply: act, toast: toast, lang: lang, root: S.root, box: S.box, stage: S.stage,
+      paused: function () { return !S || S.phase !== 'live' || S.hidden || !!S.rs.over || !!document.querySelector('.layer:not(.out)'); } }); } catch (e) { /* voice */ }
     var hs = hints();
     if (!hs.treasureHowto2) { hs.treasureHowto2 = true; hs.treasureHowto = true; saveP(); howto(true); }
     else firstWords();
   };
   screen.unmount = function () {
     if (!S) return;
+    try { if (BC.voice && BC.voice.detach) BC.voice.detach(); } catch (e) { /* voice */ }
     window.removeEventListener('resize', S.onResize);
     clearInterval(S.tickT);
     if (S.raf && typeof cancelAnimationFrame !== 'undefined') cancelAnimationFrame(S.raf);

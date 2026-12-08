@@ -1800,6 +1800,57 @@
     ['tr.ghostTip', 'The enemy\'s last moves', 'Последние ходы врага']
   ]);
   // ===== /V8 treasure =====
+  // ===== VOICE COMMANDS (js/voice.js, OWNER-FIX-2 ADDENDUM 25 / 25b) =====
+  rows([
+    ['vc.mic.on', 'Voice orders: on (V)', 'Голосовые приказы: включены'],
+    ['vc.mic.off', 'Voice orders: off (V)', 'Голосовые приказы: выключены'],
+    ['vc.sheet.title', 'Voice orders', 'Голосовые приказы'],
+    ['vc.sheet.lead', 'Say an order out loud and your troops obey at once. For example:', 'Скажи приказ вслух — войска выполнят его сразу. Например:'],
+    ['vc.ex.1', '“Right flank, hold the line”', '«Правый фланг, держать линию»'],
+    ['vc.ex.2', '“Centre, charge!”', '«Центр, в атаку!»'],
+    ['vc.ex.3', '“Archers on the left, fire at the left cannon”', '«Лучники слева, огонь по левой пушке»'],
+    ['vc.ex.4', '“Everyone, fall back!”', '«Все назад!»'],
+    ['vc.sheet.names', 'You can call a hero by name too: “Hattori, attack!”', 'Можно звать героя по имени: «Хаттори, в атаку!»'],
+    ['vc.sheet.go', 'Turn on the microphone', 'Включить микрофон'],
+    ['vc.sheet.later', 'Not now', 'Не сейчас'],
+    ['vc.sheet.privacy', 'Your browser’s speech service turns speech into text; the game only listens during the battle.', 'Речь в текст переводит голосовая служба браузера; игра слушает только во время боя.'],
+    ['vc.denied.title', 'The microphone is blocked', 'Микрофон запрещён'],
+    ['vc.denied.body', 'Allow the microphone for this site: tap the lock by the address, then Microphone, Allow. Then tap the mic button again.', 'Разреши микрофон для этого сайта: нажми на замок у адреса, затем «Микрофон» — «Разрешить». Потом снова нажми кнопку микрофона.'],
+    ['vc.denied.ok', 'Got it', 'Понятно'],
+    ['vc.unsupported', 'This browser does not support voice orders', 'Этот браузер не поддерживает голосовые приказы'],
+    ['vc.noMic', 'No microphone found', 'Микрофон не найден'],
+    ['vc.listening', 'Listening…', 'Слушаю…'],
+    ['vc.none', 'No troops for that order', 'Некому выполнить приказ'],
+    ['vc.all', 'Everyone', 'Все'],
+    ['vc.lane.L', 'Left flank', 'Левый фланг'],
+    ['vc.lane.C', 'Centre', 'Центр'],
+    ['vc.lane.R', 'Right flank', 'Правый фланг'],
+    ['vc.type.foot', 'Foot', 'Пехота'],
+    ['vc.type.archer', 'Archers', 'Лучники'],
+    ['vc.type.horse', 'Riders', 'Всадники'],
+    ['vc.type.grenadier', 'Grenadiers', 'Гренадеры'],
+    ['vc.type.cannon', 'Cannons', 'Пушки'],
+    ['vc.cmd.hold', 'hold the line', 'держать линию'],
+    ['vc.cmd.attack', 'attack', 'в атаку'],
+    ['vc.cmd.advance', 'forward', 'вперёд'],
+    ['vc.cmd.storm', 'storm', 'штурм'],
+    ['vc.cmd.bombard', 'fire', 'огонь'],
+    ['vc.cmd.retreat', 'fall back', 'отступить'],
+    ['vc.cmd.stop', 'orders cleared', 'приказ отменён'],
+    ['vc.tgt.castle', 'the castle', 'замок'],
+    ['vc.tgt.fort', 'fort', 'крепость'],
+    ['vc.tgt.camp', 'the General', 'ставка'],
+    ['vc.tgt.nearest', 'the nearest enemy', 'ближайший враг'],
+    ['vc.tgt.foot', 'foot', 'пехота'],
+    ['vc.tgt.archer', 'archers', 'лучники'],
+    ['vc.tgt.horse', 'riders', 'всадники'],
+    ['vc.tgt.grenadier', 'grenadiers', 'гренадеры'],
+    ['vc.tgt.cannon', 'cannon', 'пушка'],
+    ['vc.tgtLane.L', 'on the left', 'слева'],
+    ['vc.tgtLane.C', 'in the centre', 'в центре'],
+    ['vc.tgtLane.R', 'on the right', 'справа']
+  ]);
+  // ===== /VOICE COMMANDS =====
   // ------------------------------------------------------------------ language state
   const listeners = [];
   function store() { try { return typeof localStorage !== 'undefined' ? localStorage : (root && root.localStorage) || null; } catch (e) { return null; } }
