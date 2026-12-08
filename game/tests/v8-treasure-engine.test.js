@@ -385,7 +385,7 @@ test('wipe-out (ADDENDUM 19): the last enemy troop destroyed → an immediate wi
 test('score / timeUp (ADDENDUM 19): points = banked gold + 2 per kill + 10 for the General; tie → kills, then a draw', () => {
   const rs = fresh(25);
   rs.banked.p1 = 7; rs.stats.p1.kills = 3; rs.stats.p2.kills = 4; rs.banked.p2 = 4; rs.stats.p2.general = 1;
-  assert.deepEqual(TR.score(rs, 'p1'), { gold: 7, kills: 3, general: 0, total: 7 + 3 * X.SCORE.kill, points: { gold: 7, kills: 6, general: 0 } });
+  assert.deepEqual(TR.score(rs, 'p1'), { gold: 7, kills: 3, general: 0, forts: 0, total: 7 + 3 * X.SCORE.kill, points: { gold: 7, kills: 6, general: 0, fort: 0 } });   // design21: forts / points.fort (real time only)
   assert.equal(TR.score(rs, 'p2').total, 4 + 4 * X.SCORE.kill + X.SCORE.general);
   const ev = TR.timeUp(rs);
   assert.ok(ev.some(e => e.t === 'timeUp'));
