@@ -405,25 +405,28 @@ test('V8 flank UI 1: swipe mapping — up = attack (storm when already attacking
   assert.equal(X.swipeCmd('storm', -40), 'attack');
   assert.equal(X.swipeCmd('attack', 40), 'retreat');
   assert.equal(X.swipeCmd('hold', 10), null); assert.equal(X.swipeCmd('hold', -10), null);
-  assert.deepEqual(X.FLANK_CMDS, ['hold', 'attack', 'storm', 'bombard', 'retreat'], 'the owner\'s five, in his order');
+  assert.deepEqual(X.FLANK_CMDS, ['hold', 'attack', 'storm', 'bombard', 'retreat', 'capture', 'help'], 'the owner\'s five + ADDENDUM 27 capture / help');
+  assert.deepEqual(X.MENU_CMDS, ['attack', 'storm', 'capture', 'hold', 'bombard', 'help', 'retreat'], 'ADDENDUM 27 A3: the menu in the owner\'s order');
 });
 
-test('V8 flank UI 2: the fan — 5 discs above the strip (never over the cards), inside a 360 px screen for every third, chips under the arc', () => {
+test('V8 flank UI 2 (ADDENDUM 27 A3): the menu — a vertical list attached above the button (never over the cards), inside a 360 px screen for every third', () => {
   for (const W of [360, 390, 430]) {
-    const base = 500, third = W / 3;
-    for (let i = 0; i < 3; i++) {
-      const sp = X.fanSpots(third * (i + 0.5), base, W);
-      assert.equal(sp.items.length, 5);
-      sp.items.forEach((it, k) => {
-        assert.ok(it.x - 31 >= 0 && it.x + 31 <= W, W + ' ' + i + ' ' + it.cmd + ' x inside: ' + it.x);
-        assert.ok(it.y - 26 >= sp.top - 1, 'within the fan box');
-        assert.ok(it.y + 26 + 18 < base - 28, 'disc + caption above the chips, the chips above the strip (' + it.y + ')');
-        if (k) assert.ok(it.x - sp.items[k - 1].x >= 62, 'discs never overlap');
-      });
-      assert.ok(sp.chips.y + 28 <= base, 'the chips end above the strip top');
+    for (const base of [520, 300]) {
+      const third = W / 3;
+      for (let i = 0; i < 3; i++) {
+        const cx = third * (i + 0.5), g = X.menuGeom(cx, base, W, 7);
+        assert.ok(g.left >= 8 && g.left + g.width <= W - 8, W + ' ' + i + ' inside the screen: ' + g.left + '+' + g.width);
+        assert.ok(g.bottom < base, 'the menu ends above the button (never over the cards)');
+        assert.ok(g.top >= 0, 'room above: ' + g.top);
+        assert.ok(g.itemH >= 34 && g.itemH <= 42, 'large items: ' + g.itemH);
+        assert.equal(g.bottom - g.top, 7 * g.itemH + g.chipsH + 12, 'seven items + the chips row');
+        assert.ok(cx >= g.left && cx <= g.left + g.width, 'attached to its button: the button centre lies under the menu');
+      }
     }
   }
-  assert.ok(X.fanSpots(60, 500, 360).cx > 60, 'the left third\'s fan shifts right to stay on screen');
+  assert.equal(X.menuGeom(195, 600, 390, 7).itemH, 42, 'a roomy phone: the full 42 px items');
+  assert.equal(X.menuLabel('capture', 'L'), X.menuLabel('capture', 'R'));
+  assert.notEqual(X.menuLabel('capture', 'C'), X.menuLabel('capture', 'L'), 'the centre takes the castle');
 });
 
 test('V8 flank UI 3: power per lane (own vs enemy, hp share), capture progress, double elixir', () => {
@@ -474,7 +477,10 @@ test('V8 flank UI 4: feature detect — today\'s engine has no flank input; a st
 
 test('V8 flank UI 5: strings — every flank / x2 / capture / helper key in EN + RU, RU without Latin letters, the owner\'s exact lines; icons for the 5 commands', () => {
   const keys = ['tr.flank.L', 'tr.flank.C', 'tr.flank.R', 'tr.flank.all', 'tr.flank.backQ', 'tr.flank.stormQ', 'tr.flank.coach', 'tr.flank.sel', 'tr.flank.tip', 'tr.flank.enemy',
-    'tr.flank.personal', 'tr.flank.waver', 'tr.x2', 'tr.x2sub', 'tr.capture', 'tr.rally', 'tr.assist', 'tr.assist.on', 'tr.assist.off', 'tr.fortPts'];
+    'tr.flank.personal', 'tr.flank.waver', 'tr.x2', 'tr.x2sub', 'tr.capture', 'tr.rally', 'tr.assist', 'tr.assist.on', 'tr.assist.off', 'tr.fortPts',
+    // ADDENDUM 27: the menu, «На помощь», the flank mics
+    'tr.flank.menu.storm', 'tr.flank.menu.capture', 'tr.flank.menu.captureC', 'tr.flank.say.captureC', 'tr.flank.helpTo', 'tr.flank.mic', 'tr.flank.micHint',
+    'tr.flank.micOn', 'tr.flank.micFirst', 'tr.flank.tipV'];
   ['L', 'C', 'R', 'all'].forEach(l => keys.push('tr.flank.name.' + l));
   X.FLANK_CMDS.forEach(c => { keys.push('tr.flank.cmd.' + c, 'tr.flank.short.' + c, 'tr.flank.say.' + c); });
   for (const k of keys) {
@@ -484,9 +490,12 @@ test('V8 flank UI 5: strings — every flank / x2 / capture / helper key in EN +
   }
   const t = (k, v) => { BASE.setLang('ru'); return BASE.t(k, v); };
   try {
-    assert.deepEqual(['L', 'C', 'R'].map(l => t('tr.flank.' + l)), ['Левый', 'Центр', 'Правый']);
+    assert.deepEqual(['L', 'C', 'R'].map(l => t('tr.flank.' + l)), ['Левый фланг', 'Центр', 'Правый фланг']);   // ADDENDUM 27 A3
     assert.equal(t('tr.flank.all'), 'Все фланги');
-    assert.deepEqual(X.FLANK_CMDS.map(c => t('tr.flank.cmd.' + c)), ['Держать линию', 'Атаковать', 'Штурм замка', 'Обстрел', 'Отступить']);
+    assert.deepEqual(X.FLANK_CMDS.map(c => t('tr.flank.cmd.' + c)), ['Держать линию', 'Атаковать', 'Штурм замка', 'Обстрел', 'Отступить', 'Захватить форт', 'На помощь']);
+    // the menu reads exactly the owner's list (the centre: «Захватить замок»)
+    assert.deepEqual(X.MENU_CMDS.map(c => X.menuLabel(c, 'L')), ['Атаковать', 'Штурм', 'Захватить форт', 'Держать линию', 'Обстрел', 'На помощь', 'Отступить']);
+    assert.equal(X.menuLabel('capture', 'C'), 'Захватить замок');
     assert.equal(t('tr.flank.say.hold', { f: t('tr.flank.name.L') }), 'Левый фланг — держать линию!');
     assert.equal(t('tr.flank.say.storm', { f: t('tr.flank.name.C') }), 'Центр — на штурм!');
     assert.equal(t('tr.flank.waver', { f: t('tr.flank.name.R') }), 'Правый фланг дрогнул!');
@@ -496,7 +505,7 @@ test('V8 flank UI 5: strings — every flank / x2 / capture / helper key in EN +
   X.FLANK_CMDS.forEach(c => { const s = A8.flankIcon(c, 20); assert.ok(/^<svg[^>]+viewBox="0 0 24 24"/.test(s) && /currentColor/.test(s), c); });
   assert.equal(A8.flankIcon('advance', 20), A8.flankIcon('attack', 20)); assert.equal(A8.flankIcon('nope'), '');
   const css = read('css/treasure.css');
-  for (const c of ['.tr-flanks.on', '.tr-fl-bar', '.tr-fan-b', '.tr-fan-chip', '.tr-flb', '.tr-fle', '.tr-cap', '.tr-pp', '.tr-w-elx.x2', '.tr-mic-slot']) assert.ok(css.includes(c), c);
+  for (const c of ['.tr-flanks.on', '.tr-fl-bar', '.tr-fan-b', '.tr-fan-chip', '.tr-flb', '.tr-fle', '.tr-cap', '.tr-pp', '.tr-w-elx.x2', '.tr-mic-slot', '.tr-fan.tr-flm', '.tr-fl-mic[data-state="na"]']) assert.ok(css.includes(c), c);
 });
 
 test('V8 UI x2: «Двойной эликсир» lights only from the x2 event or the last minute, never from flankArrive', () => {

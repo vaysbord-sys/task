@@ -4,10 +4,17 @@
  *   1. PARSER (pure, no DOM): parse(text, lang, ctx) → [intent, …] | null. RU + EN, morphology-tolerant (stems + a one-letter
  *      fuzzy pass), several commands per phrase. Vocabulary = one table per language (VOCAB.ru, VOCAB.en): adding a language is
  *      adding a table (and its 'xx-XX' code in LOCALE).
- *        intent = { cmd: 'hold'|'attack'|'advance'|'storm'|'bombard'|'retreat'|'stop',
+ *        intent = { cmd: 'hold'|'attack'|'advance'|'storm'|'bombard'|'retreat'|'stop'|'help'|'occupy',
  *                   scope: { lane?: 'L'|'C'|'R', type?: 'foot'|'archer'|'horse'|'grenadier'|'cannon', ids?: [unit id], all?: true },
- *                   target?: { kind: 'unit', type, lane? } | { kind: 'castle' } | { kind: 'fort', lane? } | { kind: 'camp' } | { kind: 'nearest' },
+ *                   target?: { kind: 'unit', type, lane? } | { kind: 'castle' } | { kind: 'fort', lane? } | { kind: 'camp' } | { kind: 'nearest' }
+ *                          | { kind: 'zone', own?: true, lane? } (ADDENDUM 27: «зону противника») | { kind: 'lane', lane } («на помощь центру»),
  *                   span: [from, to] (chars of the source text), words: 'the clause' }
+ *      ADDENDUM 27 A4: ctx.lane = the flank button held while speaking (hold-to-talk): a clause that names no flank and no hero
+ *      gets that flank as its scope («лучники, на помощь» → the archers of that flank); a flank named in the words still wins.
+ *      'help' («на помощь», "help") = the flank's 'help' command (or the named troops move to the flank losing harder);
+ *      'occupy' («займите», «захватите», "occupy", "capture") and 'hold' with a place («держите форт») = go there and hold it:
+ *      the flank's own lane fort → the flank's 'capture' command; another fort → an attack order on its gate (a held one: a move
+ *      order that stays, HOLD.stayMs); a zone → a move order that stays.
  *      Flanks are the 3 equal vertical thirds of the field (x 0–200 / 200–400 / 400–600 = BC.treasure.laneOf).
  *      ctx.names = [{ id, parts: [normalised name words] }] (namesOf(rs, side) builds it from BC.data.ROSTER for the living units).
  *   2. EXECUTOR: plan(rs, side, intent, TR?) → { inputs: [engine input], ids, lane, label } — maps an intent onto the CURRENT
@@ -52,7 +59,10 @@
         hold: ['вста', '=стой', '=стойте', 'стоя', '=стоп', '=стоим', 'держ', 'оборон', 'замр', '=месте', 'окоп'],
         attack: ['атак', '=бей', '=бейте', '=бить', '=бой', '=бою', 'руби', 'напад', 'удар', 'круш', 'чардж'],
         advance: ['вперед', 'наступ', 'марш', 'двига', '=иди', '=идите', '=идти', 'продвиг'],
-        storm: ['штурм', '=взять', '=возьми', '=возьмите', 'взят', 'захват', 'заня', '=займи', '=займите'],
+        storm: ['штурм', '=взять', '=возьми', '=возьмите', 'взят'],
+        // ADDENDUM 27 A4: «займите зону противника», «захватите форт» (go there and hold it); «на помощь»
+        occupy: ['заня', 'занима', '=займи', '=займите', 'займит', 'захват', 'оккуп'],
+        help: ['помощ', 'помог', 'подмог', 'выруч', 'поддерж'],
         bombard: ['обстрел', '=огонь', 'огн', 'стреля', 'стрель', '=пли', 'залп', 'пальб', 'бомб', 'выстрел', 'пали'],
         retreat: ['назад', 'отступ', 'отход', 'отойд', 'отойт', 'отвод', 'домой', 'отбой'],
         stop: ['отмен', 'отстав', 'вольно', 'продолж']
@@ -67,8 +77,10 @@
       },
       all: ['=все', '=всем', '=всех', '=вся', 'арми', 'войск'],
       tnoun: { castle: ['замок', 'замк', 'цитадел', 'твердын'], fort: ['крепост', 'форт', 'башн', 'укреплен'],
-        camp: ['генерал', 'лагер', 'ставк', 'полковод', 'штаб', 'шатер', 'шатр'] },
+        camp: ['генерал', 'лагер', 'ставк', 'полковод', 'штаб', 'шатер', 'шатр'], zone: ['=зона', '=зону', '=зоне', '=зоной', 'территор'] },
       near: ['ближайш', 'ближн', 'ближе'],
+      foe: ['противн', 'враг', 'вражес', 'неприят'],
+      own: ['=свою', '=свои', '=своя', '=свой', '=наш', '=нашу', '=наши'],
       filler: ['фланг', 'крыл', 'сторон', 'лини']
     },
     en: {
@@ -76,7 +88,9 @@
         hold: ['hold', 'stand', '=stop', 'halt', '=stay', '=wait', 'defend', '=guard', '=freeze'],
         attack: ['attack', 'charge', '=fight', '=kill', '=strike', '=engage'],
         advance: ['advanc', 'forward', 'march', '=go', '=push', '=onward', '=onwards', '=move'],
-        storm: ['storm', '=take', 'captur', '=seize', 'assault', '=siege'],
+        storm: ['storm', '=take', '=seize', 'assault', '=siege'],
+        occupy: ['occup', 'captur'],
+        help: ['=help', 'assist', 'support', '=aid', 'reinforc', 'rescue'],
         bombard: ['=fire', 'bombard', 'shoot', 'volley', '=shell', '=blast'],
         retreat: ['retreat', '=back', 'withdraw', '=home', '=fallback'],
         stop: ['cancel', 'resume', '=carry', 'continue', '=dismiss']
@@ -90,8 +104,11 @@
         cannon: ['cannon', '=gun', '=guns', '=gunner', '=gunners', 'artiller', '=battery']
       },
       all: ['=all', 'everyone', 'everybody', '=army', '=troops', '=whole'],
-      tnoun: { castle: ['castle', 'citadel', '=keep'], fort: ['=fort', '=forts', 'fortress', 'tower'], camp: ['general', '=camp', '=base', 'headquarter', '=hq', '=king'] },
+      tnoun: { castle: ['castle', 'citadel', '=keep'], fort: ['=fort', '=forts', 'fortress', 'tower'], camp: ['general', '=camp', '=base', 'headquarter', '=hq', '=king'],
+        zone: ['=zone', '=area', 'territor'] },
       near: ['nearest', 'closest', '=near'],
+      foe: ['enem', '=foe', '=foes', 'opponent'],
+      own: ['=our', '=own'],
       filler: ['flank', '=wing', '=side', '=line']
     }
   };
@@ -146,6 +163,8 @@
     if ((k = mapHit(w, V.lane, fz))) return { cat: 'lane', val: k };
     if (anyHit(w, V.all, fz)) return { cat: 'all', val: 1 };
     if (anyHit(w, V.filler, fz)) return { cat: 'filler', val: 1 };
+    if (V.foe && anyHit(w, V.foe, fz)) return { cat: 'foe', val: 1 };
+    if (V.own && anyHit(w, V.own, fz)) return { cat: 'own', val: 1 };
     return null;
   }
   /** a hero name word: the best roster unit(s) whose name part it matches (exact, a case ending, or one / two letters off) */
@@ -175,7 +194,7 @@
 
   /* ================================================================ 1. the parser */
   function newClause(inherit) {
-    var c = { cmd: null, lanes: [], types: [], names: null, all: false, target: null, tLane: null, s: -1, e: -1 };
+    var c = { cmd: null, lanes: [], types: [], names: null, all: false, target: null, tLane: null, own: false, s: -1, e: -1 };
     if (inherit) { c.lanes = inherit.lanes.slice(); c.types = inherit.types.slice(); c.names = inherit.names ? inherit.names.slice() : null; c.all = inherit.all; }
     return c;
   }
@@ -202,6 +221,8 @@
           if (!cur.cmd) cur.cmd = t.val;
           mark(t); lastScopeLane = false; break;
         case 'lane':
+          // «на помощь центру»: the flank to help
+          if (cur.cmd === 'help' && !cur.target) { cur.target = { kind: 'lane', lane: t.val }; mark(t); break; }
           if (cur.cmd) {
             // after the verb: «… центральную пушку» names the TARGET; «…, правый (фланг) в атаку» starts the next command
             var tgtNext = nx && (nx.cat === 'tnoun' || nx.cat === 'near' || (nx.cat === 'type' && !(nx2 && nx2.cat === 'verb')));
@@ -228,8 +249,19 @@
           cur.all = true; mark(t); lastScopeLane = false; break;
         case 'tnoun':
           if (!cur.cmd && t.val === 'fort' && lastScopeLane && i > 0 && toks[i - 1].cat === 'lane') cur.tLane = cur.lanes.pop();   // «левую крепость — штурм»
-          if (!cur.target) { cur.target = { kind: t.val }; if (cur.tLane && t.val === 'fort') cur.target.lane = cur.tLane; }
+          if (!cur.target) {
+            cur.target = { kind: t.val };
+            if (cur.tLane && (t.val === 'fort' || t.val === 'zone')) cur.target.lane = cur.tLane;
+            if (t.val === 'zone' && cur.own) cur.target.own = true;
+          }
           mark(t); lastScopeLane = false; break;
+        case 'own':
+          cur.own = true;
+          if (cur.target && cur.target.kind === 'zone') cur.target.own = true;
+          break;
+        case 'foe':
+          if (cur.target && cur.target.kind === 'zone') delete cur.target.own;
+          cur.own = false; break;
         case 'near':
           if (!cur.target && !(nx && nx.cat === 'type')) cur.target = { kind: 'nearest' };
           mark(t); lastScopeLane = false; break;
@@ -258,7 +290,9 @@
         var mx = 0; Object.keys(cnt).forEach(function (id) { mx = Math.max(mx, cnt[id]); });
         ids = Object.keys(cnt).filter(function (id) { return cnt[id] === mx; });
       }
-      var lanes = c.lanes.length ? c.lanes : [null], types = c.types.length ? c.types : [null];
+      // ADDENDUM 27 A4: the held flank button scopes a clause that names no flank and no hero
+      var held = ctx.lane && LANES.indexOf(ctx.lane) >= 0 && !ids && !c.lanes.length ? ctx.lane : null;
+      var lanes = c.lanes.length ? c.lanes : [held], types = c.types.length ? c.types : [null];
       lanes.forEach(function (ln) {
         types.forEach(function (ty) {
           var sc = {};
@@ -266,7 +300,7 @@
           else {
             if (ln) sc.lane = ln;
             if (ty) sc.type = ty;
-            if (c.all || (!ln && !ty)) sc.all = true;
+            if (!held && (c.all || (!ln && !ty))) sc.all = true;
           }
           var it = { cmd: c.cmd, scope: sc, span: [c.s, c.e], words: src.slice(c.s, c.e) };
           if (c.target) it.target = Object.assign({}, c.target);
@@ -372,11 +406,27 @@
     if (typeof G.flankOf === 'function' || Array.isArray(G.FLANK_CMDS)) return true;
     try { var w = G.check(rs, { kind: 'flank', side: side, lane: 'C', cmd: 'hold' }); return w !== 'input' && w !== 'phase' && w !== 'over'; } catch (e) { return false; }
   }
-  var FLANK_CMD = { hold: 'hold', attack: 'attack', advance: 'attack', storm: 'storm', bombard: 'bombard', retreat: 'retreat' };
+  var FLANK_CMD = { hold: 'hold', attack: 'attack', advance: 'attack', storm: 'storm', bombard: 'bombard', retreat: 'retreat', capture: 'capture', help: 'help' };
+  var LANE_FORT = { L: 'w', C: 'big', R: 'e' };
+  /** the fort a place target names for a group in `lane` ('castle' → the castle; 'fort' → its lane's, else the group's lane's) */
+  function fortOf(tgt, lane) { return tgt.kind === 'castle' ? 'big' : LANE_FORT[tgt.lane || lane] || null; }
+  function isPlace(t) { return !!t && (t.kind === 'fort' || t.kind === 'castle' || t.kind === 'zone'); }
   /** a whole-flank intent (one lane or all, no type, no names) whose verb is a flank command → { lane: 'L'|'C'|'R'|'all', cmd };
-      an attack AT a named target (a unit, a fort) stays personal orders: the flank command has no target */
+      an attack AT a named target (a unit, a fort) stays personal orders: the flank command has no target. ADDENDUM 27: «займите»
+      (no place, or the flank's own lane fort) and «держите форт» → 'capture'; «на помощь» (no flank named) → 'help' */
   function flankScope(intent) {
-    var sc = (intent && intent.scope) || {}, cmd = FLANK_CMD[intent && intent.cmd];
+    var sc = (intent && intent.scope) || {}, t0 = intent && intent.target, c0 = intent && intent.cmd;
+    if (c0 === 'occupy' || (c0 === 'hold' && isPlace(t0))) {
+      if (sc.type || (sc.ids && sc.ids.length) || (!sc.lane && !sc.all)) return null;
+      if (!t0) return { lane: sc.lane || 'all', cmd: 'capture' };
+      if (t0.kind === 'zone') return null;
+      // the flank's own lane fort; «все, займите крепость» = every flank its own lane fort
+      if (sc.lane && fortOf(t0, sc.lane) === LANE_FORT[sc.lane]) return { lane: sc.lane, cmd: 'capture' };
+      if (sc.all && t0.kind === 'fort' && !t0.lane) return { lane: 'all', cmd: 'capture' };
+      return null;
+    }
+    if (c0 === 'help' && t0 && t0.kind === 'lane') return null;    // «на помощь центру»: personal moves to that flank
+    var cmd = FLANK_CMD[c0];
     if (!cmd || sc.type || (sc.ids && sc.ids.length)) return null;
     if (!sc.lane && !sc.all) return null;
     var t = intent.target;
@@ -444,6 +494,8 @@
     var hit = [];
     switch (cmd) {
       case 'hold': {
+        // «держите форт» / "hold the castle": go there and hold it (as «займите»)
+        if (isPlace(tgt)) { hit = takePlace(rs, side, us, tgt, sc.lane || laneOfX(centroid(us).x), push); break; }
         // a move order onto each unit's own spot (formation keeps the offsets) = hold there; cannons stay anyway
         var act = mob.length ? mob : guns;
         if (act.length && push({ kind: 'order', ids: ids(act), to: centroid(act), one: true })) hit = act;
@@ -483,6 +535,30 @@
         keys.forEach(function (t) { hit = hit.concat(orderAt(byT[t], t)); });
         break;
       }
+      case 'capture': {
+        // «Захватить форт / замок»: each lane's figures take its lane fort (an attack order on the gate; a held fort: go inside)
+        var byL = {};
+        us.forEach(function (u) { var l = sc.lane || laneOfX(u.x); (byL[l] = byL[l] || []).push(u); });
+        LANES.forEach(function (l) { if (byL[l]) hit = hit.concat(takePlace(rs, side, byL[l], { kind: 'fort', lane: l }, l, push)); });
+        break;
+      }
+      case 'occupy': {
+        var lo = sc.lane || laneOfX(centroid(us).x);
+        hit = takePlace(rs, side, us, tgt && isPlace(tgt) ? tgt : { kind: 'fort', lane: lo }, lo, push);
+        break;
+      }
+      case 'help': {
+        // the named troops move up to the flank they help (once the move's hold ends they belong to it: u.wing = its lane)
+        var from = sc.lane || laneOfX(centroid(us).x), to = tgt && tgt.kind === 'lane' ? tgt.lane : null;
+        if (!to) { try { to = G.helpLane ? G.helpLane(rs, side, from) : null; } catch (e) { to = null; } }
+        if (!to || to === from) to = from === 'C' ? 'L' : 'C';
+        var mates = liveUnits(rs, side).filter(function (u) { return isMobile(u) && us.indexOf(u) < 0 && laneOfX(u.x) === to; });
+        var dest = mates.length ? centroid(mates) : { x: LANE_X[to], y: myY(side, 360) };
+        var hm = mob.length ? mob : [];
+        if (hm.length && push({ kind: 'order', ids: ids(hm), to: dest, one: true })) hit = hm;
+        out.lane = to;
+        break;
+      }
       case 'retreat': {
         // back to the own rows (y 25 / 75 / 125 from the own edge) in the same lane, each unit in its own column
         var rows = [125, 75, 25], n = 0;
@@ -496,6 +572,26 @@
     out.ids = ids(hit);
     if (!out.inputs.length) out.why = 'none';
     return out;
+  }
+  /** ADDENDUM 27 «займите / держите …»: the units go to a place and hold it → the units that got an order. A fort not held by
+      the side: an attack order on its gate (the figures take it; the guns stay); a held fort: a move into it that stays
+      (HOLD.stayMs); a zone (the enemy's by default; own: true = ours): a move into it, in the group's lane, that stays */
+  function takePlace(rs, side, us, tgt, lane, push) {
+    var mob = us.filter(isMobile), D = (BC.data && BC.data.TREASURE_V8 && BC.data.TREASURE_V8.DEPLOY) || { cell: 50, rows: 4 }, zh = D.rows * D.cell;
+    var idsOf = function (list) { return list.map(function (u) { return u.id; }); };
+    if (!mob.length) return [];
+    if (tgt.kind === 'zone') {
+      var zx = LANE_X[tgt.lane || lane] || 300, zy = tgt.own ? zh / 2 : 1000 - zh / 2;
+      return push({ kind: 'order', ids: idsOf(mob), to: { x: zx, y: myY(side, zy) }, one: true, stay: true }) ? mob : [];
+    }
+    var fid = fortOf(tgt, lane), isl = (rs.islands || []).filter(function (i) { return i.id === fid; })[0];
+    if (!isl) return [];
+    if (isl.owner !== side || isl.rubble) {
+      if (push({ kind: 'order', ids: idsOf(mob), target: 'gate:' + fid, one: true })) return mob;
+      var done = []; mob.forEach(function (u) { if (push({ kind: 'attack', id: u.id, target: 'gate:' + fid })) done.push(u); });
+      if (done.length) return done;
+    }
+    return push({ kind: 'order', ids: idsOf(mob), to: { x: isl.x, y: isl.y }, one: true, stay: true }) ? mob : [];
   }
   /** execute(api, intent) → the plan, its inputs applied through api.apply (the screen's own input path) */
   function execute(api, intent) {
@@ -531,7 +627,9 @@
     var tg = it.target;
     if (tg) {
       var tt = tg.kind === 'unit' ? T('vc.tgt.' + tg.type) + (tg.lane ? ' ' + T('vc.tgtLane.' + tg.lane) : '')
-        : tg.kind === 'fort' ? T('vc.tgt.fort') + (tg.lane ? ' ' + T('vc.tgtLane.' + tg.lane) : '') : T('vc.tgt.' + tg.kind);
+        : tg.kind === 'fort' ? T('vc.tgt.fort') + (tg.lane ? ' ' + T('vc.tgtLane.' + tg.lane) : '')
+        : tg.kind === 'zone' ? T(tg.own ? 'vc.tgt.zoneOwn' : 'vc.tgt.zone') + (tg.lane ? ' ' + T('vc.tgtLane.' + tg.lane) : '')
+        : tg.kind === 'lane' ? T('vc.lane.' + tg.lane) : T('vc.tgt.' + tg.kind);
       s += ' — ' + tt;
     }
     return s;
@@ -651,7 +749,7 @@
   var MIC_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/>' +
     '<path d="M6 11a6 6 0 0 0 12 0M12 17v4M8.5 21h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
   /** UI timings (ms): an order's caption, the flank / figure flash */
-  var OPTS = { capMs: 1600, flashMs: 900 };
+  var OPTS = { capMs: 1600, flashMs: 900, holdGraceMs: 1800 };
   var debug = { heardAt: 0, execAt: 0, procMs: 0, speechEndAt: 0, finalAt: 0, leadMs: 0, endToActionMs: null, last: '', log: [] };
   var C = null;   // the attached controller
 
@@ -716,6 +814,7 @@
     var tip = C.state === 'denied' ? T('vc.denied.title') : C.enabled ? T('vc.mic.on') : T('vc.mic.off');
     C.btn.setAttribute('aria-label', tip); C.btn.setAttribute('title', tip);
     if (C.root) C.root.setAttribute('data-state', st);
+    if (C.root) C.root.setAttribute('data-hold', C.hold && !C.hold.released ? C.hold.lane : '');
   }
   function setState(s) { if (!C) return; C.state = s; paint(); }
   /** the mic button / key V */
@@ -782,8 +881,11 @@
   function sync() {
     if (!C) return;
     var want = C.enabled && C.state !== 'denied' && !paused();
+    // ADDENDUM 27 A4: the platform dictation can only be started from a tap, and one session runs up to an hour — once enabled it
+    // keeps running in the background (a pause only stops the orders: fire() checks paused()); the Web Speech API restarts freely
+    var keep = C.R === DictRec && C.enabled && C.state !== 'denied' && !(typeof document !== 'undefined' && document.hidden);
     if (want && !C.running) start();
-    else if (!want && C.running) { stop(); if (C.state === 'listening') caption('', ''); }
+    else if (!want && C.running && !keep) { stop(); if (C.state === 'listening') caption('', ''); }
     paint();
   }
   function onResult(e) {
@@ -793,6 +895,7 @@
       var r = res[i], alts = [];
       for (var k = 0; k < (r.length || 0); k++) if (r[k] && r[k].transcript) alts.push(r[k].transcript);
       if (!alts.length) continue;
+      if (holdFeed(i, alts, !!r.isFinal, t0)) continue;       // ADDENDUM 27 A4: words spoken while a flank button is held
       if (!r.isFinal) caption(alts[0], 'heard');
       var ctx = { names: (C.api.names && (typeof C.api.names === 'function' ? C.api.names() : C.api.names)) || namesOf(C.api.rs(), C.api.side || 'p1') };
       var run = C.tracker.feed(i, alts, !!r.isFinal, gameLang(), ctx);
@@ -818,6 +921,64 @@
     if (!p.inputs.length) { caption(T('vc.none'), 'miss'); return; }
     caption(p.label, 'cmd');
     flash(p);
+  }
+  /* ---------------------------------------------------------------- ADDENDUM 27 A4: hold-to-talk per flank
+     holdStart(lane): while a flank button is held, the words that arrive belong to that flank (parse ctx.lane) and wait;
+     holdEnd(lane, cancel): the release runs the last phrase heard (a partial at once; its final may still upgrade it within
+     OPTS.holdGraceMs; nothing heard yet → the first words within the grace run). Result indices a hold took are never run by
+     the free-talk tracker. */
+  function holdStart(lane) {
+    if (!C || LANES.indexOf(lane) < 0) return false;
+    holdClear();
+    C.hold = { lane: lane, last: null, idx: {}, done: {}, released: false, t0: nowMs() };
+    if (C.enabled && !C.running && C.state !== 'denied') start();
+    caption(T('vc.lane.' + lane) + ': ' + T('vc.speak'), 'heard');
+    paint();
+    return true;
+  }
+  function holdClear() {
+    if (!C || !C.hold) return;
+    clearTimeout(C.hold.graceT);
+    C.holdIdx = C.holdIdx || {};
+    Object.keys(C.hold.idx).forEach(function (k) { C.holdIdx[k] = 1; });
+    C.hold = null;
+  }
+  /** run the hold's phrase (alts) scoped to its flank; only the intents not already run (a final upgrading its partial) */
+  function holdRun(alts, t0, isFinal) {
+    var H = C.hold; if (!H) return 0;
+    var ctx = { names: (C.api.names && (typeof C.api.names === 'function' ? C.api.names() : C.api.names)) || namesOf(C.api.rs(), C.api.side || 'p1'), lane: H.lane };
+    var list = null;
+    for (var a = 0; a < alts.length; a++) { list = parse(alts[a], gameLang(), ctx); if (list && list.length) break; }
+    if (!list) { if (isFinal && !Object.keys(H.done).length) caption(T('vc.none'), 'miss'); return 0; }
+    var n = 0;
+    list.forEach(function (it, k) { var sg = sig(it); if (H.done[k] === sg) return; H.done[k] = sg; n++; fire(it, t0, -1, true); });
+    return n;
+  }
+  function holdFeed(i, alts, isFinal, t0) {
+    var H = C && C.hold;
+    if (!H) return !!(C && C.holdIdx && C.holdIdx[i]);          // a late result of a finished hold: dropped
+    H.idx[i] = 1;
+    H.last = { alts: alts, final: isFinal };
+    if (!H.released) { caption(T('vc.lane.' + H.lane) + ': ' + alts[0], 'heard'); return true; }
+    holdRun(alts, t0, isFinal);
+    if (isFinal) holdClear();
+    return true;
+  }
+  function holdEnd(lane, cancel) {
+    var H = C && C.hold;
+    if (!H || (lane && H.lane !== lane)) return 0;
+    if (cancel) { holdClear(); caption('', ''); paint(); return 0; }
+    H.released = true;
+    var n = 0;
+    if (H.last) n = holdRun(H.last.alts, nowMs(), H.last.final);
+    if (H.last && H.last.final) holdClear();
+    else {
+      if (!H.last) caption(T('vc.listening'), 'heard');
+      H.graceT = setTimeout(function () { if (C && C.hold === H) holdClear(); }, OPTS.holdGraceMs);
+      if (H.graceT && H.graceT.unref) H.graceT.unref();
+    }
+    paint();
+    return n;
   }
   function caption(text, kind) {
     if (!C || !C.cap) return;
@@ -894,6 +1055,11 @@
     flankPlan: flankPlan, flankOk: flankOk, flankScope: flankScope, FLANK_CMD: FLANK_CMD,
     attach: attach, detach: detach, tap: function () { tap(); }, enable: function () { on(); }, disable: function () { off(); },
     state: function () { return C ? C.state : 'detached'; }, enabled: function () { return !!(C && C.enabled); },
+    // ADDENDUM 27 A4: hold-to-talk per flank; running() = a recognizer / dictation session is live; explain() = the sheet that
+    // says why voice is unavailable / blocked here (the dimmed mic's tap)
+    holdStart: function (lane) { return holdStart(lane); }, holdEnd: function (lane, cancel) { return holdEnd(lane, cancel); },
+    holding: function () { return C && C.hold && !C.hold.released ? C.hold.lane : null; }, running: function () { return !!(C && C.running); },
+    explain: function () { if (C) openSheet(C.state === 'denied' ? 'denied' : 'unsupported'); },
     supported: function () { return !!Ctor(null); }, debug: debug, opts: OPTS, VOCAB: VOCAB, LOCALE: LOCALE, PREF: PREF,
     _: { norm: norm, words: words, lev: lev, classify: classify, scopeUnits: scopeUnits, targetOf: targetOf, sig: sig, ctl: function () { return C; },
       sync: function () { sync(); }, onResult: function (e) { onResult(e); }, openSheet: function (k) { openSheet(k); },

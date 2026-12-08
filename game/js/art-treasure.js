@@ -1009,7 +1009,14 @@
     bombard: '<circle cx="11" cy="13" r="6" fill="currentColor"/><circle cx="9" cy="11" r="1.7" fill="#fff" opacity=".45"/>' +
       '<path d="M17 7l2.6-2.6M19 10.6h3M14 4.4V1.6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
     // Отступить: two chevrons back home
-    retreat: '<path d="M5.4 5L12 11.6 18.6 5M5.4 11.6L12 18.2l6.6-6.6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>'
+    retreat: '<path d="M5.4 5L12 11.6 18.6 5M5.4 11.6L12 18.2l6.6-6.6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>',
+    // ADDENDUM 27 A3 — Захватить форт: a flag planted on a mound
+    capture: '<path d="M3.4 21.2c2.2-3.4 5.2-5 8.6-5s6.4 1.6 8.6 5z" fill="currentColor" opacity=".45"/><path d="M8 18.4V2.8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>' +
+      '<path d="M8.6 3.2h10.2l-2.6 3.3 2.6 3.3H8.6z" fill="currentColor"/>',
+    // На помощь: an arrow bending sideways to a neighbour, with a plus
+    help: '<path d="M4.6 20.4v-6.2a5 5 0 0 1 5-5h8.2" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/>' +
+      '<path d="M14.6 5.4l3.8 3.8-3.8 3.8" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<path d="M17.4 15.6v6M14.4 18.6h6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>'
   };
   function flankIcon(cmd, size, cls) {
     var g = FLANK_ICON[cmd === 'advance' ? 'attack' : cmd];

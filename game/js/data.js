@@ -438,7 +438,7 @@
     // the castle, then the enemy Camp (after the General's fall: the nearest enemy troop).
     LANES:   { L: 100, C: 300, R: 500 },
     // ADDENDUM 21 HOLD: a move order to empty ground holds the spot this many own turns after arrival, then the unit marches on
-    HOLD:    { turns: 4, ms: 8000 },
+    HOLD:    { turns: 4, ms: 8000, stayMs: 60000 },   // ADDENDUM 27 A4: stayMs = the hold of a «займите …» move order ({ stay: true })
     // OWNER-FIX-2 ADDENDUM 22 — REAL TIME (Supercell-style): apply(rs, { kind: 'tick', ms }) advances the battle in fixed
     // TIME.stepMs sub-steps (both sides act every step; which side resolves first is a seeded coin per step). SPEED = field units per SECOND
     // (field 600 × 1000, tile 50): the cavalry fastest, foot = archers, grenadiers slower, cannons slowest — first mid-field contact
@@ -478,7 +478,11 @@
     // strike at parting per engaged unit, then hold at homeY. join: late storm cards charge in pairs at ×catchUpMul. power.r =
     // flankPower counts the units within r of the own front. ai = js/ai-treasure.js flankPlan thresholds; assist = the «Помощник»
     // (cfg.assist[side]) auto-retreat ratio and the elixir-full ms before an auto-deploy. Identical to design21 V1/V2/V3.json.
-    FLANK:   { enabled: true, cmds: ['hold', 'attack', 'storm', 'bombard', 'retreat'], alias: { advance: 'attack' }, default: 'attack',
+    // ADDENDUM 27 A3: + capture («Захватить форт / замок»: attack the lane fort, fight only what bars the way, hold inside once
+    // taken; capture.aggro = its engage radius) and help («На помощь»: the flank's mobile figures join the neighbouring flank that
+    // is losing harder; see TR.helpLane)
+    FLANK:   { enabled: true, cmds: ['hold', 'attack', 'storm', 'bombard', 'retreat', 'capture', 'help'], alias: { advance: 'attack' }, default: 'attack',
+               capture: { aggro: 90 },
                lineY: 360, lineMin: 150, lineMax: 480, homeY: 150, leash: 100, reserveBack: 50, shooterBack: 75, screen: 50, pace: 75, reach: 120,
                storm: { hornMs: 3000, gatherR: 100, diveR: 100, afterFort: 'hold', abort: 0.6, abortR: 200 }, bombard: { q: 0.4, sweetD: 440, archerD: 300, idleMs: 3000 },   // round 2: q 0.3 → 0.4 (an «Обстрел» lane fires at q 0.9, above the veteran's aimed 0.7)
                retreat: { speedMul: 1.25, ms: 4000, parting: -3, then: 'hold' }, join: { pair: 2, catchUpMul: 1.2 }, power: { r: 260 },
@@ -540,7 +544,8 @@
     // ADDENDUM 18: the DEPLOYMENT phase (cfg.deployPhase). The zone = the own tile rows 1..rows (p1 y ≤ rows × cell, p2 mirrored);
     // cells are cell × cell with centres x = 50k (k 1..11; the art's tile pattern is shifted to match) and y = 25 / 75 / 125.
     // seconds = the UI countdown. One unit per cell; the General's cell (CAMP) is taken.
-    DEPLOY:  { cell: 50, rows: 3, seconds: 30 },
+    // ADDENDUM 27 A2: rows 3 → 4 (the zone's top edge one row up: y ≤ 200; live card drops use the same zone)
+    DEPLOY:  { cell: 50, rows: 4, seconds: 30 },
     // p1 rows; p2 = the same rows with y mirrored (treasureLineup). OWNER-FIX-2 ADDENDUM 17/18: a CHESS formation on the faint
     // 50 × 50 tile grid (tile centres x = 50k, y = 25 / 75 / 125 counted from the own edge):
     //   row 1 (y = 25, the edge row): horses 100 · 200 | the General (the Camp, x 300) | 400 · 500 (symmetric);
