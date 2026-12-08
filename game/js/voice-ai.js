@@ -198,11 +198,21 @@
     if (Array.isArray(rs.islands)) out.forts = rs.islands.map(function (i) {
       var e = Object.assign({ lane: viewLane(laneOfX(i.x), side), owner: who(i.owner, side) }, hpOf(i));
       if (i.id === 'big' || i.size === 'big') e.castle = true;
+      // owner pass: FORTS.wear — the battles fought at a fort wear it down (rubble at wearMax: no capture, no points)
+      if (num(i.wearMax) && num(i.wear) != null) { e.wear = num(i.wear); e.wearMax = num(i.wearMax); }
       return e;
     });
     var st = [];
     ['towers', 'tower', 'stavka', 'stavkas', 'hq', 'bases', 'camps'].forEach(function (k) {
       if (rs[k]) structList(rs[k], side).forEach(function (e) { e.kind = k; st.push(e); });
+    });
+    // ADDENDUM 27 STAGE B: the engine keeps them in rs.structs = { p1: { hq, L, R }, p2: … } (kind 'hq' = the Ставка / 'tower')
+    if (rs.structs && typeof rs.structs === 'object') ['p1', 'p2'].forEach(function (sd) {
+      var c = rs.structs[sd]; if (!c) return;
+      ['hq', 'L', 'R'].forEach(function (k) {
+        var o = c[k]; if (!o) return;
+        structList([Object.assign({ side: sd }, o)], side).forEach(function (e) { e.kind = o.kind === 'hq' ? 'stavka' : 'tower'; st.push(e); });
+      });
     });
     if (st.length) out.structures = st;
     // the own heroes by name (the player may call one: «Хаттори, помоги центру»)

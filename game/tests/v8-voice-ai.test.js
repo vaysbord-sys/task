@@ -238,6 +238,10 @@ T('voice-ai 5: the prompt holds the schema, phase, elixir, cards, caps, hand, my
   assert.ok(st.mine.L.archer + st.mine.C.archer + st.mine.R.archer >= 3);
   assert.ok(st.structures.some(s => s.kind === 'camps' && s.of === 'foe' && s.hp > 0), 'the enemy General\'s camp hp');
   assert.equal(st.forts.length, 3); assert.ok(st.forts.every(f => ['L', 'C', 'R'].includes(f.lane) && f.owner && f.hp > 0));
+  // owner pass (Stage B merge): the engine's own structures (rs.structs) and the forts' wear are in the STATE
+  assert.deepEqual(st.structures.filter(s => s.kind === 'tower' || s.kind === 'stavka').map(s => [s.kind, s.of, s.lane, s.hp > 0]).sort(),
+    [['stavka', 'foe', 'C', true], ['stavka', 'me', 'C', true], ['tower', 'foe', 'L', true], ['tower', 'foe', 'R', true], ['tower', 'me', 'L', true], ['tower', 'me', 'R', true]]);
+  assert.ok(st.forts.every(f => f.wearMax > 0 && f.wear === 0), 'fort wear');
   // the deployment: the hand
   const rd = rtBattle(true), sd = AI.context(rd, 'p1', {});
   assert.equal(sd.phase, 'deploy'); assert.ok(sd.hand.archer >= 1 && sd.hand.foot >= 1);

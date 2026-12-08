@@ -1713,6 +1713,7 @@
     ['tr.res.sGen', 'Enemy General', 'Вражеский полководец'],
     ['tr.res.sTotal', 'Total', 'Итого'],
     ['tr.res.sFort', 'Forts at the gong', 'Форты к гонгу'],
+    ['tr.res.sRazed', 'Forts destroyed', 'Форты разрушены'],
     ['tr.howto.0', 'First place your whole army on your four rows.', 'Сначала расставь всё войско на четырёх своих рядах.'],
     ['tr.res.banked', 'Gold brought home', 'Принесено золота'],
     ['tr.res.bankedVs', 'Gold home · you : foe', 'Принесено · ты : враг'],

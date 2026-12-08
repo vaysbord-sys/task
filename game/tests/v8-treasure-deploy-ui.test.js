@@ -458,8 +458,16 @@ test('V8 score UI: the points on both General widgets follow score().total; the 
     g.score.p2 = Object.assign({}, g.score.p2, { general: 1, total: g.score.p2.total + 10, points: Object.assign({}, g.score.p2.points, { general: 10 }) });
     const tb = SC.scoreTable(g); assert.ok(tb);
     const row = (k) => tb.querySelector('[data-testid="res-tr-s-' + k + '"]');
-    for (const k of ['gold', 'kills', 'general', 'total']) assert.ok(row(k), 'row ' + k);
-    assert.equal(row('gold').querySelector('b.me').textContent, String(g.score.p1.points.gold));
+    for (const k of ['kills', 'general', 'total']) assert.ok(row(k), 'row ' + k);
+    // (owner, after Stage B: with the gold paused — GOLD.on false — and nothing brought home there is no «Золото домой» row)
+    if (row('gold')) assert.equal(row('gold').querySelector('b.me').textContent, String(g.score.p1.points.gold));
+    else assert.ok(BASE.data.TREASURE_V8.GOLD.on === false && !g.score.p1.points.gold && !g.score.p2.points.gold, 'the gold row goes only while the gold is paused');
+    // «Форты разрушены» (FORTS.wear.pts): a row once a fort was razed, just above «Форты к гонгу»
+    const gz = { score: { p1: Object.assign({}, g.score.p1, { total: g.score.p1.total + 5, points: Object.assign({}, g.score.p1.points, { razed: 5 }) }), p2: g.score.p2 } };
+    const tz = SC.scoreTable(gz), rz = tz.querySelector('[data-testid="res-tr-s-razed"]');
+    assert.ok(rz, 'the razed row'); assert.equal(rz.querySelector('.res-tr-sl').textContent, 'Форты разрушены');
+    assert.equal(rz.querySelector('b.me').textContent, '+5'); assert.equal(rz.querySelector('b.foe').textContent, '—');
+    assert.equal(tb.querySelector('[data-testid="res-tr-s-razed"]'), null, 'no razed fort → no row');
     assert.equal(row('kills').querySelector('b.me').textContent, String(g.score.p1.points.kills));
     assert.equal(row('general').querySelector('b.foe').textContent, '+10');
     assert.equal(row('total').querySelector('b.me').textContent, String(g.score.p1.total));

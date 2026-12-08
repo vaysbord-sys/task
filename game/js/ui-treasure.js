@@ -1320,8 +1320,9 @@
     try { BC.field.shake && BC.field.shake(4, 220); } catch (x) { /* field */ }
     sound('banner');
     var mine = e.side === ME, big = e.island === 'big', pts = e.pts | 0;
-    var txt = T(big ? 'tr.fort.razedBig' : 'tr.fort.razed') + (pts ? ' +' + pts : '');
-    banner(txt, (mine ? 'mine' : 'foe') + ' pill', 1700, pts ? T(mine ? 'tr.fort.razedOurs' : 'tr.fort.razedTheirs') : null);
+    // the full-size banner (the pill wrapped «+5» onto the sub line): «Форт разрушен! +5» (no break before the +5), under it who
+    // scores «Очки — нам» / «Очки — врагу»
+    banner(T(big ? 'tr.fort.razedBig' : 'tr.fort.razed') + (pts ? '\u00a0+' + pts : ''), mine ? 'win' : 'loss', 1700, pts ? T(mine ? 'tr.fort.razedOurs' : 'tr.fort.razedTheirs') : null);
     return wait(300);
   }
   /** a structure destroyed: a big burst + dust, the field shakes, the banner (yours lost / the enemy's felled) */

@@ -730,11 +730,26 @@
     };
     return h('div.res-tr-score', { 'data-testid': 'res-tr-score' },
       h('div.res-tr-sr.res-tr-sh', h('span.res-tr-sl', T('tr.res.score')), h('small.me', T('tr.res.me')), h('small.foe', T('tr.res.them'))),
-      row('gold', T('tr.res.sGold'), pt(sc.p1, 'gold'), pt(sc.p2, 'gold')),
+      goldPaused(sc, pt) ? null : row('gold', T('tr.res.sGold'), pt(sc.p1, 'gold'), pt(sc.p2, 'gold')),
       row('kills', T('tr.res.sKills', { a: sc.p1.kills || 0, b: sc.p2.kills || 0 }), pt(sc.p1, 'kills'), pt(sc.p2, 'kills')),
       row('general', T('tr.res.sGen'), pt(sc.p1, 'general') ? '+' + pt(sc.p1, 'general') : '—', pt(sc.p2, 'general') ? '+' + pt(sc.p2, 'general') : '—'),
+      razedRow(sc, row),
       fortRow(sc, row),
       row('total', T('tr.res.sTotal'), sc.p1.total, sc.p2.total, 'tot'));
+  }
+  /** owner, after Stage B: GOLD.on false pauses the gold-taking — no «Золото домой» row while nobody brought any home */
+  function goldPaused(sc, pt) {
+    var G = BC.data && BC.data.TREASURE_V8 && BC.data.TREASURE_V8.GOLD;
+    return !!G && G.on === false && !pt(sc.p1, 'gold') && !pt(sc.p2, 'gold');
+  }
+  /** owner, after Stage B (FORTS.wear.pts): «Форты разрушены» — the points for the forts / the castle each side razed (it landed
+   *  the last blow); only when someone razed one (score.points.razed) */
+  function razedRow(sc, row) {
+    var f = function (s) { var p = s && s.points; return p && typeof p.razed === 'number' ? p.razed : 0; };
+    var a = f(sc.p1), b = f(sc.p2);
+    if (!a && !b) return null;
+    var cell = function (v) { return v ? '+' + v : '—'; };
+    return row('razed', T('tr.res.sRazed'), cell(a), cell(b));
   }
   /** design21 §3 SCORE.fort: «Форты к гонгу» — the points for the forts (+5) and the castle (+8) each side held at the whistle;
    *  only when the match counts them (score.points.fort present) */
