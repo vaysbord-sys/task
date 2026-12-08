@@ -27,6 +27,12 @@
  * Cheap on phones: flat fills + a few gradients (shadows are pre-blurred radial gradients), no SVG filters, no blur;
  * animations only on transform/opacity (CSS classes, all stopped under prefers-reduced-motion).
  *
+ * V9 «Экономика и командование» (OWNER-FIX-2 ADDENDUM 29): FIELD forest(o) / forestParts(o) (a clump of crowns = the fog
+ * area, with a translucent canopy layer for over own units), village(o) (bread) and rice(o) (rice) — capture points with the
+ * holder's pennant and a capture ring — and laneLines() (thirds); PIXEL resIcon(kind, size) (gold / bread / rice),
+ * starBadge(size) (a merged group's General) and whoosh(size) (the group-drop dust puff). The towers show their GUNNER on the
+ * platform; the Ставка has ONE cannon of its own at the General (hqGunAt / towerGunAt give the muzzles for shot FX).
+ *
  * Pure string builders: loads in Node (tests) — no DOM touched unless BC.art8.el() is called in a browser.
  * Module order: any; BC.roster (js/data-roster.js) is read lazily, only when artFor() is called.
  */
@@ -594,7 +600,23 @@
       '<path d="M' + f(cx - 6 * k) + ' ' + f(cy - 10 * k) + 'l' + f(3 * k) + ' ' + f(5 * k) + 'l' + f(-3 * k) + ' ' + f(4 * k) + 'l' + f(4 * k) + ' ' + f(5 * k) + '"/>' +
       '<path d="M' + f(cx + 7 * k) + ' ' + f(cy - 4 * k) + 'l' + f(-3 * k) + ' ' + f(4 * k) + 'l' + f(3 * k) + ' ' + f(3 * k) + '"/></g>';
   }
-  /** tower(side, x, y, o) → FIELD '<g>': a stone-footed wooden watchtower with a small cannon on its top, the team pennant */
+  /* V9 (ADDENDUM 29 §3): the tower's gunner — a full cutout figure (the same art a cannon token's gunner gets: unitArt with
+     type 'cannon', so the culture's plain infantry) standing on the platform top (cy − 30, pre-scale) behind the gun's breech,
+     with his linstock. o.gunner === false hides him; o.gunnerArt (a path under assets/) overrides the art; o.army picks the
+     culture (default jp). The figure is a raster <image> like every token — no filters. */
+  function towerGunner(cx, cy, d, o) {
+    if (o.gunner === false) return '';
+    var src = o.gunnerArt ? (/^(https?:|data:|\/)/.test(o.gunnerArt) ? o.gunnerArt : base + o.gunnerArt) : unitArt({ type: 'cannon', army: o.army, slot: o.gunnerSlot });
+    var gx = cx - 11.5 * d, gy = cy - 30, gh = 25;
+    return '<g class="tr8-st-gunner">' + linstock(gx - 7 * d, gy, gh * 0.82, -d) + figImg(src, gx, gy, gh, d < 0, 'tr8-figimg tr8-st-gunner-img').s + '</g>';
+  }
+  /** towerGunAt(side, x, y) → FIELD-svg point { x, y } of a tower's muzzle (for the shot FX), after the structure's scale */
+  function towerGunAt(side, x, y) {
+    var sd = sideOf(side), cx = XS(x), cy = stAt(sd, y), d = x < 300 ? 1 : -1, K = ST_K.tower;
+    return { x: cx + 15.5 * d * K, y: cy - 42.5 * K };
+  }
+  /** tower(side, x, y, o) → FIELD '<g>': a stone-footed wooden watchtower with a small cannon on its top, its GUNNER standing
+   *  behind the gun (V9), the team pennant. o = { hp, hpMax, down, img, flash, id, army, gunner: false, gunnerArt } */
   function tower(side, x, y, o) {
     o = o || {};
     // the far (p2) side's structures stand a little further in (as its General does, CAMP_SPOT): the body rises up-screen, so
@@ -608,7 +630,7 @@
     if (st === 'down') return s + rubble(cx, cy + 10, 44, sd, false) + flagPole(cx - 6, cy + 14, 22, sd, d, true) + '</g></g>';
     if (o.img) return s + '<image href="' + esc(o.img) + '" x="' + f(cx - 30) + '" y="' + f(cy - 42) + '" width="60" height="66" preserveAspectRatio="xMidYMax meet"/>' +
       (st !== 'ok' ? cracks(cx, cy, 1) : '') + (st === 'low' ? smoke(cx + 8, cy - 40, 1) : '') + structBar(cx, sd === 'p2' ? cy + 26 : cy - 50, 40, o, sd) + '</g></g>';
-    s += '<g class="tr8-st-body"' + lean + '>' +
+    s += flagPole(cx - 16 * d, cy - 30, 22, sd, -d, false) + '<g class="tr8-st-body"' + lean + '>' +
       // stone footing
       '<path d="M' + f(cx - 20) + ' ' + f(cy + 20) + 'L' + f(cx - 17) + ' ' + f(cy + 6) + 'H' + f(cx + 17) + 'L' + f(cx + 20) + ' ' + f(cy + 20) + 'Z" fill="url(#' + sg + ')" class="tr8-stone"/>' +
       '<path d="M' + f(cx - 18) + ' ' + f(cy + 13) + 'H' + f(cx + 18) + 'M' + f(cx - 6) + ' ' + f(cy + 6) + 'V' + f(cy + 13) + 'M' + f(cx + 8) + ' ' + f(cy + 13) + 'V' + f(cy + 20) + '" stroke="' + T.stoneSh + '" stroke-width="1.2"/>' +
@@ -620,6 +642,8 @@
       '<path d="M' + f(cx - 19) + ' ' + f(cy - 25) + 'H' + f(cx + 19) + '" stroke="' + T.woodDk + '" stroke-width="1" opacity=".5"/>' +
       (st === 'ok' ? '<path d="M' + f(cx - 17) + ' ' + f(cy - 30) + 'v-5h6v5M' + f(cx + 11) + ' ' + f(cy - 30) + 'v-5h6v5" fill="' + T.woodHi + '"/>'
         : '<path d="M' + f(cx + 11) + ' ' + f(cy - 30) + 'v-5h6v5" fill="' + T.woodHi + '"/><path d="M' + f(cx - 17) + ' ' + f(cy - 30) + 'l3 -3l3 3" fill="' + T.woodSh + '"/>') +
+      // V9 (ADDENDUM 29 §3): the GUNNER stands on the platform behind the gun, on its breech side, facing the way it fires
+      towerGunner(cx, cy, d, o) +
       // the cannon on top (a dark barrel on a little carriage), pointing toward the field centre
       '<g class="tr8-st-gun"><rect x="' + f(cx - 7) + '" y="' + f(cy - 37) + '" width="14" height="6" rx="2" fill="' + T.woodSh + '"/>' +
       '<path d="M' + f(cx - 3 * d) + ' ' + f(cy - 41) + 'L' + f(cx + 15 * d) + ' ' + f(cy - 45) + 'L' + f(cx + 16 * d) + ' ' + f(cy - 40) + 'L' + f(cx - 3 * d) + ' ' + f(cy - 35) + 'Z" fill="#3A3F47"/>' +
@@ -628,12 +652,45 @@
       // a team band on the platform
       '<rect x="' + f(cx - 19) + '" y="' + f(cy - 22) + '" width="38" height="3" fill="' + p.c + '" class="tr8-team-fill" opacity=".9"/>' +
       (st !== 'ok' ? cracks(cx, cy - 4, 1) : '') + '</g>' +
-      flagPole(cx - 16 * d, cy - 30, 22, sd, -d, false) +
       (st === 'low' ? smoke(cx + 6 * d, cy - 46, 1) : '');
     return s + structBar(cx, sd === 'p2' ? cy + 26 : cy - 58, 40, o, sd) + '</g></g>';   // the far side's bar under it (on the field)
   }
+  /* the Ставка gun's geometry (pre-scale, relative to the structure centre): a low wooden deck at the tent door's right, the
+     gun on it facing outward and toward the enemy (p1: muzzle up-screen; p2: muzzle down-screen, toward the field) */
+  var HQ_GUN = { dx: 31, deck: -7, k: 1.3, ang: { p1: -32, p2: 22 }, len: 13 };
+  /* the gun's local geometry (before the emplacement's own scale HQ_GUN.k about its foot (x, top + 14)) and the muzzle after it */
+  function hqGunGeo(cx, cy, sd) {
+    var a = HQ_GUN.ang[sd === 'p2' ? 'p2' : 'p1'], x = cx + HQ_GUN.dx, top = cy + HQ_GUN.deck, ax = x + 1, ay = top - 5.5, r = a * Math.PI / 180;
+    var mx = ax + Math.cos(r) * HQ_GUN.len, my = ay + Math.sin(r) * HQ_GUN.len, px = x, py = top + 14, K = HQ_GUN.k;
+    return { a: a, x: x, top: top, ax: ax, ay: ay, px: px, py: py, mx: px + (mx - px) * K, my: py + (my - py) * K };
+  }
+  function hqGun(cx, cy, sd) {
+    var g = hqGunGeo(cx, cy, sd), x = g.x, top = g.top;
+    return '<g class="tr8-hq-gun"' + stScale(g.px, g.py, HQ_GUN.k) + '>' +
+      // the emplacement: a short stand (stone footing, two posts) under a plank deck — tall enough that the palisade's front
+      // stakes hide only its foot
+      '<ellipse cx="' + f(x) + '" cy="' + f(top + 14) + '" rx="12" ry="3.2" fill="' + INK + '" opacity=".22"/>' +
+      '<path d="M' + f(x - 10) + ' ' + f(top + 14) + 'L' + f(x - 9) + ' ' + f(top + 8) + 'H' + f(x + 9) + 'L' + f(x + 10) + ' ' + f(top + 14) + 'Z" fill="' + T.stone + '" class="tr8-stone"/>' +
+      '<path d="M' + f(x - 7) + ' ' + f(top + 8) + 'V' + f(top) + 'M' + f(x + 7) + ' ' + f(top + 8) + 'V' + f(top) + '" stroke="' + T.woodSh + '" stroke-width="3" stroke-linecap="round"/>' +
+      '<rect x="' + f(x - 12) + '" y="' + f(top - 1.5) + '" width="24" height="4" rx="1.2" fill="' + T.wood + '" class="tr8-wood"/>' +
+      '<rect x="' + f(x - 12) + '" y="' + f(top + 1.2) + '" width="24" height="1.3" fill="' + T.woodDk + '" opacity=".45"/>' +
+      // the carriage trail, the barrel (rotated about its axle), the wheel, a tiny pyramid of balls
+      '<path d="M' + f(x - 9) + ' ' + f(top - 1.5) + 'L' + f(g.ax) + ' ' + f(g.ay - 1.5) + 'L' + f(g.ax + 2.5) + ' ' + f(g.ay + 1.5) + 'L' + f(x - 6) + ' ' + f(top - 1.5) + 'Z" fill="' + T.woodSh + '"/>' +
+      '<g transform="rotate(' + g.a + ' ' + f(g.ax) + ' ' + f(g.ay) + ')"><rect x="' + f(g.ax - 5) + '" y="' + f(g.ay - 2.8) + '" width="' + f(HQ_GUN.len + 5) + '" height="5.6" rx="2.6" fill="#3A3F47"/>' +
+        '<rect x="' + f(g.ax + HQ_GUN.len - 2.2) + '" y="' + f(g.ay - 3.3) + '" width="2.6" height="6.6" rx="1" fill="#2B2F35"/><circle cx="' + f(g.ax - 5) + '" cy="' + f(g.ay) + '" r="2.3" fill="#2B2F35"/>' +
+        '<rect x="' + f(g.ax - 3) + '" y="' + f(g.ay - 2.2) + '" width="' + f(HQ_GUN.len) + '" height="1.3" rx=".6" fill="#FFFFFF" opacity=".2"/></g>' +
+      '<circle cx="' + f(g.ax) + '" cy="' + f(g.ay + 1.5) + '" r="4.2" fill="' + T.woodDk + '"/><circle cx="' + f(g.ax) + '" cy="' + f(g.ay + 1.5) + '" r="1.5" fill="' + T.woodHi + '"/>' +
+      '<circle cx="' + f(x - 8.5) + '" cy="' + f(top - 3.2) + '" r="1.7" fill="#2B2F35"/><circle cx="' + f(x - 5.3) + '" cy="' + f(top - 3.2) + '" r="1.7" fill="#2B2F35"/><circle cx="' + f(x - 6.9) + '" cy="' + f(top - 5.8) + '" r="1.7" fill="#3A3F47"/>' +
+      '</g>';
+  }
+  /** hqGunAt(side, x, y) → FIELD-svg point { x, y } of the Ставка gun's muzzle (for the shot FX), after the structure's scale */
+  function hqGunAt(side, x, y) {
+    var sd = sideOf(side), cx = XS(x), cy = stAt(sd, y == null ? (sd === 'p2' ? 975 : 25) : y), g = hqGunGeo(cx, cy, sd), K = ST_K.hq;
+    return { x: cx + (g.mx - cx) * K, y: cy + (g.my - cy) * K };
+  }
   /** hq(side, x, y, o) → FIELD '<g>': the Ставка — a team pavilion (tent) inside a ring of wooden palisade stakes with two
-   *  fluttering team flags; the General's token stands in front of the tent (campSpot) */
+   *  fluttering team flags; the General's token stands in front of the tent (campSpot). V9: ONE cannon of its own at the
+   *  General, on a low emplacement by the tent door (o.gun === false hides it). */
   function hq(side, x, y, o) {
     o = o || {};
     var sd = sideOf(side), p = pal(sd), st = structState(o), cx = XS(x), cy = stAt(sd, y), sh = uid('s'), tg = uid('t'), K0 = ST_K.hq;
@@ -688,6 +745,9 @@
       '<path d="M' + f(cx - 6) + ' ' + f(cy + 4) + 'V' + f(cy - 6) + 'Q' + f(cx) + ' ' + f(cy - 10) + ' ' + f(cx + 6) + ' ' + f(cy - 6) + 'V' + f(cy + 4) + 'Z" fill="' + T.open + '"/>' +
       (st !== 'ok' ? '<path d="M' + f(cx + 10) + ' ' + f(cy - 22) + 'l6 4l-3 3l5 3" stroke="' + p.lo + '" stroke-width="2" fill="none" stroke-linecap="round"/>' + cracks(cx - 14, cy - 2, 0.8) : '');
     s += (o.img ? '' : flagPole(cx, cy - 33, 20, sd, 1, false)) + '</g>';
+    // V9 (ADDENDUM 29 §3): the Ставка's ONE cannon, at the General — on a low raised emplacement beside the tent door, so the
+    // palisade's front stakes never hide it; it auto-fires like the towers (hqGunAt gives its muzzle)
+    if (o.gun !== false) s += hqGun(cx, cy, sd);
     // the whole ring when not split (the UI draws the front half as its own part, in front of the General)
     s += (part ? '' : stakes(0, 14, true)) + '</g>' +
       // the team banner on the tent's ridge and a flag on each side of the ring (they flutter: .tr8-pennant-cloth)
@@ -696,13 +756,16 @@
     return s + structBar(cx, sd === 'p2' ? cy + 30 : cy - 62, 52, o, sd) + '</g></g>';
   }
   /** structs(list, o) → '<svg viewBox>' the same box as field(): every structure of `list` ({ id, kind 'hq'|'tower', side, x, y,
-   *  hp, hpMax, down, img? }), the far ones first; o = { flash: { id: true }, img: { 'hq:p1': path, … } | fn(s) } */
+   *  hp, hpMax, down, img?, army?, gunner?, gun? }), the far ones first; o = { flash: { id: true }, img: { 'hq:p1': path, … } |
+   *  fn(s), army: 'tokugawa' | { p1, p2 } (the tower gunners' culture), gunner: false, gun: false } */
   function structs(list, o) {
     o = o || {};
     var L = (list || []).slice().sort(function (a, b) { return b.y - a.y; }), s = '';
     L.forEach(function (S) {
       var img = S.img || (typeof o.img === 'function' ? o.img(S) : o.img && o.img[S.id]) || null;
-      var so = { id: S.id, hp: S.hp, hpMax: S.hpMax, down: !!S.down, img: img, flash: !!(o.flash && o.flash[S.id]), part: o.part || null };
+      var army = S.army || (o.army && typeof o.army === 'object' ? o.army[sideOf(S.side)] : o.army) || null;
+      var so = { id: S.id, hp: S.hp, hpMax: S.hpMax, down: !!S.down, img: img, flash: !!(o.flash && o.flash[S.id]), part: o.part || null,
+        army: army, gunner: S.gunner === false || o.gunner === false ? false : undefined, gun: S.gun === false || o.gun === false ? false : undefined };
       s += S.kind === 'hq' ? hq(S.side, S.x, S.y, so) : tower(S.side, S.x, S.y, so);
     });
     var FWX = f(600 * AX), w = o.width != null ? o.width : '100%', h = o.height != null ? o.height : '100%';
@@ -1428,6 +1491,272 @@
     return svg(s, s, '0 0 ' + f(s) + ' ' + f(s), 'tr8-svg tr8-peek tr8-' + side, inner, ' aria-hidden="true" data-art="' + esc(artName(src)) + '"');
   }
 
+  /* ================================================================== V9 «Экономика и командование» (ADDENDUM 29 §2–3, 6–7)
+     The map areas (forest / village / rice field: FIELD '<g>'), the resource icons, the General's star, the lane lines and the
+     group-drop puff. Same look as the rest: flat fills, soft pre-blurred radial shadows, no outlines, no filters. The areas are
+     sized by engine units (o.r, or o.w × o.h) around (o.x, o.y), so they line up with the engine's own zones; the x extent
+     follows the field's horizontal stretch (AX), the drawings inside keep their proportions. */
+  /* a small seeded RNG (LCG) — the same id always draws the same clump */
+  function rng(seed) { var s = (seed >>> 0) || 1; return function () { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; }
+  /* an area's footprint in svg units: centre + half extents (o.w/o.h win over o.r) */
+  function areaBox(o, defR) {
+    var r = num(o.r, defR), hw = o.w != null ? num(o.w, 2 * r) / 2 : r, hh = o.h != null ? num(o.h, 2 * r) / 2 : r;
+    return { cx: XS(num(o.x, 300)), cy: Y(num(o.y, 500)), rx: Math.max(8, hw) * AX, ry: Math.max(8, hh) };
+  }
+  function ownerOf(o) { return o.owner === 'p1' || o.owner === 'p2' ? o.owner : null; }
+  /* the capture progress ring (V9 village / rice field; same timer as the forts): a faint track on the ground round the area and
+     an arc filling in the captor's colour from the top, clockwise. pathLength=100 keeps the dash exact on an ellipse. Drawn only
+     while 0 < o.capture ≤ 1. */
+  function capRing(cx, cy, rx, ry, cap, capSide) {
+    cap = clamp(num(cap, 0), 0, 1);
+    if (!(cap > 0)) return '';
+    var sd = capSide === 'p2' ? 'p2' : 'p1', d = 'M' + f(cx) + ' ' + f(cy - ry) + 'A' + f(rx) + ' ' + f(ry) + ' 0 1 1 ' + f(cx) + ' ' + f(cy + ry) + 'A' + f(rx) + ' ' + f(ry) + ' 0 1 1 ' + f(cx) + ' ' + f(cy - ry);
+    return '<g class="tr8-cap tr8-' + sd + '" data-cap="' + Math.round(cap * 100) + '" data-cap-side="' + sd + '" pointer-events="none">' +
+      '<path d="' + d + '" fill="none" stroke="' + INK + '" stroke-opacity=".22" stroke-width="7"/>' +
+      '<path d="' + d + '" fill="none" stroke="#FFFFFF" stroke-opacity=".38" stroke-width="3.4"/>' +
+      '<path d="' + d + '" pathLength="100" fill="none" stroke="' + pal(sd).c + '" stroke-width="4.4" stroke-linecap="round" stroke-dasharray="' + f(cap * 100) + ' 100" class="tr8-team-stroke tr8-cap-arc"/></g>';
+  }
+  /* the holder's pennant on a short pole (null = a bare pole with its gold knob: nobody holds it) */
+  function ownerFlag(x, y, owner, k) {
+    if (owner) return flagShape(x, y, owner, k, 'tr8-area-flag');
+    return '<g class="tr8-flag tr8-flag-none" transform="translate(' + f(x) + ' ' + f(y) + ') scale(' + k + ')"><path d="M0 0 V-30" stroke="' + T.pole + '" stroke-width="2.2" stroke-linecap="round"/>' +
+      '<circle cx="0" cy="-31" r="2.3" fill="' + GOLD.c + '"/></g>';
+  }
+
+  /* ------------------------------------------------------------------ FIELD: forest (fog of war, ADDENDUM 29 §2) */
+  var TREE = [['#4E8F3A', '#3B7330'], ['#5FA044', '#487F35'], ['#6FAE4E', '#558C3C']];
+  function forestCrowns(o, b) {
+    var h = hash(o.id == null ? (Math.round(num(o.x, 0)) + ':' + Math.round(num(o.y, 0))) : o.id), R = rng(h), n = 8 + h % 7, L = [];
+    var base = Math.sqrt(b.rx * b.ry / n) * 1.05;
+    for (var i = 0; i < n; i++) {
+      var rr = Math.sqrt((i + 0.5) / n) * 0.8, a = i * 2.39996 + (h % 628) / 100;
+      L.push({ x: b.cx + Math.cos(a) * rr * b.rx + (R() - 0.5) * base * 0.35, y: b.cy + base * 0.3 + Math.sin(a) * rr * b.ry + (R() - 0.5) * base * 0.25,
+        r: base * (0.82 + R() * 0.34), c: (h + i * 7 + Math.floor(R() * 3)) % 3 });
+    }
+    L.sort(function (p, q) { return p.y - q.y; });   // the far crowns first
+    return L;
+  }
+  function crown(c, trunk) {
+    var r = c.r, cy = c.y - r * 0.75, col = TREE[c.c];
+    return (trunk ? '<rect x="' + f(c.x - r * 0.13) + '" y="' + f(c.y) + '" width="' + f(r * 0.26) + '" height="' + f(r * 0.55) + '" rx="' + f(r * 0.1) + '" fill="' + T.woodSh + '" class="tr8-wood-sh"/>' : '') +
+      '<circle cx="' + f(c.x) + '" cy="' + f(cy + r * 0.1) + '" r="' + f(r) + '" fill="' + col[1] + '" class="tr8-tree' + c.c + '-sh"/>' +
+      '<circle cx="' + f(c.x - r * 0.06) + '" cy="' + f(cy - r * 0.04) + '" r="' + f(r * 0.9) + '" fill="' + col[0] + '" class="tr8-tree' + c.c + '"/>' +
+      '<circle cx="' + f(c.x - r * 0.32) + '" cy="' + f(cy - r * 0.34) + '" r="' + f(r * 0.4) + '" fill="#FFFFFF" opacity=".13"/>';
+  }
+  /** forestParts(o) → { ground, canopy }: the two layers of one forest (see forest()) */
+  function forestParts(o) {
+    o = o || {};
+    var b = areaBox(o, 70), L = forestCrowns(o, b), sh = uid('s'), id = esc(o.id == null ? '' : o.id), i;
+    var g = '<g class="tr8-forest" data-id="' + id + '"><defs>' + shadowDef(sh, INK, 0.3) + '</defs>' +
+      '<ellipse cx="' + f(b.cx) + '" cy="' + f(b.cy + b.ry * 0.12) + '" rx="' + f(b.rx * 1.12) + '" ry="' + f(b.ry * 0.98) + '" fill="url(#' + sh + ')"/>' +
+      '<path d="' + blob(b.cx, b.cy, b.rx * 0.98, b.ry * 0.92, hash(o.id) % 7) + '" fill="#5E9A45" opacity=".38" class="tr8-forest-floor"/>';
+    for (i = 0; i < L.length; i++) g += crown(L[i], true);
+    g += '</g>';
+    var a = clamp(num(o.canopy, 0.5), 0, 1), c = '<g class="tr8-forest-canopy" data-id="' + id + '" opacity="' + Math.round(a * 100) / 100 + '" pointer-events="none">';
+    for (i = 0; i < L.length; i++) c += crown(L[i], false);
+    return { ground: g, canopy: c + '</g>', crowns: L.length };
+  }
+  /** forest(o) → FIELD '<g>': a clump of 8–14 rounded tree crowns (three greens, laid out by a seed of o.id — the same forest
+   *  every match), on a soft shadow and a darker forest floor that marks the fog area. Sized by o.r (engine units, default 70)
+   *  or o.w × o.h, centred on (o.x, o.y). With o.canopy (0..1) it returns ONLY the translucent top layer (the same crowns, no
+   *  trunks / floor / shadow, opacity = o.canopy, pointer-events none) for the UI to lay OVER its own units inside the forest;
+   *  forestParts(o) gives both layers at once. */
+  function forest(o) {
+    o = o || {};
+    var P = forestParts(o);
+    return o.canopy != null && o.canopy !== false ? P.canopy : P.ground;
+  }
+
+  /* ------------------------------------------------------------------ FIELD: village (bread, ADDENDUM 29 §1–2) */
+  /* one hut, foot centre (x, y), scale k, per culture: jp = plaster + timber walls under a steep straw thatch; in = a round mud
+     hut under a conical thatch; cn = white walls, red posts, a grey-blue tiled roof with upturned eaves */
+  function hut(x, y, k, cu, flipped) {
+    var w = 30 * k, hw = w / 2, wh = 13 * k, top = y - wh, s = '<g class="tr8-hut tr8-hut-' + cu + '">';
+    s += '<ellipse cx="' + f(x + 2 * k) + '" cy="' + f(y + 1.2 * k) + '" rx="' + f(hw + 4 * k) + '" ry="' + f(4 * k) + '" fill="' + INK + '" opacity=".2"/>';
+    if (cu === 'in') {
+      s += '<path d="M' + f(x - hw) + ' ' + f(y) + 'V' + f(top + 3 * k) + 'Q' + f(x) + ' ' + f(top - 1 * k) + ' ' + f(x + hw) + ' ' + f(top + 3 * k) + 'V' + f(y) + 'Q' + f(x) + ' ' + f(y + 3 * k) + ' ' + f(x - hw) + ' ' + f(y) + 'Z" fill="#D9A86A" class="tr8-hut-wall"/>' +
+        '<path d="M' + f(x + hw * 0.3) + ' ' + f(top + 1 * k) + 'Q' + f(x + hw * 0.8) + ' ' + f(top + 1.5 * k) + ' ' + f(x + hw) + ' ' + f(top + 3 * k) + 'V' + f(y) + 'Q' + f(x + hw * 0.7) + ' ' + f(y + 1.8 * k) + ' ' + f(x + hw * 0.3) + ' ' + f(y + 2.4 * k) + 'Z" fill="#B9874E" class="tr8-hut-wall-sh"/>' +
+        '<path d="M' + f(x - 3.4 * k) + ' ' + f(y + 2 * k) + 'V' + f(y - 6 * k) + 'Q' + f(x) + ' ' + f(y - 9.5 * k) + ' ' + f(x + 3.4 * k) + ' ' + f(y - 6 * k) + 'V' + f(y + 2 * k) + 'Z" fill="' + T.open + '" class="tr8-open"/>' +
+        '<path d="M' + f(x - hw - 4 * k) + ' ' + f(top + 4 * k) + 'Q' + f(x) + ' ' + f(top + 8 * k) + ' ' + f(x + hw + 4 * k) + ' ' + f(top + 4 * k) + 'L' + f(x) + ' ' + f(top - 17 * k) + 'Z" fill="#C79A55" class="tr8-thatch"/>' +
+        '<path d="M' + f(x) + ' ' + f(top + 6 * k) + 'Q' + f(x + hw * 0.6) + ' ' + f(top + 5.6 * k) + ' ' + f(x + hw + 4 * k) + ' ' + f(top + 4 * k) + 'L' + f(x) + ' ' + f(top - 17 * k) + 'Z" fill="#A27B3F" class="tr8-thatch-sh"/>' +
+        '<path d="M' + f(x - 1.5 * k) + ' ' + f(top - 15 * k) + 'l1.5 -3l1.5 3" fill="#7E5E2E"/>';
+      return s + '</g>';
+    }
+    var wall = cu === 'cn' ? '#F1EADB' : '#EFE3C8', wallSh = cu === 'cn' ? '#D3C9B4' : '#D6C6A2';
+    s += '<rect x="' + f(x - hw) + '" y="' + f(top) + '" width="' + f(w) + '" height="' + f(wh) + '" fill="' + wall + '" class="tr8-hut-wall"/>' +
+      '<rect x="' + f(x + hw * 0.35) + '" y="' + f(top) + '" width="' + f(hw * 0.65) + '" height="' + f(wh) + '" fill="' + wallSh + '" class="tr8-hut-wall-sh"/>';
+    var door = flipped ? x + hw * 0.45 : x - hw * 0.45;
+    if (cu === 'cn') {
+      s += '<rect x="' + f(x - hw) + '" y="' + f(top) + '" width="' + f(2.4 * k) + '" height="' + f(wh) + '" fill="#B5452F"/><rect x="' + f(x + hw - 2.4 * k) + '" y="' + f(top) + '" width="' + f(2.4 * k) + '" height="' + f(wh) + '" fill="#8E3424"/>' +
+        '<rect x="' + f(door - 3.2 * k) + '" y="' + f(y - 9 * k) + '" width="' + f(6.4 * k) + '" height="' + f(9 * k) + '" fill="' + T.open + '" class="tr8-open"/>' +
+        // the tiled roof: a low hip with upturned eave tips, a dark ridge
+        '<path d="M' + f(x - hw - 6 * k) + ' ' + f(top - 3 * k) + 'Q' + f(x - hw - 1 * k) + ' ' + f(top + 1.5 * k) + ' ' + f(x - hw + 3 * k) + ' ' + f(top + 1 * k) + 'H' + f(x + hw - 3 * k) +
+          'Q' + f(x + hw + 1 * k) + ' ' + f(top + 1.5 * k) + ' ' + f(x + hw + 6 * k) + ' ' + f(top - 3 * k) + 'L' + f(x + hw - 4 * k) + ' ' + f(top - 11 * k) + 'H' + f(x - hw + 4 * k) + 'Z" fill="#5E6E82" class="tr8-tile"/>' +
+        '<path d="M' + f(x + 2 * k) + ' ' + f(top + 1 * k) + 'H' + f(x + hw - 3 * k) + 'Q' + f(x + hw + 1 * k) + ' ' + f(top + 1.5 * k) + ' ' + f(x + hw + 6 * k) + ' ' + f(top - 3 * k) + 'L' + f(x + hw - 4 * k) + ' ' + f(top - 11 * k) + 'H' + f(x + 2 * k) + 'Z" fill="#47546A" class="tr8-tile-sh"/>' +
+        '<path d="M' + f(x - hw + 3 * k) + ' ' + f(top - 11.5 * k) + 'H' + f(x + hw - 3 * k) + '" stroke="#36404F" stroke-width="' + f(2.4 * k) + '" stroke-linecap="round"/>';
+      return s + '</g>';
+    }
+    // jp: dark timber posts + a band, a steep thatched gable, a dark ridge cap
+    s += '<path d="M' + f(x - hw + 1) + ' ' + f(top) + 'V' + f(y) + 'M' + f(x + hw - 1) + ' ' + f(top) + 'V' + f(y) + 'M' + f(x - hw) + ' ' + f(top + wh * 0.42) + 'H' + f(x + hw) + '" stroke="#6B4A2E" stroke-width="' + f(1.8 * k) + '"/>' +
+      '<rect x="' + f(door - 3.4 * k) + '" y="' + f(y - 8.5 * k) + '" width="' + f(6.8 * k) + '" height="' + f(8.5 * k) + '" fill="' + T.open + '" class="tr8-open"/>' +
+      '<path d="M' + f(x - hw - 5 * k) + ' ' + f(top + 2 * k) + 'L' + f(x - hw * 0.45) + ' ' + f(top - 15 * k) + 'H' + f(x + hw * 0.45) + 'L' + f(x + hw + 5 * k) + ' ' + f(top + 2 * k) + 'Z" fill="#C9A35A" class="tr8-thatch"/>' +
+      '<path d="M' + f(x + 1 * k) + ' ' + f(top + 2 * k) + 'V' + f(top - 15 * k) + 'H' + f(x + hw * 0.45) + 'L' + f(x + hw + 5 * k) + ' ' + f(top + 2 * k) + 'Z" fill="#A88443" class="tr8-thatch-sh"/>' +
+      '<path d="M' + f(x - hw * 0.45 - 1 * k) + ' ' + f(top - 15.5 * k) + 'H' + f(x + hw * 0.45 + 1 * k) + '" stroke="#5E4628" stroke-width="' + f(3 * k) + '" stroke-linecap="round"/>' +
+      '<path d="M' + f(x - hw - 3 * k) + ' ' + f(top + 0.4 * k) + 'H' + f(x + hw + 3 * k) + '" stroke="#FFFFFF" stroke-opacity=".2" stroke-width="' + f(1.2 * k) + '"/>';
+    return s + '</g>';
+  }
+  /* the village well: a stone ring, dark water, a little roofed frame with a bucket */
+  function well(x, y, k) {
+    return '<g class="tr8-well"><ellipse cx="' + f(x + 1 * k) + '" cy="' + f(y + 1.5 * k) + '" rx="' + f(11 * k) + '" ry="' + f(3.6 * k) + '" fill="' + INK + '" opacity=".2"/>' +
+      '<path d="M' + f(x - 8 * k) + ' ' + f(y - 6 * k) + 'V' + f(y) + 'A' + f(8 * k) + ' ' + f(3 * k) + ' 0 0 0 ' + f(x + 8 * k) + ' ' + f(y) + 'V' + f(y - 6 * k) + 'Z" fill="' + T.stone + '" class="tr8-stone"/>' +
+      '<path d="M' + f(x + 2 * k) + ' ' + f(y - 6 * k) + 'V' + f(y + 2.9 * k) + 'A' + f(8 * k) + ' ' + f(3 * k) + ' 0 0 0 ' + f(x + 8 * k) + ' ' + f(y) + 'V' + f(y - 6 * k) + 'Z" fill="' + T.stoneSh + '" class="tr8-stone-sh"/>' +
+      '<ellipse cx="' + f(x) + '" cy="' + f(y - 6 * k) + '" rx="' + f(8 * k) + '" ry="' + f(3 * k) + '" fill="' + T.stoneTop + '" class="tr8-stone-top"/>' +
+      '<ellipse cx="' + f(x) + '" cy="' + f(y - 6 * k) + '" rx="' + f(5.6 * k) + '" ry="' + f(1.9 * k) + '" fill="#2E4A5C" class="tr8-water-dk"/>' +
+      '<path d="M' + f(x - 7 * k) + ' ' + f(y - 6 * k) + 'V' + f(y - 19 * k) + 'M' + f(x + 7 * k) + ' ' + f(y - 6 * k) + 'V' + f(y - 19 * k) + '" stroke="' + T.woodDk + '" stroke-width="' + f(1.8 * k) + '" stroke-linecap="round"/>' +
+      '<path d="M' + f(x - 10 * k) + ' ' + f(y - 17 * k) + 'L' + f(x) + ' ' + f(y - 24 * k) + 'L' + f(x + 10 * k) + ' ' + f(y - 17 * k) + 'Z" fill="' + T.roof + '" class="tr8-roof"/>' +
+      '<path d="M' + f(x) + ' ' + f(y - 17 * k) + 'V' + f(y - 24 * k) + 'L' + f(x + 10 * k) + ' ' + f(y - 17 * k) + 'Z" fill="' + T.roofSh + '" class="tr8-roof-sh"/>' +
+      '<path d="M' + f(x) + ' ' + f(y - 17 * k) + 'V' + f(y - 11 * k) + '" stroke="' + T.pole + '" stroke-width="' + f(0.8 * k) + '"/>' +
+      '<path d="M' + f(x - 2.4 * k) + ' ' + f(y - 11 * k) + 'h' + f(4.8 * k) + 'l' + f(-0.6 * k) + ' ' + f(3.6 * k) + 'h' + f(-3.6 * k) + 'Z" fill="' + T.wood + '" class="tr8-wood"/></g>';
+  }
+  /** village(o) → FIELD '<g>': 3–4 small huts round a well on a trodden patch, drawn in the army's flavour (o.army 'jp' | 'in' |
+   *  'cn', or a roster army id; default jp), the holder's pennant by the well (o.owner 'p1' | 'p2' | null = a bare pole) and the
+   *  capture ring while o.capture (0..1) runs in o.capSide's colour. Sized by o.r (engine units, default 55) at (o.x, o.y);
+   *  o.huts = 3 | 4 forces the count (else seeded by o.id). */
+  function village(o) {
+    o = o || {};
+    var b = areaBox(o, 55), cu = cultureOf(o.army), own = ownerOf(o), k = clamp(Math.min(b.rx / AX, b.ry) / 55, 0.5, 2.2);
+    var kx = clamp(b.rx / 55, 0.5, 3), ky = clamp(b.ry / 55, 0.5, 3);
+    var nH = o.huts === 3 || o.huts === 4 ? o.huts : 3 + hash(o.id || 'village') % 2, sh = uid('s');
+    var spots = [[-27, -16], [25, -19], [-31, 17], [29, 15]], L = [];
+    for (var i = 0; i < nH; i++) L.push({ x: b.cx + spots[i][0] * kx, y: b.cy + spots[i][1] * ky, i: i });
+    L.push({ x: b.cx + 2 * k, y: b.cy + 4 * k, well: true });
+    L.sort(function (p, q) { return p.y - q.y; });
+    var s = '<g class="tr8-village tr8-village-' + cu + ' tr8-own-' + (own || 'none') + '" data-id="' + esc(o.id == null ? '' : o.id) + '" data-owner="' + (own || '') + '" data-huts="' + nH + '">' +
+      '<defs>' + shadowDef(sh, own ? pal(own).sh : INK, 0.2) + '</defs>' +
+      '<ellipse cx="' + f(b.cx) + '" cy="' + f(b.cy + 4 * k) + '" rx="' + f(b.rx * 1.05) + '" ry="' + f(b.ry * 0.78) + '" fill="url(#' + sh + ')"/>' +
+      '<path d="' + blob(b.cx, b.cy + 2 * k, b.rx * 0.82, b.ry * 0.6, hash(o.id) % 5 + 1) + '" fill="' + T.sand + '" opacity=".55" class="tr8-sand"/>';
+    L.forEach(function (q) { s += q.well ? well(q.x, q.y, k * 0.95) : hut(q.x, q.y, k, cu, q.x > b.cx); });
+    s += ownerFlag(b.cx + 14 * k, b.cy + 6 * k, own, 0.62 * k);
+    return s + capRing(b.cx, b.cy + 4 * k, b.rx * 1.1, b.ry * 0.82, o.capture, o.capSide) + '</g>';
+  }
+
+  /* ------------------------------------------------------------------ FIELD: rice field (rice, ADDENDUM 29 §1–2) */
+  function scarecrow(x, y, k) {
+    return '<g class="tr8-scarecrow"><ellipse cx="' + f(x + 1 * k) + '" cy="' + f(y + 0.8 * k) + '" rx="' + f(5 * k) + '" ry="' + f(1.6 * k) + '" fill="' + INK + '" opacity=".22"/>' +
+      '<path d="M' + f(x) + ' ' + f(y) + 'V' + f(y - 21 * k) + 'M' + f(x - 8 * k) + ' ' + f(y - 15 * k) + 'H' + f(x + 8 * k) + '" stroke="' + T.woodDk + '" stroke-width="' + f(1.6 * k) + '" stroke-linecap="round"/>' +
+      '<path d="M' + f(x - 5 * k) + ' ' + f(y - 16.5 * k) + 'H' + f(x + 5 * k) + 'L' + f(x + 4 * k) + ' ' + f(y - 8 * k) + 'H' + f(x - 4 * k) + 'Z" fill="#B5683A"/>' +
+      '<path d="M' + f(x + 0.5 * k) + ' ' + f(y - 16.5 * k) + 'H' + f(x + 5 * k) + 'L' + f(x + 4 * k) + ' ' + f(y - 8 * k) + 'H' + f(x + 0.5 * k) + 'Z" fill="#8E4F2A"/>' +
+      '<path d="M' + f(x - 8.5 * k) + ' ' + f(y - 15 * k) + 'l' + f(-1.6 * k) + ' ' + f(2 * k) + 'M' + f(x + 8.5 * k) + ' ' + f(y - 15 * k) + 'l' + f(1.6 * k) + ' ' + f(2 * k) + '" stroke="#D9B860" stroke-width="' + f(1.2 * k) + '" stroke-linecap="round"/>' +
+      '<circle cx="' + f(x) + '" cy="' + f(y - 19.5 * k) + '" r="' + f(2.6 * k) + '" fill="#E9D7A8"/>' +
+      '<ellipse cx="' + f(x) + '" cy="' + f(y - 20.6 * k) + '" rx="' + f(6 * k) + '" ry="' + f(1.6 * k) + '" fill="#D9B860" class="tr8-straw"/>' +
+      '<path d="M' + f(x - 3.4 * k) + ' ' + f(y - 20.8 * k) + 'L' + f(x) + ' ' + f(y - 25 * k) + 'L' + f(x + 3.4 * k) + ' ' + f(y - 20.8 * k) + 'Z" fill="#C9A44E" class="tr8-straw-sh"/></g>';
+  }
+  /** rice(o) → FIELD '<g>': a rice paddy — 3–4 terraced water-green beds stepping down the slope, each with an earth bank and
+   *  rows of sprouts, a tiny scarecrow; the holder's pennant (o.owner) and the capture ring (o.capture 0..1, o.capSide) as
+   *  village(). Sized by o.w × o.h (engine units, default 120 × 90) or o.r, at (o.x, o.y); o.beds = 3 | 4 forces the count. */
+  function rice(o) {
+    o = o || {};
+    var b = areaBox(o.w == null && o.h == null && o.r == null ? Object.assign({}, o, { w: 120, h: 90 }) : o, 50), own = ownerOf(o);
+    var n = o.beds === 3 || o.beds === 4 ? o.beds : 3 + hash(o.id || 'rice') % 2, R = rng(hash(o.id || 'rice') + 3), sh = uid('s');
+    var k = clamp(b.ry / 45, 0.5, 2.2), x0 = b.cx - b.rx, W = b.rx * 2, y0 = b.cy - b.ry, H = b.ry * 2, bh = H / n;
+    var s = '<g class="tr8-rice tr8-own-' + (own || 'none') + '" data-id="' + esc(o.id == null ? '' : o.id) + '" data-owner="' + (own || '') + '" data-beds="' + n + '">' +
+      '<defs>' + shadowDef(sh, own ? pal(own).sh : INK, 0.2) + '</defs>' +
+      '<ellipse cx="' + f(b.cx) + '" cy="' + f(b.cy + bh * 0.2) + '" rx="' + f(b.rx * 1.18) + '" ry="' + f(b.ry * 1.05) + '" fill="url(#' + sh + ')"/>';
+    for (var i = 0; i < n; i++) {
+      var ins = (R() - 0.5) * W * 0.08, bx = x0 + W * 0.03 * (i % 2 ? 1 : -1) + ins * 0.5, bw = W * (0.94 + R() * 0.06), by = y0 + i * bh, bank = Math.max(3, 3.4 * k), wh = bh - bank;
+      s += '<g class="tr8-paddy">' +
+        '<rect x="' + f(bx) + '" y="' + f(by) + '" width="' + f(bw) + '" height="' + f(bh) + '" rx="' + f(Math.min(6 * k, bh / 3)) + '" fill="#9C7A4C" class="tr8-bank"/>' +
+        '<rect x="' + f(bx + 1.6 * k) + '" y="' + f(by + 1.2 * k) + '" width="' + f(bw - 3.2 * k) + '" height="' + f(wh - 1.2 * k) + '" rx="' + f(Math.min(5 * k, wh / 3)) + '" fill="#86C29A" class="tr8-paddy-water"/>' +
+        '<rect x="' + f(bx + 1.6 * k) + '" y="' + f(by + 1.2 * k) + '" width="' + f(bw - 3.2 * k) + '" height="' + f(Math.max(1.5, wh * 0.28)) + '" rx="' + f(Math.min(4 * k, wh / 4)) + '" fill="#6FAE86" opacity=".6" class="tr8-paddy-deep"/>' +
+        '<path d="M' + f(bx + bw * 0.12) + ' ' + f(by + wh * 0.62) + 'h' + f(bw * 0.22) + 'M' + f(bx + bw * 0.58) + ' ' + f(by + wh * 0.5) + 'h' + f(bw * 0.16) + '" stroke="#FFFFFF" stroke-opacity=".32" stroke-width="' + f(1.3 * k) + '" stroke-linecap="round"/>';
+      // the sprouts: two rows of small tufts across the bed (one path per bed: cheap)
+      var d = '', step = Math.max(6, 8.5 * k), rows = wh > 14 * k ? 2 : 1;
+      for (var r = 0; r < rows; r++) {
+        var ry = by + 1.2 * k + (wh - 1.2 * k) * (rows === 2 ? (r ? 0.82 : 0.46) : 0.7), off = r ? step / 2 : 0;
+        for (var x = bx + 5 * k + off; x < bx + bw - 4 * k; x += step) d += 'M' + f(x) + ' ' + f(ry) + 'l' + f(-1.5 * k) + ' ' + f(-3.6 * k) + 'M' + f(x) + ' ' + f(ry) + 'v' + f(-4.6 * k) + 'M' + f(x) + ' ' + f(ry) + 'l' + f(1.5 * k) + ' ' + f(-3.6 * k);
+      }
+      s += '<path d="' + d + '" stroke="#3E8E3A" stroke-width="' + f(1.3 * k) + '" stroke-linecap="round" fill="none" class="tr8-sprout"/></g>';
+    }
+    s += scarecrow(x0 + W * 0.86, y0 + bh * 0.72, k) + ownerFlag(x0 + W * 0.06, y0 + bh * 0.62, own, 0.62 * k);
+    return s + capRing(b.cx, b.cy, b.rx * 1.14, b.ry * 1.1, o.capture, o.capSide) + '</g>';
+  }
+
+  /** laneLines(o) → FIELD '<g>': two faint dashed vertical lines splitting the field into thirds (x = 200 and 400). o = { y0, y1
+   *  (engine, default 0..1000), opacity (default .16) } */
+  function laneLines(o) {
+    o = o || {};
+    var a = Y(num(o.y0, 0)), b = Y(num(o.y1, 1000)), op = clamp(num(o.opacity, 0.16), 0, 1), s = '<g class="tr8-lanes" pointer-events="none">';
+    [200, 400].forEach(function (x) {
+      s += '<path d="M' + f(XS(x)) + ' ' + f(a) + 'V' + f(b) + '" stroke="#FFFFFF" stroke-opacity="' + op + '" stroke-width="2.2" stroke-dasharray="16 14" stroke-linecap="round" class="tr8-lane-line" data-x="' + x + '"/>';
+    });
+    return s + '</g>';
+  }
+
+  /* ------------------------------------------------------------------ PIXEL: resources, the General's star, the drop puff */
+  var RES_ICON = {
+    gold: function () {
+      var d = function (y, face) { return '<ellipse cx="12" cy="' + (y + 1.6) + '" rx="8" ry="3" fill="' + GOLD.dk + '"/><rect x="4" y="' + y + '" width="16" height="1.6" fill="' + GOLD.dk + '"/>' +
+        '<ellipse cx="12" cy="' + y + '" rx="8" ry="3" fill="' + (face ? GOLD.c : GOLD.lo) + '"/>'; };
+      return '<ellipse cx="12" cy="21" rx="9" ry="2" fill="' + INK + '" opacity=".25"/>' + d(17.4, false) + d(13.6, false) + d(9.8, false) + d(6, true) +
+        '<ellipse cx="12" cy="6" rx="4.6" ry="1.5" fill="' + GOLD.lo + '" opacity=".55"/><path d="M6.6 5.2 Q9 3.6 12 3.6" stroke="' + GOLD.hi + '" stroke-width="1.3" fill="none" stroke-linecap="round"/>' +
+        '<path d="M4.6 12.6 V15.6 M4.6 8.8 V11.8" stroke="' + GOLD.hi + '" stroke-opacity=".7" stroke-width="1" stroke-linecap="round"/>';
+    },
+    bread: function () {
+      return '<ellipse cx="12" cy="20.4" rx="10" ry="2" fill="' + INK + '" opacity=".25"/>' +
+        '<path d="M2.4 17.6 Q2 7 12 6.2 Q22 7 21.6 17.6 Q12 20.6 2.4 17.6 Z" fill="#C9822F"/>' +
+        '<path d="M2.4 17.6 Q2.2 14.6 3 13 Q12 16.4 21 13 Q21.8 14.6 21.6 17.6 Q12 20.6 2.4 17.6 Z" fill="#9E5E22"/>' +
+        '<path d="M5 12 Q5.6 8.2 12 7.6 Q17.6 8 18.6 11 Q12 9.4 5 12 Z" fill="#E9B062" opacity=".9"/>' +
+        '<path d="M7.6 9.6 l2 3.4 M11.4 8.8 l2 3.6 M15.2 9.4 l1.8 3.2" stroke="#F7DDB0" stroke-width="1.5" stroke-linecap="round"/>';
+    },
+    rice: function () {
+      return '<ellipse cx="12" cy="21" rx="8.5" ry="1.8" fill="' + INK + '" opacity=".25"/>' +
+        '<path d="M4 11.5 Q4.6 4.6 12 4.4 Q19.4 4.6 20 11.5 Z" fill="#FFFDF5"/>' +
+        '<path d="M12 4.4 Q19.4 4.6 20 11.5 H14 Q15 7 12 4.4 Z" fill="#E6DFCB"/>' +
+        '<ellipse cx="9" cy="7.6" rx="1.1" ry=".6" fill="#E3DAC2"/><ellipse cx="12.4" cy="6.4" rx="1.1" ry=".6" fill="#E3DAC2"/><ellipse cx="15" cy="8.6" rx="1.1" ry=".6" fill="#D6CDB4"/><ellipse cx="7.4" cy="10" rx="1.1" ry=".6" fill="#E3DAC2"/>' +
+        '<path d="M2.6 11.2 H21.4 Q21 18.6 12 19.6 Q3 18.6 2.6 11.2 Z" fill="#3D6FB6"/>' +
+        '<path d="M12 11.2 H21.4 Q21 18.6 12 19.6 Z" fill="#2C5490"/>' +
+        '<path d="M3.2 13.4 H20.8" stroke="#FFFFFF" stroke-opacity=".75" stroke-width="1.4"/>' +
+        '<path d="M9 19.4 H15 V20.6 H9 Z" fill="#2C5490"/>';
+    }
+  };
+  /** resIcon(kind, size) → PIXEL '<svg>' a resource icon readable at 16–24 px: 'gold' (a coin stack), 'bread' (a round loaf),
+   *  'rice' (a bowl of rice). size = px (default 20); an unknown kind draws gold. */
+  function resIcon(kind, size) {
+    var k = RES_ICON[kind] ? kind : 'gold', s = num(size, 20);
+    return svg(s, s, '0 0 24 24', 'tr8-svg tr8-res tr8-res--' + k, RES_ICON[k](), ' data-res="' + k + '" aria-hidden="true"');
+  }
+  /** starBadge(size) → PIXEL '<svg>' the gold General's star that sits above a figure's head (merge: the group's General).
+   *  size = px (default 18). */
+  function starBadge(size) {
+    var s = num(size, 18), pts = [], i, cx = 12, cy = 12.4;
+    for (i = 0; i < 10; i++) { var a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 4.5 : 10.4; pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); }
+    var P = function (dy) { return 'M' + pts.map(function (p) { return f(p[0]) + ' ' + f(p[1] + dy); }).join('L') + 'Z'; };
+    // the lower-right facets in a deeper gold (centre → points 2..6): a cut-gem read with no outline
+    var facet = 'M' + f(cx) + ' ' + f(cy) + 'L' + [2, 3, 4, 5, 6].map(function (j) { return f(pts[j][0]) + ' ' + f(pts[j][1]); }).join('L') + 'Z';
+    var inner = '<path d="' + P(1.6) + '" fill="' + GOLD.ink + '" opacity=".55"/>' +
+      '<path d="' + P(0) + '" fill="' + GOLD.c + '"/>' +
+      '<path d="' + facet + '" fill="' + GOLD.lo + '" opacity=".85"/>' +
+      '<path d="M' + f(cx) + ' ' + f(cy) + 'L' + f(pts[9][0]) + ' ' + f(pts[9][1]) + 'L' + f(pts[0][0]) + ' ' + f(pts[0][1]) + 'Z" fill="' + GOLD.hi + '" opacity=".9"/>' +
+      '<circle cx="' + f(cx - 1.4) + '" cy="' + f(cy - 3.4) + '" r="1.1" fill="#FFFFFF" opacity=".9"/>';
+    return svg(s, s, '0 0 24 24', 'tr8-svg tr8-star', inner, ' aria-hidden="true"');
+  }
+  /** whoosh(size) → PIXEL '<svg>' the group-drop landing puff: a flat ring of dust puffs on the ground round the drop point (the
+   *  ground point is the box centre, (32, 40) of 64), a faint dust disc and a few rising speed streaks. A static frame — the UI
+   *  animates it (scale / fade; css .tr8-whoosh.is-run does one cheap pass). size = px (default 64). */
+  function whoosh(size) {
+    var s = num(size, 64), cx = 32, cy = 40, rx = 25, ry = 8.5, n = 12, back = '', front = '', i;
+    for (i = 0; i < n; i++) {
+      var a = i / n * Math.PI * 2, x = cx + Math.cos(a) * rx, y = cy + Math.sin(a) * ry, near = Math.sin(a) > 0, r = (near ? 5.6 : 4.2) + (i % 3) * 0.6;
+      var c = '<circle cx="' + f(x) + '" cy="' + f(y - r * 0.35) + '" r="' + f(r) + '" fill="' + (near ? '#F2EAD6' : '#E4D8BC') + '" opacity="' + (near ? '.92' : '.7') + '" class="tr8-dust' + (near ? '' : ' is-far') + '"/>';
+      if (near) front += c; else back += c;
+    }
+    var inner = '<ellipse cx="' + cx + '" cy="' + cy + '" rx="' + rx + '" ry="' + ry + '" fill="#E6D8B4" opacity=".35" class="tr8-dust-disc"/>' +
+      '<g class="tr8-whoosh-ring">' + back +
+      '<path d="M18 30 v-9 M27 26 v-12 M37 26 v-12 M46 30 v-9" stroke="#FFFFFF" stroke-opacity=".6" stroke-width="2" stroke-linecap="round" class="tr8-streak"/>' +
+      front + '</g>';
+    return svg(s, s, '0 0 64 64', 'tr8-svg tr8-whoosh', inner, ' aria-hidden="true"');
+  }
+
   /* ------------------------------------------------------------------ helpers for the UI */
   function setBase(b) { base = b == null ? '' : String(b); return base; }
   function getBase() { return base; }
@@ -1451,6 +1780,9 @@
     token: token, tokenParts: tokenParts, guard: guard, figure: figure, cart: cartArt, cannon: cannonArt, horse: horseArt, goldChip: goldChip, sack: sack, chest: chest, pile: pile,
     ring: ring, badge: badge, cursor: cursor, coinFly: coinFly, stamp: stamp, banner: banner, shopIcon: shopIcon, buyTile: buyTile, portrait: portrait, peek: peek, winGeom: winGeom,
     flankIcon: flankIcon, FLANK_ICON: FLANK_ICON,
+    // V9 «Экономика и командование» (ADDENDUM 29): the map areas (FIELD), resource / star / drop-puff icons (PIXEL), lane lines
+    forest: forest, forestParts: forestParts, village: village, rice: rice, laneLines: laneLines, resIcon: resIcon, starBadge: starBadge, whoosh: whoosh,
+    hqGunAt: hqGunAt, towerGunAt: towerGunAt,
     // helpers
     artFor: artFor, unitArt: unitArt, riderArt: riderArt, footArt: footArt, campSpot: campSpot, culture: cultureOf, setBase: setBase, getBase: getBase, el: el, toPx: toPx, Y: Y, setAspect: setAspect, aspect: function () { return AX; }, accColor: accColor, goldLevel: goldLevel
   };

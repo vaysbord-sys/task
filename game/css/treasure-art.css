@@ -103,6 +103,30 @@
 .tr8-banner{ animation:tr8-drop 420ms var(--ease-spring,cubic-bezier(.34,1.56,.64,1)) 1 both; }
 .tr8-camp.is-cracked .tr8-cracks{ animation:tr8-shake 500ms ease-out 1; transform-box:fill-box; transform-origin:center; }
 
+/* ---- V9 «Экономика и командование» (ADDENDUM 29): forest / village / rice field, capture ring, lane lines, drop puff */
+.tr8-p1 .tr8-team-stroke, .tr8-p2 .tr8-team-stroke{ stroke:var(--tr8-team); }
+.tr8-forest-canopy, .tr8-lanes, .tr8-cap{ pointer-events:none; }
+.tr8-cap-arc{ transition:stroke-dasharray 200ms linear; }
+.tr8-whoosh{ pointer-events:none; }
+.tr8-whoosh .tr8-whoosh-ring, .tr8-whoosh .tr8-dust-disc{ transform-box:fill-box; transform-origin:50% 70%; }
+.tr8-whoosh.is-run .tr8-whoosh-ring{ animation:tr8-whoosh 560ms var(--ease-out,ease-out) 1 forwards; }
+.tr8-whoosh.is-run .tr8-dust-disc{ animation:tr8-puff 560ms ease-out 1 forwards; }
+.tr8-dusk .tr8-tree0, [data-theme="dark"] .tr8-tree0{ fill:#3B7036; } .tr8-dusk .tr8-tree0-sh, [data-theme="dark"] .tr8-tree0-sh{ fill:#2C5729; }
+.tr8-dusk .tr8-tree1, [data-theme="dark"] .tr8-tree1{ fill:#467E3D; } .tr8-dusk .tr8-tree1-sh, [data-theme="dark"] .tr8-tree1-sh{ fill:#35632F; }
+.tr8-dusk .tr8-tree2, [data-theme="dark"] .tr8-tree2{ fill:#538B46; } .tr8-dusk .tr8-tree2-sh, [data-theme="dark"] .tr8-tree2-sh{ fill:#3F6E36; }
+.tr8-dusk .tr8-forest-floor, [data-theme="dark"] .tr8-forest-floor{ fill:#2F5A2C; }
+.tr8-dusk .tr8-hut-wall, [data-theme="dark"] .tr8-hut-wall{ fill:#D6CCB6; } .tr8-dusk .tr8-hut-wall-sh, [data-theme="dark"] .tr8-hut-wall-sh{ fill:#B3A68A; }
+.tr8-dusk .tr8-thatch, [data-theme="dark"] .tr8-thatch{ fill:#A98A4E; } .tr8-dusk .tr8-thatch-sh, [data-theme="dark"] .tr8-thatch-sh{ fill:#8A6E3A; }
+.tr8-dusk .tr8-tile, [data-theme="dark"] .tr8-tile{ fill:#4D5A6C; } .tr8-dusk .tr8-tile-sh, [data-theme="dark"] .tr8-tile-sh{ fill:#3A4456; }
+.tr8-dusk .tr8-paddy-water, [data-theme="dark"] .tr8-paddy-water{ fill:#5E9C7C; } .tr8-dusk .tr8-bank, [data-theme="dark"] .tr8-bank{ fill:#7A5F3C; }
+.tr8-dusk .tr8-sprout, [data-theme="dark"] .tr8-sprout{ stroke:#2F7232; }
+.tr8-dusk .tr8-lane-line, [data-theme="dark"] .tr8-lane-line{ stroke-opacity:.1; }
+@media (prefers-color-scheme: dark){
+  .tr8-theme-auto .tr8-tree0{ fill:#3B7036; } .tr8-theme-auto .tr8-tree1{ fill:#467E3D; } .tr8-theme-auto .tr8-tree2{ fill:#538B46; }
+  .tr8-theme-auto .tr8-paddy-water{ fill:#5E9C7C; } .tr8-theme-auto .tr8-lane-line{ stroke-opacity:.1; }
+}
+@keyframes tr8-whoosh{ 0%{ opacity:0; transform:scale(.45); } 30%{ opacity:1; } 100%{ opacity:0; transform:scale(1.25); } }
+
 @keyframes tr8-float{ 0%,100%{ transform:translateY(-5px) scale(1.08); } 50%{ transform:translateY(-7px) scale(1.08); } }
 @keyframes tr8-breath{ 0%,100%{ transform:translateY(0) scale(1); } 50%{ transform:translateY(-.6px) scale(1.014); } }
 @keyframes tr8-pulse{ 0%,100%{ opacity:1; transform:scale(1); } 50%{ opacity:.7; transform:scale(1.1); } }
