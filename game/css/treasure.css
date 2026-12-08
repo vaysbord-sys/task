@@ -895,3 +895,17 @@ html[data-motion="reduced"] .cc-layer.tr-cc-top .sheet{ transform:none; }
 .tr8:not(.desk) .tr-gsay{ top:calc(100% + 8px); }
 .tr-gen-face{ z-index:6; }
 .tr-gen-face .tr-pts, .tr-gen-face .tr-morale{ z-index:1; }   /* over the mourning band */
+
+/* ADDENDUM 27 STAGE B: the Ставка + the cannon towers (their own layer over the ground, under the figures); a hit flash; the
+   tower's own cannonball; the overtime clock */
+.tr-structs{ position:absolute; inset:0; pointer-events:none; z-index:1; }
+.tr-structs > svg{ position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
+.tr8-struct{ transition:filter 140ms ease-out; }
+.tr8-struct.is-flash{ filter:brightness(1.7) saturate(.6); }
+.tr8-struct.is-flash .tr8-st-body{ animation:tr8-st-jolt 260ms ease-out 1; transform-box:fill-box; transform-origin:50% 100%; }
+@keyframes tr8-st-jolt{ 0%{ transform:translateX(0); } 30%{ transform:translateX(-2px); } 60%{ transform:translateX(2px); } 100%{ transform:translateX(0); } }
+.tr-ball-tw{ width:10px; height:10px; left:-5px; top:-5px; }
+.tr8 .tr-turn.ot .tr-clock{ color:#FFB547; }
+.tr8 .tr-turn.ot .tr-turn-n{ font-size:15px; }
+.tr-ot-tag{ color:#2A1600; background:#FFB547; border-radius:6px; padding:1px 5px; font-size:9px; }
+@media (prefers-reduced-motion: reduce){ .tr8-struct.is-flash .tr8-st-body{ animation:none; } }

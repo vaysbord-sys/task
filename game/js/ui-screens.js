@@ -699,6 +699,7 @@
       g.ms != null ? chip('res-tr-t', 'res-tr-time', T('tr.res.time'), mmss(g.ms), false) : null,
       chip('res-tr-kl', 'res-tr-kills', T('tr.res.killed'), two(g.kills || { p1: (g.stats || {}).kills, p2: (g.foe || {}).kills }), false),
       chip('res-tr-f', 'res-tr-forts', T('tr.res.forts'), two(g.forts), false),
+      g.felled ? chip('res-tr-fl', 'res-tr-felled', T('tr.res.felled'), two(g.felled), false) : null,   // ADDENDUM 27 B: structures felled
       xp != null ? chip('res-tr-x', 'res-tr-xp', T('tr.res.xp'), '+' + xp, false) : null);
     var line2 = h('div.res-auto-k.res-tr-line', h('span.res-tr-k', { 'data-testid': 'res-tr-castle' }, T('tr.res.castle') + ': ' + own));
     if (v6 && v6.reward) {

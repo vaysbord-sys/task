@@ -165,13 +165,19 @@
   // ADDENDUM 19: wipe (all enemy troops destroyed), time (the 5:00 clock ran out: points), limit (the round safety cap: points),
   // draw (equal points and kills), rout (no mobile troop and no money for one), surrender. The older reasons ('camp' and the
   // 'limit*' tie-break chain) no longer occur; they stay listed for old saves / texts.
-  var REASONS = ['wipe', 'time', 'limit', 'rout', 'draw', 'surrender', 'camp', 'limitCamp', 'limitCastle', 'limitGold', 'limitValue'];
+  // ADDENDUM 27 STAGE B (real time with the Ставка and towers): hq (the enemy Ставка destroyed — at once), towers (more enemy
+  // towers destroyed at 5:00), otTower (the first tower / Ставка destroyed in an overtime), points (both overtimes ended with
+  // nothing destroyed: the points decide)
+  var REASONS = ['wipe', 'time', 'limit', 'rout', 'draw', 'surrender', 'camp', 'limitCamp', 'limitCastle', 'limitGold', 'limitValue',
+    'hq', 'towers', 'otTower', 'points'];
   var EVENTS = ['turnStart', 'turnEnd', 'order', 'move', 'zoc', 'buy', 'fire', 'damage', 'fight', 'casualty', 'retreat', 'enter',
     'capture', 'surrender', 'wreck', 'load', 'unload', 'drop', 'pickup', 'campHit', 'walls', 'drums', 'overtime',
     'routed', 'over', 'reject', 'bounty', 'elixir', 'crew', 'anchored', 'silenced', 'cannonWreck', 'generalFall', 'place', 'unplace',
     'deployed', 'timeUp', 'fortHit', 'splash', 'fortDestroyed', 'hold', 'group', 'ungroup', 'wave', 'aim',
     // design21 flank layer + shared code
-    'flank', 'flankHorn', 'flankArrive', 'parting', 'captureStart', 'capturing', 'captureStop', 'x2', 'moraleEnd', 'assist', 'stallBreak'];
+    'flank', 'flankHorn', 'flankArrive', 'parting', 'captureStart', 'capturing', 'captureStop', 'x2', 'moraleEnd', 'assist', 'stallBreak',
+    // ADDENDUM 27 STAGE B: the Ставка and the cannon towers
+    'towerHit', 'towerDown', 'hqDown', 'towerFire', 'overtimeEnd'];
   var DEPLOY_KINDS = { place: 1, unplace: 1, autoDeploy: 1, begin: 1 };
   var CANNON_STATES = ['ready', 'silenced'];                    // one gunner per cannon: ready (gunner alive) or silenced
   var LETTER = { foot: 'F', horse: 'H', archer: 'A', grenadier: 'GR', cannon: 'CN', gunner: 'G' };
@@ -420,7 +426,10 @@
       // design21 §2.2: the flank commands (cfg.flank === false: none — the old idle auto-march, for isolated rule tests);
       // fullT = battle ms each side's elixir reached the cap (null below it; the assist auto-deploy reads it); elixirMul = the
       // double-elixir minute has started
-      flank: cfg.flank === false ? null : blankFlank(), fullT: { p1: null, p2: null }, elixirMul: 1
+      flank: cfg.flank === false ? null : blankFlank(), fullT: { p1: null, p2: null }, elixirMul: 1,
+      // ADDENDUM 27 STAGE B: the Ставка + two cannon towers per side (real time only; see the structures section) and the
+      // overtime state (null, then { n: 1 | 2, mul, startT, endT })
+      structs: mkStructs(), ot: null
     };
     SIDES.forEach(function (s) {
       BC.data.treasureLineup(s).forEach(function (row) { rs.units.push(dressUnit(rs, mkUnit(rs, row, s, rs.nextUid++))); });
@@ -450,7 +459,13 @@
   function parseTarget(rs, t) {
     if (typeof t !== 'string') return null;
     if (t.indexOf('gate:') === 0) { var isl = island(rs, t.slice(5)); return isl ? { kind: 'gate', island: isl, id: t } : null; }
-    if (t.indexOf('camp:') === 0) { var s = t.slice(5); return rs.camps[s] ? { kind: 'camp', side: s, id: t } : null; }
+    if (t.indexOf('camp:') === 0) {
+      var s = t.slice(5);
+      // ADDENDUM 27 STAGE B: in real time the General stands in his Ставка — 'camp:<side>' (old saves, voice) means the Ставка
+      if (structOn(rs) && rs.structs[s]) return { kind: 'struct', s: rs.structs[s].hq, id: rs.structs[s].hq.id };
+      return rs.camps[s] ? { kind: 'camp', side: s, id: t } : null;
+    }
+    if (t.indexOf('hq:') === 0 || t.indexOf('tower:') === 0) { var so = structOf(rs, t); return so ? { kind: 'struct', s: so, id: so.id } : null; }
     if (t.indexOf('fort:') === 0) { var fi = island(rs, t.slice(5)); return fi ? { kind: 'fort', island: fi, id: t } : null; }
     var u = unit(rs, t); return u ? { kind: 'unit', unit: u, id: t } : null;
   }
@@ -460,6 +475,7 @@
     if (T.kind === 'gate') return pt(T.island.gates[side].x, T.island.gates[side].y);
     if (T.kind === 'camp') return pt(rs.camps[T.side].x, rs.camps[T.side].y);
     if (T.kind === 'fort') return pt(T.island.x, T.island.y);
+    if (T.kind === 'struct') return structFace(T.s);
     return pt(T.unit.x, T.unit.y);
   }
   /** is `target` a legal attack target for `side`? (own unit, a sack, an island the side owns, the own camp → no) */
@@ -468,6 +484,7 @@
     if (T.kind === 'unit') return T.unit.side !== side && onField(T.unit);
     if (T.kind === 'gate') return T.island.owner !== side;
     if (T.kind === 'camp') return T.side !== side && !rs.camps[T.side].fallen;   // a fallen General's Camp is no target any more
+    if (T.kind === 'struct') return structOn(rs) && T.s.side !== side && !T.s.down;
     return false;
   }
   /** inside defenders of an island held by `owner`: highest hp first, ties lower uid */
@@ -745,7 +762,7 @@
       if (isl.owner === 'npc') return isl.guards[side] > 0;
       return holders(rs, isl, isl.owner).length > 0;
     }
-    if (T.kind === 'camp') return !(weap && weap.type === 'archer');
+    if (T.kind === 'camp' || T.kind === 'struct') return !(weap && weap.type === 'archer');   // arrows never hurt the Ставка / towers
     return true;
   }
   /** the price of a unit in a currency (pay 'gold' — the default — or 'elixir') */
@@ -928,7 +945,11 @@
       case 'aim': doAim(rs, unit(rs, input.cannon != null ? input.cannon : input.id), input.on, out); break;
       case 'endTurn': endTurn(rs, out); break;   // a no-op in real time
       case 'surrender': finish(rs, other(side), 'surrender', out); break;
-      case 'timeUp': ev(rs, out, { t: 'timeUp', round: rs.round, side: rs.side }); decidePoints(rs, 'time', out); break;
+      case 'timeUp':
+        if (rs.ot) break;                                    // STAGE B: an overtime runs — the engine ends it by itself
+        ev(rs, out, { t: 'timeUp', round: rs.round, side: rs.side });
+        if (structOn(rs)) decideTime(rs, out); else decidePoints(rs, 'time', out);
+        break;
     }
     if (!rs.over) wipeCheck(rs, out);
     return { ok: true, events: out, why: null };
@@ -1092,6 +1113,7 @@
       if (T.kind === 'unit' && T.unit.type === 'cart') mods += X.cart;
       if (T.kind === 'gate' && T.island.owner === 'npc') mods += X.guard || 0;
       if (T.kind === 'fort') mods += F.targetBonus || 0;
+      if (T.kind === 'struct') mods += (SK() || {}).targetBonus || 0;
     }
     // ADDENDUM 19: a side whose General fell shoots worse (MORALE.shot percentage points, still floored at the weapon's min)
     var morale = moraleShot(rs, side);
@@ -1115,7 +1137,8 @@
     // every enemy figure: the gun itself (its own HP) and each gunner are separate targets
     rs.units.forEach(function (u) { if (u.side !== side && onField(u)) add(u.id); });
     rs.islands.forEach(function (isl) { add('gate:' + isl.id); });  // skipped for archers by fireTargetOk
-    add('camp:' + other(side));
+    if (structOn(rs)) structList(rs, other(side)).forEach(function (S) { add(S.id); });   // STAGE B: the Ставка / towers (cannons)
+    else add('camp:' + other(side));
     rs.islands.forEach(function (isl) { add('fort:' + isl.id); });  // ADDENDUM 15/20: a standing fort not owned (cannons only)
     return out;
   }
@@ -1181,6 +1204,7 @@
     if (by === 'archer') st.dmgArcher++; else st.dmgCannon++;
     var hpKeyS = by === 'archer' ? 'hpArcher' : 'hpCannon';
     if (T.kind === 'fort') { fortHit(rs, T.island, side, cid, out, false); return; }
+    if (T.kind === 'struct') { structHit(rs, T.s, side, cid, 'cannon', (SK().dmg || {}).cannon || 20, out); return; }
     if (T.kind === 'camp') {
       var cp = rs.camps[T.side], before = cp.hp, dp = dmgPts(by, 'general');
       cp.hp = Math.max(0, cp.hp - dp); st.campHits++; st[hpKeyS] += before - cp.hp;
@@ -1514,6 +1538,13 @@
   function preview(rs, attackerId, target) {
     var att = unit(rs, attackerId), T = parseTarget(rs, target);
     if (!att || !T || !mobile(att) || !attackTargetOk(rs, att.side, T)) return null;
+    if (T.kind === 'struct') {
+      // STAGE B: a structure does not fight back (its tower gun shoots on its own): every strike lands
+      var stp = structFace(T.s), sw = simWalk(rs, att, stp, { tp: stp, targetId: target, budget: previewBudget(rs, att) });
+      var sL = pathLen(pathFrom(rs, att, stp)) - K().CONTACT;
+      return { struct: true, walkIn: false, aF: power(att, false), dF: 0, aB: 0, dB: 0, terrain: 0, spear: false, riderBonus: 0, joinA: [], joinD: [],
+        win: 1, clash: 0, lose: 0, hitsDef: 1, hitsAtt: 0, dmg: structDmg(att), hp: T.s.hp, reachable: sw.stop === 'arrive', turns: turnsFor(att, sL), secs: secsFor(att, sL), gate: false };
+    }
     var g = greedyMarks(rs, attackerId);
     var P = participants(rs, att, T, g.acted, g.helped);
     var tp = P.tp, w = simWalk(rs, att, tp, rs.rt ? { tp: tp, targetId: target, budget: previewBudget(rs, att) } : { tp: tp, targetId: target });
@@ -1626,6 +1657,7 @@
   }
   function resolveFight(rs, att, target, out) {
     var X = K(), side = att.side, T = parseTarget(rs, target);
+    if (T && T.kind === 'struct') return strikeStruct(rs, att, T.s, out);
     var P = participants(rs, att, T, {}, {});
     att.acted = true;
     if (P.walkIn) {
@@ -1800,7 +1832,8 @@
     var side = u.side, isl = island(rs, LANE_FORT[laneOfUnit(u)]);
     if (isl && isl.owner !== side && my(side, u.y) < isl.y + isl.r) return 'gate:' + isl.id;
     var foe = other(side), cp = rs.camps[foe];
-    if (!cp.fallen) return 'camp:' + foe;
+    if (structOn(rs)) { var ls = laneStruct(rs, foe, laneOfUnit(u)); if (ls) return ls.id; }   // STAGE B: the lane's tower / the Ставка
+    else if (!cp.fallen) return 'camp:' + foe;
     var e = nearestFoe(rs, u, Infinity);
     return e ? e.id : null;
   }
@@ -1892,6 +1925,7 @@
       if (t.blocked) v = fortValue(rs, side, island(rs, t.blocked), A) * (A.blocked != null ? A.blocked : 1);   // V2: AUTO.shot.blocked
       else if (t.target.indexOf('fort:') === 0) v = fortValue(rs, side, island(rs, t.target.slice(5)), A) * t.p / 100;
       else if (t.target.indexOf('camp:') === 0) v = (A.camp || 0) * t.p / 100;
+      else if (isStructT(t.target)) { var S0 = structOf(rs, t.target); v = (S0 && S0.kind === 'hq' ? (A.hq || 0) : (A.tower || 0)) * t.p / 100; }
       else if (t.target.indexOf('gate:') === 0) v = 0;              // its holders are targets of their own
       else {
         var u = unit(rs, t.target);
@@ -2080,10 +2114,18 @@
   function flankObjective(rs, side, lane, cmd) {
     var isl = laneFort(rs, lane), foe = other(side);
     if (cmd === 'attack') return isl ? 'gate:' + isl.id : null;
-    if (cmd === 'storm') return isl && !fortOurs(rs, side, isl) ? 'gate:' + isl.id : rs.camps[foe].fallen ? null : 'camp:' + foe;
+    if (cmd === 'storm') return isl && !fortOurs(rs, side, isl) ? 'gate:' + isl.id : stormStruct(rs, side, lane);
     if (cmd === 'bombard') return bombardTarget(rs, side, lane);
     return null;
   }
+  /** STAGE B: what a storm goes for once the lane fort is ours: the lane's enemy tower (the centre: the Ставка; a fallen tower:
+   *  the Ставка); turn mode / no structures: the enemy Camp while the General stands */
+  function stormStruct(rs, side, lane) {
+    var foe = other(side);
+    if (structOn(rs)) { var S = laneStruct(rs, foe, lane); return S ? S.id : null; }
+    return rs.camps[foe].fallen ? null : 'camp:' + foe;
+  }
+  function isStructT(t) { return typeof t === 'string' && (t.indexOf('hq:') === 0 || t.indexOf('tower:') === 0 || t.indexOf('camp:') === 0); }
   /** units of a flank (own, on the field, no gunner — a gunner follows its cannon), uid order */
   function flankMembers(rs, side, lane) {
     return rs.units.filter(function (u) { return u.side === side && onField(u) && u.type !== 'gunner' && (lane === 'all' || laneOfUnit(u) === lane); });
@@ -2157,6 +2199,18 @@
     var isl = laneFort(rs, lane), foe = other(side);
     if (isl && !isl.rubble && isl.owner === foe && holders(rs, isl, foe).length) return 'fort:' + isl.id;
     var P = flankPower(rs, side, lane), R = (FK().power || {}).r || 260, best = null, bn = 0, bd = Infinity;
+    // STAGE B: the lane's enemy tower (the centre: the Ставка) when a gun of the flank has it in range — the siege
+    if (structOn(rs)) {
+      var ls = laneStruct(rs, foe, lane);
+      if (ls && fortOurs(rs, side, isl)) {
+      // (in range now, or once it has rolled up to the own fort line — bombard rolls the guns there)
+      var fl = siegeLine(rs, side, lane), lf = structFace(ls);
+      if (rs.units.some(function (c) {
+        return c.side === side && c.type === 'cannon' && onField(c) && crewed(rs, c) && laneOfUnit(c) === lane &&
+          (dist(c, lf) <= K().CANNON.range || dist(pt(c.x, my(side, Math.max(my(side, c.y), fl))), lf) <= K().CANNON.range);
+      })) return ls.id;
+      }
+    }
     var es = rs.units.filter(function (e) { return e.side === foe && onField(e) && e.type !== 'cannon' && laneOf(e.x) === lane && my(side, e.y) <= P.front + R + 200; });
     es.forEach(function (e) {
       var n = 0, d = my(side, e.y);
@@ -2177,6 +2231,12 @@
   function flankPoint(rs, side, f) { return f.objective ? targetPoint(rs, side, f.objective) : null; }
   /** the own fort line of a lane (own coordinates, just short of the fort's gate): guns never roll past it */
   function fortLine(rs, side, lane) { var isl = laneFort(rs, lane); return isl ? my(side, isl.gates[side].y) - 15 : 400; }
+  /** STAGE B: how far a gun may roll to bombard an enemy structure — just past the own lane fort when it is ours (a fort on the
+   *  line would eat the ball), else the fort line */
+  function siegeLine(rs, side, lane) {
+    var isl = laneFort(rs, lane);
+    return isl && fortOurs(rs, side, isl) ? my(side, isl.y) + isl.r + 25 : fortLine(rs, side, lane);
+  }
   function spread(i) { return i === 0 ? 0 : (i % 2 ? -1 : 1) * 60 * Math.ceil(i / 2); }
   function roleOf(u) { return u.type === 'horse' ? 'horse' : u.type === 'archer' ? 'archer' : u.type === 'cannon' ? 'cannon' : 'row'; }
   /** the post of unit u under a standing command (hold; attack once the lane fort is ours — inside it; the bombard screen; retreat
@@ -2262,8 +2322,16 @@
         var nd = Infinity;
         rs.units.forEach(function (e) { if (e.side !== side && onField(e) && mobile(e)) nd = Math.min(nd, dist(u, e)); });
         if (nd !== Infinity && nd > 480) want = Math.min(cap, oy + (nd - 440));
+        // STAGE B: with the lane fort ours and no enemy close, the gun rolls up (past the fort) until the lane's enemy tower /
+        // the Ставка is at its sweet spot — its automatic fire then pounds it (AUTO.shot.tower / hq)
+        var lsg = structOn(rs) && fortOurs(rs, side, isl) ? laneStruct(rs, foe, lane) : null;
+        if (lsg && nd > 300) {
+          var lfg = structFace(lsg), sdg = (F.bombard || {}).sweetD || 440;
+          if (dist(u, lfg) > sdg + 20) want = Math.max(want == null ? oy : want, Math.min(siegeLine(rs, side, lane), oy + (dist(u, lfg) - sdg)));
+        }
       } else if (cmd === 'storm' || cmd === 'bombard') {
         tp = flankPoint(rs, side, f);
+        if (f.objective && isStructT(f.objective)) cap = siegeLine(rs, side, lane);
         var sd = (F.bombard || {}).sweetD || 440;
         if (tp && dist(u, tp) > sd + 20) want = Math.min(cap, oy + (dist(u, tp) - sd));
       }
@@ -2401,7 +2469,7 @@
     var f = rs.flank[w.side][laneOfUnit(w)], q0 = autoQ(rs, w.side), qb = Math.min(1, Math.round((q0 + ((FK().bombard || {}).q || 0)) * 100) / 100);
     if (f.cmd === 'bombard' && f.objective && canShootNow(rs, w)) {
       var t = normTarget(w, f.objective), T = parseTarget(rs, t);
-      if (T && T.kind === 'fort' && w.type === 'archer') T = null;
+      if (T && (T.kind === 'fort' || T.kind === 'struct') && w.type === 'archer') T = null;
       var so0 = T && fireTargetOk(rs, w.side, T, w) ? shotOdds(rs, w.id, T) : null;
       // never into a line blocked by a fort that is not the enemy's (own / neutral forts would eat the ball)
       var bi = so0 && so0.blocked ? island(rs, so0.blocked) : null;
@@ -2429,9 +2497,10 @@
         if (f.cmd === 'storm') {
           if (f.objective && f.objective.indexOf('gate:') === 0) {
             var si = island(rs, f.objective.slice(5));
-            if (si && si.rubble) f.objective = rs.camps[foe].fallen ? null : 'camp:' + foe;
+            if (si && si.rubble) f.objective = stormStruct(rs, side, lane);
           }
-          if (f.objective && f.objective.indexOf('camp:') === 0 && rs.camps[foe].fallen) f.objective = null;
+          // STAGE B: a destroyed tower → the storm goes on to the Ставка (a fallen General's Camp: turn mode)
+          if (f.objective && isStructT(f.objective) && !targetLive(rs, side, f.objective)) f.objective = stormStruct(rs, side, lane);
           if (f.hornT != null && rs.t >= f.hornT) {
             f.hornT = null;
             var wid = 'w' + (rs.waveN = (rs.waveN || 0) + 1), ids = [];
@@ -2448,7 +2517,7 @@
               ev(rs, out, { t: 'wave', side: side, lane: lane, wave: w2, ids: late.map(function (u) { return u.id; }), storm: true });
             }
           }
-          if (!f.arrived && f.objective && f.objective.indexOf('camp:') === 0 && idle.some(function (u) { return mobile(u) && dist(u, rs.camps[foe]) <= K().CONTACT; })) {
+          if (!f.arrived && f.objective && isStructT(f.objective) && idle.some(function (u) { var op0 = targetPoint(rs, side, f.objective); return mobile(u) && op0 && dist(u, op0) <= K().CONTACT; })) {
             f.arrived = true; ev(rs, out, { t: 'flankArrive', side: side, lane: lane, cmd: 'storm', objective: f.objective });
           }
           // design21 tuning pass (FLANK.storm.abort): once the charge is under way (checked once a second), a storm whose flank
@@ -2463,7 +2532,7 @@
               rs.units.forEach(function (e) { if (e.side === foe && onField(e) && mobile(e) && alive(e) && dist(e, op) <= R2) def += pw2(e); });
               var oi = f.objective.indexOf('gate:') === 0 ? island(rs, f.objective.slice(5)) : null;
               if (oi && !oi.rubble && oi.owner === foe) def *= 1 + (oi.bonus || 0) / 10;
-              else if (f.objective.indexOf('camp:') === 0 && K().TERRAIN.home) def *= 1 + K().TERRAIN.home / 10;
+              else if (isStructT(f.objective) && K().TERRAIN.home) def *= 1 + K().TERRAIN.home / 10;
               if (def > 0 && own < ST.abort * def) setFlank(rs, side, lane, 'hold', null, 'auto', out);
             }
           }
@@ -2603,8 +2672,10 @@
     rs.t += step; rs.stepN++; rs.ply = rs.stepN;
     rs.round = 1 + Math.floor(rs.t / T.roundMs);
     var E = X.ELIXIR, add = (E.perSec || 0) * step / 1000, LT = E.late;
+    // ADDENDUM 27 STAGE B: an overtime fills at its own multiplier (×2, then ×3)
+    if (rs.ot) add *= rs.ot.mul || 1;
     // design21 §3 «Двойной эликсир»: the fill × late.mul in the last late.ms of the 5:00 clock (rs.elixirMul = late.mul; event x2 once)
-    if (LT && LT.ms > 0 && rs.t > T.clockMs - LT.ms) {
+    else if (LT && LT.ms > 0 && rs.t > T.clockMs - LT.ms) {
       add *= LT.mul || 1;
       if (rs.elixirMul === 1 && (LT.mul || 1) !== 1) { rs.elixirMul = LT.mul; ev(rs, out, { t: 'x2', ms: LT.ms, mul: LT.mul, endT: T.clockMs }); }
     }
@@ -2619,6 +2690,7 @@
       if (cp.fallen && !cp.rallied && rs.t - (cp.fallenT || 0) >= MS) { cp.rallied = true; ev(rs, out, { t: 'moraleEnd', side: s }); }
     });
     if (flankOn(rs)) flankStep(rs, out);
+    if (structOn(rs)) structFire(rs, out);
     rs.units.forEach(function (u) {
       if (u.acted && !(u.actT > rs.t)) u.acted = false;
       if (u.helped && !(u.helpT > rs.t)) u.helped = false;
@@ -2630,6 +2702,7 @@
     if (!rs.over) updateCaptures(rs, out);
     rs.cmd = [];
     if (!rs.over) wipeCheck(rs, out);
+    if (!rs.over && structOn(rs)) overtimeStep(rs, out);
     if (!rs.over && rs.t >= T.capMs) decidePoints(rs, 'limit', out);
   }
   /** step(rs, ms) → events: apply(rs, { kind: 'tick', ms }) */
@@ -2770,6 +2843,172 @@
   /** the round safety cap (TURNS.limit) is scored like a time-out, by points (ADDENDUM 19) */
   function decideLimit(rs, out) { decidePoints(rs, 'limit', out); }
 
+  // ---------------------------------------------------------------- ADDENDUM 27 STAGE B: the Ставка, the towers, overtime
+  /* STRUCTURES (knobs TREASURE_V8.STRUCT; real time only — structOn(rs)). rs.structs[side] = { hq, L, R }: the Ставка (kind 'hq',
+   * lane 'C', id 'hq:<side>') at the back centre and two cannon towers (kind 'tower', ids 'tower:<side>:L' / 'tower:<side>:R') at
+   * the back corners; each { id, kind, side, lane, x, y, r, hp, hpMax, down, downT, by, firedT }. The General stands in the
+   * Ставка (rs.camps[side] keeps his own record: hp, fallen, rallied — the HUD's General widget).
+   *   TARGETS 'hq:<side>' / 'tower:<side>:<lane>' ('camp:<side>' = the Ставка in real time): melee units strike them (no dice —
+   *   a structure does not fight back) once every FIGHT.periodMs for STRUCT.dmg.melee[type]; cannons fire at them like at any
+   *   target (+ STRUCT.targetBonus, forts on the line still block) for STRUCT.dmg.cannon; arrows never hurt them. The target
+   *   point is the face of the structure toward the field (structFace).
+   *   TOWER GUNS: every standing tower fires at the nearest enemy figure within STRUCT.gun.range every gun.reloadMs: a flat
+   *   gun.hit % roll, damage = the cannon damage of that figure × gun.pct %, canister splash gun.splash. Events
+   *   { t:'towerFire', id, side, target, at, hit, roll, p } then { t:'damage', by:'tower', … } (+ { t:'splash', cannon: tower id }).
+   *   HITS { t:'towerHit', id, side (owner), kind, lane, hp, hpMax, dmg, by (unit id), bySide, weapon 'melee' | 'cannon' };
+   *   at 0 { t:'towerDown', id, side, lane, by, bySide } or { t:'hqDown', id, side, by, bySide }. A hit on the Ставка also moves
+   *   the General's HP (100 % at a full Ставка → 0 at STRUCT.hq.generalAt of it; event campHit) and at 0 he falls (generalFall:
+   *   rout + broken morale — NOT defeat).
+   * WIN RULES (B2): the Ставка destroyed → its enemy wins at once (reason 'hq'). timeUp at 5:00: more enemy towers destroyed wins
+   *   ('towers'); equal (0–0 too) → overtime 1: { t:'overtime', n: 1, mul: 2, ms } — STRUCT.ot.ms more battle time at elixir ×
+   *   ot.mul[0]; the first tower (or Ставка) destroyed ends the match ('otTower'). Nothing destroyed → overtime 2 (× ot.mul[1],
+   *   same sudden death; event overtimeEnd { n: 1 } then overtime { n: 2 }); nothing again → the points decide ('points'; a
+   *   tie → kills, then 'draw'). rs.ot = { n, mul, startT, endT } while an overtime runs. A wiped army no longer loses by itself
+   *   (its Ставка stands and the elixir refills): only the B2 rules end a match (plus surrender and the TIME.capMs cap). */
+  function SK() { return K().STRUCT || null; }
+  function structOn(rs) { return !!(rs && rs.rt && rs.structs && SK()); }
+  function mkStruct(side, kind, lane, row, r, hp) {
+    return { id: kind === 'hq' ? 'hq:' + side : 'tower:' + side + ':' + lane, kind: kind, side: side, lane: lane, x: row.x, y: my(side, row.y),
+      r: r, hp: hp, hpMax: hp, down: false, downT: null, by: null, firedT: null };
+  }
+  function mkStructs() {
+    var S = SK();
+    if (!S) return null;
+    var o = {};
+    SIDES.forEach(function (s) {
+      o[s] = { hq: mkStruct(s, 'hq', 'C', S.hq, S.hq.r || 40, S.hq.hp),
+        L: mkStruct(s, 'tower', 'L', S.tower.L, S.tower.r || 30, S.tower.hp), R: mkStruct(s, 'tower', 'R', S.tower.R, S.tower.r || 30, S.tower.hp) };
+    });
+    return o;
+  }
+  /** the structure of an id ('hq:p2' | 'tower:p2:L'), or null */
+  function structOf(rs, id) {
+    if (!rs.structs || typeof id !== 'string') return null;
+    var m = /^hq:(p[12])$/.exec(id);
+    if (m) return rs.structs[m[1]] ? rs.structs[m[1]].hq : null;
+    m = /^tower:(p[12]):([LR])$/.exec(id);
+    return m && rs.structs[m[1]] ? rs.structs[m[1]][m[2]] : null;
+  }
+  /** a side's structures [hq, L, R] (all = the destroyed ones too) */
+  function structList(rs, side, all) {
+    if (!rs.structs || !rs.structs[side]) return [];
+    var c = rs.structs[side];
+    return [c.hq, c.L, c.R].filter(function (S) { return all || !S.down; });
+  }
+  /** the structure a lane storms on the enemy side: its tower (the centre: the Ставка; a fallen tower: the Ставка) */
+  function laneStruct(rs, foe, lane) {
+    if (!rs.structs || !rs.structs[foe]) return null;
+    var c = rs.structs[foe], S = lane === 'L' || lane === 'R' ? c[lane] : c.hq;
+    return S && !S.down ? S : c.hq.down ? null : c.hq;
+  }
+  /** the point attackers go for: the structure's face toward the field */
+  function structFace(S) { return pt(S.x, my(S.side, my(S.side, S.y) + Math.round(S.r * 0.8))); }
+  /** HP one melee strike of u takes from a structure */
+  function structDmg(u) { var D = ((SK() || {}).dmg || {}).melee || {}; return D[u.type] != null ? D[u.type] : 8; }
+  /** enemy towers `side` has destroyed */
+  function towersFelled(rs, side) { return structList(rs, other(side), true).filter(function (S) { return S.kind === 'tower' && S.down; }).length; }
+  /** a melee strike on a structure (resolveFight of a 'struct' target): no dice, the attacker strikes again after FIGHT.periodMs */
+  function strikeStruct(rs, att, S, out) {
+    att.acted = true;
+    att.actT = rs.t + ((K().FIGHT || {}).periodMs || 1200);
+    if (S.down || S.side === att.side) return;
+    structHit(rs, S, att.side, att.id, 'melee', structDmg(att), out);
+  }
+  /** a structure takes `dmg` HP from `bySide` (unit / tower `byId`, weapon 'melee' | 'cannon'); at 0 it is destroyed */
+  function structHit(rs, S, bySide, byId, weapon, dmg, out) {
+    if (S.down || rs.over) return;
+    var b = S.hp, st = rs.stats[bySide];
+    S.hp = Math.max(0, S.hp - Math.max(1, Math.round(dmg)));
+    var took = b - S.hp;
+    st.structHits = (st.structHits || 0) + 1; st.structDmg = (st.structDmg || 0) + took;
+    if (weapon === 'cannon') st.hpCannonStruct = (st.hpCannonStruct || 0) + took; else st.hpFightStruct = (st.hpFightStruct || 0) + took;
+    ev(rs, out, { t: 'towerHit', id: S.id, side: S.side, kind: S.kind, lane: S.lane, hp: S.hp, hpMax: S.hpMax, dmg: took, by: byId || null, bySide: bySide, weapon: weapon });
+    if (S.kind === 'hq') hqGeneral(rs, S, bySide, byId, out);
+    if (S.hp > 0) return;
+    S.down = true; S.downT = rs.t || 0; S.by = bySide;
+    if (S.kind === 'tower') {
+      st.towers = (st.towers || 0) + 1;
+      ev(rs, out, { t: 'towerDown', id: S.id, side: S.side, lane: S.lane, by: byId || null, bySide: bySide });
+      if (rs.ot) finish(rs, bySide, 'otTower', out);                  // overtime: sudden death on the first structure
+    } else {
+      st.hq = 1;
+      ev(rs, out, { t: 'hqDown', id: S.id, side: S.side, by: byId || null, bySide: bySide });
+      finish(rs, bySide, 'hq', out);                                  // the Ставка destroyed wins at once
+    }
+  }
+  /** the General in his Ставка: his HP follows the Ставка's (full → 100 %, STRUCT.hq.generalAt of it → 0); at 0 he falls */
+  function hqGeneral(rs, S, bySide, byId, out) {
+    var cp = rs.camps[S.side];
+    if (!cp || cp.fallen) return;
+    var at = (SK().hq || {}).generalAt != null ? SK().hq.generalAt : 0.5, full = hpMax('general');
+    var lo = S.hpMax * at, h = S.hp <= lo ? 0 : Math.round(full * (S.hp - lo) / Math.max(1, S.hpMax - lo));
+    if (h >= cp.hp) return;
+    cp.hp = h; rs.stats[bySide].campHits++;
+    ev(rs, out, { t: 'campHit', side: S.side, hp: cp.hp, by: byId || null, hq: true });
+    if (cp.hp <= 0) generalFall(rs, S.side, bySide, byId, out);
+  }
+  /** the tower guns (per step, before the sides resolve): each standing tower fires at the nearest enemy figure in range */
+  function structFire(rs, out) {
+    var G = SK().gun || {}, R = G.range || 0, rel = G.reloadMs || 4000;
+    if (!(R > 0)) return;
+    SIDES.forEach(function (side) {
+      structList(rs, side).forEach(function (S) {
+        if (rs.over || S.kind !== 'tower' || (S.firedT != null && rs.t - S.firedT < rel)) return;
+        var best = null, bd = Infinity;
+        rs.units.forEach(function (e) {
+          if (e.side === side || !onField(e) || !alive(e)) return;
+          var d = dist(S, e);
+          if (d <= R && (d < bd - 1e-9 || (best && Math.abs(d - bd) <= 1e-9 && e.uid < best.uid))) { bd = d; best = e; }
+        });
+        if (!best) return;
+        S.firedT = rs.t;
+        var roll = RNG().hash32((rs.diceSeed ^ 0x70E4) >>> 0, rs.ply, rs.k++) % 100, p = G.hit != null ? G.hit : 65, hit = roll < p;
+        var at = pt(best.x, best.y), tid = best.id, pc = G.pct != null ? G.pct : 100;
+        ev(rs, out, { t: 'towerFire', id: S.id, side: side, target: tid, at: at, hit: hit, roll: roll, p: p, d: Math.round(bd) });
+        if (!hit) return;
+        towerDamage(rs, S, best, pc, false, out);
+        var SP = G.splash;
+        if (SP && SP.r > 0 && SP.pct > 0) {
+          var sp = rs.units.filter(function (v) { return v.side !== side && v.id !== tid && onField(v) && dist(v, at) <= SP.r; });
+          if (sp.length) {
+            ev(rs, out, { t: 'splash', side: side, cannon: S.id, at: at, r: SP.r, ids: sp.map(function (v) { return v.id; }), tower: true });
+            sp.forEach(function (v) { if (unit(rs, v.id)) towerDamage(rs, S, v, pc * SP.pct / 100, true, out); });
+          }
+        }
+      });
+    });
+  }
+  function towerDamage(rs, S, u, pct, isSplash, out) {
+    var st = rs.stats[S.side], b = u.hp, d = Math.max(1, Math.round(shotDmg(rs, 'cannon', u) * pct / 100));
+    u.hp = Math.max(0, u.hp - d);
+    st.hpTower = (st.hpTower || 0) + (b - u.hp);
+    var lost = u.hp <= 0 ? 1 : 0;
+    st.kills += lost; rs.stats[u.side].losses += lost; st.towerKills = (st.towerKills || 0) + lost;
+    ev(rs, out, { t: 'damage', target: u.id, by: 'tower', tower: S.id, hits: 1, dmg: b - u.hp, hp: u.hp, hpMax: hpMax(u.type), killed: u.hp <= 0, splash: !!isSplash });
+    if (u.hp <= 0) killUnit(rs, u, S.side, S.id, out);
+  }
+  /** B2 at 5:00 (timeUp in real time with structures): more enemy towers destroyed wins; equal → overtime 1 */
+  function decideTime(rs, out) {
+    if (rs.ot) return;                                                // an overtime runs: the engine ends it by itself
+    var a = towersFelled(rs, 'p1'), b = towersFelled(rs, 'p2');
+    if (a !== b) return finish(rs, a > b ? 'p1' : 'p2', 'towers', out);
+    startOvertime(rs, 1, out);
+  }
+  function startOvertime(rs, n, out) {
+    var O = SK().ot || {}, ms = O.ms || 60000, mul = (O.mul || [2, 3])[n - 1] || 1;
+    rs.ot = { n: n, mul: mul, startT: rs.t || 0, endT: (rs.t || 0) + ms };
+    rs.elixirMul = mul;
+    ev(rs, out, { t: 'overtime', n: n, mul: mul, ms: ms, endT: rs.ot.endT });
+  }
+  /** per step: an overtime that ran out with nothing destroyed → the next one, after the second the points */
+  function overtimeStep(rs, out) {
+    if (!rs.ot || rs.over || rs.t < rs.ot.endT) return;
+    var n = rs.ot.n;
+    ev(rs, out, { t: 'overtimeEnd', n: n });
+    if (n < 2) startOvertime(rs, n + 1, out);
+    else decidePoints(rs, 'points', out);
+  }
+
   // ---------------------------------------------------------------- ADDENDUM 19: the General's fall, points, wipe-out, time-up
   /* The General's fall (Camp HP 0) is NOT defeat. generalFall(rs, side, killer, by):
    *   - the Camp is marked fallen (it can no longer be attacked or shot; its HP stays 0);
@@ -2820,7 +3059,11 @@
       var v = typeof SF === 'number' ? SF : (isl.id === 'big' ? SF.big : SF.small) || 0;
       if (v) { pts.fort += v; nf++; }
     });
-    return { gold: rs.banked[side], kills: st.kills, general: st.general ? 1 : 0, forts: nf, total: pts.gold + pts.kills + pts.general + pts.fort, points: pts };
+    var res = { gold: rs.banked[side], kills: st.kills, general: st.general ? 1 : 0, forts: nf, total: pts.gold + pts.kills + pts.general + pts.fort, points: pts };
+    // ADDENDUM 27 STAGE B (real time): towers = enemy towers this side destroyed, hq = it destroyed the enemy Ставка (they decide
+    // before the points; the total stays gold + kills + General + forts)
+    if (structOn(rs)) { res.towers = towersFelled(rs, side); res.hq = !!rs.structs[other(side)].hq.down; }
+    return res;
   }
   /** end by points: higher total wins; tie → more kills; then a draw (reason 'draw') */
   function decidePoints(rs, reason, out) {
@@ -2832,6 +3075,7 @@
   /** all troops of a side destroyed (no unit of it left on the field) → the other side wins at once ('wipe') */
   function wipeCheck(rs, out) {
     if (rs.over || rs.phase === 'deploy') return;
+    if (structOn(rs)) return;           // STAGE B: a wiped army still has its Ставка, towers and elixir — only B2 ends the match
     for (var i = 0; i < SIDES.length; i++) {
       var s = SIDES[i];
       if (!rs.units.some(function (u) { return u.side === s && onField(u); })) return finish(rs, other(s), 'wipe', out);
@@ -2843,6 +3087,12 @@
     rs.over = { winner: winner, reason: reason, round: rs.round, campHp: { p1: rs.camps.p1.hp, p2: rs.camps.p2.hp },
       castle: big ? big.owner : 'npc', banked: { p1: rs.banked.p1, p2: rs.banked.p2 }, value: { p1: value(rs, 'p1'), p2: value(rs, 'p2') },
       score: { p1: score(rs, 'p1'), p2: score(rs, 'p2') }, fallen: { p1: !!rs.camps.p1.fallen, p2: !!rs.camps.p2.fallen } };
+    // ADDENDUM 27 STAGE B: enemy towers each side destroyed, the overtime reached (0 / 1 / 2), the Ставка HP left
+    if (structOn(rs)) {
+      rs.over.towers = { p1: towersFelled(rs, 'p1'), p2: towersFelled(rs, 'p2') };
+      rs.over.ot = rs.ot ? rs.ot.n : 0;
+      rs.over.hq = { p1: rs.structs.p1.hq.hp, p2: rs.structs.p2.hq.hp };
+    }
     rs.phase = 'over';
     ev(rs, out, Object.assign({ t: 'over' }, clone(rs.over)));
   }
@@ -2892,10 +3142,16 @@
     return out;
   }
   function campCell(rs, side) { var c = rs.camps[side]; return snapCell(side, c.x, c.y); }
+  /** STAGE B: the zone cells the Ставка and the towers stand on (taken like the General's): (300, 25), (50, 25), (550, 25) */
+  function structCell(rs, side, c) {
+    if (!rs.structs || !rs.structs[side]) return false;
+    return structList(rs, side, true).some(function (S) { var k = snapCell(side, S.x, S.y); return k && k.x === c.x && k.y === c.y; });
+  }
   /** who stands on a cell of `side`'s zone: 'K' (the General), a unit, or null; `ignore` = ids treated as absent */
   function occupant(rs, side, c, ignore) {
     var k = campCell(rs, side);
     if (k && k.x === c.x && k.y === c.y) return 'K';
+    if (structCell(rs, side, c)) return 'S';
     for (var i = 0; i < rs.units.length; i++) {
       var u = rs.units[i];
       if (u.side !== side || !onField(u) || (ignore && ignore.indexOf(u.id) >= 0)) continue;
@@ -2906,7 +3162,7 @@
   }
   function deployCells(rs, side) {
     var k = campCell(rs, side);
-    return deployCellsRaw(side).filter(function (c) { return !(k && c.x === k.x && c.y === k.y); })
+    return deployCellsRaw(side).filter(function (c) { return !(k && c.x === k.x && c.y === k.y) && !structCell(rs, side, c); })
       .map(function (c) { return { x: c.x, y: c.y, free: !occupant(rs, side, c) }; });
   }
   function resolveId(side, key) { return typeof key !== 'string' ? null : key.indexOf(':') >= 0 ? key : side + ':' + key; }
@@ -3061,7 +3317,8 @@
     }
     rs.units.forEach(function (e) { if (e.side !== side && onField(e)) add(e.id); });
     rs.islands.forEach(function (isl) { add('gate:' + isl.id); });
-    add('camp:' + other(side));
+    if (structOn(rs)) structList(rs, other(side)).forEach(function (S) { add(S.id); });
+    else add('camp:' + other(side));
     return out;
   }
   /** the UI pseudo-piece for the character card / bubbles: unit, gate guards ('gate:<isl>:<side>') or the General ('pX:K') */
@@ -3090,7 +3347,9 @@
     });
     var str = JSON.stringify([rs.round, rs.side, rs.k, rs.rt ? rs.t : 0, rs.purse, rs.banked, rs.elixir, [rs.camps.p1.hp, rs.camps.p2.hp],
       rs.islands.map(function (i) { return [i.id, i.gold, i.owner, i.guards.p1, i.guards.p2, i.hp, i.rubble ? 1 : 0, i.capture ? i.capture.side + i.capture.since : '']; }), rs.sacks, units, rs.over ? [rs.over.winner, rs.over.reason] : null,
-      rs.flank || null, [rs.camps.p1.rallied ? 1 : 0, rs.camps.p2.rallied ? 1 : 0]]);
+      rs.flank || null, [rs.camps.p1.rallied ? 1 : 0, rs.camps.p2.rallied ? 1 : 0],
+      rs.structs ? SIDES.map(function (sd) { return structList(rs, sd, true).map(function (S) { return S.hp + (S.down ? 'x' : '') + (S.firedT == null ? '' : '@' + S.firedT); }).join(','); }) : null,
+      rs.ot ? [rs.ot.n, rs.ot.endT] : null]);
     var h = 0x811C9DC5 >>> 0;
     for (var i = 0; i < str.length; i++) h = RNG().hash32(h, str.charCodeAt(i), i & 0xFFFF);
     return ('0000000' + h.toString(16)).slice(-8);
@@ -3131,13 +3390,17 @@
     squadN: squadN, FLANK_CMDS: FLANK_CMDS, flankOf: flankOf, flankUnits: flankUnits, flankPower: flankPower, captureOf: captureOf, flankOn: flankOn,
     flankAction: function (rs, id) { var u = typeof id === 'string' ? unit(rs, id) : id; return u && rs.flank ? flankAction(rs, u) : null; },
     moraleOn: moraleOn,
+    // ADDENDUM 27 STAGE B: the Ставка, the towers, overtime
+    structOn: structOn, structOf: function (rs, id) { return structOf(rs, id); }, structList: structList, laneStruct: laneStruct, structFace: structFace,
+    structDmg: structDmg, towersFelled: towersFelled, STRUCT_IDS: function (side) { return ['hq:' + side, 'tower:' + side + ':L', 'tower:' + side + ':R']; },
     shotBlocker: function (rs, cid, target) { var c = unit(rs, cid), T = typeof target === 'string' ? parseTarget(rs, target) : target; return c && T ? shotBlocker(rs, c, T, targetPoint(rs, c.side, T)) : null; },
     _: { chargeOk: chargeOk, stallStep: stallStep, resOf: resOf, loserHits: loserHits, simWalk: simWalk, settle: settle, participants: participants, forces: forces, parseTarget: parseTarget,
       holders: holders, musterPoints: musterPoints, leadOf: leadOf, pushOut: pushOut, homeOrder: homeOrder, greedyMarks: greedyMarks,
       orderUnits: orderUnits, wreck: wreck, wreckCannon: wreckCannon, kin: kin, generalFall: generalFall, wipeCheck: wipeCheck,
       decidePoints: decidePoints, moraleFight: moraleFight, moraleShot: moraleShot, occupant: occupant, gunnerCell: gunnerCell,
       autoAction: autoAction, orderTargetOk: orderTargetOk, normTarget: normTarget, nearestFoe: nearestFoe, canShootNow: canShootNow,
-      flankPost: flankPost, bombardTarget: bombardTarget, setFlank: setFlank, updateCaptures: updateCaptures, laneFort: laneFort, riderEdge: riderEdge, shotDmg: shotDmg, splash: splash }
+      flankPost: flankPost, bombardTarget: bombardTarget, setFlank: setFlank, updateCaptures: updateCaptures, laneFort: laneFort, riderEdge: riderEdge, shotDmg: shotDmg, splash: splash,
+      structHit: structHit, structFire: structFire, decideTime: decideTime, startOvertime: startOvertime, overtimeStep: overtimeStep, stormStruct: stormStruct }
   };
   return { treasure: API };
 });

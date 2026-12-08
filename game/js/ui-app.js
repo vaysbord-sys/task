@@ -926,7 +926,8 @@
       // real time (ADDENDUM 22): the results show the battle time, kills and forts taken — never turns / the Camp / fights won
       rt: !!rs.rt || !!(rs.cfg && rs.cfg.deployPhase && rs.cfg.rt !== false), ms: rs.rt ? rs.t || 0 : null,
       kills: { p1: st.kills || 0, p2: foe.kills || 0 },
-      forts: { p1: (st.captures && st.captures.island) || 0, p2: (foe.captures && foe.captures.island) || 0 } } });   // ADDENDUM 19: the points
+      forts: { p1: (st.captures && st.captures.island) || 0, p2: (foe.captures && foe.captures.island) || 0 },   // ADDENDUM 19: the points
+      felled: o.towers || null, ot: o.ot || 0 } });   // ADDENDUM 27 B: enemy towers each side destroyed, the overtime reached
     progress.matches++;
     if (won) { progress.wins++; progress.lossStreak = 0; }
     else if (draw) { progress.draws = (progress.draws || 0) + 1; }

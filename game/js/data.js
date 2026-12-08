@@ -391,7 +391,8 @@
     // design21 V2 + V1's lethal melee row (the judge's rule: V2 wipes < 25 % → DAMAGE.melee foot / archer / gunner 50 → 100);
     DAMAGE:  { melee:  { foot: 100, archer: 100, gunner: 100, horse: 34, grenadier: 34, cannon: 34, general: 50, cart: 25 },
                cannon: { foot: 50, archer: 50, gunner: 50, horse: 34, grenadier: 25, cannon: 50, general: 25, cart: 25 },
-               archer: { foot: 20, archer: 20, gunner: 20, horse: 10, grenadier: 10, cannon: 10, general: 10, cart: 10 } },
+               // ADDENDUM 27 B (owner): archers shoot ~3× as often as a gun, a little truer, but each arrow hurts less: 20 / 10 → 16 / 8
+               archer: { foot: 16, archer: 16, gunner: 16, horse: 8, grenadier: 8, cannon: 8, general: 8, cart: 8 } },
     // OWNER-FIX-2 ADDENDUM 20 ACCURACY: CURVE = piecewise-linear [distance from the gun (tenths), hit %] (owner's anchors; the guns
     // stand at y 125, the forts on the centre line y 500 ± r, so the fort line is d ≈ 300–420 from a gun):
     //   short of the fort line ≈ 50 % · just BEYOND the forts (d ≈ 440, y ≈ 565) the sweet spot ≈ 80 % · d 560 (y ≈ 685) ≈ 30 %
@@ -406,7 +407,8 @@
                dmgRt: { foot: 34, archer: 34, gunner: 34, horse: 25, grenadier: 25 } },
     // ARCHER ranged strike: its own curve (no sweet spot: a plain fall-off), shorter range, lower cap, reloads every own turn.
     // Fires at enemy units only (not gates / camp / forts — see fireTargetOk); arrows fly OVER forts (never blocked).
-    ARCHER:  { range: 360, CURVE: [[0, 60], [120, 55], [240, 38], [360, 20]], min: 5, cap: 75, reload: 1, reloadMs: 5000 },   // reloadMs 6000 → 3000; V2 5000
+    // ADDENDUM 27 B (owner): reloadMs 5000 → 3500 (the gun's 10000 / 2.9), CURVE +5 (60/55/38/20 → 65/60/43/25), damage down (above)
+    ARCHER:  { range: 360, CURVE: [[0, 65], [120, 60], [240, 43], [360, 25]], min: 5, cap: 75, reload: 1, reloadMs: 3500 },   // reloadMs 6000 → 3000; V2 5000
     // the power-meter release quality q ∈ [0, 1] (ADDENDUM 16): AIM.q when a fire input carries none (UI default / tests);
     // factor at q = lerp(mul[0], mul[1], q) on the curve plus lerp(add[0], add[1], q) points. q = 0.5 → ×1 + 0 (the bare curve).
     // Play-test retune: [0.7, 1.3] / ±5 left too little room for skill once a ball no longer kills outright (veteran lost to the
@@ -449,7 +451,7 @@
     // (0.72 tile/s), horse 58 (1.6× foot), grenadier 29 (0.8×), archer = foot, cannon 15 (0.4×); first contact ≈ 6–7 s.
     SPEED:   { horse: 58, foot: 36, archer: 36, grenadier: 26, cannon: 15, gunner: 0, cart: 58 },   // V2 grenadier 29 → 26
     // aimHoldMs: a held cannon / archer ({ kind:'aim', on:true } while the player aims) lets go by itself after this long
-    TIME:    { stepMs: 100, clockMs: 300000, capMs: 360000, roundMs: 16000, previewMs: 3000, aimHoldMs: 4000 },
+    TIME:    { stepMs: 100, clockMs: 300000, capMs: 480000, roundMs: 16000, previewMs: 3000, aimHoldMs: 4000 },
     // ADDENDUM 22: a melee engagement resolves every periodMs per attacker (the d20 fight; its joiners / helpers wait as long);
     // hitsMax caps the hits one fight deals to a side (HITS.max is the turn-mode cap); general = % of the General's HP one melee
     // hit takes in real time (DAMAGE.melee.general is the turn-mode value). Real-time tuning (tools/treasure-sim.js): with a
@@ -465,7 +467,7 @@
     // wave (real time, the owner's live-match finding): idle melee units gather at the rally line y (from the own edge, short of the
     // fort line) and their lane advances as ONE wave once frac of its idle units stand there (≥ min(min, all)) or waitMs after the
     // first arrived; the wave walks at its slowest member's pace until span past the line. y 0 = off.
-    AUTO:    { aggro: 0, wave: { y: 360, tol: 25, frac: 0.7, min: 3, waitMs: 6000, span: 260 }, shot: { foot: 1.1, archer: 1.1, horse: 0.8, grenadier: 1.2, gunner: 1.2, cannon: 1.4, camp: 3, fort: 0.04, fortHeld: 2.5, lastGunner: 2, blocked: 0 } },   // V2 pass: fort 0.2 → 0.04 and blocked 0 (× the
+    AUTO:    { aggro: 0, wave: { y: 360, tol: 25, frac: 0.7, min: 3, waitMs: 6000, span: 260 }, shot: { foot: 1.1, archer: 1.1, horse: 0.8, grenadier: 1.2, gunner: 1.2, cannon: 1.4, camp: 3, tower: 1.5, hq: 1.5, fort: 0.04, fortHeld: 2.5, lastGunner: 2, blocked: 0 } },   // V2 pass: fort 0.2 → 0.04 and blocked 0 (× the
     // value of an automatic shot into a line a fort blocks; was 1): a fort fell in 100 % of the matches
     // design21 JUDGE §2 — the SHARED FLANK COMMAND LAYER («Фланги»; js/treasure.js flank section, real time only). Every side has
     // three flanks = the lanes (L / C / R); each holds one command (cmds) until changed; default «Атаковать» (wave to the lane fort,
@@ -500,6 +502,11 @@
                      // stick = hysteresis: an attacking flank keeps attacking down to r ≥ hold + stick; holdHere = an AI hold
                      // stops at the flank's front instead of walking back to lineY (sim: both 0 / off measured best)
                      stick: 0, stormKeep: 1, stormGate: 0, holdHere: false,
+                     // ADDENDUM 27 STAGE B siege / defence (js/ai-treasure.js flankPlan): siege = the lane-power ratio at which a flank that
+                     // holds its lane fort storms the lane's enemy tower / the Ставка; siegeLate = the same in the last siegeLateMs of the
+                     // clock, in an overtime or while behind on towers; defendR / defendPw = enemy power that close to an own structure
+                     // pulls the flank home
+                     siege: 1.3, siegeLate: 1, siegeLateMs: 90000, defendR: 200, defendPw: 2,
                      // round 2: player = the sim's flank-only player (flankPlan style 'player'; no personal jobs back it up): «Атаковать» everywhere,
                      // «Обстрел» whenever it stands in its own fort with a target, never «Держать» / «Отступить» / «Штурм» (measured best, n = 120)
                      player: { hold: 0, adv: 0, ret: 0, bombardHold: 1, storm: 99, stormArmy: 99, stormLate: 99 } },
@@ -592,7 +599,21 @@
       { id: 'w',   x: 90,  y: 500, r: 55, size: 'small', guards: 0, gate: [90, 435],  yard: [90, 455],  flank: [[15, 500], [180, 500]] },
       { id: 'e',   x: 510, y: 500, r: 55, size: 'small', guards: 0, gate: [510, 435], yard: [510, 455], flank: [[420, 500], [585, 500]] }
     ],
-    CAMP:    { x: 300, y: 25 },
+    CAMP:    { x: 300, y: 25 },   // the General's spot (he stands in the Ставка, STRUCT.hq; real time) — turn mode: the old Camp
+    // ADDENDUM 27 STAGE B — the Ставка and the cannon towers (real time only; the turn mode keeps the old Camp). Own coordinates
+    // (p2 mirrored in y). hq = the General's headquarters at the back centre (a palisade ring), towers L / R = the back corners,
+    // each with a gun. They take the back-row cells (300, 25), (50, 25), (550, 25) out of the deploy zone (the General's cell
+    // was already taken), so a 4-row zone keeps 41 of 44 cells. hp = structural HP; generalAt = the share of the Ставка's HP
+    // at which the General inside falls (his HP bar runs from 100 % at a full Ставка to 0 at that share; the fall is NOT
+    // defeat). dmg = HP a strike takes: melee per attacker type every FIGHT.periodMs (the grenadier is the wall-breaker),
+    // cannon per ball (archers never hurt structures). gun = the tower's cannon: range from the tower centre, reloadMs, a flat
+    // hit %, damage = CANNON.dmgRt / DAMAGE.cannon × pct %, splash like CANNON.splash. ot = the overtimes after an even 5:00
+    // (B2): ms each, elixir mul per overtime. targetBonus = hit % a cannon adds against a structure (a big target).
+    STRUCT:  { hq: { x: 300, y: 25, r: 40, hp: 300, generalAt: 0.5 },
+               tower: { L: { x: 50, y: 25 }, R: { x: 550, y: 25 }, r: 30, hp: 140 },
+               gun: { range: 230, reloadMs: 4000, hit: 65, pct: 100, splash: { r: 35, pct: 50 } },
+               dmg: { melee: { foot: 10, archer: 5, horse: 10, grenadier: 24, gunner: 5 }, cannon: 20 },
+               targetBonus: 10, ot: { ms: 60000, mul: [2, 3] } },
     // a bought figure stands at home (inside FIELD.band) on the first spot clear of the own figures by SPACING: at the start the
     // three tile rows at the own edge are full, so first the two back corners, then the gaps just ahead of row 3, then the
     // front flanks; a bought cannon takes a flank emplacement of row 3 first

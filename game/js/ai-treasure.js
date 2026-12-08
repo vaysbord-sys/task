@@ -65,7 +65,7 @@
   /** brain weights (tuned with tools/treasure-sim.js); BRAIN in the knobs overrides them */
   var W0 = {
     stage: 105, lateral: 40, vOwn: 1.15, vFoot: 1, vRider: 1.5, vCrew: 1.2, goldWin: 0.9, castle: 6, islandMin: 1,
-    campHit: 3.5, campLow: 1, defendR: 110, assaultValue: 99, interceptTurns: 1, minEv: 0.5, holdBig: 1, screenR: 260,
+    campHit: 3.5, campLow: 1, structHit: 2.5, structShot: 2.5, defendR: 110, assaultValue: 99, interceptTurns: 1, minEv: 0.5, holdBig: 1, screenR: 260,
     assaultRound: { rookie: 99, veteran: 15, warlord: 14 }, gateWin: { rookie: 0, veteran: 0.5, warlord: 0.48 },
     // ADDENDUM 20: goldDone 8 → −1 and assaultValue 1.3 → 99 — the early march on the Camp lost games (see AI.assaultRound)
     reserveDefend: 0, raidPower: 6, goldDone: -1, stageCamp: 75, rallyBack: 240, rallyR: 70, stormPower: 0, holdWin: 0.72,
@@ -122,6 +122,7 @@
   /** melee hits the enemy General has taken (ADDENDUM 20: his HP in points / the melee damage per hit) */
   function campHitsTaken(cp) { return (TR().hpMax('general') - cp.hp) / TR().dmgPts('melee', 'general'); }
   /** is this gunner the last one of its cannon (its death silences the gun)? */
+  function isStruct(t) { return typeof t === 'string' && (t.indexOf('hq:') === 0 || t.indexOf('tower:') === 0); }
   function lastGunner(rs, g) { return g && g.type === 'gunner' && TR().gunnersOf(rs, g.cannon).length <= 1; }
   function islandValue(isl, w) { return Math.max(w.islandMin, isl.gold + (isl.id === 'big' ? w.castle : 0)); }
 
@@ -131,6 +132,11 @@
     var w = W(), pv = TR().preview(rs, id, target);
     if (!pv) return null;
     var u = TR().unit(rs, id), side = u.side;
+    // ADDENDUM 27 STAGE B: a strike on the Ставka / a tower never fails (no dice): worth BRAIN.structHit × its damage share
+    if (pv.struct) {
+      var sv = w.structHit * (1 + (1 - pv.hp / Math.max(1, TR().structOf(rs, target) ? TR().structOf(rs, target).hpMax : pv.hp)));
+      return { pv: pv, ev: sv, ok: pv.reachable };
+    }
     var T = target.indexOf('gate:') === 0 ? { kind: 'gate', isl: TR().island(rs, target.slice(5)) } :
       target.indexOf('camp:') === 0 ? { kind: 'camp' } : { kind: 'unit', u: TR().unit(rs, target) };
     var vDef = 1, winB = 0;
@@ -248,7 +254,7 @@
       // round 2: a shot at a figure an earlier ball of this plan may splash is dropped (it could be gone when the shot is applied)
       // …and nothing after a ball at the enemy Camp (it may fell the General: the rout removes figures)
       if (campBall) return false;
-      if (s.target.indexOf('camp:') === 0) campBall = true;
+      if (s.target.indexOf('camp:') === 0 || s.target.indexOf('hq:') === 0) campBall = true;
       var tu = TR().unit(sim, s.target);
       if (tu && SP0 && SP0.r && balls.some(function (b) { return b !== tu && dist(b, tu) <= SP0.r + 1; })) return false;
       var c = TR().unit(sim, s.cannon);
@@ -352,12 +358,31 @@
       else cmd = 'hold';
       // tuning pass (ai.bombardHold): a standing flank — a hold, or an attack that already sits in its own fort — shoots with
       // «Обстрел» (focused, better-aimed fire) whenever the lane has a target for it
-      if (A.bombardHold && level !== 'rookie' && (cmd === 'hold' || (cmd === 'attack' && ours)) && TR()._.bombardTarget(rs, side, lane)) cmd = 'bombard';
+      // (ADDENDUM 27 B: with the structures in play an attack past its own fort marches on the enemy tower — it is not parked)
+      if (A.bombardHold && level !== 'rookie' && (cmd === 'hold' || (cmd === 'attack' && ours && !(TR().structOn && TR().structOn(rs)))) && TR()._.bombardTarget(rs, side, lane)) cmd = 'bombard';
       // tuning round 2 (ai.lateFortMs): forts score only when held at the whistle — in the last lateFortMs a standing flank that
       // does not own its standing lane fort goes for it («Атаковать») instead of holding the line behind it
       if (A.lateFortMs && cmd === 'hold' && !ours && melee >= 1 && t >= K().TIME.clockMs - A.lateFortMs) cmd = 'attack';
+      // ADDENDUM 27 STAGE B — the siege (FLANK.ai.siege*): the towers decide the match. With the lane fort ours (or rubble) a flank
+      // that out-weighs the lane's defenders by ai.siege storms the lane's enemy tower (the centre: the Ставка); late in the clock
+      // (ai.siegeLateMs before 5:00, or in an overtime) even ai.siegeLate is enough; otherwise a flank's gun that can reach the
+      // structure rolls up and pounds it on its own (the engine's attack posture, no «Обстрел» — that would park the
+      // flank's melee at the guns). DEFEND: enemy power ≥ ai.defendPw within ai.defendR of the own lane structure pulls the
+      // flank home («Отступить» from far, «Держать» at the home line) unless it is storming.
+      var SG = TR().structOn && TR().structOn(rs) ? TR().laneStruct(rs, foe, lane) : null;
+      if (SG && A.siege) {
+        var lateS = !!rs.ot || t >= K().TIME.clockMs - (A.siegeLateMs || 0), noStorm = level === 'rookie' && t < (A.rookieNoStormMs || 0);
+        var behindT = TR().towersFelled(rs, side) < TR().towersFelled(rs, foe);
+        if (cmd !== 'retreat' && ours && melee >= 1 && !noStorm && sr >= (lateS || behindT ? A.siegeLate : A.siege)) cmd = 'storm';
+      }
+      var mine = TR().structOn && TR().structOn(rs) ? TR().laneStruct(rs, side, lane) : null, defendL = false;
+      if (mine && A.defendR && cmd !== 'storm') {
+        var pw = 0;
+        rs.units.forEach(function (u) { if (u.side === foe && TR().onField(u) && TR().mobile(u) && dist(u, mine) <= A.defendR) pw += (TR().power(u, true) || 0) * u.hp / TR().hpMax(u.type); });
+        if (pw >= (A.defendPw || 1)) { cmd = p.front > (F.homeY || 150) + 120 ? 'retreat' : 'hold'; defendL = true; }
+      }
       if (cmd === 'storm') storming++;
-      plans[lane] = { cmd: cmd, r: r, front: p.front };
+      plans[lane] = { cmd: cmd, r: r, front: p.front, defend: defendL };
     });
     // warlord: hold two flanks and storm the third (a lane that is not clearly stronger stops pushing while another storms)
     if (level === 'warlord' && storming === 1) ['L', 'C', 'R'].forEach(function (lane) {
@@ -369,7 +394,7 @@
       if (cmd !== 'retreat' && t - (f.since || 0) < (A.minKeepMs || 0) && f.since) return;   // anti-twitch
       if (f.cmd === 'retreat' && cmd === 'hold') return;          // a retreat ends in a hold by itself
       var inp = { kind: 'flank', side: side, lane: lane, cmd: cmd };
-      if (cmd === 'hold') inp.line = Math.round(Math.max(F.lineMin || 150, Math.min(F.lineMax || 480, A.holdHere ? plans[lane].front : F.lineY)));
+      if (cmd === 'hold') inp.line = Math.round(Math.max(F.lineMin || 150, Math.min(F.lineMax || 480, plans[lane].defend ? (F.lineMin || 150) : A.holdHere ? plans[lane].front : F.lineY)));
       out.push(inp);
     });
     return out;
@@ -593,13 +618,18 @@
     var X = K(), R = X.MOVE[u.type] + X.CONTACT + 5, out = [];
     rs.units.forEach(function (e) { if (e.side !== side && dist(u, e) <= R) out.push(e.id); });
     rs.islands.forEach(function (isl) { if (isl.owner !== side && dist(u, isl.gates[side]) <= R) out.push('gate:' + isl.id); });
+    if (TR().structOn && TR().structOn(rs)) {
+      // ADDENDUM 27 STAGE B: the enemy Ставка / towers within reach
+      TR().structList(rs, other(side)).forEach(function (S) { if (dist(u, TR().structFace(S)) <= R) out.push(S.id); });
+      return out;
+    }
     var cp = rs.camps[other(side)];
     if (dist(u, cp) <= R) out.push('camp:' + other(side));
     return out;
   }
   /** in the assault only fights that matter: the Camp, a carrier, a cannon, the castle late, a squad near home or in the way */
   function assaultTarget(rs, side, u, t) {
-    if (t.indexOf('camp:') === 0) return true;
+    if (t.indexOf('camp:') === 0 || isStruct(t)) return true;
     var foeCamp = rs.camps[other(side)];
     if (t.indexOf('gate:') === 0) { var gi = TR().island(rs, t.slice(5)); return !!gi && gi.gold > 0; }
     var e = TR().unit(rs, t);
@@ -615,7 +645,7 @@
       // AUTO.wave: behind the own rally line a unit leaves forts / the Camp to its lane's wave (no lone rider rushing a fort)
       var behind = WV && WV.y > 0 && (side === 'p2' ? H - u.y : u.y) < WV.y - WV.tol;
       candTargets(rs, side, u).forEach(function (t) {
-        if (behind && (t.indexOf('gate:') === 0 || t.indexOf('camp:') === 0)) return;
+        if (behind && (t.indexOf('gate:') === 0 || t.indexOf('camp:') === 0 || isStruct(t))) return;
         if (pos && pos.assault && !assaultTarget(rs, side, u, t)) return;
         var e = evalAttack(rs, u.id, t, level, pos && pos.assault);
         if (e && e.ok && e.ev > w.minEv) list.push({ id: u.id, target: t, ev: jitter(e.ev) });
@@ -668,6 +698,7 @@
   function hitsLeft(rs, side, t) {
     var u = TR().unit(rs, t);
     if (u) return u.hp;
+    if (isStruct(t)) { var S = TR().structOf(rs, t); return S && !S.down ? S.hp : 0; }
     if (t.indexOf('fort:') === 0) { var fi = TR().island(rs, t.slice(5)); return fi && !fi.rubble ? fi.hp : 0; }
     if (t.indexOf('gate:') === 0) {
       var isl = TR().island(rs, t.slice(5));
@@ -680,6 +711,7 @@
   function shotPts(rs, side, c, t) {
     var by = c.type === 'archer' ? 'archer' : 'cannon', u = TR().unit(rs, t);
     if (t.indexOf('fort:') === 0) return 1;
+    if (isStruct(t) || (t.indexOf('camp:') === 0 && TR().structOn && TR().structOn(rs))) return ((K().STRUCT || {}).dmg || {}).cannon || 20;
     if (t.indexOf('camp:') === 0) return TR().dmgPts(by, 'general');
     if (!u && t.indexOf('gate:') === 0) {
       // a held gate: the ball strikes its first holder (an NPC guard stack loses 1)
@@ -748,6 +780,7 @@
             // is dropped) — and with HP a shot rarely fells anything, so the fight is worth more: veteran / warlord hold fire
             if (struck[t.target] && rem[t.target] <= shotPts(rs, side, c, t.target) && !(w.strikeShot > 0.99)) v = -1;
           } else if (t.target.indexOf('gate:') === 0) v = raid[t.target.slice(5)] ? w.gateShot : 1;
+          else if (isStruct(t.target)) v = w.structShot;           // ADDENDUM 27 STAGE B: a ball at the Ставка / a tower
           else v = 3;
           v *= t.p / 100;
         }
@@ -807,14 +840,17 @@
 
     // DEFEND: enemies near the own Camp → enough power between them and the Camp (Camp helpers)
     // (a fallen General's Camp can no longer be attacked: nothing to defend there)
-    var invaders = camp.fallen ? [] : rs.units.filter(function (u) { return u.side === foe && TR().mobile(u) && dist(u, camp) < (level === 'warlord' ? w.defendRW : w.defendR); });
-    if (invaders.length) {
+    // ADDENDUM 27 STAGE B: in real time every standing own structure (the Ставка and both towers) is defended the same way
+    var homes = TR().structOn && TR().structOn(rs) ? TR().structList(rs, side).map(function (S) { return TR().structFace(S); }) : camp.fallen ? [] : [camp];
+    homes.forEach(function (hp0) {
+      var invaders = rs.units.filter(function (u) { return u.side === foe && TR().mobile(u) && dist(u, hp0) < (level === 'warlord' ? w.defendRW : w.defendR); });
+      if (!invaders.length) return;
       var invF = 0; invaders.forEach(function (u) { invF += TR().power(u, false); });
-      var ds = nearest(idle, camp, 8), got = 0, picked = [];
+      var ds = nearest(idle, hp0, 8), got = 0, picked = [];
       for (var i = 0; i < ds.length && got < invF + (level === 'warlord' ? w.reserveDefendW : w.reserveDefend); i++) { picked.push(ds[i]); got += TR().power(ds[i], false); }
-      var sl = arcSlots(rs, foe, camp, picked.length, 70); // the arc opens toward the enemy
+      var sl = arcSlots(rs, foe, hp0, picked.length, 70); // the arc opens toward the enemy
       picked.sort(function (a, b) { return a.x - b.x; }).forEach(function (u, j) { take(u, sl[j], 'defend'); });
-    }
+    });
     // INTERCEPT enemy carriers (a persistent attack: the chase goes on until the carrier falls) and sacks within reach
     foeCarriers.forEach(function (c) {
       if (risky[c.id]) return;          // a shot may fell it first: no order on a target that can be gone
