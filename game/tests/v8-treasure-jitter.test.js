@@ -102,6 +102,7 @@ test('jitter 4: a unit standing in a fort it may not enter (capture still runnin
 /** the battle screen mounted on the DOM shim (seed 7, no deployment): fn({ X2, St, el, rs, G, snap }) */
 function withScreen(fn) {
   const SHIM = require('./dom-shim.js'), BASE = require('./load.js'), ROOT = path.join(__dirname, '..');
+  BASE.data.TREASURE_V8.V9 = Object.assign({}, BASE.data.TREASURE_V8.V9, { on: false });   // V9 (ADDENDUM 29) has its own screen tests (v9-ui): these pin the pre-V9 screen
   const dom = SHIM.install({ width: 390, height: 844 });
   const p = require.resolve(path.join(ROOT, 'js/ui-treasure.js')), keep = require.cache[p], gWas = global.BC;
   const G = Object.assign({}, BASE);

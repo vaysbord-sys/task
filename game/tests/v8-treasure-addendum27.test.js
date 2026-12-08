@@ -12,6 +12,7 @@ const assert = require('node:assert/strict');
 require('../js/data.js').data.TREASURE_V8.V9.on = false;
 const path = require('path');
 const BASE = require('./load.js');
+BASE.data.TREASURE_V8.V9 = Object.assign({}, BASE.data.TREASURE_V8.V9, { on: false });   // V9 (ADDENDUM 29) has its own screen tests (v9-ui): these pin the pre-V9 screen
 const SHIM = require('./dom-shim.js');
 const { TR, X, fresh, only, put, ok, why } = require('./v8-treasure-helpers.js');
 const ROOT = path.join(__dirname, '..');
