@@ -971,8 +971,38 @@
     cmdRelease: [['Free at last!', 'Наконец свобода!'], ['Back to the fight!', 'Обратно в бой!'], ['My legs were asleep.', 'Ноги совсем затекли.'],
       ['Off we go!', 'Пошли!'], ['Moving out!', 'Выдвигаемся!']]
   };
-  function trSay(event, seed, lang) {
-    var set = TREASURE[event] || TREASURE_FUN[event] || TREASURE_CMD[event] || [];   // V9: the command replies too          // ADDENDUM 27 C: the comic battle-moment lines too
+  // ---------------------------------------------------------------------------------------------------------------
+  // ADDENDUM 30 §2: the three new roles have their own voice when you take command of them. The tank «Щитоносец» is stoic and
+  // immovable, the «Мортира» booms from the back, the «Застрельщик» is quick and cheeky. Same events as TREASURE_CMD
+  // (cmdSelect / cmdGeneral / cmdAttack / cmdHold); anything missing falls back to the shared lines. [EN, RU], RU without Latin.
+  // ---------------------------------------------------------------------------------------------------------------
+  var TREASURE_CMD_TYPE = {
+    shield: {
+      cmdSelect: [['The wall stands ready.', 'Стена готова.'], ['Behind me, lads.', 'За мной, ребята.'], ['I take the blows.', 'Удары — на меня.'],
+        ['Shield up. Orders?', 'Щит поднят. Приказ?'], ['Nothing gets past.', 'Никто не пройдёт.'], ['Heavy, but ready.', 'Тяжёлый, но готов.']],
+      cmdGeneral: [['Form on my shield!', 'Стройся за щитом!'], ['I\'m the wall now.', 'Теперь стена — это я.'], ['Hold the line with me.', 'Держим строй со мной.']],
+      cmdAttack: [['Slowly, surely.', 'Медленно, но верно.'], ['Push them back!', 'Тесни их!'], ['The wall advances.', 'Стена идёт вперёд.']],
+      cmdHold: [['Here I plant.', 'Здесь врастаю.'], ['Not one step.', 'Ни шагу.'], ['Break on me.', 'Разбейтесь о меня.']]
+    },
+    mortar: {
+      cmdSelect: [['Give me a target.', 'Дайте цель.'], ['Shell loaded.', 'Снаряд заряжен.'], ['I rain from afar.', 'Бью издалека.'],
+        ['Mind the blast.', 'Берегись взрыва.'], ['Where shall it land?', 'Куда ронять?'], ['Keep the blob honest.', 'Отучу их толпиться.']],
+      cmdGeneral: [['Aim behind me.', 'Целься из-за меня.'], ['I command the range.', 'Дистанция за мной.'], ['Clear the field!', 'Расчищаю поле!']],
+      cmdAttack: [['On the way!', 'Снаряд пошёл!'], ['Fire for effect!', 'Огонь на поражение!'], ['Scatter them!', 'Рассею их!']],
+      cmdHold: [['I don\'t move far.', 'Я далеко не хожу.'], ['Dug in here.', 'Окопался здесь.'], ['Guard my flanks.', 'Прикройте фланги.']]
+    },
+    skirmisher: {
+      cmdSelect: [['Fast and loose!', 'Быстро и налегке!'], ['Point, I\'m gone.', 'Укажите — и меня нет.'], ['Catch me if you can.', 'Догони, если сможешь.'],
+        ['Javelin\'s ready.', 'Дротик наготове.'], ['Round the flank?', 'В обход по флангу?'], ['Too quick for them.', 'Слишком шустрый для них.']],
+      cmdGeneral: [['Follow if you can!', 'Догоняйте, если сможете!'], ['We strike and vanish.', 'Ударим и исчезнем.'], ['Light feet, lead on!', 'Лёгок на ногу, веду!']],
+      cmdAttack: [['Flank them!', 'Во фланг им!'], ['Dart in!', 'Налечу!'], ['Hit and run!', 'Ударил и ушёл!']],
+      cmdHold: [['Hard to stand still.', 'Тяжело стоять на месте.'], ['Watching the flank.', 'Стерегу фланг.'], ['Resting my legs.', 'Даю ногам отдых.']]
+    }
+  };
+  function trSay(event, seed, lang, type) {
+    // ADDENDUM 30: a role's own set first (shield / mortar / skirmisher), else the shared command / battle lines
+    var typed = type && TREASURE_CMD_TYPE[type] && TREASURE_CMD_TYPE[type][event];
+    var set = typed || TREASURE[event] || TREASURE_FUN[event] || TREASURE_CMD[event] || [];   // V9: the command replies too          // ADDENDUM 27 C: the comic battle-moment lines too
     return set.length ? txt(pair(set[hash(seed) % set.length]), lang) : '';
   }
   function norm(set) { var o = {}; Object.keys(set).forEach(function (k) { o[k] = set[k].map(pair); }); return o; }
@@ -1017,5 +1047,5 @@
   return { lines: { KINDS: KINDS, EVENTS: EVENTS, LIMITS: LIMITS, HERO: HERO, CLASS: CLASS, GENERAL: GENERAL,
                     hero: hero, hasHero: hasHero, pick: pick, general: general, say: say, hash: hash,
                     TALK: TALK, TALK_KINDS: TALK_KINDS, TALK_MAX: TALK_MAX, talk: talk,
-                    TREASURE: TREASURE, TR_EVENTS: TR_EVENTS, TREASURE_FUN: TREASURE_FUN, TR_FUN_EVENTS: TR_FUN_EVENTS, TREASURE_CMD: TREASURE_CMD, TR_CMD_EVENTS: TR_CMD_EVENTS, trSay: trSay, TR_GEN: TR_GEN, TR_GEN_EVENTS: TR_GEN_EVENTS, trGen: trGen } };
+                    TREASURE: TREASURE, TR_EVENTS: TR_EVENTS, TREASURE_FUN: TREASURE_FUN, TR_FUN_EVENTS: TR_FUN_EVENTS, TREASURE_CMD: TREASURE_CMD, TR_CMD_EVENTS: TR_CMD_EVENTS, TREASURE_CMD_TYPE: TREASURE_CMD_TYPE, trSay: trSay, TR_GEN: TR_GEN, TR_GEN_EVENTS: TR_GEN_EVENTS, trGen: trGen } };
 });

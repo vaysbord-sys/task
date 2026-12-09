@@ -254,6 +254,10 @@ button.tr-pill:active{ transform:scale(.96); }
 .tr-w-gold.ping, .tr-w-elx.ping{ animation:tr-ping .38s var(--ease-out, ease-out); }
 .tr-row1{ position:relative; flex:1 1 auto; min-height:0; }
 .tr-shop, .tr-types{ position:absolute; inset:0; display:grid; grid-template-columns:repeat(var(--n, 5), minmax(0, 1fr)); gap:5px; transition:opacity .16s, transform .2s var(--ease-out, ease-out); }
+/* ADDENDUM 30 V9: with the 3 new roles there are up to 8 cards — the tray scrolls horizontally so each stays tappable at 390 px */
+.tr-shop.many9{ grid-template-columns:none; display:flex; gap:5px; overflow-x:auto; overflow-y:hidden; -webkit-overflow-scrolling:touch; scroll-snap-type:x proximity; scrollbar-width:none; -ms-overflow-style:none; padding-bottom:1px; }
+.tr-shop.many9::-webkit-scrollbar{ display:none; }
+.tr-shop.many9 .tr-tile{ flex:0 0 52px; scroll-snap-align:start; }
 /* the troop-type filter (only with a wing selected — unreachable in BASH BATTLE): an overlay over the 4 buy widgets; End turn stays */
 .tr-types{ grid-template-columns:repeat(5, minmax(0, 1fr)); opacity:0; transform:translateY(6px); pointer-events:none; }
 .tr-cmd.types-on .tr-shop .tr-tile{ opacity:0; pointer-events:none; }
@@ -548,6 +552,20 @@ html[data-motion="reduced"] .cc-layer.tr-cc-top .sheet{ transform:none; }
 /* the hand: the same tall widgets as the shop, one per type (any number), «×N» top-right, «бесплатно» over the price band */
 .tr-hand{ position:absolute; inset:0; display:none; grid-template-columns:repeat(var(--n, 4), minmax(0, 1fr)) minmax(0, 1.22fr); gap:5px; }
 .tr-cmd.deploy .tr-hand{ display:grid; }
+/* ADDENDUM 30 V9: the deploy roster can run to 8 cards (5 starting + 3 reinforcement reserves) + «В бой!» — it scrolls, End stays pinned */
+.tr-cmd.deploy .tr-hand.many9{ display:flex; grid-template-columns:none; overflow-x:auto; overflow-y:hidden; -webkit-overflow-scrolling:touch; scrollbar-width:none; -ms-overflow-style:none; }
+.tr-hand.many9::-webkit-scrollbar{ display:none; }
+.tr-hand.many9 .tr-htile{ flex:0 0 58px; }
+.tr-hand.many9 .tr-end{ flex:0 0 94px; position:sticky; right:0; z-index:2; }
+/* a reinforcement-only reserve card: no units to drop; the bottom band shows its spawn switch (starts paused), the chip its cost */
+.tr-htile.rsv9 .tr-hand-n{ left:4px; right:auto; min-width:0; padding:0 5px; background:rgba(8,10,34,.72); display:flex; align-items:center; gap:2px; }
+.tr-htile.rsv9 .tr-hand-n b{ font:900 12px/20px var(--f-display); }
+.tr-htile.rsv9 .tr-hand-n svg, .tr-htile.rsv9 .tr-hand-n i{ width:11px; height:11px; }
+.tr-htile.rsv9 .tr-hand-free{ background:linear-gradient(180deg, #5FD38A, #2E9A5C); color:#0B2A16; }
+.tr-htile.rsv9[data-auto="off"] .tr-hand-free{ background:linear-gradient(180deg, #8790A6, #566079); color:#fff; }
+.tr-htile.rsv9[data-auto="off"] .tr-tile-pic{ filter:saturate(.45) brightness(.78); }
+.tr-htile.rsv9::after{ content:''; position:absolute; right:5px; top:5px; width:8px; height:8px; border-radius:50%; background:#8790A6; box-shadow:0 0 0 2px rgba(8,10,34,.6); }
+.tr-htile.rsv9[data-auto="on"]::after{ background:#5FD38A; }
 .tr-cmd.deploy .tr-shop, .tr-cmd.deploy .tr-types{ visibility:hidden; pointer-events:none; }
 .tr-cmd.deploy .tr-wallet{ display:none; }
 .tr-htile .tr-hand-n{ position:absolute; right:4px; top:4px; min-width:24px; height:20px; padding:0 6px; border-radius:10px; background:rgba(8,10,34,.82); color:#fff;
@@ -1035,6 +1053,23 @@ html[data-motion="reduced"] .tr8.live .tr-st .tr8-hq-shield .tr8-hq-dome{ animat
 .tr-sppop9, .tr-rip9{ position:absolute; width:44px; height:20px; margin:-10px 0 0 -22px; border-radius:50%; pointer-events:none; border:3px solid rgba(255,255,255,.85); animation:tr-pop9 .6s ease-out forwards; }
 .tr-rip9{ width:30px; height:14px; margin:-7px 0 0 -15px; border-width:2px; animation-duration:.4s; }
 @keyframes tr-pop9{ 0%{ opacity:1; transform:scale(.3); } 100%{ opacity:0; transform:scale(1.6); } }
+
+/* ADDENDUM 30: extra spawn lanes (up to 3 per type) — a fainter, hollow marker so the drop reads as a spreading line */
+.tr-spm.lane .tr-spm-dot{ opacity:.6; border-width:1.5px; background:rgba(61,123,240,.1); }
+.tr-spm.lane .tr-spm-pic{ opacity:.42; }
+
+/* ADDENDUM 30 §1/§2: the AoE shock-ring at an impact point (BC.art8.blastRing), tinted by its source */
+.tr-blast9{ position:absolute; z-index:7; pointer-events:none; }
+.tr-blast9 svg{ display:block; width:100%; height:100%; overflow:visible; }
+.tr-blast9.src-mortar{ filter:hue-rotate(-20deg) saturate(1.15); }
+.tr-blast9.src-grenadier{ filter:hue-rotate(26deg) brightness(1.05); }
+
+/* ADDENDUM 30 §3 (QA): our Ставка lost its cover — a red danger glow at the screen edges, subtle and reduced-motion safe */
+.tr-edge9{ position:fixed; inset:0; z-index:60; pointer-events:none; }
+.tr-edge9.hq{ animation:tr-edge9 1.4s ease-out forwards; }
+@keyframes tr-edge9{ 0%{ box-shadow:inset 0 0 40px 4px rgba(229,72,58,0); } 12%{ box-shadow:inset 0 0 70px 16px rgba(229,72,58,.6); } 100%{ box-shadow:inset 0 0 55px 10px rgba(229,72,58,0); } }
+.tr-edge9.rm{ animation:none; box-shadow:inset 0 0 55px 10px rgba(229,72,58,.32); }
+@media (prefers-reduced-motion: reduce){ .tr-edge9{ animation:none !important; box-shadow:inset 0 0 55px 10px rgba(229,72,58,.32); } }
 
 /* selected figure: lift + a light pool under it; group outline in its colour; under the canopy; held; joining a merge */
 .tr8.v9 .tr-u.sel::before{ content:''; position:absolute; left:-18%; right:-18%; bottom:-10%; height:34%; border-radius:50%; pointer-events:none;

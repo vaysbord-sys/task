@@ -467,3 +467,146 @@ test('V9 UI 15: V9 off — the pre-V9 screen (flank widget, elixir wallet) stays
     assert.equal(M.q('[data-testid="tr-lanes"]'), null);
   } finally { M.done(); X8.V9 = was; }
 });
+
+// ADDENDUM 30 §2: the three new roles on the screen — live cards, deploy reserves, spawn lanes, the AoE feedback, the HQ moment.
+test('V9 UI 18: the new roles are live cards — paused by default, cost in gold / elixir, the toggle arms them; the 8-card tray scrolls', () => {
+  const M = mount();
+  try {
+    assert.deepEqual(M.X.SHOP9.filter(t => ['shield', 'mortar', 'skirmisher'].indexOf(t) >= 0).sort(), ['mortar', 'shield', 'skirmisher']);
+    M.V.render();
+    ['shield', 'mortar', 'skirmisher'].forEach(t => {
+      assert.ok(M.q('[data-testid="tr-buy-' + t + '"]'), t + ' live card');
+      assert.ok(M.S.tileB[t].classList.contains('sp9'), t + ' spawn card');
+      assert.equal(M.S.tileB[t].dataset.auto, 'off', t + ' starts paused');
+    });
+    assert.equal(M.q('[data-testid="tr-sp-cost-mortar"]').dataset.res, 'gold', 'mortar costs gold');
+    assert.equal(M.q('[data-testid="tr-sp-cost-shield"]').dataset.res, 'elixir', 'shield costs elixir');
+    assert.equal(M.q('[data-testid="tr-sp-cost-skirmisher"]').dataset.res, 'elixir', 'skirmisher costs elixir');
+    const r = M.V.cardTap('mortar');
+    assert.deepEqual([r.type, r.on], ['mortar', true]);
+    assert.equal(M.log.inputs.filter(i => i.kind === 'auto' && i.type === 'mortar' && i.on === true).length, 1);
+    assert.equal(M.S.tileB.mortar.dataset.auto, 'on');
+    assert.ok(M.q('[data-testid="tr-shop"]').classList.contains('many9'), 'the live tray scrolls');
+  } finally { M.done(); }
+});
+
+test('V9 UI 19: the deploy roster carries the reinforcement RESERVE cards; a tap pre-sets the spawn switch', () => {
+  const M = mount({ deploy: true });
+  try {
+    ['shield', 'mortar', 'skirmisher'].forEach(t => {
+      const c = M.q('[data-testid="tr-hand-' + t + '"]');
+      assert.ok(c, t + ' reserve card');
+      assert.ok(c.classList.contains('rsv9'), t + ' reads as a reserve');
+      assert.equal(c.dataset.auto, 'off', t + ' starts paused');
+    });
+    assert.ok(M.q('[data-testid="tr-hand"]').classList.contains('many9'), 'the roster scrolls');
+    M.X.handTap('mortar');
+    assert.equal(M.log.inputs.filter(i => i.kind === 'auto' && i.type === 'mortar' && i.on === true).length, 1, 'tap -> auto on');
+    assert.equal(M.q('[data-testid="tr-hand-mortar"]').dataset.auto, 'on');
+    assert.equal(M.log.inputs.filter(i => i.kind === 'dropGroup' && i.type === 'mortar').length, 0, 'no figures to place');
+  } finally { M.done(); }
+});
+
+test('V9 UI 20: up to 3 spawn lanes per type draw a marker each — the drop reads as a spreading line, not single-file', () => {
+  const M = mount();
+  try {
+    M.rs.spawn = M.rs.spawn || { p1: {}, p2: {} };
+    M.rs.spawn.p1.mortar = { x: 300, y: 120, lanes: [[150, 120], [300, 120], [450, 120]] };
+    assert.equal(M.V.lanes('mortar').length, 3, 'three lanes read off rs.spawn');
+    M.V.render();
+    assert.ok(M.q('[data-testid="tr-spm-mortar"]'), 'the primary lane marker');
+    assert.ok(M.q('[data-testid="tr-spm-mortar-1"]'), 'a second lane marker');
+    assert.ok(M.q('[data-testid="tr-spm-mortar-2"]'), 'a third lane marker');
+    assert.ok(M.q('[data-testid="tr-spm-mortar-1"]').classList.contains('lane'), 'the extra lanes are the fainter marker');
+  } finally { M.done(); }
+});
+
+test('V9 UI 21: a splash draws the AoE shock-ring (tinted by source); a mortar shell also arcs in; a clump sets off «Скучились!»', () => {
+  const M = mount();
+  try {
+    const uid = M.rs.units.filter(u => u.side === 'p1' && u.x != null)[0].id;
+    M.V.events([{ t: 'splash', side: 'p1', cannon: uid, at: { x: 300, y: 500 }, r: 90, pct: 70, src: 'cannon', ids: [] }]);
+    const blast = M.q('[data-testid="tr-blast9"]');
+    assert.ok(blast, 'the blast ring');
+    assert.equal(blast.dataset.src, 'cannon');
+    assert.ok(blast.classList.contains('src-cannon'));
+    M.V.events([{ t: 'splash', side: 'p1', cannon: uid, at: { x: 320, y: 520 }, r: 110, pct: 70, src: 'mortar', ids: [] }]);
+    assert.ok(M.qa('[data-testid="tr-blast9"][data-src="mortar"]').length >= 1, 'a mortar blast ring');
+    assert.ok([].slice.call(M.qa('.tr-fxsvg')).some(w => /tr8-mortar-arc/.test(w.innerHTML)), 'the mortar arc flies in');
+    M.rs.clump = { p1: true, p2: false };
+    M.V.clump();
+    assert.equal(M.q('[data-testid="tr-coach"]').textContent, 'Скучились!');
+    M.q('[data-testid="tr-coach"]').textContent = '';
+    M.V.clump();
+    assert.equal(M.q('[data-testid="tr-coach"]').textContent, '', 'throttled while still clumped');
+    M.rs.clump = { p1: false, p2: true };
+    M.V.clump(); M.V.clump();
+    assert.equal(M.q('[data-testid="tr-coach"]').textContent, '', 'only our own clump warns');
+  } finally { M.done(); }
+});
+
+test('V9 UI 22: hqOpen on OUR side -> a red screen-edge flash + «Ставка под ударом!»; the enemy’s HQ opening does not', () => {
+  const M = mount();
+  try {
+    M.V.events([{ t: 'hqOpen', side: 'p1', id: 'hq:p1', hit: true }]);
+    assert.ok(M.q('[data-testid="tr-edge9"]'), 'the danger edge flash');
+    assert.ok(M.q('[data-testid="tr-edge9"]').classList.contains('hq'));
+    assert.equal(M.q('[data-testid="tr-coach"]').textContent, 'Ставка под ударом!');
+    const e0 = M.q('[data-testid="tr-edge9"]'); if (e0 && e0.remove) e0.remove();
+    M.q('[data-testid="tr-coach"]').textContent = '';
+    M.V.events([{ t: 'hqOpen', side: 'p2', id: 'hq:p2', hit: true }]);
+    assert.equal(M.q('[data-testid="tr-edge9"]'), null, 'no flash when it is the enemy HQ');
+    assert.notEqual(M.q('[data-testid="tr-coach"]').textContent, 'Ставка под ударом!');
+  } finally { M.done(); }
+});
+
+test('V9 UI 23: results — «Форты к гонгу» shows on a gong (time) ending but is hidden on an HQ sudden-death ending', () => {
+  const score = () => ({ p1: { total: 10, points: { fort: 5 } }, p2: { total: 20, points: { fort: 0 } } });
+  let M = mount();
+  try {
+    M.S.laneNow = null; M.S.laneQ = [];                               // clear any coach line so the result banner shows at once
+    M.rs.over = { winner: 'p2', reason: 'time', score: score() };
+    M.X.advance(16);
+    assert.equal(M.S.phase, 'over');
+    assert.ok(M.S.laneNow && /Форты к гонгу/.test(M.S.laneNow.sub || ''), 'the gong result shows the forts');
+  } finally { M.done(); }
+  M = mount();
+  try {
+    M.S.laneNow = null; M.S.laneQ = [];
+    M.rs.over = { winner: 'p2', reason: 'hq', score: score() };
+    M.X.advance(16);
+    assert.equal(M.S.phase, 'over');
+    assert.ok(!/Форты к гонгу/.test((M.S.laneNow && M.S.laneNow.sub) || ''), 'no fort line on an HQ ending');
+  } finally { M.done(); }
+});
+
+test('V9 UI 24: the new roles have their own voice (trSay by type); names and lines are RU without Latin', () => {
+  const L = require(path.join(ROOT, 'js/data-lines.js')).lines;
+  ['shield', 'mortar', 'skirmisher'].forEach(t => {
+    assert.ok(L.TREASURE_CMD_TYPE[t], t + ' quip set');
+    ['cmdSelect', 'cmdGeneral', 'cmdAttack', 'cmdHold'].forEach(ev => {
+      const line = L.trSay(ev, 'seed:' + t + ':' + ev, 'ru', t);
+      assert.ok(line && line.length > 0, t + ' ' + ev);
+      assert.ok(!/[A-Za-z]/.test(line), 'RU without Latin: ' + t + ' ' + ev + ' ' + line);
+      (L.TREASURE_CMD_TYPE[t][ev] || []).forEach(pairLine => {
+        assert.ok(pairLine[0].length <= 40 && pairLine[1].length <= 40, t + '/' + ev + ': ' + pairLine[1]);
+        assert.ok(!/[A-Za-z]/.test(pairLine[1]), 'RU: ' + pairLine[1]);
+      });
+    });
+  });
+  assert.ok(/[A-Za-z]/.test(L.trSay('cmdSelect', 's', 'en', 'mortar')), 'EN present');
+  assert.ok(L.trSay('cmdSelect', 's', 'ru', 'horse').length > 0, 'a classic type falls back');
+  BASE.setLang('ru');
+  ['shield', 'mortar', 'skirmisher'].forEach(t => {
+    ['tr.unit.' + t, 'tr.type.' + t, 'tr.info.' + t].forEach(k => {
+      const ru = BASE.t(k);
+      assert.ok(ru && ru !== k, k);
+      assert.ok(!/[A-Za-z]/.test(ru.replace(/\{\w+\}/g, '')), 'RU without Latin: ' + k + ' ' + ru);
+    });
+  });
+  ['tr.v9.clump', 'tr.st.hqUnderAttack', 'tr.v9.reserve'].forEach(k => {
+    const ru = BASE.t(k);
+    assert.ok(ru && ru !== k, k);
+    assert.ok(!/[A-Za-z]/.test(ru.replace(/\{\w+\}/g, '')), 'RU without Latin: ' + k + ' ' + ru);
+  });
+});

@@ -70,6 +70,11 @@
   // BASH BATTLE (owner fix #2 ADDENDUM 4/5): the buyable unit types — cannon · archer · rider · infantry (no carts)
   // OWNER-FIX-2 ADDENDUM 20: + the grenadier (heavy infantry), between the rider and the footman
   var SHOP = ['cannon', 'archer', 'horse', 'grenadier', 'foot'];
+  // ADDENDUM 30 §2: V9 real-time adds three roles — the tank «Щитоносец», the long-range anti-blob «Мортира» and the fast
+  // flanker «Застрельщик». Up to 8 live cards (the tray scrolls at this width); they start PAUSED in rs.spawnAuto (opt-in).
+  var SHOP9 = ['cannon', 'mortar', 'archer', 'skirmisher', 'horse', 'grenadier', 'shield', 'foot'];
+  var NEW9 = { shield: 1, mortar: 1, skirmisher: 1 };
+  function shopTypes() { return S && S.v9 ? SHOP9 : SHOP; }
   var HPK = { foot: 'foot', horse: 'rider', cart: 'cart', gunner: 'gunner', cannon: 'cannon', grenadier: 'grenadier', archer: 'archer', general: 'camp' };
   var MARCH = { move: 1, zoc: 1, order: 1 };
   function other(s) { return s === 'p1' ? 'p2' : 'p1'; }
@@ -977,8 +982,11 @@
       S.wallet.addEventListener('click', function () { sound('tap'); buySheet(); });
     }
     S.shopRow = h('div.tr-shop', { role: 'group', 'aria-label': T('tr.shop'), 'data-testid': 'tr-shop' });
+    var shopT = shopTypes();
     S.shopRow.style.setProperty('--n', String(SHOP.length));   // ADDENDUM 20: 5 buy widgets (+ grenadier) and End turn, one row
-    SHOP.forEach(function (t) {
+    if (shopT.length !== SHOP.length) S.shopRow.style.setProperty('--n', String(shopT.length));   // ADDENDUM 30 V9: up to 8 cards
+    S.shopRow.classList.toggle('many9', shopT.length > 6);      // ADDENDUM 30: a horizontally scrolling tray keeps the cards tappable at 390
+    shopT.forEach(function (t) {
       // OWNER-FIX-2 ADDENDUM 3/10: a price-split quick-buy tile (figure top, gold band + elixir chip bottom); the .tr-cost spans
       // stay (hidden) so renderCmd + the tests keep their hooks, but the visible price lives in the buyTile band
       var tile = h('button.tr-tile.bt', { type: 'button', 'data-unit': t, 'data-testid': 'tr-buy-' + t },
@@ -1054,7 +1062,7 @@
   /** the buy widgets' real pixel size (the tile svg is drawn at it, so the crop is exact for any aspect) */
   function measureTiles() {
     if (!S || !S.tileB) return false;
-    var b = S.tileB[SHOP[0]]; if (!b || !b.getBoundingClientRect) return false;
+    var b = S.tileB[shopTypes()[0]]; if (!b || !b.getBoundingClientRect) return false;
     var r = b.getBoundingClientRect(), w = Math.round(r.width), hh = Math.round(r.height);
     if (!(w > 20 && hh > 20)) return false;
     if (S.tileWH && S.tileWH.w === w && S.tileWH.h === hh) return false;
@@ -1124,7 +1132,7 @@
     if (S.v9) {
       // V9: no manual drops — the cards show the cost, the progress to the next spawn and the on / paused state
       S.cmd.classList.remove('types-on');
-      SHOP.forEach(function (t) { var b = S.tileB[t]; if (b) b.disabled = !plan; });
+      shopTypes().forEach(function (t) { var b = S.tileB[t]; if (b) b.disabled = !plan; });
       renderSpawn9(); renderRes9();
       S.hintEl.textContent = plan ? T('tr.v9.coach') : '';
       renderSum(); renderTop();
@@ -1140,7 +1148,7 @@
     }
     var rows = shopRows(rs, ME), rowFor = {};
     rows.forEach(function (r) { rowFor[r.unit] = r; });
-    SHOP.forEach(function (t) {
+    shopTypes().forEach(function (t) {
       var b = S.tileB[t]; if (!b) return;
       var r = rowFor[t];
       var x = b.querySelector('.tr-cost.elx'), pic = b.querySelector('.tr-tile-pic');
@@ -1403,6 +1411,19 @@
     renderStructs(true);
     var mine = e.side === ME, w = stCaption(x, T('tr.st.hqOpen'), 'hqopen' + (mine ? '.ours' : ''), 3000, 'tr-hqopen');
     var sub = h('small', T(mine ? 'tr.st.hqOpenOurs' : 'tr.st.hqOpenTheirs')); w.appendChild(sub);
+    // ADDENDUM 30 §3 (QA): when it is OUR Ставка that lost its cover, a louder moment — a red screen-edge flash and a toast
+    // «Ставка под ударом!» — so losing the base never comes from nowhere (subtle, and reduced-motion safe)
+    if (mine) { edgeFlash9('hq'); toast(T('tr.st.hqUnderAttack')); try { haptic(16); } catch (x2) { /* none */ } }
+  }
+  /** ADDENDUM 30 §3: a brief red glow at the screen edges — a danger pulse that does not block the field. CSS animates it for
+      one pass and drops to a static fade under reduced motion. */
+  function edgeFlash9(kind) {
+    if (!S || !S.root) return;
+    if (S.edge9 && S.edge9.parentNode) S.edge9.parentNode.removeChild(S.edge9);
+    var w = S.edge9 = h('div.tr-edge9' + (kind ? '.' + kind : ''), { 'aria-hidden': 'true', 'data-testid': 'tr-edge9' });
+    if (reduced()) w.classList.add('rm');
+    S.root.appendChild(w);
+    setTimeout(function () { if (w.parentNode) w.parentNode.removeChild(w); if (S && S.edge9 === w) S.edge9 = null; }, reduced() ? 900 : 1400);
   }
   /** HQ FIX: the General strikes from his Ставка (generalStrike { side, target, at, hit }): a slash spark on the raider */
   function playGenStrike(e) {
@@ -2904,6 +2925,31 @@
     setTimeout(function () { if (w.parentNode) w.parentNode.removeChild(w); }, ms || 900);
     return w;
   }
+  /** ADDENDUM 30 §2: the lobbed mortar shell — a dashed parabola from the barrel mouth to the landing point (BC.art8.mortarArc).
+      Drawn even under reduced motion (the art CSS freezes the dots to a static arc). */
+  function mortarArc9(e) {
+    if (!S || !S.over || !e || !e.at) return;
+    var G = TR(), c = e.cannon != null ? (G.unit(S.ds, e.cannon) || G.unit(S.rs, e.cannon)) : null, mu = null;
+    if (c && c.x != null) { try { mu = ART().mortarMuzzle({ x: c.x, y: c.y, side: c.side }); } catch (x) { mu = { x: c.x, y: c.y }; } }
+    if (!mu) return;
+    try { fxFrag(ART().mortarArc({ from: mu, to: e.at, side: e.side || (c && c.side), attack: true }), reduced() ? 900 : 820); } catch (x) { /* art */ }
+  }
+  /** ADDENDUM 30 §1/§2: the AoE shock-ring at an impact point, sized to the blast radius r and coloured by its source
+      (cannon / mortar / grenadier) — so the hit shows its reach and a blob learns it was punished (BC.art8.blastRing). The ring
+      shows under reduced motion too (a static frame — the art CSS stops its animation); only the field shake is held back. */
+  function blast9(e) {
+    if (!S || !S.over || !e || !e.at) return;
+    var at = e.at, src = e.src || 'cannon';
+    if (!reduced() && src !== 'grenadier') { try { if (BC.field && BC.field.shake) BC.field.shake(src === 'mortar' ? 3 : 2, 150); } catch (x) { /* field */ } }
+    var rpx = Math.abs(px(at.x + (e.r || 60), at.y).x - px(at.x, at.y).x) || ((e.r || 60) * (S.s || 6) / 10);
+    var size = clamp(Math.round(rpx * 2.4), 40, 220), p = px(at.x, at.y);
+    var w = h('div.tr-blast9.src-' + src, { 'aria-hidden': 'true', 'data-testid': 'tr-blast9', 'data-src': src });
+    w.style.left = Math.round(p.x - size / 2) + 'px'; w.style.top = Math.round(p.y - size / 2) + 'px';
+    w.style.width = size + 'px'; w.style.height = size + 'px';
+    try { w.innerHTML = String(ART().blastRing(size)).replace('tr8-blast"', 'tr8-blast is-run"'); } catch (x) { w.innerHTML = ''; }
+    S.over.appendChild(w);
+    setTimeout(function () { if (w.parentNode) w.parentNode.removeChild(w); }, 760);
+  }
   /** the shot's word: a small HIT / MISS tag right over the target, gone in ~0.7 s; on your manual shot the chance and the roll
       under it (a hit = roll ≤ chance) and a little longer */
   function stamp(x, y, hit, p, roll, big) {
@@ -3074,7 +3120,12 @@
   function handOf() { try { return TR().hand(S.rs, ME) || {}; } catch (e) { return {}; } }
   /** the hand's types in the shop's order (cannon, archer, horse, foot), any type the engine adds (grenadiers …) after them */
   function handTypes(hd) {
-    return Object.keys(hd || handOf()).sort(function (a, b) { var ia = SHOP.indexOf(a), ib = SHOP.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || (a < b ? -1 : 1); });
+    hd = hd || handOf();
+    var order = shopTypes(), list = Object.keys(hd);
+    // ADDENDUM 30: in V9 the deploy roster also carries the reinforcement-only roles (shield / mortar / skirmisher) as reserve
+    // cards — no starting units to place, but you pre-set their spawn switch here (they start paused, a tactical opt-in).
+    if (S && S.v9) order.forEach(function (t) { if (NEW9[t] && list.indexOf(t) < 0) list.push(t); });
+    return list.sort(function (a, b) { var ia = order.indexOf(a), ib = order.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || (a < b ? -1 : 1); });
   }
   function handLeft(hd) { hd = hd || handOf(); var n = 0; Object.keys(hd).forEach(function (t) { n += hd[t] | 0; }); return n; }
   /** the next own unit of this type still in the hand (a gunner is never dealt: it comes with its cannon) */
@@ -3195,6 +3246,7 @@
         S.handRow.insertBefore(b, S.endB && S.endB.parentNode === S.handRow ? S.endB : null);
       });
       S.handRow.style.setProperty('--n', String(types.length || 1));
+      S.handRow.classList.toggle('many9', types.length > 5);          // ADDENDUM 30: the roster scrolls when the new roles push past 5 cards
     }
     // the widgets are drawn at their real size (measured), like the buy widgets
     var b0 = S.handB[types[0]];
@@ -3205,11 +3257,22 @@
     var bandH = Math.round(clamp(((S.handWH || {}).h || 100) * 0.22, 20, 32));
     types.forEach(function (t) {
       var b = S.handB[t], n = hd[t] | 0, pic = b.querySelector('.tr-tile-pic');
-      if (S.v9) {
+      if (S.v9 && NEW9[t] && groupCount9(t) === 0) {
+        // ADDENDUM 30: a reinforcement-only RESERVE card — no units to place; a tap pre-sets its spawn switch (starts paused)
+        var onR = autoOn9(t), cR = cost9(t);
+        b.classList.toggle('rsv9', true); b.classList.toggle('grp9', false); b.classList.toggle('placed', false);
+        b.classList.toggle('off', false);
+        b.dataset.auto = onR ? 'on' : 'off';
+        b.setAttribute('aria-pressed', String(onR));
+        b.setAttribute('aria-label', T('tr.unit.' + t) + ' · ' + T('tr.v9.reserve') + ' · ' + T(onR ? 'tr.v9.card.on' : 'tr.v9.card.off'));
+        b.title = T('tr.unit.' + t) + ' · ' + T('tr.v9.reserveTip');
+        var nEl = b.querySelector('.tr-hand-n'); if (nEl) nEl.innerHTML = resIcon9(cR.res, 11) + (cR.n != null ? '<b>' + cR.n + '</b>' : '');
+        setText(b.querySelector('.tr-hand-free'), T(onR ? 'tr.v9.on' : 'tr.v9.paused'));
+      } else if (S.v9) {
         // V9: a GROUP card — the whole type (×N) drops at once; once on the field it can be dropped again (it moves the group)
         var tot = groupCount9(t), on9 = tot > 0 && !n;
         b.classList.toggle('off', !tot);
-        b.classList.toggle('grp9', true);
+        b.classList.toggle('grp9', true); b.classList.toggle('rsv9', false);
         b.classList.toggle('placed', on9);
         b.dataset.n = String(tot);
         b.setAttribute('aria-pressed', String(!!(S.dep && S.dep.sel === t)));
@@ -3240,6 +3303,7 @@
   }
   function handTap(t) {
     if (!S || S.phase !== 'deploy') return;
+    if (S.v9 && NEW9[t] && groupCount9(t) === 0) { reserveTap9(t); return; }   // ADDENDUM 30: a reserve card toggles its spawn switch
     if (!(S.v9 ? groupCount9(t) > 0 : handOf()[t] > 0)) { depReject({ src: 'hand', type: t }, 'none'); return; }
     sound('tap');
     S.dep.pick = null;
@@ -3248,8 +3312,19 @@
     renderTokens(); renderHand(); renderDeploy();
   }
   /** a press on a hand widget: a tap selects it (handTap), a drag carries one of its figures onto the board */
+  /** ADDENDUM 30: a deploy RESERVE card (a reinforcement-only role with no starting units) — a tap pre-sets its spawn switch */
+  function reserveTap9(t) {
+    // the deployment is not 'live', so go straight to the engine (check() allows a spawn toggle in the deployment too)
+    var on = !autoOn9(t), r = input9({ kind: 'auto', type: t, on: on }, true);
+    if (!r.ok && !r.legacy) { sound('miss'); if (r.why) toast(T('tr.reject.' + r.why)); return; }
+    S.auto9[t] = on;
+    sound('tap'); haptic(8);
+    var b = S.handB[t]; if (b) pulse(b);
+    renderHand();
+  }
   function handDown(e, t) {
     if (!S || S.phase !== 'deploy' || !S.dep) return;
+    if (S.v9 && NEW9[t] && groupCount9(t) === 0) return;                 // ADDENDUM 30: a reserve card has no group to drag — the click toggles it
     var D = { src: 'hand', type: t, id: null, x0: e.clientX, y0: e.clientY, pid: e.pointerId, moved: false, lift: e.pointerType === 'mouse' ? 18 : 44, group: !!S.v9 };
     S.dep.press = D;
     var mv = function (ev) {
@@ -4117,6 +4192,7 @@
     }
     if (evs.length) rtEvents(evs);
     try { funTick(); } catch (x) { /* liveliness */ }               // ADDENDUM 27 C: the standoff / General-in-danger remarks
+    try { clumpWatch9(); } catch (x) { /* clump */ }                // ADDENDUM 30 §1: warn when our own figures blob under a gun / mortar
     L.sync += dt; L.chrome += dt;
     if (evs.length || L.sync >= RT0.syncMs) { L.sync = 0; syncView(L.chrome >= RT0.chromeMs || evs.length > 0); if (L.chrome >= RT0.chromeMs) L.chrome = 0; }
     if (S.rs.over && S.phase === 'live') endMatch();
@@ -4145,9 +4221,13 @@
       // design21 V2 canister: a splash (its own event, or a shot carrying splash: [ids]) → a small burst at each one hit, when the
       // ball lands (after the shot's flight)
       var spl = splashIds(e);
-      if (spl) {
+      if (spl || (e.t === 'splash' && e.at)) {
         var sd = e.t === 'splash' ? delay : (S.fast || instant() ? 0 : Math.round(560 * AM()));
-        if (sd) setTimeout(function () { if (S && S.tok === tok) splashAt(spl); }, sd); else splashAt(spl);
+        // ADDENDUM 30: a mortar shell arcs in now; the AoE ring + the per-figure grit land with the ball (after its flight)
+        if (e.t === 'splash' && e.src === 'mortar') mortarArc9(e);
+        var blastE = e.t === 'splash' ? e : null;
+        if (sd) setTimeout(function () { if (S && S.tok === tok) { if (spl) splashAt(spl); if (blastE) blast9(blastE); } }, sd);
+        else { if (spl) splashAt(spl); if (blastE) blast9(blastE); }
         if (e.t === 'splash') return;
       }
       if (e.t === 'fire') { killer = e.cannon; try { playShot([e], tok); } catch (x) { /* fx */ } delay = Math.max(delay, S.fast || instant() ? 0 : Math.round(560 * AM())); return; }
@@ -4223,7 +4303,7 @@
     if (hv && hv.cell) frags.push(rect(hv.cell, 'tr-cell hover ' + (hv.why ? 'bad' : 'ok')));
     S.depL.innerHTML = ART().overlay(frags);
   }
-  function markTiles() { SHOP.forEach(function (t) { var b = S.tileB[t]; if (b) b.setAttribute('aria-pressed', String(S.buySel === t)); }); }
+  function markTiles() { shopTypes().forEach(function (t) { var b = S.tileB[t]; if (b) b.setAttribute('aria-pressed', String(S.buySel === t)); }); }
   function tapTile(t) {
     if (!S || S.phase !== 'live' || S.rs.over) return;
     var r = rowOf(t);
@@ -5025,8 +5105,11 @@
     var sub = (o.reason === 'time' || o.reason === 'limit' || o.reason === 'draw' || o.reason === 'points') && sc.p1 && sc.p2 ? T('tr.ptsVs', { a: sc[ME].total, b: sc[FOE].total }) : null;
     if (o.towers && (o.reason === 'towers' || o.reason === 'otTower')) sub = T('tr.st.count', { a: o.towers[ME] || 0, b: o.towers[FOE] || 0 });
     // JUDGE §3 SCORE.fort: the forts held at the whistle score — shown with the result when the variant counts them
+    // ADDENDUM 30 §5 (QA): «Форты к гонгу» only reads right when the gong actually sounded (the 5:00 ran out / points / a draw);
+    // an HQ or wipe sudden-death ending happens before any gong, so it is hidden there.
+    var gong = o.reason === 'time' || o.reason === 'points' || o.reason === 'limit' || o.reason === 'draw';
     var fp = function (sd) { var x = sc[sd] || {}; return +((x.points || {}).fort || 0) || 0; };
-    if ((K().SCORE || {}).fort && sc.p1 && sc.p2 && (fp(ME) || fp(FOE))) sub = (sub ? sub + ' · ' : '') + T('tr.fortPts', { a: fp(ME), b: fp(FOE) });
+    if (gong && (K().SCORE || {}).fort && sc.p1 && sc.p2 && (fp(ME) || fp(FOE))) sub = (sub ? sub + ' · ' : '') + T('tr.fortPts', { a: fp(ME), b: fp(FOE) });
     banner(txt, won ? 'win' : (o.winner ? 'loss' : 'draw'), 2600, sub);
     sound(won ? 'banner' : 'tap');
     if (BC.anim && o.winner) {
@@ -5101,7 +5184,7 @@
   var V9_RES = ['gold'];                                               // the HUD chips (the elixir has its bar)
   var V9_ACTS = ['attack', 'hold', 'merge', 'release', 'cancel'];
   var V9_EV = { dropGroup: 1, spawn: 1, merge: 1, general: 1, income: 1 };
-  var V9_COST_RES = { foot: 'elixir', archer: 'elixir', horse: 'elixir', grenadier: 'gold', cannon: 'gold' };
+  var V9_COST_RES = { foot: 'elixir', archer: 'elixir', horse: 'elixir', grenadier: 'gold', cannon: 'gold', shield: 'elixir', skirmisher: 'elixir', mortar: 'gold' };
   var V9_AREA_RES = { village: 'gold', rice: 'gold' };
   var V9_RANK = { cannon: 5, horse: 4, archer: 3, grenadier: 2, foot: 1, gunner: 0 };
   var V9_TINT = { p1: '#3D7BF0', p2: '#E5483A' };
@@ -5134,10 +5217,15 @@
   function nextSpawn9() { var G = TR(); try { return typeof G.nextSpawn === 'function' ? G.nextSpawn(S.rs, ME) || {} : {}; } catch (e) { return {}; } }
   /** a type's spawn cost {res, n}: TR.nextSpawn's cost, else the COST knob ({res: n} or a plain number on the type's resource) */
   function cost9(t, ns) {
-    var c = ns && ns[t] && ns[t].cost, C = (K().V9 && K().V9.COST) || K().COST || {}, src = c || C[t];
-    if (src && typeof src === 'object') { var k = ['elixir', 'gold'].filter(function (x) { return src[x] > 0; })[0] || Object.keys(src).filter(function (x) { return src[x] > 0; })[0]; if (k) return { res: k, n: src[k] }; }
-    if (typeof src === 'number') return { res: V9_COST_RES[t] || 'gold', n: src };
-    return { res: V9_COST_RES[t] || 'gold', n: null };
+    var it = ns && ns[t], c = it && it.cost, C = (K().V9 && K().V9.COST) || K().COST || {}, src = c != null ? c : C[t];
+    // nextSpawn gives a numeric cost with res alongside; the COST knob is {res, n}; some stand-ins give {elixir|gold: n}
+    if (it && it.res != null && typeof c === 'number') return { res: it.res, n: c };
+    if (src && typeof src === 'object') {
+      if (src.res != null && src.n != null) return { res: src.res, n: src.n };   // ADDENDUM 30: the {res, n} COST shape
+      var k = ['elixir', 'gold'].filter(function (x) { return src[x] > 0; })[0] || Object.keys(src).filter(function (x) { return src[x] > 0; })[0]; if (k) return { res: k, n: src[k] };
+    }
+    if (typeof src === 'number') return { res: (it && it.res) || V9_COST_RES[t] || 'gold', n: src };
+    return { res: (it && it.res) || V9_COST_RES[t] || 'gold', n: null };
   }
   /** may you see this unit? (TR.visible: a forest hides it unless one of yours is inside the same forest) */
   function seen9(u) {
@@ -5357,7 +5445,7 @@
   function renderSpawn9() {
     if (!S || !S.sp9) return;
     var ns = nextSpawn9();
-    SHOP.forEach(function (t) {
+    shopTypes().forEach(function (t) {
       var b = S.tileB[t], P = S.sp9[t]; if (!b || !P) return;
       var on = autoOn9(t), c = cost9(t, ns), it = ns[t] || {}, pct = +it.pct || 0;
       if (pct > 1.0001) pct /= 100;
@@ -5389,24 +5477,35 @@
   }
 
   /* ---------------------------------------------------------------- §4 + §5: spawn markers, the whoosh, the spawn pop */
+  /** ADDENDUM 30 §3: a type can have up to V9.lanesMax spawn lanes — rs.spawn[side][type].lanes [[x,y]…]; a UI-only drop keeps
+      one. lanesOf9(t) → the lane points (the primary {x,y} as a single lane when the engine keeps no list). */
+  function lanesOf9(t) {
+    var sp = spawnOf9(ME, t); if (!sp) return [];
+    if (Array.isArray(sp.lanes) && sp.lanes.length) return sp.lanes.map(function (l) { return { x: l[0], y: l[1] }; });
+    return [{ x: sp.x, y: sp.y }];
+  }
   function renderSpawnMarks9(force) {
     if (!S || !S.spawnL) return;
-    var M = (S.spM9 = S.spM9 || {}), seenT = {};
-    SHOP.forEach(function (t) {
-      var sp = spawnOf9(ME, t); if (!sp) return;
-      seenT[t] = 1;
-      var m = M[t];
-      if (!m) {
-        m = M[t] = { el: h('div.tr-spm', { 'data-type': t, 'data-testid': 'tr-spm-' + t, title: T('tr.unit.' + t) + ' · ' + T('tr.v9.spawn') }), k: '' };
-        m.el.innerHTML = '<i class="tr-spm-dot"></i><span class="tr-spm-pic">' + spawnPic9(t) + '</span>';
-        S.spawnL.appendChild(m.el);
-      }
-      var p = px(sp.x, sp.y), k = Math.round(p.x) + ',' + Math.round(p.y);
-      if (force || m.k !== k) { m.k = k; m.el.style.transform = 'translate(' + Math.round(p.x) + 'px,' + Math.round(p.y) + 'px)'; }
+    var M = (S.spM9 = S.spM9 || {}), seen = {};
+    shopTypes().forEach(function (t) {
+      var lanes = lanesOf9(t);
+      lanes.forEach(function (sp, i) {
+        var key = t + '#' + i, first = i === 0; seen[key] = 1;
+        var m = M[key];
+        if (!m) {
+          m = M[key] = { el: h('div.tr-spm' + (first ? '' : '.lane'), { 'data-type': t, 'data-lane': String(i), 'data-testid': 'tr-spm-' + t + (first ? '' : '-' + i), title: T('tr.unit.' + t) + ' · ' + T('tr.v9.spawn') }), k: '' };
+          m.el.innerHTML = '<i class="tr-spm-dot"></i><span class="tr-spm-pic">' + spawnPic9(t) + '</span>';
+          S.spawnL.appendChild(m.el);
+        }
+        var p = px(sp.x, sp.y), k = Math.round(p.x) + ',' + Math.round(p.y);
+        if (force || m.k !== k) { m.k = k; m.el.style.transform = 'translate(' + Math.round(p.x) + 'px,' + Math.round(p.y) + 'px)'; }
+      });
     });
-    Object.keys(M).forEach(function (t) { if (!seenT[t]) { if (M[t].el.parentNode) M[t].el.parentNode.removeChild(M[t].el); delete M[t]; } });
+    Object.keys(M).forEach(function (key) { if (!seen[key]) { if (M[key].el.parentNode) M[key].el.parentNode.removeChild(M[key].el); delete M[key]; } });
   }
   function spawnPic9(t) {
+    // ADDENDUM 30: the new roles are code-drawn SVG (no webp cut) — the shop icon; the classic types keep their cut figure
+    if (NEW9[t]) { try { return ART().shopIcon(t, { size: 22, army: army(ME), side: ME }); } catch (e) { /* fall through */ } }
     var A8 = (K().ART || {})[culture(ME)] || {}, fA = ART().footArt || function (n) { return n; }, rA = ART().riderArt || function (n) { return n; }, base = ART().getBase() + 'assets/cut/';
     var name = t === 'horse' ? rA((A8.rider || [])[0] || 'jp-rider') : t === 'archer' ? fA((A8.archer || [])[0] || 'jp-archer') : t === 'grenadier' ? fA((A8.grenadier || A8.foot || [])[0] || 'jp-dark-samurai') :
       t === 'cannon' ? fA((A8.gunner || [])[0] || 'jp-ashigaru') : fA((A8.foot || [])[0] || 'jp-ashigaru');
@@ -5783,13 +5882,28 @@
     var t = clockNow(), Q = S.q9 || (S.q9 = { t: -1e9, n: 0 });
     if (!force && t - Q.t < V9U.quipGapMs) return null;
     Q.n++;
-    var text = BC.lines.trSay(ev, S.rs.cfg.seed + ':' + ev + ':' + Q.n + ':' + id, lang());
+    // ADDENDUM 30: the new roles have their own voice — pass the figure's type so trSay picks its set (else the shared lines)
+    var qu = TR().unit(S.rs, id), qty = qu && qu.type;
+    var text = BC.lines.trSay(ev, S.rs.cfg.seed + ':' + ev + ':' + Q.n + ':' + id, lang(), qty);
     if (!text) return null;
     Q.t = t;
     var shown = false;
     try { if (BC.field && BC.field.quip) shown = !!BC.field.quip(id, text, { talk: true, kind: 'tr-cmd', pri: ev === 'cmdGeneral' ? 4 : 3, ms: ev === 'cmdGeneral' ? 2600 : 1800, side: ME, edge: 8 }); } catch (e) { shown = false; }
     S.lastQuip9 = { id: id, ev: ev, text: text, shown: shown };
     return text;
+  }
+  /** ADDENDUM 30 §1: the engine sets rs.clump[side] when ≥ CLUMP.n of that side's own figures bunch under an enemy gun / mortar
+      (an AoE deathtrap). We read our own flag and show a brief «Скучились!» warning — on the rising edge, then at most every
+      6 s while it persists — so the player learns not to blob. Reduced-motion safe (a toast, no field motion). */
+  function clumpWatch9() {
+    if (!S || !S.v9) return;
+    var on = !!(S.rs.clump && S.rs.clump[ME]), W = S.clumpW9 || (S.clumpW9 = { t: -1e9, on: false });
+    if (!on) { W.on = false; return; }
+    var t = clockNow();
+    if (W.on && t - W.t < 6000) return;
+    W.on = true; W.t = t;
+    toast(T('tr.v9.clump'));
+    try { haptic(10); sound('miss'); } catch (e) { /* none */ }
   }
   /** the V9 engine events: a group dropped, a spawn, a merge, a new General (income: the HUD reads rs.res) */
   function event9(e) {
@@ -5833,7 +5947,7 @@
   return { treasureui: { screen: screen, howto: howto, buySheet: function (t) { return buySheet(t); }, _: { fit: fit, toStage: toStage, fromStage: fromStage, aimMap: aimMap,
     snapTarget: snapTarget, homeOut: homeOut, freeSpots: freeSpots, vbox: vbox, HOME: HOME, scales: scales, liveP: liveP, nearestWing: nearestWing, wingIds: wingIds, typeCounts: typeCounts, inContact: inContact, tokenOpts: tokenOpts, hpMax: hpMax,
     fightView: fightView, quipFor: quipFor, shopRows: shopRows, resultState: resultState, densify: densify, clsOfSlot: clsOfSlot, slotType: slotType, dispId: dispId, icon: icon,
-    TYPES: TYPES, SHOP: SHOP, WINGS: WINGS, UIK: UIK, dropsSvg: dropsSvg,
+    TYPES: TYPES, SHOP: SHOP, SHOP9: SHOP9, shopTypes: shopTypes, lanesOf9: lanesOf9, WINGS: WINGS, UIK: UIK, dropsSvg: dropsSvg,
     // ADDENDUM 21: lanes, commands, squads, the on-field dice
     laneOf: laneOf, lanes: lanes, wingOf: wingOf, cellOf: cellOf, reachCells: function (rs, id) { return reachCells(rs, id); }, hoverOf: function (rs, lead, e, pt, set) { return hoverOf(rs, lead, e, pt, set); },
     dropInputs: function (rs, ids, lead, hv) { return dropInputs(rs, ids, lead, hv); }, holdOf: holdOf, grpColor: grpColor, dice: function (e) { return S ? fieldDice(e, fightView(e)) : null; }, flickFace: flickFace,
@@ -5872,7 +5986,8 @@
       dropGroup: function (t, x, y) { return S ? dropGroup9(t, dropPt9(null, { x: x, y: y }, t)) : null; }, dropPt: function (t, x, y) { return S ? dropPt9(null, { x: x, y: y }, t) : null; },
       merge: function (ids) { return merge9(ids); }, select: function (id) { var d = S && S.dom[id]; return d ? select9(d.e) : null; }, deselect: function () { deselect9(); },
       render: function () { if (!S) return; renderAreas9(true); renderElixir(); renderRes9(); renderSpawn9(); renderSpawnMarks9(true); renderFlags9(true); },
-      events: function (evs) { if (S) rtEvents(evs); }, quip: function () { return S ? S.lastQuip9 : null; }, whoosh: function () { return S ? S.whoosh9Log.slice() : []; }
+      events: function (evs) { if (S) rtEvents(evs); }, quip: function () { return S ? S.lastQuip9 : null; }, whoosh: function () { return S ? S.whoosh9Log.slice() : []; },
+      clump: function () { return clumpWatch9(); }, blast: function (e) { return blast9(e); }, lanes: function (t) { return lanesOf9(t); }   // ADDENDUM 30: test hooks
     },
     flank: {
       tap: function (lane) { return S ? toggleFan(lane) : null; }, swipe: function (lane, dy) { return S ? flGesture(lane, dy, true) : null; },
