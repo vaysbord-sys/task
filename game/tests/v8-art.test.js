@@ -238,3 +238,54 @@ test('V8 art HUD r4: buy tiles place the figure by its head (head inside the top
     assert.ok(/tr8-portrait/.test(p) && /<clipPath/.test(p) && /<image /.test(p), 'a round face medallion');
   }));
 });
+
+test('V8 art V10 (ADDENDUM 30 §2): shield / mortar / skirmisher — code-drawn SVG tokens (no cutouts), per army, facing, breathing, sprite keys', () => {
+  A.setAspect(1); A.setBase('');   // the one-process suite shares state — start clean (see v9-art fresh())
+  const types = ['shield', 'mortar', 'skirmisher'], armies = ['tokugawa', 'maurya', 'china'];
+  types.forEach(type => ['p1', 'p2'].forEach(side => armies.forEach(army => {
+    const o = { type, side, army, hp: 1, hpMax: 2, fight: true, rank: 2, wounded: true, defend: true, reload: true, sel: true, fresh: true, gold: 2, label: 'A & B <x>' };
+    const s = A.token(o); isSvg(s, 'token ' + type + '/' + side + '/' + army);
+    assert.ok(s.indexOf('data-type="' + type + '"') > 0, type + ' data-type');
+    assert.ok(!/<image /.test(s), type + ': pure SVG, no image cutout');
+    assert.ok(s.indexOf('data-sprite="' + A.spriteKey(type, army) + '"') > 0, type + ' carries its sprite key');
+    assert.ok(/<g class="tr8-fig">/.test(s), type + ' sits in the breathing figure group');
+    assert.ok(s.indexOf('aria-label="A &amp; B &lt;x&gt;"') > 0, 'label escaped');
+  })));
+  // default token sizes (ADDENDUM 30 tokenPx)
+  assert.equal(A.SIZE.shield, 48); assert.equal(A.SIZE.mortar, 42); assert.equal(A.SIZE.skirmisher, 44);
+  types.forEach(t => assert.ok(A.token({ type: t }).indexOf('width="' + A.SIZE[t] + '"') > 0, t + ' default size ' + A.SIZE[t]));
+  // facing: p2 mirrors the whole body, p1 does not — a unit always faces the field centre
+  types.forEach(t => {
+    assert.ok(/scale\(-1 1\)/.test(A.token({ type: t, side: 'p2', army: 'maurya' })), t + ' p2 mirrored');
+    assert.ok(!/scale\(-1 1\)/.test(A.token({ type: t, side: 'p1', army: 'maurya' })), t + ' p1 not mirrored');
+  });
+  // team identity = the head back-banner (blue you / red enemy), like every other figure
+  types.forEach(t => {
+    assert.ok(/tr8-headflag tr8-p1/.test(A.token({ type: t, side: 'p1', army: 'tokugawa' })), t + ' p1 head flag');
+    assert.ok(/tr8-headflag tr8-p2/.test(A.token({ type: t, side: 'p2', army: 'china' })), t + ' p2 head flag');
+  });
+  // each army reads differently (its own palette)
+  types.forEach(t => {
+    const j = A.token({ type: t, army: 'tokugawa' }).replace(/tr8\w+/g, ''), i = A.token({ type: t, army: 'maurya' }).replace(/tr8\w+/g, ''), c = A.token({ type: t, army: 'china' }).replace(/tr8\w+/g, '');
+    assert.ok(j !== i && i !== c && j !== c, t + ' differs across the three armies');
+  });
+  // mortar: a crew figure + a reload puff, distinct from the wheeled cannon
+  assert.ok(/tr8-mortar-crew/.test(A.token({ type: 'mortar', army: 'china' })), 'mortar has a crew figure');
+  assert.ok(/tr8-smoke/.test(A.token({ type: 'mortar', army: 'china', reload: true })) && !/tr8-smoke/.test(A.token({ type: 'mortar', army: 'china' })), 'reload = a muzzle puff, none at rest');
+  // sprite keys follow jp-/in-/china- + type
+  assert.equal(A.spriteKey('shield', 'tokugawa'), 'jp-shield');
+  assert.equal(A.spriteKey('mortar', 'maurya'), 'in-mortar');
+  assert.equal(A.spriteKey('skirmisher', 'china'), 'china-skirmisher');
+  assert.deepEqual(A.NEW_TYPES, ['shield', 'mortar', 'skirmisher']);
+  // the UI can request them by type through every entry point
+  ['p1', 'p2'].forEach(side => armies.forEach(army => types.forEach(t => {
+    isSvg(A.shopIcon(t, { side, army }), 'shopIcon ' + t + army);
+    isSvg(A.figure({ type: t, side, army }), 'figure ' + t + army);
+    const bt = A.buyTile({ type: t, side, army, name: 'X', gold: 4, elixir: 3 });
+    isSvg(bt, 'buyTile ' + t + army);
+    assert.ok(!/<image /.test(bt), t + ' buy tile picture is code-drawn too');
+  })));
+  // blastRing: an expanding cannon / mortar shock-ring svg at the asked size
+  [48, 64, 96].forEach(sz => { const b = A.blastRing(sz); isSvg(b, 'blastRing ' + sz); assert.ok(b.indexOf('width="' + sz + '"') > 0 && /tr8-blast-ring/.test(b)); });
+  isSvg(A.blastRing(), 'blastRing default');
+});

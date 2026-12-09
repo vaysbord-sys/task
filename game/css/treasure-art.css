@@ -127,6 +127,19 @@
 }
 @keyframes tr8-whoosh{ 0%{ opacity:0; transform:scale(.45); } 30%{ opacity:1; } 100%{ opacity:0; transform:scale(1.25); } }
 
+/* ---- V10 «Антисвалка» (ADDENDUM 30): the three new troop types draw through the token layer (they breathe via .tr8-fig like
+   every other figure — nothing extra needed). The cannon / mortar AoE shock-ring and the mortar's lobbed-shot arc: */
+.tr8-blast{ pointer-events:none; }
+.tr8-blast .tr8-blast-ring, .tr8-blast .tr8-blast-ring2, .tr8-blast .tr8-blast-flash, .tr8-blast .tr8-blast-debris{ transform-box:fill-box; transform-origin:center; }
+.tr8-blast.is-run .tr8-blast-ring{ animation:tr8-blastring 520ms var(--ease-out,ease-out) 1 forwards; }
+.tr8-blast.is-run .tr8-blast-ring2{ animation:tr8-blastring 520ms var(--ease-out,ease-out) 60ms 1 forwards; }
+.tr8-blast.is-run .tr8-blast-flash{ animation:tr8-blastflash 420ms ease-out 1 forwards; }
+.tr8-blast.is-run .tr8-blast-debris{ animation:tr8-puff 520ms ease-out 1 forwards; }
+.tr8-mortar-arc{ pointer-events:none; }
+.tr8-mortar-arc .tr8-arc-dots{ animation:tr8-march 1.4s linear infinite; }
+@keyframes tr8-blastring{ 0%{ opacity:.9; transform:scale(.18); } 70%{ opacity:.6; } 100%{ opacity:0; transform:scale(1.3); } }
+@keyframes tr8-blastflash{ 0%{ opacity:1; transform:scale(.4); } 100%{ opacity:0; transform:scale(1.55); } }
+
 @keyframes tr8-float{ 0%,100%{ transform:translateY(-5px) scale(1.08); } 50%{ transform:translateY(-7px) scale(1.08); } }
 @keyframes tr8-breath{ 0%,100%{ transform:translateY(0) scale(1); } 50%{ transform:translateY(-.6px) scale(1.014); } }
 @keyframes tr8-pulse{ 0%,100%{ opacity:1; transform:scale(1); } 50%{ opacity:.7; transform:scale(1.1); } }

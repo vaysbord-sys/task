@@ -65,7 +65,8 @@
      compact low formation fits with breathing room — recommended TREASURE_V8.UI.tokenPx { foot: 30, archer: 30, horse: 40,
      cannon: 34, camp: 46, gate: 32 }. Buy/shop tiles keep BIG figures (they pass their own size). cart/guard remain only as
      dead builders for a clean partial merge — the single BASH BATTLE mode no longer deploys them. */
-  var SIZE = { foot: 30, archer: 30, horse: 40, cart: 44, cannon: 34, guard: 34, general: 42, camp: 46, gate: 32 };
+  var SIZE = { foot: 30, archer: 30, horse: 40, cart: 44, cannon: 34, guard: 34, general: 42, camp: 46, gate: 32,
+    shield: 48, mortar: 42, skirmisher: 44 };   // V10 (ADDENDUM 30 §2): tokenPx of the three new troop types
   /* the standard islands (contract §2.1) — used when field() is called without o.islands */
   var ISLANDS = [
     { id: 'big', x: 300, y: 500, r: 80, gold: 14, max: 14, owner: 'npc' },
@@ -999,6 +1000,104 @@
       'Q' + f(x + bend * 1.05) + ' ' + f(cy) + ' ' + f(x + bend * 0.75) + ' ' + f(b - L * 0.3) + 'Q' + f(x + bend * 0.2) + ' ' + f(b - L * 0.08) + ' ' + f(x) + ' ' + f(b) + '" stroke="#B9783A" stroke-width="1.8" fill="none" stroke-linecap="round"/>' +
       '<path d="M' + f(x) + ' ' + f(t) + 'L' + f(x) + ' ' + f(b) + '" stroke="#F4EBD8" stroke-opacity=".85" stroke-width=".8"/></g>';
   }
+  /* ------------------------------------------------------------------ PIXEL: V10 new troop types (ADDENDUM 30 §2) — three
+   *  code-drawn SVG figures (no image cutouts) in the same soft-shaded style as the cannon / cart / ox / elephant, each in the
+   *  three armies' own palette. They share the token layer's facing (p2 mirrors the whole body) and the automatic breathing
+   *  (the figure sits in <g class="tr8-fig">, which .tr8-tok …breath animates). Team identity stays the head back-banner + the
+   *  tinted shadow, exactly like foot / archer / cannon — the body colour is the ARMY, not the side.
+   *   - shield  «Щитоносец»  : a planted tank behind a big round/tower shield, heavy armour.
+   *   - mortar  «Мортира»    : a short fat stubby tube angled up on a heavy bed (no wheels — distinct from the cannon) + a crew.
+   *   - skirmisher «Застрельщик»: a light, fast runner, minimal armour, javelin cocked, a dynamic lean-forward pose. */
+  var ARMY_ART = {
+    jp: { armor: '#4A586B', armorHi: '#71809A', cloth: '#C4382A', trim: '#E8C45A', metal: '#B7C0CB', skin: '#E9C49E', wood: '#6A4A2C' },  // Tokugawa: steel-blue lacquer, red cords, gold
+    in: { armor: '#B4752A', armorHi: '#D7A24C', cloth: '#C8402E', trim: '#F0C64A', metal: '#E6CE86', skin: '#C98A58', wood: '#7A4A24' },  // Maurya: brass / ochre + saffron-crimson
+    cn: { armor: '#9A362B', armorHi: '#C25646', cloth: '#D79A2E', trim: '#E8C45A', metal: '#CBA450', skin: '#E7B98A', wood: '#7A4A24' }   // Shu: lacquer red + bronze
+  };
+  function armyArt(army) { return ARMY_ART[cultureOf(army)] || ARMY_ART.jp; }
+  /** the sprite key the roster / UI names a V10 unit by: jp-/in-/china- + type (china, not cn, to match the cutout keys). */
+  var NEW_TYPES = ['shield', 'mortar', 'skirmisher'];
+  function spriteKey(type, army) { var cu = cultureOf(army); return (cu === 'cn' ? 'china' : cu) + '-' + type; }
+  /* a tiny code-drawn crew soldier standing beside a piece (the mortar's gunner): h ≈ 26, feet on (x, gy), dir = which way he
+     reaches toward the piece. Army-coloured like the mortar he serves. */
+  function crewFig(x, gy, cu, dir) {
+    var A = armyArt(cu), g = uid('cf'), lg = drk(A.armor, 0.22);
+    return '<g class="tr8-mortar-crew"><defs>' + vgrad(g, A.cloth, 0.2, 0.38) + '</defs>' +
+      contact(x, gy, 7, 0.3) +
+      '<rect x="' + f(x - 3.6) + '" y="' + f(gy - 12) + '" width="3" height="12" rx="1.5" fill="' + lg + '"/>' +
+      '<rect x="' + f(x + 0.6) + '" y="' + f(gy - 12) + '" width="3" height="12" rx="1.5" fill="' + lg + '"/>' +
+      '<path d="M' + f(x - 4) + ' ' + f(gy - 22) + ' q4 -2.4 8 0 l1 11 q-5 2 -10 0 z" fill="url(#' + g + ')"/>' +
+      '<path d="M' + f(x + 3) + ' ' + f(gy - 20) + ' q' + f(dir * 7) + ' 1 ' + f(dir * 10) + ' 6" stroke="' + A.skin + '" stroke-width="2.6" fill="none" stroke-linecap="round"/>' +
+      '<circle cx="' + f(x + 1) + '" cy="' + f(gy - 25.5) + '" r="3.6" fill="' + A.skin + '"/>' +
+      '<path d="M' + f(x - 2.6) + ' ' + f(gy - 26) + ' q3.6 -5 7.2 0 z" fill="' + drk(A.armor, 0.1) + '"/></g>';
+  }
+  /* «Щитоносец» — the tank: planted wide, heavy cuirass, a big round shield covering the front (the enemy side, right), a spear
+     poking up behind the shoulder. Drawn facing right around the feet at (32, 48); the token mirrors it for p2. */
+  function shieldG(o, cu) {
+    var A = armyArt(cu), gB = uid('sh'), gS = uid('sh'), gH = uid('sh'), gD = uid('sh');
+    var boot = function (bx) { return '<path d="M' + f(bx - 3) + ' 42 h7 q1.6 0 1.6 2 v1.6 q0 1.6 -1.6 1.6 h-7 q-1.6 0 -1.6 -1.6 v-1.6 q0 -2 1.6 -2 z" fill="' + drk(A.armor, 0.34) + '"/>'; };
+    var sxC = 44, syC = 28;
+    return '<g class="tr8-shieldman"><defs>' + vgrad(gB, A.armor, 0.24, 0.4) + vgrad(gS, A.cloth, 0.2, 0.36) + rgrad(gH, A.armorHi) + rgrad(gD, A.metal) + '</defs>' +
+      contact(32, 48, 18, 0.34) +
+      '<path d="M23 7 L27 44" stroke="' + A.wood + '" stroke-width="2.2" stroke-linecap="round"/>' +
+      '<path d="M23 6.4 l-2.4 4.2 l4.8 0 z" fill="' + A.metal + '"/>' +
+      '<rect x="24.5" y="30" width="6" height="13" rx="2.6" fill="url(#' + gB + ')"/>' +
+      '<rect x="32" y="30" width="6" height="13" rx="2.6" fill="url(#' + gB + ')"/>' + boot(27) + boot(35) +
+      '<path d="M22 26.5 h17 l2 8.5 q-10.5 3 -21 0 z" fill="url(#' + gS + ')"/>' +
+      '<path d="M22.5 14.5 q7.5 -3.4 15 0 l1.5 13.5 q-8.5 3 -17 0 z" fill="url(#' + gB + ')"/>' +
+      '<path d="M30 12.5 v15.5" stroke="#FFFFFF" stroke-opacity=".16" stroke-width="1.4"/>' +
+      '<ellipse cx="23.5" cy="15.5" rx="4.8" ry="3.8" fill="url(#' + gH + ')"/>' +
+      '<path d="M31 2.6 q3.2 1 2.6 4.8 q-2.6 -1.2 -2.6 -4.8 z" fill="' + A.cloth + '" class="tr8-crest"/>' +
+      '<circle cx="31" cy="9.2" r="5.6" fill="url(#' + gH + ')"/>' +
+      '<path d="M25.2 9 q5.8 -8.4 11.6 0 z" fill="' + drk(A.armor, 0.14) + '"/>' +
+      '<rect x="25.2" y="8.2" width="11.6" height="2.3" rx="1.1" fill="' + A.trim + '"/>' +
+      '<ellipse cx="31" cy="11.6" rx="3.2" ry="2.7" fill="' + A.skin + '"/>' +
+      '<ellipse cx="' + sxC + '" cy="' + syC + '" rx="12.5" ry="15.4" fill="url(#' + gD + ')" stroke="' + drk(A.armor, 0.36) + '" stroke-width="1.6"/>' +
+      '<ellipse cx="' + sxC + '" cy="' + syC + '" rx="12.5" ry="15.4" fill="none" stroke="' + A.trim + '" stroke-width="1.8" opacity=".92"/>' +
+      '<circle cx="' + sxC + '" cy="' + syC + '" r="3.8" fill="' + A.metal + '" stroke="' + drk(A.metal, 0.3) + '" stroke-width="1"/>' +
+      '<path d="M' + f(sxC - 6) + ' ' + f(syC - 10) + ' a12 15 0 0 0 0 20" stroke="#FFFFFF" stroke-opacity=".3" stroke-width="1.6" fill="none"/></g>';
+  }
+  /* «Мортира» — a short fat stubby tube angled up (~52°) on a heavy baseplate, NO wheels (so it never reads as the cannon), a
+     crew soldier at its side. o.reload = a puff at the muzzle. Drawn facing right around the bed at (36, 44); token mirrors p2. */
+  function mortarG(o, cu) {
+    var A = armyArt(cu), gBed = uid('mo'), gT = uid('mo');
+    var tube = '<g transform="rotate(-52 36 40)">' +
+      '<rect x="30" y="18" width="12" height="24" rx="4.4" fill="url(#' + gT + ')"/>' +
+      '<rect x="28.8" y="17.6" width="14.4" height="4" rx="2" fill="#2A2F36"/>' +
+      '<ellipse cx="36" cy="19.4" rx="6" ry="2.4" fill="#0C0E11"/>' +
+      '<rect x="30" y="26.5" width="12" height="2.4" fill="#2E333B"/>' +
+      '<rect x="30" y="33.5" width="12" height="2.4" fill="#2E333B"/>' +
+      '<circle cx="36" cy="42.5" r="4.6" fill="#33383F"/>' +
+      '<path d="M31 20 L31 40" stroke="#FFFFFF" stroke-opacity=".3" stroke-width="1.4"/></g>';
+    return '<g class="tr8-mortar"><defs>' + vgrad(gBed, A.wood, 0.22, 0.4) +
+      '<linearGradient id="' + gT + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9AA3AE"/><stop offset=".45" stop-color="#5A626D"/><stop offset="1" stop-color="#23272E"/></linearGradient></defs>' +
+      contact(32, 48, 21, 0.34) +
+      crewFig(14, 48, cu, 1) +
+      '<path d="M23 44.5 L49 44.5 L45 38 L27 38 Z" fill="url(#' + gBed + ')"/>' +
+      '<rect x="22" y="43.6" width="28" height="3.4" rx="1.7" fill="' + drk(A.wood, 0.32) + '"/>' +
+      '<rect x="22.5" y="43.9" width="27" height="1" rx=".5" fill="#FFFFFF" opacity=".25"/>' + tube +
+      (o.reload ? '<g class="tr8-smoke"><circle cx="47" cy="13" r="4.4" fill="#C9C5BD" opacity=".72"/><circle cx="52" cy="7" r="3.2" fill="#DAD6CF" opacity=".55"/><circle cx="48" cy="3" r="2.4" fill="#E7E4DE" opacity=".45"/></g>' : '') +
+      '</g>';
+  }
+  /* «Застрельщик» — the glass flanker: a dynamic lean-forward run, light tunic, a javelin cocked overhead, mid-stride legs.
+     Drawn facing right (the way he runs) around the feet near (30, 48); the token mirrors it for p2. */
+  function skirmisherG(o, cu) {
+    var A = armyArt(cu), gS = uid('sk'), gH = uid('sk');
+    return '<g class="tr8-skirmisher"><defs>' + vgrad(gS, A.cloth, 0.22, 0.36) + rgrad(gH, A.skin) + '</defs>' +
+      contact(30, 48, 16, 0.32) +
+      '<path d="M22 33 L15 45.5 l4 1.8 L26 35.5 z" fill="' + A.skin + '"/>' +
+      '<path d="M13.5 44.5 h7.5 v3.2 h-8.5 z" fill="' + drk(A.wood, 0.2) + '"/>' +
+      '<path d="M29.5 32.5 L40 39.5 l-2.6 3.6 L26.5 36 z" fill="' + A.skin + '"/>' +
+      '<path d="M37 42 h7.5 v3.2 h-8.5 z" fill="' + drk(A.wood, 0.2) + '"/>' +
+      '<path d="M21.5 19.5 q7 -3 13.5 1 l-3.2 14.5 q-6.5 2 -11.5 -1 z" fill="url(#' + gS + ')" transform="rotate(13 28 27)"/>' +
+      '<path d="M23 23 l11.5 7.4" stroke="' + A.trim + '" stroke-width="2" stroke-linecap="round" opacity=".9"/>' +
+      '<path d="M8 7 L47 25.5" stroke="' + A.wood + '" stroke-width="2" stroke-linecap="round"/>' +
+      '<path d="M47 25.5 l5.4 2.2 l-3.2 -4.4 z" fill="' + A.metal + '"/>' +
+      '<path d="M31 21.5 q6.5 -1 11.5 2.2" stroke="' + A.skin + '" stroke-width="2.8" fill="none" stroke-linecap="round"/>' +
+      '<path d="M25.5 23.5 q-5.5 3 -9.5 2" stroke="' + A.skin + '" stroke-width="2.6" fill="none" stroke-linecap="round"/>' +
+      '<circle cx="34" cy="12.5" r="4.7" fill="url(#' + gH + ')"/>' +
+      '<path d="M29.3 12 q4.7 -6.2 9.4 0 z" fill="' + drk(A.cloth, 0.1) + '"/></g>';
+  }
+
   /** tokenInner(o) → { inner, type, side } — the drawing of one unit in the 64 × 64 box (shared by token / shopIcon / …) */
   function tokenInner(o) {
     var type = o.type || 'foot', side = sideOf(o.side || (type === 'guard' ? 'npc' : 'p1')), p = pal(side), flip = side === 'p2';
@@ -1041,6 +1140,15 @@
       // UI-FIXES #6: ONE flag per gun group — the gunner's. The gun itself carries none; its built-in gunner (cards, shop) does.
       rxS = 24; sx = 32;
       if (crewed) { flagBy = GY - 40; flagX = 32 - cdir * 20; }
+    } else if (type === 'shield' || type === 'mortar' || type === 'skirmisher') {
+      // V10 (ADDENDUM 30 §2): the three new code-drawn figures. Each is drawn facing right (toward the enemy / the run); p2
+      // mirrors the whole body, exactly like the cannon, so a unit always faces the field centre. Breathing is automatic.
+      var ncu = cultureOf(o.army || o.culture);
+      var ng = type === 'shield' ? shieldG(o, ncu) : type === 'mortar' ? mortarG(o, ncu) : skirmisherG(o, ncu);
+      body = flip ? '<g transform="translate(64 0) scale(-1 1)">' + ng + '</g>' : ng;
+      rxS = type === 'mortar' ? 22 : type === 'shield' ? 20 : 15;
+      sx = 32;
+      flagBy = type === 'mortar' ? GY - 34 : GY - 50;
     }
     var flagGeo = null;
     if (flagBy != null && side !== 'npc') {
@@ -1054,13 +1162,14 @@
     // droplet top-right; defending = a shield top-left (OWNER-FIX-2 #9). All minimal.
     var wounded = o.wounded || (o.hp != null && o.hpMax && num(o.hp, 0) < num(o.hpMax, 0));
     if (o.hp != null && o.hpMax && o.fight) marks += hpBar(32, GY + 5, o.hp, o.hpMax);
-    var top = type === 'horse' ? GY - 52 : type === 'cart' ? GY - 40 : type === 'cannon' ? GY - 34 : GY - 46;
+    var top = type === 'horse' ? GY - 52 : type === 'cart' ? GY - 40 : (type === 'cannon' || type === 'mortar') ? GY - 34 : GY - 46;
     if (o.rank > 0 && type !== 'cart' && type !== 'guard') marks += chevrons(32, GY + 11, o.rank, 0.9);
     if (wounded) marks += droplet(type === 'cart' ? 52 : 46, top + 2, 0.95);
     if (o.defend) marks += shieldMark(type === 'cart' ? 12 : 18, top + 2, side, 0.95);
     if (o.gold > 0) marks += coin(type === 'cart' ? (flip ? 14 : 50) : 50, top, 7.4, o.gold);
     if (o.free) marks += swordsGlyph(type === 'cart' ? (flip ? 50 : 14) : 14, top, 0.62);
-    return { type: type, side: side, flag: flagGeo, inner: defs + '<g class="tr8-ground">' + glow + shadow + '</g><g class="tr8-fig">' + body + '</g>' + marks };
+    var sprite = NEW_TYPES.indexOf(type) >= 0 ? spriteKey(type, o.army || o.culture) : null;
+    return { type: type, side: side, flag: flagGeo, sprite: sprite, inner: defs + '<g class="tr8-ground">' + glow + shadow + '</g><g class="tr8-fig">' + body + '</g>' + marks };
   }
 
   /** token(o) → PIXEL '<svg>' for one unit, a full figure on a soft shadow.
@@ -1081,7 +1190,8 @@
     if (o.gold > 0) cls += ' is-carrying'; if (o.wrecked) cls += ' is-wrecked';
     if (o.hp != null && o.hpMax && num(o.hp, 0) < num(o.hpMax, 0)) cls += ' is-hurt';
     var label = o.label ? ' role="img" aria-label="' + esc(o.label) + '"' : ' aria-hidden="true"';
-    return { svg: svg(size, size, '0 0 64 64', cls, r.inner, ' data-type="' + r.type + '" data-side="' + r.side + '"' + label), cloth: o.flagLayer ? clothHtml(r.flag) : '' };
+    var sprite = r.sprite ? ' data-sprite="' + esc(r.sprite) + '"' : '';
+    return { svg: svg(size, size, '0 0 64 64', cls, r.inner, ' data-type="' + r.type + '" data-side="' + r.side + '"' + sprite + label), cloth: o.flagLayer ? clothHtml(r.flag) : '' };
   }
 
   /** guard(o) → the gate guards: 1–4 NPC figures standing together (the count IS the number of figures).
@@ -1253,6 +1363,29 @@
   /** ball(o) → FIELD '<g>' a cannonball at an engine point (the UI animates its arc by transform). */
   function ball(o) { o = o || {}; var c = sp(o.at || { x: 300, y: 300 }), r = num(o.r, 7);
     return '<g class="tr8-ball" transform="translate(' + f(c.x) + ' ' + f(c.y) + ')"><circle r="' + f(r) + '" fill="#2A2E35"/><circle cx="' + f(r * 0.25) + '" cy="' + f(r * 0.25) + '" r="' + f(r * 0.72) + '" fill="#1A1D22" opacity=".6"/><circle cx="' + f(-r * 0.35) + '" cy="' + f(-r * 0.35) + '" r="' + f(r * 0.28) + '" fill="#FFFFFF" opacity=".55"/></g>'; }
+
+  /** mortarMuzzle(o) → the engine-space point the mortar's tube mouth sits at, so the UI can spawn the lobbed shot (mortarArc /
+   *  ball) from the barrel, not the feet. o = { x, y (the unit's ground point, engine), side ('p1' fires up-field), dir }. The
+   *  mouth is raised and nudged toward the enemy; mirrors the token's facing. */
+  function mortarMuzzle(o) {
+    o = o || {}; var x = num(o.x, 300), y = num(o.y, 500), fwd = sideOf(o.side) === 'p2' ? -1 : 1;
+    var dir = o.dir === 1 || o.dir === -1 ? o.dir : fwd;
+    return { x: x + dir * 6, y: y + fwd * 11 };
+  }
+  /** mortarArc(o) → FIELD '<g>' the high lobbed trajectory of a mortar shell: a dashed parabola from the muzzle to the target
+   *  with a soft landing ring (the mortar fires in an arc, not flat like the cannon). o = { from, to (engine points), side,
+   *  attack (default true: a warm shell line; false: a neutral white preview) }. The dots march (CSS .tr8-arc-dots). */
+  function mortarArc(o) {
+    o = o || {};
+    var a = sp(o.from || { x: 300, y: 120 }), b = sp(o.to || { x: 300, y: 620 }), side = sideOf(o.side);
+    var col = o.attack === false ? '#FFFFFF' : '#FFCB5C', L = seg(a, b);
+    var mx = (a.x + b.x) / 2, my = Math.min(a.y, b.y) - L * 0.42 - 24;   // the apex, well above the higher end
+    var d = 'M' + f(a.x) + ' ' + f(a.y) + 'Q' + f(mx) + ' ' + f(my) + ' ' + f(b.x) + ' ' + f(b.y);
+    return '<g class="tr8-mortar-arc tr8-' + side + '" fill="none" stroke-linecap="round">' +
+      '<path d="' + d + '" stroke="' + INK + '" stroke-opacity=".12" stroke-width="5"/>' +
+      '<path d="' + d + '" stroke="' + col + '" stroke-opacity=".85" stroke-width="2.6" stroke-dasharray="0.1 9" class="tr8-arc-dots"/>' +
+      '<ellipse cx="' + f(b.x) + '" cy="' + f(b.y) + '" rx="11" ry="5.4" fill="' + col + '" fill-opacity=".2" stroke="' + col + '" stroke-opacity=".8" stroke-width="2.2"/></g>';
+  }
 
   /** flag(o) → FIELD '<g>' the «castle captured» flag planted at an engine point, with a soft flash (CSS once).
    *  o = { at, side, white: bool (guards surrender) } */
@@ -1456,6 +1589,12 @@
       return linstock(gxF + gW * 0.32, gyF, gH * 0.74, 1) +
         '<image href="' + esc(gsrc) + '" x="' + f(gxF - gW / 2) + '" y="' + f(gyF - gH) + '" width="' + f(gW) + '" height="' + f(gH) + '" preserveAspectRatio="none"/>' +
         '<g transform="translate(' + f(gx) + ' ' + f(gy) + ') scale(' + f(k) + ')">' + gun + '</g>';
+    }
+    // V10 (ADDENDUM 30 §2): the three new types are code-drawn figures — scale the 64-box figure to fill the tile's picture area
+    if (type === 'shield' || type === 'mortar' || type === 'skirmisher') {
+      var ncu = cultureOf(army), nfn = type === 'shield' ? shieldG : type === 'mortar' ? mortarG : skirmisherG;
+      var nk = Math.min(w * 0.86 / 56, ph * 0.94 / 52), ngx = w / 2 - 32 * nk, ngy = ph * 0.97 - 48 * nk;
+      return '<g transform="translate(' + f(ngx) + ' ' + f(ngy) + ') scale(' + f(nk) + ')">' + nfn(o, ncu) + '</g>';
     }
     var src = unitArt({ type: type, army: army, slot: slot, art: o.art }), K2 = TILE_FIG[type] || TILE_FIG.foot, adj = TILE_ADJ[artName(src)] || [1, 0];
     // design21 V2 squad card (o.n > 1): a second comrade stands a step behind, left and a little smaller, the leader in front
@@ -1769,6 +1908,20 @@
       front + '</g>';
     return svg(s, s, '0 0 64 64', 'tr8-svg tr8-whoosh', inner, ' aria-hidden="true"');
   }
+  /** blastRing(size) → PIXEL '<svg>' the expanding shock-ring of a cannon / mortar impact (ADDENDUM 30 §1: AoE punishes blobs,
+   *  so the hit shows its reach). A static frame centred on the box; the UI drops it at the impact point and adds .is-run for one
+   *  cheap pass (two rings expand, a hot flash fades, dust flies). size = px (default 64). */
+  function blastRing(size) {
+    var s = num(size, 64), cx = 32, cy = 32, gid = uid('br');
+    var inner = '<defs><radialGradient id="' + gid + '"><stop offset="0" stop-color="#FFF3C4" stop-opacity=".92"/><stop offset=".5" stop-color="#FFC14D" stop-opacity=".5"/><stop offset="1" stop-color="#FF8A3C" stop-opacity="0"/></radialGradient></defs>' +
+      '<g class="tr8-blast-in">' +
+      '<circle cx="' + cx + '" cy="' + cy + '" r="26" fill="none" stroke="#FFE39A" stroke-width="4" opacity=".9" class="tr8-blast-ring"/>' +
+      '<circle cx="' + cx + '" cy="' + cy + '" r="17" fill="none" stroke="#FFB24D" stroke-width="3" opacity=".7" class="tr8-blast-ring2"/>' +
+      '<circle cx="' + cx + '" cy="' + cy + '" r="13" fill="url(#' + gid + ')" class="tr8-blast-flash"/>' +
+      '<g fill="#8C6A46" class="tr8-blast-debris"><circle cx="10" cy="20" r="2"/><circle cx="52" cy="22" r="1.8"/><circle cx="30" cy="8" r="1.6"/><circle cx="46" cy="48" r="1.6"/><circle cx="16" cy="46" r="1.4"/></g>' +
+      '</g>';
+    return svg(s, s, '0 0 64 64', 'tr8-svg tr8-blast', inner, ' aria-hidden="true"');
+  }
 
   /* ------------------------------------------------------------------ helpers for the UI */
   function setBase(b) { base = b == null ? '' : String(b); return base; }
@@ -1788,7 +1941,7 @@
   var api = {
     VERSION: 3, SIZE: SIZE, PAL: PAL, ISLANDS: ISLANDS, CROP: CROP, NPC_SKIN: NPC_SKIN, RIDER: RIDER, ARCHER: ARCHER, CREW: CREW,
     // field space
-    field: field, island: island, bldFoot: bldFoot, camp: camp, tower: tower, hq: hq, structs: structs, structState: structState, structFoot: structFoot, hqGeneral: hqGeneral, ST_K: ST_K, path: path, rings: rings, aim: aim, reticle: reticle, impact: impact, ball: ball, flag: flag, overlay: overlay,
+    field: field, island: island, bldFoot: bldFoot, camp: camp, tower: tower, hq: hq, structs: structs, structState: structState, structFoot: structFoot, hqGeneral: hqGeneral, ST_K: ST_K, path: path, rings: rings, aim: aim, reticle: reticle, impact: impact, ball: ball, mortarArc: mortarArc, mortarMuzzle: mortarMuzzle, flag: flag, overlay: overlay,
     // pixel space
     token: token, tokenParts: tokenParts, guard: guard, figure: figure, cart: cartArt, cannon: cannonArt, horse: horseArt, goldChip: goldChip, sack: sack, chest: chest, pile: pile,
     ring: ring, badge: badge, cursor: cursor, coinFly: coinFly, stamp: stamp, banner: banner, shopIcon: shopIcon, buyTile: buyTile, portrait: portrait, peek: peek, winGeom: winGeom,
@@ -1796,6 +1949,9 @@
     // V9 «Экономика и командование» (ADDENDUM 29): the map areas (FIELD), resource / star / drop-puff icons (PIXEL), lane lines
     forest: forest, forestParts: forestParts, village: village, rice: rice, laneLines: laneLines, resIcon: resIcon, starBadge: starBadge, whoosh: whoosh,
     hqGunAt: hqGunAt, towerGunAt: towerGunAt,
+    // V10 «Антисвалка» (ADDENDUM 30 §2): the three new code-drawn troop types draw through token / figure / shopIcon / buyTile
+    // by type; blastRing = the cannon / mortar AoE shock-ring; mortarArc / mortarMuzzle = the lobbed-shot helpers.
+    NEW_TYPES: NEW_TYPES, spriteKey: spriteKey, blastRing: blastRing,
     // helpers
     artFor: artFor, unitArt: unitArt, riderArt: riderArt, footArt: footArt, campSpot: campSpot, culture: cultureOf, setBase: setBase, getBase: getBase, el: el, toPx: toPx, Y: Y, setAspect: setAspect, aspect: function () { return AX; }, accColor: accColor, goldLevel: goldLevel
   };
