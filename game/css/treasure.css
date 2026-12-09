@@ -552,6 +552,9 @@ html[data-motion="reduced"] .cc-layer.tr-cc-top .sheet{ transform:none; }
 /* the hand: the same tall widgets as the shop, one per type (any number), «×N» top-right, «бесплатно» over the price band */
 .tr-hand{ position:absolute; inset:0; display:none; grid-template-columns:repeat(var(--n, 4), minmax(0, 1fr)) minmax(0, 1.22fr); gap:5px; }
 .tr-cmd.deploy .tr-hand{ display:grid; }
+/* owner feedback: in V9 the «В бой!» button is gone, so the deploy cards take the whole row at full size (no reserved end column) */
+.tr-cmd.deploy .tr-hand.no-end{ grid-template-columns:repeat(var(--n, 5), minmax(0, 1fr)); }
+.tr-cmd.deploy .tr-hand.no-end.many9{ grid-template-columns:repeat(var(--cols, 4), minmax(0, 1fr)); }
 /* ADDENDUM 30 V9: the deploy roster can run to 8 cards (5 starting + 3 reinforcement reserves) + «В бой!» — it scrolls, End stays pinned */
 /* owner feedback: all deploy cards sit in the bottom block with NO horizontal swipe — when there are more than five, they wrap
    into two rows; «В бой!» / «Закончил» stays on the right, spanning both rows */

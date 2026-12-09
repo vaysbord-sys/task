@@ -1110,18 +1110,26 @@
     var rs = S.rs, plan = S.phase === 'live' && !rs.over, dep = S.phase === 'deploy';
     S.cmd.classList.toggle('deploy', dep);
     if (dep) {
-      // ADDENDUM 18: the HAND instead of the shop (no buying while deploying); «В бой!» is the 5th widget
       S.cmd.classList.remove('locked'); S.cmd.classList.remove('types-on');
-      if (S.endB.parentNode !== S.handRow) S.handRow.appendChild(S.endB);
-      renderHand();
-      // ADDENDUM 21: «В бой!» waits until every card of the hand is on the field (no auto start, no auto deploy)
-      var waitAll = handLeft() > 0;
-      S.endB.querySelector('.tr-end-l').textContent = T('tr.dep.go');
-      S.endB.disabled = false; S.endB.classList.remove('foe'); S.endB.classList.add('go');
-      S.endB.classList.toggle('wait', waitAll);
-      S.endB.setAttribute('aria-disabled', String(waitAll));
-      setText(S.endSub, waitAll ? T('tr.dep.needAll') : '');
-      S.endB.title = waitAll ? T('tr.dep.needAll') : T('tr.dep.goTip');
+      if (S.v9) {
+        // owner feedback: no «В бой!» button in V9 — the battle starts on its own once every group is on the field
+        if (S.endB.parentNode) S.endB.parentNode.removeChild(S.endB);
+        S.handRow.classList.add('no-end');
+        renderHand();
+      } else {
+        // ADDENDUM 18: the HAND instead of the shop (no buying while deploying); «В бой!» is the 5th widget
+        if (S.endB.parentNode !== S.handRow) S.handRow.appendChild(S.endB);
+        S.handRow.classList.remove('no-end');
+        renderHand();
+        // ADDENDUM 21: «В бой!» waits until every card of the hand is on the field (no auto start, no auto deploy)
+        var waitAll = handLeft() > 0;
+        S.endB.querySelector('.tr-end-l').textContent = T('tr.dep.go');
+        S.endB.disabled = false; S.endB.classList.remove('foe'); S.endB.classList.add('go');
+        S.endB.classList.toggle('wait', waitAll);
+        S.endB.setAttribute('aria-disabled', String(waitAll));
+        setText(S.endSub, waitAll ? T('tr.dep.needAll') : '');
+        S.endB.title = waitAll ? T('tr.dep.needAll') : T('tr.dep.goTip');
+      }
       S.hintEl.textContent = T(S.v9 ? 'tr.v9.dep.hint' : 'tr.dep.hint');
       renderSum(); renderTop(); renderFlanks();
       return;
@@ -3144,9 +3152,8 @@
   function handTypes(hd) {
     hd = hd || handOf();
     var order = shopTypes(), list = Object.keys(hd);
-    // ADDENDUM 30: in V9 the deploy roster also carries the reinforcement-only roles (shield / mortar / skirmisher) as reserve
-    // cards — no starting units to place, but you pre-set their spawn switch here (they start paused, a tactical opt-in).
-    if (S && S.v9) order.forEach(function (t) { if (NEW9[t] && list.indexOf(t) < 0) list.push(t); });
+    // owner feedback: the deploy roster carries ONLY the starting army group cards (figures you place now). The reinforcement-only
+    // roles (shield / mortar / skirmisher) are not shown here — they appear later, under the field, as live spawn cards.
     return list.sort(function (a, b) { var ia = order.indexOf(a), ib = order.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || (a < b ? -1 : 1); });
   }
   function handLeft(hd) { hd = hd || handOf(); var n = 0; Object.keys(hd).forEach(function (t) { n += hd[t] | 0; }); return n; }
@@ -3509,7 +3516,16 @@
     var hd = handOf();
     if (S.dep.sel && !(hd[S.dep.sel] > 0)) S.dep.sel = null;
     renderAll(); renderCmd(); renderDeploy();
-    if (!handLeft(hd) && !S.dep.allSaid) { S.dep.allSaid = true; genSay(ME, T('tr.dep.allSet'), 2600, 2, 'depall'); pulse(S.endB); }
+    if (!handLeft(hd) && !S.dep.allSaid) {
+      S.dep.allSaid = true;
+      genSay(ME, T('tr.dep.allSet'), 2600, 2, 'depall');
+      if (S.v9) {   // owner feedback: no button — the battle begins on its own once the whole army is on the field
+        var me = S;
+        clearTimeout(S.dep.goT);
+        S.dep.goT = setTimeout(function () { if (S === me && S.phase === 'deploy' && !handLeft()) finishDeploy(true); }, 700);
+        if (S.dep.goT && S.dep.goT.unref) S.dep.goT.unref();
+      } else pulse(S.endB);
+    }
   }
   /** a press on the board while deploying: drag an own figure, or a tap (pick a figure / put the armed one on a cell) */
   function depDown(e) {

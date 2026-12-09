@@ -492,20 +492,30 @@ test('V9 UI 18: the new roles are live cards — paused by default, cost in gold
   } finally { M.done(); }
 });
 
-test('V9 UI 19: the deploy roster carries the reinforcement RESERVE cards; a tap pre-sets the spawn switch', () => {
+test('V9 UI 19: the deploy roster carries ONLY the starting army group cards — the reinforcement reserves are not here (they appear later as live cards); no «В бой!» button', () => {
   const M = mount({ deploy: true });
   try {
+    // the reinforcement-only roles are NOT in the deploy roster (owner feedback: they show later, under the field, in the live tray)
     ['shield', 'mortar', 'skirmisher'].forEach(t => {
-      const c = M.q('[data-testid="tr-hand-' + t + '"]');
-      assert.ok(c, t + ' reserve card');
-      assert.ok(c.classList.contains('rsv9'), t + ' reads as a reserve');
-      assert.equal(c.dataset.auto, 'off', t + ' starts paused');
+      assert.equal(M.q('[data-testid="tr-hand-' + t + '"]'), null, t + ' is not a deploy card');
     });
-    assert.ok(M.q('[data-testid="tr-hand"]').classList.contains('many9'), 'the roster scrolls');
-    M.X.handTap('mortar');
-    assert.equal(M.log.inputs.filter(i => i.kind === 'auto' && i.type === 'mortar' && i.on === true).length, 1, 'tap -> auto on');
-    assert.equal(M.q('[data-testid="tr-hand-mortar"]').dataset.auto, 'on');
-    assert.equal(M.log.inputs.filter(i => i.kind === 'dropGroup' && i.type === 'mortar').length, 0, 'no figures to place');
+    // only the group cards are shown, each a grp9 card with troops to place
+    const cards = Array.from(M.qa('[data-testid^="tr-hand-"]')).filter(b => b.classList.contains('tr-htile'));
+    assert.ok(cards.length >= 1 && cards.every(b => b.classList.contains('grp9')), 'every deploy card is a group card');
+    assert.ok(!cards.some(b => b.classList.contains('rsv9')), 'no reserve toggles in the deploy roster');
+    // the «В бой!» button is gone in V9 (the battle auto-starts); the hand takes the whole row
+    assert.equal(M.q('[data-testid="tr-hand"] [data-testid="tr-end"]'), null, 'no «В бой!» widget in the deploy hand');
+    assert.ok(M.q('[data-testid="tr-hand"]').classList.contains('no-end'), 'the cards take the whole row');
+  } finally { M.done(); }
+});
+
+test('V9 UI 19b: once every group is on the field the battle starts on its own (no button press)', () => {
+  const M = mount({ deploy: true });
+  try {
+    const types = [...new Set(M.rs.units.filter(u => u.side === 'p1' && u.placed === false && u.type !== 'gunner').map(u => u.type))];
+    types.forEach((t, i) => M.V.dropGroup(t, 60 + i * 110, 90));
+    assert.ok(!M.rs.units.some(u => u.side === 'p1' && u.placed === false), 'everything placed');
+    assert.ok(M.S.dep.goT, 'an auto-start is scheduled once the hand is empty');
   } finally { M.done(); }
 });
 
