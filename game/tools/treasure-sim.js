@@ -291,8 +291,8 @@ function v9agg(fin) {
   const hold = (k) => r1(sum(v.map(x => (x.v9.hold.p1[k] + x.v9.hold.p2[k]) / 2 / Math.max(1, x.v9.hold.n * (k === 'stolen' ? 2 : 1)))) / v.length * 100);
   const spawns = both(s => s.spawns);
   return {
-    earn: { gold: med(both(s => s.earn.gold)), bread: med(both(s => s.earn.bread)), rice: med(both(s => s.earn.rice)) },
-    earnBy: { base: med(both(s => s.earnBy.base)), area: med(both(s => s.earnBy.area)), fort: med(both(s => s.earnBy.fort)), kill: med(both(s => s.earnBy.kill)), capture: med(both(s => s.earnBy.capture)) },
+    earn: { gold: r1(med(both(s => s.earn.gold))), bread: r1(med(both(s => s.earn.bread))), rice: r1(med(both(s => s.earn.rice))) },
+    earnBy: { base: r1(med(both(s => s.earnBy.base))), area: r1(med(both(s => s.earnBy.area))), fort: r1(med(both(s => s.earnBy.fort))), kill: r1(med(both(s => s.earnBy.kill))), capture: r1(med(both(s => s.earnBy.capture))) },
     spawns: med(spawns), secsPerSpawn: r1(sum(v.map(x => x.secs || 0)) * 2 / Math.max(1, sum(spawns))),
     stolen: { village: hold('village'), rice: hold('rice'), any: hold('stolen') },
     ambush: r1(sum(both(s => s.ambush)) / v.length), merges: r1(sum(both(s => s.merges)) / v.length), areaCaptures: r1(sum(both(s => s.areaCaptures)) / v.length)
