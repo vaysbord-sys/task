@@ -172,10 +172,11 @@ test('V9 voice 5: the free-form layer — V9 actions in the schema, the V9 STATE
   ['"cmd":"merge"', '"cmd":"release"', '"cmd":"auto"', '"village"', 'STATE.v9', 'NO buying'].forEach(k => assert.ok(pr.includes(k), 'prompt has ' + k));
   const st = AI.context(rs, 'p1', {});
   assert.equal(st.v9, true);
-  assert.ok(st.res && st.res.gold != null && st.income && st.auto && st.auto.foot === true, 'resources, income, toggles');
+  assert.ok(st.res && st.res.gold != null && st.income && st.income.elixir > 0 && st.auto && st.auto.foot === true, 'gold, income, toggles');
   assert.ok(Array.isArray(st.areas) && st.areas.length === 6 && st.areas.some(a => a.kind === 'village' && a.half === 'ours' && a.owner === 'me'), JSON.stringify(st.areas));
-  assert.equal(st.elixir, undefined, 'no elixir under V9');
-  assert.equal(st.cards, undefined, 'no cards under V9');
+  assert.ok(st.elixir != null, 'the elixir (the hybrid economy: it auto-spawns the regulars)');
+  assert.equal(st.cards, undefined, 'no cards to buy under V9');
+  assert.ok(st.costs && /elixir/.test(st.costs.foot) && /gold/.test(st.costs.cannon), JSON.stringify(st.costs));
   assert.ok(pr.length < 10000, 'compact (' + pr.length + ')');
   // toIntent
   assert.deepEqual(AI.toIntent({ cmd: 'merge', types: ['archer', 'foot'] }), { cmd: 'merge', scope: { types: ['archer', 'foot'] } });

@@ -982,8 +982,10 @@ html[data-motion="reduced"] .tr8.live .tr-st .tr8-hq-shield .tr8-hq-dome{ animat
   background:rgba(16,30,12,.86); color:#CFF5B8; font:900 12px/1 var(--f-display); font-style:normal; box-shadow:0 0 0 2px rgba(120,200,90,.55); font-variant-numeric:tabular-nums; }
 .tr-fcount.on{ display:inline-flex; }
 
-/* the resource HUD: bread · rice · gold with +rate (replaces the elixir wallet) */
-.tr-wallet.tr-res9{ cursor:default; justify-content:space-around; gap:8px; padding:0 10px; }
+/* the resource HUD (hybrid economy): the elixir bar as before V9 (most of the width) + gold with +rate */
+.tr-wallet.tr-res9{ cursor:default; justify-content:space-between; gap:12px; padding:0 10px 0 9px; }
+.tr-wallet.tr-res9 > .tr-w-elx{ flex:1 1 auto; min-width:0; gap:6px; }
+.tr-wallet.tr-res9 > .tr-res{ flex:none; }
 .tr-wallet.tr-res9:active{ transform:none; }
 .tr-res{ display:inline-flex; align-items:center; gap:4px; white-space:nowrap; transform-origin:50% 60%; }
 .tr-res-ic{ display:inline-flex; } .tr-res-ic svg{ display:block; width:17px; height:17px; }
@@ -1008,6 +1010,7 @@ html[data-motion="reduced"] .tr8.live .tr-st .tr8-hq-shield .tr8-hq-dome{ animat
 .tr-sp-cost{ position:absolute; left:0; right:0; bottom:0; height:21%; min-height:18px; border-radius:0 0 14px 14px; display:flex; align-items:center; justify-content:center; gap:4px; pointer-events:none;
   background:linear-gradient(180deg, #2B3566, #161C40); box-shadow:inset 0 1.5px 0 rgba(255,255,255,.28); color:#fff; font:900 14px/1 var(--f-display); white-space:nowrap; font-variant-numeric:tabular-nums; }
 .tr-sp-cost[data-res="gold"]{ background:linear-gradient(180deg, #FFD95C, #E6A21E); color:#4A2A00; }
+.tr-sp-cost[data-res="elixir"]{ background:linear-gradient(180deg, #D97BFF, #9A3FD6); color:#fff; }
 .tr-sp-cost[data-res="bread"]{ background:linear-gradient(180deg, #E9A35A, #B5682A); color:#3A1A00; }
 .tr-sp-cost[data-res="rice"]{ background:linear-gradient(180deg, #7FA8F5, #3D6BD0); }
 .tr-sp-cost svg{ width:14px; height:14px; display:block; }
@@ -1068,3 +1071,17 @@ html[data-motion="reduced"] .tr8.live .tr-st .tr8-hq-shield .tr8-hq-dome{ animat
   .tr-res.tick, .tr-dust9, .tr-sppop9, .tr-rip9, .tr-act9, .tr-flag9 .tr-flag9-c{ animation:none !important; }
   .tr-dust9, .tr-sppop9, .tr-rip9{ display:none; }
 }
+
+/* owner feedback (after ADDENDUM 29): NO GREEN once a group is deployed (V9) — neutral lane tints and chevrons on the deploy
+   rows, a neutral (gold-white) snap cell, the group card's band and its «На поле» state neutral, the deploy counter neutral,
+   the live card's progress ring gold-white; the zone itself only shows while something is left to place (js renderDeploy) */
+.tr8.v9 .tr-lane-band.lane-L, .tr8.v9 .tr-lane-band.lane-C, .tr8.v9 .tr-lane-band.lane-R{ fill:#FFFFFF; fill-opacity:.045; }
+.tr8.v9 .tr-lane-chev.lane-L, .tr8.v9 .tr-lane-chev.lane-C, .tr8.v9 .tr-lane-chev.lane-R{ stroke:#FFFFFF; stroke-opacity:.55; }
+.tr8.v9 .tr-cell.hover.ok, .tr8.v9 .tr-dep.zone .tr-cell.hover.ok{ fill:#FFE7A0; stroke:#FFF6D8; }
+.tr8.v9 .tr-dep.zone .tr-dep-zone{ fill:#FFFFFF; fill-opacity:.06; stroke:#FFE7A0; }
+.tr8.v9 .tr-dep.zone .tr-cell.free{ fill:#FFFFFF; fill-opacity:.16; stroke:#FFFFFF; stroke-opacity:.6; }
+.tr8.v9 .tr-htile .tr-hand-free{ background:linear-gradient(180deg, #3A4478, #232B58); color:#FFFFFF; }
+.tr8.v9 .tr-htile.grp9.placed{ box-shadow:inset 0 0 0 2px rgba(255,255,255,.28), 0 3px 0 #070B20; }
+.tr8.v9 .tr-htile.grp9.placed .tr-hand-free{ background:linear-gradient(180deg, #4A4E62, #34384A); color:rgba(255,255,255,.82); }
+.tr8.v9 .tr-dep-n.done, .tr8.v9 .tr-turn.done .tr-dep-cnt{ color:#FFE7A0; }
+.tr8.v9 .tr-sp-ring{ background:conic-gradient(#FFF3C4 calc(var(--p) * 360deg), rgba(255,255,255,.18) 0); }

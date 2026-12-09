@@ -364,7 +364,12 @@
         horse: !(CO.foot && foeFoot >= CO.foot && foeRiders < 2),
         cannon: !(CO.heavy && heavy >= CO.heavy && cnt(mine, 'cannon') >= (CO.cannons || 2))
       };
-      if (!want.archer && !want.horse) want.horse = true;          // never both rice types off
+      if (!want.archer && !want.horse) want.horse = true;          // never both mounted / ranged regulars off
+      // the gold plan (hybrid economy): 'extra' = no specials, the gold pays extra regulars; 'cannon' / 'gren' = only that special
+      var GM = DBG.gold || (A.gold || {})[level];
+      if (GM === 'extra') { want.grenadier = false; want.cannon = false; }
+      else if (GM === 'cannon') want.grenadier = false;
+      else if (GM === 'gren') want.cannon = false;
       Object.keys(want).forEach(function (ty) { if ((rs.spawnAuto[side][ty] !== false) !== want[ty]) push({ kind: 'auto', type: ty, on: want[ty] }); });
     }
     // 1b. spawn points: where the reinforcements of each melee type appear (live dropGroup = the spawn point only)

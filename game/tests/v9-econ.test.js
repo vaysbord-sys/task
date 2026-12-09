@@ -1,7 +1,8 @@
 'use strict';
-/* V9 «Экономика и командование» (OWNER-FIX-2 ADDENDUM 29) — the engine: three resources (gold / bread / rice) with their
-   income (base trickle, village → bread, rice field → rice, forts held → gold, kills → gold by victim, a fort capture → gold),
-   automatic reinforcements (cheapest affordable first, per-type toggles, spawn points set by dropGroup), the areas (forest /
+/* V9 «Экономика и командование» (OWNER-FIX-2 ADDENDUM 29 + the owner's HYBRID economy) — the engine: elixir as before V9 (the
+   steady fill) auto-spawns the regular troops; gold (the village / rice field / forts / castle held, kills by victim, capture
+   bonuses) buys the special troops and extra regulars; automatic reinforcements (one purchase per step, per-type toggles, spawn
+   points set by dropGroup), the areas (forest /
    village / rice field per half; the village and rice field are capture points), the forest fog (TR.visible), the Ставка's
    cannon, merged groups with a General (u.star), release and the indefinite «stay» hold. V9 is on for real-time matches
    (TREASURE_V8.V9.on); cfg.v9 === false keeps the old elixir rules. */
@@ -20,17 +21,24 @@ const tick = (rs, n) => { let evs = []; for (let i = 0; i < (n || 1) && !rs.over
 const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= (eps == null ? 1e-6 : eps), (msg || '') + ' ' + a + ' ≈ ' + b);
 const BUY = ['horse', 'foot', 'archer', 'grenadier', 'cannon'];
 const allOff = (rs, side) => BUY.forEach(t => ok(rs, { kind: 'auto', side, type: t, on: false }));
-const zero = (rs, side) => { rs.res[side] = { gold: 0, bread: 0, rice: 0 }; };
+const zero = (rs, side) => { rs.res[side] = { gold: 0 }; rs.elixir[side] = 0; };
+const E = () => X.ELIXIR;
 const area = (rs, id) => TR.area(rs, id);
 
 test('V9 knobs and the match state: resources, areas, spawn points, auto toggles (only in real time; cfg.v9 false = old rules)', () => {
   assert.equal(require('../js/data.js').data.TREASURE_V8.V9 !== undefined, true);
   withV9(() => { assert.equal(TR.create({ seed: 1, rt: true, human: ['p1', 'p2'], ai: { p1: null, p2: null } }).v9, true, 'V9.on → a real-time match is V9'); });
   ['foot', 'archer', 'horse', 'grenadier', 'cannon'].forEach(t => { const c = TR.costOf(t); assert.ok(c && TR.RES.includes(c.res) && c.n > 0, t); });
-  assert.deepEqual(TR.costOf('foot'), { res: 'bread', n: X.COST.foot.n });
+  assert.deepEqual(TR.RES, ['elixir', 'gold']);
+  assert.deepEqual(TR.costOf('foot'), { res: 'elixir', n: X.PRICE_ELIXIR.foot }, 'the regular troops at their pre-V9 elixir price');
+  ['archer', 'horse'].forEach(t => assert.deepEqual(TR.costOf(t), { res: 'elixir', n: X.PRICE_ELIXIR[t] }, t));
+  ['grenadier', 'cannon'].forEach(t => { assert.equal(TR.costOf(t).res, 'gold', t + ': special = gold only'); assert.ok(TR.costOf(t).n >= 5, t + ': a high price'); });
+  assert.deepEqual([E().start, E().perSec, E().cap, E().late.mul], [3, 0.3, 10, 2], 'the elixir refill exactly as before V9');
   const rs = rt(1);
   assert.equal(TR.v9on(rs), true);
-  assert.deepEqual(rs.res.p1, V.res.start);
+  assert.deepEqual(rs.res.p1, { gold: V.res.start.gold });
+  assert.equal(rs.elixir.p1, E().start);
+  assert.equal(TR.bal(rs, 'p1', 'elixir'), E().start);
   assert.deepEqual(rs.spawn, { p1: {}, p2: {} });
   assert.equal(rs.spawnAuto.p1.foot, true);
   assert.equal(rs.auto, true, 'rs.auto stays the auto-march boolean');
@@ -57,34 +65,37 @@ test('V9 knobs and the match state: resources, areas, spawn points, auto toggles
   assert.notEqual(why(old, { kind: 'buy', side: 'p1', unit: 'foot', pay: 'elixir' }), 'auto');
 });
 
-test('V9 income: the base trickle and the own village / rice field per second; the overtime multiplier scales it', () => {
+test('V9 income: the elixir fill (as before V9) and gold from the own village / rice field / forts per second; the multipliers', () => {
   const rs = rt(2);
   allOff(rs, 'p1'); allOff(rs, 'p2');
   zero(rs, 'p1');
   const rate = TR.income(rs, 'p1');
-  near(rate.gold, V.income.base.gold);
-  near(rate.bread, V.income.base.bread + V.income.village);
-  near(rate.rice, V.income.base.rice + V.income.rice);
+  near(rate.elixir, E().perSec);
+  near(rate.gold, V.income.base.gold + V.income.village + V.income.rice, 1e-6, 'own village + rice field pay gold');
   const evs = tick(rs, 1000 / step);
+  near(rs.elixir.p1, rate.elixir, 1e-9, 'elixir after 1 s');
   near(rs.res.p1.gold, rate.gold, 1e-9, 'gold after 1 s');
-  near(rs.res.p1.bread, rate.bread, 1e-9, 'bread after 1 s');
-  near(rs.res.p1.rice, rate.rice, 1e-9, 'rice after 1 s');
   const inc = evs.filter(e => e.t === 'income' && e.side === 'p1');
   assert.equal(inc.length, 1, 'one income event a second');
-  near(inc[0].bread, rate.bread, 1e-3);
-  assert.deepEqual(Object.keys(inc[0].res).sort(), ['bread', 'gold', 'rice']);
-  // a fort held pays gold
+  near(inc[0].gold, rate.gold, 1e-3);
+  near(inc[0].elixir, rate.elixir, 1e-3);
+  assert.deepEqual(Object.keys(inc[0].res).sort(), ['elixir', 'gold']);
+  // a fort held pays gold, the castle more
+  const g0 = TR.income(rs, 'p1').gold;
   rs.islands.find(i => i.id === 'w').owner = 'p1';
-  near(TR.income(rs, 'p1').gold, V.income.base.gold + V.income.fort.small);
+  near(TR.income(rs, 'p1').gold, g0 + V.income.fort.small);
   rs.islands.find(i => i.id === 'big').owner = 'p1';
-  near(TR.income(rs, 'p1').gold, V.income.base.gold + V.income.fort.small + V.income.fort.big);
-  // the overtime ×2
+  near(TR.income(rs, 'p1').gold, g0 + V.income.fort.small + V.income.fort.big);
+  // the overtime ×2 scales both
+  const r1 = TR.income(rs, 'p1');
   rs.ot = { n: 1, mul: 2 };
-  near(TR.income(rs, 'p1').rice, 2 * (V.income.base.rice + V.income.rice));
-  // the resource cap
-  rs.ot = null; rs.res.p1.rice = V.res.cap - 0.001;
+  near(TR.income(rs, 'p1').elixir, 2 * E().perSec);
+  near(TR.income(rs, 'p1').gold, 2 * r1.gold);
+  // the caps: elixir ELIXIR.cap, gold V9.res.cap
+  rs.ot = null; rs.res.p1.gold = V.res.cap - 0.001; rs.elixir.p1 = E().cap - 0.001;
   tick(rs, 3);
-  assert.equal(rs.res.p1.rice, V.res.cap);
+  assert.equal(rs.res.p1.gold, V.res.cap);
+  assert.equal(rs.elixir.p1, E().cap);
 });
 
 test('V9 income: a kill pays gold by the victim type (bounty event), a fort capture pays its bonus', () => {
@@ -106,48 +117,77 @@ test('V9 income: a kill pays gold by the victim type (bounty event), a fort capt
   assert.ok(rs.stats.p1.earnBy.kill > 0 && rs.stats.p1.earnBy.capture > 0);
 });
 
-test('V9 reinforcements: a manual buy is refused (auto); an affordable type spawns at its spawn point, cheapest first, ties round-robin', () => {
+test('V9 reinforcements: a manual buy is refused (auto); elixir spawns the regulars (round-robin), gold the specials, then extras', () => {
   const rs = rt(4);
   assert.equal(why(rs, { kind: 'buy', side: 'p1', unit: 'foot', pay: 'elixir' }), 'auto');
   assert.equal(TR.canBuy(rs, 'p1', 'foot'), 'auto');
-  zero(rs, 'p1'); zero(rs, 'p2');
-  rs.res.p1 = { gold: 10, bread: 10, rice: 10 };
+  zero(rs, 'p1'); zero(rs, 'p2'); allOff(rs, 'p2');
+  only(rs, rs.units.filter(u => u.side === 'p2' || ['p1:F-L', 'p1:H-L'].includes(u.id)).map(u => u.id));   // room under CAPS.units
+  rs.elixir.p1 = 10;
   const n0 = rs.units.filter(u => u.side === 'p1').length;
   const e1 = tick(rs, 1).filter(e => e.t === 'spawn');
-  assert.equal(e1.length, 1, 'one figure per side per step');
-  assert.equal(e1[0].type, 'foot', 'the cheapest (foot 2 bread / archer 2 rice: TYPES order first)');
-  assert.equal(e1[0].cost, X.COST.foot.n);
+  assert.equal(e1.length, 1, 'one purchase per side per step');
+  assert.deepEqual([e1[0].type, e1[0].res, e1[0].cost, e1[0].extra], ['foot', 'elixir', X.PRICE_ELIXIR.foot, false], 'the cheapest regular first');
+  assert.equal(e1[0].ids.length, X.SQUAD.foot, 'foot = the «Пехота ×2» squad');
   const u = TR.unit(rs, e1[0].id);
   assert.ok(u && u.side === 'p1' && TR.onField(u));
   assert.ok(u.y <= X.DEPLOY.rows * X.DEPLOY.cell, 'in the own zone');
-  near(rs.res.p1.bread, 10 - X.COST.foot.n, 0.05);
-  const e2 = tick(rs, 1).filter(e => e.t === 'spawn');
-  assert.equal(e2[0].type, 'archer', 'a tie on price goes to the type spawned least recently');
-  const e3 = tick(rs, 1).filter(e => e.t === 'spawn');
-  assert.equal(e3[0].type, 'foot');
-  assert.equal(rs.units.filter(u => u.side === 'p1').length, n0 + 3);
+  near(rs.elixir.p1, 10 - X.PRICE_ELIXIR.foot, 0.05);
+  const e2 = tick(rs, 1).filter(e => e.t === 'spawn'), e3 = tick(rs, 1).filter(e => e.t === 'spawn');
+  assert.deepEqual([e2[0].type, e3[0].type].sort(), ['archer', 'horse'], 'round-robin over the regular types');
+  assert.equal(rs.units.filter(u => u.side === 'p1').length, n0 + X.SQUAD.foot + 2);
   assert.equal(rs.stats.p1.spawns, 3);
+  // gold buys the specials (the cheaper first), never with elixir
+  rs.elixir.p1 = 0; rs.res.p1.gold = 20;
+  const g1 = tick(rs, 1).filter(e => e.t === 'spawn');
+  assert.deepEqual([g1[0].type, g1[0].res, g1[0].cost], ['grenadier', 'gold', X.COST.grenadier.n]);
+  near(rs.res.p1.gold, 20 - X.COST.grenadier.n, 0.05);
+  // gold short of the next special: it is saved (no extra regular while a special is wanted)
+  rs.res.p1.gold = X.COST.cannon.n - 1; rs.elixir.p1 = 0;
+  assert.ok(!tick(rs, 1).some(e => e.t === 'spawn' && e.side === 'p1'), 'gold saved for the special');
+  // the specials paused: the gold pays an EXTRA regular at V9.gold.pay while the elixir is short
+  ok(rs, { kind: 'auto', side: 'p1', type: 'grenadier', on: false }); ok(rs, { kind: 'auto', side: 'p1', type: 'cannon', on: false });
+  rs.res.p1.gold = 10; rs.elixir.p1 = 0;
+  const x1 = tick(rs, 1).filter(e => e.t === 'spawn');
+  assert.equal(x1.length, 1);
+  assert.deepEqual([x1[0].res, x1[0].extra, x1[0].cost], ['gold', true, V.gold.pay[x1[0].type]]);
+  assert.ok(['foot', 'archer', 'horse'].includes(x1[0].type));
+  assert.equal(rs.stats.p1.extraSpawns, 1);
+  // a special at its cap is nothing to save for either: the gold keeps paying extras
+  ok(rs, { kind: 'auto', side: 'p1', type: 'cannon', on: true });
+  const capN = X.CAPS.cannons;
+  for (let i = 0; i < capN; i++) rs.units.push(Object.assign({}, TR.unit(rs, 'p1:F-L'), { id: 'p1:fakeC' + i, type: 'cannon', uid: 9000 + i, x: -999, y: -999, placed: true }));
+  assert.equal(TR.nextSpawn(rs, 'p1').cannon.why, 'cannonCap');
+  rs.res.p1.gold = 10; rs.elixir.p1 = 0;
+  const x2 = tick(rs, 1).filter(e => e.t === 'spawn' && e.side === 'p1');
+  assert.ok(x2.length === 1 && x2[0].extra === true && x2[0].res === 'gold', JSON.stringify(x2));
 });
 
-test('V9 reinforcements: the auto toggle stops a type; nextSpawn reports cost / have / pct / eta / why; caps hold', () => {
+test('V9 reinforcements: the auto toggle stops a type; nextSpawn reports cost / have / pct / eta / why / gold; caps hold', () => {
   const rs = rt(5);
   zero(rs, 'p2'); allOff(rs, 'p2');
   const r = TR.apply(rs, { kind: 'auto', side: 'p1', type: 'foot', on: false });
   assert.ok(r.ok && r.events.some(e => e.t === 'auto' && e.type === 'foot' && e.on === false));
   assert.equal(rs.spawnAuto.p1.foot, false);
   assert.equal(why(rs, { kind: 'auto', side: 'p1', type: 'dragon', on: false }), 'input');
-  rs.res.p1 = { gold: 0, bread: 9, rice: 0 };
-  assert.ok(!tick(rs, 3).some(e => e.t === 'spawn' && e.side === 'p1'), 'foot off: bread piles up');
+  allOff(rs, 'p1');
+  rs.res.p1.gold = 0; rs.elixir.p1 = 9;
+  assert.ok(!tick(rs, 3).some(e => e.t === 'spawn' && e.side === 'p1'), 'all off: the elixir piles up');
+  ok(rs, { kind: 'auto', side: 'p1', type: 'archer', on: true });
+  rs.elixir.p1 = 1;
   const ns = TR.nextSpawn(rs, 'p1');
   ['horse', 'foot', 'archer', 'grenadier', 'cannon'].forEach(t => ['cost', 'res', 'have', 'pct', 'eta', 'on', 'why', 'next'].forEach(k => assert.ok(k in ns[t], t + '.' + k)));
   assert.equal(ns.foot.why, 'off'); assert.equal(ns.foot.eta, null); assert.equal(ns.foot.on, false);
-  assert.equal(ns.archer.why, null);
+  assert.equal(ns.archer.why, null); assert.equal(ns.archer.res, 'elixir');
   assert.ok(ns.archer.eta > 0 && ns.archer.pct < 100);
+  assert.equal(ns.archer.gold, V.gold.pay.archer, 'a regular type shows its extra gold price');
+  assert.equal(ns.cannon.res, 'gold'); assert.equal(ns.cannon.gold, undefined);
+  ok(rs, { kind: 'auto', side: 'p1', type: 'archer', on: false });
   ok(rs, { kind: 'auto', side: 'p1', type: 'foot', on: true });
+  rs.elixir.p1 = 9;
   assert.ok(tick(rs, 1).some(e => e.t === 'spawn' && e.side === 'p1' && e.type === 'foot'));
   // the type cap: foot up to CAPS.type.foot on the field
-  rs.res.p1.bread = V.res.cap;
-  tick(rs, 40);
+  for (let i = 0; i < 40; i++) { rs.elixir.p1 = E().cap; tick(rs, 1); }
   assert.equal(rs.units.filter(u => u.side === 'p1' && u.type === 'foot').length, X.CAPS.type.foot);
   assert.equal(TR.nextSpawn(rs, 'p1').foot.why, 'typeCap');
 });
@@ -174,7 +214,7 @@ test('V9 dropGroup: in the deployment the hand figures of a type land clustered 
   const r2 = TR.apply(L, { kind: 'dropGroup', side: 'p1', type: 'foot', x: 540, y: 60 });
   assert.ok(r2.ok, r2.why);
   assert.deepEqual(r2.events.find(x => x.t === 'dropGroup').ids, []);
-  L.res.p1.bread = 2;
+  L.elixir.p1 = X.PRICE_ELIXIR.foot;
   const sp = tick(L, 1).find(x => x.t === 'spawn' && x.side === 'p1');
   assert.ok(sp && Math.hypot(sp.x - L.spawn.p1.foot.x, sp.y - L.spawn.p1.foot.y) <= 110, 'spawned at the spawn point');
   assert.equal(why(rt(7, { v9: false }), { kind: 'dropGroup', side: 'p1', type: 'foot', x: 540, y: 60 }), 'phase');
@@ -253,7 +293,7 @@ test('V9 village / rice field: captured like a fort (captureMs alone inside), th
   ok(rs, { kind: 'order', side: 'p1', ids: ['p1:F-L'], to: { x: 40, y: 60 }, stay: true });
   ok(rs, { kind: 'order', side: 'p2', ids: ['p2:F-R'], to: { x: 300, y: 950 }, stay: true });
   const v = area(rs, 'village:p1');
-  const b1 = TR.income(rs, 'p1').bread, b2 = TR.income(rs, 'p2').bread;
+  const b1 = TR.income(rs, 'p1').gold, b2 = TR.income(rs, 'p2').gold, g2 = rs.res.p2.gold;
   const u = put(rs, 'p2:F-L', v.x, v.y);
   ok(rs, { kind: 'order', side: 'p2', ids: [u.id], to: { x: v.x, y: v.y }, stay: true });
   let evs = [];
@@ -263,8 +303,10 @@ test('V9 village / rice field: captured like a fort (captureMs alone inside), th
   assert.ok(cap, 'captured');
   assert.deepEqual([cap.area, cap.kind, cap.side, cap.from], [v.id, 'village', 'p2', 'p1']);
   assert.equal(v.owner, 'p2');
-  near(TR.income(rs, 'p1').bread, b1 - V.income.village);
-  near(TR.income(rs, 'p2').bread, b2 + V.income.village);
+  near(TR.income(rs, 'p1').gold, b1 - V.income.village);
+  near(TR.income(rs, 'p2').gold, b2 + V.income.village);
+  near(cap.gold, V.income.area, 1e-3, 'the capture bonus');
+  assert.ok(rs.res.p2.gold >= g2 + V.income.area - 1e-6, 'paid to the taker');
   // contested (a p1 figure inside too): no capture timer starts (the area step alone: a fight would push one of them out)
   put(rs, 'p1:F-R', v.x + 10, v.y);
   const ce = [];
@@ -282,8 +324,8 @@ test('V9 merge: one group, the most expensive figure is its General (star); he f
   assert.ok(r.ok, r.why);
   const m = r.events.find(e => e.t === 'merge');
   assert.ok(m && m.gid && m.ids.length === 4);
-  // horse 3 rice vs grenadier 3 gold: tie on price → more HP, then the lower uid
-  const cand = ['p1:H-L', 'p1:GR-C'].map(id => TR.unit(rs, id)).sort((a, b) => b.hp - a.hp || a.uid - b.uid);
+  // the most expensive member leads: the grenadier (a gold special) over the horse (elixir), then the horse inherits
+  const cand = ['p1:GR-C', 'p1:H-L'].map(id => TR.unit(rs, id));
   assert.equal(m.leader, cand[0].id);
   assert.ok(r.events.some(e => e.t === 'general' && e.id === m.leader && e.inherit === false));
   assert.equal(TR.unit(rs, m.leader).star, true);
@@ -375,7 +417,8 @@ test('V9 sim (12 veteran mirrors): clean, ~1 reinforcement per 6–8 s per side,
   // matches still see both sides in the enemy back third, and both sides hit structures in about half of them
   assert.ok(r.push.reachBothPct >= 50, 'reach both ' + r.push.reachBothPct);
   assert.ok(r.push.hitBothPct >= 30, 'both sides hit a structure ' + r.push.hitBothPct);
-  assert.ok(r.v9.earn.bread > 0 && r.v9.earn.rice > 0 && r.v9.earn.gold > 0);
+  assert.ok(r.v9.earn.elixir > 0 && r.v9.earn.gold > 0);
+  assert.ok(r.v9.goldSpawns > 0, 'gold buys troops');
   assert.ok(r.v9.merges > 0, 'groups formed');
   assert.ok(r.v9.areaCaptures > 0, 'villages / rice fields change hands');
 });

@@ -1,5 +1,5 @@
 /* V9 «Экономика и командование» on the screen (OWNER-FIX-2 ADDENDUM 29 §4–7; js/ui-treasure.js over tests/dom-shim.js):
- * no flank widget, the lane lines, the bread / rice / gold HUD, GROUP cards in the deployment (dropGroup + the whoosh), live
+ * no flank widget, the lane lines, the elixir bar + gold HUD (the hybrid economy), GROUP cards in the deployment (dropGroup + the whoosh), live
  * cards that toggle {kind:'auto'}, tap-to-select with the action list and a quip, double-tap commands (enemy → attack, ground →
  * order stay with a flag, a held figure → release), merge → the General's star, the fog of the forests and their count badge.
  * The V9 engine is built in parallel: these tests stand a small stand-in over the real engine for the new input kinds and
@@ -57,8 +57,8 @@ function v9Engine(log) {
   };
   E.forestOf = function (rs, x, y) { const f = inForest(rs, x, y); return f ? f.id : null; };
   E.nextSpawn = function (rs, side) {
-    return { foot: { cost: { bread: 3 }, have: 2, pct: 0.66, eta: 1.5 }, archer: { cost: { rice: 4 }, have: 1, pct: 0.25, eta: 6 }, horse: { cost: { rice: 6 }, pct: 0.1 },
-      grenadier: { cost: { gold: 5 }, pct: 0 }, cannon: { cost: { gold: 8 }, pct: 1 } };
+    return { foot: { cost: { elixir: 2 }, have: 2, pct: 0.66, eta: 1.5 }, archer: { cost: { elixir: 3 }, have: 1, pct: 0.25, eta: 6 }, horse: { cost: { elixir: 3 }, pct: 0.1 },
+      grenadier: { cost: { gold: 6 }, pct: 0 }, cannon: { cost: { gold: 8 }, pct: 1 } };
   };
   // (the HUD's rate here is the measured one: the stand-in has no TR.income — the real engine's is covered by v9-econ)
   delete E.income;
@@ -98,7 +98,8 @@ function mount(o) {
   const rs = TR.create({ seed: o.seed || 7, armies: { p1: 'tokugawa', p2: 'maurya' }, ai: { p1: null, p2: 'veteran' }, human: ['p1'], deployPhase: o.deploy === true });
   rs.areas = AREAS();
   if (o.legacy) delete rs.spawnAuto;                                   // an engine without the V9 kinds has no spawn switches either
-  rs.res = { p1: { gold: 7, bread: 12, rice: 3 }, p2: { gold: 5, bread: 5, rice: 5 } };
+  rs.res = { p1: { gold: 7 }, p2: { gold: 5 } };
+  rs.elixir = { p1: 6, p2: 4 };
   if (o.prep) o.prep(rs);
   const el = dom.document.createElement('div'); dom.document.body.appendChild(el);
   UI.screen.mount(el, { rs, meta: { opponent: 'veteran' } });
@@ -129,7 +130,8 @@ test('V9 UI 1: the flank widget is gone in V9 (the field takes its row), lane li
     assert.ok(M.q('[data-testid="treasure"]').classList.contains('v9'));
     assert.equal(M.q('[data-testid="tr-flanks"]'), null, 'no flank widget');
     assert.equal(M.S.flB, null);
-    assert.equal(M.q('[data-testid="tr-wallet"]'), null, 'no elixir wallet');
+    assert.equal(M.q('[data-testid="tr-wallet"]'), null, 'no buy-sheet wallet');
+    assert.ok(M.q('[data-testid="tr-res"] [data-testid="tr-elixir"]'), 'the elixir bar (as before V9) in the HUD');
     // the field grows into the flank row: a taller stage than the pre-V9 layout
     const UIk = M.X.fit(390, 844, { v9: true }), old = M.X.fit(390, 844, {});
     assert.equal(old.cmd - UIk.cmd, 42, 'the command bar loses the flank strip');
@@ -144,24 +146,23 @@ test('V9 UI 1: the flank widget is gone in V9 (the field takes its row), lane li
   } finally { M.done(); }
 });
 
-test('V9 UI 2: HUD counters — bread / rice / gold from rs.res, the +rate from the income, a held village marks bread', () => {
+test('V9 UI 2: HUD — the elixir bar as before V9 + gold from rs.res with its +rate; a held village marks gold', () => {
   const M = mount();
   try {
     M.V.render();
-    assert.equal(M.q('[data-testid="tr-res-n-bread"]').textContent, '12');
-    assert.equal(M.q('[data-testid="tr-res-n-rice"]').textContent, '3');
+    assert.equal(M.q('[data-testid="tr-elxw-n"]').textContent, '6', 'the elixir number');
     assert.equal(M.q('[data-testid="tr-res-n-gold"]').textContent, '7');
-    assert.match(M.S.res9.bread.el.firstChild.innerHTML, /tr8-res--bread/, 'the bread icon (BC.art8.resIcon)');
-    assert.ok(M.q('[data-testid="tr-res-bread"]').classList.contains('held'), 'our village feeds bread');
-    assert.ok(!M.q('[data-testid="tr-res-rice"]').classList.contains('held'), 'the rice field is not ours');
-    // income (averaged over the last 6 s of battle time): +12 bread in 6 s → +2,0 per second, and the counter bumps
+    assert.equal(M.q('[data-testid="tr-res-n-bread"]'), null, 'no bread');
+    assert.equal(M.q('[data-testid="tr-res-n-rice"]'), null, 'no rice');
+    assert.ok(M.q('[data-testid="tr-res-gold"]').classList.contains('held'), 'our village pays gold');
+    // income (averaged over the last 6 s of battle time): +12 gold in 6 s → +2,0 per second, and the counter bumps
     M.rs.t = 10000; M.V.render();
-    M.rs.t = 16000; M.rs.res.p1.bread = 24; M.clock.t += 1000; M.V.render();
-    assert.equal(M.q('[data-testid="tr-res-n-bread"]').textContent, '24');
-    assert.equal(M.q('[data-testid="tr-res-r-bread"]').textContent, '+2,0');
-    assert.ok(M.q('[data-testid="tr-res-bread"]').classList.contains('tick'), 'a subtle income tick');
-    assert.equal(M.q('[data-testid="tr-res-r-gold"]').textContent, '', 'no income → no rate');
-    assert.match(M.q('[data-testid="tr-res-bread"]').title, /Хлеб: 24/);
+    M.rs.t = 16000; M.rs.res.p1.gold = 19; M.rs.elixir.p1 = 9; M.clock.t += 1000; M.V.render();
+    assert.equal(M.q('[data-testid="tr-res-n-gold"]').textContent, '19');
+    assert.equal(M.q('[data-testid="tr-res-r-gold"]').textContent, '+2,0');
+    assert.ok(M.q('[data-testid="tr-res-gold"]').classList.contains('tick'), 'a subtle income tick');
+    assert.match(M.q('[data-testid="tr-res-gold"]').title, /Золото: 19/);
+    assert.equal(M.q('[data-testid="tr-elxw-n"]').textContent, '9');
   } finally { M.done(); }
 });
 
@@ -218,8 +219,9 @@ test('V9 UI 5: live cards — cost + a ring to the next spawn, no manual drops; 
     M.V.render();
     const tile = M.S.tileB.foot;
     assert.ok(tile.classList.contains('sp9'));
-    assert.ok(M.q('[data-testid="tr-sp-cost-foot"]').innerHTML.indexOf('<b>3</b>') >= 0, 'cost 3 bread');
-    assert.equal(M.q('[data-testid="tr-sp-cost-foot"]').dataset.res, 'bread');
+    assert.ok(M.q('[data-testid="tr-sp-cost-foot"]').innerHTML.indexOf('<b>2</b>') >= 0, 'cost 2 elixir');
+    assert.equal(M.q('[data-testid="tr-sp-cost-foot"]').dataset.res, 'elixir');
+    assert.equal(M.q('[data-testid="tr-sp-cost-cannon"]').dataset.res, 'gold', 'a special costs gold');
     assert.equal(M.q('[data-testid="tr-sp-ring-foot"]').dataset.p, '0.65', 'the ring (pct, quantised)');
     assert.ok(M.q('[data-testid="tr-sp-ring-cannon"]').classList.contains('full'));
     assert.equal(tile.dataset.auto, 'on');
@@ -391,12 +393,55 @@ test('V9 UI 13: the areas — BC.art8 forest / village / rice on the ground, own
   } finally { M.done(); }
 });
 
+test('V9 UI 16: no green after deployment — once every group is down the zone and its cells are gone; neutral card band', () => {
+  const M = mount({ deploy: true });
+  try {
+    const css = require('fs').readFileSync(path.join(ROOT, 'css/treasure.css'), 'utf8');
+    const types = [...new Set(M.rs.units.filter(u => u.side === 'p1' && u.placed === false && u.type !== 'gunner').map(u => u.type))];
+    assert.ok(/tr-dep-zone/.test(M.q('[data-testid="tr-dep"]').innerHTML), 'the zone shows while something is left to place');
+    types.forEach((t, i) => M.V.dropGroup(t, 60 + i * 110, 90));
+    assert.ok(!M.rs.units.some(u => u.side === 'p1' && u.placed === false), 'everything placed');
+    M.X.renderAll(true);
+    const dep = M.q('[data-testid="tr-dep"]').innerHTML;
+    assert.ok(!/tr-dep-zone|tr-cell/.test(dep), 'no zone, no cells under the placed troops');
+    // the V9 overrides: no green on the deploy rows / group cards / live ring
+    const v9css = css.slice(css.indexOf('NO GREEN once a group is deployed'));
+    assert.ok(v9css.length > 100, 'the V9 no-green block');
+    ['.tr8.v9 .tr-htile .tr-hand-free', '.tr8.v9 .tr-htile.grp9.placed', '.tr8.v9 .tr-cell.hover.ok', '.tr8.v9 .tr-sp-ring', '.tr8.v9 .tr-lane-band.lane-L'].forEach(k => assert.ok(v9css.includes(k), k));
+    assert.ok(!/#(5FD38A|2E9A5C|8CF59F|6CFF8E|9BE58A|9CF5B4|5EE0C8)/i.test(v9css), 'no green in the V9 overrides');
+  } finally { M.done(); }
+});
+
+test('V9 UI 17: a double tap is a command only — never the character card (nothing selected: nothing, or the last selection attacks)', () => {
+  const M = mount();
+  try {
+    const u = own(M.rs, 'foot')[0], e = foe(M.rs).filter(x => x.type !== 'cannon')[0];
+    put(M, e.id, Math.min(560, u.x + 40), u.y + 120);
+    // nothing ever selected: a double tap on an enemy does nothing (no card, no order)
+    const n0 = M.log.inputs.length;
+    M.V.dblUnit(e.id);
+    assert.equal(M.dom.document.querySelector('[data-testid="tr-cc-type"]'), null, 'no character card');
+    assert.equal(M.log.inputs.length, n0, 'no order');
+    // select, let go (a lone ground tap), then double-tap the enemy: the last selection attacks it
+    M.V.tapUnit(u.id); M.clock.t += 500;
+    M.S.sel.unit = null; M.S.sel.ids = null;                            // let go (what a lone ground tap does after dblMs)
+    M.clock.t += 500;
+    M.V.dblUnit(e.id);
+    assert.equal(M.dom.document.querySelector('[data-testid="tr-cc-type"]'), null, 'still no card');
+    const att = M.log.inputs.filter(i => (i.kind === 'order' && i.target === e.id) || (i.kind === 'attack' && i.target === e.id));
+    assert.ok(att.length >= 1, 'the last selection attacks: ' + JSON.stringify(M.log.inputs.slice(-3)));
+    const src = require('fs').readFileSync(path.join(ROOT, 'js/ui-treasure.js'), 'utf8');
+    const d9 = src.slice(src.indexOf('function double9('), src.indexOf('function targetHint9('));
+    assert.ok(!/openCard/.test(d9), 'double9 never opens the card');
+  } finally { M.done(); }
+});
+
 test('V9 UI 14: strings — every V9 key in EN + RU, RU without Latin; the command lines short', () => {
   const src = require('fs').readFileSync(path.join(ROOT, 'js/ui-treasure.js'), 'utf8');
   const keys = new Set((src.match(/'tr\.v9\.[a-zA-Z0-9_.]+'/g) || []).map(s => s.slice(1, -1)).filter(k => !k.endsWith('.')));
   ['attack', 'hold', 'merge', 'release', 'cancel'].forEach(k => keys.add('tr.v9.act.' + k));
-  ['bread', 'rice', 'gold'].forEach(k => keys.add('tr.v9.res.' + k));
-  ['bread', 'rice'].forEach(k => keys.add('tr.v9.held.' + k));
+  ['elixir', 'gold'].forEach(k => keys.add('tr.v9.res.' + k));
+  ['village', 'rice'].forEach(k => keys.add('tr.v9.held.' + k));
   ['forest', 'village', 'rice'].forEach(k => keys.add('tr.v9.area.' + k));
   BASE.setLang('en'); const en = k => BASE.t(k); const EN = {}; keys.forEach(k => { EN[k] = en(k); });
   BASE.setLang('ru'); const RU = {}; keys.forEach(k => { RU[k] = BASE.t(k); });

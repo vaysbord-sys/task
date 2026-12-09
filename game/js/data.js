@@ -652,22 +652,26 @@
                dmg: { melee: { foot: 10, archer: 5, horse: 10, grenadier: 24, gunner: 5 }, cannon: 20 },
                targetBonus: 10, ot: { ms: 60000, mul: [2, 3] } },
     // OWNER-FIX-2 ADDENDUM 29 — V9 «Экономика и командование» (real time only; js/treasure.js V9 section). on = the default of
-    // cfg.v9 (a match created with cfg.v9 false plays the V8 rules: elixir buys, no areas / fog). Resources rs.res[side] =
-    // { gold, bread, rice } (start, capped at cap). income per SECOND: base trickle of each; village = bread to the owner of a
-    // village, rice = rice to the owner of a rice field; fort = gold per standing central fort held (small / the castle);
-    // kill = gold to the killer by victim type; capture = the gold bonus for taking a fort. The ×2 last minute (ELIXIR.late) and
-    // the overtimes (STRUCT.ot.mul) multiply the continuous income. COST (below) = the price of one figure in ONE resource.
+    // cfg.v9 (a match created with cfg.v9 false plays the V8 rules: elixir buys, no areas / fog). The owner's HYBRID economy
+    // (after ADDENDUM 29): ELIXIR fills exactly as before V9 (rs.elixir) and auto-spawns the regular troops at PRICE_ELIXIR;
+    // GOLD rs.res[side].gold (res.start, capped at res.cap) per SECOND from the village / rice field held (income.village /
+    // .rice) and each standing central fort / the castle (income.fort), plus kill = gold to the killer by victim type and the
+    // capture bonuses (capture = a fort, area = a village / rice field). Gold buys the specials (COST gold) and — no special to
+    // save for, or at gold.extraAt — EXTRA regulars at gold.pay. The ×2 last minute (ELIXIR.late) and the overtimes
+    // (STRUCT.ot.mul) multiply the continuous income. COST (below) = the price of one purchase in ONE resource.
     // areas (own coordinates, p2 mirrored in y AND x: the village is on each side's RIGHT): y = the band mid-way between the
     // back structures and the fort line (clear of the deploy zone y ≤ 200 and of the fort detour rings y ≥ 400); forest at x,
     // village at 300 + dx, rice field at 300 − dx; r = radius. spawnY = the fallback spawn row (own y) of a type with no
     // spawn point; group = merged-group formation (back = the General's slot behind the centre, gap = the slot spacing,
     // cohesion = a member farther than this from its group's centre walks back to it). ai = js/ai-treasure.js V9 thresholds.
-    // Tuning (tools/treasure-sim.js, the "v9" rows): ~1 reinforcement per 6–7 s per side. Kill / capture gold kept small —
-    // at 0.25–0.8 a kill the winner snowballed (veteran mirror: the Ставка fell in 100 % at ~3:30, both reached the back third
-    // in 50 %); now the matches run to the clock (towers / Ставка ~60 / 40) with both reaching in ~90 %. hq.gun (STRUCT) is
+    // Tuning (tools/treasure-sim.js, the "v9" rows, hybrid): ~1 reinforcement per 6 s per side, about a quarter of them paid
+    // in gold (~60 gold a side a match: locations ~35 %, kills ~20 %, captures ~25 %). Gold pay = twice the elixir price: at
+    // foot 3 the «extras only» plan beat every special (warlord v veteran 83 %); grenadiers stay the weak special (a warlord
+    // on grenadiers only: 38 %), cannons the strong one (gold.warlord 'cannon': 66 %). Early kill gold at 0.25–0.8 snowballed
+    // (the Ставка fell in 100 % at ~3:30). hq.gun (STRUCT) is
     // 200 / cover 0 so the Ставка guards its centre but not the towers (at 250 it shot every tower attacker).
     // ai (js/ai-treasure.js v9Plan — the skill ladder now lives in the V9 decisions; tools/treasure-sim.js, 20+ seeds per seat,
-    // deploy start): captureR / jobs = area jobs (warlord 2 jobs lost ground: 1); rookieRetakeMs = the rookie walks back into its
+    // deploy start): captureR / jobs = area jobs (warlord 2 jobs lost ground: 1); rookieRetakeMs = the rookie walks back into its (hybrid: 25 s → 45 s, veteran v rookie 62 → 68 %)
     // lost village / rice field only this late; steal = the veteran+ raids the enemy's village / rice field when ≤ guards visible
     // enemies stand within r of it (no raids: veteran v rookie 70 → 56 %); spawn = where the veteran+ moves its melee spawn points
     // ('strong' = the lane it is winning: +10 points v the rookie; 'defend' = the same, but a threatened own structure first —
@@ -676,22 +680,29 @@
     // visible defenders to storm, stormLate in the last lateMs; abort; defR / nearR; gather / gatherR; compact; edge / edgeK = the
     // warlord storms sooner with its army edge× the enemy's; homeR / homePw = a warlord group runs home) — a merge on auto, or a
     // group parked at a fort, cost the veteran ~20 points (a group walks at its slowest member's pace: no grenadiers in it);
-    // ambush = one spearman hidden in the own forest. dbg = sim ablations only (noMerge / noToggle / noArea / noAmbush /
+    // ambush = one spearman hidden in the own forest; gold[level] = the gold plan ('cannon' = grenadiers paused, the gold goes
+    // to cannons; 'extra' / 'gren' for the sim). dbg = sim ablations only (noMerge / noToggle / noArea / noAmbush / gold /
     // noMoves / spawn).
     V9:      { on: true,
-               res: { start: { gold: 2, bread: 2, rice: 2 }, cap: 30 },
-               income: { base: { gold: 0.04, bread: 0.07, rice: 0.06 }, village: 0.06, rice: 0.05, fort: { small: 0.02, big: 0.03 },
-                         kill: { foot: 0.1, archer: 0.1, gunner: 0.1, horse: 0.2, grenadier: 0.2, cannon: 0.3 }, capture: { small: 0.5, big: 1 } },
+               // owner feedback (after ADDENDUM 29): the HYBRID economy — elixir (ELIXIR, as before V9) auto-spawns the regular
+               // troops at PRICE_ELIXIR; GOLD (start / cap) from the locations held per second (village, rice field, forts, the
+               // castle), kills (by victim) and capture bonuses (fort small / big, area = a village / rice field) buys the special
+               // troops (COST gold) and, with no special to save for or at gold.extraAt, EXTRA regulars at gold.pay
+               res: { start: { gold: 0 }, cap: 40 },
+               income: { base: { gold: 0 }, village: 0.05, rice: 0.05, fort: { small: 0.03, big: 0.05 },
+                         kill: { foot: 0.2, archer: 0.2, gunner: 0.2, horse: 0.35, grenadier: 0.35, cannon: 0.5 }, capture: { small: 1, big: 2 }, area: 1 },
+               gold: { pay: { foot: 4, archer: 6, horse: 6 }, extraAt: 30 },
                areas: { y: 280, forest: { x: 300, r: 60 }, village: { dx: 180, r: 50 }, rice: { dx: 180, r: 50 }, captureMs: 3000 },
                spawnY: 175,
                group: { back: 45, gap: 55, cohesion: 140 },
                ai: { captureR: 260, jobs: { rookie: 1, veteran: 1, warlord: 1 }, groupsMax: 2,
-                     rookieRetakeMs: 25000, steal: { r: 140, guards: 1 }, ambush: { veteran: 1, warlord: 1 }, spawn: { veteran: 'strong', warlord: 'defend' }, defend: { r: 240, pw: 2 },
-                     counter: { riders: 4, foot: 7, heavy: 5, cannons: 2 },
+                     rookieRetakeMs: 45000, steal: { r: 140, guards: 1 }, ambush: { veteran: 1, warlord: 1 }, spawn: { veteran: 'strong', warlord: 'defend' }, defend: { r: 240, pw: 2 },
+                     counter: { riders: 4, foot: 7, heavy: 5, cannons: 2 }, gold: { warlord: 'cannon' },
                      group: { min: 4, max: 6, types: ['foot', 'horse'], formR: 260, joinR: 180, storm: { veteran: 1.3, warlord: 1.2 }, stormLate: 0.9, lateMs: 60000,
                               abort: 0.5, defR: 260, nearR: 200, edge: 1.25, edgeK: 0.8, homeR: 220, homePw: 2 } } },
-    COST:    { foot: { res: 'bread', n: 2 }, archer: { res: 'rice', n: 2 }, horse: { res: 'rice', n: 3 },
-               grenadier: { res: 'gold', n: 3 }, cannon: { res: 'gold', n: 4 } },
+    // V9 hybrid: the regular troops at their pre-V9 elixir price (foot = the SQUAD.foot squad), the specials for gold only
+    COST:    { foot: { res: 'elixir', n: 2 }, archer: { res: 'elixir', n: 3 }, horse: { res: 'elixir', n: 3 },
+               grenadier: { res: 'gold', n: 6 }, cannon: { res: 'gold', n: 8 } },
     // a bought figure stands at home (inside FIELD.band) on the first spot clear of the own figures by SPACING: at the start the
     // three tile rows at the own edge are full, so first the two back corners, then the gaps just ahead of row 3, then the
     // front flanks; a bought cannon takes a flank emplacement of row 3 first

@@ -45,7 +45,7 @@
   var CMDS = ['hold', 'attack', 'storm', 'bombard', 'retreat', 'capture', 'help', 'shift', 'push', 'occupy', 'stop', 'deploy', 'merge', 'release', 'auto'];
   var ALIAS = { cancel: 'stop', advance: 'attack', charge: 'attack', fire: 'bombard', buy: 'deploy', place: 'deploy', move: 'shift', defend: 'hold', take: 'storm',
     group: 'merge', combine: 'merge', unite: 'merge', free: 'release', unhold: 'release', toggle: 'auto', reinforce: 'auto' };
-  // V9 areas: the village (bread), the rice field (rice) — capture points — and the forest (hides who stands in it)
+  // V9 areas: the village and the rice field (capture points: they pay gold) and the forest (hides who stands in it)
   var AREAS = { village: 1, rice: 1, forest: 1 };
   var TARGETS = ['unit', 'fort', 'castle', 'camp', 'nearest', 'zone', 'village', 'rice', 'forest'];
   var TARGETED = { attack: 1, storm: 1, bombard: 1, push: 1, hold: 1, occupy: 1, capture: 1 };
@@ -173,11 +173,13 @@
     var v9 = false;
     try { v9 = !!(G && typeof G.v9on === 'function' && G.v9on(rs)); } catch (e) { v9 = false; }
     if (v9) {
-      // ADDENDUM 29 V9: no elixir, no cards — three resources, automatic reinforcements per type (on / off), the areas, groups
+      // ADDENDUM 29 V9 (the hybrid economy): no cards to buy — elixir (below) auto-spawns the regulars, gold (locations, kills)
+      // the specials and extras; the reinforcement toggles per type (on / off), the spawn points, the areas, groups
       out.v9 = true;
       try {
         var R = rs.res && rs.res[side]; if (R) { out.res = {}; Object.keys(R).forEach(function (k) { out.res[k] = Math.floor(num(R[k]) || 0); }); }
         if (typeof G.income === 'function') { var inc = G.income(rs, side); out.income = {}; Object.keys(inc).forEach(function (k) { out.income[k] = Math.round(inc[k] * 100) / 100; }); }
+        if (typeof G.nextSpawn === 'function') { var ns = G.nextSpawn(rs, side); out.costs = {}; Object.keys(ns).forEach(function (t) { if (TYPES.indexOf(t) >= 0) out.costs[t] = ns[t].cost + ' ' + ns[t].res; }); }
         if (rs.spawnAuto && rs.spawnAuto[side]) { out.auto = {}; TYPES.forEach(function (t) { if (rs.spawnAuto[side][t] != null) out.auto[t] = !!rs.spawnAuto[side][t]; }); }
         if (rs.spawn && rs.spawn[side]) { out.spawnAt = {}; Object.keys(rs.spawn[side]).forEach(function (t) { var p = rs.spawn[side][t]; if (p && p.x != null) out.spawnAt[t] = viewLane(laneOfX(p.x), side); }); }
         var fc = typeof G.forestCount === 'function' ? G.forestCount(rs, side) : {};
@@ -189,8 +191,8 @@
         if (typeof G.groupInfo === 'function') { var gi = G.groupInfo(rs, side); if (gi.length) out.groups = gi.map(function (g) { return { type: g.type || g.kind, n: (g.ids || []).length }; }); }
       } catch (e) { /* V9 state */ }
     }
-    if (!v9 && rs.elixir && num(rs.elixir[side]) != null) out.elixir = num(rs.elixir[side]);
-    if (!v9 && X && X.ELIXIR && X.ELIXIR.cap) out.elixirCap = X.ELIXIR.cap;
+    if (rs.elixir && num(rs.elixir[side]) != null) out.elixir = num(rs.elixir[side]);
+    if (X && X.ELIXIR && X.ELIXIR.cap) out.elixirCap = X.ELIXIR.cap;
     // the cards: elixir price, figures per card, why not now
     try {
       if (!v9 && G && typeof G.shop === 'function') {
@@ -266,13 +268,13 @@
     '  {"cmd":"push"}      go on past the forts towards the enemy base',
     '  {"cmd":"stop"}      cancel their current orders (back to automatic)',
     '  {"cmd":"deploy","type":"archer","count":2,"to":"L"}  new figures onto the field ("type" required; count 1-5; deploy phase: from the hand, battle: elixir cards)',
-    'ONLY WHEN STATE.v9 (resources and automatic reinforcements; there is NO buying and no elixir):',
+    'ONLY WHEN STATE.v9 (automatic reinforcements: elixir pays the regulars, gold the specials; there is NO buying):',
     '  {"cmd":"deploy","type":"horse","to":"R"}  deploy phase: drop that whole group there; battle: move where its reinforcements appear',
     '  {"cmd":"auto","type":"grenadier","on":false}  pause ("on":false) or resume ("on":true) a type\'s reinforcements (no type = all)',
     '  {"cmd":"merge","types":["archer","foot"]}  merge those troops into one group with a General ("types" or "type"/"lane")',
     '  {"cmd":"release"}   end their holds and orders (back to automatic)',
     '  {"cmd":"hold"|"occupy","target":"village"|"rice"|"forest","foe":true}  run into that area and hold it ("foe": the enemy\'s',
-    '      one, "own": ours; village = bread, rice = the rice field, forest = an ambush); «захвати деревню» = occupy village',
+    '      one, "own": ours; village / rice field pay gold, forest = an ambush); «захвати деревню» = occupy village',
     'FIELDS: "lane": whose troops, "L"|"C"|"R"|"all" (left out = all, or the held flank); "type": only own troops of that kind;',
     '  "hero": one own unit id from heroes; "target": "unit"|"fort"|"castle"|"camp"|"nearest"|"zone"; "tType": the enemy unit type',
     '  (target unit); "tLane": "L"|"C"|"R" (target unit / fort / zone); "own": true (zone = our own zone, else the enemy\'s).',

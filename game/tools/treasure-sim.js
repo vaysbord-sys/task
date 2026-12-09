@@ -275,7 +275,7 @@ function record(r, p1, p2) {
       lootBy8: st.firstLootBuyRound != null && st.firstLootBuyRound <= 8, buys: nb, buysBy: Object.assign({}, b), banked: rs.banked[s], bounty: st.bounty,
       purse: rs.purse[s], elixir: rs.elixir[s], elixirBuys: st.elixirBuys, goldBuys: nb - st.elixirBuys, crews: st.crews,
       guardsKilled: st.guardsKilled, guardsByCannon: st.guardsByCannon, shots: st.shots, hits: st.hits, kills: st.kills,
-      v9: rs.v9 ? { earn: Object.assign({}, st.earn), earnBy: Object.assign({}, st.earnBy), spawns: st.spawns || 0, merges: st.merges || 0, ambush: st.ambush || 0, areaCaptures: st.areaCaptures || 0 } : null };
+      v9: rs.v9 ? { earn: Object.assign({}, st.earn), earnBy: Object.assign({}, st.earnBy), spawns: st.spawns || 0, goldSpawns: st.goldSpawns || 0, extraSpawns: st.extraSpawns || 0, specials: (st.buys.grenadier || 0) + (st.buys.cannon || 0), merges: st.merges || 0, ambush: st.ambush || 0, areaCaptures: st.areaCaptures || 0 } : null };
   });
   return rec;
 }
@@ -291,7 +291,9 @@ function v9agg(fin) {
   const hold = (k) => r1(sum(v.map(x => (x.v9.hold.p1[k] + x.v9.hold.p2[k]) / 2 / Math.max(1, x.v9.hold.n * (k === 'stolen' ? 2 : 1)))) / v.length * 100);
   const spawns = both(s => s.spawns);
   return {
-    earn: { gold: r1(med(both(s => s.earn.gold))), bread: r1(med(both(s => s.earn.bread))), rice: r1(med(both(s => s.earn.rice))) },
+    // hybrid economy: elixir (the fill) and gold (locations, kills, captures); gold buys = specials + extra regulars
+    earn: { elixir: r1(med(both(s => s.earn.elixir || 0))), gold: r1(med(both(s => s.earn.gold))) },
+    goldSpawns: r1(med(both(s => s.goldSpawns || 0))), extraSpawns: r1(med(both(s => s.extraSpawns || 0))),
     earnBy: { base: r1(med(both(s => s.earnBy.base))), area: r1(med(both(s => s.earnBy.area))), fort: r1(med(both(s => s.earnBy.fort))), kill: r1(med(both(s => s.earnBy.kill))), capture: r1(med(both(s => s.earnBy.capture))) },
     spawns: med(spawns), secsPerSpawn: r1(sum(v.map(x => x.secs || 0)) * 2 / Math.max(1, sum(spawns))),
     stolen: { village: hold('village'), rice: hold('rice'), any: hold('stolen') },

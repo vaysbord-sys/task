@@ -970,7 +970,8 @@
     S.elxCap = h('small.tr-elxw-cap');
     S.elxW = h('span.tr-elxw', { 'data-testid': 'tr-elxw', role: 'meter', 'aria-label': T('tr.elixir'), 'aria-valuemin': '0' }, S.elxFill);
     S.elxEl = h('span.tr-w-elx', { 'data-testid': 'tr-elixir' }, h('span.tr-elxw-ic', { 'aria-hidden': 'true', html: icon('elixir', 14) }), S.elxW, S.elxN, S.elxCap);
-    if (S.v9) S.wallet = buildRes9();                                  // V9: bread · rice · gold with their rates (no elixir, no buy sheet)
+    // V9 (hybrid economy): the elixir bar as before V9 + gold with its rate (no buy sheet: the troops come on their own)
+    if (S.v9) { S.wallet = buildRes9(); S.wallet.insertBefore(S.elxEl, S.wallet.firstChild); }
     else {
       S.wallet = h('button.tr-wallet', { type: 'button', 'data-testid': 'tr-wallet', 'aria-label': T('tr.elixir') + ' · ' + T('tr.treasure') }, S.elxEl, S.goldEl);
       S.wallet.addEventListener('click', function () { sound('tap'); buySheet(); });
@@ -2178,7 +2179,7 @@
       if (cell) { sound('miss'); toast(T('tr.reject.' + why)); }
       return;
     }
-    // double-tap on anything → its character card
+    // double-tap on anything → its character card (never in V9: tap() hands V9 to tap9 above)
     if (S.lastTap && any && S.lastTap.id === any.id && t - S.lastTap.t <= UIK().dblMs && Math.abs(P.x - S.lastTap.x) <= 26 && Math.abs(P.y - S.lastTap.y) <= 26) {
       S.lastTap = null; hideOrderPill(); openCard(any); return;
     }
@@ -3104,6 +3105,14 @@
     if (S.veil) S.veil.classList.toggle('on', on || S.phase === 'reveal');
     if (!on && S.phase === 'live') { renderZone(); return; }             // ADDENDUM 22: the battle's card zone
     if (!on) { if (S.depL.innerHTML) S.depL.innerHTML = ''; return; }
+    // owner feedback (V9): the zone shows only while something is left to place (or a card / figure is being moved) — once
+    // every group is down nothing lights under or around the placed troops
+    if (S.v9 && !(S.dep && (S.dep.sel || S.dep.pick || S.dep.drag)) && !S.rs.units.some(function (u) { return u.side === ME && u.placed === false; })) {
+      S.depL.classList.remove('armed');
+      if (S.depL.innerHTML) S.depL.innerHTML = '';
+      renderSpawnMarks9();
+      return;
+    }
     var D = K().DEPLOY || { cell: 50, rows: 3 }, cs = D.cell, AX = S.ax || 1, W = 600 * AX, g = 3, frags = [];
     var cells = []; try { cells = TR().deployCells(S.rs, ME); } catch (e) { cells = []; }
     var zone = D.rows * cs, vy0 = ME === 'p2' ? zone : 1000 - zone;                       // the zone band in viewBox y
@@ -3421,7 +3430,8 @@
   }
   function depTap(P) {
     var t = now(), any = P.any;
-    if (S.lastTap && any && S.lastTap.id === any.id && t - S.lastTap.t <= UIK().dblMs) { S.lastTap = null; openCard(any); return; }
+    // (V9: a double tap is a command only — the deployment has no command for it, so it never opens the character card)
+    if (S.lastTap && any && S.lastTap.id === any.id && t - S.lastTap.t <= UIK().dblMs) { S.lastTap = null; if (!S.v9) { openCard(any); return; } }
     S.lastTap = { t: t, x: P.x, y: P.y, id: any ? any.id : null };
     if (P.own && P.own.kind === 'unit') {
       sound('tap');
@@ -4295,7 +4305,7 @@
   }
   /** the slim elixir bar under the cards (owner): the number and a thin fill that grows continuously, one segment per elixir */
   function renderElixir() {
-    if (S && S.v9) { if (S.phase === 'live' || S.phase === 'over') { renderRes9(); renderSpawn9(); } return; }
+    if (S && S.v9 && (S.phase === 'live' || S.phase === 'over')) { renderRes9(); renderSpawn9(); }
     if (!S || !S.elxW) return;
     var cap = (K().ELIXIR || {}).cap || 10, v = +((S.rs.elixir || {})[ME]) || 0, n = Math.floor(v + 1e-6);
     setText(S.elxN, String(n));
@@ -4305,7 +4315,7 @@
     S.elxW.classList.toggle('full', v >= cap);
     if (S.elxEl) S.elxEl.classList.toggle('x2', !!S.x2);   // «Двойной эликсир»: the bar turns gold, a ×2 tag
     // ADDENDUM 24: each card fills up as the elixir comes in (a veil that shrinks from the top) and lights at its price
-    if (S.tileB && S.phase === 'live') SHOP.forEach(function (t) {
+    if (S.tileB && S.phase === 'live' && !S.v9) SHOP.forEach(function (t) {
       var b = S.tileB[t], c = b ? +b.dataset.cost : 0; if (!b || !(c > 0)) return;
       var fr = Math.floor(clamp(v / c, 0, 1) * 20) / 20, k = String(fr);
       if (b.dataset.fill === k) return;
@@ -5068,8 +5078,8 @@
 
   /* ================================================================== V9 «Экономика и командование» (OWNER-FIX-2 ADDENDUM 29 §4–7)
      Behind TREASURE_V8.V9.on (S.v9, fixed at mount; V9.on = false keeps every older path above). The screen of the redesign:
-       §7 no flank widget — the field grows into its row; faint lane lines split the field into thirds; the HUD shows bread /
-          rice / gold with their income rates (a subtle bump on each income tick) instead of the elixir bar;
+       §7 no flank widget — the field grows into its row; faint lane lines split the field into thirds; the HUD shows the
+          elixir bar (as before V9) and gold with its income rate (a subtle bump on each income tick) — the hybrid economy;
        §4 the deployment hand is GROUP cards (type ×N): drag one onto the field → {kind:'dropGroup', side, type, x, y} at the
           nearest point of your rows (forgiving: the drag ray onto the zone) — the whole group jumps in with a «whoosh» (figures
           drop from above, a dust ring, staggered ~40 ms); that point becomes the type's spawn marker;
@@ -5088,11 +5098,11 @@
      figure, auto → the card's own memory, merge → {kind:'group'} + a local star, release → {kind:'stop'}). State read with
      care: rs.res, rs.areas, rs.spawn, rs.auto, u.star, u.group; helpers TR.visible / TR.forestOf / TR.nextSpawn when present. */
   var V9U = { dblMs: 300, dblPx: 46, quipGapMs: 2400, mergeMs: 7000, whooshMs: 440, staggerMs: 40, rateMs: 6000, tickGapMs: 450, menuW: 156, itemH: 44, menuIdleMs: 5000 };
-  var V9_RES = ['bread', 'rice', 'gold'];
+  var V9_RES = ['gold'];                                               // the HUD chips (the elixir has its bar)
   var V9_ACTS = ['attack', 'hold', 'merge', 'release', 'cancel'];
   var V9_EV = { dropGroup: 1, spawn: 1, merge: 1, general: 1, income: 1 };
-  var V9_COST_RES = { foot: 'bread', archer: 'rice', horse: 'rice', grenadier: 'gold', cannon: 'gold' };
-  var V9_AREA_RES = { village: 'bread', rice: 'rice' };
+  var V9_COST_RES = { foot: 'elixir', archer: 'elixir', horse: 'elixir', grenadier: 'gold', cannon: 'gold' };
+  var V9_AREA_RES = { village: 'gold', rice: 'gold' };
   var V9_RANK = { cannon: 5, horse: 4, archer: 3, grenadier: 2, foot: 1, gunner: 0 };
   var V9_TINT = { p1: '#3D7BF0', p2: '#E5483A' };
   /** is V9 on for this match? (the knob, real time, and no per-match opt-out) */
@@ -5125,7 +5135,7 @@
   /** a type's spawn cost {res, n}: TR.nextSpawn's cost, else the COST knob ({res: n} or a plain number on the type's resource) */
   function cost9(t, ns) {
     var c = ns && ns[t] && ns[t].cost, C = (K().V9 && K().V9.COST) || K().COST || {}, src = c || C[t];
-    if (src && typeof src === 'object') { var k = V9_RES.filter(function (x) { return src[x] > 0; })[0] || Object.keys(src).filter(function (x) { return src[x] > 0; })[0]; if (k) return { res: k, n: src[k] }; }
+    if (src && typeof src === 'object') { var k = ['elixir', 'gold'].filter(function (x) { return src[x] > 0; })[0] || Object.keys(src).filter(function (x) { return src[x] > 0; })[0]; if (k) return { res: k, n: src[k] }; }
     if (typeof src === 'number') return { res: V9_COST_RES[t] || 'gold', n: src };
     return { res: V9_COST_RES[t] || 'gold', n: null };
   }
@@ -5270,11 +5280,12 @@
   }
   function v9Layout() { if (!S || !S.v9) return; S.laneK = ''; S.areaKey = ''; S.canK = ''; renderAreas9(true); renderSpawnMarks9(true); renderFlags9(true); if (S.act9Id) menuPlace9(); }
 
-  /* ---------------------------------------------------------------- §7: the resource HUD (bread · rice · gold) */
+  /* ---------------------------------------------------------------- §7: the resource HUD (the elixir bar · gold) */
   function resIcon9(k, sz) {
     var a = ART(), s = sz || 16;
-    if (typeof a.resIcon === 'function') { try { var r = a.resIcon(k, s); if (r) return r; } catch (e) { /* fallback */ } }
+    if (k !== 'elixir' && typeof a.resIcon === 'function') { try { var r = a.resIcon(k, s); if (r) return r; } catch (e) { /* fallback */ } }
     if (k === 'gold') return icon('gold', s);
+    if (k === 'elixir') return icon('elixir', s);
     if (k === 'bread') return '<svg class="tr-ic tr-ic-bread" width="' + s + '" height="' + s + '" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.6 12.4Q2 6.4 10 5.6Q18 6.4 17.4 12.4Q17 15 10 15Q3 15 2.6 12.4Z" fill="#B8742A"/><path d="M3.4 11.4Q3.4 7 10 6.6Q16.6 7 16.6 11.4Q15.6 13.6 10 13.6Q4.4 13.6 3.4 11.4Z" fill="#E7A24E"/>' +
       '<path d="M6.6 8.4l1.6 2.4M9.6 7.8l1.6 2.6M12.6 8.2l1.4 2.4" stroke="#FFE2A8" stroke-width="1.5" stroke-linecap="round"/></svg>';
     if (k === 'rice') return '<svg class="tr-ic tr-ic-rice" width="' + s + '" height="' + s + '" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.4 10.4H17.6Q17 16.4 10 16.6Q3 16.4 2.4 10.4Z" fill="#3D7BF0"/><path d="M3.4 10.6Q4 7 7 7.4Q8.4 4.8 10.6 5.6Q13 4.6 14 7.2Q16.6 7 16.6 10.6Z" fill="#FFFFFF"/>' +
@@ -5296,22 +5307,22 @@
   /** income per second for each resource: the engine's own (TR.income) when it has one, else the positive changes of rs.res
       over the last few seconds of battle time (spending never shows as a negative rate) */
   function rates9(r, t) {
-    var G = TR(), out = { bread: 0, rice: 0, gold: 0 };
+    var G = TR(), out = { gold: 0 };
     if (typeof G.income === 'function') { try { var ir = G.income(S.rs, ME); if (ir) { V9_RES.forEach(function (k) { out[k] = +ir[k] || 0; }); return out; } } catch (e) { /* measure */ } }
     var R = S.rate9 || (S.rate9 = { last: null, hist: [] });
     if (R.last && t > R.lastT) {
       var d = {}; V9_RES.forEach(function (k) { d[k] = Math.max(0, (+r[k] || 0) - (+R.last[k] || 0)); });
       R.hist.push({ t: t, d: d });
     }
-    if (!R.last || t !== R.lastT) { R.last = { bread: +r.bread || 0, rice: +r.rice || 0, gold: +r.gold || 0 }; R.lastT = t; if (R.t0 == null) R.t0 = t; }
+    if (!R.last || t !== R.lastT) { R.last = { gold: +r.gold || 0 }; R.lastT = t; if (R.t0 == null) R.t0 = t; }
     while (R.hist.length && R.hist[0].t < t - V9U.rateMs) R.hist.shift();
     var span = Math.min(V9U.rateMs, t - R.t0) / 1000;
     if (span >= 1) R.hist.forEach(function (x) { V9_RES.forEach(function (k) { out[k] += x.d[k] / span; }); });
     return out;
   }
   function fmtRate9(v) { var s = v >= 10 ? String(Math.round(v)) : (Math.round(v * 10) / 10).toFixed(1); return lang() === 'ru' ? s.replace('.', ',') : s; }
-  /** which resources a held area feeds you now (village → bread, rice field → rice) */
-  function heldRes9() { var o = {}; areas9().forEach(function (a) { if (a.owner === ME && V9_AREA_RES[a.kind]) o[V9_AREA_RES[a.kind]] = a.kind; }); return o; }
+  /** which resources a held area feeds you now (the village / rice field → gold; the village's glyph when both are held) */
+  function heldRes9() { var o = {}; areas9().forEach(function (a) { if (a.owner === ME && V9_AREA_RES[a.kind] && !o[V9_AREA_RES[a.kind]]) o[V9_AREA_RES[a.kind]] = a.kind; }); return o; }
   function renderRes9() {
     if (!S || !S.res9) return;
     var r = resOf9(ME) || {}, t = typeof S.rs.t === 'number' ? S.rs.t : (S.live ? S.live.ms : 0), rt = rates9(r, t), hd = heldRes9(), tn = clockNow();
@@ -5325,7 +5336,7 @@
       setText(R.r, rt[k] >= 0.05 ? '+' + fmtRate9(rt[k]) : '');
       var hk = hd[k] || '';
       if ((R.el.dataset.held || '') !== hk) { R.el.dataset.held = hk; R.el.classList.toggle('held', !!hk); R.src.innerHTML = hk ? areaGlyph9(hk) : ''; }
-      var tip = T('tr.v9.res.' + k) + ': ' + v + (rt[k] >= 0.05 ? ' · ' + T('tr.v9.rate', { r: fmtRate9(rt[k]) }) : '') + (hk ? ' · ' + T('tr.v9.held.' + k) : '');
+      var tip = T('tr.v9.res.' + k) + ': ' + v + (rt[k] >= 0.05 ? ' · ' + T('tr.v9.rate', { r: fmtRate9(rt[k]) }) : '') + (hk ? ' · ' + T('tr.v9.held.' + hk) : '');
       if (R.el.title !== tip) { R.el.title = tip; R.el.setAttribute('aria-label', tip); }
     });
   }
@@ -5500,8 +5511,14 @@
     var G = TR(), ids = S.sel.ids && S.sel.ids.length ? S.sel.ids : S.sel.unit ? [S.sel.unit] : [];
     return ids.filter(function (id) { var u = G.unit(S.rs, id); return u && u.side === ME && u.placed !== false && !(u.hp != null && u.hp <= 0); });
   }
+  /** the last selection's own living figures (a double tap on an enemy with nothing selected sends them) */
+  function lastSel9() {
+    var G = TR();
+    return (S.lastSel9 || []).filter(function (id) { var u = G.unit(S.rs, id); return u && u.side === ME && u.placed !== false && !(u.hp != null && u.hp <= 0); });
+  }
   function select9(own, quiet) {
     var cid = cannonOf(own), id = cid || own.id, ids = groupIds(S.rs, id);
+    S.lastSel9 = ids.slice();
     S.sel.wing = null; S.fireSel = null; S.aimL.innerHTML = '';
     if (ids.length > 1) { S.sel.ids = ids; S.sel.unit = null; } else { S.sel.unit = id; S.sel.ids = null; }
     sound('tap'); haptic(6);
@@ -5668,7 +5685,7 @@
     if (S.merge9) return ids.length ? merge9(S.merge9.ids.concat(ids)) : null;
     if (!ids.length) { deselect9(); return null; }
     if (ids.length === 1) { var d = S.dom[ids[0]]; if (d) select9(d.e); return { ids: ids, group: null }; }
-    S.sel.ids = ids; S.sel.unit = null; S.fireSel = null;
+    S.sel.ids = ids; S.sel.unit = null; S.fireSel = null; S.lastSel9 = ids.slice();
     sound('tap'); haptic(10);
     renderAll(); renderCmd();
     quip9(ids[0], 'cmdSelect');
@@ -5706,7 +5723,9 @@
     }
     var tgt = hitAt(p, 'target');
     if (tgt && ids.length) return attack9(ids, targetOf(tgt));
-    if (tgt) { if (tgt.kind === 'unit') openCard(tgt); return null; }
+    // owner feedback: a double tap is a command only, never the character card — with nothing selected an enemy is attacked by
+    // the last selection when it still stands, else nothing happens
+    if (tgt) { var last = lastSel9(); return last.length ? attack9(last, targetOf(tgt)) : null; }
     if (ids.length) return hold9(ids, fromStage(p.x, p.y, S.s, S.sx));
     return null;
   }
@@ -5852,7 +5871,7 @@
       menu: function () { return S ? S.act9 : null; }, do: function (k) { return do9(k); }, cardTap: function (t) { return cardTap9(t); },
       dropGroup: function (t, x, y) { return S ? dropGroup9(t, dropPt9(null, { x: x, y: y }, t)) : null; }, dropPt: function (t, x, y) { return S ? dropPt9(null, { x: x, y: y }, t) : null; },
       merge: function (ids) { return merge9(ids); }, select: function (id) { var d = S && S.dom[id]; return d ? select9(d.e) : null; }, deselect: function () { deselect9(); },
-      render: function () { if (!S) return; renderAreas9(true); renderRes9(); renderSpawn9(); renderSpawnMarks9(true); renderFlags9(true); },
+      render: function () { if (!S) return; renderAreas9(true); renderElixir(); renderRes9(); renderSpawn9(); renderSpawnMarks9(true); renderFlags9(true); },
       events: function (evs) { if (S) rtEvents(evs); }, quip: function () { return S ? S.lastQuip9 : null; }, whoosh: function () { return S ? S.whoosh9Log.slice() : []; }
     },
     flank: {

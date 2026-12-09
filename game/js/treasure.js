@@ -376,8 +376,8 @@
       // shots that a fort blocked
       hpCannon: 0, hpArcher: 0, hpFight: 0, fortHits: 0, fortsDestroyed: 0, razePts: 0, blocked: 0,
       // ADDENDUM 29 V9: resources earned (by resource / by source) and spent, auto-spawns, merges, forest ambush kills, areas taken
-      earn: { gold: 0, bread: 0, rice: 0 }, earnBy: { base: 0, area: 0, fort: 0, kill: 0, capture: 0 }, resSpent: { gold: 0, bread: 0, rice: 0 },
-      spawns: 0, merges: 0, ambush: 0, areaCaptures: 0 };
+      earn: { elixir: 0, gold: 0 }, earnBy: { base: 0, area: 0, fort: 0, kill: 0, capture: 0 }, resSpent: { elixir: 0, gold: 0 },
+      spawns: 0, goldSpawns: 0, extraSpawns: 0, merges: 0, ambush: 0, areaCaptures: 0 };
   }
   // ---------------------------------------------------------------- art keys (the UI draws one cutout per unit)
   function culture(army) { var X = K(); return (X.CULTURE && X.CULTURE[army]) || 'jp'; }
@@ -2942,7 +2942,7 @@
       if (rs.elixirMul === 1 && (LT.mul || 1) !== 1) { rs.elixirMul = LT.mul; ev(rs, out, { t: 'x2', ms: LT.ms, mul: LT.mul, endT: T.clockMs }); }
     }
     var V9 = v9on(rs);
-    if (!V9) SIDES.forEach(function (s) {                 // V9: elixir is gone (the fields stay, untouched)
+    if (!V9) SIDES.forEach(function (s) {                 // V9: the same fill runs in v9Step (earn 'elixir')
       rs.elixir[s] = Math.min(E.cap, Math.round((rs.elixir[s] + add) * 1000) / 1000);
       if (rs.fullT) rs.fullT[s] = rs.elixir[s] >= E.cap - 1e-9 ? (rs.fullT[s] == null ? rs.t : rs.fullT[s]) : null;
     });
@@ -3449,22 +3449,30 @@
   // ---------------------------------------------------------------- OWNER-FIX-2 ADDENDUM 29: V9 «Экономика и командование»
   /* V9 (knobs TREASURE_V8.V9 / COST / STRUCT.hq.gun). A match is V9 when cfg.v9 (default V9.on) — rs.v9; the rules run in real
    * time (v9on(rs) = rs.v9 && rs.rt). With rs.v9 false the V8 rules (elixir, manual buys) play unchanged.
-   *   RESOURCES rs.res[side] = { gold, bread, rice } (V9.res.start, each capped at V9.res.cap). Per step the continuous income
-   *   (incomeParts: base trickle; village → bread and rice field → rice for their OWNER; standing central forts held → gold; all
-   *   × the late-minute ELIXIR.late.mul / the overtime STRUCT.ot.mul) is added; a kill pays V9.income.kill[victim type] gold to
-   *   the killer (event bounty { gold, res }); taking a fort pays V9.income.capture gold. Event { t:'income', side, gold, bread,
-   *   rice (gained in the last second, kills and bonuses included), res, rate } once a second per side. TR.income(rs, side) →
-   *   the rate per second. Elixir no longer fills (rs.elixir stays as it was; harmless).
-   *   COST[type] = { res, n }: foot bread, archer / horse rice, grenadier / cannon gold.
-   *   AUTO-REINFORCEMENTS: every step, per side, each resource's NEXT type (round-robin among its enabled, uncapped types in cost
-   *   order, after the type it bought last: rs.autoLast[side][res]) is bought when affordable — the cheapest of those first, one
-   *   figure per side per step — and spawns at that type's spawn point rs.spawn[side][type] (the free zone cell nearest it,
-   *   TR.nearestDrop; no point: the centre of the zone's front row, V9.spawnY); a full zone waits. A spawned figure joins its
-   *   type's deployment group while that group stands. Event { t:'spawn', side, type, id, cost, res, x, y, lane, gunners, group,
-   *   have }. rs.spawnAuto[side][type] (default true; all false in a match made with cfg.auto false — the scripted tests) = that
+   *   RESOURCES (owner feedback after ADDENDUM 29: the HYBRID economy). ELIXIR is the main currency again, exactly as before V9:
+   *   rs.elixir[side] fills at ELIXIR.perSec (start ELIXIR.start, cap ELIXIR.cap, × ELIXIR.late.mul in the last minute, × the
+   *   overtime's STRUCT.ot.mul) and auto-spawns the REGULAR troops (foot — a SQUAD.foot squad —, archer, horse) at their
+   *   PRICE_ELIXIR. GOLD rs.res[side].gold (V9.res.start, capped at V9.res.cap) comes from locations held per second (the
+   *   village V9.income.village, the rice field V9.income.rice, each standing central fort V9.income.fort.small / the castle
+   *   .big; × the same multiplier), kills (V9.income.kill[victim type] to the killer: event bounty { gold, res }) and capture
+   *   bonuses (a fort V9.income.capture.small / .big, a village / rice field V9.income.area: event areaCapture { gold }). Gold
+   *   buys the SPECIAL troops (grenadier, cannon: COST[type] = { res: 'gold', n }, a high price) and EXTRA regular troops: when
+   *   the elixir cannot pay the next regular type and there is no special to save for (all paused / capped) or gold reached
+   *   V9.gold.extraAt, gold pays it at V9.gold.pay[type] (event spawn { res: 'gold', extra: true }). Event { t:'income', side,
+   *   elixir, gold (gained in the last second, kills and bonuses included), res, rate } once a second per side. TR.income(rs,
+   *   side) → { elixir, gold } per second. TR.RES = ['elixir', 'gold']; TR.bal(rs, side, res) → the balance.
+   *   COST[type] = { res, n }: foot / archer / horse elixir (PRICE_ELIXIR; foot = the squad), grenadier / cannon gold.
+   *   AUTO-REINFORCEMENTS: every step, per side, at most ONE purchase: the elixir's NEXT regular type (round-robin among its
+   *   enabled, uncapped types in cost order, after the type it bought last: rs.autoLast[side].elixir) when affordable, else the
+   *   gold's next special when affordable, else the extra regular above. It spawns at that type's spawn point rs.spawn[side][type]
+   *   (the free zone cell nearest it, TR.nearestDrop; no point: the centre of the zone's front row, V9.spawnY; a squad's other
+   *   figures on the nearest free cells); a full zone waits. A spawned figure joins its type's deployment group while that group
+   *   stands. Event { t:'spawn', side, type, id, ids, cost, res, extra, x, y, lane, gunners, group, have }.
+   *   rs.spawnAuto[side][type] (default true; all false in a match made with cfg.auto false — the scripted tests) = that
    *   type is enabled: input { kind:'auto', side, type, on } (event auto). rs.auto stays the auto-march boolean.
    *   TR.nextSpawn(rs, side) → { type: { cost, res, have, pct, eta (s; null = never at this rate / off / capped), on, why
-   *   (null | 'off' | 'cap' | 'typeCap' | 'cannonCap'), next (its resource buys it next) } }. A manual buy → why 'auto'.
+   *   (null | 'off' | 'cap' | 'typeCap' | 'cannonCap'), next (its resource buys it next), gold (a regular type: its extra gold
+   *   price) } }. A manual buy → why 'auto'.
    *   AREAS rs.areas = [{ id: 'forest:p1' | 'village:p1' | 'rice:p1' | … p2, kind: 'forest' | 'village' | 'rice', side (whose
    *   half), x, y, r (a circle), owner (village / rice: a side; forest: null), capture: null | { side, since, p } }]. The village
    *   lies to its side's RIGHT, the rice field to its LEFT (p2 mirrored in x and y). Village / rice field are capture points:
@@ -3493,17 +3501,23 @@
    *   { id: 'hq:<side>' }). */
   function V9K() { return K().V9 || null; }
   function v9on(rs) { return !!(rs && rs.v9 && rs.rt && V9K()); }
-  var RES = ['gold', 'bread', 'rice'];
-  function mkRes(o) { o = o || {}; return { gold: o.gold || 0, bread: o.bread || 0, rice: o.rice || 0 }; }
+  var RES = ['elixir', 'gold'];
+  function mkRes(o) { o = o || {}; return { elixir: o.elixir || 0, gold: o.gold || 0 }; }
   function r3(v) { return Math.round(v * 1000) / 1000; }
+  /** a side's balance of a resource: elixir lives in rs.elixir (the pre-V9 field), gold in rs.res */
+  function bal(rs, side, res) { return res === 'elixir' ? +((rs.elixir || {})[side]) || 0 : +((rs.res && rs.res[side] || {})[res]) || 0; }
+  function setBal(rs, side, res, v) { if (res === 'elixir') rs.elixir[side] = v; else rs.res[side][res] = v; }
+  function resCap(res) { return res === 'elixir' ? (K().ELIXIR || {}).cap || 1e9 : ((V9K() || {}).res || {}).cap || 1e9; }
   /** a side's resources rounded to 3 decimals (what the events carry) */
-  function resOut(rs, side) { var o = mkRes(); RES.forEach(function (r) { o[r] = r3(rs.res[side][r]); }); return o; }
+  function resOut(rs, side) { var o = mkRes(); RES.forEach(function (r) { o[r] = r3(bal(rs, side, r)); }); return o; }
   /** COST[type] → { res, n } | null */
   function costOf(type) { var C = (K().COST || {})[type]; return C && RES.indexOf(C.res) >= 0 ? { res: C.res, n: C.n } : null; }
+  /** the extra gold price of a regular (elixir) type, or null */
+  function goldPay(type) { var c = costOf(type), P = ((V9K() || {}).gold || {}).pay || {}; return c && c.res === 'elixir' && P[type] > 0 ? P[type] : null; }
   function costN(u) { var c = costOf(u.type); return c ? c.n : 0; }
   function v9Init(rs) {
     var V = V9K(), st = (V.res || {}).start || {};
-    rs.res = { p1: mkRes(st), p2: mkRes(st) };
+    rs.res = { p1: { gold: st.gold || 0 }, p2: { gold: st.gold || 0 } };
     rs.inc = { p1: mkRes(), p2: mkRes() };
     rs.spawnAuto = {}; SIDES.forEach(function (s) { rs.spawnAuto[s] = {}; TYPES.forEach(function (t) { rs.spawnAuto[s][t] = !!rs.auto; }); });
     rs.spawn = { p1: {}, p2: {} };
@@ -3559,32 +3573,35 @@
     var LT = (K().ELIXIR || {}).late;
     return LT && LT.ms > 0 && rs.t > TM().clockMs - LT.ms ? LT.mul || 1 : 1;
   }
-  /** the continuous income of `side` per second by source: { base, area, fort } of { gold, bread, rice } */
+  /** the continuous income of `side` per second by source: { base, area, fort } of { elixir, gold } (base elixir = the
+      ELIXIR.perSec fill) */
   function incomeParts(rs, side) {
     var I = (V9K() || {}).income || {}, B = I.base || {}, m = incomeMul(rs), P = { base: mkRes(), area: mkRes(), fort: mkRes() };
-    RES.forEach(function (r) { P.base[r] = (B[r] || 0) * m; });
+    P.base.elixir = ((K().ELIXIR || {}).perSec || 0) * m;
+    P.base.gold = (B.gold || 0) * m;
     (rs.areas || []).forEach(function (a) {
       if (a.owner !== side) return;
-      if (a.kind === 'village') P.area.bread += (I.village || 0) * m;
-      else if (a.kind === 'rice') P.area.rice += (I.rice || 0) * m;
+      if (a.kind === 'village') P.area.gold += (I.village || 0) * m;
+      else if (a.kind === 'rice') P.area.gold += (I.rice || 0) * m;
     });
     var F = I.fort || {};
     rs.islands.forEach(function (isl) { if (isl.owner === side && !isl.rubble) P.fort.gold += ((isl.id === 'big' ? F.big : F.small) || 0) * m; });
     return P;
   }
-  /** TR.income(rs, side) → { gold, bread, rice } per second (the continuous sources) */
+  /** TR.income(rs, side) → { elixir, gold } per second (the continuous sources) */
   function incomeRate(rs, side) {
     var P = incomeParts(rs, side), o = mkRes();
     RES.forEach(function (r) { o[r] = r3(P.base[r] + P.area[r] + P.fort[r]); });
     return o;
   }
-  /** add n of resource `res` to `side` (capped at V9.res.cap; src: base | area | fort | kill | capture) → what was added */
+  /** add n of resource `res` to `side` (capped: elixir ELIXIR.cap, gold V9.res.cap; src: base | area | fort | kill | capture)
+      → what was added */
   function earn(rs, side, res, n, src) {
     if (!rs.res || !(n > 0)) return 0;
     // (stored unrounded — a per-step rounding would bias the trickle; the events round to 3 decimals)
-    var cap = ((V9K() || {}).res || {}).cap || 1e9, b = rs.res[side][res];
-    rs.res[side][res] = Math.min(cap, b + n);
-    var got = rs.res[side][res] - b;
+    var cap = resCap(res), b = bal(rs, side, res);
+    setBal(rs, side, res, Math.min(cap, b + n));
+    var got = bal(rs, side, res) - b;
     if (!(got > 1e-12)) return 0;
     rs.inc[side][res] += got;
     var st = rs.stats[side];
@@ -3598,12 +3615,13 @@
     SIDES.forEach(function (s) {
       var P = incomeParts(rs, s);
       ['base', 'area', 'fort'].forEach(function (src) { RES.forEach(function (r) { if (P[src][r] > 0) earn(rs, s, r, P[src][r] * dt, src); }); });
+      if (rs.fullT) { var ec = resCap('elixir'); rs.fullT[s] = rs.elixir[s] >= ec - 1e-9 ? (rs.fullT[s] == null ? rs.t : rs.fullT[s]) : null; }
     });
     groupStep(rs, out);
     autoSpawns(rs, out);
     if (rs.t % 1000 === 0) SIDES.forEach(function (s) {
       var g = rs.inc[s];
-      ev(rs, out, { t: 'income', side: s, gold: r3(g.gold), bread: r3(g.bread), rice: r3(g.rice), res: resOut(rs, s), rate: incomeRate(rs, s) });
+      ev(rs, out, { t: 'income', side: s, elixir: r3(g.elixir), gold: r3(g.gold), res: resOut(rs, s), rate: incomeRate(rs, s) });
       rs.inc[s] = mkRes();
     });
   }
@@ -3626,7 +3644,8 @@
         var prev = a.owner;
         a.owner = s; a.capture = null; a.ownT = rs.t;
         rs.stats[s].areaCaptures = (rs.stats[s].areaCaptures || 0) + 1;
-        ev(rs, out, { t: 'areaCapture', area: a.id, kind: a.kind, side: s, from: prev });
+        var ag = earn(rs, s, 'gold', ((V9K() || {}).income || {}).area || 0, 'capture');
+        ev(rs, out, { t: 'areaCapture', area: a.id, kind: a.kind, side: s, from: prev, gold: r3(ag) });
       } else if (el % 500 === 0) ev(rs, out, { t: 'areaCapturing', area: a.id, kind: a.kind, side: s, ms: el, of: ms });
     });
   }
@@ -3653,30 +3672,34 @@
     var last = rs.autoLast && rs.autoLast[side] ? rs.autoLast[side][res] : null, i = last ? ts.indexOf(last) : -1;
     return i < 0 ? ts[0] : ts[(i + 1) % ts.length];
   }
-  /** one figure per side per step: of each resource's next type (queueOf) the affordable ones, the cheapest first; a tie on
-   *  price goes to the type that spawned least recently (rs.autoLast[side].seq), then TYPES order */
+  /** at most one purchase per side per step: the elixir's next regular type when affordable, else the gold's next special when
+   *  affordable, else (elixir short) the gold pays the next regular at V9.gold.pay — only with no special to save for (all
+   *  paused / capped) or gold at V9.gold.extraAt */
   function autoSpawns(rs, out) {
     if (!rs.spawnAuto || rs.over) return;
+    var GK = (V9K() || {}).gold || {};
     SIDES.forEach(function (side) {
-      var best = null, bn = Infinity, seq = (rs.autoLast[side] || {}).seq || {};
-      var older = function (a, b) { var x = seq[a] || 0, y = seq[b] || 0; return x !== y ? x < y : TYPES.indexOf(a) < TYPES.indexOf(b); };
-      RES.forEach(function (res) {
-        var t = queueOf(rs, side, res), c = t && costOf(t);
-        if (!c || rs.res[side][res] + 1e-9 < c.n) return;
-        if (c.n < bn - 1e-9 || (Math.abs(c.n - bn) <= 1e-9 && older(t, best))) { best = t; bn = c.n; }
-      });
-      if (best) spawnUnit(rs, side, best, out);
+      var t = queueOf(rs, side, 'elixir'), c = t && costOf(t);
+      if (c && bal(rs, side, 'elixir') + 1e-9 >= c.n) { spawnUnit(rs, side, t, out, c); return; }
+      var sp = queueOf(rs, side, 'gold'), cs = sp && costOf(sp), g = bal(rs, side, 'gold');
+      if (cs && g + 1e-9 >= cs.n) { spawnUnit(rs, side, sp, out, cs); return; }
+      var gp = t && goldPay(t);
+      if (gp && g + 1e-9 >= gp && (!sp || (GK.extraAt > 0 && g + 1e-9 >= GK.extraAt))) spawnUnit(rs, side, t, out, { res: 'gold', n: gp, extra: true });
     });
   }
-  /** buy one figure of `type` for `side` and set it on its spawn cell (a cannon brings its gunner); null when the zone is full */
-  function spawnUnit(rs, side, type, out) {
-    var c = costOf(type), p = c ? nearestDrop(rs, side, null, spawnBase(rs, side, type)) : null;
+  /** buy `type` for `side` at `pay` ({ res, n }; default its COST) and set it on its spawn cell — a squad type (SQUAD) brings
+   *  its other figures on the nearest free cells, a cannon its gunner; null when the zone is full (nothing paid) */
+  function spawnUnit(rs, side, type, out, pay) {
+    var c = pay || costOf(type), p = c ? nearestDrop(rs, side, null, spawnBase(rs, side, type)) : null;
     if (!p) return null;
     var X = K(), st = rs.stats[side];
-    rs.res[side][c.res] = Math.max(0, rs.res[side][c.res] - c.n);
-    st.resSpent[c.res] = (st.resSpent[c.res] || 0) + c.n; st.spawns = (st.spawns || 0) + 1; st.buys[type]++;
+    setBal(rs, side, c.res, Math.max(0, bal(rs, side, c.res) - c.n));
+    st.resSpent[c.res] = (st.resSpent[c.res] || 0) + c.n; st.spawns = (st.spawns || 0) + 1;
+    if (c.res === 'gold') st.goldSpawns = (st.goldSpawns || 0) + 1;
+    if (c.extra) st.extraSpawns = (st.extraSpawns || 0) + 1;
     if (st.firstBuyRound == null) st.firstBuyRound = rs.round;
-    rs.autoLast[side][c.res] = type;
+    if (!c.extra) rs.autoLast[side][c.res] = type;
+    else rs.autoLast[side].elixir = type;
     var SQ = rs.autoLast[side].seq = rs.autoLast[side].seq || {};
     SQ[type] = st.spawns;
     var gid = null, lane = laneOf(p.x);
@@ -3686,12 +3709,22 @@
       var m0 = rs.units.filter(function (o) { return o.side === side && o.group === g && onField(o); })[0];
       if (m0) { gid = g; lane = m0.wing || lane; }
     });
-    var uid = rs.nextUid++;
-    var u = dressUnit(rs, mkUnit(rs, { id: side + ':' + LETTER[type] + uid, type: type, wing: lane, slot: freeSlot(rs, side, type), x: p.x, y: p.y,
-      hp: hpMax(type), spawnRound: rs.round }, side, uid));
-    u.group = gid;
-    rs.units.push(u);
-    hero(rs, side, u.slot).routed = false;
+    var mk = function (at) {
+      var uid = rs.nextUid++;
+      var u = dressUnit(rs, mkUnit(rs, { id: side + ':' + LETTER[type] + uid, type: type, wing: lane, slot: freeSlot(rs, side, type), x: at.x, y: at.y,
+        hp: hpMax(type), spawnRound: rs.round }, side, uid));
+      u.group = gid;
+      rs.units.push(u);
+      hero(rs, side, u.slot).routed = false;
+      st.buys[type]++;
+      return u;
+    };
+    var u = mk(p), ids = [u.id];
+    for (var si = 1, room = squadRoom(rs, side, type); si < squadN(rs, type) && room > 0; si++, room--) {
+      var c2 = nearestFree(rs, side, p);
+      if (!c2) break;
+      ids.push(mk(c2).id);
+    }
     var gunners = [];
     if (type === 'cannon') for (var i = 0; i < X.GUNNER.per; i++) {
       var gu = rs.nextUid++, sp = gunnerSpot(u, i);
@@ -3701,8 +3734,8 @@
       rs.units.push(g); u.gunners.push(g.id); gunners.push(g.id);
       hero(rs, side, g.slot).routed = false;
     }
-    ev(rs, out, { t: 'spawn', side: side, type: type, id: u.id, cost: c.n, res: c.res, x: u.x, y: u.y, lane: u.wing, gunners: gunners, group: gid,
-      have: r3(rs.res[side][c.res]) });
+    ev(rs, out, { t: 'spawn', side: side, type: type, id: u.id, ids: ids, cost: c.n, res: c.res, extra: !!c.extra, x: u.x, y: u.y, lane: u.wing, gunners: gunners, group: gid,
+      have: r3(bal(rs, side, c.res)) });
     return u;
   }
   /** TR.nextSpawn(rs, side) → per type { cost, res, have, pct, eta, on, why, next } (the cards' progress rings) */
@@ -3714,11 +3747,12 @@
     TYPES.forEach(function (t) {
       var c = costOf(t);
       if (!c) return;
-      var have = rs.res[side][c.res], on = autoOn(rs, side, t), why = !on ? 'off' : capWhy(rs, side, t), nx = nexts[c.res];
+      var have = bal(rs, side, c.res), on = autoOn(rs, side, t), why = !on ? 'off' : capWhy(rs, side, t), nx = nexts[c.res];
       // a type waiting behind another of its resource counts that one's price first
       var ahead = nx && nx !== t ? costOf(nx).n : 0, got = Math.max(0, have - ahead), need = c.n - got;
       var eta = why ? null : need <= 1e-9 ? 0 : rate[c.res] > 0 ? Math.round((ahead + c.n - have) / rate[c.res] * 10) / 10 : null;
       out[t] = { cost: c.n, res: c.res, have: r3(have), pct: Math.min(100, Math.round(got / c.n * 100)), eta: eta, on: on, why: why || null, next: nx === t };
+      if (goldPay(t)) out[t].gold = goldPay(t);
     });
     return out;
   }
@@ -4249,7 +4283,7 @@
       incomeParts: incomeParts, queueOf: queueOf, killUnit: killUnit, capture: capture, bounty: bounty },
     // ADDENDUM 29 V9 «Экономика и командование»
     v9on: v9on, visible: function (rs, viewer, u) { return visible(rs, viewer, u); }, forestOf: forestOf, area: areaOf, areaAt: areaAt,
-    income: incomeRate, nextSpawn: nextSpawn, costOf: costOf, RES: RES, groupInfo: groupInfo, forestCount: forestCount, spawnPoint: spawnBase
+    income: incomeRate, nextSpawn: nextSpawn, costOf: costOf, RES: RES, bal: bal, goldPay: goldPay, groupInfo: groupInfo, forestCount: forestCount, spawnPoint: spawnBase
   };
   return { treasure: API };
 });
