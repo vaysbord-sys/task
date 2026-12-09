@@ -5082,7 +5082,7 @@
      (or 'phase' for dropGroup while deploying) does not know it yet and the screen falls back (dropGroup → one place per
      figure, auto → the card's own memory, merge → {kind:'group'} + a local star, release → {kind:'stop'}). State read with
      care: rs.res, rs.areas, rs.spawn, rs.auto, u.star, u.group; helpers TR.visible / TR.forestOf / TR.nextSpawn when present. */
-  var V9U = { dblMs: 300, dblPx: 46, quipGapMs: 2400, mergeMs: 7000, whooshMs: 440, staggerMs: 40, rateMs: 6000, tickGapMs: 450, menuW: 156, itemH: 44 };
+  var V9U = { dblMs: 300, dblPx: 46, quipGapMs: 2400, mergeMs: 7000, whooshMs: 440, staggerMs: 40, rateMs: 6000, tickGapMs: 450, menuW: 156, itemH: 44, menuIdleMs: 5000 };
   var V9_RES = ['bread', 'rice', 'gold'];
   var V9_ACTS = ['attack', 'hold', 'merge', 'release', 'cancel'];
   var V9_EV = { dropGroup: 1, spawn: 1, merge: 1, general: 1, income: 1 };
@@ -5528,6 +5528,9 @@
     ['pointerdown', 'pointerup', 'pointermove'].forEach(function (k) { el.addEventListener(k, function (e) { if (e && e.stopPropagation) e.stopPropagation(); }); });
     S.stage.appendChild(el); S.act9 = el; S.act9Id = id;
     menuPlace9();
+    // the list folds away on its own after a few idle seconds (the figure stays selected), so it never sits over the fight
+    var arm = function () { clearTimeout(S.act9T); S.act9T = setTimeout(function () { if (S && S.act9 === el) menuHide9(); }, V9U.menuIdleMs); };
+    el.addEventListener('pointerdown', arm); arm();
     return el;
   }
   /** beside the figure (right of it, or left when the right edge is near), vertically centred on it, inside the stage */
@@ -5541,7 +5544,7 @@
     el.style.left = Math.round(x) + 'px'; el.style.top = Math.round(y) + 'px'; el.style.width = W + 'px';
     S.act9Box = { l: x, t: y, r: x + W, b: y + H, x: x, y: y, w: W, h: H, left: x, top: y, right: x + W, bottom: y + H, width: W, height: H };
   }
-  function menuHide9() { if (S && S.act9) { if (S.act9.parentNode) S.act9.parentNode.removeChild(S.act9); S.act9 = null; } if (S) { S.act9Id = null; S.act9Box = null; } }
+  function menuHide9() { if (S) { clearTimeout(S.act9T); S.act9T = 0; } if (S && S.act9) { if (S.act9.parentNode) S.act9.parentNode.removeChild(S.act9); S.act9 = null; } if (S) { S.act9Id = null; S.act9Box = null; } }
   function do9(k) {
     if (!S || S.phase !== 'live' || S.rs.over) return null;
     var ids = selIds9();
