@@ -80,7 +80,13 @@
         // = the flank joins another lane; «выставь / деплой лучника» = a figure onto the field (deployment: from the hand; battle: a card)
         push: ['дальш', '=далее', 'продолж', 'проход', 'пройд', 'пройт', 'прорыв', 'прорв'],
         shift: ['переход', 'перейд', 'перейт', 'переброс', 'перебрас', 'перемест', 'перевед', 'перевод', 'смести', 'смещ', 'сдвин', 'переключ'],
-        deploy: ['деплой', 'деплои', 'выстав', 'постав', 'размест', 'высад', '=купи', 'купит', 'куплю', 'призов', 'призв', 'найми', 'наня', 'вызов', 'добав']
+        deploy: ['деплой', 'деплои', 'выстав', 'постав', 'размест', 'высад', '=купи', 'купит', 'куплю', 'призов', 'призв', 'найми', 'наня', 'вызов', 'добав'],
+        // ADDENDUM 29 V9: «объедини лучников и копейщиков» (a merged group), «отпусти» (back to auto), «выключи / включи
+        // гренадеров» (the type's auto-reinforcements paused / resumed)
+        merge: ['объедин', 'соедин', 'сгрупп', 'сплот', '=сомкнись', '=сомкнитесь'],
+        release: ['отпуст', 'отпуск', 'освобод', '=свободны', '=свободен', 'распуст'],
+        autoOff: ['выключ', 'отключ', 'пауз', '=хватит', 'приостан'],
+        autoOn: ['=включи', '=включите', '=включить', '=включай', '=включайте', 'возобнов', 'запуст']
       },
       lane: { L: ['лев', '=слева'], C: ['центр', 'середин', 'посередин', 'серед', 'средн'], R: ['прав', '=справа'] },
       // a lane word that is a direction by itself («налево», «вправо»): the destination of a shift / deploy
@@ -98,7 +104,10 @@
       },
       all: ['=все', '=всем', '=всех', '=вся', 'арми', 'войск'],
       tnoun: { castle: ['замок', 'замк', 'цитадел', 'твердын'], fort: ['крепост', 'форт', 'башн', 'укреплен'],
-        camp: ['генерал', 'лагер', 'ставк', 'полковод', 'штаб', 'шатер', 'шатр'], zone: ['=зона', '=зону', '=зоне', '=зоной', 'территор'] },
+        camp: ['генерал', 'лагер', 'ставк', 'полковод', 'штаб', 'шатер', 'шатр'], zone: ['=зона', '=зону', '=зоне', '=зоной', 'территор'],
+        // ADDENDUM 29 V9 areas: the village (bread), the rice field (rice), the forest (cover: «в засаду»)
+        village: ['деревн', 'деревуш', '=село', '=села', '=селу', 'поселен'], rice: ['рисов', '=рис', '=риса', '=поле', '=поля', '=полю', '=полем', 'плантац'],
+        forest: ['=лес', '=леса', '=лесу', '=лесом', 'лесн', 'чащ', 'засад', 'рощ'] },
       near: ['ближайш', 'ближн', 'ближе'],
       foe: ['противн', 'враг', 'вражес', 'неприят'],
       own: ['=свою', '=свои', '=своя', '=свой', '=наш', '=нашу', '=наши'],
@@ -117,7 +126,11 @@
         stop: ['cancel', 'resume', '=dismiss'],
         push: ['further', 'farther', '=beyond', 'continue', '=carry', '=through', '=past'],
         shift: ['shift', 'switch', '=join', 'transfer', 'relocat', '=redeploy', '=swap'],
-        deploy: ['deploy', '=place', '=put', '=buy', 'spawn', 'summon', 'recruit', '=hire', '=add', '=drop']
+        deploy: ['deploy', '=place', '=put', '=buy', 'spawn', 'summon', 'recruit', '=hire', '=add', '=drop'],
+        merge: ['merge', 'combin', '=unite', '=regroup', '=group'],
+        release: ['releas', '=free', '=loose', '=unhold'],
+        autoOff: ['disabl', '=pause'],
+        autoOn: ['enabl', '=unpause']
       },
       lane: { L: ['left'], C: ['=centre', '=center', '=central', '=middle', '=mid'], R: ['right'] },
       dir: {},
@@ -132,7 +145,8 @@
       },
       all: ['=all', 'everyone', 'everybody', '=army', '=troops', '=whole'],
       tnoun: { castle: ['castle', 'citadel', '=keep'], fort: ['=fort', '=forts', 'fortress', 'tower'], camp: ['general', '=camp', '=base', 'headquarter', '=hq', '=king'],
-        zone: ['=zone', '=area', 'territor'] },
+        zone: ['=zone', '=area', 'territor'], village: ['villag', '=farm', '=farms'], rice: ['=rice', 'paddy', 'paddie', '=field', '=fields'],
+        forest: ['forest', '=wood', '=woods', 'ambush', '=trees'] },
       near: ['nearest', 'closest', '=near'],
       foe: ['enem', '=foe', '=foes', 'opponent'],
       own: ['=our', '=own'],
@@ -241,15 +255,23 @@
     return !/(ом|ем|ой|ей|е|ах|ях)$/.test(t.w);
   }
   /** a type word in the plural nominative («лучники», «пушки», "archers"): troops on the field, not a figure to deploy */
+  // ADDENDUM 29 V9: verbs whose types / flanks / «все» after the verb are the troops it acts on (not a target), and the areas
+  var OBJ_SCOPE = { merge: 1, release: 1, autoOn: 1, autoOff: 1 };
+  var AREA = { village: 1, rice: 1, forest: 1 };
   function pluralWord(w) { return /[иы]$/.test(w) || /[a-z]s$/.test(w); }
   /** parse(text, lang, ctx) → [intent] (several commands in one phrase → several intents) or null (no command in it) */
   function parse(text, lang, ctx) {
     ctx = ctx || {};
     var src = norm(text), ws = words(src), toks = [], known = 0, unknown = 0;
     var KEEP = { going: 1, pushing: 1, moving: 1, on: 1, advancing: 1 };
+    var TURN = { turn: 1, switch: 1, shut: 1, flip: 1 }, SPAWNING = { spawning: 1, sending: 1, making: 1, recruiting: 1, training: 1, more: 1 };
     ws.forEach(function (x, k) {
       // "keep going / keep pushing / keep on": the push past the forts (not the castle's keep)
       if (x.w === 'keep' && ws[k + 1] && KEEP[ws[k + 1].w]) { toks.push({ cat: 'verb', val: 'push', s: x.s, e: ws[k + 1].e, w: x.w }); known++; ws[k + 1].skip = true; return; }
+      // ADDENDUM 29 V9: "turn / switch / shut off …", "turn on …", "stop spawning …" = a reinforcement type paused / resumed
+      var nw = ws[k + 1] && ws[k + 1].w;
+      if (TURN[x.w] && (nw === 'off' || nw === 'on')) { toks.push({ cat: 'verb', val: nw === 'off' ? 'autoOff' : 'autoOn', s: x.s, e: ws[k + 1].e, w: x.w }); known++; ws[k + 1].skip = true; return; }
+      if ((x.w === 'stop' || x.w === 'no') && nw && SPAWNING[nw]) { toks.push({ cat: 'verb', val: 'autoOff', s: x.s, e: ws[k + 1].e, w: x.w }); known++; ws[k + 1].skip = true; return; }
       if (x.skip) return;
       var c = classify(x.w, lang || 'en', ctx.names);
       if (c) { c.s = x.s; c.e = x.e; c.w = x.w; toks.push(c); if (c.cat !== 'to' && c.cat !== 'num') known++; }
@@ -287,6 +309,7 @@
           }
           // «на помощь центру»: the flank to help
           if (cur.cmd === 'help' && !cur.target) { cur.target = { kind: 'lane', lane: t.val }; mark(t); break; }
+          if (cur.cmd && OBJ_SCOPE[cur.cmd]) { if (cur.lanes.indexOf(t.val) < 0) cur.lanes.push(t.val); mark(t); break; }   // «объедини левый фланг»
           if (cur.cmd) {
             // after the verb: «… центральную пушку» names the TARGET; «…, правый (фланг) в атаку» starts the next command
             var tgtNext = nx && (nx.cat === 'tnoun' || nx.cat === 'near' || (nx.cat === 'type' && !(nx2 && nx2.cat === 'verb')));
@@ -297,7 +320,8 @@
           mark(t); lastScopeLane = true; break;
         case 'type':
           // «выставь двух копейщиков»: the figures to deploy
-          if (cur.cmd === 'deploy') { if (cur.types.indexOf(t.val) < 0) cur.types.push(t.val); mark(t); break; }
+          // ADDENDUM 29 V9: «объедини лучников и копейщиков», «выключи гренадеров», «отпусти конницу»: the troops it acts on
+          if (cur.cmd === 'deploy' || OBJ_SCOPE[cur.cmd]) { if (cur.types.indexOf(t.val) < 0) cur.types.push(t.val); mark(t); break; }
           if (cur.cmd) {
             if (nx && nx.cat === 'verb') { start(null); cur.types.push(t.val); cur.plural = pluralWord(t.w); mark(t); break; }   // «…, лучники огонь»
             if (!cur.target) { cur.target = { kind: 'unit', type: t.val }; if (cur.tLane) cur.target.lane = cur.tLane; mark(t); }
@@ -315,23 +339,25 @@
           cur.names.push({ ids: t.val, score: t.score, w: t.w });
           mark(t); lastScopeLane = false; break;
         case 'all':
-          if (cur.cmd) start(null);
+          if (cur.cmd && !OBJ_SCOPE[cur.cmd]) start(null);
           cur.all = true; mark(t); lastScopeLane = false; break;
         case 'tnoun':
           if (!cur.cmd && t.val === 'fort' && lastScopeLane && i > 0 && toks[i - 1].cat === 'lane') cur.tLane = cur.lanes.pop();   // «левую крепость — штурм»
           if (!cur.target) {
             cur.target = { kind: t.val };
             if (cur.tLane && (t.val === 'fort' || t.val === 'zone')) cur.target.lane = cur.tLane;
-            if (t.val === 'zone' && cur.own) cur.target.own = true;
+            if ((t.val === 'zone' || AREA[t.val]) && cur.own) cur.target.own = true;
+            if (AREA[t.val] && cur.foe) cur.target.foe = true;          // «вражескую деревню»
           }
           mark(t); lastScopeLane = false; break;
         case 'own':
-          cur.own = true;
-          if (cur.target && cur.target.kind === 'zone') cur.target.own = true;
+          cur.own = true; cur.foe = false;
+          if (cur.target && (cur.target.kind === 'zone' || AREA[cur.target.kind])) { cur.target.own = true; delete cur.target.foe; }
           break;
         case 'foe':
-          if (cur.target && cur.target.kind === 'zone') delete cur.target.own;
-          cur.own = false; break;
+          if (cur.target && (cur.target.kind === 'zone' || AREA[cur.target.kind])) delete cur.target.own;
+          if (cur.target && AREA[cur.target.kind]) cur.target.foe = true;   // «деревню противника»
+          cur.own = false; cur.foe = true; break;
         case 'near':
           if (!cur.target && !(nx && nx.cat === 'type')) cur.target = { kind: 'nearest' };
           mark(t); lastScopeLane = false; break;
@@ -341,6 +367,7 @@
     // ADDENDUM 28: a destination without a verb: «пушку на правый», «всадника налево» = deploy that figure; «левый фланг на правый»,
     // «лучники в центр» (troops on the field) = shift; «идите на правый фланг» = shift
     clauses.forEach(function (c) {
+      if (!c.cmd && c.target && AREA[c.target.kind]) c.cmd = 'occupy';    // «лучники в засаду», «конница — в деревню»
       if (!c.target || c.target.kind !== 'lane') return;
       if (!c.cmd) c.cmd = c.types.length && !c.plural ? 'deploy' : 'shift';
       else if (c.cmd === 'advance' || c.cmd === 'push') c.cmd = 'shift';
@@ -361,6 +388,21 @@
     var heldLane = ctx.lane && LANES.indexOf(ctx.lane) >= 0 ? ctx.lane : null;
     out.forEach(function (c) {
       var span = [c.s, c.e], said = src.slice(c.s, c.e);
+      // ADDENDUM 29 V9: a merge is ONE order over every type / flank it names; a toggle is one per type («все» = every type)
+      if (c.cmd === 'merge' || c.cmd === 'autoOn' || c.cmd === 'autoOff') {
+        var msc = {}, lane0 = c.lanes.length ? c.lanes : heldLane && !c.all ? [heldLane] : [];
+        if (c.cmd === 'merge') {
+          if (c.types.length > 1) msc.types = c.types.slice(); else if (c.types.length) msc.type = c.types[0];
+          if (lane0.length === 1) msc.lane = lane0[0];
+          if (!msc.type && !msc.types && !msc.lane) msc.all = true;
+          intents.push({ cmd: 'merge', scope: msc, span: span, words: said });
+          return;
+        }
+        (c.types.length ? c.types : c.all ? [null] : []).forEach(function (ty) {
+          intents.push({ cmd: 'auto', on: c.cmd === 'autoOn', scope: ty ? { type: ty } : { all: true }, span: span, words: said });
+        });
+        return;
+      }
       // ADDENDUM 28 deploy: one intent per figure type, on the named lane (else the held flank's, else the centre)
       if (c.cmd === 'deploy') {
         var dl = (c.target && c.target.lane) || c.lanes[0] || heldLane || 'C';
@@ -566,10 +608,76 @@
     // ADDENDUM 28: the player speaks from his own side (my left = the screen's left for p1); p2 sees the field turned round
     var said = intent;
     intent = viewIntent(intent, side);
+    // ADDENDUM 29 V9: merge / release / the reinforcement toggles / the village, rice field and forest
+    if (intent && rs && G) {
+      if (intent.cmd === 'merge') return relabel(mergePlan(rs, side, intent, G), said, rs, side);
+      if (intent.cmd === 'auto') return relabel(autoPlan(rs, side, intent, G), said, rs, side);
+      if (intent.cmd === 'release' || (intent.cmd === 'stop' && v9(rs, G))) return relabel(releasePlan(rs, side, intent, G), said, rs, side);
+      if (intent.target && AREA[intent.target.kind]) return relabel(areaPlan(rs, side, intent, G), said, rs, side);
+    }
     if (intent && rs && G && intent.cmd === 'deploy') return relabel(deployPlan(rs, side, intent, G), said, rs, side);
     if (intent && rs && G && intent.cmd === 'shift') return relabel(shiftPlan(rs, side, intent, G), said, rs, side);
     if (said !== intent) return relabel(plan0(rs, side, intent, G), said, rs, side);
     return plan0(rs, side, intent, G);
+  }
+  /** is this a V9 match (resources, auto-reinforcements, areas, merge / release)? */
+  function v9(rs, G) { G = G || TRg(); try { return !!(rs && G && (typeof G.v9on === 'function' ? G.v9on(rs) : rs.v9 && rs.rt)); } catch (e) { return false; } }
+  function newPlan(rs, side, intent, cmd) { return { inputs: [], ids: [], lane: (intent.scope || {}).lane || null, cmd: cmd || intent.cmd, label: label(intent, rs, side), why: null }; }
+  /** «объедини лучников и копейщиков» → { kind:'merge', ids } (V9: a merged group with a General); before V9 the ADDENDUM 21
+      { kind:'group', ids }. The troops: every type named (scope.types), else the scope */
+  function mergePlan(rs, side, intent, G) {
+    var sc = intent.scope || {}, out = newPlan(rs, side, intent), us = [];
+    (sc.types && sc.types.length ? sc.types.map(function (ty) { return Object.assign({}, sc, { type: ty, types: undefined }); }) : [sc]).forEach(function (s1) {
+      scopeUnits(rs, side, s1).forEach(function (u) { if (isMobile(u) && us.indexOf(u) < 0) us.push(u); });
+    });
+    var ids = us.map(function (u) { return u.id; }), inp = v9(rs, G) ? { kind: 'merge', ids: ids } : { kind: 'group', ids: ids };
+    if (ids.length && G.check(rs, Object.assign({ side: side }, inp)) == null) { out.inputs.push(inp); out.ids = ids; } else out.why = 'none';
+    return out;
+  }
+  /** «отпусти» (V9; also «отмена» there) → { kind:'release', ids }: the holds and orders end, back to the automatic; before V9:
+      a stop */
+  function releasePlan(rs, side, intent, G) {
+    var out = newPlan(rs, side, intent, 'release'), us = scopeUnits(rs, side, intent.scope || {});
+    var held = us.filter(function (u) { return u.order; }), pick = held.length ? held : us, ids = pick.map(function (u) { return u.id; });
+    var inp = v9(rs, G) ? { kind: 'release', ids: ids } : { kind: 'stop', ids: ids };
+    if (ids.length && G.check(rs, Object.assign({ side: side }, inp)) == null) { out.inputs.push(inp); out.ids = ids; } else out.why = 'none';
+    return out;
+  }
+  /** «выключи / включи гренадеров» → { kind:'auto', type, on } per type (V9 only; «все» = every type) */
+  function autoPlan(rs, side, intent, G) {
+    var sc = intent.scope || {}, out = newPlan(rs, side, intent), types = sc.type ? [sc.type] : ['foot', 'archer', 'horse', 'grenadier', 'cannon'];
+    if (v9(rs, G) || (rs.v9 && rs.phase === 'deploy')) types.forEach(function (ty) {
+      var inp = { kind: 'auto', type: ty, on: intent.on !== false };
+      if (G.check(rs, Object.assign({ side: side }, inp)) == null) out.inputs.push(inp);
+    });
+    if (!out.inputs.length) { out.why = 'none'; out.msg = 'vc.none'; }
+    out.auto = { types: types, on: intent.on !== false };
+    return out;
+  }
+  /** the area an intent names: village / rice field — «вражеский / противника» = the enemy's, «наш» = ours; neither said: «держи»
+      = ours, «захвати / займи» = ours while the enemy holds it, else the enemy's; the forest = ours (an ambush) unless the
+      enemy's is named */
+  function areaOf(rs, side, t, cmd) {
+    var L = (rs.areas || []).filter(function (a) { return a.kind === t.kind; });
+    var mine = L.filter(function (a) { return a.side === side; })[0] || null, theirs = L.filter(function (a) { return a.side !== side; })[0] || null;
+    if (t.foe) return theirs;
+    if (t.own || t.kind === 'forest' || cmd === 'hold') return mine;
+    return mine && mine.owner !== side ? mine : theirs || mine;
+  }
+  /** «держи / захвати деревню», «все в лес»: the troops run into the area and hold it (V9: an indefinite stay order). No troops
+      named: the AREA_N nearest free melee figures go (the army is not pulled off the front for one field) */
+  var AREA_N = 3;
+  function areaPlan(rs, side, intent, G) {
+    var sc = intent.scope || {}, out = newPlan(rs, side, intent), a = v9(rs, G) ? areaOf(rs, side, intent.target, intent.cmd) : null;
+    if (!a) { out.why = 'none'; out.msg = 'vc.none'; return out; }
+    var named = !!(sc.lane || sc.type || (sc.ids && sc.ids.length));
+    var us = scopeUnits(rs, side, sc).filter(function (u) { return isMobile(u) && !(u.gold > 0); });
+    if (!named) us = us.filter(function (u) { return u.type !== 'archer' || intent.target.kind === 'forest'; })
+      .sort(function (p, q) { return dist(p, a) - dist(q, a) || (p.uid || 0) - (q.uid || 0); }).slice(0, AREA_N);
+    var ids = us.map(function (u) { return u.id; }), inp = { kind: 'order', ids: ids, to: { x: Math.round(a.x), y: Math.round(a.y) }, one: true, stay: true };
+    if (ids.length && G.check(rs, Object.assign({ side: side }, inp)) == null) { out.inputs.push(inp); out.ids = ids; } else out.why = 'none';
+    out.area = a.id;
+    return out;
   }
   function relabel(p, said, rs, side) { if (p && said) p.label = label(said, rs, side); return p; }
   /** the lanes as the player says them → the engine's lanes (L = x < 200). p2 looks at the field from the other end, so his
@@ -743,6 +851,20 @@
     var out = { inputs: [], ids: [], lane: lane, cmd: 'deploy', label: label(intent, rs, side), why: null, msg: null, deploy: { type: type, lane: lane, n: 0 } };
     var fail = function (why, key) { if (!out.inputs.length) { out.why = why; out.msg = key || 'tr.reject.' + why; } };
     if (!type || LANES.indexOf(lane) < 0) { fail('none', 'vc.none'); return out; }
+    // ADDENDUM 29 V9: no manual buy — «высади конницу справа» drops the whole type group there in the deployment and, in the
+    // battle, moves that type's spawn point (where its reinforcements appear): { kind:'dropGroup', type, x, y }
+    if (v9(rs, G)) {
+      var D9 = (BC.data && BC.data.TREASURE_V8 && BC.data.TREASURE_V8.DEPLOY) || { cell: 50, rows: 4 }, back9 = type === 'archer' || type === 'cannon';
+      var c9 = rs.phase === 'deploy' ? deployCell(rs, side, lane, type, G) : null;
+      if (!c9) c9 = { x: LANE_X[lane], y: myY(side, back9 ? D9.cell / 2 : D9.rows * D9.cell - D9.cell / 2) };
+      if (rs.phase === 'deploy' && !rs.units.some(function (u) { return u.side === side && u.type === type && u.placed === false; }) &&
+          !rs.units.some(function (u) { return u.side === side && u.type === type; })) { fail('hand', 'tr.dep.none'); return out; }
+      var d9 = { kind: 'dropGroup', type: type, x: c9.x, y: c9.y }, w9 = G.check(rs, Object.assign({ side: side }, d9));
+      if (w9 != null) { fail(w9); return out; }
+      out.inputs.push(d9); out.deploy.n = 1; out.deploy.group = true;
+      out.ids = rs.units.filter(function (u) { return u.side === side && u.type === type && (rs.phase !== 'deploy' || u.placed === false); }).map(function (u) { return u.id; });
+      return out;
+    }
     var sim = typeof G.clone === 'function' ? G.clone(rs) : rs, live = sim === rs;
     var step = function (inp) {
       var full = Object.assign({ side: side }, inp), w = G.check(sim, full);
@@ -817,7 +939,8 @@
     p.inputs.forEach(function (inp) {
       var r = null;
       // ADDENDUM 28: a deployment placement goes through the screen's own placing (api.place) when it has one
-      try { r = inp.kind === 'place' && typeof api.place === 'function' ? api.place(inp.id, inp.x, inp.y) : api.apply(inp); } catch (e) { r = null; }
+      // ADDENDUM 29 V9: a group drop goes through the screen's own drop (the whoosh, the spawn marker) when it has one
+      try { r = inp.kind === 'place' && typeof api.place === 'function' ? api.place(inp.id, inp.x, inp.y) : inp.kind === 'dropGroup' && typeof api.dropGroup === 'function' ? api.dropGroup(inp.type, inp.x, inp.y) : api.apply(inp); } catch (e) { r = null; }
       if (r && r.ok !== false) okIds.push(inp);
     });
     p.applied = okIds.length;
@@ -845,14 +968,16 @@
       if (sc.lane) bits.push(T('vc.lane.' + sc.lane));
       head = bits.length ? bits.join(', ') : T('vc.all');
     }
+    if (sc.types && sc.types.length) head = sc.types.map(function (ty) { return T('vc.type.' + ty); }).join(' + ') + (sc.lane ? ', ' + T('vc.lane.' + sc.lane) : '');
     if (it.count > 1) head += ' ×' + it.count;
-    var s = head + ': ' + T('vc.cmd.' + it.cmd);
+    var s = head + ': ' + T('vc.cmd.' + (it.cmd === 'auto' ? (it.on === false ? 'autoOff' : 'autoOn') : it.cmd));
     var tg = it.target;
     if (tg) {
       var tt = tg.kind === 'unit' ? T('vc.tgt.' + tg.type) + (tg.lane ? ' ' + T('vc.tgtLane.' + tg.lane) : '')
         : tg.kind === 'fort' ? T('vc.tgt.fort') + (tg.lane ? ' ' + T('vc.tgtLane.' + tg.lane) : '')
         : tg.kind === 'zone' ? T(tg.own ? 'vc.tgt.zoneOwn' : 'vc.tgt.zone') + (tg.lane ? ' ' + T('vc.tgtLane.' + tg.lane) : '')
-        : tg.kind === 'lane' ? T('vc.lane.' + tg.lane) : T('vc.tgt.' + tg.kind);
+        : tg.kind === 'lane' ? T('vc.lane.' + tg.lane)
+        : AREA[tg.kind] ? T('vc.tgt.' + tg.kind) + (tg.foe ? ' ' + T('vc.tgt.foeOf') : '') : T('vc.tgt.' + tg.kind);
       s += ' — ' + tt;
     }
     return s;
@@ -863,7 +988,7 @@
      ordinal; an interim parse runs a clause the moment it is complete; a later (interim or final) parse of the same result runs
      a clause again only when it CHANGED (a target, a scope arrived: an upgrade), so the final never repeats a command.
      stable (≥ 1): how many consecutive identical interim parses a clause needs before it runs (1 = at once). */
-  function sig(it) { return JSON.stringify(it.count ? [it.cmd, it.scope, it.target || null, it.count] : [it.cmd, it.scope, it.target || null]); }
+  function sig(it) { return JSON.stringify(it.count ? [it.cmd, it.scope, it.target || null, it.count] : it.cmd === 'auto' ? [it.cmd, it.scope, it.on] : [it.cmd, it.scope, it.target || null]); }
   function makeTracker(opts) {
     opts = opts || {};
     var stable = Math.max(1, opts.stable | 0 || 1), done = {}, seen = {};

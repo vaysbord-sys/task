@@ -453,7 +453,11 @@
     if (BC.voice && BC.voice.attach) try { BC.voice.attach({ rs: function () { return S && S.rs; }, side: ME, apply: act, toast: toast, lang: lang, root: S.root, box: S.box, stage: S.stage, micHost: S.micSlot, onFlank: onFlank,
       // ADDENDUM 28: a deploy order (dep) also runs in the deployment («лучника на левый») and places through depPlaceAt
       paused: function (dep) { return !S || (S.phase !== 'live' && !(dep && S.phase === 'deploy')) || S.hidden || !!S.rs.over || !!document.querySelector('.layer:not(.out)'); },
-      place: function (id, x, y) { return S ? depPlaceAt(id, TR().snapCell(ME, x, y)) : null; } }); } catch (e) { /* voice */ }
+      place: function (id, x, y) { return S ? depPlaceAt(id, TR().snapCell(ME, x, y)) : null; },
+      // ADDENDUM 29 V9: «высади конницу справа» — in the deployment the group drop of a card drag (the whoosh, the spawn mark);
+      // in the battle it moves that type's spawn point
+      dropGroup: function (t, x, y) { if (!S) return null; if (S.phase === 'deploy') return dropGroup9(t, { x: x, y: y });
+        var r = act({ kind: 'dropGroup', type: t, x: x, y: y }); if (r && r.ok !== false) { S.spawn9[t] = { x: x, y: y }; try { renderSpawnMarks9(); } catch (e) { /* marks */ } } return r; } }); } catch (e) { /* voice */ }
     var hs = hints();
     if (!hs.treasureHowto2) { hs.treasureHowto2 = true; hs.treasureHowto = true; saveP(); howto(true); }
     else firstWords();
@@ -3126,7 +3130,8 @@
     var html = ART().overlay(frags);
     // the lane names just above your rows (HTML: crisp at any field stretch)
     var ly = px(0, ME === 'p2' ? 1000 - zone - cs : zone + cs).y;     // a cell above the rows: clear of the front figures' heads
-    WINGS.forEach(function (w) {
+    // (V9: no lane names on the deploy screen — the field has no flank widget any more; the faint lane lines stay)
+    if (!S.v9) WINGS.forEach(function (w) {
       var hot = hv && hv.cell && !hv.why && laneOf(hv.cell.x) === w;
       html += '<div class="tr-lane-l lane-' + w + (hot ? ' hot' : '') + '" data-testid="tr-lane-' + w + '" style="left:' + Math.round(px(LN.x[w], 0).x) + 'px;top:' + Math.round(ly) + 'px">' + T('tr.lane.' + w) + '</div>';
     });
@@ -5163,7 +5168,7 @@
     var a = ART(), AXv = S.ax || 1;
     if (typeof a.laneLines === 'function') { try { var s = a.laneLines({ ax: AXv }); if (s) return /^\s*<svg/.test(s) ? s : a.overlay([s]); } catch (e) { /* fallback */ } }
     return a.overlay(lanes().cut.map(function (x) {
-      return '<path class="tr-lane9" d="M' + (x * AXv).toFixed(1) + ' 10V990" stroke="#FFFFFF" stroke-opacity=".17" stroke-width="2.6" stroke-linecap="round" fill="none"/>';
+      return '<path class="tr-lane9" d="M' + (x * AXv).toFixed(1) + ' 10V990" stroke="#FFFFFF" stroke-opacity=".26" stroke-width="2.6" stroke-linecap="round" fill="none"/>';
     }));
   }
   /** an art muzzle point (FIELD svg units, BC.art8.towerGunAt / hqGunAt) → engine coords; null without the builder */

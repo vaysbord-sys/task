@@ -666,6 +666,18 @@
     // at 0.25–0.8 a kill the winner snowballed (veteran mirror: the Ставка fell in 100 % at ~3:30, both reached the back third
     // in 50 %); now the matches run to the clock (towers / Ставка ~60 / 40) with both reaching in ~90 %. hq.gun (STRUCT) is
     // 200 / cover 0 so the Ставка guards its centre but not the towers (at 250 it shot every tower attacker).
+    // ai (js/ai-treasure.js v9Plan — the skill ladder now lives in the V9 decisions; tools/treasure-sim.js, 20+ seeds per seat,
+    // deploy start): captureR / jobs = area jobs (warlord 2 jobs lost ground: 1); rookieRetakeMs = the rookie walks back into its
+    // lost village / rice field only this late; steal = the veteran+ raids the enemy's village / rice field when ≤ guards visible
+    // enemies stand within r of it (no raids: veteran v rookie 70 → 56 %); spawn = where the veteran+ moves its melee spawn points
+    // ('strong' = the lane it is winning: +10 points v the rookie; 'defend' = the same, but a threatened own structure first —
+    // defend.r / pw); counter = the counter toggles (a blanket «only riders» / «no cannons» lost 10–25 points: they only fire on
+    // a clear enemy mix); group = the merged group (min / max figures of types; formR / joinR; storm[level] = power over the
+    // visible defenders to storm, stormLate in the last lateMs; abort; defR / nearR; gather / gatherR; compact; edge / edgeK = the
+    // warlord storms sooner with its army edge× the enemy's; homeR / homePw = a warlord group runs home) — a merge on auto, or a
+    // group parked at a fort, cost the veteran ~20 points (a group walks at its slowest member's pace: no grenadiers in it);
+    // ambush = one spearman hidden in the own forest. dbg = sim ablations only (noMerge / noToggle / noArea / noAmbush /
+    // noMoves / spawn).
     V9:      { on: true,
                res: { start: { gold: 2, bread: 2, rice: 2 }, cap: 30 },
                income: { base: { gold: 0.04, bread: 0.07, rice: 0.06 }, village: 0.06, rice: 0.05, fort: { small: 0.02, big: 0.03 },
@@ -673,7 +685,11 @@
                areas: { y: 280, forest: { x: 300, r: 60 }, village: { dx: 180, r: 50 }, rice: { dx: 180, r: 50 }, captureMs: 3000 },
                spawnY: 175,
                group: { back: 45, gap: 55, cohesion: 140 },
-               ai: { captureR: 260, jobs: { rookie: 1, veteran: 1, warlord: 2 }, mergeMin: 3, mergeR: 160, groupsMax: 2 } },
+               ai: { captureR: 260, jobs: { rookie: 1, veteran: 1, warlord: 1 }, groupsMax: 2,
+                     rookieRetakeMs: 25000, steal: { r: 140, guards: 1 }, ambush: { veteran: 1, warlord: 1 }, spawn: { veteran: 'strong', warlord: 'defend' }, defend: { r: 240, pw: 2 },
+                     counter: { riders: 4, foot: 7, heavy: 5, cannons: 2 },
+                     group: { min: 4, max: 6, types: ['foot', 'horse'], formR: 260, joinR: 180, storm: { veteran: 1.3, warlord: 1.2 }, stormLate: 0.9, lateMs: 60000,
+                              abort: 0.5, defR: 260, nearR: 200, edge: 1.25, edgeK: 0.8, homeR: 220, homePw: 2 } } },
     COST:    { foot: { res: 'bread', n: 2 }, archer: { res: 'rice', n: 2 }, horse: { res: 'rice', n: 3 },
                grenadier: { res: 'gold', n: 3 }, cannon: { res: 'gold', n: 4 } },
     // a bought figure stands at home (inside FIELD.band) on the first spot clear of the own figures by SPACING: at the start the

@@ -41,9 +41,13 @@
 
   var LANES = ['L', 'C', 'R'];
   var TYPES = ['foot', 'archer', 'horse', 'grenadier', 'cannon'];
-  var CMDS = ['hold', 'attack', 'storm', 'bombard', 'retreat', 'capture', 'help', 'shift', 'push', 'occupy', 'stop', 'deploy'];
-  var ALIAS = { cancel: 'stop', advance: 'attack', charge: 'attack', fire: 'bombard', buy: 'deploy', place: 'deploy', move: 'shift', defend: 'hold', take: 'storm' };
-  var TARGETS = ['unit', 'fort', 'castle', 'camp', 'nearest', 'zone'];
+  // ADDENDUM 29 V9: merge (a group with a General), release (end holds / orders), auto (a type's reinforcements on / off)
+  var CMDS = ['hold', 'attack', 'storm', 'bombard', 'retreat', 'capture', 'help', 'shift', 'push', 'occupy', 'stop', 'deploy', 'merge', 'release', 'auto'];
+  var ALIAS = { cancel: 'stop', advance: 'attack', charge: 'attack', fire: 'bombard', buy: 'deploy', place: 'deploy', move: 'shift', defend: 'hold', take: 'storm',
+    group: 'merge', combine: 'merge', unite: 'merge', free: 'release', unhold: 'release', toggle: 'auto', reinforce: 'auto' };
+  // V9 areas: the village (bread), the rice field (rice) — capture points — and the forest (hides who stands in it)
+  var AREAS = { village: 1, rice: 1, forest: 1 };
+  var TARGETS = ['unit', 'fort', 'castle', 'camp', 'nearest', 'zone', 'village', 'rice', 'forest'];
   var TARGETED = { attack: 1, storm: 1, bombard: 1, push: 1, hold: 1, occupy: 1, capture: 1 };
   var MIRROR = { L: 'R', C: 'C', R: 'L' };
   var HISTORY_N = 5;
@@ -166,11 +170,30 @@
     out.phase = rs.phase === 'deploy' ? 'deploy' : rs.over ? 'over' : 'live';
     if (num(rs.t) != null && G && G.TIME && G.TIME.clockMs) out.clockLeftS = Math.max(0, Math.round((G.TIME.clockMs - rs.t) / 1000));
     if (rs.overtime) out.overtime = true;
-    if (rs.elixir && num(rs.elixir[side]) != null) out.elixir = num(rs.elixir[side]);
-    if (X && X.ELIXIR && X.ELIXIR.cap) out.elixirCap = X.ELIXIR.cap;
+    var v9 = false;
+    try { v9 = !!(G && typeof G.v9on === 'function' && G.v9on(rs)); } catch (e) { v9 = false; }
+    if (v9) {
+      // ADDENDUM 29 V9: no elixir, no cards — three resources, automatic reinforcements per type (on / off), the areas, groups
+      out.v9 = true;
+      try {
+        var R = rs.res && rs.res[side]; if (R) { out.res = {}; Object.keys(R).forEach(function (k) { out.res[k] = Math.floor(num(R[k]) || 0); }); }
+        if (typeof G.income === 'function') { var inc = G.income(rs, side); out.income = {}; Object.keys(inc).forEach(function (k) { out.income[k] = Math.round(inc[k] * 100) / 100; }); }
+        if (rs.spawnAuto && rs.spawnAuto[side]) { out.auto = {}; TYPES.forEach(function (t) { if (rs.spawnAuto[side][t] != null) out.auto[t] = !!rs.spawnAuto[side][t]; }); }
+        if (rs.spawn && rs.spawn[side]) { out.spawnAt = {}; Object.keys(rs.spawn[side]).forEach(function (t) { var p = rs.spawn[side][t]; if (p && p.x != null) out.spawnAt[t] = viewLane(laneOfX(p.x), side); }); }
+        var fc = typeof G.forestCount === 'function' ? G.forestCount(rs, side) : {};
+        if (Array.isArray(rs.areas)) out.areas = rs.areas.map(function (a) {
+          var e = { kind: a.kind, half: a.side === side ? 'ours' : 'enemy', owner: a.kind === 'forest' ? null : who(a.owner, side) };
+          if (a.kind === 'forest') e.mineIn = fc[a.id] || 0;
+          return e;
+        });
+        if (typeof G.groupInfo === 'function') { var gi = G.groupInfo(rs, side); if (gi.length) out.groups = gi.map(function (g) { return { type: g.type || g.kind, n: (g.ids || []).length }; }); }
+      } catch (e) { /* V9 state */ }
+    }
+    if (!v9 && rs.elixir && num(rs.elixir[side]) != null) out.elixir = num(rs.elixir[side]);
+    if (!v9 && X && X.ELIXIR && X.ELIXIR.cap) out.elixirCap = X.ELIXIR.cap;
     // the cards: elixir price, figures per card, why not now
     try {
-      if (G && typeof G.shop === 'function') {
+      if (!v9 && G && typeof G.shop === 'function') {
         out.cards = {};
         G.shop(rs, side).forEach(function (r) {
           if (TYPES.indexOf(r.unit) < 0) return;
@@ -191,6 +214,8 @@
     out.mine = blankLanes(); out.foe = blankLanes();
     units.forEach(function (u) {
       if (!onField(u) || TYPES.indexOf(u.type) < 0) return;
+      // V9: an enemy hidden in a forest is not in the state (the player cannot see it either)
+      if (v9 && u.side === foe && G && typeof G.visible === 'function') { try { if (!G.visible(rs, side, u)) return; } catch (e) { /* fog */ } }
       var L = viewLane(laneOfX(u.x), side), box = u.side === side ? out.mine : u.side === foe ? out.foe : null;
       if (box) box[L][u.type] = (box[L][u.type] || 0) + 1;
     });
@@ -241,9 +266,17 @@
     '  {"cmd":"push"}      go on past the forts towards the enemy base',
     '  {"cmd":"stop"}      cancel their current orders (back to automatic)',
     '  {"cmd":"deploy","type":"archer","count":2,"to":"L"}  new figures onto the field ("type" required; count 1-5; deploy phase: from the hand, battle: elixir cards)',
+    'ONLY WHEN STATE.v9 (resources and automatic reinforcements; there is NO buying and no elixir):',
+    '  {"cmd":"deploy","type":"horse","to":"R"}  deploy phase: drop that whole group there; battle: move where its reinforcements appear',
+    '  {"cmd":"auto","type":"grenadier","on":false}  pause ("on":false) or resume ("on":true) a type\'s reinforcements (no type = all)',
+    '  {"cmd":"merge","types":["archer","foot"]}  merge those troops into one group with a General ("types" or "type"/"lane")',
+    '  {"cmd":"release"}   end their holds and orders (back to automatic)',
+    '  {"cmd":"hold"|"occupy","target":"village"|"rice"|"forest","foe":true}  run into that area and hold it ("foe": the enemy\'s',
+    '      one, "own": ours; village = bread, rice = the rice field, forest = an ambush); «захвати деревню» = occupy village',
     'FIELDS: "lane": whose troops, "L"|"C"|"R"|"all" (left out = all, or the held flank); "type": only own troops of that kind;',
     '  "hero": one own unit id from heroes; "target": "unit"|"fort"|"castle"|"camp"|"nearest"|"zone"; "tType": the enemy unit type',
     '  (target unit); "tLane": "L"|"C"|"R" (target unit / fort / zone); "own": true (zone = our own zone, else the enemy\'s).',
+    '  "types": a list of own troop types (merge only); "on": true|false (auto only).',
     'TYPES: foot = spearmen / копейщики / пехота; archer = лучники / стрелки; horse = всадники / конница / кавалерия / cavalry / riders;',
     '  grenadier = гренадеры; cannon = пушки / артиллерия / guns. castle = the big centre fort; camp = the enemy General\'s camp / Ставка.'
   ].join('\n');
@@ -251,7 +284,8 @@
     'RULES: lanes are as the PLAYER sees the screen (left = screen left; our side is at the bottom). Understand ANY phrasing, slang,',
     'indirect wish or several orders at once and map it onto these actions only. Use HISTORY: «ещё / ещё раз / again» repeats the last',
     'action (new words change it: «ещё двоих» = count 2), «тоже / too» gives the last action to a new scope, «туда же» = the same lane,',
-    '«отмени / cancel» = stop for the troops of the last action. Respect elixir, card costs and caps for deploy; in the deploy phase',
+    '«отмени / cancel» = stop for the troops of the last action. Respect elixir, card costs and caps for deploy (STATE.v9: no costs,',
+    'never a count; «выключи / включи X» = auto); in the deploy phase',
     'only deploy works; "count" is figures, not cards. Prefer acting over asking; clarify only when nothing sensible fits. Words that are',
     'not an order to the army (chatter, talk to someone else) → {"actions":[]}. No other fields, no prose.'
   ].join('\n');
@@ -295,6 +329,10 @@
     var hero = a.hero == null || a.hero === '' ? null : String(a.hero);
     if (hero && (info.heroes || []).indexOf(hero) < 0) return { bad: 'hero' };
     var held = laneOk(info.held) ? info.held : null;
+    if (cmd === 'auto') {
+      var on = a.on === false || a.on === 'false' || a.on === 0 ? false : a.on == null && /off|pause|stop/.test(String(a.state || a.mode || '')) ? false : true;
+      return type ? { cmd: 'auto', on: on, scope: { type: type } } : { cmd: 'auto', on: on, scope: { all: true } };
+    }
     if (cmd === 'deploy') {
       if (!type) return { bad: 'type' };
       var n = Math.round(+a.count || 1); n = Math.max(1, Math.min(5, n || 1));
@@ -309,7 +347,13 @@
       if (type) sc.type = type;
       if (lane === 'all' || (!sc.lane && !type)) sc.all = true;
     }
+    if (cmd === 'merge' && Array.isArray(a.types)) {
+      var tys = [];
+      for (var ti = 0; ti < a.types.length; ti++) { var ty = String(a.types[ti] || '').toLowerCase(); if (TYPES.indexOf(ty) < 0) return { bad: 'type' }; if (tys.indexOf(ty) < 0) tys.push(ty); }
+      if (tys.length === 1) { sc.type = tys[0]; delete sc.all; } else if (tys.length > 1) { sc.types = tys; delete sc.type; delete sc.all; }
+    }
     var it = { cmd: cmd, scope: sc };
+    if (cmd === 'merge' || cmd === 'release') return it;
     if (cmd === 'shift') { if (!to) return { bad: 'to' }; it.target = { kind: 'lane', lane: to }; }
     else if (cmd === 'help') {
       if (to) it.target = { kind: 'lane', lane: to };
@@ -324,6 +368,7 @@
       if (tk === 'unit') { var tt = String(a.tType || '').toLowerCase(); if (TYPES.indexOf(tt) < 0) return { bad: 'tType' }; t.type = tt; }
       if (tl && (tk === 'unit' || tk === 'fort' || tk === 'zone')) t.lane = tl;
       if (tk === 'zone' && a.own === true) t.own = true;
+      if (AREAS[tk]) { if (a.foe === true || a.own === false) t.foe = true; else if (a.own === true) t.own = true; if (cmd === 'storm' || cmd === 'capture' || cmd === 'attack') it.cmd = 'occupy'; }
       it.target = t;
     }
     // «захватить форт» = occupy with no place (the flank's capture); capture AT a fort / zone = occupy that place
@@ -412,13 +457,15 @@
     if (!it) return null;
     var sc = it.scope || {}, a = { cmd: it.cmd === 'occupy' && !it.target ? 'capture' : it.cmd };
     if (it.cmd === 'deploy') { a.type = sc.type; if (it.count > 1) a.count = it.count; if (it.target && it.target.lane) a.to = it.target.lane; return a; }
+    if (it.cmd === 'auto') { if (sc.type) a.type = sc.type; a.on = it.on !== false; return a; }
+    if (sc.types && sc.types.length) a.types = sc.types.slice();
     if (sc.ids && sc.ids.length) a.hero = sc.ids[0];
     if (sc.lane) a.lane = sc.lane; else if (sc.all) a.lane = 'all';
     if (sc.type) a.type = sc.type;
     var t = it.target;
     if (t) {
       if (t.kind === 'lane') a.to = t.lane;
-      else { a.target = t.kind; if (t.type) a.tType = t.type; if (t.lane) a.tLane = t.lane; if (t.own) a.own = true; }
+      else { a.target = t.kind; if (t.type) a.tType = t.type; if (t.lane) a.tLane = t.lane; if (t.own) a.own = true; if (t.foe) a.foe = true; }
     }
     return a;
   }

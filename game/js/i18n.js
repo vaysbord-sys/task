@@ -2007,6 +2007,17 @@
     ['vc.tgtLane.L', 'on the left', 'слева'],
     ['vc.tgtLane.C', 'in the centre', 'в центре'],
     ['vc.tgtLane.R', 'on the right', 'справа'],
+    // ADDENDUM 29 V9 voice: merge, release, the reinforcement toggles, the village / rice field / forest
+    ['vc.cmd.merge', 'merge into a group', 'объединиться'],
+    ['vc.cmd.release', 'released to auto', 'свободны'],
+    ['vc.cmd.autoOn', 'reinforcements on', 'подкрепления включены'],
+    ['vc.cmd.autoOff', 'reinforcements paused', 'подкрепления на паузе'],
+    ['vc.tgt.village', 'the village', 'деревня'],
+    ['vc.tgt.rice', 'the rice field', 'рисовое поле'],
+    ['vc.tgt.forest', 'the forest', 'лес'],
+    ['vc.tgt.foeOf', 'of the enemy', 'противника'],
+    ['vc.tgt.ownOf', 'ours', 'наша'],
+    ['vc.v9.noBuy', 'Reinforcements come by themselves: tap a card to pause or resume it', 'Подкрепления выходят сами: нажми карточку, чтобы поставить её на паузу'],
     // free-form voice orders understood by Claude (js/voice-ai.js)
     ['vc.ai.think', 'thinking…', 'думаю…'],
     ['vc.ai.miss', 'Order not understood', 'Приказ не понят']

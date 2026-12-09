@@ -1695,10 +1695,10 @@
   }
 
   /** laneLines(o) → FIELD '<g>': two faint dashed vertical lines splitting the field into thirds (x = 200 and 400). o = { y0, y1
-   *  (engine, default 0..1000), opacity (default .16) } */
+   *  (engine, default 0..1000), opacity (default .26) } */
   function laneLines(o) {
     o = o || {};
-    var a = Y(num(o.y0, 0)), b = Y(num(o.y1, 1000)), op = clamp(num(o.opacity, 0.16), 0, 1), s = '<g class="tr8-lanes" pointer-events="none">';
+    var a = Y(num(o.y0, 0)), b = Y(num(o.y1, 1000)), op = clamp(num(o.opacity, 0.26), 0, 1), s = '<g class="tr8-lanes" pointer-events="none">';
     [200, 400].forEach(function (x) {
       s += '<path d="M' + f(XS(x)) + ' ' + f(a) + 'V' + f(b) + '" stroke="#FFFFFF" stroke-opacity="' + op + '" stroke-width="2.2" stroke-dasharray="16 14" stroke-linecap="round" class="tr8-lane-line" data-x="' + x + '"/>';
     });

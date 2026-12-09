@@ -175,6 +175,13 @@ test('V9 UI 3: deployment — GROUP cards (type ×N); dragging a group sends dro
     assert.ok(card.classList.contains('grp9'), 'a group card');
     assert.equal(M.q('[data-testid="tr-hand-n-foot"]').textContent, '×' + n);
     assert.equal(M.q('[data-testid="tr-flanks"]'), null);
+    // no lane names on the V9 deploy screen (the faint lane lines and the band tint stay)
+    const dep = M.q('[data-testid="tr-dep"]');
+    assert.ok(dep && /tr-lane-band lane-L/.test(dep.innerHTML), 'the lane bands stay');
+    assert.equal(M.q('[data-testid="tr-lane-L"]'), null, 'no «Левый фланг» label');
+    assert.equal(M.q('[data-testid="tr-lane-C"]'), null, 'no «Центр» label');
+    assert.equal(M.q('[data-testid="tr-lane-R"]'), null, 'no «Правый фланг» label');
+    assert.ok(!/Левый фланг|Правый фланг/.test(dep.innerHTML), 'no flank words on the deploy rows');
     // drop the group (the forgiving point of the rows): one dropGroup input, every foot figure on the field
     const r = M.V.dropGroup('foot', 300, 90);
     assert.ok(r && !r.legacy, 'the engine took dropGroup');

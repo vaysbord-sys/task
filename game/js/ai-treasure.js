@@ -304,9 +304,11 @@
     // 4. attacks (with the joiners the odds need held in place), then orders for everyone else
     // (design21 §2.5: under the flank layer the rookie gives no personal orders at all)
     var busy = {};
-    // ADDENDUM 29 V9: reinforcement toggles, the village / rice field, merged groups (their units are busy: no other job)
-    if (V9) v9Plan(sim, side, level, push, busy, rnd);
-    if (flk && level === 'rookie') { flushFires(); return out; }
+    // ADDENDUM 29 V9: reinforcement toggles, the village / rice field, merged groups (their units are busy: no other job); the
+    // figures of a retreating lane are off limits (busy 2: their parting strikes were rolled on the clone with a dummy seed)
+    if (V9) { Object.keys(retreatIds).forEach(function (id) { busy[id] = 2; }); v9Plan(sim, side, level, push, busy, rnd); }
+    var DBG = (K().V9 && K().V9.ai && K().V9.ai.dbg) || {};
+    if (flk && (level === 'rookie' || DBG.noMoves)) { flushFires(); return out; }
     Object.keys(retreatIds).forEach(function (id) { busy[id] = 1; });
     strikes.forEach(function (s) {
       if (risky[s.target] || busy[s.id]) return;
@@ -328,70 +330,215 @@
     if (!rs.rt) out.push({ kind: 'endTurn', side: side });
     return out;
   }
-  /** ADDENDUM 29 V9 (a V9 match; plan() calls it on its fog-filtered clone): no buys — the engine auto-spawns — so the AI
-   *  (1) TOGGLES reinforcement types (veteran / warlord): grenadiers paused while it saves gold for a cannon (fewer than
-   *      CAPS.cannons and no heavy enemy melee), archers paused while enemy riders out-number its archers by 2 (the rice goes to
-   *      riders); (2) CAPTURES the village / rice field: an area it does not own (the rookie: only its own lost ones; others
-   *      within V9.ai.captureR of a free melee figure; at most V9.ai.jobs[level] at a time) gets the nearest free melee figure
-   *      (two when an enemy is inside) with a stay order into it, released as soon as the area is its own; (3) MERGES (veteran
-   *      1 group, warlord V9.ai.groupsMax): V9.ai.mergeMin+ free melee figures of a lane within V9.ai.mergeR of each other
-   *      become one group (the engine picks the General); a merged group then fights as one block on the engine's auto.
+  /** ADDENDUM 29 V9 (a V9 match; plan() calls it on its fog-filtered clone — the enemy figures hidden in a forest are not on it):
+   *  no buys (the engine auto-spawns); the skill ladder lives in the V9 decisions (knobs V9.ai):
+   *  ROOKIE — mostly passive: the reinforcements run on auto, no merges, no ambush; it walks back into its OWN village / rice
+   *      field only once the area has been lost for V9.ai.rookieRetakeMs (one figure at a time).
+   *  VETERAN — (1) COUNTER TOGGLES (V9.ai.counter): rice — archers paused while the visible enemy riders reach counter.riders and
+   *      out-number its archers (the rice buys riders), riders paused while the enemy foot wall reaches counter.foot (archers
+   *      instead); gold — cannons paused at counter.cannons guns while the enemy heavy melee (riders + grenadiers) reaches
+   *      counter.heavy (grenadiers instead). Each toggle springs back when its reason is gone. (2) AREAS: its own lost area at
+   *      once; the ENEMY's village / rice field when no more than steal.guards visible enemies stand within steal.r of it (a rider
+   *      first: the fastest); a taken area releases its holders back to auto. (3) ONE MERGED GROUP WITH A PURPOSE (groupPlan):
+   *      group.min+ free melee figures of a lane whose fort it holds merge, HOLD that fort (an indefinite stay order), take in
+   *      lane-mates up to group.max, then STORM the lane's enemy structure (laneStruct: a tower; the Ставка once a tower is down)
+   *      when the group out-weighs the visible defenders by group.storm[level] (group.stormLate in the last minute / overtime),
+   *      and fall back to the fort when a storm is out-weighed by group.abort. (4) FOREST AMBUSH: one free spearman waits in its
+   *      own forest (hidden from the enemy) while the enemy has no figure in it.
+   *  WARLORD — the same with V9.ai.groupsMax groups and V9.ai.jobs.warlord area jobs, plus: it storms sooner when its whole
+   *      army out-weighs the enemy's by group.edge (a push timed on the advantage), its groups go for the WEAKEST standing
+   *      enemy tower across the lanes first (then the Ставка), and a holding group runs home to a threatened own structure.
    *  Ids it orders and merged-group members are marked busy (no strike / move: an order to one would drag its group). */
   function v9Plan(rs, side, level, push, busy, rnd) {
     void rnd;
-    var V = K().V9 || {}, A = V.ai || {}, foe = other(side), C = K().CAPS || {};
+    var V = K().V9 || {}, A = V.ai || {}, foe = other(side), t = rs.t || 0;
     var mine = rs.units.filter(function (u) { return u.side === side && TR().onField(u); });
     var theirs = rs.units.filter(function (u) { return u.side === foe && TR().onField(u); });
-    var cnt = function (L, t) { return L.filter(function (u) { return u.type === t; }).length; };
-    // 1. reinforcement toggles
-    if (level !== 'rookie' && rs.spawnAuto) {
+    var cnt = function (L, ty) { return L.filter(function (u) { return u.type === ty; }).length; };
+    var DBG = A.dbg || {};
+    // 1. counter toggles (veteran / warlord)
+    if (level !== 'rookie' && rs.spawnAuto && !DBG.noToggle) {
+      var CO = A.counter || {}, foeFoot = cnt(theirs, 'foot'), foeRiders = cnt(theirs, 'horse'), heavy = foeRiders + cnt(theirs, 'grenadier');
       var want = {
-        grenadier: !(cnt(mine, 'cannon') < (C.cannons || 3) && cnt(mine, 'grenadier') >= 1 && cnt(theirs, 'grenadier') + cnt(theirs, 'horse') < 3),
-        archer: !(cnt(theirs, 'horse') >= cnt(mine, 'archer') + 2)
+        archer: !(CO.riders && foeRiders >= CO.riders && foeRiders > cnt(mine, 'archer')),
+        horse: !(CO.foot && foeFoot >= CO.foot && foeRiders < 2),
+        cannon: !(CO.heavy && heavy >= CO.heavy && cnt(mine, 'cannon') >= (CO.cannons || 2))
       };
-      Object.keys(want).forEach(function (t) { if ((rs.spawnAuto[side][t] !== false) !== want[t]) push({ kind: 'auto', type: t, on: want[t] }); });
+      if (!want.archer && !want.horse) want.horse = true;          // never both rice types off
+      Object.keys(want).forEach(function (ty) { if ((rs.spawnAuto[side][ty] !== false) !== want[ty]) push({ kind: 'auto', type: ty, on: want[ty] }); });
     }
-    var free = function (u) { return TR().mobile(u) && TR().onField(u) && !busy[u.id] && u.type !== 'archer' && !TR().carrying(u) && !(u.order && u.order.kind === 'attack') && u.hp > 0; };
+    // 1b. spawn points: where the reinforcements of each melee type appear (live dropGroup = the spawn point only)
+    var SPM = DBG.spawn || (A.spawn || {})[level];
+    if (level !== 'rookie' && rs.spawn && SPM && SPM !== 'off') spawnPlan(rs, side, level, push, SPM);
+    var free = function (u) { return TR().mobile(u) && TR().onField(u) && !busy[u.id] && u.type !== 'archer' && !TR().carrying(u) && !(u.order && u.order.kind === 'attack') && u.hp > 0 && !inMerge(rs, u); };
     // 2. village / rice field (at most V9.ai.jobs[level] capture jobs at a time)
-    var jobs = 0, jmax = ((A.jobs || {})[level] != null ? A.jobs[level] : 1);
+    var jobs = 0, jmax = ((A.jobs || {})[level] != null ? A.jobs[level] : 1), ST = A.steal || {};
     (rs.areas || []).forEach(function (a) {
-      if (a.kind === 'forest') return;
-      var inA = function (u) { return dist(u, a) <= a.r; };
-      var aimed = mine.filter(function (u) { return u.order && u.order.kind === 'move' && u.order.to && dist(u.order.to, a) <= a.r; });
+      if (a.kind === 'forest' || DBG.noArea) return;
+      var aimed = mine.filter(function (u) { return u.order && u.order.kind === 'move' && u.order.to && dist(u.order.to, a) <= a.r && !inMerge(rs, u) && busy[u.id] !== 2; });
       if (a.owner === side) {
         // taken: the holders go straight back to the fight (the engine's auto)
         aimed.forEach(function (u) { busy[u.id] = 1; });
         if (aimed.length) push({ kind: 'release', ids: aimed.map(function (u) { return u.id; }) });
         return;
       }
-      if (level === 'rookie' && a.side !== side) return;
+      if (level === 'rookie' && (a.side !== side || t - (a.ownT || 0) < (A.rookieRetakeMs || 0))) return;
       if (aimed.length) { aimed.forEach(function (u) { busy[u.id] = 1; }); jobs++; return; }
       if (jobs >= jmax) return;
-      var foes = theirs.filter(function (e) { return TR().mobile(e) && inA(e); }).length;
-      var cand = mine.filter(free).filter(function (u) { return dist(u, a) <= (A.captureR || 420); })
-        .sort(function (p, q) { return dist(p, a) - dist(q, a) || p.uid - q.uid; }).slice(0, foes ? 2 : 1);
+      var near = theirs.filter(function (e) { return TR().mobile(e) && dist(e, a) <= a.r + (ST.r || 140); }).length;
+      // the enemy's own area: only a lightly guarded one is worth a raid
+      if (a.side !== side && level !== 'rookie' && near > (ST.guards != null ? lv(ST.guards, level) : 1)) return;
+      var cand = mine.filter(free).filter(function (u) { return dist(u, a) <= (lv(A.captureR, level) || 420) * (a.side === side ? 1.5 : 1); })
+        .sort(function (p, q) { return (level !== 'rookie' && a.side !== side ? (q.type === 'horse') - (p.type === 'horse') : 0) || dist(p, a) - dist(q, a) || p.uid - q.uid; })
+        .slice(0, level === 'rookie' ? 1 : near ? 2 : 1);
       if (!cand.length) return;
       var ids = cand.map(function (u) { return u.id; });
       if (push({ kind: 'order', ids: ids, to: pt(a.x, a.y), one: true, stay: true })) { ids.forEach(function (id) { busy[id] = 1; }); jobs++; }
     });
-    // 3. merged groups
-    var gmax = level === 'warlord' ? (A.groupsMax || 2) : level === 'veteran' ? 1 : 0;
-    var have = 0;
-    // a merged group fights as one block on the engine's auto (its members take no single strike / move: an order to one member
-    // would drag the whole group along)
-    (TR().groupInfo ? TR().groupInfo(rs, side) : []).forEach(function (g) {
-      if (g.kind !== 'merge') return;
-      if (g.ids.length >= 2) have++;
-      g.ids.forEach(function (id) { busy[id] = 1; });
+    if (level === 'rookie') return;
+    // 3. merged groups with a purpose
+    var gmax = DBG.noMerge ? 0 : level === 'warlord' ? (A.groupsMax || 2) : 1;
+    groupPlan(rs, side, level, push, busy, mine, theirs, gmax, free);
+    // 4. forest ambush: one spearman waits hidden in the own forest
+    if ((A.ambush || {})[level] && !DBG.noAmbush) {
+      var F = (rs.areas || []).filter(function (a) { return a.kind === 'forest' && a.side === side; })[0];
+      if (F) {
+        var waiting = mine.filter(function (u) { return u.order && u.order.kind === 'move' && u.order.to && dist(u.order.to, F) <= F.r && !inMerge(rs, u) && busy[u.id] !== 2; });
+        var foeIn = theirs.some(function (u) { return dist(u, F) <= F.r; });
+        waiting.forEach(function (u) { busy[u.id] = 1; });
+        if (!waiting.length && !foeIn) {
+          var amb = mine.filter(free).filter(function (u) { return u.type === 'foot' && dist(u, F) <= 260; }).sort(function (p, q) { return dist(p, F) - dist(q, F) || p.uid - q.uid; })[0];
+          if (amb && push({ kind: 'order', ids: [amb.id], to: pt(F.x, F.y), one: true, stay: true })) busy[amb.id] = 1;
+        }
+      }
+    }
+  }
+  /** V9 spawn points (veteran / warlord; V9.ai.spawn[level]): the reinforcements of the melee types (foot, horse, grenadier)
+   *  appear in the lane where the side is WINNING (flankPower own − foe, the highest; a lane must beat the current best by 0.5)
+   *  — the fresh figures pile onto the advantage instead of trickling into the centre. 'defend' (the warlord) does the same but
+   *  an own structure under threat (visible enemy power ≥ V9.ai.defend.pw within defend.r) pulls them to its lane first. A live
+   *  dropGroup only moves the type's spawn point (the engine refuses nothing: it is free). */
+  function spawnPlan(rs, side, level, push, mode) {
+    var LX = { L: 100, C: 300, R: 500 }, H = K().FIELD.h, y0 = (K().V9 || {}).spawnY || 175, y = side === 'p1' ? y0 : H - y0;
+    var best = null, bv = null;
+    ['L', 'C', 'R'].forEach(function (l) {
+      var p = TR().flankPower(rs, side, l), v = p.own - p.foe;
+      if (bv == null || v > bv + 0.5) { bv = v; best = l; }
     });
-    if (have < gmax) {
-      var pool = mine.filter(free).filter(function (u) { return !u.order && !(u.group && rs.groups[side][u.group] && rs.groups[side][u.group].kind === 'merge'); });
-      var best = null;
-      pool.forEach(function (u) {
-        var nb = pool.filter(function (o) { return TR().laneOf(o.x) === TR().laneOf(u.x) && dist(o, u) <= (A.mergeR || 160); });
-        if (nb.length >= (A.mergeMin || 3) && (!best || nb.length > best.length)) best = nb;
+    if (mode === 'defend' && TR().structOn(rs)) {
+      var DF = ((K().V9 || {}).ai || {}).defend || {}, worst = 0;
+      TR().structList(rs, side).forEach(function (S) {
+        var p0 = pw(rs.units.filter(function (e) { return e.side !== side && TR().onField(e) && dist(e, S) <= (DF.r || 240); }));
+        if (p0 >= (DF.pw || 2) && p0 > worst) { worst = p0; best = TR().laneOf(S.x); }
       });
-      if (best) push({ kind: 'merge', ids: best.slice(0, 5).map(function (u) { return u.id; }) });
+    }
+    if (!best) return;
+    ['foot', 'horse', 'grenadier'].forEach(function (ty) {
+      var cur = rs.spawn[side][ty], cl = cur ? TR().laneOf(cur.x) : 'C';
+      if (cl !== best) push({ kind: 'dropGroup', type: ty, x: LX[best], y: y });
+    });
+  }
+  function inMerge(rs, u) { var G = u.group && rs.groups && rs.groups[u.side] && rs.groups[u.side][u.group]; return !!(G && G.kind === 'merge'); }
+  /** the open-field power of a list of figures (hp-weighted) */
+  function pw(L) { var s = 0; L.forEach(function (u) { if (TR().mobile(u)) s += (TR().power(u, true) || 0) * u.hp / TR().hpMax(u.type); }); return s; }
+  /** V9 merged groups (veteran / warlord): form at an own lane fort, hold it, top up, storm the lane's enemy structure, fall back */
+  function groupPlan(rs, side, level, push, busy, mine, theirs, gmax, free) {
+    var G0 = (K().V9.ai || {}).group || {}, foe = other(side), H = K().FIELD.h, t = rs.t || 0;
+    var late = !!rs.ot || t >= K().TIME.clockMs - (G0.lateMs || 60000);
+    var myY = function (y) { return side === 'p1' ? y : H - y; };
+    var gs = (TR().groupInfo ? TR().groupInfo(rs, side) : []).filter(function (g) { return g.kind === 'merge'; });
+    var used = {};
+    var edge = level === 'warlord' && pw(mine) >= (G0.edge || 1.25) * Math.max(0.1, pw(theirs));
+    // the structure a group storms: its lane's (laneStruct: the lane tower, the Ставка once that tower is down; the centre goes
+    // for the weaker tower while the Ставка is shielded); the warlord switches to an enemy tower already below half its HP when
+    // one stands (finish what is cracked first)
+    var aim = function (lane, c) {
+      if (!TR().structOn(rs)) return null;
+      var S = TR().laneStruct(rs, foe, lane, c);
+      if (level === 'warlord') {
+        var cr = TR().structList(rs, foe).filter(function (T) { return T.kind !== 'hq' && T.hp <= (T.hpMax || K().STRUCT.tower.hp) / 2; })
+          .sort(function (a, b) { return a.hp - b.hp || dist(a, c) - dist(b, c); })[0];
+        if (cr && (!S || S.kind !== 'hq' || TR().hqShielded(rs, foe))) return cr;
+      }
+      return S;
+    };
+    gs.forEach(function (g) {
+      var us = g.ids.map(function (id) { return TR().unit(rs, id); }).filter(function (u) { return u && TR().mobile(u) && u.hp > 0; });
+      if (g.ids.some(function (id) { return busy[id] === 2; })) { g.ids.forEach(function (id) { busy[id] = busy[id] || 1; }); return; }
+      g.ids.forEach(function (id) { busy[id] = 1; });
+      if (us.length < 2) { var lone = us.filter(function (u) { return u.order; }); if (lone.length) push({ kind: 'release', ids: lone.map(function (u) { return u.id; }) }); return; }
+      var c = { x: 0, y: 0 }; us.forEach(function (u) { c.x += u.x; c.y += u.y; }); c.x /= us.length; c.y /= us.length;
+      var lane = TR().laneOf(c.x); used[lane] = 1;
+      var fort = TR()._.laneFort(rs, lane), hold = fort && !fort.rubble ? pt(fort.x, fort.y) : null;
+      var lead = us.filter(function (u) { return u.star; })[0] || us[0];
+      // the mode is read off the members' orders: STORM (an attack order on a structure), HOLD (a stay order at the fort), else AUTO
+      var stormO = null, holdO = null;
+      us.forEach(function (u) { var o = u.order; if (!o) return; if (o.kind === 'attack' && isStruct(o.target)) stormO = stormO || o; else if (o.kind === 'move' && o.to && hold && dist(o.to, hold) <= 80) holdO = holdO || o; });
+      // top up: free melee lane-mates near the group join it (up to group.max)
+      if (us.length < (G0.max || 6)) {
+        var add = mine.filter(free).filter(function (u) { return TR().laneOf(u.x) === lane && dist(u, c) <= (G0.joinR || 180) && (!G0.types || G0.types.indexOf(u.type) >= 0); }).slice(0, (G0.max || 6) - us.length);
+        if (add.length && push({ kind: 'merge', ids: [lead.id].concat(add.map(function (u) { return u.id; })) })) add.forEach(function (u) { busy[u.id] = 1; us.push(u); });
+      }
+      var ids = us.map(function (u) { return u.id; }), gp = pw(us);
+      var S = aim(lane, c);
+      // the defenders a storm meets: visible enemy figures within group.defR of the structure or between the group and it
+      var defPw = S ? pw(theirs.filter(function (e) { return TR().mobile(e) && (dist(e, S) <= (G0.defR || 260) || (TR().laneOf(e.x) === TR().laneOf(S.x) && myY(e.y) > myY(c.y) - 60)); })) : 0;
+      var nearPw = pw(theirs.filter(function (e) { return TR().mobile(e) && dist(e, c) <= (G0.nearR || 200); }));
+      var k = late ? (G0.stormLate || 0.9) : ((G0.storm || {})[level] || 1.3) * (edge ? (G0.edgeK || 0.8) : 1);
+      var canStorm = !!S && us.length >= (G0.min || 3) && gp >= k * Math.max(0.5, defPw);
+      var all = function (fn) { return us.every(fn); };
+      // warlord: a group that is not storming runs home to a threatened own structure
+      if (level === 'warlord' && !stormO) {
+        var home = (TR().laneHome || TR().laneStruct)(rs, side, lane), thr = home ? theirs.filter(function (e) { return TR().mobile(e) && dist(e, home) <= (G0.homeR || 220); }) : [];
+        if (thr.length && pw(thr) >= (G0.homePw || 2)) {
+          var tgt = thr.sort(function (a, b) { return dist(a, home) - dist(b, home) || a.uid - b.uid; })[0];
+          if (!all(function (u) { return u.order && u.order.target === tgt.id; })) push({ kind: 'order', ids: ids, target: tgt.id });
+          return;
+        }
+      }
+      if (stormO) {
+        var sd = TR().structOf(rs, stormO.target);
+        if (!sd || sd.down) { if (S) push({ kind: 'order', ids: ids, target: S.id }); else push({ kind: 'release', ids: ids }); return; }
+        // a storm out-weighed on the way lets go (the engine's auto takes the fight)
+        if (!late && nearPw > 0 && gp < (G0.abort || 0.5) * nearPw) { push({ kind: 'release', ids: ids }); return; }
+        // the members a flank command or a top-up left without the storm order get it again
+        if (!all(function (u) { return u.order && u.order.target === stormO.target; })) push({ kind: 'order', ids: ids, target: stormO.target });
+        return;
+      }
+      if (holdO) {
+        // gathered at the fort (most members there): storm when it out-weighs the defenders, else let go back to the auto
+        var there = us.filter(function (u) { return dist(u, hold) <= (G0.gatherR || 90); }).length;
+        if (there >= Math.ceil(us.length * (G0.gather || 0.6))) { push(canStorm ? { kind: 'order', ids: ids, target: S.id } : { kind: 'release', ids: ids }); return; }
+        if (!all(function (u) { return u.order && u.order.kind === 'move' && u.order.to && dist(u.order.to, hold) <= 80; })) push({ kind: 'order', ids: ids, to: hold, stay: true });
+        return;
+      }
+      // AUTO (released, or a flank command cleared the orders): a compact group storms when it can
+      var spread = 0; us.forEach(function (u) { spread = Math.max(spread, dist(u, c)); });
+      if (canStorm && spread <= (G0.compact || 150)) push({ kind: 'order', ids: ids, target: S.id });
+    });
+    // form a new group at an own lane fort
+    if (gs.length >= gmax) return;
+    var best = null;
+    ['L', 'C', 'R'].forEach(function (lane) {
+      if (used[lane]) return;
+      var fort = TR()._.laneFort(rs, lane);
+      if (!fort || fort.rubble || fort.owner !== side) return;
+      var pool = mine.filter(free).filter(function (u) { return TR().laneOf(u.x) === lane && dist(u, fort) <= (G0.formR || 260) && !u.order && (!G0.types || G0.types.indexOf(u.type) >= 0); });
+      if (pool.length < (G0.min || 3)) return;
+      pool = pool.sort(function (a, b) { return dist(a, fort) - dist(b, fort) || a.uid - b.uid; }).slice(0, G0.max || 6);
+      // a group is gathered only for a storm it can win: the pool already out-weighs the target's visible defenders
+      var c = { x: fort.x, y: fort.y }, S = aim(lane, c);
+      if (!S) return;
+      var defPw = pw(theirs.filter(function (e) { return TR().mobile(e) && (dist(e, S) <= (G0.defR || 260) || (TR().laneOf(e.x) === TR().laneOf(S.x) && myY(e.y) > myY(c.y) - 60)); }));
+      var k = late ? (G0.stormLate || 0.9) : ((G0.storm || {})[level] || 1.3) * (edge ? (G0.edgeK || 0.8) : 1);
+      if (pw(pool) < k * (G0.formK || 1) * Math.max(0.5, defPw)) return;
+      if (!best || pool.length > best.pool.length) best = { lane: lane, pool: pool, fort: fort };
+    });
+    if (!best) return;
+    var nids = best.pool.sort(function (a, b) { return dist(a, best.fort) - dist(b, best.fort) || a.uid - b.uid; }).slice(0, G0.max || 6).map(function (u) { return u.id; });
+    if (push({ kind: 'merge', ids: nids })) {
+      nids.forEach(function (id) { busy[id] = 1; });
+      push({ kind: 'order', ids: nids, to: pt(best.fort.x, best.fort.y), stay: true });
     }
   }
   /** design21 §2.5: the flank commands of `side` at `level` (input list, only the changes). everyMs overrides the cadence (the

@@ -159,7 +159,7 @@ test('V9 art 5: laneLines — two faint dashed verticals at the thirds', () => {
   const s = A.laneLines();
   assert.equal((s.match(/class="tr8-lane-line"/g) || []).length, 2);
   assert.ok(/data-x="200"/.test(s) && /data-x="400"/.test(s) && /M200 1000V0/.test(s) && /M400 1000V0/.test(s));
-  assert.ok(/stroke-dasharray=/.test(s) && /stroke-opacity="0.16"/.test(s) && /pointer-events="none"/.test(s));
+  assert.ok(/stroke-dasharray=/.test(s) && /stroke-opacity="0.26"/.test(s) && /pointer-events="none"/.test(s));
   A.setAspect(1.2);
   try { assert.ok(/M240 1000V0/.test(A.laneLines()) && /M480 /.test(A.laneLines()), 'follows the horizontal stretch'); } finally { A.setAspect(1); }
   assert.ok(/stroke-opacity="0.3"/.test(A.laneLines({ opacity: 0.3 })));

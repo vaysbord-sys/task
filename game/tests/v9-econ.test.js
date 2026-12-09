@@ -370,7 +370,11 @@ test('V9 sim (12 veteran mirrors): clean, ~1 reinforcement per 6–8 s per side,
   assert.ok(r.v9, 'V9 rows');
   assert.ok(r.v9.secsPerSpawn >= 5 && r.v9.secsPerSpawn <= 9, 'seconds per spawn ' + r.v9.secsPerSpawn);
   assert.ok(r.stall.pct <= 5, 'stall ' + r.stall.pct);
-  assert.ok(r.push.reachBothPct >= 80, 'reach both ' + r.push.reachBothPct);
+  // ADDENDUM 29 skill pass: the veteran steers its spawn points to its winning lane, steals areas and storms with a merged group,
+  // so a mirror is decided (~85 % end at the Ставка, median ~3:50) and the losing side often never gets past the fort line; most
+  // matches still see both sides in the enemy back third, and both sides hit structures in about half of them
+  assert.ok(r.push.reachBothPct >= 50, 'reach both ' + r.push.reachBothPct);
+  assert.ok(r.push.hitBothPct >= 30, 'both sides hit a structure ' + r.push.hitBothPct);
   assert.ok(r.v9.earn.bread > 0 && r.v9.earn.rice > 0 && r.v9.earn.gold > 0);
   assert.ok(r.v9.merges > 0, 'groups formed');
   assert.ok(r.v9.areaCaptures > 0, 'villages / rice fields change hands');

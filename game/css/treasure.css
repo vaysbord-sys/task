@@ -1011,6 +1011,8 @@ html[data-motion="reduced"] .tr8.live .tr-st .tr8-hq-shield .tr8-hq-dome{ animat
 .tr-sp-cost[data-res="bread"]{ background:linear-gradient(180deg, #E9A35A, #B5682A); color:#3A1A00; }
 .tr-sp-cost[data-res="rice"]{ background:linear-gradient(180deg, #7FA8F5, #3D6BD0); }
 .tr-sp-cost svg{ width:14px; height:14px; display:block; }
+/* the bread loaf is orange-brown like its band: it sits on a cream disc with a dark rim so it reads at 14 px */
+.tr-sp-cost[data-res="bread"] svg{ width:16px; height:16px; padding:1px; box-sizing:border-box; border-radius:50%; background:#FFF3D6; box-shadow:0 0 0 1.5px rgba(58,26,0,.7); }
 .tr-sp-off{ position:absolute; inset:0; display:none; flex-direction:column; align-items:center; justify-content:center; gap:3px; pointer-events:none;
   background:rgba(10,12,30,.55); color:#fff; font:800 11px/1 var(--f-ui); }
 .tr-sp-off-ic svg{ width:16px; height:16px; }
