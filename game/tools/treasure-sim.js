@@ -423,6 +423,7 @@ function specsFor(n, p1, p2, base, o) { const out = []; for (let k = 0; k < n; k
 
 function fixture() {
   const rows = [];
+  D.TREASURE_V8.V9.on = true;                    // ADDENDUM 29: the golden fixture is recorded with V9 on
   for (let k = 0; k < 20; k++) {
     const seed = 101 + k * 37;
     const r = play(seed, 'veteran', 'veteran');

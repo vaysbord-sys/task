@@ -9,8 +9,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { TR, AIT, X, fresh, only, put, ok, why } = require('./v8-treasure-helpers.js');
 
-const V = X.V9;
-const rt = (seed, extra) => fresh(seed == null ? 1 : seed, Object.assign({ rt: true }, extra || {}));
+// (the one-process suite loads files that pin V9.on false — or replace the V9 block — for their own tests: these tests ask
+// for V9 per match (cfg.v9 true) and read the knobs live)
+const K8 = () => require('../js/data.js').data.TREASURE_V8;
+const V = new Proxy({}, { get: (o, k) => K8().V9[k] });
+const withV9 = (fn) => { const was = K8().V9.on; K8().V9.on = true; try { return fn(); } finally { K8().V9.on = was; } };
+const rt = (seed, extra) => fresh(seed == null ? 1 : seed, Object.assign({ rt: true, v9: true }, extra || {}));
 const step = X.TIME.stepMs;
 const tick = (rs, n) => { let evs = []; for (let i = 0; i < (n || 1) && !rs.over; i++) evs = evs.concat(ok(rs, { kind: 'tick', ms: step })); return evs; };
 const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= (eps == null ? 1e-6 : eps), (msg || '') + ' ' + a + ' ≈ ' + b);
@@ -20,7 +24,8 @@ const zero = (rs, side) => { rs.res[side] = { gold: 0, bread: 0, rice: 0 }; };
 const area = (rs, id) => TR.area(rs, id);
 
 test('V9 knobs and the match state: resources, areas, spawn points, auto toggles (only in real time; cfg.v9 false = old rules)', () => {
-  assert.equal(V.on, true);
+  assert.equal(require('../js/data.js').data.TREASURE_V8.V9 !== undefined, true);
+  withV9(() => { assert.equal(TR.create({ seed: 1, rt: true, human: ['p1', 'p2'], ai: { p1: null, p2: null } }).v9, true, 'V9.on → a real-time match is V9'); });
   ['foot', 'archer', 'horse', 'grenadier', 'cannon'].forEach(t => { const c = TR.costOf(t); assert.ok(c && TR.RES.includes(c.res) && c.n > 0, t); });
   assert.deepEqual(TR.costOf('foot'), { res: 'bread', n: X.COST.foot.n });
   const rs = rt(1);
@@ -148,7 +153,7 @@ test('V9 reinforcements: the auto toggle stops a type; nextSpawn reports cost / 
 });
 
 test('V9 dropGroup: in the deployment the hand figures of a type land clustered round the drop and form a group; it sets the spawn point', () => {
-  const rs = fresh(6, { deployPhase: true });
+  const rs = fresh(6, { deployPhase: true, v9: true });
   assert.equal(rs.phase, 'deploy');
   const r = TR.apply(rs, { kind: 'dropGroup', side: 'p1', type: 'foot', x: 300, y: 120 });
   assert.ok(r.ok, r.why);
@@ -338,7 +343,7 @@ test('V9 stay: an order with stay holds INDEFINITELY after arrival; release clea
 
 test('V9 AI: veteran v veteran plays without rejects, never buys, gets reinforcements and the hash replays deterministically', () => {
   const play = () => {
-    const rs = TR.create({ seed: 21, ai: { p1: 'veteran', p2: 'veteran' }, human: [], rt: true });
+    const rs = TR.create({ seed: 21, ai: { p1: 'veteran', p2: 'veteran' }, human: [], rt: true, v9: true });
     let rejects = 0, kinds = {}, spawns = 0;
     for (let s = 0; s < 900 && !rs.over; s++) {
       if (s % 5 === 0) for (const side of ['p1', 'p2']) for (const i of AIT.plan(rs, side, 'veteran')) {
@@ -359,7 +364,7 @@ test('V9 AI: veteran v veteran plays without rejects, never buys, gets reinforce
 
 test('V9 sim (12 veteran mirrors): clean, ~1 reinforcement per 6–8 s per side, no stall, both sides reach the enemy back third', () => {
   const S = require('../tools/treasure-sim.js');
-  const r = S.sim(12, 'veteran', 'veteran', 1);
+  const r = withV9(() => S.sim(12, 'veteran', 'veteran', 1));
   assert.ok(r.rejects <= 2, 'rejects ' + r.rejects);
   assert.equal(r.unfinished, 0);
   assert.ok(r.v9, 'V9 rows');

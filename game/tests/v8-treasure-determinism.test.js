@@ -27,14 +27,19 @@ test('same seed, same match; a different seed, a different match', () => {
 test('golden fixture: veteran v veteran plays out exactly as recorded', () => {
   const fx = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'v8-treasure-golden.json'), 'utf8'));
   assert.equal(fx.rows.length, 20);
-  fx.rows.forEach(row => {
-    const r = S.play(row.seed, 'veteran', 'veteran');
-    assert.equal(TR.hash(r.rs), row.hash, 'seed ' + row.seed);
-    assert.equal(r.rs.over.reason, row.reason);
-    assert.equal(r.rs.over.winner, row.winner);
-    assert.equal(r.rs.over.round, row.rounds);
-    assert.equal(r.rs.log.length, row.inputs);
-  });
+  // ADDENDUM 29: the fixture is recorded with V9 on (the default); other files pin V9 off in the one-process suite
+  const K8 = require('../js/data.js').data.TREASURE_V8, was = K8.V9.on;
+  K8.V9.on = true;
+  try {
+    fx.rows.forEach(row => {
+      const r = S.play(row.seed, 'veteran', 'veteran');
+      assert.equal(TR.hash(r.rs), row.hash, 'seed ' + row.seed);
+      assert.equal(r.rs.over.reason, row.reason);
+      assert.equal(r.rs.over.winner, row.winner);
+      assert.equal(r.rs.over.round, row.rounds);
+      assert.equal(r.rs.log.length, row.inputs);
+    });
+  } finally { K8.V9.on = was; }
 });
 
 function code(file) {
