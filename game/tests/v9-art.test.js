@@ -237,3 +237,39 @@ test('V9 art 8: the module stays cheap — no filters anywhere, V9 CSS classes s
   ['tr8-tree0', 'tr8-thatch', 'tr8-paddy-water', 'tr8-lane-line', 'tr8-team-stroke', 'tr8-whoosh'].forEach(c => assert.ok(css.indexOf('.' + c) >= 0, c + ' styled'));
   assert.ok(/\.tr8-dusk \.tr8-tree0/.test(css), 'forest greens re-themed at dusk');
 });
+
+test('V10 art (ADDENDUM 30 §1): the mortar arc / muzzle helpers and the blast ring, exported and cheap', () => {
+  fresh();
+  // mortarArc = a FIELD <g> lobbed parabola, valid inside overlay(), both sides, any from / to
+  ['p1', 'p2'].forEach(side => {
+    const g = A.mortarArc({ from: { x: 120, y: 160 }, to: { x: 460, y: 780 }, side });
+    isG(g, 'mortarArc ' + side);
+    assert.ok(new RegExp('tr8-mortar-arc tr8-' + side).test(g), side + ' class');
+    assert.ok(/tr8-arc-dots/.test(g) && /stroke-dasharray=/.test(g), 'the shell path marches as dots');
+  });
+  isG(A.mortarArc(), 'mortarArc default');
+  isSvg(A.overlay([A.mortarArc({ from: { x: 100, y: 150 }, to: { x: 500, y: 800 }, side: 'p1' })]), 'overlay(mortarArc)');
+  assert.ok(A.mortarArc({ from: { x: 300, y: 120 }, to: { x: 300, y: 620 }, attack: false }).indexOf('#FFFFFF') > 0, 'attack:false = a neutral white preview');
+  // the arc rises well above its ends (a high lob, not the cannon's flat line): the apex y is above both endpoints
+  const hi = /Q([-\d.]+) ([-\d.]+) /.exec(A.mortarArc({ from: { x: 300, y: 300 }, to: { x: 500, y: 300 } }));
+  assert.ok(hi && +hi[2] < A.Y(300) - 20, 'the control point lobs high above the shot');
+  // mortarMuzzle = engine-space tube mouth, raised toward the enemy (p1 fires up-field = higher engine y, p2 down-field), nudged forward
+  const m1 = A.mortarMuzzle({ x: 300, y: 200, side: 'p1' }), m2 = A.mortarMuzzle({ x: 300, y: 800, side: 'p2' });
+  assert.ok(m1.y > 200 && m2.y < 800, 'the muzzle sits toward the enemy per side');
+  assert.ok(m1.x !== 300 && m2.x !== 300 && m1.y > 0 && m1.y < 1000, 'and is nudged forward, on the field');
+  assert.equal(A.mortarMuzzle({ x: 150, y: 500, dir: -1 }).x, 144, 'an explicit dir wins');
+  // blastRing = a standalone expanding shock-ring svg at the asked size
+  [48, 64, 96].forEach(sz => { const b = A.blastRing(sz); isSvg(b, 'blastRing ' + sz, sz); });
+  const b = A.blastRing(64);
+  assert.ok((b.match(/class="tr8-blast-ring/g) || []).length >= 1 && /tr8-blast-flash/.test(b) && /tr8-blast-debris/.test(b), 'two rings, a hot flash, flung debris');
+  isSvg(A.blastRing(), 'blastRing default', 64);
+  // cheap: no SVG filters, and the new CSS is styled + scoped
+  const js = fs.readFileSync(path.join(__dirname, '..', 'js', 'art-treasure.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'css', 'treasure-art.css'), 'utf8');
+  ['shield', 'mortar', 'skirmisher'].forEach(t => assert.ok(!/<filter|filter=/.test(A.token({ type: t })), t + ' has no filters'));
+  ['tr8-blast', 'tr8-blast-ring', 'tr8-mortar-arc', 'tr8-arc-dots'].forEach(c => assert.ok(css.indexOf('.' + c) >= 0, c + ' styled'));
+  assert.ok(/@keyframes tr8-blastring/.test(css) && /@keyframes tr8-blastflash/.test(css), 'the blast keyframes exist');
+  ['blastRing', 'mortarArc', 'mortarMuzzle', 'spriteKey'].forEach(k => assert.equal(typeof A[k], 'function', k + ' exported'));
+  assert.ok(Array.isArray(A.NEW_TYPES) && A.NEW_TYPES.length === 3, 'NEW_TYPES exported');
+  assert.ok(/function shieldG\b/.test(js) && /function mortarG\b/.test(js) && /function skirmisherG\b/.test(js), 'the three figures are code-drawn builders');
+});
