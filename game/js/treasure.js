@@ -163,8 +163,12 @@
 
   var SIDES = ['p1', 'p2'];
   var WINGS = ['L', 'C', 'R'];
-  var TYPES = ['horse', 'foot', 'archer', 'grenadier', 'cannon'];            // buyable (a bought cannon comes with its single gunner)
-  var KINDS = ['horse', 'foot', 'archer', 'grenadier', 'cannon', 'gunner'];  // every unit type on the field (BASH BATTLE: no carts)
+  var TYPES = ['horse', 'foot', 'archer', 'grenadier', 'shield', 'skirmisher', 'cannon', 'mortar'];   // ADDENDUM 30: + shield / skirmisher / mortar
+  // ADDENDUM 30: the three new troops are real-time units — they join the shop / the auto-reinforcement rotation only in a real-time
+  // battle, and never auto-spawn by default (a tactical choice the player or the AI turns on), so the classic turn game is untouched.
+  var RT_TYPES = ['shield', 'skirmisher', 'mortar'];
+  function classicType(t) { return RT_TYPES.indexOf(t) < 0; }
+  var KINDS = ['horse', 'foot', 'archer', 'grenadier', 'shield', 'skirmisher', 'cannon', 'mortar', 'gunner'];  // every unit type on the field
   var PAYS = ['gold', 'elixir'];
   var WHYS = ['turn', 'over', 'unit', 'fresh', 'fired', 'carrying', 'acted', 'target', 'reload', 'moved', 'range', 'gold', 'elixir',
     'cap', 'cannonCap', 'crew', 'anchored', 'budget', 'input', 'phase', 'zone', 'taken', 'unknown', 'hand', 'pay', 'typeCap',
@@ -189,7 +193,7 @@
     'income', 'spawn', 'dropGroup', 'auto', 'merge', 'general', 'release', 'areaStart', 'areaCapturing', 'areaStop', 'areaCapture'];
   var DEPLOY_KINDS = { place: 1, unplace: 1, autoDeploy: 1, begin: 1 };
   var CANNON_STATES = ['ready', 'silenced'];                    // one gunner per cannon: ready (gunner alive) or silenced
-  var LETTER = { foot: 'F', horse: 'H', archer: 'A', grenadier: 'GR', cannon: 'CN', gunner: 'G' };
+  var LETTER = { foot: 'F', horse: 'H', archer: 'A', grenadier: 'GR', cannon: 'CN', gunner: 'G', shield: 'SH', skirmisher: 'SK', mortar: 'MO' };
 
   function other(s) { return s === 'p1' ? 'p2' : 'p1'; }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -218,11 +222,11 @@
   /** figures a unit stands for: 1 while it has HP (every type but the cannon, which is a gun: 0) */
   function men(u) {
     if (!u) return 0;
-    if (u.type === 'cannon') return 0;
+    if (u.type === 'cannon' || u.type === 'mortar') return 0;
     return u.hp > 0 ? 1 : 0;
   }
   /** mobile = can take move / attack orders, carry gold, join attacks (not cannons, not gunners) */
-  function mobile(u) { return u.type !== 'cannon' && u.type !== 'gunner'; }
+  function mobile(u) { return u.type !== 'cannon' && u.type !== 'gunner' && u.type !== 'mortar'; }
   function capacity(u) {
     var C = K().CARRY;
     if (!alive(u)) return 0;
@@ -231,7 +235,7 @@
     return 0;
   }
   /** infantry figures (the spear wall counts them): foot, archer, gunner, grenadier — 1 each while alive */
-  function footMen(u) { return (u.type === 'foot' || u.type === 'archer' || u.type === 'cart' || u.type === 'gunner' || u.type === 'grenadier') && u.hp > 0 ? 1 : 0; }
+  function footMen(u) { return (u.type === 'foot' || u.type === 'archer' || u.type === 'cart' || u.type === 'gunner' || u.type === 'grenadier' || u.type === 'shield') && u.hp > 0 ? 1 : 0; }
   /** fight power of a unit (not scaled by its HP): rider 2 in the open (open = true), else 1; grenadier POWER.grenadier
    *  everywhere; foot / archer / gunner 1; cannons 0 */
   function power(u, open) {
@@ -241,13 +245,15 @@
     if (u.type === 'archer') return P.archer != null ? P.archer : 1;
     if (u.type === 'gunner') return P.gunner;
     if (u.type === 'grenadier') return P.grenadier != null ? P.grenadier : 2;
+    if (u.type === 'shield') return P.shield != null ? P.shield : 1;          // ADDENDUM 30: a soft front-wall melee (foot-tier)
+    if (u.type === 'skirmisher') return P.skirmisher != null ? P.skirmisher : 1.5;   // ADDENDUM 30: a rider-tier glass flanker
     if (u.type === 'cart') return P.cart != null ? P.cart : P.crew;
     if (u.type === 'horse') return open ? P.rider : P.riderBlocked;
     return 0;
   }
   /** is this a ranged weapon unit (cannon or archer)? */
-  function weapon(u) { return u && (u.type === 'cannon' || u.type === 'archer'); }
-  function weaponKnob(u) { return u.type === 'archer' ? K().ARCHER : K().CANNON; }
+  function weapon(u) { return u && (u.type === 'cannon' || u.type === 'archer' || u.type === 'mortar'); }
+  function weaponKnob(u) { return u.type === 'archer' ? K().ARCHER : u.type === 'mortar' ? K().MORTAR : K().CANNON; }
   /** the hp a fresh unit of this type starts with (for the wounded flag) */
   function startHp(type) { return hpMax(type); }
   /** rank from wins, reusing the earlier modes' chevron thresholds (COMBAT_V2.rankXp: total wins for rank r = floor((r+1)²/4)):
@@ -271,8 +277,8 @@
     c.gunners.forEach(function (g) { var u = g ? unit(rs, g) : null; if (u) out.push(u); });
     return out;
   }
-  /** a cannon fires while at least one of its gunners lives */
-  function crewed(rs, c) { return gunnersOf(rs, c).length > 0; }
+  /** a cannon fires while at least one of its gunners lives; the mortar is self-crewed (always ready) */
+  function crewed(rs, c) { return (c && c.type === 'mortar') || gunnersOf(rs, c).length > 0; }
   /** crew state (addendum B): 'ready' = full crew (moves + fires), 'anchored' = some crew lost (fires, cannot move),
    *  'silenced' = no crew (neither); null for a non-cannon */
   function cannonState(rs, c) {
@@ -365,7 +371,7 @@
   }
   function blankStats() {
     return { fights: 0, won: 0, lost: 0, clashes: 0, kills: 0, losses: 0, shots: 0, hits: 0, cannonKills: 0, guardsKilled: 0,
-      guardsByCannon: 0, goldBanked: 0, firstGoldRound: null, buys: { foot: 0, horse: 0, archer: 0, grenadier: 0, cannon: 0 }, firstBuyRound: null,
+      guardsByCannon: 0, goldBanked: 0, firstGoldRound: null, buys: { foot: 0, horse: 0, archer: 0, grenadier: 0, cannon: 0, shield: 0, skirmisher: 0, mortar: 0 }, firstBuyRound: null,
       captures: { island: 0 }, cannonsWrecked: 0, campHits: 0, heroes: {},
       // extras for the sim / results: damage dealt by cannon vs by melee (hp, guards, camp), gold spent, first loot-funded buy,
       // kill bounty earned, elixir buys, re-crews
@@ -396,6 +402,9 @@
     else if (u.type === 'grenadier') u.art = artPick(rs, u.side, A.grenadier ? 'grenadier' : 'foot');
     else if (u.type === 'gunner') u.art = artPick(rs, u.side, 'gunner');
     else if (u.type === 'horse') { u.art = artPick(rs, u.side, 'rider'); u.mount = A.mount; }
+    else if (u.type === 'shield') u.art = artPick(rs, u.side, A.shield ? 'shield' : 'foot');          // ADDENDUM 30
+    else if (u.type === 'skirmisher') u.art = artPick(rs, u.side, A.skirmisher ? 'skirmisher' : 'foot'); // ADDENDUM 30
+    else if (u.type === 'mortar') u.art = A.mortar || A.cannon;                                        // ADDENDUM 30
     else if (u.type === 'cannon') u.art = A.cannon;
     else if (u.type === 'cart') {
       // 4 different infantry faces ride in each cart (the next cart starts 2 faces further along the list)
@@ -449,7 +458,10 @@
       flank: cfg.flank === false ? null : blankFlank(), fullT: { p1: null, p2: null }, elixirMul: 1,
       // ADDENDUM 27 STAGE B: the Ставка + two cannon towers per side (real time only; see the structures section) and the
       // overtime state (null, then { n: 1 | 2, mul, startT, endT })
-      structs: mkStructs(), ot: null
+      structs: mkStructs(), ot: null,
+      // ADDENDUM 30 anti-blob: a per-side warn flag the engine sets each tick when ≥6 own mobile figures bunch within CLUMP.r of
+      // each other AND inside an enemy cannon / mortar's range (the UI shows a «свалка» bubble; the engine only sets it)
+      clump: { p1: false, p2: false }
     };
     // ADDENDUM 29 V9 (cfg.v9, default TREASURE_V8.V9.on; the rules run in real time only — v9on(rs))
     rs.v9 = cfg.v9 !== undefined ? !!cfg.v9 : !!(X.V9 && X.V9.on);
@@ -827,7 +839,7 @@
     if (!u || !onField(u) || fresh(rs, u) || u.type === 'gunner') return false;
     var t = normTarget(u, target), T = parseTarget(rs, t);
     if (!T) return false;
-    if (u.type === 'cannon') return crewed(rs, u) && fireTargetOk(rs, u.side, T, u);
+    if (u.type === 'cannon' || u.type === 'mortar') return crewed(rs, u) && fireTargetOk(rs, u.side, T, u);
     if (T.kind === 'unit' && !visible(rs, u.side, T.unit)) return false;   // V9 fog: an unseen figure cannot be named
     return attackTargetOk(rs, u.side, T);
   }
@@ -1080,7 +1092,10 @@
     act.forEach(function (u) { cx += u.x; cy += u.y; });
     cx /= act.length; cy /= act.length;
     var side = act[0].side;
-    return act.map(function (u) { return { id: u.id, to: pushOut(rs, side, clampDest(pt(to.x + u.x - cx, to.y + u.y - cy))) }; });
+    // ADDENDUM 30: a dropped group (all members of one group) spreads WIDER (formation radius × V9.dropSpread) so a reinforcement
+    // line fans out instead of stacking single-file; an ad-hoc selection keeps the tight 1:1 offsets.
+    var g0 = act[0].group, spread = (act.length > 1 && g0 && act.every(function (u) { return u.group === g0; })) ? ((V9K() || {}).dropSpread || 1) : 1;
+    return act.map(function (u) { return { id: u.id, to: pushOut(rs, side, clampDest(pt(to.x + (u.x - cx) * spread, to.y + (u.y - cy) * spread))) }; });
   }
   /** the lead of an attack order: mobile, not carrying, highest open power, ties lower uid */
   function leadOf(us) {
@@ -1167,7 +1182,7 @@
   /** accuracy(weapon 'cannon' | 'archer', d, q) → { curve, p0 }: the curve % at d and the % after the release factor (unclamped,
    *  no mods): p0 = curve × lerp(AIM.mul, q) + lerp(AIM.add, q) */
   function accuracy(weap, d, q) {
-    var X = weap === 'archer' ? K().ARCHER : K().CANNON, A = K().AIM || {};
+    var X = weap === 'archer' ? K().ARCHER : weap === 'mortar' ? K().MORTAR : K().CANNON, A = K().AIM || {};
     q = qOf(q);
     var c = curveAt(X.CURVE, d);
     return { curve: c, q: q, p0: c * lerp(A.mul, q, 1) + lerp(A.add, q, 0) };
@@ -1207,13 +1222,13 @@
     var c = unit(rs, cid);
     var T = typeof target === 'string' ? parseTarget(rs, target) : target;
     if (!c || !T) return { d: 0, base: 0, mods: 0, p: 0, inRange: false, blocked: null };
-    var X = weaponKnob(c), isArcher = c.type === 'archer', F = K().FORTS || {};
+    var X = weaponKnob(c), isArcher = c.type === 'archer', isMortar = c.type === 'mortar', plain = isArcher || isMortar, F = K().FORTS || {};
     var side = c.side, tp = targetPoint(rs, side, T), d = dist(c, tp);
-    var acc = accuracy(isArcher ? 'archer' : 'cannon', d, q);
+    var acc = accuracy(isArcher ? 'archer' : isMortar ? 'mortar' : 'cannon', d, q);
     var base = Math.round(acc.p0), mods = 0;
     var cover = false, sheltered = false;
-    // archer: a plain ranged strike — no cover / cart / guard / fort maths
-    if (!isArcher) {
+    // archer / mortar (arc): a plain lobbed strike — no cover / cart / guard / fort line-of-sight maths (the shot flies over)
+    if (!plain) {
       var tIsl = T.kind === 'unit' ? islandAt(rs, T.unit) : null;
       if (T.kind === 'gate' && !T.island.rubble) cover = true;
       else if (tIsl && !tIsl.rubble) { cover = true; sheltered = true; }
@@ -1226,8 +1241,8 @@
     // ADDENDUM 19: a side whose General fell shoots worse (MORALE.shot percentage points, still floored at the weapon's min)
     var morale = moraleShot(rs, side);
     mods += morale;
-    var blk = isArcher ? null : shotBlocker(rs, c, T, tp);
-    return { d: d, curve: Math.round(acc.curve), q: acc.q, base: base, mods: mods, p: blk ? 0 : clampP(X, base + mods), inRange: d <= X.range,
+    var blk = plain ? null : shotBlocker(rs, c, T, tp);
+    return { d: d, curve: Math.round(acc.curve), q: acc.q, base: base, mods: mods, p: blk ? 0 : clampP(X, base + mods), inRange: d <= X.range && d >= (X.minRange || 0),
       blocked: blk ? blk.id : null, cover: cover, sheltered: sheltered, morale: morale,
       cart: !isArcher && T.kind === 'unit' && T.unit.type === 'cart' };
   }
@@ -1303,11 +1318,11 @@
     if (best) wearFort(rs, best, att.side, 1, att.id, out);
   }
   /** HP points a hit of weapon `by` takes from unit u (cannon damage reduced to FORTS.shelter % inside a standing fort) */
-  function shotDmg(rs, by, u) {
+  function shotDmg(rs, by, u, src) {
     var pts = dmgPts(by, u.type);
     if (by === 'cannon') {
-      // real time: CANNON.dmgRt overrides DAMAGE.cannon % for the figures it lists (V2 tuning)
-      var DR = rs.rt && (K().CANNON || {}).dmgRt;
+      // real time: CANNON.dmgRt (or MORTAR.dmgRt for a mortar / lobbed blast) overrides DAMAGE.cannon % for the figures it lists
+      var DR = rs.rt && ((src === 'mortar' ? (K().MORTAR || {}).dmgRt : null) || (K().CANNON || {}).dmgRt);
       if (DR && DR[u.type] != null) pts = Math.max(1, Math.round(hpMax(u.type) * DR[u.type] / 100));
       var isl = islandAt(rs, u), F = K().FORTS || {};
       if (isl && !isl.rubble && F.shelter != null) pts = Math.max(1, Math.round(pts * F.shelter / 100));
@@ -1362,7 +1377,7 @@
       T = { kind: 'unit', unit: holders(rs, isl, isl.owner)[0] };
     }
     var u = T.unit;
-    var before2 = u.hp, dmg = shotDmg(rs, by, u);
+    var before2 = u.hp, dmg = shotDmg(rs, by, u, c.type);
     u.hp = Math.max(0, u.hp - dmg);
     st[hpKeyS] += before2 - u.hp;
     var lost = u.hp <= 0 ? 1 : 0;
@@ -1371,20 +1386,24 @@
       sheltered: dmg < dmgPts(by, u.type) });
     var at = pt(u.x, u.y), uid0 = u.id;
     if (u.hp <= 0) killUnit(rs, u, side, cid, out);
-    if (by === 'cannon') splash(rs, side, c, at, uid0, out);
+    if (by === 'cannon') splash(rs, side, c, at, uid0, out, c.type === 'mortar' ? (K().MORTAR || {}).splash : (K().CANNON || {}).splash, c.type);
   }
-  /** design21 V2 canister splash (CANNON.splash { r, pct }): a ball that hits a figure also hits every OTHER enemy figure within r
-   *  of it for pct % of the HP a hit would take from that figure (at least 1 point); events damage { splash: true } */
-  function splash(rs, side, c, at, exceptId, out) {
-    var SP = (K().CANNON || {}).splash;
+  /** ADDENDUM 30 AoE splash (SP { r, pct, edge }): a blast that also hits every OTHER enemy figure within r of the point for
+   *  pct % of the HP a hit would take from that figure, scaled by a LINEAR distance falloff (full at the centre → SP.edge × pct at
+   *  the edge r; edge absent = no falloff). src = the blast's source type (cannon / mortar / grenadier) for its dmgRt. Events
+   *  damage { splash: true }. Used by cannon canister, the mortar shell and the grenadier's lobbed melee burst. */
+  function splash(rs, side, c, at, exceptId, out, SP, src) {
+    SP = SP || (K().CANNON || {}).splash;
     if (!SP || !(SP.r > 0) || !(SP.pct > 0)) return;
     var st = rs.stats[side], hit = rs.units.filter(function (v) { return v.side !== side && v.id !== exceptId && onField(v) && dist(v, at) <= SP.r; });
     if (!hit.length) return;
-    // one summary event for the UI's canister burst, then a damage event { splash: true } per figure hit
-    ev(rs, out, { t: 'splash', side: side, cannon: c.id, at: { x: at.x, y: at.y }, r: SP.r, ids: hit.map(function (v) { return v.id; }) });
+    // one summary event for the UI's burst ring, then a damage event { splash: true } per figure hit
+    ev(rs, out, { t: 'splash', side: side, cannon: c.id, at: { x: at.x, y: at.y }, r: SP.r, pct: SP.pct, edge: SP.edge != null ? SP.edge : 1, src: src || c.type, ids: hit.map(function (v) { return v.id; }) });
     hit.forEach(function (v) {
       if (!unit(rs, v.id)) return;
-      var b = v.hp, d = Math.max(1, Math.round(shotDmg(rs, 'cannon', v) * SP.pct / 100));
+      // linear distance falloff: factor 1 at the centre, SP.edge at distance r (edge absent → flat)
+      var fo = SP.edge != null ? SP.edge + (1 - SP.edge) * Math.max(0, 1 - dist(v, at) / SP.r) : 1;
+      var b = v.hp, d = Math.max(1, Math.round(shotDmg(rs, 'cannon', v, src) * SP.pct / 100 * fo));
       v.hp = Math.max(0, v.hp - d);
       st.hpCannon += b - v.hp;
       var lost = v.hp <= 0 ? 1 : 0;
@@ -1682,6 +1701,14 @@
     if (P.main.type === 'grenadier') return K().RIDER_VS_GRENADIER || 0;
     return (P.main.type === 'foot' || P.main.type === 'archer') ? (K().RIDER_VS_FOOT || 0) : 0;
   }
+  /** ADDENDUM 30: a skirmisher leading a melee adds SKIRMISHER.vsEdge to its d20 total when the main defender is a tank / gun
+   *  (SKIRMISHER.vs = shield / cannon / mortar / gunner) — it flanks the slow heavies */
+  function skirmEdge(att, P) {
+    if (!att || att.type !== 'skirmisher') return 0;
+    var S = K().SKIRMISHER || {}, vs = S.vs || [];
+    var mt = P.mainKind === 'cannon' ? 'cannon' : (P.main && P.main.type);
+    return mt && vs.indexOf(mt) >= 0 ? (S.vsEdge || 0) : 0;
+  }
   function preview(rs, attackerId, target) {
     var att = unit(rs, attackerId), T = parseTarget(rs, target);
     if (!att || !T || !mobile(att) || !attackTargetOk(rs, att.side, T)) return null;
@@ -1820,7 +1847,7 @@
     var f = forces(rs, att, T, P);
     // ADDENDUM 19 morale: a side whose General fell adds MORALE.fight to its d20 total (in the totals below, attack or defence)
     var mA = moraleFight(rs, side), mD = P.mainKind === 'guards' ? 0 : moraleFight(rs, P.foe);
-    var rvf = riderEdge(att, P, f.open, f.spear), aB = f.bA + rvf + mA;
+    var rvf = riderEdge(att, P, f.open, f.spear), ske = skirmEdge(att, P), aB = f.bA + rvf + ske + mA;
     P.joinA.forEach(function (u) { u.acted = true; });
     P.joinD.forEach(function (u) { u.helped = true; });
     if (rs.rt) {
@@ -1855,12 +1882,12 @@
     else dRows.push(row(P.main, power(P.main, false)));
     P.joinD.forEach(function (u) { dRows.push(row(u, power(u, false))); });
     var sides = {
-      att: { side: side, main: att.id, units: aRows, raw: f.rawA, F: f.Fa, cap: f.cap, bonus: f.bA, riderBonus: rvf, morale: mA, terrain: 0, roll: a, total: a + aB },
+      att: { side: side, main: att.id, units: aRows, raw: f.rawA, F: f.Fa, cap: f.cap, bonus: f.bA, riderBonus: rvf, skirmBonus: ske, morale: mA, terrain: 0, roll: a, total: a + aB },
       def: { side: defSide, main: defId, units: dRows, raw: f.rawD, F: f.Fd, cap: f.cap, bonus: f.bD, morale: mD, terrain: P.terrain, roll: d, total: d + bDt }
     };
     var fe = ev(rs, out, { t: 'fight', id: fid, att: att.id, def: defId, attSide: side, defSide: defSide, target: target,
       joinA: P.joinA.map(function (u) { return u.id; }), joinD: P.joinD.map(function (u) { return u.id; }), Fa: f.Fa, Fd: f.Fd, bA: f.bA,
-      bD: f.bD, riderBonus: rvf, moraleA: mA, moraleD: mD, terrain: P.terrain, spear: f.spear, faces: [a, d], totals: { att: a + aB, def: d + bDt }, res: res, winner: winner, m: m,
+      bD: f.bD, riderBonus: rvf, skirmBonus: ske, moraleA: mA, moraleD: mD, terrain: P.terrain, spear: f.spear, faces: [a, d], totals: { att: a + aB, def: d + bDt }, res: res, winner: winner, m: m,
       result: winner || 'clash', hitsAtt: hitsAtt, hitsDef: hitsDef, p: pw, men: totalMen, sides: sides,
       big: rs.fightN === 1 || (T.kind === 'gate' && T.island.id === 'big') || T.kind === 'camp' || totalMen >= 8,
       killedAtt: [], killedDef: [], defWiped: false, wrecked: false });
@@ -1878,6 +1905,10 @@
     var ra = applyHits(rs, side, P, true, att, hitsAtt, att, out);
     fe.killedDef = rd.killed; fe.killedAtt = ra.killed; fe.defWiped = rd.mainWiped; fe.wrecked = rd.wrecked;
     if (fe.big === false && (rd.killed.length || ra.killed.length)) fe.big = true;
+    // ADDENDUM 30: the grenadier's lobbed anti-swarm burst — on a landed melee blow it splashes GRENADIER.splash around the
+    // defender, felling the clustered figures beside it (falloff). The main defender is excluded (it took the direct hit).
+    if (winner === 'att' && att.type === 'grenadier' && (K().GRENADIER || {}).splash && mainUnit && P.mainKind === 'unit')
+      splash(rs, side, att, pt(mainUnit.x, mainUnit.y), mainUnit.id, out, (K().GRENADIER || {}).splash, 'grenadier');
     var attAlive = !!unit(rs, att.id);
     // the losing main retreats (not guards, not the Camp, not inside an island)
     if (winner === 'def' && attAlive) retreat(rs, att, out);
@@ -2100,7 +2131,7 @@
   function orderLive(rs, u) {
     var T = parseTarget(rs, u.order.target);
     if (!T) return false;
-    if (u.type === 'cannon') return crewed(rs, u) && fireTargetOk(rs, u.side, T, u);
+    if (u.type === 'cannon' || u.type === 'mortar') return crewed(rs, u) && fireTargetOk(rs, u.side, T, u);
     return attackTargetOk(rs, u.side, T);
   }
   /** does unit u's attack order mean shooting (an archer at a unit, a cannon at anything it may fire at)? */
@@ -2965,11 +2996,31 @@
     var order = RNG().hash32((rs.diceSeed ^ 0x51DE) >>> 0, rs.stepN, 7) & 1 ? ['p1', 'p2'] : ['p2', 'p1'];
     for (var i = 0; i < 2 && !rs.over; i++) resolveSide(rs, order[i], out);
     if (!rs.over) updateCaptures(rs, out);
+    if (!rs.over) clumpStep(rs);                          // ADDENDUM 30: set the per-side anti-blob warn flag for this tick
     if (!rs.over && V9) updateAreas(rs, out);            // V9: the village / rice field capture timers
     rs.cmd = [];
     if (!rs.over) wipeCheck(rs, out);
     if (!rs.over && structOn(rs)) overtimeStep(rs, out);
     if (!rs.over && rs.t >= T.capMs) decidePoints(rs, 'limit', out);
+  }
+  /** ADDENDUM 30: set rs.clump[side] — true when ≥ CLUMP.n own mobile figures bunch within CLUMP.r of one of them AND that figure
+   *  is inside an enemy cannon / mortar's range (an AoE deathtrap). A per-tick warn flag the UI reads; no effect on the sim logic. */
+  function clumpStep(rs) {
+    if (!rs.clump) rs.clump = { p1: false, p2: false };
+    var CL = K().CLUMP || { r: 70, n: 6 }, r = CL.r || 70, n = CL.n || 6;
+    var guns = rs.units.filter(function (u) { return (u.type === 'cannon' || u.type === 'mortar') && onField(u) && crewed(rs, u); });
+    SIDES.forEach(function (side) {
+      var foeGuns = guns.filter(function (g) { return g.side !== side; });
+      var mob = rs.units.filter(function (u) { return u.side === side && onField(u) && mobile(u) && u.hp > 0; });
+      var flag = false;
+      for (var i = 0; i < mob.length && !flag; i++) {
+        var p = mob[i], c = 0;
+        for (var j = 0; j < mob.length; j++) if (dist(mob[j], p) <= r) c++;
+        if (c < n) continue;
+        for (var g = 0; g < foeGuns.length; g++) if (dist(p, foeGuns[g]) <= (weaponKnob(foeGuns[g]).range || 0)) { flag = true; break; }
+      }
+      rs.clump[side] = flag;
+    });
   }
   /** step(rs, ms) → events: apply(rs, { kind: 'tick', ms }) */
   function stepApi(rs, ms) { return apply(rs, { kind: 'tick', ms: ms == null ? TM().stepMs : ms }).events; }
@@ -3007,7 +3058,7 @@
     // 2. moves, uid order (AUTO.wave: lanes whose idle units gathered at the rally line are released first)
     updateWaves(rs, side, out);
     rs.units.slice().forEach(function (u) {
-      if (u.side !== side || !unit(rs, u.id) || !onField(u) || u.type === 'gunner') return;
+      if (u.side !== side || !unit(rs, u.id) || !onField(u) || u.type === 'gunner' || u.type === 'mortar') return;   // ADDENDUM 30: a mortar never moves
       if (weapon(u) && firedNow(rs, u)) return;                      // it fired: no walk this turn / step
       // a target felled by this turn's fire: the order clears and the unit marches on
       if (u.order && u.order.kind === 'attack' && !orderLive(rs, u)) { u.order = null; ev(rs, out, { t: 'order', id: u.id, order: null }); }
@@ -3520,7 +3571,8 @@
     var V = V9K(), st = (V.res || {}).start || {};
     rs.res = { p1: { gold: st.gold || 0 }, p2: { gold: st.gold || 0 } };
     rs.inc = { p1: mkRes(), p2: mkRes() };
-    rs.spawnAuto = {}; SIDES.forEach(function (s) { rs.spawnAuto[s] = {}; TYPES.forEach(function (t) { rs.spawnAuto[s][t] = !!rs.auto; }); });
+    // ADDENDUM 30: the classic troops reinforce automatically; the three new real-time troops start paused (a tactical opt-in).
+    rs.spawnAuto = {}; SIDES.forEach(function (s) { rs.spawnAuto[s] = {}; TYPES.forEach(function (t) { rs.spawnAuto[s][t] = !!rs.auto && classicType(t); }); });
     rs.spawn = { p1: {}, p2: {} };
     rs.groups = { p1: {}, p2: {} };
     rs.autoLast = { p1: {}, p2: {} };
@@ -3663,7 +3715,14 @@
   /** where a type's reinforcements appear: rs.spawn[side][type], else the centre of the zone's front row */
   function spawnBase(rs, side, type) {
     var sp = rs.spawn && rs.spawn[side] && rs.spawn[side][type];
-    return sp ? pt(sp.x, sp.y) : pt((K().LANES || {}).C || 300, my(side, (V9K() || {}).spawnY || 175));
+    if (!sp) return pt((K().LANES || {}).C || 300, my(side, (V9K() || {}).spawnY || 175));
+    // ADDENDUM 30: a type may hold up to V9.lanesMax spawn lanes; reinforcements round-robin them (rr advances per spawn). The
+    // single {x,y} is kept for the UI (the latest / primary lane); lanes[] carries the extra lanes.
+    if (sp.lanes && sp.lanes.length > 1) {
+      var i = (sp.rr || 0) % sp.lanes.length; sp.rr = (sp.rr || 0) + 1;
+      return pt(sp.lanes[i][0], sp.lanes[i][1]);
+    }
+    return pt(sp.x, sp.y);
   }
   /** the type resource `res` buys next for `side`: round-robin among its enabled, uncapped types (cost order) after the last one */
   function queueOf(rs, side, res) {
@@ -3676,17 +3735,24 @@
   /** at most one purchase per side per step: the elixir's next regular type when affordable, else the gold's next special when
    *  affordable, else (elixir short) the gold pays the next regular at V9.gold.pay — only with no special to save for (all
    *  paused / capped) or gold at V9.gold.extraAt */
+  /** one auto-purchase for a side (ADDENDUM 30: factored out so the cadence can fire several a step): the elixir's next regular
+   *  when affordable, else the gold's next special, else (elixir short) the gold pays an extra regular. Returns true if it spawned. */
+  function oneSpawn(rs, side, out) {
+    var GK = (V9K() || {}).gold || {};
+    var t = queueOf(rs, side, 'elixir'), c = t && costOf(t);
+    if (c && bal(rs, side, 'elixir') + 1e-9 >= c.n) return !!spawnUnit(rs, side, t, out, c);
+    var sp = queueOf(rs, side, 'gold'), cs = sp && costOf(sp), g = bal(rs, side, 'gold');
+    if (cs && g + 1e-9 >= cs.n) return !!spawnUnit(rs, side, sp, out, cs);
+    var gp = t && goldPay(t);
+    if (gp && g + 1e-9 >= gp && (!sp || (GK.extraAt > 0 && g + 1e-9 >= GK.extraAt))) return !!spawnUnit(rs, side, t, out, { res: 'gold', n: gp, extra: true });
+    return false;
+  }
   function autoSpawns(rs, out) {
     if (!rs.spawnAuto || rs.over) return;
-    var GK = (V9K() || {}).gold || {};
-    SIDES.forEach(function (side) {
-      var t = queueOf(rs, side, 'elixir'), c = t && costOf(t);
-      if (c && bal(rs, side, 'elixir') + 1e-9 >= c.n) { spawnUnit(rs, side, t, out, c); return; }
-      var sp = queueOf(rs, side, 'gold'), cs = sp && costOf(sp), g = bal(rs, side, 'gold');
-      if (cs && g + 1e-9 >= cs.n) { spawnUnit(rs, side, sp, out, cs); return; }
-      var gp = t && goldPay(t);
-      if (gp && g + 1e-9 >= gp && (!sp || (GK.extraAt > 0 && g + 1e-9 >= GK.extraAt))) spawnUnit(rs, side, t, out, { res: 'gold', n: gp, extra: true });
-    });
+    // ADDENDUM 30: a faster reinforcement cadence — up to V9.spawnPerStep purchases per side per step (default 2), so a wave
+    // feels ~1.6× faster (each still at its own resource cost; the zone / caps still bound it, a full zone waits)
+    var per = ((V9K() || {}).spawnPerStep != null) ? V9K().spawnPerStep : 2;
+    SIDES.forEach(function (side) { for (var i = 0; i < per && !rs.over; i++) if (!oneSpawn(rs, side, out)) break; });
   }
   /** buy `type` for `side` at `pay` ({ res, n }; default its COST) and set it on its spawn cell — a squad type (SQUAD) brings
    *  its other figures on the nearest free cells, a cannon its gunner; null when the zone is full (nothing paid) */
@@ -3788,9 +3854,16 @@
     var D = DP(), zh = D.rows * D.cell, W = K().FIELD.w;
     var c0 = snapCell(side, clamp(to.x, 0, W), my(side, clamp(my(side, to.y), 0, zh)));
     if (!rs.spawn) rs.spawn = { p1: {}, p2: {} };
-    if (c0) rs.spawn[side][type] = { x: c0.x, y: c0.y };
+    if (c0) {
+      // ADDENDUM 30: up to V9.lanesMax spawn lanes per type — a second drop of a type ADDS a lane (round-robin), a later one past
+      // the cap replaces the oldest. The {x,y} stays the latest (primary) lane so the UI keeps reading rs.spawn[side][type].x/y.
+      var max = (V9K() || {}).lanesMax || 1, prev = rs.spawn[side][type], lanes = (prev && prev.lanes) ? prev.lanes.slice() : [];
+      if (!lanes.some(function (l) { return l[0] === c0.x && l[1] === c0.y; })) lanes.push([c0.x, c0.y]);
+      if (lanes.length > max) lanes = lanes.slice(lanes.length - max);
+      rs.spawn[side][type] = { x: c0.x, y: c0.y, lanes: lanes, rr: prev && prev.rr ? prev.rr : 0 };
+    }
     var sp = rs.spawn[side][type] || to;
-    ev(rs, out, { t: 'dropGroup', side: side, type: type, x: sp.x, y: sp.y, ids: ids, group: gid });
+    ev(rs, out, { t: 'dropGroup', side: side, type: type, x: sp.x, y: sp.y, lanes: sp.lanes || [[sp.x, sp.y]], ids: ids, group: gid });
   }
   // ---- control: auto toggle, merge, release
   function v9Why(rs, input) {
@@ -4173,7 +4246,7 @@
     return buyWhy(rs, side, type, payOf(rs, pay)); }
   /** shop rows: { unit, price (gold), priceElixir, why (gold buy), whyElixir } — why null = buyable now */
   function shop(rs, side) {
-    return TYPES.map(function (t) {
+    return TYPES.filter(function (t) { return rs.rt || classicType(t); }).map(function (t) {   // ADDENDUM 30: new troops only in a real-time shop
       return { unit: t, price: K().PRICE[t], priceElixir: K().PRICE_ELIXIR[t], why: canBuy(rs, side, t, 'gold'), whyElixir: canBuy(rs, side, t, 'elixir'),
         n: squadN(rs, t) };    // design21 V2: figures per buy (the «Пехота ×2» squad card)
     });

@@ -19,7 +19,7 @@ const SIM = path.join(__dirname, '..', 'tools', 'treasure-sim.js');
 
 // ---------------------------------------------------------------- params
 test('ADDENDUM 20 knobs: every number is a named TREASURE_V8 param', () => {
-  assert.deepEqual(X.HP, { foot: 100, archer: 100, rider: 100, grenadier: 100, gunner: 100, cannon: 100, camp: 100, cart: 100 });
+  assert.deepEqual(X.HP, { foot: 100, archer: 100, rider: 100, grenadier: 100, gunner: 100, cannon: 100, camp: 100, cart: 100, shield: 220, mortar: 70, skirmisher: 60 });
   ['melee', 'cannon', 'archer'].forEach(w => ['foot', 'archer', 'gunner', 'horse', 'grenadier', 'cannon', 'general', 'cart'].forEach(t =>
     assert.equal(typeof X.DAMAGE[w][t], 'number', 'DAMAGE.' + w + '.' + t)));
   assert.ok(Array.isArray(X.CANNON.CURVE) && X.CANNON.CURVE.length >= 4);

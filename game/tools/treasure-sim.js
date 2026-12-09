@@ -87,7 +87,27 @@ function onlyBuyer(types) {
     return out.concat(AIT.plan(sim, side, 'veteran').filter(x => x.kind !== 'buy'));
   };
 }
+/** ADDENDUM 30: a V9 auto-reinforcement toggler — each plan it flips rs.spawnAuto so only the given `on` types reinforce (only
+ *  diffs are pushed, so no churn / rejects). A genuinely naive bot: it buys nothing by hand, picks no counters, sends no orders —
+ *  its one lever is WHICH troop types auto-spawn; the engine's default «Атаковать» + auto-march pushes them forward. */
+function toggler(onTypes) {
+  const want = {}; onTypes.forEach(t => { want[t] = true; });
+  return function (rs, side) {
+    const out = [];
+    if (!rs.spawnAuto || !rs.spawnAuto[side]) return out;
+    TR.TYPES.forEach(t => {
+      const on = !!want[t], cur = rs.spawnAuto[side][t] !== false;
+      if (on !== cur) out.push({ kind: 'auto', side: side, type: t, on: on });
+    });
+    return out;
+  };
+}
 function policy(name) {
+  // ADDENDUM 30 anti-blob proof bots (V9): a single-type spam and a naive "most soldiers" accumulator must lose to a mixed veteran
+  if (name === 'allFoot') return toggler(['foot']);
+  if (name === 'allHorse') return toggler(['horse']);
+  if (name === 'allArcher') return toggler(['archer']);
+  if (name === 'mostSoldiers') return toggler(['foot', 'horse', 'archer', 'shield', 'skirmisher']);   // bodies only, no AoE / specials
   if (name === 'footOnly') return onlyBuyer(['foot']);
   if (name === 'grenOnly') return onlyBuyer(['grenadier']);
   if (name === 'spam') return onlyBuyer(['cannon', 'archer']);
@@ -518,6 +538,30 @@ async function templates(n, level, jobs) {
   return { n, level, rate, games: g, pairs: pair };
 }
 
+/** ADDENDUM 30 anti-blob PROOF: a single-type spam (all foot / all horse / all archer) and a naive "most soldiers" accumulator
+ *  (bodies only — every cheap regular, no AoE / specials / counters) must each LOSE to a mixed veteran (< 40 % over both seats).
+ *  Mixed vs mixed (the veteran mirror) stays swingy (45–55). Proves numbers alone no longer decide. */
+async function spamProof(n, jobs) {
+  const bots = ['allFoot', 'allHorse', 'allArcher', 'mostSoldiers'], h = Math.max(2, Math.round(n / 2));
+  const list = [{ key: 'vv', n, p1: 'veteran', p2: 'veteran', base: 1, o: { deploy: true } }];
+  bots.forEach((b, i) => {
+    list.push({ key: b + '_a', n: h, p1: b, p2: 'veteran', base: 1 + i, o: { deploy: true } });
+    list.push({ key: b + '_b', n: h, p1: 'veteran', p2: b, base: 100 + i, o: { deploy: true } });
+  });
+  const P = await pairings(list, jobs);
+  const rows = bots.map(b => {
+    const win = both(P[b + '_a'], P[b + '_b']);   // the bot's win% over both seats vs the veteran
+    return { bot: b, winPct: win, pass: win < 40, target: '< 40 %' };
+  });
+  rows.push({ bot: 'veteran mirror (swingy)', winPct: P.vv.p1ShareDecisive, pass: P.vv.p1ShareDecisive >= 40 && P.vv.p1ShareDecisive <= 60, target: '40–60 %' });
+  // ADDENDUM 30 (QA): match-length distribution + how often a game runs to the 5:00 clock / into an overtime (the veteran mirror)
+  const vv = P.vv, CLK = D.TREASURE_V8.TIME.clockMs / 1000;
+  const matchLength = { medianS: vv.secs.median, maxS: vv.secs.max, reach5minPct: r1(100 - vv.structs.regularPct), otPct: vv.structs.otPct, ot2Pct: vv.structs.ot2Pct, hqPct: vv.structs.hqPct, firstStructS: vv.structs.firstS, ends: vv.ends };
+  const gold = { earnPerMatch: vv.v9 ? vv.v9.earn.gold : null, goldSpawns: vv.v9 ? vv.v9.goldSpawns : null, extraSpawns: vv.v9 ? vv.v9.extraSpawns : null, specialBuysMedian: vv.buys };
+  return { n, rows, matchLength, gold, cannonShare: vv.cannonShare, figuresMedian: vv.figuresOnField.median,
+    pass: rows.every(r => r.pass), rejects: Object.keys(P).reduce((s, k) => s + P[k].rejects, 0), seconds: null };
+}
+
 // ---------------------------------------------------------------- the ADDENDUM 20 FUN / COMPETITIVE report
 /** the owner's patterns, checked on the CURRENT knobs (no games needed) */
 function ownerPatterns() {
@@ -786,6 +830,7 @@ function cli() {
   if (a[0] === 'fixture') fixture();
   else if (a[0] === 'gates') gates(+(a[1] || 500), jobsArg).then(out);
   else if (a[0] === 'templates') templates(+(a[1] || 20), a[2] || 'veteran', jobsArg).then(out);
+  else if (a[0] === 'spam') spamProof(+(a[1] || 120), jobsArg).then(out);
   else if (a[0] === 'fun') fun(+(a[1] || 400), jobsArg).then(r => console.log(json ? JSON.stringify(r, null, 1) : printFun(r)));
   else if (a[0] === 'head') head(+(a[1] || 80), jobsArg).then(r => { r.rows.forEach(x => console.log(x.metric.padEnd(36) + String(x.value).padStart(6) + ' ± ' + String(x.pm).padEnd(5) + ' n=' + String(x.n).padEnd(4) + ' target ' + x.target)); console.log(JSON.stringify(r.extra)); console.log('seconds', r.seconds); });
   else if (a[0] === 'tune') tune(+(a[1] || 120), jobsArg).then(r => console.log(JSON.stringify(r)));
@@ -803,4 +848,4 @@ if (wt && !wt.isMainThread && wt.workerData && wt.workerData.specs) {
   wt.parentPort.postMessage(res);
 } else if (require.main === module) cli();
 
-module.exports = { play, sim, gates, tune, head, pairings, policy, templates, fun, logMatch, merge, loadParams, applyParams, aggregate, record, ownerPatterns };
+module.exports = { play, sim, gates, tune, head, pairings, policy, templates, fun, logMatch, merge, loadParams, applyParams, aggregate, record, ownerPatterns, spamProof };

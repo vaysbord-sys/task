@@ -24,6 +24,10 @@ const allOff = (rs, side) => BUY.forEach(t => ok(rs, { kind: 'auto', side, type:
 const zero = (rs, side) => { rs.res[side] = { gold: 0 }; rs.elixir[side] = 0; };
 const E = () => X.ELIXIR;
 const area = (rs, id) => TR.area(rs, id);
+// ADDENDUM 30: the one-process suite shares TREASURE_V8, so a knob pinned at module scope would leak into other files (e.g. the
+// golden replay, recorded at the default cadence). Scope V9.spawnPerStep per test instead: the per-step mechanism test counts one
+// purchase a step (the selection order, the caps, the extras); the faster cadence has its own test.
+const withPerStep = (n, fn) => { const was = K8().V9.spawnPerStep; K8().V9.spawnPerStep = n; try { return fn(); } finally { K8().V9.spawnPerStep = was; } };
 
 test('V9 knobs and the match state: resources, areas, spawn points, auto toggles (only in real time; cfg.v9 false = old rules)', () => {
   assert.equal(require('../js/data.js').data.TREASURE_V8.V9 !== undefined, true);
@@ -117,7 +121,7 @@ test('V9 income: a kill pays gold by the victim type (bounty event), a fort capt
   assert.ok(rs.stats.p1.earnBy.kill > 0 && rs.stats.p1.earnBy.capture > 0);
 });
 
-test('V9 reinforcements: a manual buy is refused (auto); elixir spawns the regulars (round-robin), gold the specials, then extras', () => {
+test('V9 reinforcements: a manual buy is refused (auto); elixir spawns the regulars (round-robin), gold the specials, then extras', () => withPerStep(1, () => {
   const rs = rt(4);
   assert.equal(why(rs, { kind: 'buy', side: 'p1', unit: 'foot', pay: 'elixir' }), 'auto');
   assert.equal(TR.canBuy(rs, 'p1', 'foot'), 'auto');
@@ -161,6 +165,21 @@ test('V9 reinforcements: a manual buy is refused (auto); elixir spawns the regul
   rs.res.p1.gold = 10; rs.elixir.p1 = 0;
   const x2 = tick(rs, 1).filter(e => e.t === 'spawn' && e.side === 'p1');
   assert.ok(x2.length === 1 && x2[0].extra === true && x2[0].res === 'gold', JSON.stringify(x2));
+}));
+
+test('ADDENDUM 30 cadence: up to V9.spawnPerStep purchases a side each step when affordable; the knob caps it', () => {
+  const rs = rt(4);
+  zero(rs, 'p1'); zero(rs, 'p2'); allOff(rs, 'p2');
+  only(rs, rs.units.filter(u => u.side === 'p2' || ['p1:F-L', 'p1:H-L'].includes(u.id)).map(u => u.id));   // room under CAPS.units
+  const was = K8().V9.spawnPerStep;
+  try {
+    K8().V9.spawnPerStep = 2; rs.elixir.p1 = 20;
+    const e2 = tick(rs, 1).filter(e => e.t === 'spawn' && e.side === 'p1');
+    assert.equal(e2.length, 2, 'two purchases in one step at spawnPerStep 2');
+    K8().V9.spawnPerStep = 1; rs.elixir.p1 = 20;
+    const e1 = tick(rs, 1).filter(e => e.t === 'spawn' && e.side === 'p1');
+    assert.equal(e1.length, 1, 'one purchase a step at spawnPerStep 1');
+  } finally { K8().V9.spawnPerStep = was; }
 });
 
 test('V9 reinforcements: the auto toggle stops a type; nextSpawn reports cost / have / pct / eta / why / gold; caps hold', () => {

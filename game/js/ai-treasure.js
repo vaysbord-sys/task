@@ -359,15 +359,25 @@
     // 1. counter toggles (veteran / warlord)
     if (level !== 'rookie' && rs.spawnAuto && !DBG.noToggle) {
       var CO = A.counter || {}, foeFoot = cnt(theirs, 'foot'), foeRiders = cnt(theirs, 'horse'), heavy = foeRiders + cnt(theirs, 'grenadier');
+      // ADDENDUM 30 new-type counters: shields/foot = a slow melee blob (mortar / cannon punish it); enemy guns + tanks invite a
+      // skirmisher flank; enemy skirmishers keep the archers up (archers kill skirmishers)
+      var foeShield = cnt(theirs, 'shield'), foeSkirm = cnt(theirs, 'skirmisher'), foeGuns = cnt(theirs, 'cannon') + cnt(theirs, 'mortar');
+      var foeBlob = foeFoot + foeShield;
       var want = {
         archer: !(CO.riders && foeRiders >= CO.riders && foeRiders > cnt(mine, 'archer')),
         horse: !(CO.foot && foeFoot >= CO.foot && foeRiders < 2),
-        cannon: !(CO.heavy && heavy >= CO.heavy && cnt(mine, 'cannon') >= (CO.cannons || 2))
+        cannon: !(CO.heavy && heavy >= CO.heavy && cnt(mine, 'cannon') >= (CO.cannons || 2)),
+        // shield = a cheap front wall, always worth keeping; skirmisher = a flanker, on when the foe fields guns / tanks to flank
+        shield: true,
+        skirmisher: foeGuns + foeShield >= (CO.guns || 1) || foeBlob >= (CO.blob || 6)
       };
       if (!want.archer && !want.horse) want.horse = true;          // never both mounted / ranged regulars off
+      if (CO.skirm && foeSkirm >= CO.skirm) want.archer = true;    // archers answer a skirmisher flood
       // the gold plan (hybrid economy): 'extra' = no specials, the gold pays extra regulars; 'cannon' / 'gren' = only that special
       var GM = DBG.gold || (A.gold || {})[level];
-      if (GM === 'extra') { want.grenadier = false; want.cannon = false; }
+      // mortar (a gold special, the dedicated anti-blob gun): on against a melee blob unless the gold is reserved for extras
+      want.mortar = GM !== 'extra' && foeBlob >= (CO.blob || 6);
+      if (GM === 'extra') { want.grenadier = false; want.cannon = false; want.mortar = false; }
       else if (GM === 'cannon') want.grenadier = false;
       else if (GM === 'gren') want.cannon = false;
       Object.keys(want).forEach(function (ty) { if ((rs.spawnAuto[side][ty] !== false) !== want[ty]) push({ kind: 'auto', type: ty, on: want[ty] }); });

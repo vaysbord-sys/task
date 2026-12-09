@@ -354,18 +354,20 @@
     // OWNER-FIX-2 ADDENDUM 20: GRENADIER ('grenadier') — heavy infantry: slower than foot (MOVE), fights like a rider (POWER 2 in
     // the open AND at a gate — no riderBlocked drop, no RIDER_VS_FOOT edge against it), tougher (DAMAGE % per hit below), a bit
     // pricier than foot (PRICE). Counts as infantry for the spear wall; carries CARRY.grenadier gold.
-    MOVE:    { horse: 190, foot: 140, archer: 140, grenadier: 110, cannon: 23, gunner: 0, cart: 220 },
-    JOIN:    { foot: 70, horse: 90, archer: 70, grenadier: 70, gunner: 0, cannon: 0, cart: 90 },
+    MOVE:    { horse: 190, foot: 140, archer: 140, grenadier: 110, cannon: 23, gunner: 0, cart: 220, shield: 120, mortar: 20, skirmisher: 200 },
+    JOIN:    { foot: 70, horse: 90, archer: 70, grenadier: 70, gunner: 0, cannon: 0, cart: 90, shield: 70, mortar: 0, skirmisher: 90 },
     // design21 V2 «Пика и картечь» (ADDENDUM 26, owner chose V2): spear wall from 2 foot (was 3), grenadier power 1.5 (was 2), rider edge 4 (was 3)
-    POWER:   { foot: 1, archer: 1, crew: 1, guard: 1, gunner: 1, rider: 2, riderBlocked: 1.5, grenadier: 1.5, general: 1, cannon: 0, spearWall: 2 },
+    POWER:   { foot: 1, archer: 1, crew: 1, guard: 1, gunner: 1, rider: 2, riderBlocked: 1.5, grenadier: 1.5, general: 1, cannon: 0, spearWall: 2, shield: 1, skirmisher: 1.5, mortar: 0 },
     RIDER_VS_FOOT: 4,   // cavalry > infantry: a rider leading an attack whose defenders are all foot adds this to its d20 total
     RIDER_VS_GRENADIER: 0, // ...and this against a grenadier main defender (heavy infantry stands up to cavalry)
+    // ADDENDUM 30 SKIRMISHER: a skirmisher leading a melee adds vsEdge to its d20 when the main defender is a tank / gun (the vs list)
+    SKIRMISHER: { vsEdge: 4, vs: ["shield", "cannon", "mortar", "gunner"] },
     CAP:     { open: 16, gate: 10 },
     JOIN_CAP: 6,          // V2: joiners add at most 6 of power over the own force
     // V2 RIDER_VS_SHOOTER: a rider leading a charge in the open at a gunner or a gun adds this (archers get RIDER_VS_FOOT)
     RIDER_VS_SHOOTER: 3,
     // V2 grenadier gate rule: a grenadier attacking a fort (gate / a holder inside) ignores TERRAIN.big / small
-    GRENADIER: { ignoresFortTerrain: true },
+    GRENADIER: { ignoresFortTerrain: true, splash: { r: 60, pct: 45, edge: 0.4 } },   // ADDENDUM 30: a lobbed anti-swarm splash on the grenadier's melee hit
     // V2 squad cards: figures per buy (real time). «Пехота ×2» = 2 foot for PRICE_ELIXIR.foot 2 (the per-figure ladder, half the
     // taps); BC.treasure.shop rows carry it as .n; the caps bound a squad (at least one figure)
     SQUAD: { foot: 2 },
@@ -379,7 +381,7 @@
     // OWNER-FIX-2 ADDENDUM 20 HP MODEL: every unit has HP points; HP = the FULL HP per type (keys: horse → rider, the General →
     // camp). Damage is a % of the target's full HP per hit (DAMAGE): points = round(full × % / 100), at least 1. A unit at 0 HP is
     // a casualty (kills / bounty / score count it). The UI shows hp / full.
-    HP:      { foot: 100, archer: 100, rider: 100, grenadier: 100, gunner: 100, cannon: 100, camp: 100, cart: 100 },
+    HP:      { foot: 100, archer: 100, rider: 100, grenadier: 100, gunner: 100, cannon: 100, camp: 100, cart: 100, shield: 220, mortar: 70, skirmisher: 60 },
     // % of the target's full HP one hit takes, per weapon and target type. melee: one fight "hit" (HITS: loserHits 1–4) — a footman
     // / archer / gunner falls to 1, a rider / grenadier / gun to 2, the General to 2 (ADDENDUM 20 judge: general 34 → 50, so a raid
     // that reaches him can fell him; the owner's cannon ¼ is unchanged). cannon: the owner's
@@ -389,10 +391,10 @@
     // 3 s, so a hit takes less: melee foot / archer / gunner 2 hits, rider / grenadier / gun 3 (a rider ≈ 3 footmen of value at
     // 3 elixir v 1); arrows foot 20 / heavy 10. The owner's cannon fractions are unchanged.
     // design21 V2 + V1's lethal melee row (the judge's rule: V2 wipes < 25 % → DAMAGE.melee foot / archer / gunner 50 → 100);
-    DAMAGE:  { melee:  { foot: 100, archer: 100, gunner: 100, horse: 34, grenadier: 34, cannon: 34, general: 50, cart: 25 },
-               cannon: { foot: 50, archer: 50, gunner: 50, horse: 34, grenadier: 25, cannon: 50, general: 25, cart: 25 },
+    DAMAGE:  { melee:  { foot: 100, archer: 100, gunner: 100, horse: 34, grenadier: 34, cannon: 34, general: 50, cart: 25, shield: 20, mortar: 100, skirmisher: 100 },
+               cannon: { foot: 50, archer: 50, gunner: 50, horse: 34, grenadier: 25, cannon: 50, general: 25, cart: 25, shield: 34, mortar: 50, skirmisher: 70 },
                // ADDENDUM 27 B (owner): archers shoot ~3× as often as a gun, a little truer, but each arrow hurts less: 20 / 10 → 16 / 8
-               archer: { foot: 16, archer: 16, gunner: 16, horse: 8, grenadier: 8, cannon: 8, general: 8, cart: 8 } },
+               archer: { foot: 16, archer: 16, gunner: 16, horse: 8, grenadier: 8, cannon: 8, general: 8, cart: 8, shield: 6, mortar: 16, skirmisher: 24 } },
     // OWNER-FIX-2 ADDENDUM 20 ACCURACY: CURVE = piecewise-linear [distance from the gun (tenths), hit %] (owner's anchors; the guns
     // stand at y 125, the forts on the centre line y 500 ± r, so the fort line is d ≈ 300–420 from a gun):
     //   short of the fort line ≈ 50 % · just BEYOND the forts (d ≈ 440, y ≈ 565) the sweet spot ≈ 80 % · d 560 (y ≈ 685) ≈ 30 %
@@ -401,14 +403,20 @@
     // quality (ADDENDUM 16, 0..1; AIM.q when a fire input carries none). mods: cover (target inside a STANDING fort), morale, cart.
     CANNON:  { range: 760, CURVE: [[0, 50], [300, 50], [380, 66], [440, 80], [500, 62], [560, 30], [625, 18], [700, 12], [760, 8]],
                cover: -15, cart: 10, min: 3, cap: 90, reload: 2, reloadMs: 10000, guard: 0,   // real-time pass: reloadMs 10000 → 7000; V2 6000 → 10000 (rolling guns: cannon share 49 %)
-               splash: { r: 40, pct: 50 },     // V2 canister splash: every other enemy within r of a hit takes pct % of a hit
+               splash: { r: 90, pct: 70, edge: 0.4 },     // ADDENDUM 30 anti-blob: r 40->90, pct 50->70, with linear distance falloff (full at centre -> edge*pct at r)
                // V2 tuning round 2 (real time only; the owner's DAMAGE.cannon fractions stay for turn play): a ball takes a third of a
                // light figure, a quarter of a rider — with splash the guns did 39 % of the damage and shredded every storm short of the Camp
-               dmgRt: { foot: 34, archer: 34, gunner: 34, horse: 25, grenadier: 25 } },
+               dmgRt: { foot: 40, archer: 40, gunner: 34, horse: 25, grenadier: 25, shield: 20, skirmisher: 50, mortar: 50 } },
     // ARCHER ranged strike: its own curve (no sweet spot: a plain fall-off), shorter range, lower cap, reloads every own turn.
     // Fires at enemy units only (not gates / camp / forts — see fireTargetOk); arrows fly OVER forts (never blocked).
     // ADDENDUM 27 B (owner): reloadMs 5000 → 3500 (the gun's 10000 / 2.9), CURVE +5 (60/55/38/20 → 65/60/43/25), damage down (above)
     ARCHER:  { range: 360, CURVE: [[0, 65], [120, 60], [240, 43], [360, 25]], min: 5, cap: 75, reload: 1, reloadMs: 3500 },   // reloadMs 6000 → 3000; V2 5000
+    // ADDENDUM 30 MORTAR («Мортира»): a stationary long-range arc weapon (self-crewed, no gunner). minRange 180 (useless up close),
+    // range 500, a big AoE splash r 110 pct 70 with falloff, reloadMs 9000, an arc shot (flies over forts, never blocked). Its own
+    // accuracy CURVE (a mid-far sweet spot); cap 85. dmgRt = the real-time direct-hit fractions per victim type. Anti-blob / anti-camp.
+    MORTAR:  { range: 500, minRange: 180, arc: true, CURVE: [[0, 40], [180, 44], [300, 66], [420, 70], [500, 42]], min: 3, cap: 85, reloadMs: 9000,
+               splash: { r: 110, pct: 70, edge: 0.4 },
+               dmgRt: { foot: 40, archer: 40, gunner: 40, horse: 34, grenadier: 34, shield: 30, skirmisher: 55, mortar: 50, cannon: 50 } },
     // the power-meter release quality q ∈ [0, 1] (ADDENDUM 16): AIM.q when a fire input carries none (UI default / tests);
     // factor at q = lerp(mul[0], mul[1], q) on the curve plus lerp(add[0], add[1], q) points. q = 0.5 → ×1 + 0 (the bare curve).
     // Play-test retune: [0.7, 1.3] / ±5 left too little room for skill once a ball no longer kills outright (veteran lost to the
@@ -445,6 +453,9 @@
     // at: x < 200 → 'L', x > 400 → 'R', else 'C' (laneOf). Idle units march up their lane: L / R → the small fort on that side, C →
     // the castle, then the enemy Camp (after the General's fall: the nearest enemy troop).
     LANES:   { L: 100, C: 300, R: 500 },
+    // ADDENDUM 30 anti-blob warn: rs.clump[side] = true for a tick when ≥ n own mobile figures sit within r of one of them AND
+    // that cluster is inside an enemy cannon / mortar's range (the UI reads it to warn «свалка!»; the engine only sets the flag)
+    CLUMP:   { r: 70, n: 6 },
     // ADDENDUM 21 HOLD: a move order to empty ground holds the spot this many own turns after arrival, then the unit marches on
     HOLD:    { turns: 4, ms: 8000, stayMs: 60000 },   // ADDENDUM 27 A4: stayMs = the hold of a «займите …» move order ({ stay: true })
     // OWNER-FIX-2 ADDENDUM 22 — REAL TIME (Supercell-style): apply(rs, { kind: 'tick', ms }) advances the battle in fixed
@@ -455,7 +466,7 @@
     // knobs (TURNS.sudden …), previewMs = the travel time reach() / preview() count as "reachable".
     // Real-time pass (owner: "foot slower, cavalry faster, grenadiers a bit slower than foot, archers like foot"): foot 36 u/s
     // (0.72 tile/s), horse 58 (1.6× foot), grenadier 29 (0.8×), archer = foot, cannon 15 (0.4×); first contact ≈ 6–7 s.
-    SPEED:   { horse: 58, foot: 36, archer: 36, grenadier: 26, cannon: 15, gunner: 0, cart: 58 },   // V2 grenadier 29 → 26
+    SPEED:   { horse: 58, foot: 36, archer: 36, grenadier: 26, cannon: 15, gunner: 0, cart: 58, shield: 30, mortar: 12, skirmisher: 66 },   // V2 grenadier 29 → 26
     // aimHoldMs: a held cannon / archer ({ kind:'aim', on:true } while the player aims) lets go by itself after this long
     TIME:    { stepMs: 100, clockMs: 300000, capMs: 480000, roundMs: 16000, previewMs: 3000, aimHoldMs: 4000 },
     // ADDENDUM 22: a melee engagement resolves every periodMs per attacker (the d20 fight; its joiners / helpers wait as long);
@@ -473,7 +484,7 @@
     // wave (real time, the owner's live-match finding): idle melee units gather at the rally line y (from the own edge, short of the
     // fort line) and their lane advances as ONE wave once frac of its idle units stand there (≥ min(min, all)) or waitMs after the
     // first arrived; the wave walks at its slowest member's pace until span past the line. y 0 = off.
-    AUTO:    { aggro: 0, wave: { y: 360, tol: 25, frac: 0.7, min: 3, waitMs: 6000, span: 260 }, shot: { foot: 1.1, archer: 1.1, horse: 0.8, grenadier: 1.2, gunner: 1.2, cannon: 1.4, camp: 3, tower: 1.5, hq: 1.5, fort: 0.04, fortHeld: 2.5, lastGunner: 2, blocked: 0 } },   // V2 pass: fort 0.2 → 0.04 and blocked 0 (× the
+    AUTO:    { aggro: 0, wave: { y: 360, tol: 25, frac: 0.7, min: 3, waitMs: 6000, span: 260 }, shot: { foot: 1.1, archer: 1.1, horse: 0.8, grenadier: 1.2, gunner: 1.2, cannon: 1.4, camp: 3, tower: 1.5, hq: 1.5, fort: 0.04, fortHeld: 2.5, lastGunner: 2, blocked: 0, shield: 0.9, mortar: 1.6, skirmisher: 1.3 } },   // V2 pass: fort 0.2 → 0.04 and blocked 0 (× the
     // value of an automatic shot into a line a fort blocks; was 1): a fort fell in 100 % of the matches
     // design21 JUDGE §2 — the SHARED FLANK COMMAND LAYER («Фланги»; js/treasure.js flank section, real time only). Every side has
     // three flanks = the lanes (L / C / R); each holds one command (cmds) until changed; default «Атаковать» (wave to the lane fort,
@@ -539,19 +550,19 @@
     // OWNER-FIX-2 ADDENDUM 23/23b/24: the owner's ladder foot 1 · grenadier 2 · horse 3 · archer 3 · cannon 4, the same number in
     // either currency; in a REAL-TIME battle troops are bought with ELIXIR only (BUY.gold false → a gold buy is refused, why 'pay'):
     // gold only scores (points) and is taken home after the match. The turn mode (old saves / rule tests) still buys with gold.
-    PRICE:   { foot: 1, grenadier: 2, horse: 3, archer: 3, cannon: 4, cart: 6 },
-    PRICE_ELIXIR: { foot: 2, grenadier: 2, horse: 3, archer: 3, cannon: 4, cart: 6 },   // V2: foot 2 = the «Пехота ×2» squad (SQUAD.foot)
+    PRICE:   { foot: 1, grenadier: 2, horse: 3, archer: 3, cannon: 4, cart: 6, shield: 4, skirmisher: 3, mortar: 7 },
+    PRICE_ELIXIR: { foot: 2, grenadier: 2, horse: 3, archer: 3, cannon: 4, cart: 6, shield: 4, skirmisher: 3, mortar: 7 },   // V2: foot 2 = the «Пехота ×2» squad (SQUAD.foot)
     BUY:     { gold: false },
     // perSec = the continuous fill in real time: 0.3 → a horse every 10 s, a cannon every 13 s; cap 8 (a full bar in ~27 s)
     // late = «Двойной эликсир» (design21 §3): the fill × mul in the last ms of the 5:00 clock (TIME.clockMs); event elixirLate once
     ELIXIR:  { start: 3, per: 1, cap: 10, P2_BONUS: 0, perSec: 0.3, late: { ms: 60000, mul: 2 } },   // V2: start 3, cap 10 // P2_BONUS: extra start elixir for the side that moves second (turn mode)
-    BOUNTY:  { foot: 1, horse: 1, archer: 1, grenadier: 1, gunner: 1, guard: 1, cannon: 2, cart: 2 }, // gold per kill (into the purse, not banked)
+    BOUNTY:  { foot: 1, horse: 1, archer: 1, grenadier: 1, gunner: 1, guard: 1, cannon: 2, cart: 2, shield: 2, mortar: 2, skirmisher: 1 }, // gold per kill (into the purse, not banked)
     // on (owner, after Stage B): false PAUSES gold-taking in the real-time battle — the forts start empty (no load / carry / haul,
     // no FLANK.loot / FLANK.haul, no AI LOAD job, no gold-in-forts goal); the score runs on kills, forts held, razed forts, the
     // General and the towers. true = the old looting game. The turn mode (no real time) keeps its gold.
     GOLD:    { on: false, start: 3, big: 12, small: 6, P2_BONUS: 0 }, // ADDENDUM 20 judge: P2_BONUS 1 → 0 (deploy-phase P1 share 42 → 48 %)
     // type (design21 §3): per-type limit of own mobile figures on the field (a buy over it → why 'cap'); judge V1 values
-    CAPS:    { units: 15, cannons: 3, type: { foot: 8, archer: 5, horse: 5, grenadier: 3 } },   // V2 caps // units = mobile figures a side may BUY up to (the lineup has 14 with 2 grenadiers: room for 2 buys)
+    CAPS:    { units: 15, cannons: 3, type: { foot: 8, archer: 5, horse: 5, grenadier: 3, shield: 4, skirmisher: 5, mortar: 2 } },   // V2 caps // units = mobile figures a side may BUY up to (the lineup has 14 with 2 grenadiers: room for 2 buys)
     // ADDENDUM 20: START.grenadier = grenadiers in the starting lineup / deployment hand (0..5): the first n grenadier rows of LINEUP
     START:   { grenadier: 1 },   // V2: one grenadier (GR-C)
     // OWNER-FIX-2 ADDENDUM 19: the match runs on a 5:00 wall CLOCK (the UI's; deployment not counted) — the engine ends it with
@@ -610,13 +621,17 @@
     // ADDENDUM 20 grenadier: the heaviest-looking existing cutout per army (re-used art, taken OUT of the foot list so a grenadier
     // reads differently from a footman): jp the dark armoured samurai, in the brute, cn the rook (tower) figure.
     CULTURE: { tokugawa: 'jp', maurya: 'in', china: 'cn' },
+    // ADDENDUM 30: placeholder sprite keys for the three new types per army — the ART agent draws these (shield / mortar / skirmisher ×3)
     ART: {
       jp: { foot: ['jp-ashigaru', 'jp-young-samurai', 'jp-ronin-kenshin'], rider: ['jp-rider', 'jp-cavalry-shingen'],
-            archer: ['jp-archer'], gunner: ['jp-ashigaru'], grenadier: ['jp-dark-samurai'], cannon: 'cannon', mount: 'horse' },
+            archer: ['jp-archer'], gunner: ['jp-ashigaru'], grenadier: ['jp-dark-samurai'], cannon: 'cannon', mount: 'horse',
+            shield: ['jp-shield'], mortar: 'jp-mortar', skirmisher: ['jp-skirmisher'] },
       in: { foot: ['in-warrior', 'in-spear-maiden', 'in-mace-warrior'], rider: ['in-elephant-rider'],
-            archer: ['in-archer'], gunner: ['in-warrior'], grenadier: ['in-brute'], cannon: 'cannon', mount: 'elephant' },
+            archer: ['in-archer'], gunner: ['in-warrior'], grenadier: ['in-brute'], cannon: 'cannon', mount: 'elephant',
+            shield: ['in-shield'], mortar: 'in-mortar', skirmisher: ['in-skirmisher'] },
       cn: { foot: ['china-pawn', 'china-bishop', 'china-queen'], rider: ['china-knight'],
-            archer: ['china-bishop'], gunner: ['china-pawn'], grenadier: ['china-rook'], cannon: 'cannon', mount: 'horse' }
+            archer: ['china-bishop'], gunner: ['china-pawn'], grenadier: ['china-rook'], cannon: 'cannon', mount: 'horse',
+            shield: ['china-shield'], mortar: 'china-mortar', skirmisher: ['china-skirmisher'] }
     },
     // shared castles / gold piles, p1-facing values; gates / yards keyed by the side they face. UNGUARDED (guards 0 everywhere):
     // a unit walks into an unowned castle and takes it; gold loads from GOLD.big / GOLD.small; TERRAIN.big / small applies only
@@ -643,13 +658,16 @@
     // «Держать» / «Отступить» / «Обстрел» or at home — own y ≤ FLANK.homeY + home — within reach); general = the General fights
     // from inside his palisade: every periodMs a hit % roll on the nearest enemy within hq.r + r, pct % of a melee hit
     // V9 (ADDENDUM 29 §3): hq.gun = the Ставка's own cannon (V9 only) — the tower gun (STRUCT.gun) with these keys overriding it
-    STRUCT:  { hq: { x: 300, y: 25, r: 40, hp: 300, generalAt: 0.5, shield: true, gun: { range: 200, cover: 0, reloadMs: 5000, hit: 60 } }, threat: 90,
+    // ADDENDUM 30 (QA): the tower→Ставка kill path was too fast (HQ fell ~75 %, OT almost never) — hq.hp 300 → 380 so a breach takes
+    // longer and more good games reach 5:00 / the overtimes (no stalemate: the forts still wear, the clock still decides)
+    STRUCT:  { hq: { x: 300, y: 25, r: 40, hp: 460, generalAt: 0.5, shield: true, gun: { range: 200, cover: 0, reloadMs: 5000, hit: 60 } }, threat: 90,
                general: { r: 60, periodMs: 2500, hit: 60, pct: 50 }, defend: { reach: 300, home: 60 },
                // merge pass (sim): tower hp 140 → 110 (a tower fell in 59 % of 5:00s, the overtime came in 43–50 %), gun range
                // 230 → 270 (the corner towers now also cover the Ставка at the back centre, 250 away — it fell to raids in 16 %)
-               tower: { L: { x: 50, y: 25 }, R: { x: 550, y: 25 }, r: 30, hp: 110 },
+               tower: { L: { x: 50, y: 25 }, R: { x: 550, y: 25 }, r: 30, hp: 185 },   // ADDENDUM 30 (QA): 110 → 185 (slower tower→HQ path)
                gun: { range: 270, cover: 400, reloadMs: 4000, hit: 65, pct: 100, splash: { r: 35, pct: 50 } },
-               dmg: { melee: { foot: 10, archer: 5, horse: 10, grenadier: 24, gunner: 5 }, cannon: 20 },
+               // ADDENDUM 30 (QA): the grenadier wall-breaker 24 → 18 and the cannon 20 → 16 — the breach is slower, so OT is reachable
+               dmg: { melee: { foot: 8, archer: 4, horse: 8, grenadier: 14, gunner: 4, shield: 7, skirmisher: 7 }, cannon: 12 },
                targetBonus: 10, ot: { ms: 60000, mul: [2, 3] } },
     // OWNER-FIX-2 ADDENDUM 29 — V9 «Экономика и командование» (real time only; js/treasure.js V9 section). on = the default of
     // cfg.v9 (a match created with cfg.v9 false plays the V8 rules: elixir buys, no areas / fog). The owner's HYBRID economy
@@ -684,31 +702,40 @@
     // to cannons; 'extra' / 'gren' for the sim). dbg = sim ablations only (noMerge / noToggle / noArea / noAmbush / gold /
     // noMoves / spawn).
     V9:      { on: true,
+               // ADDENDUM 30: up to this many auto-reinforcement purchases per side per step (a ~1.6× faster wave); lanesMax = the
+               // spawn lanes a type may hold (a 2nd dropGroup of a type adds a lane; spawns round-robin them), dropSpread = the
+               // group-drop formation-radius multiplier (a line spreads wider, not single-file)
+               spawnPerStep: 2, lanesMax: 3, dropSpread: 1.5,
                // owner feedback (after ADDENDUM 29): the HYBRID economy — elixir (ELIXIR, as before V9) auto-spawns the regular
                // troops at PRICE_ELIXIR; GOLD (start / cap) from the locations held per second (village, rice field, forts, the
                // castle), kills (by victim) and capture bonuses (fort small / big, area = a village / rice field) buys the special
                // troops (COST gold) and, with no special to save for or at gold.extraAt, EXTRA regulars at gold.pay
-               res: { start: { gold: 0 }, cap: 40 },
-               income: { base: { gold: 0 }, village: 0.05, rice: 0.05, fort: { small: 0.03, big: 0.05 },
-                         kill: { foot: 0.2, archer: 0.2, gunner: 0.2, horse: 0.35, grenadier: 0.35, cannon: 0.5 }, capture: { small: 1, big: 2 }, area: 1 },
-               gold: { pay: { foot: 4, archer: 6, horse: 6 }, extraAt: 30 },
+               res: { start: { gold: 2 }, cap: 40 },
+               // ADDENDUM 30 (QA): the gold curve was too flat (specials barely appeared) — a small start purse + income bump (village /
+               // rice 0.05 → 0.07, forts up) so a player reliably fields the gold specials (grenadier / cannon / mortar) by mid-game
+               income: { base: { gold: 0 }, village: 0.07, rice: 0.07, fort: { small: 0.04, big: 0.06 },
+                         kill: { foot: 0.2, archer: 0.2, gunner: 0.2, horse: 0.35, grenadier: 0.35, cannon: 0.5, shield: 0.35, skirmisher: 0.35, mortar: 0.5 }, capture: { small: 1, big: 2 }, area: 1 },
+               gold: { pay: { foot: 4, archer: 6, horse: 6, shield: 6, skirmisher: 5 }, extraAt: 16 },   // ADDENDUM 30 (QA): extraAt 30 → 16 (leftover gold funds extra troops)
                areas: { y: 280, forest: { x: 300, r: 60 }, village: { dx: 180, r: 50 }, rice: { dx: 180, r: 50 }, captureMs: 3000 },
                spawnY: 175,
                group: { back: 45, gap: 55, cohesion: 140 },
                ai: { captureR: 260, jobs: { rookie: 1, veteran: 1, warlord: 1 }, groupsMax: 2,
                      rookieRetakeMs: 45000, steal: { r: 140, guards: 1 }, ambush: { veteran: 1, warlord: 1 }, spawn: { veteran: 'strong', warlord: 'defend' }, defend: { r: 240, pw: 2 },
-                     counter: { riders: 4, foot: 7, heavy: 5, cannons: 2 }, gold: { warlord: 'cannon' },
+                     counter: { riders: 4, foot: 7, heavy: 5, cannons: 2, blob: 4, skirm: 3, guns: 1 }, gold: { warlord: 'cannon' },
                      group: { min: 4, max: 6, types: ['foot', 'horse'], formR: 260, joinR: 180, storm: { veteran: 1.3, warlord: 1.2 }, stormLate: 0.9, lateMs: 60000,
                               abort: 0.5, defR: 260, nearR: 200, edge: 1.25, edgeK: 0.8, homeR: 220, homePw: 2 } } },
     // V9 hybrid: the regular troops at their pre-V9 elixir price (foot = the SQUAD.foot squad), the specials for gold only
+    // ADDENDUM 30: shield (tank) + skirmisher (fast flanker) are regulars bought with elixir; mortar is a gold special like the cannon
     COST:    { foot: { res: 'elixir', n: 2 }, archer: { res: 'elixir', n: 3 }, horse: { res: 'elixir', n: 3 },
-               grenadier: { res: 'gold', n: 6 }, cannon: { res: 'gold', n: 8 } },
+               shield: { res: 'elixir', n: 4 }, skirmisher: { res: 'elixir', n: 3 },
+               grenadier: { res: 'gold', n: 6 }, cannon: { res: 'gold', n: 8 }, mortar: { res: 'gold', n: 7 } },
     // a bought figure stands at home (inside FIELD.band) on the first spot clear of the own figures by SPACING: at the start the
     // three tile rows at the own edge are full, so first the two back corners, then the gaps just ahead of row 3, then the
     // front flanks; a bought cannon takes a flank emplacement of row 3 first
     SPAWN:   [[20, 20], [580, 20], [100, 160], [500, 160], [200, 160], [400, 160], [300, 160], [20, 160], [580, 160]],
     EMPLACE: [[50, 125], [550, 125], [300, 160]],
-    SLOTS:   { grenadier: ['P3', 'P8', 'E3', 'E4', 'E5', 'E6', 'E7'], foot: ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8'], horse: ['N1', 'N2', 'Q', 'N3', 'N4'], archer: ['R1', 'R2', 'R3', 'R4'], cannon: ['B1', 'B2'], gunner: ['P6', 'P7', 'P8'] },
+    // ADDENDUM 30: shield front rows, mortar back emplacements (E6, E7), skirmisher flanks (unique slot ids so hero tracking never collides)
+    SLOTS:   { grenadier: ['P3', 'P8', 'E3', 'E4', 'E5'], foot: ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8'], horse: ['N1', 'N2', 'Q', 'N3', 'N4'], archer: ['R1', 'R2', 'R3', 'R4'], cannon: ['B1', 'B2'], gunner: ['P6', 'P7', 'P8'], shield: ['SH1', 'SH2', 'SH3', 'SH4'], mortar: ['E6', 'E7'], skirmisher: ['SK1', 'SK2', 'SK3', 'SK4', 'SK5'] },
     // the AI (js/ai-treasure.js): the level table; BRAIN = the weights tools/treasure-sim.js tuned
     // ADDENDUM 19 retune (tools/treasure-sim.js): warlord noise 0 → 0.1 — with no jitter every warlord unit picks the very same
     // objective and the army clumps; a little spread wins more (warlord v rookie 67 → 82 %, v veteran 37 → 51 % at 60 seeds)
@@ -736,7 +763,7 @@
                // swarmFoot 8, capFallback without the grenadier
                BRAIN: { heavyBuy: 1, heavyBuyRt: 0, grenKeep: 1, grenNeedRt: 4, swarmFoot: 8, capFallback: ['horse', 'archer', 'foot'], elixirKeep: { veteran: 0 }, assaultValue: 1.05, assaultMs: 90000, fortShot: 0.08, rookieStop: 0.1,
                        rookieBuy: { foot: 1, horse: 3, archer: 0.5, grenadier: 2, cannon: 0.3 } } },
-    UI:      { tokenPx: { foot: 44, horse: 52, archer: 44, grenadier: 48, cannon: 40, gunner: 40, camp: 64, gate: 36 }, hitPx: 48, dragPx: 8, dblMs: 300,
+    UI:      { tokenPx: { foot: 44, horse: 52, archer: 44, grenadier: 48, cannon: 40, gunner: 40, camp: 64, gate: 36, shield: 48, mortar: 42, skirmisher: 44 }, hitPx: 48, dragPx: 8, dblMs: 300,
                holdMs: 200, pull: [20, 110], aimRange: [100, 666], aimDeg: 70, snap: 50, marchMs: 1200, aiMaxMs: 2500,
                idleHintMs: 5000, idleEveryMs: 7000, ghostTurns: 1, bubblesPerSideTurn: 1 }
   };

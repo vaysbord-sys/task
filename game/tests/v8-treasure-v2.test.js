@@ -15,12 +15,12 @@ const parts = (rs, attId, target) => {
 };
 
 test('V2 knobs: the judge\'s numbers are named TREASURE_V8 params', () => {
-  assert.deepEqual(X.CAPS.type, { foot: 8, archer: 5, horse: 5, grenadier: 3 });
+  assert.deepEqual(X.CAPS.type, { foot: 8, archer: 5, horse: 5, grenadier: 3, shield: 4, skirmisher: 5, mortar: 2 });   // ADDENDUM 30: + new types
   assert.equal(X.CAPS.units, 15); assert.equal(X.CAPS.cannons, 3);
   assert.equal(X.JOIN_CAP, 6); assert.equal(X.RIDER_VS_SHOOTER, 3);
   assert.deepEqual(X.SPEAR, { cancelsRiderEdge: true, holdBonus: 2 });
-  assert.deepEqual(X.GRENADIER, { ignoresFortTerrain: true });
-  assert.deepEqual(X.CANNON.splash, { r: 40, pct: 50 });
+  assert.deepEqual(X.GRENADIER, { ignoresFortTerrain: true, splash: { r: 60, pct: 45, edge: 0.4 } });   // ADDENDUM 30: lobbed melee burst
+  assert.deepEqual(X.CANNON.splash, { r: 90, pct: 70, edge: 0.4 });   // ADDENDUM 30 anti-blob: r 40→90, pct 50→70, with falloff
   assert.deepEqual([X.ELIXIR.start, X.ELIXIR.perSec, X.ELIXIR.cap], [3, 0.3, 10]);
   assert.deepEqual(X.SCORE.fort, { small: 5, big: 8 });
   assert.equal(X.AI.BRAIN.assaultValue, 1.05);
@@ -47,7 +47,10 @@ test('canister splash: every other enemy within CANNON.splash.r of a unit hit ta
   const main = hit.evs.find(e => e.t === 'damage' && e.target === 'p2:F-L');
   const d = hit.evs.find(e => e.t === 'damage' && e.splash);
   assert.equal(d.target, 'p2:F-CL');
-  assert.equal(d.dmg, Math.max(1, Math.round(main.dmg * X.CANNON.splash.pct / 100)));
+  // ADDENDUM 30: linear distance falloff — full pct at the burst centre, edge×pct at r (the neighbour sits part-way out)
+  const nb = TR.unit(hit.rs, 'p2:F-CL'), dd = Math.hypot(nb.x - sp.at.x, nb.y - sp.at.y);
+  const fo = sp.edge + (1 - sp.edge) * Math.max(0, 1 - dd / sp.r);
+  assert.equal(d.dmg, Math.max(1, Math.round(main.dmg * X.CANNON.splash.pct / 100 * fo)));
   assert.equal(TR.unit(hit.rs, 'p2:F-CL').hp, 100 - d.dmg);
   assert.equal(TR.unit(hit.rs, 'p2:F-R').hp, 100); assert.equal(TR.unit(hit.rs, 'p1:F-R').hp, 100);
 });
