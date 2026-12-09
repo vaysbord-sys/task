@@ -974,6 +974,7 @@
     if (side !== rs.side && !rs.rt) return 'turn';      // ADDENDUM 22: in real time both sides act at any time
     switch (input.kind) {
       case 'order': {
+        if (input.target == null && !(input.to && isFinite(input.to.x) && isFinite(input.to.y))) return 'input';   // a move needs a point
         var ow = orderWhy(rs, side, input.ids, input.target);
         if (ow) return ow;
         return budgetWhy(rs, movedBy(rs, side, input.ids, input.target));
