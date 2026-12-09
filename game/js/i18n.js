@@ -1725,6 +1725,7 @@
     ['tr.v9.res.elixir', 'Elixir', 'Эликсир'],
     ['tr.v9.group', 'Group', 'Отряд'],
     ['tr.v9.onField', 'On the field', 'На поле'],
+    ['tr.v9.placedMove', 'Already on the field — tap the squad and drag it to another flank', 'Отряд уже на поле — тапни по нему и перетащи на другой фланг'],
     ['tr.v9.dropTip', 'Drag onto your rows: the whole group lands there', 'Перетащи на свои ряды: отряд высадится там'],
     ['tr.v9.spawn', 'reinforcements arrive here', 'здесь появляется подкрепление'],
     ['tr.v9.card.on', 'tap to pause', 'нажми, чтобы приостановить'],

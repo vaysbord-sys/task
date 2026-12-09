@@ -241,7 +241,7 @@ test('V9 UI 5: live cards — cost + a ring to the next spawn, no manual drops; 
   } finally { M.done(); }
 });
 
-test('V9 UI 6: tap selects at once — lift, the action list (5 items ≥ 44 px), a quip; Отмена clears', () => {
+test('V9 UI 6: a tap only selects (lift + quip, NO orders popup); deselect clears', () => {
   const M = mount();
   try {
     const u = own(M.rs, 'foot')[0];
@@ -249,25 +249,18 @@ test('V9 UI 6: tap selects at once — lift, the action list (5 items ≥ 44 px)
     const sel = M.S.sel.unit || (M.S.sel.ids || [])[0];
     assert.ok(sel, 'selected');
     assert.ok(M.S.dom[u.id].el.classList.contains('sel'), 'the selected look');
-    const menu = M.q('[data-testid="tr-act9"]');
-    assert.ok(menu, 'the action list');
-    const items = ['attack', 'hold', 'merge', 'release', 'cancel'].map(k => M.q('[data-testid="tr-act-' + k + '"]'));
-    items.forEach(b => assert.ok(b, 'item'));
-    assert.deepEqual(items.map(b => b.textContent), ['В атаку', 'Держать здесь', 'Объединить', 'Отпустить', 'Отмена']);
-    assert.equal(M.X.v9.V9U.itemH, 44);
-    const css = require('fs').readFileSync(path.join(ROOT, 'css/treasure.css'), 'utf8');
-    assert.match(css, /\.tr-act9-b\{[^}]*min-height:44px/, 'items ≥ 44 px');
+    assert.equal(M.q('[data-testid="tr-act9"]'), null, 'no orders popup in V9 (tap / swipe command instead)');
     const q = M.V.quip();
     assert.ok(q && q.ev === 'cmdSelect' && q.text, 'a quip');
     const L = require(path.join(ROOT, 'js/data-lines.js')).lines;
     assert.ok(L.TREASURE_CMD.cmdSelect.length >= 25, '25+ select lines');
     assert.ok(L.TREASURE_CMD.cmdSelect.some(p => p[1] === q.text), 'a RU select line');
-    // rate-limited: another tap at once says nothing new
+    // rate-limited: another select at once says nothing new
     M.V.deselect(); M.clock.t += 400; M.V.tapUnit(u.id);
     assert.equal(M.V.quip().text, q.text, 'rate-limited');
-    M.V.do('cancel');
-    assert.equal(M.q('[data-testid="tr-act9"]'), null, 'Отмена closes the list');
-    assert.ok(!M.S.sel.unit && !(M.S.sel.ids && M.S.sel.ids.length));
+    M.V.deselect();
+    assert.equal(M.q('[data-testid="tr-act9"]'), null, 'still no popup');
+    assert.ok(!M.S.sel.unit && !(M.S.sel.ids && M.S.sel.ids.length), 'cleared');
   } finally { M.done(); }
 });
 
@@ -312,28 +305,33 @@ test('V9 UI 8: double-tap the ground → move there and hold (order stay) with a
   } finally { M.done(); }
 });
 
-test('V9 UI 9: two taps further apart than 300 ms are two single taps (select, then a lone ground tap lets go)', () => {
+test('V9 UI 9: with a squad selected, a SINGLE ground tap sends it there (move + hold) and clears the selection', () => {
   const M = mount();
   try {
-    const u = own(M.rs, 'foot')[0], g = emptyAt(M, 320);
+    const u = own(M.rs, 'foot')[0], g = emptyAt(M, 320); assert.ok(g, 'an empty ground point');
     M.V.tapUnit(u.id);
+    M.clock.t += 500; M.V.tap(g.x, g.y);                                // one tap = the command (tap where they go)
+    const ord = M.log.inputs.filter(i => i.kind === 'order' && i.stay === true);
+    assert.equal(ord.length, 1, 'one hold order from one tap');
+    assert.ok(ord[0].ids.indexOf(u.id) >= 0);
+    assert.ok(Math.abs(ord[0].to.x - g.x) <= 12 && Math.abs(ord[0].to.y - g.y) <= 12, 'to the tapped point');
+    assert.ok(!M.S.sel.unit && !(M.S.sel.ids && M.S.sel.ids.length), 'selection cleared after the command');
+    // a second lone ground tap commands nothing (nothing is selected now)
     M.clock.t += 500; M.V.tap(g.x, g.y);
-    M.clock.t += 400; M.V.tap(g.x, g.y);                                // 400 ms > 300 ms: not a double
-    assert.equal(M.log.inputs.filter(i => i.kind === 'order').length, 0, 'no hold order');
+    assert.equal(M.log.inputs.filter(i => i.kind === 'order' && i.stay === true).length, 1, 'no extra order');
   } finally { M.done(); }
 });
 
-test('V9 UI 10: Объединить → tap another figure → merge: the General\'s star badge, his line, the group outline', () => {
+test('V9 UI 10: SWIPE one squad onto another → merge: the General\'s star badge, his line, the group outline', () => {
   const M = mount();
   try {
     const [a, b] = own(M.rs, 'foot');
+    put(M, a.id, 160, 300); put(M, b.id, 360, 300);                    // apart, so the drag onto b is a clear gesture
     M.V.tapUnit(a.id);
-    const mm = M.V.do('merge');
-    assert.equal(mm.kind, 'mergeMode');
-    assert.ok(M.q('[data-testid="tr-merge-hint"]'), 'the merge hint');
-    M.clock.t += 500; M.V.tapUnit(b.id);
+    M.clock.t += 300;
+    M.X.drag(a.id, b.id);                                              // drop a's squad onto b = merge (no popup)
     const mg = M.log.inputs.filter(i => i.kind === 'merge');
-    assert.equal(mg.length, 1); assert.deepEqual(mg[0].ids.slice().sort(), [a.id, b.id].sort());
+    assert.equal(mg.length, 1, 'one merge'); assert.deepEqual(mg[0].ids.slice().sort(), [a.id, b.id].sort());
     const gen = TR.unit(M.rs, a.id).star ? a.id : b.id;
     assert.ok(M.q('[data-testid="tr-star-' + gen + '"]'), 'the star badge');
     assert.ok(M.q('[data-testid="tr-star-' + gen + '"]').innerHTML.indexOf('svg') >= 0);
@@ -404,11 +402,15 @@ test('V9 UI 16: no green after deployment — once every group is down the zone 
     M.X.renderAll(true);
     const dep = M.q('[data-testid="tr-dep"]').innerHTML;
     assert.ok(!/tr-dep-zone|tr-cell/.test(dep), 'no zone, no cells under the placed troops');
-    // the V9 overrides: no green on the deploy rows / group cards / live ring
+    // the V9 overrides (owner feedback): a group card is GREEN only while its troops still wait to deploy; once placed it turns
+    // GREY and locks, and the deploy cells / lane bands / live ring stay neutral — no green there
     const v9css = css.slice(css.indexOf('NO GREEN once a group is deployed'));
-    assert.ok(v9css.length > 100, 'the V9 no-green block');
+    assert.ok(v9css.length > 100, 'the V9 override block');
     ['.tr8.v9 .tr-htile .tr-hand-free', '.tr8.v9 .tr-htile.grp9.placed', '.tr8.v9 .tr-cell.hover.ok', '.tr8.v9 .tr-sp-ring', '.tr8.v9 .tr-lane-band.lane-L'].forEach(k => assert.ok(v9css.includes(k), k));
-    assert.ok(!/#(5FD38A|2E9A5C|8CF59F|6CFF8E|9BE58A|9CF5B4|5EE0C8)/i.test(v9css), 'no green in the V9 overrides');
+    const GREEN = /#(5FD38A|2E9A5C|8CF59F|6CFF8E|9BE58A|9CF5B4|5EE0C8)/i;
+    const lineOf = (sel) => v9css.split('\n').filter(l => l.indexOf(sel) >= 0).join('\n');
+    assert.ok(GREEN.test(lineOf('.tr8.v9 .tr-htile.grp9:not(.placed)')), 'a group card still waiting to deploy is green');
+    ['.tr8.v9 .tr-htile.grp9.placed', '.tr8.v9 .tr-cell.hover.ok', '.tr8.v9 .tr-sp-ring', '.tr8.v9 .tr-lane-band'].forEach(k => assert.ok(!GREEN.test(lineOf(k)), 'neutral (no green): ' + k));
   } finally { M.done(); }
 });
 

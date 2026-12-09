@@ -2338,6 +2338,7 @@
   function hoverLabel(hv, D) {
     if (!hv) return '';
     if (hv.kind === 'cancel') return T('tr.cmd.cancel');
+    if (hv.kind === 'merge') return T('tr.v9.act.merge');
     if (hv.kind === 'fort') return T('tr.cmd.fort');
     if (hv.kind === 'shoot') return T('tr.cmd.shoot');
     if (hv.kind === 'approach') return T('tr.cmd.approach');
@@ -2378,6 +2379,17 @@
     var on = hitAt(p, 'own'), cid = cannonOf(on); if (!cid) return null;
     return G.crewable(S.rs, cid).indexOf(u.id) >= 0 ? cid : null;
   }
+  /** V9: a drag dropped on another friendly squad merges the two (the native swipe-to-merge; no orders popup).
+      Returns {e, ids} when the figure under the finger is a different, mergeable group, else null. */
+  function mergeTarget9(D, p) {
+    if (!S || !S.v9 || D.cannon) return null;
+    var on = hitAt(p, 'own'); if (!on) return null;
+    var G = TR(), oid = cannonOf(on) || on.id, ou = G.unit(S.rs, oid);
+    if (!ou || ou.type === 'gunner' || ou.type === 'cannon' || ou.placed === false) return null;
+    var ids = groupIds(S.rs, oid);
+    if (!ids.length || ids.some(function (x) { return D.ids.indexOf(x) >= 0; })) return null;   // not itself / its own squad
+    return { e: on, ids: ids };
+  }
   /** engine point → the plan overlay's viewBox (600·ax × 1000) */
   function vb(p) { var AX = S.ax || 1; return { x: p.x * AX, y: 1000 - p.y }; }
   /** a stage px point (a figure's display spot) → the viewBox */
@@ -2413,6 +2425,11 @@
     var fr = [], hv = D.hv, rs = S.rs, dl = S.dom[D.lead], from = dl ? vbS(dl.cx, dl.cy) : null;
     D.reach.forEach(function (c) { fr.push(cellRect(c, 'tr-reach')); });
     if (!hv || hv.kind === 'cancel') return fr;
+    if (hv.kind === 'merge') {
+      fr.push(targetRing(null, hv.e, 'merge'));
+      if (from) { var td = S.dom[hv.e.main || hv.e.id]; if (td) fr.push(dots(from, vbS(td.cx, td.cy), 'tr-dot mine', 170)); }
+      return fr;
+    }
     if (hv.kind === 'move') {
       dropInputs(rs, D.ids, D.lead, hv).forEach(function (inp) { if (inp.ids[0] !== D.lead) fr.push(cellRect(inp.to, 'tr-reach mate')); });
       fr.push(cellRect(hv.cell, 'tr-reach hot' + (hv.reach ? '' : ' far')));
@@ -2429,11 +2446,15 @@
     D.crew = crewDrop(D, p);
     if (dl && dist(hitC(dl), p) <= hitR(dl) * 0.8) hv = { kind: 'cancel' };
     else {
-      var tgtE = hitAt(p, 'target');
-      hv = hoverOf(rs, D.lead, tgtE, pt, D.reachSet);
-      if (tgtE && hv.kind !== 'move') hv.e = tgtE;
+      var mT = mergeTarget9(D, p);                                      // V9: a drop on another friendly squad = merge (no popup)
+      if (mT) hv = { kind: 'merge', e: mT.e, mergeIds: mT.ids };
+      else {
+        var tgtE = hitAt(p, 'target');
+        hv = hoverOf(rs, D.lead, tgtE, pt, D.reachSet);
+        if (tgtE && hv.kind !== 'move') hv.e = tgtE;
+      }
     }
-    var k = hv.kind + ':' + (hv.target || hv.island || (hv.cell ? hv.cell.x + ',' + hv.cell.y : ''));
+    var k = hv.kind + ':' + (hv.target || hv.island || (hv.e && hv.e.id) || (hv.cell ? hv.cell.x + ',' + hv.cell.y : ''));
     if (k !== D.hk) { if (D.hk && hv.kind !== 'cancel' && hv.kind !== 'move') haptic(4); D.hk = k; }
     D.hv = hv;
     S.preview = dragFrags(D);
@@ -2522,6 +2543,7 @@
     if (D.crew) { act({ kind: 'crew', cannon: D.crew, id: D.lead }); renderPlan(); return; }
     var hv = D.hv;
     if (!hv || hv.kind === 'cancel') { renderAll(); return; }
+    if (hv.kind === 'merge') { merge9(D.ids.concat(hv.mergeIds || [])); renderPlan(); return; }   // V9: swipe one squad onto another = merge
     var inps = dropInputs(S.rs, D.ids, D.lead, hv), ok = 0;
     inps.forEach(function (inp) { if (act(inp)) ok++; });
     if (ok) { haptic(10); hintDone('wing'); }
@@ -3246,7 +3268,9 @@
         S.handRow.insertBefore(b, S.endB && S.endB.parentNode === S.handRow ? S.endB : null);
       });
       S.handRow.style.setProperty('--n', String(types.length || 1));
-      S.handRow.classList.toggle('many9', types.length > 5);          // ADDENDUM 30: the roster scrolls when the new roles push past 5 cards
+      var many = types.length > 5;
+      S.handRow.classList.toggle('many9', many);                      // owner feedback: past 5 cards the tray wraps into two rows (no swipe)
+      S.handRow.style.setProperty('--cols', String(many ? Math.ceil(types.length / 2) : (types.length || 1)));
     }
     // the widgets are drawn at their real size (measured), like the buy widgets
     var b0 = S.handB[types[0]];
@@ -3301,9 +3325,13 @@
     S.depLeft.classList.toggle('done', !n);
     setText(S.depHint, n ? T('tr.dep.laneHint') : T('tr.dep.allSet'));
   }
+  function placedLock9(t) {   // V9: a group whose whole squad is already on the field — the card is locked (drag the squad on the field to move it)
+    return S.v9 && !NEW9[t] && groupCount9(t) > 0 && !(handOf()[t] > 0);
+  }
   function handTap(t) {
     if (!S || S.phase !== 'deploy') return;
     if (S.v9 && NEW9[t] && groupCount9(t) === 0) { reserveTap9(t); return; }   // ADDENDUM 30: a reserve card toggles its spawn switch
+    if (placedLock9(t)) { sound('tap'); var lb = S.handB[t]; if (lb) pulse(lb); toast(T('tr.v9.placedMove')); return; }
     if (!(S.v9 ? groupCount9(t) > 0 : handOf()[t] > 0)) { depReject({ src: 'hand', type: t }, 'none'); return; }
     sound('tap');
     S.dep.pick = null;
@@ -3325,6 +3353,7 @@
   function handDown(e, t) {
     if (!S || S.phase !== 'deploy' || !S.dep) return;
     if (S.v9 && NEW9[t] && groupCount9(t) === 0) return;                 // ADDENDUM 30: a reserve card has no group to drag — the click toggles it
+    if (placedLock9(t)) return;                                         // V9: a fully-placed group card is locked — move the squad on the field instead
     var D = { src: 'hand', type: t, id: null, x0: e.clientX, y0: e.clientY, pid: e.pointerId, moved: false, lift: e.pointerType === 'mouse' ? 18 : 44, group: !!S.v9 };
     S.dep.press = D;
     var mv = function (ev) {
@@ -3418,7 +3447,10 @@
     depDragEnd(null, false);
     if (t.strip) { if (D.src === 'board') depUnplace(D.id); return; }   // over the cards: back in the hand / cancelled
     if (t.why) { depReject(D, t.why); return; }
-    if (D.group) { dropGroup9(D.type, t.cell); return; }              // V9: the whole group jumps in
+    if (D.group) {                                                    // V9: the whole group jumps in (board source = move the placed squad to the new flank)
+      if (D.src === 'board') { S.rs.units.forEach(function (u) { if (u.side === ME && u.type === D.type && u.placed !== false) { try { TR().unplace(S.rs, ME, u.id); } catch (e) { /* unplace */ } } }); }
+      dropGroup9(D.type, t.cell); return;
+    }
     depPlaceAt(D.id, t.cell);
   }
   function depDragEnd(t, cancel) {
@@ -3494,7 +3526,7 @@
       if (!P.own || P.own.kind !== 'unit') { P.mode = 'none'; return; }
       var u = TR().unit(S.rs, P.own.id); if (!u) { P.mode = 'none'; return; }
       P.mode = 'drag';
-      P.drag = { src: 'board', id: u.id, type: u.type, lift: P.lift };
+      P.drag = { src: 'board', id: u.id, type: u.type, lift: P.lift, group: !!(S.v9 && !NEW9[u.type] && u.type !== 'gunner') };
       depDragStart(P.drag);
     }
     if (P.mode === 'drag') depDragMove(e.clientX, e.clientY);
@@ -5622,8 +5654,7 @@
     if (ids.length > 1) { S.sel.ids = ids; S.sel.unit = null; } else { S.sel.unit = id; S.sel.ids = null; }
     sound('tap'); haptic(6);
     renderAll(); renderCmd();
-    if (!quiet) quip9(id, 'cmdSelect');                                // the line first (its bubble finds a free spot), then the list
-    menu9(id);
+    if (!quiet) quip9(id, 'cmdSelect');                                // V9: a tap only selects — no orders popup (tap/swipe commands)
     return ids;
   }
   function deselect9() {
@@ -5788,10 +5819,11 @@
     sound('tap'); haptic(10);
     renderAll(); renderCmd();
     quip9(ids[0], 'cmdSelect');
-    menu9(ids[0]);
     return { ids: ids, group: null };
   }
-  /** one tap (V9): an own figure is selected at once; a second tap within dblMs at the same spot upgrades it to a command */
+  /** one tap (V9, no orders popup): a tap on your figure selects it; with a squad selected, a tap on the ground sends it there
+      (move + hold), a tap on an enemy attacks. Merging is the swipe of one squad onto another. A double tap on a held figure
+      releases it. «tap where they go, or whom to hit». */
   function tap9(P) {
     var t = clockNow(), p = { x: P.x, y: P.y }, L = S.tap9, own = P.own, any = P.any;
     var dbl = !!(L && t - L.t <= V9U.dblMs && Math.abs(p.x - L.x) <= V9U.dblPx && Math.abs(p.y - L.y) <= V9U.dblPx);
@@ -5799,18 +5831,16 @@
     if (dbl) { S.tap9 = null; double9(P); return; }
     S.tap9 = { t: t, x: p.x, y: p.y, id: any ? any.id : null };
     if (own) {
-      if (S.merge9) { var ids = groupIds(S.rs, cannonOf(own) || own.id); merge9(S.merge9.ids.concat(ids)); return; }   // merging: it joins
-      select9(own);
+      if (S.merge9) { var ids = groupIds(S.rs, cannonOf(own) || own.id); merge9(S.merge9.ids.concat(ids)); return; }   // legacy merge mode: it joins
+      select9(own);                                                   // a single tap only selects — no popup
       return;
     }
-    if (!(S.sel.unit || (S.sel.ids && S.sel.ids.length) || S.merge9)) return;
-    // the ground (or an enemy) with something selected: a possible second tap decides; a lone tap on the ground lets go
+    var sel = selIds9();
+    if (!sel.length) { ripple9(p); return; }
+    // the ground or an enemy with a squad selected: the command is issued on this tap (and the selection clears)
     var tgt = hitAt(p, 'target');
-    if (tgt) { targetHint9(tgt); return; }                            // a first tap on an enemy: marked, the second attacks
-    var me = S;
-    S.tap9T = setTimeout(function () { if (S === me && S.tap9T) { S.tap9T = 0; deselect9(); } }, V9U.dblMs + 20);
-    if (S.tap9T && S.tap9T.unref) S.tap9T.unref();
-    ripple9(p);
+    if (tgt) { attack9(sel, targetOf(tgt)); return; }
+    hold9(sel, fromStage(p.x, p.y, S.s, S.sx));
   }
   function double9(P) {
     var p = { x: P.x, y: P.y }, ids = selIds9(), G = TR(), own = P.own || hitAt(p, 'own');

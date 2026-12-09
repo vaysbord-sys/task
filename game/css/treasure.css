@@ -553,10 +553,12 @@ html[data-motion="reduced"] .cc-layer.tr-cc-top .sheet{ transform:none; }
 .tr-hand{ position:absolute; inset:0; display:none; grid-template-columns:repeat(var(--n, 4), minmax(0, 1fr)) minmax(0, 1.22fr); gap:5px; }
 .tr-cmd.deploy .tr-hand{ display:grid; }
 /* ADDENDUM 30 V9: the deploy roster can run to 8 cards (5 starting + 3 reinforcement reserves) + «В бой!» — it scrolls, End stays pinned */
-.tr-cmd.deploy .tr-hand.many9{ display:flex; grid-template-columns:none; overflow-x:auto; overflow-y:hidden; -webkit-overflow-scrolling:touch; scrollbar-width:none; -ms-overflow-style:none; }
-.tr-hand.many9::-webkit-scrollbar{ display:none; }
-.tr-hand.many9 .tr-htile{ flex:0 0 58px; }
-.tr-hand.many9 .tr-end{ flex:0 0 94px; position:sticky; right:0; z-index:2; }
+/* owner feedback: all deploy cards sit in the bottom block with NO horizontal swipe — when there are more than five, they wrap
+   into two rows; «В бой!» / «Закончил» stays on the right, spanning both rows */
+.tr-cmd.deploy .tr-hand.many9{ display:grid; grid-template-columns:repeat(var(--cols, 4), minmax(0, 1fr)) minmax(0, 1.1fr); grid-template-rows:1fr 1fr; grid-auto-flow:row; gap:4px; overflow:visible; }
+.tr-cmd.deploy .tr-hand.many9 .tr-htile{ min-width:0; }
+.tr-cmd.deploy .tr-hand.many9 .tr-end{ grid-column:-2 / -1; grid-row:1 / -1; }
+.tr-hand.many9 .tr-htile .tr-hand-free{ font-size:9px; letter-spacing:-.02em; }
 /* a reinforcement-only reserve card: no units to drop; the bottom band shows its spawn switch (starts paused), the chip its cost */
 .tr-htile.rsv9 .tr-hand-n{ left:4px; right:auto; min-width:0; padding:0 5px; background:rgba(8,10,34,.72); display:flex; align-items:center; gap:2px; }
 .tr-htile.rsv9 .tr-hand-n b{ font:900 12px/20px var(--f-display); }
@@ -1116,7 +1118,13 @@ html[data-motion="reduced"] .tr8.live .tr-st .tr8-hq-shield .tr8-hq-dome{ animat
 .tr8.v9 .tr-dep.zone .tr-dep-zone{ fill:#FFFFFF; fill-opacity:.06; stroke:#FFE7A0; }
 .tr8.v9 .tr-dep.zone .tr-cell.free{ fill:#FFFFFF; fill-opacity:.16; stroke:#FFFFFF; stroke-opacity:.6; }
 .tr8.v9 .tr-htile .tr-hand-free{ background:linear-gradient(180deg, #3A4478, #232B58); color:#FFFFFF; }
-.tr8.v9 .tr-htile.grp9.placed{ box-shadow:inset 0 0 0 2px rgba(255,255,255,.28), 0 3px 0 #070B20; }
-.tr8.v9 .tr-htile.grp9.placed .tr-hand-free{ background:linear-gradient(180deg, #4A4E62, #34384A); color:rgba(255,255,255,.82); }
+/* owner feedback: a group card is GREEN while its troops still wait to be deployed, then turns GREY and LOCKS once the whole
+   squad is on the field (re-placing a deployed squad is done by dragging it on the field, not from the card) */
+.tr8.v9 .tr-htile.grp9:not(.placed) .tr-hand-free{ background:linear-gradient(180deg, #5FD38A, #2E9A5C); color:#0B2A16; }
+.tr8.v9 .tr-htile.grp9:not(.placed)::after{ content:''; position:absolute; right:5px; top:5px; width:8px; height:8px; border-radius:50%; background:#5FD38A; box-shadow:0 0 0 2px rgba(8,10,34,.6); }
+.tr8.v9 .tr-htile.grp9.placed{ box-shadow:inset 0 0 0 2px rgba(255,255,255,.22), 0 3px 0 #070B20; cursor:default; }
+.tr8.v9 .tr-htile.grp9.placed .tr-hand-free{ background:linear-gradient(180deg, #5A5E72, #3A3E50); color:rgba(255,255,255,.82); }
+.tr8.v9 .tr-htile.grp9.placed .tr-tile-pic{ filter:saturate(.2) brightness(.7); }
+.tr8.v9 .tr-htile.grp9.placed[aria-pressed="true"]{ transform:none; }
 .tr8.v9 .tr-dep-n.done, .tr8.v9 .tr-turn.done .tr-dep-cnt{ color:#FFE7A0; }
 .tr8.v9 .tr-sp-ring{ background:conic-gradient(#FFF3C4 calc(var(--p) * 360deg), rgba(255,255,255,.18) 0); }
