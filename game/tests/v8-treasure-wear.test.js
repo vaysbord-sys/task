@@ -20,10 +20,10 @@ const rt = (seed, extra) => fresh(seed == null ? 1 : seed, Object.assign({ rt: t
 const W = X.FORTS.wear;
 function withKnob(obj, key, val, fn) { const keep = obj[key]; obj[key] = val; try { return fn(); } finally { obj[key] = keep; } }
 
-test('knobs: GOLD.on false, FORTS.wear { small 15, big 30, stormW 1.5, pts }, FLANK.push on, storm.afterFort push', () => {
+test('knobs: GOLD.on false, FORTS.wear { small 8, big 15, stormW 1.5, pts } (owner V10: halved), FLANK.push on, storm.afterFort push', () => {
   assert.equal(X.GOLD.on, false);
   assert.equal(W.on, true);
-  assert.equal(W.small, 15); assert.equal(W.big, 30); assert.equal(W.stormW, 1.5);
+  assert.equal(W.small, 8); assert.equal(W.big, 15); assert.equal(W.stormW, 1.5);
   assert.ok(W.r > 0 && W.pts.small > 0 && W.pts.big > W.pts.small);
   assert.equal(X.FLANK.push.on, true);
   assert.equal(X.FLANK.storm.afterFort, 'push');

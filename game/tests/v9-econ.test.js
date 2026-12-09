@@ -37,7 +37,7 @@ test('V9 knobs and the match state: resources, areas, spawn points, auto toggles
   assert.deepEqual(TR.costOf('foot'), { res: 'elixir', n: X.PRICE_ELIXIR.foot }, 'the regular troops at their pre-V9 elixir price');
   ['archer', 'horse'].forEach(t => assert.deepEqual(TR.costOf(t), { res: 'elixir', n: X.PRICE_ELIXIR[t] }, t));
   ['grenadier', 'cannon'].forEach(t => { assert.equal(TR.costOf(t).res, 'gold', t + ': special = gold only'); assert.ok(TR.costOf(t).n >= 5, t + ': a high price'); });
-  assert.deepEqual([E().start, E().perSec, E().cap, E().late.mul], [3, 0.3, 10, 2], 'the elixir refill exactly as before V9');
+  assert.deepEqual([E().start, E().perSec, E().cap, E().late.mul], [3, 0.4, 10, 2], 'owner V10: elixir refill sped up (perSec 0.3 → 0.4) for faster reinforcement');
   const rs = rt(1);
   assert.equal(TR.v9on(rs), true);
   assert.deepEqual(rs.res.p1, { gold: V.res.start.gold });
@@ -429,7 +429,7 @@ test('V9 sim (12 veteran mirrors): clean, ~1 reinforcement per 6–8 s per side,
   assert.ok(r.rejects <= 2, 'rejects ' + r.rejects);
   assert.equal(r.unfinished, 0);
   assert.ok(r.v9, 'V9 rows');
-  assert.ok(r.v9.secsPerSpawn >= 5 && r.v9.secsPerSpawn <= 9, 'seconds per spawn ' + r.v9.secsPerSpawn);
+  assert.ok(r.v9.secsPerSpawn >= 3 && r.v9.secsPerSpawn <= 9, 'seconds per spawn ' + r.v9.secsPerSpawn);
   assert.ok(r.stall.pct <= 5, 'stall ' + r.stall.pct);
   // ADDENDUM 29 skill pass: the veteran steers its spawn points to its winning lane, steals areas and storms with a merged group,
   // so a mirror is decided (~85 % end at the Ставка, median ~3:50) and the losing side often never gets past the fort line; most

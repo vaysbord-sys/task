@@ -38,7 +38,7 @@
   function LIFE() { return BC.trlife || (typeof global !== 'undefined' && global.BC && global.BC.trlife) || null; }   // ADDENDUM 27 C (js/ui-treasure-life.js)
   function h() { return BC.ui.h.apply(null, arguments); }
   function K() { return (BC.data && BC.data.TREASURE_V8) || {}; }
-  var UI0 = { tokenPx: { foot: 40, archer: 41, grenadier: 44, horse: 46, cart: 78, cannon: 56, gunner: 38, general: 48, gate: 56, sack: 34, wreck: 70 }, hitPx: 48, dragPx: 8, dblMs: 320,
+  var UI0 = { tokenPx: { foot: 40, archer: 41, grenadier: 44, horse: 46, cart: 78, cannon: 56, gunner: 38, general: 48, gate: 56, sack: 34, wreck: 70, debris: 34 }, hitPx: 48, dragPx: 8, dblMs: 320,
     holdMs: 220, pull: [20, 110], aimRange: [100, 666], aimDeg: 70, snap: 50, marchMs: 1100, aiMaxMs: 2600, idleHintMs: 6000, idleEveryMs: 9000,
     fightMs: 2300, buyHoldMs: 450, bubblesPerSideTurn: 1,
     // real time: at most one speech bubble per side (a General, his soldiers) every sayGapMs; the aim long-press (longer than a
@@ -48,7 +48,7 @@
     meterMs: 1050, meterGreen: [0.52, 0.74], meterQ: [0.2, 1, 0.1],
     // OWNER-FIX-2 ADDENDUM 19: the 5:00 battle clock, ~15 s per human turn, a flat charge per enemy turn (see the clock section);
     // ADDENDUM 18: the deployment countdown comes from TREASURE_V8.DEPLOY.seconds (30)
-    clockMs: 300000, turnMs: 15000, aiChargeMs: 0, lateMs: 30000, tickMs: 200, autoHoldMs: 650,
+    clockMs: 240000, turnMs: 15000, aiChargeMs: 0, lateMs: 30000, tickMs: 200, autoHoldMs: 650,   // owner V10: a 4:00 battle (was 5:00)
     // owner (after ADDENDUM 20): the 5:00 is REAL time, animations included — so every animation plays twice as fast
     animMul: 0.5 };
   /** the UI knobs: UI0, with TREASURE_V8.UI timing values on top (token sizes stay the full-figure ones of BC.art8.SIZE) */
@@ -195,6 +195,7 @@
     var o = { type: t, side: u.side, army: u.army, slot: u.slot, size: c.size || UI0.tokenPx[u.type] || 44, hp: u.hp, hpMax: c.hpMax || hpMax(u.type), gold: u.gold || 0 };
     if (u.art && (t === 'foot' || t === 'horse')) o.art = 'assets/cut/' + u.art + '.webp';
     if (u.type === 'gunner') o.crewman = true;                         // UI-FIXES #2: the gunner carries his linstock
+    if (u.type === 'grenadier') o.gren = true;                         // owner V10: the grenadier holds a lit grenade (so he is not just a samurai)
     if (t === 'cart') { o.crew = (u.passengers || []).slice(0, 4); o.men = o.crew.length || 4; }
     // OWNER-FIX-2 ADDENDUM 12/13: a cannon faces INWARD — toward the centre/castle. Left flank (x<300) points right, right flank
     // points left, so the two guns face each other. Elevation still follows the aim angle.
@@ -388,7 +389,7 @@
     var rs = p.rs;
     S = { el: el, rs: rs, ds: TR().clone(rs), meta: p.meta || {}, tok: {}, dom: {}, phase: 'live', fast: false, waits: [], skips: [],
       sel: { wing: null, type: 'all', unit: null }, ptr: null, lastTap: null, fireSel: null, ghosts: [], spoke: {}, fought: false,
-      groundKey: '', laneT: 0, laneQ: [], laneNow: null, idleT: 0, lastInput: now(), banked0: { p1: rs.banked.p1, p2: rs.banked.p2 }, done: false, aimAngle: {}, wrecks: [], popIds: {},
+      groundKey: '', laneT: 0, laneQ: [], laneNow: null, idleT: 0, lastInput: now(), banked0: { p1: rs.banked.p1, p2: rs.banked.p2 }, done: false, aimAngle: {}, wrecks: [], debris: [], popIds: {},
       clk: { match: UIK().clockMs }, dep: null, fallen: {}, hidden: false,
       flEmu: {}, flChg: {}, flHorn: {}, flW: {}, flSaid: {}, flMode: null, fan: null, assist: false,
       // V9 (ADDENDUM 29): fixed for the whole match; the screen's own memory of what an older engine cannot keep yet
@@ -1077,7 +1078,8 @@
     var fA = ART().footArt || function (n) { return n; }, rA = ART().riderArt || function (n) { return n; };
     if (t === 'foot') return '<img alt="" draggable="false" src="' + ART().getBase() + 'assets/cut/' + fA((A8.foot || [])[1] || (A8.foot || [])[0] || 'jp-ashigaru') + '.webp">';
     if (t === 'archer') return '<img alt="" draggable="false" src="' + ART().getBase() + 'assets/cut/' + fA((A8.archer || [])[0] || 'jp-archer') + '.webp">';
-    if (t === 'grenadier') return '<img alt="" draggable="false" src="' + ART().getBase() + 'assets/cut/' + fA((A8.grenadier || A8.foot || [])[0] || 'jp-dark-samurai') + '.webp">';
+    if (t === 'grenadier') return '<img alt="" draggable="false" src="' + ART().getBase() + 'assets/cut/' + fA((A8.grenadier || A8.foot || [])[0] || 'jp-dark-samurai') + '.webp">' +
+      '<svg class="tr-tile-bomb" viewBox="-16 -22 32 34" aria-hidden="true">' + ART().grenadeMark(0, 8, 1.7) + '</svg>';   // owner V10: a lit grenade so the card reads as a grenadier
     if (t === 'horse') return '<img alt="" draggable="false" src="' + ART().getBase() + 'assets/cut/' + rA((A8.rider || [])[0] || 'jp-rider') + '.webp">';
     if (t === 'cart') return ART().figure({ type: 'cart', side: side, army: army(side), vb: full ? '-3 3 84 56' : '1 7 55 47', w: full ? 168 : 110, h: full ? 112 : 94 });
     // the gun with its ONE gunner beside the barrel (OWNER-FIX-2 ADDENDUM 2 #8), pointing at the enemy (up the field)
@@ -1561,7 +1563,12 @@
     // wrecked cannons stay on the field as scenery (no hit box, no card)
     (S.wrecks || []).forEach(function (w) {
       var sz = tokPx('wreck');
-      out.push({ id: w.id, kind: 'wreck', type: 'cannon', side: w.side, x: w.x, y: w.y, size: sz, o: { type: 'cannon', side: w.side, army: army(w.side), gunner: false, wrecked: true, angle: w.angle || 0, size: sz } });
+      out.push({ id: w.id, kind: 'wreck', type: 'cannon', side: w.side, x: w.x, y: w.y, size: sz, o: { type: 'cannon', side: w.side, army: army(w.side), gunner: false, wrecked: true, sunk: !!w.sunk, angle: w.angle || 0, size: sz } });
+    });
+    // owner V10: the weapon-remains of fallen warriors — render-only scenery (no hit box, no card, never blocks a march)
+    (S.debris || []).forEach(function (w) {
+      var sz = tokPx('debris');
+      out.push({ id: w.id, kind: 'debris', type: 'debris', side: w.side, x: w.x, y: w.y, size: sz, o: { w: w.w, side: w.side, size: sz } });
     });
     // the gate guards: one figure per guard, spread along the gate at SPACING (no clumps); the first keeps the plain gate id
     var SP = K().SPACING || 60;
@@ -1859,6 +1866,7 @@
   function svgFor(e) {
     var a = ART();
     if (e.kind === 'gate') return a.guard(e.o);
+    if (e.kind === 'debris') return a.debris ? a.debris(e.o) : '';
     if (e.kind === 'sack') return a.sack(e.o);
     // ADDENDUM 27 C: the head flag's cloth rides over the token as its own HTML box (it flutters on the compositor)
     if (a.tokenParts && (e.kind === 'unit' || e.kind === 'general')) { var tp = a.tokenParts(Object.assign({}, e.o, { flagLayer: true })); return tp.svg + tp.cloth; }
@@ -2108,7 +2116,7 @@
   function hitAt(p, what) {
     var best = null, bd = Infinity, G = TR();
     Object.keys(S.dom).forEach(function (id) {
-      var d = S.dom[id], e = d.e; if (!e || d.dying || e.kind === 'wreck') return;
+      var d = S.dom[id], e = d.e; if (!e || d.dying || e.kind === 'wreck' || e.kind === 'debris') return;
       var c = hitC(d), dd = dist(c, p);
       if (dd > hitR(d) || dd >= bd) return;
       if (what === 'own' && !(e.kind === 'unit' && e.side === ME)) return;
@@ -4651,7 +4659,9 @@
       case 'cannonWreck': {
         var cw = G.unit(ds, e.cannon), cat = e.at || (cw ? { x: cw.x, y: cw.y } : null);
         if (cw) removeUnit(e.cannon, true);
-        if (cat && cw) S.wrecks.push({ id: 'wreck:' + e.cannon, x: cat.x, y: cat.y, side: cw.side, angle: S.aimAngle[e.cannon] || restAng(cw) });
+        // owner V10: the gun leaves only its barrel / carriage, sunk a little into the grass; keep few on the field so a long battle
+        // does not carpet it with wrecks
+        if (cat && cw) { S.wrecks.push({ id: 'wreck:' + e.cannon, x: cat.x, y: cat.y, side: cw.side, angle: S.aimAngle[e.cannon] || restAng(cw), sunk: true }); if (S.wrecks.length > 8) S.wrecks.shift(); }
         (e.freed || []).forEach(function (id) { syncUnitFromRs(id); });
         renderTokens();
         if (cat) { fxFrag(ART().impact({ at: cat, kind: 'hit' }), 900); toast(T('tr.cannonWreck')); }
@@ -4783,12 +4793,23 @@
     S.ds.units.forEach(function (u) { if (side && u.side !== side) return; var dd = dist(u, pt); if (dd < bd && S.dom[u.id]) { bd = dd; best = u.id; } });
     return best;
   }
+  // owner V10: the weapon a fallen warrior drops, by type (artillery / carts / the General / gate guards leave nothing here)
+  var DEBRIS_W = { archer: 'bow', skirmisher: 'bow', shield: 'shield', mortar: 'gun' };
+  var NO_DEBRIS = { cannon: 1, cart: 1, general: 1, guard: 1, gate: 1, wreck: 1, debris: 1, sack: 1 };
+  function dropDebris(id, d) {
+    var e = d && d.e; if (!e || e.x == null) return;                   // the last rendered spot carries the field coords
+    var t = e.type || (e.o && e.o.type); if (!t || NO_DEBRIS[t]) return;
+    var arr = S.debris = S.debris || [];
+    arr.push({ id: 'debris:' + id + ':' + (S.debN = (S.debN || 0) + 1), x: e.x, y: e.y, side: e.side, w: DEBRIS_W[t] || 'sword' });
+    if (arr.length > 28) arr.shift();                                  // a long battle never carpets the field
+  }
   function removeUnit(id, anim) {
     var ds = S.ds, d = S.dom[id];
     ds.units = ds.units.filter(function (u) { return u.id !== id; });
     if (!d || d.gone) return;
     d.gone = true;                                                    // ADDENDUM 22: a K.O. plays once (a hit and its casualty can both report it)
     S.lastDead = S.lastDead || {}; S.lastDead[id] = { x: d.cx, y: d.cy };
+    dropDebris(id, d);                                                // owner V10: leave the warrior's weapon on the spot where he fell
     d.el.classList.add('ko');                                  // ADDENDUM 27 C: the HP bar goes with the fall
     if (anim && !d.ko && BC.anim && !S.fast) {
       d.dying = true;

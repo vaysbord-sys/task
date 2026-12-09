@@ -950,6 +950,8 @@
       s += '<g transform="translate(' + X(2) + ' 50) rotate(12)">' + bar + '</g>';
       s += '<g transform="translate(' + X(-12) + ' 55.5) scale(1 .34)">' + wheelSide(0, 0, 8, 9.6, false) + '</g>';
       s += '<g class="tr8-smoke"><circle cx="' + X(3) + '" cy="38" r="5" fill="#8E8A83" opacity=".5"/><circle cx="' + X(7) + '" cy="30" r="3.8" fill="#A9A59E" opacity=".42"/><circle cx="' + X(3) + '" cy="23" r="2.6" fill="#C4C0B9" opacity=".36"/></g>';
+      // owner V10: the wreck sinks a little into the grass — a few blades at the carriage base, so a field of wrecks does not pile up
+      if (o.sunk) s += grassTuft(cx - 14, 56.5, 7, 2, '#5E8F44') + grassTuft(cx - 4, 57, 9, -2, '#79B85A') + grassTuft(cx + 8, 56.5, 7, 2, '#5E8F44') + grassTuft(cx + 16, 57, 6, -2, '#A9DB7C');
     } else {
       s += '<path d="M' + X(-19) + ' 55 L' + X(-16) + ' 51.5 L' + X(3) + ' 41.5 L' + X(6) + ' 45 Z" fill="url(#' + gC + ')"/>';
       s += wheelSide(cx + 6, 44.5, 6.4, 8.6, true);
@@ -977,6 +979,45 @@
   }
   function sparkle(x, y, k) {
     return '<g transform="translate(' + f(x) + ' ' + f(y) + ') scale(' + f(k || 1) + ')"><g class="tr8-fresh-mark"><path d="M0 -6 Q1 -1 6 0 Q1 1 0 6 Q-1 1 -6 0 Q-1 -1 0 -6 Z" fill="#FFFFFF"/></g></g>';
+  }
+  /* owner V10: one blade of grass rising from (x, y), h tall, leaning `lean` px */
+  function grassTuft(x, y, h, lean, col) {
+    return '<path d="M' + f(x) + ' ' + f(y) + ' Q' + f(x + lean * 0.5) + ' ' + f(y - h * 0.6) + ' ' + f(x + lean) + ' ' + f(y - h) + '" stroke="' + col + '" stroke-width="2" fill="none" stroke-linecap="round" opacity=".92"/>';
+  }
+  /* owner V10: the remains a fallen warrior leaves on the grass — a dropped weapon half-sunk into the turf (grass blades cover its
+     lower half). Pixel space (viewBox 0 0 64 64). o.w = 'bow' | 'shield' | 'gun' | 'sword' (default). Render-only scenery: no hit box,
+     no card, never blocks a march. */
+  function debris(o) {
+    o = o || {}; var w = o.w || 'sword', side = sideOf(o.side), s = '', gy = 50, cx = 32, wn = ' opacity=".9"';
+    s += '<ellipse cx="' + f(cx) + '" cy="' + f(gy + 1) + '" rx="15" ry="4" fill="#10180A" opacity=".24"/>';
+    if (w === 'bow') {
+      s += '<path d="M' + f(cx - 13) + ' ' + f(gy - 6) + ' Q' + f(cx) + ' ' + f(gy - 17) + ' ' + f(cx + 13) + ' ' + f(gy - 6) + '" stroke="#6E4E32" stroke-width="2.6" fill="none" stroke-linecap="round"' + wn + '/>' +
+        '<path d="M' + f(cx - 13) + ' ' + f(gy - 6) + ' L' + f(cx + 13) + ' ' + f(gy - 6) + '" stroke="#C9B48A" stroke-width="1" opacity=".5"/>' +
+        '<path d="M' + f(cx - 9) + ' ' + f(gy - 1) + ' L' + f(cx + 11) + ' ' + f(gy - 10) + '" stroke="#8A6A46" stroke-width="1.8" stroke-linecap="round"' + wn + '/><path d="M' + f(cx + 11) + ' ' + f(gy - 10) + ' l3 -1 -2 3.2 Z" fill="#C3C9D2"/>';
+    } else if (w === 'shield') {
+      s += '<g transform="rotate(-18 ' + f(cx) + ' ' + f(gy - 5) + ')"><ellipse cx="' + f(cx) + '" cy="' + f(gy - 5) + '" rx="11" ry="13" fill="' + (side === 'p2' ? '#8A3D34' : '#3C567E') + '"' + wn + '/>' +
+        '<ellipse cx="' + f(cx) + '" cy="' + f(gy - 5) + '" rx="11" ry="13" fill="none" stroke="#2A2016" stroke-width="2"/><circle cx="' + f(cx) + '" cy="' + f(gy - 5) + '" r="2.6" fill="#C9B06A"/></g>';
+    } else if (w === 'gun') {
+      s += '<g transform="rotate(-8 ' + f(cx) + ' ' + f(gy - 6) + ')"><rect x="' + f(cx - 11) + '" y="' + f(gy - 9) + '" width="22" height="6" rx="3" fill="#3F4650"' + wn + '/><circle cx="' + f(cx - 10) + '" cy="' + f(gy - 6) + '" r="2.4" fill="#0C0E11"/></g>';
+    } else {
+      s += '<g transform="rotate(-24 ' + f(cx) + ' ' + f(gy - 4) + ')"><rect x="' + f(cx - 12) + '" y="' + f(gy - 6) + '" width="20" height="3.2" rx="1.6" fill="#C3C9D2"' + wn + '/>' +
+        '<rect x="' + f(cx - 12) + '" y="' + f(gy - 6) + '" width="20" height="1.2" fill="#F2F5F9" opacity=".55"/>' +
+        '<rect x="' + f(cx + 7) + '" y="' + f(gy - 7.6) + '" width="4.6" height="6.2" rx="1.4" fill="#6E4E32"/><rect x="' + f(cx + 8.6) + '" y="' + f(gy - 10.4) + '" width="1.8" height="11" rx=".9" fill="#4A371F"/></g>' +
+        '<path d="M' + f(cx - 15) + ' ' + f(gy - 1) + ' L' + f(cx - 2) + ' ' + f(gy - 8) + '" stroke="#6E4E32" stroke-width="2.4" stroke-linecap="round"' + wn + '/>';
+    }
+    // grass over the lower half — the weapon lies half-buried in the turf
+    s += grassTuft(cx - 12, gy + 2, 9, 2, '#5E8F44') + grassTuft(cx - 5, gy + 3, 11, -2, '#79B85A') + grassTuft(cx + 3, gy + 2, 10, 2, '#5E8F44') + grassTuft(cx + 11, gy + 3, 8, -2, '#79B85A') + grassTuft(cx - 1, gy + 3, 7, 1, '#A9DB7C');
+    return '<svg ' + XMLNS + ' width="' + f(o.size || 64) + '" height="' + f(o.size || 64) + '" viewBox="0 0 64 64" class="tr8-svg tr8-debris" aria-hidden="true">' + s + '</svg>';
+  }
+  /* owner V10: a lit grenade (iron ball, short fuse, a spark) — so a grenadier reads as a grenadier, not a plain footman / samurai */
+  function grenadeMark(x, y, k) {
+    k = k || 1;
+    return '<g class="tr8-gren" transform="translate(' + f(x) + ' ' + f(y) + ') scale(' + f(k) + ')">' +
+      '<circle cx="0" cy="0" r="5.4" fill="#22262C"/><circle cx="0" cy="0" r="5.4" fill="none" stroke="#0C0E11" stroke-width="1"/>' +
+      '<ellipse cx="-1.8" cy="-2" rx="1.7" ry="1.1" fill="#5A626D" opacity=".75"/>' +
+      '<rect x="-1.3" y="-8" width="2.6" height="3.4" rx="1" fill="#7A5A3A"/>' +
+      '<path d="M0 -7.6 q3.4 -2.6 1.2 -6.2" stroke="#C9A24A" stroke-width="1.4" fill="none" stroke-linecap="round"/>' +
+      '<circle cx="1.4" cy="-14.2" r="3.6" fill="#FFB24D" opacity=".35"/><circle cx="1.4" cy="-14.2" r="2.4" fill="#FFD36B"/><circle cx="1.4" cy="-14.2" r="1.2" fill="#FFF4D4"/></g>';
   }
   var GY = 48;
   /* a gunner's linstock: a thin staff held upright beside him (foot on the ground at x, leaning out by `dir`), topped by the
@@ -1111,6 +1152,7 @@
       // UI-FIXES #2: a cannon's crewman (the plain infantry art) carries a LINSTOCK — a staff with a smouldering match — so he
       // never reads as just another footman; UI-FIXES #5: an archer drawn with a non-archer cutout (Shu has none) gets a bow
       if (o.crewman) body = linstock(32 + (flip ? -1 : 1) * 15, GY, H, flip ? -1 : 1) + body;
+      if (o.gren) body += grenadeMark(32 + (flip ? -1 : 1) * 14, GY - H * 0.46, 1);   // owner V10: the grenadier holds a lit grenade
       if (type === 'archer' && !hasBow(unitArt(o))) body += bowGlyph(32 + (flip ? -1 : 1) * 15, GY - H * 0.52, H * 0.62, flip ? -1 : 1);
       rxS = clamp(fg.w * 0.42, 12, 20); flagBy = GY - H + 2;
     } else if (type === 'horse') {
@@ -1209,7 +1251,7 @@
   function horseArt(o) { o = o || {}; var r = tokenInner(Object.assign({}, o, { type: 'horse' })), s = o.size || SIZE.horse;
     return svg(s, s, '0 0 64 64', 'tr8-svg tr8-horse-art tr8-' + r.side, r.inner, ' aria-hidden="true"'); }
   /** figure(o) — any unit figure without the token states (cards, shop, lists): same options as token() */
-  function figure(o) { o = o || {}; var r = tokenInner({ type: o.type, side: o.side, army: o.army, slot: o.slot, art: o.art, art2: o.art2, skin: o.skin, men: o.men, angle: o.angle, dir: o.dir, crew: o.crew, gunner: o.gunner, wrecked: o.wrecked }), s = o.size || 64;
+  function figure(o) { o = o || {}; var r = tokenInner({ type: o.type, side: o.side, army: o.army, slot: o.slot, art: o.art, art2: o.art2, skin: o.skin, men: o.men, angle: o.angle, dir: o.dir, crew: o.crew, gunner: o.gunner, wrecked: o.wrecked, gren: o.gren }), s = o.size || 64;
     return svg(o.w || s, o.h || s, o.vb || '0 0 64 64', 'tr8-svg tr8-figure tr8-' + r.side, r.inner, ' aria-hidden="true"'); }
 
   /** goldChip(n, o) — the carried-gold marker on its own (coin + number). */
@@ -1606,6 +1648,7 @@
     var p = headPlace(src, sq ? w * 0.64 : w / 2, ph, K2[0] * adj[0] * (sq ? 0.94 : 1), K2[1] + adj[1]);
     pic += '<image href="' + esc(src) + '" x="' + f(p.x) + '" y="' + f(p.y) + '" width="' + f(p.w) + '" height="' + f(p.h) + '" preserveAspectRatio="none"/>';
     if (type === 'archer' && !hasBow(src)) pic += bowGlyph(w * 0.74, ph * 0.62, ph * 0.66, 1);
+    if (type === 'grenadier') pic += grenadeMark(w * 0.66, ph * 0.62, w / 46);   // owner V10: the lit grenade so the card reads as a grenadier, not a samurai
     return pic;
   }
   /** portrait(o) → PIXEL '<svg>' a General's FACE for the HUD: head + a little of the shoulders cropped from the cutout (CROP
@@ -1943,7 +1986,7 @@
     // field space
     field: field, island: island, bldFoot: bldFoot, camp: camp, tower: tower, hq: hq, structs: structs, structState: structState, structFoot: structFoot, hqGeneral: hqGeneral, ST_K: ST_K, path: path, rings: rings, aim: aim, reticle: reticle, impact: impact, ball: ball, mortarArc: mortarArc, mortarMuzzle: mortarMuzzle, flag: flag, overlay: overlay,
     // pixel space
-    token: token, tokenParts: tokenParts, guard: guard, figure: figure, cart: cartArt, cannon: cannonArt, horse: horseArt, goldChip: goldChip, sack: sack, chest: chest, pile: pile,
+    token: token, tokenParts: tokenParts, guard: guard, figure: figure, debris: debris, grenadeMark: grenadeMark, cart: cartArt, cannon: cannonArt, horse: horseArt, goldChip: goldChip, sack: sack, chest: chest, pile: pile,
     ring: ring, badge: badge, cursor: cursor, coinFly: coinFly, stamp: stamp, banner: banner, shopIcon: shopIcon, buyTile: buyTile, portrait: portrait, peek: peek, winGeom: winGeom,
     flankIcon: flankIcon, FLANK_ICON: FLANK_ICON,
     // V9 «Экономика и командование» (ADDENDUM 29): the map areas (FIELD), resource / star / drop-puff icons (PIXEL), lane lines

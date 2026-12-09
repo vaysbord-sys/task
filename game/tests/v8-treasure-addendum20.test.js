@@ -26,7 +26,7 @@ test('ADDENDUM 20 knobs: every number is a named TREASURE_V8 param', () => {
   assert.ok(Array.isArray(X.ARCHER.CURVE) && X.ARCHER.CURVE.length >= 2);
   assert.equal(X.CANNON.max, undefined, 'the old linear knobs are gone'); assert.equal(X.CANNON.k, undefined);
   assert.equal(typeof X.AIM.q, 'number'); assert.equal(X.AIM.mul.length, 2); assert.equal(X.AIM.add.length, 2);
-  assert.deepEqual(X.FORTS.hp, { big: 15, small: 10 });
+  assert.deepEqual(X.FORTS.hp, { big: 8, small: 5 });
   assert.equal(typeof X.FORTS.shelter, 'number'); assert.equal(X.FORTS.block, true);
   ['rookie', 'veteran', 'warlord'].forEach(l => { const a = X.AI.aim[l]; assert.ok(a[0] >= 0 && a[1] <= 1 && a[0] <= a[1], 'AI.aim.' + l); });
   assert.ok(X.AI.aim.rookie[1] <= X.AI.aim.warlord[1] && X.AI.aim.rookie[0] <= X.AI.aim.veteran[0] && X.AI.aim.veteran[0] <= X.AI.aim.warlord[0], 'better levels release better');
@@ -192,9 +192,9 @@ test('forts: the gun\'s own fort and the target\'s fort never block; FORTS.block
   try { assert.equal(TR.shotOdds(rs, 'p1:CN-L', 'p2:F-CR').blocked, null); } finally { X.FORTS.blockOwn = true; }
 });
 
-test('forts: HP 15 castle / 10 small; at 0 the fort becomes rubble (fortDestroyed) — no blocking, no terrain bonus, enterable by anyone', () => {
+test('forts: HP 8 castle / 5 small (owner V10: halved so they fall twice as fast); at 0 the fort becomes rubble (fortDestroyed) — no blocking, no terrain bonus, enterable by anyone', () => {
   const rs = fresh(7);
-  rs.islands.forEach(i => assert.equal(i.hp, i.id === 'big' ? 15 : 10));
+  rs.islands.forEach(i => assert.equal(i.hp, i.id === 'big' ? 8 : 5));
   rs.islands.forEach(i => { assert.equal(i.hpMax, i.hp); assert.equal(i.rubble, false); });
   only(rs, ['p1:CN-L', 'p1:G-L', 'p2:F-CR', 'p2:H-L']);
   const w = TR.island(rs, 'w');
@@ -214,7 +214,7 @@ test('forts: HP 15 castle / 10 small; at 0 the fort becomes rubble (fortDestroye
   const so = TR.shotOdds(rs, 'p1:CN-L', 'p2:F-CR');
   assert.equal(so.cover, false); assert.equal(so.sheltered, false);
   // the hash covers fort HP and rubble (replays stay exact)
-  const a = fresh(7), b = fresh(7); TR.island(b, 'e').hp = 9;
+  const a = fresh(7), b = fresh(7); TR.island(b, 'e').hp = 4;
   assert.notEqual(TR.hash(a), TR.hash(b));
 });
 

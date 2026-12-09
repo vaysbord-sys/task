@@ -437,8 +437,8 @@
     // capture, no shelter, no fort points) and the side that landed the last one scores pts (small / big). Cannon fort hits keep
     // their own hp above. gapMs = an attacker fighting the same foe again within it is the same engagement (no new wear).
     // on: false = no wear (the forts stand unless cannons break them)
-    FORTS:   { hp: { big: 15, small: 10 }, shelter: 75, targetBonus: 10, blockOwn: true, block: true, captureMs: 3000,
-               wear: { on: true, small: 15, big: 30, stormW: 1.5, r: 40, gapMs: 3000, pts: { small: 5, big: 10 } } },
+    FORTS:   { hp: { big: 8, small: 5 }, shelter: 75, targetBonus: 10, blockOwn: true, block: true, captureMs: 3000,   // owner V10: вдвое меньше жизни (15/10 → 8/5) — forts fall twice as fast
+               wear: { on: true, small: 8, big: 15, stormW: 1.5, r: 40, gapMs: 3000, pts: { small: 5, big: 10 } } },   // owner V10: wear halved too (15/30 → 8/15)
     GUNNER:  { dx: 0, dy: -50, per: 1 }, // one gunner per cannon, standing one tile row BEHIND the gun (toward the own edge; ADDENDUM 13/17)
     CARRY:   { foot: 1, rider: 2, archer: 0, grenadier: 1, cart: 6 }, // archers are ranged support: they carry no gold
     // BASH BATTLE manual per-turn ACTION BUDGET (the only control scheme). fire: at most one shot per cannon and per archer
@@ -468,7 +468,7 @@
     // (0.72 tile/s), horse 58 (1.6× foot), grenadier 29 (0.8×), archer = foot, cannon 15 (0.4×); first contact ≈ 6–7 s.
     SPEED:   { horse: 58, foot: 36, archer: 36, grenadier: 26, cannon: 15, gunner: 0, cart: 58, shield: 30, mortar: 12, skirmisher: 66 },   // V2 grenadier 29 → 26
     // aimHoldMs: a held cannon / archer ({ kind:'aim', on:true } while the player aims) lets go by itself after this long
-    TIME:    { stepMs: 100, clockMs: 300000, capMs: 480000, roundMs: 16000, previewMs: 3000, aimHoldMs: 4000 },
+    TIME:    { stepMs: 100, clockMs: 240000, capMs: 390000, roundMs: 16000, previewMs: 3000, aimHoldMs: 4000 },   // owner V10: a 4:00 match (was 5:00) — snappier, room for manoeuvre/economy; cap = clock + 2 overtimes + a little
     // ADDENDUM 22: a melee engagement resolves every periodMs per attacker (the d20 fight; its joiners / helpers wait as long);
     // hitsMax caps the hits one fight deals to a side (HITS.max is the turn-mode cap); general = % of the General's HP one melee
     // hit takes in real time (DAMAGE.melee.general is the turn-mode value). Real-time tuning (tools/treasure-sim.js): with a
@@ -555,7 +555,8 @@
     BUY:     { gold: false },
     // perSec = the continuous fill in real time: 0.3 → a horse every 10 s, a cannon every 13 s; cap 8 (a full bar in ~27 s)
     // late = «Двойной эликсир» (design21 §3): the fill × mul in the last ms of the 5:00 clock (TIME.clockMs); event elixirLate once
-    ELIXIR:  { start: 3, per: 1, cap: 10, P2_BONUS: 0, perSec: 0.3, late: { ms: 60000, mul: 2 } },   // V2: start 3, cap 10 // P2_BONUS: extra start elixir for the side that moves second (turn mode)
+    ELIXIR:  { start: 3, per: 1, cap: 10, P2_BONUS: 0, perSec: 0.4, late: { ms: 60000, mul: 2 } },   // owner V10: perSec 0.3 → 0.4 — more reinforcement throughout; last 60 s of the 4:00 clock still doubles (ramp) // start 3, cap 10
+
     BOUNTY:  { foot: 1, horse: 1, archer: 1, grenadier: 1, gunner: 1, guard: 1, cannon: 2, cart: 2, shield: 2, mortar: 2, skirmisher: 1 }, // gold per kill (into the purse, not banked)
     // on (owner, after Stage B): false PAUSES gold-taking in the real-time battle — the forts start empty (no load / carry / haul,
     // no FLANK.loot / FLANK.haul, no AI LOAD job, no gold-in-forts goal); the score runs on kills, forts held, razed forts, the
@@ -564,7 +565,7 @@
     // type (design21 §3): per-type limit of own mobile figures on the field (a buy over it → why 'cap'); judge V1 values
     CAPS:    { units: 15, cannons: 3, type: { foot: 8, archer: 5, horse: 5, grenadier: 3, shield: 4, skirmisher: 5, mortar: 2 } },   // V2 caps // units = mobile figures a side may BUY up to (the lineup has 14 with 2 grenadiers: room for 2 buys)
     // ADDENDUM 20: START.grenadier = grenadiers in the starting lineup / deployment hand (0..5): the first n grenadier rows of LINEUP
-    START:   { grenadier: 1 },   // V2: one grenadier (GR-C)
+    START:   { grenadier: 1 },   // V2: one grenadier (GR-C) — owner V10 wants 2 + flank-split cavalry/archers/cannon; that roster + CAPS resize lands with the manual-control rework (set 5)
     // OWNER-FIX-2 ADDENDUM 19: the match runs on a 5:00 wall CLOCK (the UI's; deployment not counted) — the engine ends it with
     // timeUp(rs). limit is now only a SAFETY CAP on rounds (scored by points like a time-out); overtime is gone (the castle no
     // longer decides the end). clock = the round budget tools/treasure-sim.js plays as "5 minutes": ~10 s per human turn + a
@@ -580,7 +581,7 @@
     // general if this side felled the enemy General. Tie → more kills, then a draw. All enemy troops destroyed → immediate win.
     // fort (design21 §3, the owner must confirm): points per standing fort a side holds at the whistle (real time; small / castle);
     // fort: 0 (or null) switches it off
-    SCORE:   { gold: 1, kill: 2, general: 10, fort: { small: 5, big: 8 } },
+    SCORE:   { gold: 1, kill: 1, general: 10, fort: { small: 5, big: 8 } },   // owner V10: не умножай смерти на 2 — одна смерть = одно очко
     // ADDENDUM 18: the DEPLOYMENT phase (cfg.deployPhase). The zone = the own tile rows 1..rows (p1 y ≤ rows × cell, p2 mirrored);
     // cells are cell × cell with centres x = 50k (k 1..11; the art's tile pattern is shifted to match) and y = 25 / 75 / 125.
     // seconds = the UI countdown. One unit per cell; the General's cell (CAMP) is taken.

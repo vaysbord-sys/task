@@ -387,16 +387,16 @@ test('wipe-out (ADDENDUM 19): the last enemy troop destroyed → an immediate wi
 test('score / timeUp (ADDENDUM 19): points = banked gold + 2 per kill + 10 for the General; tie → kills, then a draw', () => {
   const rs = fresh(25);
   rs.banked.p1 = 7; rs.stats.p1.kills = 3; rs.stats.p2.kills = 4; rs.banked.p2 = 4; rs.stats.p2.general = 1;
-  assert.deepEqual(TR.score(rs, 'p1'), { gold: 7, kills: 3, general: 0, forts: 0, total: 7 + 3 * X.SCORE.kill, points: { gold: 7, kills: 6, general: 0, fort: 0 } });   // design21: forts / points.fort (real time only)
+  assert.deepEqual(TR.score(rs, 'p1'), { gold: 7, kills: 3, general: 0, forts: 0, total: 7 + 3 * X.SCORE.kill, points: { gold: 7, kills: 3 * X.SCORE.kill, general: 0, fort: 0 } });   // design21: forts / points.fort (real time only); owner V10: kill = 1
   assert.equal(TR.score(rs, 'p2').total, 4 + 4 * X.SCORE.kill + X.SCORE.general);
   const ev = TR.timeUp(rs);
   assert.ok(ev.some(e => e.t === 'timeUp'));
   assert.equal(rs.over.reason, 'time'); assert.equal(rs.over.winner, 'p2');
-  assert.equal(rs.over.score.p2.total, 22); assert.equal(rs.over.score.p1.total, 13);
+  assert.equal(rs.over.score.p2.total, 18); assert.equal(rs.over.score.p1.total, 10);   // owner V10: kill = 1 (p2 4+4+10, p1 7+3)
   assert.equal(rs.log[rs.log.length - 1].kind, 'timeUp', 'logged (replayable)');
   assert.equal(TR.timeUp(rs)[0].why, 'over', 'once only');
   // tie on points → more kills wins
-  const r2 = fresh(26); r2.banked.p1 = 2; r2.stats.p1.kills = 1; r2.stats.p2.kills = 2;
+  const r2 = fresh(26); r2.banked.p1 = 3; r2.banked.p2 = 2; r2.stats.p1.kills = 1; r2.stats.p2.kills = 2;   // owner V10: kill = 1 → tie on points (4 = 4), p2 wins on more kills
   TR.timeUp(r2); assert.equal(r2.over.winner, 'p2'); assert.equal(r2.over.reason, 'time');
   // equal points and kills → a draw
   const r3 = fresh(27); TR.timeUp(r3); assert.equal(r3.over.winner, null); assert.equal(r3.over.reason, 'draw');

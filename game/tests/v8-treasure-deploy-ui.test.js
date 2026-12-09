@@ -151,7 +151,7 @@ test('V8 deploy UI 3: a custom formation (all riders on the left flank) survives
     assert.ok(Object.keys(M.S.dom).some(id => M.S.dom[id].e.side === 'p2'), 'the enemy army revealed');
     assert.ok(!M.q('[data-testid="tr-cmd"]').classList.contains('deploy'), 'the shop is back');
     assert.ok(M.q('[data-testid="tr-clock"]'), 'the battle clock replaces the countdown');
-    assert.equal(M.q('[data-testid="tr-clock"]').textContent, '5:00');
+    assert.equal(M.q('[data-testid="tr-clock"]').textContent, '4:00');
     // the formation still reads as the player's rows (homeOut keeps own-zone cells)
     for (const u of riders) assert.ok(M.X.onCell({ x: u.x, y: u.y, side: 'p1' }), 'a rider on its cell centre');
   } finally { M.done(); }
@@ -223,7 +223,7 @@ test('V8 deploy UI 5 (ADDENDUM 21): the three lanes on the deploy rows — bands
   } catch (e) { M.done(); throw e; }
 });
 
-test('V8 live UI 1 (ADDENDUM 22): real time — no turn timer, no End widget; the 5:00 runs and pauses while hidden or under the menu', async () => {
+test('V8 live UI 1 (ADDENDUM 22): real time — no turn timer, no End widget; the 4:00 runs and pauses while hidden or under the menu', async () => {
   const M = mount({ deploy: false });
   try {
     assert.equal(M.S.phase, 'live'); assert.ok(M.S.raf, 'the requestAnimationFrame loop runs');
@@ -234,7 +234,7 @@ test('V8 live UI 1 (ADDENDUM 22): real time — no turn timer, no End widget; th
     assert.ok(!M.q('.tr-end-bar.on'), 'no turn bar');
     assert.ok(!M.q('.tr-turn-w'), 'no «whose turn» line under the clock');
     M.clock.add(800); M.clock.add(800);
-    assert.ok(M.S.clk.match <= 300000 - 1600, 'the 5:00 runs: ' + M.S.clk.match);
+    assert.ok(M.S.clk.match <= 240000 - 1600, 'the 4:00 runs: ' + M.S.clk.match);
     // hidden app: no time passes
     M.dom.setHidden(true); const m0 = M.S.clk.match;
     for (let i = 0; i < 30; i++) M.clock.add(1000);
@@ -298,11 +298,11 @@ test('V8 live UI 2b (ADDENDUM 22): with the real engine the battle clock rs.t fo
   } finally { M.done(); }
 });
 
-test('V8 live UI 3 (ADDENDUM 22): the 5:00 battle clock (mm:ss, red in the last 30 s) at 0 → timeUp → the end of match by points', async () => {
+test('V8 live UI 3 (ADDENDUM 22): the 4:00 battle clock (mm:ss, red in the last 30 s) at 0 → timeUp → the end of match by points', async () => {
   const M = mount({ deploy: false });
   try {
     const chip = () => M.q('[data-testid="tr-clock"]');
-    assert.equal(chip().textContent, '5:00');
+    assert.equal(chip().textContent, '4:00');
     M.S.clk.match = 31000; M.X.advance(500);
     assert.equal(chip().textContent, '0:31'); assert.ok(!M.q('.tr-turn').classList.contains('late'));
     M.X.advance(1000);

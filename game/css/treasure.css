@@ -272,6 +272,8 @@ button.tr-pill:active{ transform:scale(.96); }
 .tr-tile-pic{ position:absolute; inset:0 0 0 0; display:flex; align-items:flex-end; justify-content:center; overflow:hidden; pointer-events:none; }
 .tr-tile-pic img{ height:118%; width:auto; max-width:none; object-fit:contain; object-position:center bottom; margin-bottom:-14%; filter:drop-shadow(0 2px 2px rgba(5,8,30,.55)); }
 .tr-tile-pic svg{ width:auto; height:128%; flex:none; margin-bottom:-22%; }
+/* owner V10: the lit-grenade badge on the grenadier card (sits over the figure, bottom-right) */
+.tr-tile-pic svg.tr-tile-bomb{ position:absolute; right:6%; bottom:12%; width:42%; height:auto; margin:0; filter:drop-shadow(0 1px 1.5px rgba(5,8,30,.6)); z-index:2; }
 .tr-tile[data-unit="cart"] .tr-tile-pic svg{ height:100%; margin-bottom:0; }
 .tr-tile[data-unit="cannon"] .tr-tile-pic svg{ height:106%; margin-bottom:-4%; }
 /* the caption plate (name) along the bottom; the gold price = the primary chip, bottom-centre over the plate; elixir = a small

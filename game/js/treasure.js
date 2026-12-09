@@ -554,7 +554,10 @@
      shortest way around a round obstacle, so it stays the same route step after step; and a walking unit keeps its rho
      (u.detour, see walk) until it is past that fort, so it never ping-pongs at a tie. No trigonometry (determinism): the 30°
      rotation is a fixed cosine / sine pair. Ring points are rounded half-to-even (mirror-symmetric, like the real-time steps). */
-  var RING = 20, ARC_C = 0.8660254037844386, ARC_S = 0.5;
+  // owner V10: the central castle (id 'big') keeps the wider, proven berth (the long smooth sweep «вдоль границ», no ping-pong); the
+  // side forts get a tighter, quicker one («боковые быстрее», обтекаемо) — so the central detour is the longer one, the flanks are fast.
+  var RING = 20, RING_BIG = 20, RING_SMALL = 16, ARC_C = 0.8660254037844386, ARC_S = 0.5;
+  function ringOf(isl) { return isl && isl.id === 'big' ? RING_BIG : RING_SMALL; }
   function ringPt(c, R, vx, vy) {
     var L = Math.sqrt(vx * vx + vy * vy);
     if (L < 1e-9) { vx = 0; vy = -1; L = 1; }
@@ -612,7 +615,7 @@
     }
     if (info) info.detour = null;
     if (!hit) return [pt(pos.x, pos.y), pt(dest.x, dest.y)];
-    var c = pt(hit.x, hit.y), R = hit.r + RING;
+    var c = pt(hit.x, hit.y), R = hit.r + ringOf(hit);
     function route(rho) {
       var a = tangentPt(c, R, pos, rho, true), b = tangentPt(c, R, dest, rho, false);
       var raw = [a].concat(arcPts(c, R, a, b, rho), [b]), w = [pt(pos.x, pos.y)];
@@ -2155,7 +2158,7 @@
     // real time: the detour around a fort is kept (the same side) for this destination until the unit is clear of that fort
     if (rs.rt && bank >= MOVE_MIN) {
       if (w.detour) u.detour = { isl: w.detour.isl, rho: w.detour.rho, x: dest.x, y: dest.y };
-      else if (u.detour) { var di = island(rs, u.detour.isl); if (!di || dist(w.to, di) > di.r + RING + 40 || dist(u.detour, dest) > 80) delete u.detour; }
+      else if (u.detour) { var di = island(rs, u.detour.isl); if (!di || dist(w.to, di) > di.r + ringOf(di) + 40 || dist(u.detour, dest) > 80) delete u.detour; }
     }
     if (w.stop !== 'arrive' && w.stop !== 'unload') fin = settle(rs, u, w.samples);
     u.x = fin.x; u.y = fin.y;
