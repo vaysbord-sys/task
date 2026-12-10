@@ -1735,6 +1735,10 @@
     ['tr.v9.eta', 'next in {s} s', 'следующий через {s} с'],
     ['tr.v9.ready', 'Ready — tap to deploy', 'Готово — нажми, чтобы развернуть'],
     ['tr.v9.deploy', 'Deploy', 'Развернуть'],
+    ['tr.v9.prepping', 'готовится', 'готовка'],
+    ['tr.v9.preppingFull', 'Preparing to deploy', 'готовка к деплойменту'],
+    ['tr.v9.readyShort', 'готово', 'готово'],
+    ['tr.v9.deployArm', 'Pick a landing spot', 'Выбери место высадки'],
     // ADDENDUM 30: a crowd warning, and the deploy reserve cards for the reinforcement-only roles
     ['tr.v9.clump', 'Too bunched up!', 'Скучились!'],
     ['tr.v9.reserve', 'Reinforcements', 'Подкрепление'],

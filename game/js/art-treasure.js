@@ -87,6 +87,9 @@
     'jp-ieyasu-alt': [288, 365, 0.47, 0.19, 0.40], 'jp-kabuto-warlord': [280, 370, 0.47, 0.21, 0.40], 'jp-king': [271, 363, 0.46, 0.19, 0.40],
     'jp-musashi-hideyoshi': [334, 347, 0.44, 0.21, 0.42], 'jp-queen': [340, 320, 0.40, 0.22, 0.42], 'jp-rider': [245, 329, 0.46, 0.14, 0.28],
     'jp-ronin-kenshin': [276, 335, 0.42, 0.20, 0.42], 'jp-shogun-ieyasu': [280, 370, 0.49, 0.19, 0.40], 'jp-young-samurai': [351, 370, 0.46, 0.27, 0.40],
+    /* owner V10 set5: the sent clan cutouts (arquebusier, elite samurai, warrior monk, ashigaru spear, bow) — 360 px tall */
+    'jp-arquebus': [249, 360, 0.47, 0.27, 0.42], 'jp-samurai': [212, 360, 0.47, 0.25, 0.43], 'jp-sohei': [273, 360, 0.46, 0.24, 0.42],
+    'jp-yari': [236, 360, 0.47, 0.26, 0.42], 'jp-yumi': [208, 360, 0.44, 0.27, 0.41],
     'npc-monk': [233, 384, 0.47, 0.18, 0.36], 'npc-robber': [231, 384, 0.46, 0.18, 0.36], 'npc-speller': [208, 384, 0.54, 0.18, 0.36],
     'npc-thief': [266, 384, 0.56, 0.18, 0.36], 'npc-thug': [322, 384, 0.52, 0.19, 0.38]
   };
@@ -111,6 +114,11 @@
   /* four DIFFERENT infantry per culture: the faces in a cart, the fallback foot / gunner art */
   var CREW = { jp: ['jp-ashigaru', 'jp-young-samurai', 'jp-archer', 'jp-kabuto-warlord'], in: ['in-warrior', 'in-spear-maiden', 'in-archer', 'in-mace-warrior'],
     cn: ['china-rook', 'china-queen', 'china-pawn', 'china-king'] };
+  /* owner V10 set5: the sent clan cutouts replace the code-drawn RT «players» where a culture has one — grenadier = arquebusier,
+     skirmisher = yumi bow, shield = sohei monk. mortar keeps its drawn device (no humanoid cutout). Other cultures have no sent
+     cutout yet, so they keep the drawn fallback (no regression). rtCut(type, army) → the cutout art name, or null. */
+  var RT_CUT = { grenadier: { jp: 'jp-arquebus' }, skirmisher: { jp: 'jp-yumi' }, shield: { jp: 'jp-sohei' } };
+  function rtCut(type, army) { var m = RT_CUT[type]; return (m && m[cultureOf(army)]) || null; }
 
   var base = '';               // asset URL prefix (the preview page lives in tools/ → setBase('../'))
   var seq = 0;
@@ -1192,10 +1200,17 @@
     // visible pole), plus the team-tinted soft ground shadow (+ enemy mirrored). NPC guards keep a plain grey shadow and no flag.
     var defs = '<defs>' + shadowDef(sh, p.sh, side === 'npc' ? 0.4 : 0.55) + glowDef(gl) + '</defs>';
     if (o.gren) {
-      // owner V10: the grenadier is its OWN code-drawn figure (tall mitre cap, lit grenade) — never the samurai cutout
-      var gcu = cultureOf(o.army || o.culture), gfig = grenadierG(o, gcu);
-      body = flip ? '<g transform="translate(64 0) scale(-1 1)">' + gfig + '</g>' : gfig;
-      rxS = 16; sx = 32; flagBy = GY - 52;
+      // owner V10 set5: the grenadier is the sent arquebusier cutout (родовые) where the culture has one; other cultures keep
+      // the drawn figure until their cutout is sent. The crooked code-drawn grenadier is gone for Japan.
+      var gcu = cultureOf(o.army || o.culture), gCutN = rtCut('grenadier', gcu);
+      if (gCutN) {
+        var gH = 58, gf = figImg(cut(gCutN), 32, GY, gH, flip);
+        body = gf.s; rxS = clamp(gf.w * 0.42, 12, 20); sx = 32; flagBy = GY - gH + 2;
+      } else {
+        var gfig = grenadierG(o, gcu);
+        body = flip ? '<g transform="translate(64 0) scale(-1 1)">' + gfig + '</g>' : gfig;
+        rxS = 16; sx = 32; flagBy = GY - 52;
+      }
     } else if (type === 'foot' || type === 'general' || type === 'archer') {
       var H = type === 'general' ? 60 : type === 'archer' ? 56 : 58, fg = figImg(unitArt(o), 32, GY, H, flip);
       body = fg.s;
@@ -1232,14 +1247,19 @@
       rxS = 24; sx = 32;
       if (crewed) { flagBy = GY - 40; flagX = 32 - cdir * 20; }
     } else if (type === 'shield' || type === 'mortar' || type === 'skirmisher') {
-      // V10 (ADDENDUM 30 §2): the three new code-drawn figures. Each is drawn facing right (toward the enemy / the run); p2
-      // mirrors the whole body, exactly like the cannon, so a unit always faces the field centre. Breathing is automatic.
-      var ncu = cultureOf(o.army || o.culture);
-      var ng = type === 'shield' ? shieldG(o, ncu) : type === 'mortar' ? mortarG(o, ncu) : skirmisherG(o, ncu);
-      body = flip ? '<g transform="translate(64 0) scale(-1 1)">' + ng + '</g>' : ng;
-      rxS = type === 'mortar' ? 22 : type === 'shield' ? 20 : 15;
-      sx = 32;
-      flagBy = type === 'mortar' ? GY - 34 : GY - 50;
+      // owner V10 set5: the humanoid RT roles (shield, skirmisher) now use the sent clan cutouts where a culture has one — the
+      // crooked code-drawn «players» are gone for Japan. mortar keeps its drawn device. Other cultures keep the fallback.
+      var ncu = cultureOf(o.army || o.culture), rCutN = rtCut(type, ncu);
+      if (rCutN) {
+        var rH = type === 'shield' ? 60 : 56, rf = figImg(cut(rCutN), 32, GY, rH, flip);
+        body = rf.s; rxS = clamp(rf.w * 0.42, 12, 20); sx = 32; flagBy = GY - rH + 2;
+      } else {
+        var ng = type === 'shield' ? shieldG(o, ncu) : type === 'mortar' ? mortarG(o, ncu) : skirmisherG(o, ncu);
+        body = flip ? '<g transform="translate(64 0) scale(-1 1)">' + ng + '</g>' : ng;
+        rxS = type === 'mortar' ? 22 : type === 'shield' ? 20 : 15;
+        sx = 32;
+        flagBy = type === 'mortar' ? GY - 34 : GY - 50;
+      }
     }
     var flagGeo = null;
     if (flagBy != null && side !== 'npc') {
@@ -1589,7 +1609,10 @@
   /** shopIcon(type, o) — the shop tray tile art: the full figure of 'foot'|'horse'|'cart'|'cannon' for the side's army. */
   function shopIcon(type, o) {
     o = o || {}; var s = o.size || 44, cu = cultureOf(o.army || o.culture);
-    var r = tokenInner({ type: type, side: o.side || 'p1', army: o.army || o.culture, art: type === 'foot' ? 'assets/cut/' + CREW[cu][0] + '.webp' : null, slot: type === 'horse' ? 'N1' : 'P1' });
+    // owner V10 set5: the grenadier draws through the o.gren path (arquebusier cutout where the culture has one, else the drawn
+    // figure); tokenInner has no bare 'grenadier' type, so map it here.
+    var gren = type === 'grenadier', iType = gren ? 'foot' : type;
+    var r = tokenInner({ type: iType, gren: gren, side: o.side || 'p1', army: o.army || o.culture, art: iType === 'foot' && !gren ? 'assets/cut/' + CREW[cu][0] + '.webp' : null, slot: type === 'horse' ? 'N1' : 'P1' });
     return svg(s, s, '0 0 64 64', 'tr8-svg tr8-shop tr8-shop--' + esc(type) + ' tr8-' + r.side, r.inner, ' aria-hidden="true"');
   }
 
@@ -1684,6 +1707,14 @@
     // V10 (ADDENDUM 30 §2): the new types are code-drawn figures — scale the 64-box figure to fill the tile's picture area.
     // owner V10: grenadier joins them so the deploy card shows a GRENADIER (mitre cap + lit grenade), not a samurai cutout.
     if (type === 'shield' || type === 'mortar' || type === 'skirmisher' || type === 'grenadier') {
+      // owner V10 set5: the deploy card shows the sent clan cutout where the culture has one (arquebusier, yumi, sohei); mortar
+      // and the other cultures keep the drawn figure.
+      var icCutN = rtCut(type, army);
+      if (icCutN) {
+        var icS = cut(icCutN), K4 = TILE_FIG.foot, icAdj = TILE_ADJ[icCutN] || [1, 0];
+        var ip = headPlace(icS, w / 2, ph, K4[0] * icAdj[0], K4[1] + icAdj[1]);
+        return '<image href="' + esc(icS) + '" x="' + f(ip.x) + '" y="' + f(ip.y) + '" width="' + f(ip.w) + '" height="' + f(ip.h) + '" preserveAspectRatio="none"/>';
+      }
       var ncu = cultureOf(army), nfn = type === 'shield' ? shieldG : type === 'mortar' ? mortarG : type === 'grenadier' ? grenadierG : skirmisherG;
       var nk = Math.min(w * 0.86 / 56, ph * 0.94 / 52), ngx = w / 2 - 32 * nk, ngy = ph * 0.97 - 48 * nk;
       return '<g transform="translate(' + f(ngx) + ' ' + f(ngy) + ') scale(' + f(nk) + ')">' + nfn(o, ncu) + '</g>';
