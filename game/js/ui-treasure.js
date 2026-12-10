@@ -595,7 +595,11 @@
     S.gen = {};
     ['p1', 'p2'].forEach(function (sd) {
       var me = sd === ME, face = h('span.tr-gen-face', { 'aria-hidden': 'true' });
-      try { face.innerHTML = ART().portrait({ army: army(sd), side: sd, size: 40 }); } catch (e) { /* old art */ }
+      // owner V10: the portrait lives in its own slot so a quip can briefly swap the General's head for the character who speaks
+      var pic = h('span.tr-gen-pic');
+      try { pic.innerHTML = ART().portrait({ army: army(sd), side: sd, size: 40 }); } catch (e) { /* old art */ }
+      face.appendChild(pic);
+      var face0 = pic.innerHTML;
       var kills = h('span.tr-kills', { 'data-testid': 'tr-kills-' + sd });
       var hp = h('span.tr-hp.' + (me ? 'me' : 'foe'), { 'data-testid': 'tr-camp-' + sd });
       var drops = h('span.tr-drops', { 'data-testid': me ? 'tr-elixir-top' : 'tr-elixir-' + sd });
@@ -609,7 +613,7 @@
       var say = h('div.tr-gsay', { 'data-testid': 'tr-gsay-' + sd, 'aria-live': 'polite' }, sayT0);
       var el = h('div.tr-gen.' + (me ? 'me' : 'foe'), { 'data-testid': 'tr-gen-' + sd },
         face, h('span.tr-gen-info', h('span.tr-gen-r1', kills, hp), drops), say);
-      S.gen[sd] = { el: el, face: face, kills: kills, hp: hp, drops: drops, say: say, sayT0: sayT0, pts: pts, mor: mor };
+      S.gen[sd] = { el: el, face: face, pic: pic, face0: face0, kills: kills, hp: hp, drops: drops, say: say, sayT0: sayT0, pts: pts, mor: mor };
     });
     var menuB = ui().menuButton ? ui().menuButton(function () { return { kind: 'treasure', onQuit: quit, onHowto: function () { howto(false); } }; }) : null;
     if (menuB) menuB.classList.add('tr-menu');
@@ -832,7 +836,7 @@
            turn and one every few seconds overall, so it never turns into noise. */
   var GEN_GAP_MS = 5200;
   /** genSay(side, text, ms, pri, key): queue a line for that General; false when it is dropped */
-  function genSay(sd, text, ms, pri, key) {
+  function genSay(sd, text, ms, pri, key, face) {
     if (!S || !S.gen || !S.gen[sd] || !text) return false;
     pri = pri || 2;
     var Q = (S.gq = S.gq || []);
@@ -845,7 +849,7 @@
       sp[sd] = tn; S.gLast1 = tn;
     }
     if ((S.gNow && S.gNow.text === text) || Q.some(function (r) { return r.text === text; })) return false;
-    var rec = { sd: sd, text: text, ms: ms || (pri >= 2 ? 3000 : 2600), pri: pri, key: key || null };
+    var rec = { sd: sd, text: text, ms: ms || (pri >= 2 ? 3000 : 2600), pri: pri, key: key || null, face: face || null };
     if (pri >= 3) { var at = 0; while (at < Q.length && Q[at].pri >= 3) at++; Q.splice(at, 0, rec); } else Q.push(rec);
     while (Q.length > 3) Q.splice(Q[Q.length - 1].pri >= 3 ? 0 : Q.length - 1, 1);
     genNext();
@@ -857,6 +861,8 @@
     var g = S.gen && S.gen[rec.sd]; if (!g) return genNext();
     S.gNow = rec;
     g.sayT0.textContent = rec.text;
+    // owner V10: swap the General's portrait for the speaking character while the line shows (reverted in genEnd)
+    if (g.pic) { try { g.pic.innerHTML = rec.face || g.face0; } catch (e) { /* art */ } }
     placeGsay(g);
     g.say.classList.remove('on'); void g.say.offsetWidth; g.say.classList.add('on');
     g.el.classList.add('talk');
@@ -869,6 +875,10 @@
   function placeGsay(g) {
     var el = g && g.say; if (!el) return;
     el.classList.remove('st-gap'); el.style.left = ''; el.style.right = ''; el.style.maxWidth = ''; el.style.top = '';
+    // owner V10: the General speaks from the TOP, beside his face — the bubble stays in its CSS lane under the HUD widget and is
+    // NEVER dropped down onto the battlefield (the old structure-avoidance slid it over the field). Nothing more to place.
+    return;
+    /* eslint-disable no-unreachable */
     if (!S || !S.root || S.root.classList.contains('desk') || !S.stage) return;
     var boxes = structBoxes(); if (!boxes.length) return;
     try {
@@ -904,7 +914,7 @@
   function genEnd() {
     if (!S || !S.gNow) return;
     var g = S.gen && S.gen[S.gNow.sd];
-    if (g) { g.say.classList.remove('on'); g.el.classList.remove('talk'); }
+    if (g) { g.say.classList.remove('on'); g.el.classList.remove('talk'); if (g.pic && S.gNow.face) { try { g.pic.innerHTML = g.face0; } catch (e) { /* art */ } } }
     S.gNow = null;
     clearTimeout(S.gT);
     S.gT = setTimeout(genNext, 260);
@@ -3068,10 +3078,23 @@
     }
     var text = BC.lines.trSay(q.event, S.rs.cfg.seed + ':' + S.rs.ply + ':' + q.event + ':' + q.id, lang());
     if (!text) return false;
-    var ok = false;
-    try { ok = !!BC.field.quip(q.id, text, { talk: true, kind: q.fun ? 'tr-fun' : 'tr', pri: q.pri || 3, ms: 2600, side: sd === 'npc' ? null : sd, edge: 8 }); } catch (e) { ok = false; }
+    // owner V10: a unit's line is spoken from the TOP too — the General's widget shows the speaking character's figure and the
+    // bubble beside it, so NOTHING is drawn over the army on the field any more
+    if (sd !== 'p1' && sd !== 'p2') return false;
+    var ok = genSay(sd, text, 2600, q.fun ? 1 : 2, null, speakerFace(q.id));
     if (ok) mark();
     return ok;
+  }
+  /** owner V10: the small portrait of a speaking unit, for the General-widget swap (null → keep the General's own face) */
+  function speakerFace(id) {
+    try {
+      if (/^p[12]:K$/.test(String(id))) return null;
+      var us = S.rs.units, unit = null;
+      for (var i = 0; i < us.length; i++) if (us[i].id === id) { unit = us[i]; break; }
+      if (!unit) return null;
+      var o = (typeof tokenOpts === 'function') ? tokenOpts(unit) : { type: unit.type, side: unit.side, army: army(unit.side) };
+      return ART().figure({ type: o.type, gren: o.gren, crewman: o.crewman, side: o.side || unit.side, army: o.army || army(unit.side), slot: o.slot, art: o.art, size: 40, vb: '13 -3 38 38' });
+    } catch (e) { return null; }
   }
   /** ADDENDUM 27 C: a battle event's comic line, if it earns one (BC.trlife.funFor; the bubble rate limit is in say()) */
   function funSay(e) {
@@ -5956,8 +5979,8 @@
     var text = BC.lines.trSay(ev, S.rs.cfg.seed + ':' + ev + ':' + Q.n + ':' + id, lang(), qty);
     if (!text) return null;
     Q.t = t;
-    var shown = false;
-    try { if (BC.field && BC.field.quip) shown = !!BC.field.quip(id, text, { talk: true, kind: 'tr-cmd', pri: ev === 'cmdGeneral' ? 4 : 3, ms: ev === 'cmdGeneral' ? 2600 : 1800, side: ME, edge: 8 }); } catch (e) { shown = false; }
+    // owner V10: the command quip speaks from the TOP (General widget + the speaking unit's face), never over the field figure
+    var shown = genSay(ME, text, ev === 'cmdGeneral' ? 2600 : 1800, ev === 'cmdGeneral' ? 3 : 2, null, speakerFace(id));
     S.lastQuip9 = { id: id, ev: ev, text: text, shown: shown };
     return text;
   }

@@ -25,8 +25,10 @@ html.tr8-on, html.tr8-on body{ overscroll-behavior:none; }
 .tr-gen.foe{ flex-direction:row-reverse; padding:4px 4px 4px 9px; }
 .tr-gen.me.on{ background:rgba(61,123,240,.30); box-shadow:inset 0 0 0 1.5px rgba(120,166,255,.55); }
 .tr-gen.foe.on{ background:rgba(238,85,68,.26); box-shadow:inset 0 0 0 1.5px rgba(255,140,124,.5); }
-.tr-gen-face{ flex:none; width:40px; height:40px; border-radius:50%; display:block; box-shadow:0 2px 6px rgba(0,0,0,.35); }
-.tr-gen-face > svg{ display:block; width:40px; height:40px; }
+.tr-gen-face{ flex:none; width:40px; height:40px; border-radius:50%; display:block; box-shadow:0 2px 6px rgba(0,0,0,.35); position:relative; }
+.tr-gen-pic{ display:block; width:40px; height:40px; border-radius:50%; overflow:hidden; }
+.tr-gen-face > svg, .tr-gen-pic > svg{ display:block; width:40px; height:40px; }
+.tr-gen.talk .tr-gen-pic{ box-shadow:0 0 0 2px rgba(255,210,90,.9); border-radius:50%; }
 .tr-gen-info{ display:flex; flex-direction:column; justify-content:center; gap:4px; min-width:0; }
 .tr-gen.foe .tr-gen-info{ align-items:flex-end; }
 .tr-gen-r1{ display:flex; align-items:center; gap:7px; min-width:0; }
