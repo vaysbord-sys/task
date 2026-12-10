@@ -3928,23 +3928,37 @@
     if (!rs.units.some(function (o) { return o.side === u.side && o.group === g; })) { delete rs.groups[u.side][g]; return; }
     if (G.kind === 'merge' && G.leader === u.id) { G.leader = null; electLeader(rs, u.side, g, out, true); }
   }
+  // owner V10 (set 5): a merge group carries a stable name — by its lane (Запад | Центр | Восток), and once those three are
+  // taken the elemental overflow (Ветер | Вода | Огонь | Небо). nameKey is a plain key; the screen / i18n render the word.
+  var GRP_NAMES = ['west', 'east', 'center', 'wind', 'water', 'fire', 'sky'];
+  function laneNameKey(lane) { return lane === 'L' ? 'west' : lane === 'R' ? 'east' : 'center'; }
+  function pickGroupName(rs, side, lane) {
+    var used = {}, g = rs.groups && rs.groups[side];
+    if (g) Object.keys(g).forEach(function (k) { if (g[k].nameKey) used[g[k].nameKey] = 1; });
+    var pref = laneNameKey(lane);
+    if (!used[pref]) return pref;
+    for (var i = 0; i < GRP_NAMES.length; i++) if (!used[GRP_NAMES[i]]) return GRP_NAMES[i];
+    return GRP_NAMES[(rs.groupN[side] || 0) % GRP_NAMES.length];
+  }
   function doMerge(rs, side, ids, out) {
     var us = [];
     ids.forEach(function (id) { var u = unit(rs, id); if (u && u.side === side && mobile(u) && onField(u) && alive(u) && us.indexOf(u) < 0) us.push(u); });
     var gid = null;
     us.forEach(function (u) { var G = u.group && rs.groups[side][u.group]; if (!gid && G && G.kind === 'merge') gid = u.group; });
-    if (!gid) { gid = 'g' + (++rs.groupN[side]); rs.groups[side][gid] = { id: gid, kind: 'merge', type: null, leader: null }; }
+    if (!gid) { gid = 'g' + (++rs.groupN[side]); rs.groups[side][gid] = { id: gid, kind: 'merge', type: null, leader: null, nameKey: null }; }
     us.forEach(function (u) { if (u.group !== gid) { leaveGroup(rs, u, out); u.group = gid; } });
     var mem = rs.units.filter(function (o) { return o.side === side && o.group === gid && onField(o); }), cx = 0;
     mem.forEach(function (o) { cx += o.x; });
     var lane = laneOf(cx / Math.max(1, mem.length));
     mem.forEach(function (o) { if (mobile(o)) setWing(rs, o, lane); });
+    if (!rs.groups[side][gid].nameKey) rs.groups[side][gid].nameKey = pickGroupName(rs, side, lane);
+    var nameKey = rs.groups[side][gid].nameKey;
     rs.stats[side].merges = (rs.stats[side].merges || 0) + 1;
     var before = rs.groups[side][gid].leader;
     rs.groups[side][gid].leader = null;
     var L = electLeader(rs, side, gid, null);
     // (group / general = aliases of gid / leader for the screen)
-    ev(rs, out, { t: 'merge', side: side, gid: gid, group: gid, ids: mem.map(function (o) { return o.id; }), leader: L ? L.id : null, general: L ? L.id : null, lane: lane });
+    ev(rs, out, { t: 'merge', side: side, gid: gid, group: gid, ids: mem.map(function (o) { return o.id; }), leader: L ? L.id : null, general: L ? L.id : null, lane: lane, name: nameKey });
     if (L) ev(rs, out, { t: 'general', side: side, id: L.id, gid: gid, group: gid, inherit: false, was: before || null });
   }
   /** per step: empty V9 groups are dropped; a merge group whose General fell elects the next (event general { inherit: true }) */
@@ -4021,7 +4035,7 @@
     if (!rs.groups || !rs.groups[side]) return [];
     return Object.keys(rs.groups[side]).map(function (g) {
       var G = rs.groups[side][g];
-      return { id: g, kind: G.kind, type: G.type || null, leader: G.leader || null,
+      return { id: g, kind: G.kind, type: G.type || null, leader: G.leader || null, name: G.nameKey || null,
         ids: rs.units.filter(function (o) { return o.side === side && o.group === g && onField(o); }).map(function (o) { return o.id; }) };
     });
   }

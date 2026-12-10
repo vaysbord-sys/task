@@ -1560,6 +1560,7 @@
         var ru = G.unit(rs, u.id) || u;
         e.star = mine && u.type !== 'gunner' && starOf9(ru);
         e.g9 = mine && u.type !== 'gunner' && ru.group ? ru.group : null;
+        e.gname = e.star ? grpName9(ru) : null;   // owner V10 (set 5): the group's name, shown once over its General
         e.canopy = fog && !!forestAt(u.x, u.y);
         e.held = mine && held9(ru);
         e.grp = null; e.hold = null;
@@ -5348,6 +5349,12 @@
   }
   /** the group General: u.star from the engine, else the screen's own pick for an engine group (an older engine) */
   function starOf9(u) { return !!(u && (u.star || (u.group && S.star9[u.group] === u.id))); }
+  // owner V10 (set 5): the localized name of a unit's merge group («Запад» …), or null
+  function grpName9(u) {
+    if (!u || !u.group || !S.rs.groups) return null;
+    var G = (S.rs.groups[u.side] || {})[u.group];
+    return G && G.nameKey ? T('tr.grp.' + G.nameKey) : null;
+  }
   function groupCount9(t) { var n = 0; (S.rs.units || []).forEach(function (u) { if (u.side === ME && u.type === t) n++; }); return n; }
   function centroid9(ids) {
     var G = TR(), x = 0, y = 0, n = 0;
@@ -5943,6 +5950,18 @@
     }
     var g = e.g9 || '';
     if ((d.el.dataset.g9 || '') !== g) { d.el.dataset.g9 = g; d.el.classList.toggle('g9', !!g); if (g) d.el.style.setProperty('--gc', grpColor(g)); }
+    // owner V10 (set 5): the glowing name label over the group's General
+    var gn = e.gname || '';
+    if ((d.el.dataset.gname || '') !== gn) {
+      d.el.dataset.gname = gn;
+      if (gn) {
+        if (!d.gLabel) { d.gLabel = h('i.tr-grp9-label', { 'aria-hidden': 'true' }); d.el.appendChild(d.gLabel); }
+        d.gLabel.textContent = '';
+        d.gLabel.appendChild(h('b.tr-grp9-pre', {}, T('tr.grp.label')));
+        d.gLabel.appendChild(h('b.tr-grp9-nm', {}, gn));
+        if (g) d.gLabel.style.setProperty('--gc', grpColor(g));
+      } else if (d.gLabel) { if (d.gLabel.parentNode) d.gLabel.parentNode.removeChild(d.gLabel); d.gLabel = null; }
+    }
     d.el.classList.toggle('canopy', !!e.canopy);
     d.el.classList.toggle('held9', !!e.held);
     d.el.classList.toggle('merge9', !!(S.merge9 && e.side === ME && S.merge9.ids.indexOf(e.id) >= 0));

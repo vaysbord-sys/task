@@ -121,7 +121,7 @@
   },
   {
    "seed": 582,
-   "hash": "c8d40b5d",
+   "hash": "62d3cd9b",
    "rounds": 17,
    "reason": "otTower",
    "winner": "p1",
@@ -139,7 +139,7 @@
   },
   {
    "seed": 656,
-   "hash": "457de4e0",
+   "hash": "83abfc04",
    "rounds": 16,
    "reason": "towers",
    "winner": "p1",
@@ -148,7 +148,7 @@
   },
   {
    "seed": 693,
-   "hash": "45e7444c",
+   "hash": "5e52f71b",
    "rounds": 16,
    "reason": "towers",
    "winner": "p2",

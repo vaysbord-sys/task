@@ -1089,6 +1089,12 @@ html[data-motion="reduced"] .tr8.live .tr-st .tr8-hq-shield .tr8-hq-dome{ animat
 .tr8.v9 .tr-u.tg9 .tr-u-art{ filter:brightness(1.35) drop-shadow(0 0 3px #FF6B5B); }
 .tr-star9{ position:absolute; left:50%; top:-48%; transform:translateX(-50%); display:block; pointer-events:none; z-index:3; line-height:0; }
 .tr-star9 svg{ display:block; filter:drop-shadow(0 1px 1px rgba(0,0,0,.45)); }
+/* owner V10 (set 5): the glowing name banner over a merge group's General */
+.tr-grp9-label{ position:absolute; left:50%; bottom:112%; top:auto; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:0; padding:2px 8px; border-radius:9px; background:rgba(14,4,36,.82); box-shadow:0 0 0 1.5px var(--gc,#fff), 0 0 9px 1px var(--gc,#fff); pointer-events:none; z-index:5; white-space:nowrap; font-style:normal; animation:tr-grp9-glow 1.8s ease-in-out infinite; }
+.tr-grp9-pre{ font:800 7px/1.1 Manrope,sans-serif; letter-spacing:.12em; text-transform:uppercase; color:rgba(255,255,255,.62); }
+.tr-grp9-nm{ font:900 12px/1.15 Rubik,Manrope,sans-serif; color:#fff; text-shadow:0 1px 2px rgba(0,0,0,.55); }
+@keyframes tr-grp9-glow{ 0%,100%{ box-shadow:0 0 0 1.5px var(--gc,#fff), 0 0 7px 1px var(--gc,#fff); } 50%{ box-shadow:0 0 0 1.5px var(--gc,#fff), 0 0 13px 3px var(--gc,#fff); } }
+@media (prefers-reduced-motion:reduce){ .tr-grp9-label{ animation:none; } }
 .tr-flag9{ position:absolute; left:0; top:0; width:30px; height:40px; pointer-events:none; transform-origin:8px 40px; filter:drop-shadow(0 1px 1px rgba(0,0,0,.35)); }
 .tr-flag9 svg{ display:block; overflow:visible; }
 .tr-flag9 .tr-flag9-c{ transform-box:fill-box; transform-origin:0 50%; animation:tr-flag9 1.6s ease-in-out infinite alternate; }
