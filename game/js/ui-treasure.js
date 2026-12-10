@@ -5642,7 +5642,28 @@
     return ids.length;
   }
   /** a spawn: a small pop at the type's spawn marker (the figure itself pops in on its own) */
+  // owner V10 (set 5): a dedicated reinforcement-arrival banner that slides from the player's General widget (top), separate
+  // from the quip bubble so it never loses the queue; throttled per type so a wave does not spam it.
+  function reinfSay9(type) {
+    if (!S || !S.gen || !S.gen[ME] || !S.gen[ME].el) return;
+    S.spSay9 = S.spSay9 || {};
+    var nowT = clockNow(), lastT = S.spSay9[type] || 0;
+    if (nowT - lastT <= 6000) return;
+    S.spSay9[type] = nowT;
+    var host = S.gen[ME].el;
+    if (!S.reinfEl) { S.reinfEl = h('i.tr-reinf9', { 'aria-hidden': 'true' }); host.appendChild(S.reinfEl); }
+    var fig = ''; try { fig = ART().figure({ type: type, side: ME, army: army(ME), size: 26, vb: '15 -1 34 34' }); } catch (x) { fig = ''; }
+    S.reinfEl.textContent = '';
+    var ic = h('span.tr-reinf9-ic', { 'aria-hidden': 'true' }); ic.innerHTML = fig; S.reinfEl.appendChild(ic);
+    S.reinfEl.appendChild(h('span.tr-reinf9-t', T('tr.rt.incoming', { name: T('tr.unit.' + type) })));
+    S.reinfEl.classList.remove('on'); void S.reinfEl.offsetWidth; S.reinfEl.classList.add('on');
+    clearTimeout(S.reinfT);
+    S.reinfT = setTimeout(function () { if (S && S.reinfEl) S.reinfEl.classList.remove('on'); }, S.fast ? 900 : 1900);
+    if (S.reinfT && S.reinfT.unref) S.reinfT.unref();
+  }
   function spawnPop9(e) {
+    // owner V10 (set 5): minimalist reinforcement arrival — a banner slides from the General at the top, throttled per type
+    if (e.type && e.type !== 'gunner' && S.phase === 'live') reinfSay9(e.type);
     var sp = e.x != null ? { x: e.x, y: e.y } : spawnOf9(e.side, e.type); if (!sp || !S.over) return;
     S.spPop9++;
     var m = S.spM9 && S.spM9[e.type]; if (m && m.el) pulse(m.el);
