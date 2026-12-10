@@ -1897,7 +1897,7 @@
     // real-time polish: the refusal of «В бой!» with figures still in the hand, the real-time coaching line, the power meter
     ['tr.reject.hand', 'Place your whole army', 'Расставь всё войско'],
     ['tr.reject.pay', 'Troops are bought with elixir', 'Бойцы покупаются за эликсир'],
-    ['tr.coach.rt', 'Troops march on their own. Drag one to command it', 'Войска идут сами. Тяни бойца, чтобы дать приказ'],
+    ['tr.coach.rt', 'Your army holds the line. Drag a troop to lead it forward', 'Армия держит строй. Тяни бойца, чтобы повести вперёд'],
     ['tr.coach.aim', 'Drag onto a target, pull down, let go on green', 'Веди на цель, потяни вниз, отпусти на зелёном'],
     ['tr.aim.pull', 'Pull down to charge', 'Потяни вниз для заряда'],
     ['tr.aim.reload', 'Reloading', 'Перезарядка'],

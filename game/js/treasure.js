@@ -434,7 +434,9 @@
       ai: { p1: (cfg.ai && cfg.ai.p1) || null, p2: cfg.ai && cfg.ai.p2 !== undefined ? cfg.ai.p2 : 'veteran' },
       human: cfg.human ? cfg.human.slice() : ['p1'], deployPhase: !!cfg.deployPhase, rt: cfg.rt === undefined ? null : !!cfg.rt,
       // design21 §2.7: the «Помощник» newbie assist per side (engine: auto-retreat; js/ai-treasure.js assist(): auto-deploy)
-      assist: { p1: !!(cfg.assist && cfg.assist.p1), p2: !!(cfg.assist && cfg.assist.p2) } };
+      assist: { p1: !!(cfg.assist && cfg.assist.p1), p2: !!(cfg.assist && cfg.assist.p2) },
+      // owner V10 (set 5) «ручная армия»: sides that never auto-advance (the UI passes ['p1']; sims / rule tests omit it so reach is unchanged)
+      hold: cfg.hold ? cfg.hold.slice() : null };
     var H = X.FIELD.h, campHp = hpMax('general');
     var rs = {
       v: 8, cfg: c, diceSeed: RNG().hash32(seed, 1, 0), aiSeed: RNG().hash32(seed, 2, 0), k: 0, round: 1, side: 'p1', ply: 0,
@@ -2222,6 +2224,21 @@
   /** what an idle unit does this turn (pure): { kind: 'fire' | 'shoot' | 'fight' | 'march', target } or null */
   function autoAction(rs, u) {
     if (!onField(u) || fresh(rs, u) || u.type === 'gunner' || u.order) return null;
+    // owner V10 (set 5) «ручная армия»: a held side (cfg.hold — the player in BASH BATTLE) never auto-advances. An idle held
+    // unit defends only — it shoots / fights a foe already in range or in contact, otherwise it holds its ground. The enemy
+    // (not held) keeps its strategic lane advance. Orders (u.order) are handled above, so a held unit still obeys taps/swipes.
+    if (holdSide(rs, u.side)) {
+      if (weapon(u)) {
+        if (firedNow(rs, u) || heldFire(rs, u)) return null;
+        var hs = autoShot(rs, u);
+        if (hs) return { kind: u.type === 'cannon' ? 'fire' : 'shoot', target: hs.target };
+        if (u.type === 'cannon') return null;
+        if (rs.rt) { var hs2 = autoShot(rs, u, true); if (hs2) return { kind: 'aim', target: hs2.target }; }
+      }
+      if (carrying(u)) return null;
+      var he = nearestFoe(rs, u, aggroOf(rs, u));
+      return he ? { kind: 'fight', target: he.id } : null;
+    }
     if (flankOn(rs)) return flankAction(rs, u);              // design21 §2.4: the flank command replaces the idle auto-march
     if (weapon(u)) {
       if (firedNow(rs, u) || heldFire(rs, u)) return null;
@@ -2306,6 +2323,8 @@
     return flankPower(rs, side, 'R').own < flankPower(rs, side, 'L').own - 1e-9 ? 'R' : 'L';
   }
   function flankOn(rs) { var F = K().FLANK; return !!(F && F.enabled !== false && rs.rt && rs.flank); }
+  // owner V10 (set 5): a side listed in cfg.hold does not auto-advance (the player army is manual; only the enemy marches).
+  function holdSide(rs, side) { return !!(rs.rt && rs.cfg && rs.cfg.hold && rs.cfg.hold.indexOf(side) >= 0); }
   function normCmd(c) { var A = FK().alias || { advance: 'attack' }; return typeof c === 'string' && A[c] ? A[c] : c; }
   function blankFlank() {
     var F = FK(), o = {};
