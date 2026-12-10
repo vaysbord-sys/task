@@ -999,6 +999,17 @@
         '<ellipse cx="' + f(cx) + '" cy="' + f(gy - 5) + '" rx="11" ry="13" fill="none" stroke="#2A2016" stroke-width="2"/><circle cx="' + f(cx) + '" cy="' + f(gy - 5) + '" r="2.6" fill="#C9B06A"/></g>';
     } else if (w === 'gun') {
       s += '<g transform="rotate(-8 ' + f(cx) + ' ' + f(gy - 6) + ')"><rect x="' + f(cx - 11) + '" y="' + f(gy - 9) + '" width="22" height="6" rx="3" fill="#3F4650"' + wn + '/><circle cx="' + f(cx - 10) + '" cy="' + f(gy - 6) + '" r="2.4" fill="#0C0E11"/></g>';
+    } else if (w === 'spear') {
+      // a spear lying across the turf: a long haft and a leaf blade
+      s += '<g transform="rotate(-20 ' + f(cx) + ' ' + f(gy - 4) + ')"><rect x="' + f(cx - 15) + '" y="' + f(gy - 5.4) + '" width="26" height="2.6" rx="1.3" fill="#6E4E32"' + wn + '/>' +
+        '<rect x="' + f(cx - 15) + '" y="' + f(gy - 5.4) + '" width="26" height="1" fill="#8A6A46" opacity=".5"/>' +
+        '<path d="M' + f(cx + 11) + ' ' + f(gy - 4.1) + ' l6 -1.4 -6 -1.4 Z" fill="#C3C9D2"/><path d="M' + f(cx + 11) + ' ' + f(gy - 4.1) + ' l6 -1.4 -6 -1.4 Z" fill="none" stroke="#8A8F98" stroke-width=".6"/></g>';
+    } else if (w === 'grenade') {
+      // a spent iron grenade with a burnt fuse, resting in the grass
+      s += '<circle cx="' + f(cx) + '" cy="' + f(gy - 4) + '" r="5.2" fill="#22262C"' + wn + '/><circle cx="' + f(cx) + '" cy="' + f(gy - 4) + '" r="5.2" fill="none" stroke="#0C0E11" stroke-width="1"/>' +
+        '<ellipse cx="' + f(cx - 1.8) + '" cy="' + f(gy - 5.6) + '" rx="1.6" ry="1" fill="#5A626D" opacity=".7"/>' +
+        '<rect x="' + f(cx - 1.2) + '" y="' + f(gy - 11.2) + '" width="2.4" height="3" rx="1" fill="#7A5A3A"/>' +
+        '<path d="M' + f(cx) + ' ' + f(gy - 10.8) + ' q3 -2 1 -5" stroke="#4A371F" stroke-width="1.2" fill="none" stroke-linecap="round"/>';
     } else {
       s += '<g transform="rotate(-24 ' + f(cx) + ' ' + f(gy - 4) + ')"><rect x="' + f(cx - 12) + '" y="' + f(gy - 6) + '" width="20" height="3.2" rx="1.6" fill="#C3C9D2"' + wn + '/>' +
         '<rect x="' + f(cx - 12) + '" y="' + f(gy - 6) + '" width="20" height="1.2" fill="#F2F5F9" opacity=".55"/>' +
@@ -1138,6 +1149,40 @@
       '<circle cx="34" cy="12.5" r="4.7" fill="url(#' + gH + ')"/>' +
       '<path d="M29.3 12 q4.7 -6.2 9.4 0 z" fill="' + drk(A.cloth, 0.1) + '"/></g>';
   }
+  /* «Гренадёр» — unmistakably a grenadier, not a samurai: a TALL mitre cap (the grenadier's signature), a long coat, a white
+     crossbelt, a musket slung on the back, and the forward arm raising a LIT round grenade toward the enemy. Drawn facing right
+     around the feet at (32, 48); the token mirrors the whole body for p2, like the other code-drawn figures. */
+  function grenadierG(o, cu) {
+    var A = armyArt(cu), gCoat = uid('gr'), gCap = uid('gr'), gH = uid('gr'), lg = drk(A.armor, 0.32);
+    return '<g class="tr8-grenadier"><defs>' + vgrad(gCoat, A.cloth, 0.22, 0.4) + vgrad(gCap, A.armor, 0.2, 0.42) + rgrad(gH, A.skin) + '</defs>' +
+      contact(32, 48, 16, 0.34) +
+      // musket slung across the back
+      '<path d="M20 45 L41 13" stroke="' + A.wood + '" stroke-width="2.2" stroke-linecap="round"/>' +
+      '<path d="M41 13 l3.4 -2.2 -1 4.2 z" fill="' + A.metal + '"/>' +
+      // legs + boots
+      '<rect x="27" y="35" width="5" height="11" rx="2.2" fill="' + lg + '"/><rect x="33" y="35" width="5" height="11" rx="2.2" fill="' + lg + '"/>' +
+      '<path d="M25.4 44 h6.6 v2.9 h-7.6 z" fill="' + drk(A.armor, 0.42) + '"/><path d="M32.4 44 h6.6 v2.9 h-7.6 z" fill="' + drk(A.armor, 0.42) + '"/>' +
+      // long coat
+      '<path d="M23.5 19.5 q8.5 -4 17 0 l3 19 q-11.5 3.6 -23 0 z" fill="url(#' + gCoat + ')"/>' +
+      '<path d="M32 18.5 v20.5" stroke="#FFFFFF" stroke-opacity=".14" stroke-width="1.3"/>' +
+      '<path d="M25.5 20.5 L40.5 35.5" stroke="#EDE7D6" stroke-width="2.6" opacity=".92"/>' +
+      // back arm along the coat, forward arm raising the grenade
+      '<path d="M25 21.5 q-3.4 7 -1.2 13.5" stroke="' + drk(A.cloth, 0.12) + '" stroke-width="4.4" fill="none" stroke-linecap="round"/>' +
+      '<path d="M39.5 21 q7.5 -2.6 10.5 -9.5" stroke="' + A.cloth + '" stroke-width="4.8" fill="none" stroke-linecap="round"/>' +
+      '<path d="M49.5 11 q2 -1.4 3.4 -0.4" stroke="' + A.skin + '" stroke-width="3" fill="none" stroke-linecap="round"/>' +
+      // the lit grenade in the raised hand
+      '<circle cx="53.5" cy="8.6" r="4.4" fill="#22262C"/><circle cx="53.5" cy="8.6" r="4.4" fill="none" stroke="#0C0E11" stroke-width="1"/>' +
+      '<ellipse cx="52" cy="7.2" rx="1.4" ry="0.9" fill="#5A626D" opacity=".75"/>' +
+      '<rect x="52.6" y="3.4" width="2" height="2.6" rx="1" fill="#7A5A3A"/>' +
+      '<path d="M53.6 3.6 q2.6 -2 1 -4.4" stroke="#C9A24A" stroke-width="1.3" fill="none" stroke-linecap="round"/>' +
+      '<circle cx="54.6" cy="-1.6" r="2.6" fill="#FFB24D" opacity=".4"/><circle cx="54.6" cy="-1.6" r="1.5" fill="#FFD36B"/>' +
+      // head + tall mitre cap
+      '<ellipse cx="32" cy="14.8" rx="4.3" ry="4.7" fill="url(#' + gH + ')"/>' +
+      '<path d="M26.6 15 q-0.4 -13 5.4 -13 q5.8 0 5.4 13 z" fill="url(#' + gCap + ')"/>' +
+      '<path d="M26.6 15 q-0.4 -13 5.4 -13 q5.8 0 5.4 13 z" fill="none" stroke="' + A.trim + '" stroke-width="1.4"/>' +
+      '<path d="M27.4 11 q4.6 -3 9.2 0" stroke="' + A.trim + '" stroke-width="1.2" fill="none" opacity=".8"/>' +
+      '<circle cx="32" cy="3.4" r="1.9" fill="' + A.trim + '"/></g>';
+  }
 
   /** tokenInner(o) → { inner, type, side } — the drawing of one unit in the 64 × 64 box (shared by token / shopIcon / …) */
   function tokenInner(o) {
@@ -1146,13 +1191,17 @@
     // OWNER-FIX-2 ADDENDUM 6: team identity = a small back-banner flag floating above the head (blue you / red enemy; no
     // visible pole), plus the team-tinted soft ground shadow (+ enemy mirrored). NPC guards keep a plain grey shadow and no flag.
     var defs = '<defs>' + shadowDef(sh, p.sh, side === 'npc' ? 0.4 : 0.55) + glowDef(gl) + '</defs>';
-    if (type === 'foot' || type === 'general' || type === 'archer') {
+    if (o.gren) {
+      // owner V10: the grenadier is its OWN code-drawn figure (tall mitre cap, lit grenade) — never the samurai cutout
+      var gcu = cultureOf(o.army || o.culture), gfig = grenadierG(o, gcu);
+      body = flip ? '<g transform="translate(64 0) scale(-1 1)">' + gfig + '</g>' : gfig;
+      rxS = 16; sx = 32; flagBy = GY - 52;
+    } else if (type === 'foot' || type === 'general' || type === 'archer') {
       var H = type === 'general' ? 60 : type === 'archer' ? 56 : 58, fg = figImg(unitArt(o), 32, GY, H, flip);
       body = fg.s;
       // UI-FIXES #2: a cannon's crewman (the plain infantry art) carries a LINSTOCK — a staff with a smouldering match — so he
       // never reads as just another footman; UI-FIXES #5: an archer drawn with a non-archer cutout (Shu has none) gets a bow
       if (o.crewman) body = linstock(32 + (flip ? -1 : 1) * 15, GY, H, flip ? -1 : 1) + body;
-      if (o.gren) body += grenadeMark(32 + (flip ? -1 : 1) * 14, GY - H * 0.46, 1);   // owner V10: the grenadier holds a lit grenade
       if (type === 'archer' && !hasBow(unitArt(o))) body += bowGlyph(32 + (flip ? -1 : 1) * 15, GY - H * 0.52, H * 0.62, flip ? -1 : 1);
       rxS = clamp(fg.w * 0.42, 12, 20); flagBy = GY - H + 2;
     } else if (type === 'horse') {
@@ -1632,9 +1681,10 @@
         '<image href="' + esc(gsrc) + '" x="' + f(gxF - gW / 2) + '" y="' + f(gyF - gH) + '" width="' + f(gW) + '" height="' + f(gH) + '" preserveAspectRatio="none"/>' +
         '<g transform="translate(' + f(gx) + ' ' + f(gy) + ') scale(' + f(k) + ')">' + gun + '</g>';
     }
-    // V10 (ADDENDUM 30 §2): the three new types are code-drawn figures — scale the 64-box figure to fill the tile's picture area
-    if (type === 'shield' || type === 'mortar' || type === 'skirmisher') {
-      var ncu = cultureOf(army), nfn = type === 'shield' ? shieldG : type === 'mortar' ? mortarG : skirmisherG;
+    // V10 (ADDENDUM 30 §2): the new types are code-drawn figures — scale the 64-box figure to fill the tile's picture area.
+    // owner V10: grenadier joins them so the deploy card shows a GRENADIER (mitre cap + lit grenade), not a samurai cutout.
+    if (type === 'shield' || type === 'mortar' || type === 'skirmisher' || type === 'grenadier') {
+      var ncu = cultureOf(army), nfn = type === 'shield' ? shieldG : type === 'mortar' ? mortarG : type === 'grenadier' ? grenadierG : skirmisherG;
       var nk = Math.min(w * 0.86 / 56, ph * 0.94 / 52), ngx = w / 2 - 32 * nk, ngy = ph * 0.97 - 48 * nk;
       return '<g transform="translate(' + f(ngx) + ' ' + f(ngy) + ') scale(' + f(nk) + ')">' + nfn(o, ncu) + '</g>';
     }
@@ -1648,7 +1698,6 @@
     var p = headPlace(src, sq ? w * 0.64 : w / 2, ph, K2[0] * adj[0] * (sq ? 0.94 : 1), K2[1] + adj[1]);
     pic += '<image href="' + esc(src) + '" x="' + f(p.x) + '" y="' + f(p.y) + '" width="' + f(p.w) + '" height="' + f(p.h) + '" preserveAspectRatio="none"/>';
     if (type === 'archer' && !hasBow(src)) pic += bowGlyph(w * 0.74, ph * 0.62, ph * 0.66, 1);
-    if (type === 'grenadier') pic += grenadeMark(w * 0.66, ph * 0.62, w / 46);   // owner V10: the lit grenade so the card reads as a grenadier, not a samurai
     return pic;
   }
   /** portrait(o) → PIXEL '<svg>' a General's FACE for the HUD: head + a little of the shoulders cropped from the cutout (CROP

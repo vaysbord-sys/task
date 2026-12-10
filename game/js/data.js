@@ -437,7 +437,7 @@
     // capture, no shelter, no fort points) and the side that landed the last one scores pts (small / big). Cannon fort hits keep
     // their own hp above. gapMs = an attacker fighting the same foe again within it is the same engagement (no new wear).
     // on: false = no wear (the forts stand unless cannons break them)
-    FORTS:   { hp: { big: 8, small: 5 }, shelter: 75, targetBonus: 10, blockOwn: true, block: true, captureMs: 3000,   // owner V10: вдвое меньше жизни (15/10 → 8/5) — forts fall twice as fast
+    FORTS:   { hp: { big: 11, small: 5 }, shelter: 75, targetBonus: 10, blockOwn: true, block: true, captureMs: 3000,   // owner V10: forts fall faster (15/10 → 8/5); castle nudged back up (8 → 11) — it fell too fast
                wear: { on: true, small: 8, big: 15, stormW: 1.5, r: 40, gapMs: 3000, pts: { small: 5, big: 10 } } },   // owner V10: wear halved too (15/30 → 8/15)
     GUNNER:  { dx: 0, dy: -50, per: 1 }, // one gunner per cannon, standing one tile row BEHIND the gun (toward the own edge; ADDENDUM 13/17)
     CARRY:   { foot: 1, rider: 2, archer: 0, grenadier: 1, cart: 6 }, // archers are ranged support: they carry no gold
@@ -555,7 +555,7 @@
     BUY:     { gold: false },
     // perSec = the continuous fill in real time: 0.3 → a horse every 10 s, a cannon every 13 s; cap 8 (a full bar in ~27 s)
     // late = «Двойной эликсир» (design21 §3): the fill × mul in the last ms of the 5:00 clock (TIME.clockMs); event elixirLate once
-    ELIXIR:  { start: 3, per: 1, cap: 10, P2_BONUS: 0, perSec: 0.4, late: { ms: 60000, mul: 2 } },   // owner V10: perSec 0.3 → 0.4 — more reinforcement throughout; last 60 s of the 4:00 clock still doubles (ramp) // start 3, cap 10
+    ELIXIR:  { start: 3, per: 1, cap: 10, P2_BONUS: 0, perSec: 0.5, late: { ms: 60000, mul: 2 } },   // owner V10: perSec 0.3 → 0.5 — units arrive noticeably more often; last 60 s of the 4:00 clock still doubles (ramp) // start 3, cap 10
 
     BOUNTY:  { foot: 1, horse: 1, archer: 1, grenadier: 1, gunner: 1, guard: 1, cannon: 2, cart: 2, shield: 2, mortar: 2, skirmisher: 1 }, // gold per kill (into the purse, not banked)
     // on (owner, after Stage B): false PAUSES gold-taking in the real-time battle — the forts start empty (no load / carry / haul,

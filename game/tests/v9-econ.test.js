@@ -37,7 +37,7 @@ test('V9 knobs and the match state: resources, areas, spawn points, auto toggles
   assert.deepEqual(TR.costOf('foot'), { res: 'elixir', n: X.PRICE_ELIXIR.foot }, 'the regular troops at their pre-V9 elixir price');
   ['archer', 'horse'].forEach(t => assert.deepEqual(TR.costOf(t), { res: 'elixir', n: X.PRICE_ELIXIR[t] }, t));
   ['grenadier', 'cannon'].forEach(t => { assert.equal(TR.costOf(t).res, 'gold', t + ': special = gold only'); assert.ok(TR.costOf(t).n >= 5, t + ': a high price'); });
-  assert.deepEqual([E().start, E().perSec, E().cap, E().late.mul], [3, 0.4, 10, 2], 'owner V10: elixir refill sped up (perSec 0.3 → 0.4) for faster reinforcement');
+  assert.deepEqual([E().start, E().perSec, E().cap, E().late.mul], [3, 0.5, 10, 2], 'owner V10: elixir refill sped up (perSec 0.3 → 0.5) for faster reinforcement');
   const rs = rt(1);
   assert.equal(TR.v9on(rs), true);
   assert.deepEqual(rs.res.p1, { gold: V.res.start.gold });

@@ -21,7 +21,7 @@ test('V2 knobs: the judge\'s numbers are named TREASURE_V8 params', () => {
   assert.deepEqual(X.SPEAR, { cancelsRiderEdge: true, holdBonus: 2 });
   assert.deepEqual(X.GRENADIER, { ignoresFortTerrain: true, splash: { r: 60, pct: 45, edge: 0.4 } });   // ADDENDUM 30: lobbed melee burst
   assert.deepEqual(X.CANNON.splash, { r: 90, pct: 70, edge: 0.4 });   // ADDENDUM 30 anti-blob: r 40→90, pct 50→70, with falloff
-  assert.deepEqual([X.ELIXIR.start, X.ELIXIR.perSec, X.ELIXIR.cap], [3, 0.4, 10]);
+  assert.deepEqual([X.ELIXIR.start, X.ELIXIR.perSec, X.ELIXIR.cap], [3, 0.5, 10]);
   assert.deepEqual(X.SCORE.fort, { small: 5, big: 8 });
   assert.equal(X.AI.BRAIN.assaultValue, 1.05);
   assert.ok(X.FIGHT.general >= 34, 'a push that reaches the General can fell him');

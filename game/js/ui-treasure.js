@@ -1078,8 +1078,7 @@
     var fA = ART().footArt || function (n) { return n; }, rA = ART().riderArt || function (n) { return n; };
     if (t === 'foot') return '<img alt="" draggable="false" src="' + ART().getBase() + 'assets/cut/' + fA((A8.foot || [])[1] || (A8.foot || [])[0] || 'jp-ashigaru') + '.webp">';
     if (t === 'archer') return '<img alt="" draggable="false" src="' + ART().getBase() + 'assets/cut/' + fA((A8.archer || [])[0] || 'jp-archer') + '.webp">';
-    if (t === 'grenadier') return '<img alt="" draggable="false" src="' + ART().getBase() + 'assets/cut/' + fA((A8.grenadier || A8.foot || [])[0] || 'jp-dark-samurai') + '.webp">' +
-      '<svg class="tr-tile-bomb" viewBox="-16 -22 32 34" aria-hidden="true">' + ART().grenadeMark(0, 8, 1.7) + '</svg>';   // owner V10: a lit grenade so the card reads as a grenadier
+    if (t === 'grenadier') return ART().figure({ type: 'foot', gren: true, side: side, army: army(side), vb: full ? '2 -4 60 64' : '6 -4 52 60', w: full ? 120 : 84, h: full ? 120 : 94 });   // owner V10: the code-drawn grenadier (mitre cap + lit grenade), not the samurai cutout
     if (t === 'horse') return '<img alt="" draggable="false" src="' + ART().getBase() + 'assets/cut/' + rA((A8.rider || [])[0] || 'jp-rider') + '.webp">';
     if (t === 'cart') return ART().figure({ type: 'cart', side: side, army: army(side), vb: full ? '-3 3 84 56' : '1 7 55 47', w: full ? 168 : 110, h: full ? 112 : 94 });
     // the gun with its ONE gunner beside the barrel (OWNER-FIX-2 ADDENDUM 2 #8), pointing at the enemy (up the field)
@@ -1091,9 +1090,8 @@
       band with an optional elixir chip. `row` (a shopRows entry) carries the live gold / elixir prices and the locked flag. */
   function buyTileHtml(t, row, full) {
     var P = K().PRICE || {}, PE = K().PRICE_ELIXIR || {};
-    var A8g = ((K().ART || {})[culture(ME)] || {}).grenadier;
-    var o = { type: t === 'gunner' || t === 'grenadier' ? 'foot' : t, side: ME, army: army(ME), name: T('tr.unit.' + t), label: T('tr.unit.' + t),
-      art: t === 'grenadier' && A8g && A8g[0] ? 'assets/cut/' + A8g[0] + '.webp' : undefined,
+    var o = { type: t === 'gunner' ? 'foot' : t, side: ME, army: army(ME), name: T('tr.unit.' + t), label: T('tr.unit.' + t),
+      art: undefined,   // owner V10: grenadier is a code-drawn figure in tilePicture — never remap it to foot + the samurai cutout
       gold: S && S.v9 ? '' : null,                                      // ADDENDUM 24: elixir only on the card (V9: the cost is an HTML chip)
       elixir: S && S.v9 ? null : row && row.priceElixir != null ? row.priceElixir : (PE[t] != null ? PE[t] : null),
       locked: false, n: row && row.n > 1 ? row.n : undefined,
@@ -4794,8 +4792,10 @@
     return best;
   }
   // owner V10: the weapon a fallen warrior drops, by type (artillery / carts / the General / gate guards leave nothing here)
-  var DEBRIS_W = { archer: 'bow', skirmisher: 'bow', shield: 'shield', mortar: 'gun' };
-  var NO_DEBRIS = { cannon: 1, cart: 1, general: 1, guard: 1, gate: 1, wreck: 1, debris: 1, sack: 1 };
+  // owner V10: EVERY fighter leaves a weapon in the grass, by category — archers a bow, spearmen/garrison a spear, a grenadier a
+  // spent grenade, the rest a sword; only non-fighters (the gun carriage leaves a wreck, carts, gates, sacks) drop nothing
+  var DEBRIS_W = { archer: 'bow', skirmisher: 'bow', shield: 'shield', mortar: 'gun', foot: 'spear', guard: 'spear', grenadier: 'grenade', horse: 'sword', gunner: 'sword', general: 'sword' };
+  var NO_DEBRIS = { cannon: 1, cart: 1, gate: 1, wreck: 1, debris: 1, sack: 1, chest: 1 };
   function dropDebris(id, d) {
     var e = d && d.e; if (!e || e.x == null) return;                   // the last rendered spot carries the field coords
     var t = e.type || (e.o && e.o.type); if (!t || NO_DEBRIS[t]) return;
@@ -5203,11 +5203,13 @@
   var HOWTO = [['deploy', 'tr.howto.0'], ['wing', 'tr.howto.1'], ['gold', 'tr.howto.2'], ['shop', 'tr.howto.3'], ['cannon', 'tr.howto.4'], ['dice', 'tr.howto.5']];
   function howtoPic(kind, side, ar) {
     var a = ART();
-    if (kind === 'deploy') return a.figure({ type: 'foot', side: side, army: ar, size: 44 });
-    if (kind === 'wing') return a.figure({ type: 'horse', side: side, army: ar, size: 44 });
+    // owner V10: frame each figure to its own body (crop the empty lower box, add headroom) so it sits centred in the tile and
+    // the head / horse / gun no longer clip at the edges
+    if (kind === 'deploy') return a.figure({ type: 'foot', side: side, army: ar, size: 44, vb: '6 -4 52 56' });
+    if (kind === 'wing') return a.figure({ type: 'horse', side: side, army: ar, size: 44, vb: '0 -18 64 70' });
     if (kind === 'gold') return icon('gold', 30);
     if (kind === 'shop') return icon('elixir', 30);
-    if (kind === 'cannon') return a.figure({ type: 'cannon', side: side, army: ar, size: 44 });
+    if (kind === 'cannon') return a.figure({ type: 'cannon', side: side, army: ar, size: 44, vb: '-4 -8 72 62' });
     return '<span class="tr-howto-die">20</span>';
   }
   function howtoNode() {
