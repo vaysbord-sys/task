@@ -457,7 +457,7 @@
     // that cluster is inside an enemy cannon / mortar's range (the UI reads it to warn «свалка!»; the engine only sets the flag)
     CLUMP:   { r: 70, n: 6 },
     // ADDENDUM 21 HOLD: a move order to empty ground holds the spot this many own turns after arrival, then the unit marches on
-    HOLD:    { turns: 4, ms: 8000, stayMs: 60000 },   // ADDENDUM 27 A4: stayMs = the hold of a «займите …» move order ({ stay: true })
+    HOLD:    { turns: 4, ms: 8000, stayMs: 60000, engage: 160 },   // ADDENDUM 27 A4: stayMs = the hold of a «займите …» move order ({ stay: true }). owner V10 set5: engage = radius a HELD unit that reached its hold point acquires & steps to a foe (leashed to the post → never a lane-march)
     // OWNER-FIX-2 ADDENDUM 22 — REAL TIME (Supercell-style): apply(rs, { kind: 'tick', ms }) advances the battle in fixed
     // TIME.stepMs sub-steps (both sides act every step; which side resolves first is a seeded coin per step). SPEED = field units per SECOND
     // (field 600 × 1000, tile 50): the cavalry fastest, foot = archers, grenadiers slower, cannons slowest — first mid-field contact

@@ -1733,6 +1733,8 @@
     ['tr.v9.paused', 'Paused', 'Пауза'],
     ['tr.v9.on', 'On', 'Вкл'],
     ['tr.v9.eta', 'next in {s} s', 'следующий через {s} с'],
+    ['tr.v9.ready', 'Ready — tap to deploy', 'Готово — нажми, чтобы развернуть'],
+    ['tr.v9.deploy', 'Deploy', 'Развернуть'],
     // ADDENDUM 30: a crowd warning, and the deploy reserve cards for the reinforcement-only roles
     ['tr.v9.clump', 'Too bunched up!', 'Скучились!'],
     ['tr.v9.reserve', 'Reinforcements', 'Подкрепление'],

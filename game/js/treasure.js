@@ -436,7 +436,10 @@
       // design21 §2.7: the «Помощник» newbie assist per side (engine: auto-retreat; js/ai-treasure.js assist(): auto-deploy)
       assist: { p1: !!(cfg.assist && cfg.assist.p1), p2: !!(cfg.assist && cfg.assist.p2) },
       // owner V10 (set 5) «ручная армия»: sides that never auto-advance (the UI passes ['p1']; sims / rule tests omit it so reach is unchanged)
-      hold: cfg.hold ? cfg.hold.slice() : null };
+      hold: cfg.hold ? cfg.hold.slice() : null,
+      // owner V10 (set 5) «ручной деплой»: when true, the human sides (cfg.human) never auto-reinforce — elixir piles up and the
+      // player taps a ready tray card to deploy a wave ({ kind: 'reinforce' }); the AI keeps auto-spawn. sims / tests omit it.
+      handDeploy: !!cfg.handDeploy };
     var H = X.FIELD.h, campHp = hpMax('general');
     var rs = {
       v: 8, cfg: c, diceSeed: RNG().hash32(seed, 1, 0), aiSeed: RNG().hash32(seed, 2, 0), k: 0, round: 1, side: 'p1', ply: 0,
@@ -981,6 +984,7 @@
     if (rs.over) return 'over';
     if (input.kind === 'dropGroup') return dropWhy(rs, input);      // V9: deployment (a whole type group) or a live spawn point
     if (input.kind === 'auto') return v9Why(rs, input);             // V9: a reinforcement type on / paused (deployment too)
+    if (input.kind === 'reinforce') return reinforceWhy(rs, input);  // owner V10 set5: a live manual reinforcement deploy
     if (DEPLOY_KINDS[input.kind]) return deployWhy(rs, input);
     if (rs.phase === 'deploy') return 'phase';                     // nothing but deployment until beginBattle
     if (input.kind === 'timeUp') return null;
@@ -1060,6 +1064,7 @@
       case 'assist': rs.cfg.assist = Object.assign({}, rs.cfg.assist); rs.cfg.assist[input.side] = input.on; ev(rs, out, { t: 'assist', side: input.side, on: input.on }); break;
       case 'crew': doCrew(rs, side, input.cannon, input.id, out); break;
       case 'auto': rs.spawnAuto[input.side][input.type] = input.on; ev(rs, out, { t: 'auto', side: input.side, type: input.type, on: input.on }); break;
+      case 'reinforce': doReinforce(rs, Object.assign({}, input, { side: side }), out); break;   // owner V10 set5: live manual deploy
       case 'merge': doMerge(rs, input.side, input.ids, out); break;
       case 'release': doRelease(rs, input.side, input.ids, out); break;
       case 'aim': doAim(rs, unit(rs, input.cannon != null ? input.cannon : input.id), input.on, out); break;
@@ -1132,6 +1137,8 @@
       var act = allCannon ? us : us.filter(mobile);
       markMoved(rs, act);
       var slots = v9on(rs) ? groupSlots(rs, side, act, to) : {};
+      // owner V10 set5 «свалка»: a held player's multi-unit move fans into a spaced grid instead of all stacking on one point
+      if (act.length > 1 && holdSide(rs, side)) slots = fanSlots(rs, side, act, to, slots);
       formation(rs, ids, to).forEach(function (f) {
         var u = unit(rs, f.id);
         if (slots[f.id]) f.to = slots[f.id];             // V9: a merged group's formation slot
@@ -3086,7 +3093,22 @@
       if (u.order && u.order.kind === 'attack' && !orderLive(rs, u)) { u.order = null; ev(rs, out, { t: 'order', id: u.id, order: null }); }
       if (u.order && holding(u)) {
         // holding: stands its ground and fights an enemy in contact
-        if (rs.auto && mobile(u) && !carrying(u)) { var e = nearestFoe(rs, u, X.CONTACT); if (e) queue.push({ id: u.id, target: e.id, src: 'auto' }); }
+        if (rs.auto && mobile(u) && !carrying(u)) {
+          if (holdSide(rs, u.side)) {
+            // owner V10 set5 «после марша — бей ближайшего»: a held unit that reached its hold point ENGAGES the nearest foe
+            // within HOLD.engage of the POST (u.order.to) and steps out to it — it does not just stand. The leash is anchored to
+            // the post (not the drifting unit), so it never advances up the lane: a foe must come within HOLD.engage of the post.
+            var post = u.order.to || u, R = (X.HOLD || {}).engage || X.CONTACT;
+            var he = nearestFoe(rs, u, R);
+            if (he && dist(he, post) <= R) {
+              var tp = targetPoint(rs, side, he.id);
+              walk(rs, u, tp, { tp: tp, targetId: he.id, budget: paceOf(rs, u), auto: true }, out);
+              if (dist(u, tp) <= X.CONTACT) queue.push({ id: u.id, target: he.id, src: 'auto' });
+              return;
+            }
+          }
+          var e = nearestFoe(rs, u, X.CONTACT); if (e) queue.push({ id: u.id, target: e.id, src: 'auto' });
+        }
         return;
       }
       if (u.order) { stepOrder(rs, u, queue, arrived, out); return; }
@@ -3595,6 +3617,9 @@
     rs.inc = { p1: mkRes(), p2: mkRes() };
     // ADDENDUM 30: the classic troops reinforce automatically; the three new real-time troops start paused (a tactical opt-in).
     rs.spawnAuto = {}; SIDES.forEach(function (s) { rs.spawnAuto[s] = {}; TYPES.forEach(function (t) { rs.spawnAuto[s][t] = !!rs.auto && classicType(t); }); });
+    // owner V10 set5 «ручной деплой»: a hand-deploy human side does NOT auto-reinforce — its elixir piles up and the player taps a
+    // ready tray card to deploy a wave. The AI (not in cfg.human) keeps auto-spawn so it still reinforces on its own.
+    if (rs.cfg.handDeploy) (rs.cfg.human || []).forEach(function (s) { if (rs.spawnAuto[s]) TYPES.forEach(function (t) { rs.spawnAuto[s][t] = false; }); });
     rs.spawn = { p1: {}, p2: {} };
     rs.groups = { p1: {}, p2: {} };
     rs.autoLast = { p1: {}, p2: {} };
@@ -3887,6 +3912,25 @@
     var sp = rs.spawn[side][type] || to;
     ev(rs, out, { t: 'dropGroup', side: side, type: type, x: sp.x, y: sp.y, lanes: sp.lanes || [[sp.x, sp.y]], ids: ids, group: gid });
   }
+  // ---- owner V10 set5 «ручной деплой»: a live, player-triggered reinforcement. The card fills (nextSpawn pct) while elixir
+  //      drips; when affordable the player taps it to deploy ONE wave of that type (optionally at a tapped spawn point). Reuses
+  //      spawnUnit (pay / squad / gunners / group / 'spawn' event), so it behaves exactly like an auto reinforcement, just manual.
+  function reinforceWhy(rs, input) {
+    if (SIDES.indexOf(input.side) < 0) return 'unknown';
+    if (TYPES.indexOf(input.type) < 0) return 'input';
+    if (!v9on(rs) || rs.phase === 'deploy') return 'phase';
+    var c = costOf(input.type);
+    if (!c) return 'input';
+    var cap = capWhy(rs, input.side, input.type);
+    if (cap) return cap;                                            // 'cap' / 'zone' — the field / zone is full
+    if (bal(rs, input.side, c.res) + 1e-9 < c.n) return c.res;      // 'elixir' / 'gold' — not enough yet (the card is not full)
+    return null;
+  }
+  function doReinforce(rs, input, out) {
+    var side = input.side, type = input.type;
+    if (typeof input.x === 'number' && typeof input.y === 'number' && isFinite(input.x) && isFinite(input.y)) doDropGroup(rs, { side: side, type: type, x: input.x, y: input.y }, out);
+    spawnUnit(rs, side, type, out, costOf(type));
+  }
   // ---- control: auto toggle, merge, release
   function v9Why(rs, input) {
     if (!rs.v9 || !rs.groups) return 'phase';
@@ -4029,6 +4073,22 @@
       if (lead) out[lead.id] = pushOut(rs, side, clampDest(pt(to.x, to.y - f * ((rows - 1) / 2 * gap + (GK.back || 45)))));
     });
     return out;
+  }
+  /** owner V10 set5 «свалка»: spread the still-unslotted mobile members of a move order into a centred grid round `to`, at
+   *  least SPACING apart (rows stacked toward the own edge), so a held multi-selection stands as a compact GROUP, not a single
+   *  pile. deterministic (sorted by uid). fills only members groupSlots did not already place (merged groups keep their slot). */
+  function fanSlots(rs, side, act, to, slots) {
+    var S = Math.max((K().SPACING || 60), (((V9K() || {}).group || {}).gap || 55));
+    var f = side === 'p1' ? 1 : -1;
+    var rest = act.filter(function (u) { return mobile(u) && !slots[u.id]; }).sort(function (a, b) { return a.uid - b.uid; });
+    var n = rest.length;
+    if (n < 2) return slots;
+    var cols = Math.max(1, Math.min(n, Math.ceil(Math.sqrt(n)))), rows = Math.ceil(n / cols);
+    rest.forEach(function (u, i) {
+      var r = Math.floor(i / cols), c = i % cols, rn = r === rows - 1 ? n - r * cols : cols;
+      slots[u.id] = pushOut(rs, side, clampDest(pt(to.x + (c - (rn - 1) / 2) * S, to.y + f * ((rows - 1) / 2 - r) * S)));
+    });
+    return slots;
   }
   /** TR.groupInfo(rs, side) → [{ id, kind, type, leader, ids }] (the V9 groups of a side) */
   function groupInfo(rs, side) {

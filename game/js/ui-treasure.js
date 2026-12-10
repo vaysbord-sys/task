@@ -5545,7 +5545,7 @@
   }
   function renderSpawn9() {
     if (!S || !S.sp9) return;
-    var ns = nextSpawn9();
+    var ns = nextSpawn9(), hd = !!(S.rs.cfg && S.rs.cfg.handDeploy);
     shopTypes().forEach(function (t) {
       var b = S.tileB[t], P = S.sp9[t]; if (!b || !P) return;
       var on = autoOn9(t), c = cost9(t, ns), it = ns[t] || {}, pct = +it.pct || 0;
@@ -5556,17 +5556,29 @@
       var pk = String(Math.round(pct * 40) / 40);
       if (P.p !== pk) { P.p = pk; P.ring.style.setProperty('--p', pk); P.ring.dataset.p = pk; }
       P.ring.classList.toggle('full', pct >= 1);
+      var eta = it.eta != null && isFinite(it.eta) ? Math.max(0, Math.ceil(it.eta > 200 ? it.eta / 1000 : it.eta)) : null;
+      if (hd) {
+        // owner V10 set5 «ручной деплой»: the card fills while elixir drips; when full it glows READY and a tap deploys a wave.
+        var ready = pct >= 0.999;
+        b.classList.toggle('ready9', ready);
+        b.classList.remove('paused');
+        b.dataset.auto = ready ? 'ready' : 'fill';
+        b.setAttribute('aria-pressed', 'false');
+        var tipH = T('tr.unit.' + t) + ' · ' + (ready ? T('tr.v9.ready') : (eta != null ? T('tr.v9.eta', { s: eta }) : (T('tr.v9.res.' + c.res) + (c.n != null ? ' ' + c.n : ''))));
+        if (b.title !== tipH) { b.title = tipH; b.setAttribute('aria-label', tipH); }
+        return;
+      }
       b.classList.toggle('paused', !on);
       b.dataset.auto = on ? 'on' : 'off';
       b.setAttribute('aria-pressed', String(on));
-      var eta = it.eta != null && isFinite(it.eta) ? Math.max(0, Math.ceil(it.eta > 200 ? it.eta / 1000 : it.eta)) : null;
       var tip = T('tr.unit.' + t) + ' · ' + T('tr.v9.res.' + c.res) + (c.n != null ? ' ' + c.n : '') + (on && eta != null ? ' · ' + T('tr.v9.eta', { s: eta }) : '') + ' · ' + T(on ? 'tr.v9.card.on' : 'tr.v9.card.off');
       if (b.title !== tip) { b.title = tip; b.setAttribute('aria-label', tip); }
     });
   }
-  /** a tap on a live card: pause / resume that type's reinforcements */
+  /** a tap on a live card: pause / resume that type's reinforcements — or, in «ручной деплой», deploy a ready wave */
   function cardTap9(t) {
     if (!S || S.phase !== 'live' || S.rs.over) return null;
+    if (S.rs.cfg && S.rs.cfg.handDeploy) return deployTap9(t);          // owner V10 set5: a tap DEPLOYS a wave (no auto-spawn)
     var on = !autoOn9(t), r = input9({ kind: 'auto', type: t, on: on });
     if (!r.ok && !r.legacy) { sound('miss'); if (r.why) toast(T('tr.reject.' + r.why)); return null; }
     S.auto9[t] = on;                                                   // the card's own memory (an older engine keeps nothing)
@@ -5575,6 +5587,16 @@
     var b = S.tileB[t]; if (b) pulse(b);
     renderSpawn9();
     return { type: t, on: on, legacy: !!r.legacy };
+  }
+  /** owner V10 set5 «ручной деплой»: a tap on a READY card (elixir full) deploys one wave of that type at its spawn point. When
+   *  the card is not full yet, or the zone is full, it refuses with the reason — nothing auto-spawns. */
+  function deployTap9(t) {
+    var r = input9({ kind: 'reinforce', type: t });
+    if (!r.ok) { sound('miss'); haptic(5); if (r.why) toast(T('tr.reject.' + r.why)); var nb = S.tileB[t]; if (nb) { nb.classList.remove('nope'); void nb.offsetWidth; nb.classList.add('nope'); } return null; }
+    sound('tap'); haptic(12);
+    var b = S.tileB[t]; if (b) pulse(b);
+    renderSpawn9();
+    return { type: t, deployed: true };
   }
 
   /* ---------------------------------------------------------------- §4 + §5: spawn markers, the whoosh, the spawn pop */

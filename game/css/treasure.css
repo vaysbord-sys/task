@@ -1047,6 +1047,11 @@ html[data-motion="reduced"] .tr8.live .tr-st .tr8-hq-shield .tr8-hq-dome{ animat
   background:rgba(10,12,30,.55); color:#fff; font:800 11px/1 var(--f-ui); }
 .tr-sp-off-ic svg{ width:16px; height:16px; }
 .tr-tile.sp9.paused .tr-sp-off{ display:flex; }
+/* owner V10 set5 «ручной деплой»: a filled card glows READY; a tap deploys a wave. A still-filling card dims a touch. */
+.tr-tile.sp9.ready9{ box-shadow:0 0 0 2px #FFE08A, 0 0 12px 2px rgba(255,224,138,.6); animation:tr-rdy9 1.1s ease-in-out infinite; }
+.tr-tile.sp9[data-auto="fill"]{ filter:saturate(.72) brightness(.9); }
+@keyframes tr-rdy9{ 0%,100%{ box-shadow:0 0 0 2px #FFE08A, 0 0 10px 1px rgba(255,224,138,.45); } 50%{ box-shadow:0 0 0 2px #FFF0B8, 0 0 16px 4px rgba(255,224,138,.82); } }
+@media (prefers-reduced-motion: reduce){ .tr-tile.sp9.ready9{ animation:none; } }
 .tr-tile.sp9.paused .tr-tile-pic{ filter:saturate(.3) brightness(.75); }
 .tr-tile.sp9.paused .tr-sp-ring{ opacity:.45; }
 

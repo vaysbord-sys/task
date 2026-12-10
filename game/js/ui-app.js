@@ -898,7 +898,7 @@
     M._aiToken++; M.unpause && M.unpause();
     M.state = null; M.prelude = null; M.busy = false; M._playing = false;
     var lvl = ['rookie', 'veteran', 'warlord'].indexOf(o.opponent) >= 0 ? o.opponent : 'veteran';
-    var rs = BC.treasure.create({ seed: o.seed >>> 0, armies: { p1: o.army, p2: o.rival }, ai: { p1: null, p2: lvl }, human: ['p1'], hold: ['p1'], deployPhase: o.deploy !== false });   // ADDENDUM 18: the player deploys first; owner V10 (set 5): hold ['p1'] — the player army is manual (no auto-advance)
+    var rs = BC.treasure.create({ seed: o.seed >>> 0, armies: { p1: o.army, p2: o.rival }, ai: { p1: null, p2: lvl }, human: ['p1'], hold: ['p1'], handDeploy: true, deployPhase: o.deploy !== false });   // ADDENDUM 18: the player deploys first; owner V10 (set 5): hold ['p1'] — manual army (no auto-advance); handDeploy — the player taps ready cards to reinforce (no auto-spawn)
     var meta = { kind: 'quick', opponent: lvl, army: o.army, rival: o.rival, humanSide: 'p1', treasure: true, startedAt: Date.now() };
     if (!progress.treasurePlayed) { progress.treasurePlayed = true; saveProgress(); }   // the «НОВОЕ» ribbon goes after the first match
     go('treasure', { rs: rs, meta: meta });
