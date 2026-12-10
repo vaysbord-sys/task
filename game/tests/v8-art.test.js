@@ -239,14 +239,18 @@ test('V8 art HUD r4: buy tiles place the figure by its head (head inside the top
   }));
 });
 
-test('V8 art V10 (ADDENDUM 30 §2): shield / mortar / skirmisher — code-drawn SVG tokens (no cutouts), per army, facing, breathing, sprite keys', () => {
+// owner V10 set5: for Japan the shield / skirmisher now draw the sent clan cutouts (sohei monk, yumi bow); mortar keeps its
+// drawn device, and the other cultures keep the code-drawn figures until their cutouts are sent.
+const CLAN_CUT = (type, army) => army === 'tokugawa' && (type === 'shield' || type === 'skirmisher');
+test('V8 art V10 (ADDENDUM 30 §2): shield / mortar / skirmisher — clan cutouts for Japan, code-drawn elsewhere; per army, facing, breathing, sprite keys', () => {
   A.setAspect(1); A.setBase('');   // the one-process suite shares state — start clean (see v9-art fresh())
   const types = ['shield', 'mortar', 'skirmisher'], armies = ['tokugawa', 'maurya', 'china'];
   types.forEach(type => ['p1', 'p2'].forEach(side => armies.forEach(army => {
     const o = { type, side, army, hp: 1, hpMax: 2, fight: true, rank: 2, wounded: true, defend: true, reload: true, sel: true, fresh: true, gold: 2, label: 'A & B <x>' };
     const s = A.token(o); isSvg(s, 'token ' + type + '/' + side + '/' + army);
     assert.ok(s.indexOf('data-type="' + type + '"') > 0, type + ' data-type');
-    assert.ok(!/<image /.test(s), type + ': pure SVG, no image cutout');
+    if (CLAN_CUT(type, army)) assert.ok(/<image /.test(s), type + '/' + army + ': draws the sent clan cutout');
+    else assert.ok(!/<image /.test(s), type + '/' + army + ': pure SVG, no image cutout');
     assert.ok(s.indexOf('data-sprite="' + A.spriteKey(type, army) + '"') > 0, type + ' carries its sprite key');
     assert.ok(/<g class="tr8-fig">/.test(s), type + ' sits in the breathing figure group');
     assert.ok(s.indexOf('aria-label="A &amp; B &lt;x&gt;"') > 0, 'label escaped');
@@ -283,7 +287,8 @@ test('V8 art V10 (ADDENDUM 30 §2): shield / mortar / skirmisher — code-drawn 
     isSvg(A.figure({ type: t, side, army }), 'figure ' + t + army);
     const bt = A.buyTile({ type: t, side, army, name: 'X', gold: 4, elixir: 3 });
     isSvg(bt, 'buyTile ' + t + army);
-    assert.ok(!/<image /.test(bt), t + ' buy tile picture is code-drawn too');
+    if (CLAN_CUT(t, army)) assert.ok(/<image /.test(bt), t + ' ' + army + ' buy tile shows the clan cutout');
+    else assert.ok(!/<image /.test(bt), t + ' buy tile picture is code-drawn too');
   })));
   // blastRing: an expanding cannon / mortar shock-ring svg at the asked size
   [48, 64, 96].forEach(sz => { const b = A.blastRing(sz); isSvg(b, 'blastRing ' + sz); assert.ok(b.indexOf('width="' + sz + '"') > 0 && /tr8-blast-ring/.test(b)); });
