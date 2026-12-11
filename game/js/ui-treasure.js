@@ -1007,7 +1007,7 @@
         h('span.tr-tile-max', { 'aria-hidden': 'true', 'data-testid': 'tr-max-' + t }, T('tr.max')));   // design21 V2: at its cap
       tile.querySelector('.tr-tile-pic').innerHTML = buyTileHtml(t, null, false);
       if (S.v9) buildSpawnCard(tile, t);                                // V9: cost · progress ring to the next spawn · on / paused
-      tile.addEventListener('pointerdown', function (e) { if (!S || S.v9) return; tileDown(e, t); });
+      tile.addEventListener('pointerdown', function (e) { if (!S) return; if (S.v9) { if (S.phase === 'live' && S.rs && S.rs.cfg && S.rs.cfg.handDeploy) liveDown9(e, t); return; } tileDown(e, t); });   // owner V10 set5: drag a ready card onto the field to relocate its wave
       tile.addEventListener('click', function (e) {
         e.preventDefault();
         if (S && S.v9) { cardTap9(t); return; }                          // V9: a tap pauses / resumes this type's reinforcements
@@ -3340,7 +3340,7 @@
         b.setAttribute('aria-label', T('tr.unit.' + t) + ' ×' + tot + ' · ' + T(on9 ? 'tr.v9.onField' : 'tr.v9.group'));
         b.title = T('tr.unit.' + t) + ' ×' + tot + ' · ' + T('tr.v9.dropTip');
         setText(b.querySelector('.tr-hand-n'), '×' + tot);
-        setText(b.querySelector('.tr-hand-free'), T(on9 ? 'tr.v9.onField' : 'tr.v9.group'));
+        setText(b.querySelector('.tr-hand-free'), on9 ? T('tr.v9.onField') : T('tr.v9.deploy'));   // owner V10 set5: the род-войск name is already the card label + ×N badge; the band shows the action «Развернуть», never «Отряд»
       } else {
       b.classList.toggle('off', !n);
       b.setAttribute('aria-pressed', String(!!(S.dep && S.dep.sel === t)));
@@ -5276,6 +5276,7 @@
      figure, auto → the card's own memory, merge → {kind:'group'} + a local star, release → {kind:'stop'}). State read with
      care: rs.res, rs.areas, rs.spawn, rs.auto, u.star, u.group; helpers TR.visible / TR.forestOf / TR.nextSpawn when present. */
   var V9U = { dblMs: 300, dblPx: 46, quipGapMs: 2400, mergeMs: 7000, whooshMs: 440, staggerMs: 40, rateMs: 6000, tickGapMs: 450, menuW: 156, itemH: 44, menuIdleMs: 5000 };
+  var AUTO_DEPLOY_MS = 7000;                                           // owner V10 set5 «автодеплой»: a ready wave untapped this long drops itself at the remembered spawn
   var V9_RES = ['gold'];                                               // the HUD chips (the elixir has its bar)
   var V9_ACTS = ['attack', 'hold', 'merge', 'release', 'cancel'];
   var V9_EV = { dropGroup: 1, spawn: 1, merge: 1, general: 1, income: 1 };
@@ -5539,10 +5540,11 @@
     var ring = h('span.tr-sp-ring', { 'data-testid': 'tr-sp-ring-' + t, 'aria-hidden': 'true' }, h('i.tr-sp-ring-i'));
     var cost = h('span.tr-sp-cost', { 'data-testid': 'tr-sp-cost-' + t });
     var off = h('span.tr-sp-off', { 'data-testid': 'tr-sp-off-' + t, 'aria-hidden': 'true' }, h('span.tr-sp-off-ic', { html: PAUSE_IC }), h('span.tr-sp-off-l', T('tr.v9.paused')));
-    var cap = h('span.tr-sp-cap', { 'data-testid': 'tr-sp-cap-' + t, 'aria-hidden': 'true' });   // owner V10 set5 «готовка к деплойменту» ribbon
-    tile.appendChild(ring); tile.appendChild(cost); tile.appendChild(off); tile.appendChild(cap);
+    var cap = h('span.tr-sp-cap', { 'data-testid': 'tr-sp-cap-' + t, 'aria-hidden': 'true' });   // owner V10 set5: род-войск caption («готовка» while charging, the category name when ready)
+    var num = h('span.tr-sp-num', { 'data-testid': 'tr-sp-num-' + t, 'aria-hidden': 'true' });    // owner V10 set5: ×N wave size in the top corner
+    tile.appendChild(ring); tile.appendChild(cost); tile.appendChild(off); tile.appendChild(cap); tile.appendChild(num);
     tile.classList.add('sp9');
-    (S.sp9 = S.sp9 || {})[t] = { ring: ring, cost: cost, off: off, cap: cap, k: '', p: '', cp: '' };
+    (S.sp9 = S.sp9 || {})[t] = { ring: ring, cost: cost, off: off, cap: cap, num: num, k: '', p: '', cp: '', cn: '' };
   }
   function renderSpawn9() {
     if (!S || !S.sp9) return;
@@ -5560,16 +5562,26 @@
       var eta = it.eta != null && isFinite(it.eta) ? Math.max(0, Math.ceil(it.eta > 200 ? it.eta / 1000 : it.eta)) : null;
       if (hd) {
         // owner V10 set5 «ручной деплой»: the troop picture stays visible while elixir charges (a «готовка» caption shows);
-        // when full the card lights GREEN; a tap ARMS it (armed9) so the next field tap drops the wave on the chosen lane.
-        var ready = pct >= 0.999, armed = S.armDeploy9 === t;
+        // when full the card lights GREEN and pulses, shows the род-войск name close-up, and a ×N badge. A TAP drops the wave at
+        // the type's remembered spawn; a DRAG of the card onto the field drops it at a new point. If the player never taps, the
+        // wave AUTO-DEPLOYS at the remembered spawn after a grace window (managing the battle already eats attention).
+        var ready = pct >= 0.999;
         b.classList.toggle('ready9', ready);
-        b.classList.toggle('armed9', armed);
-        b.classList.remove('paused');
+        b.classList.remove('paused', 'armed9');
         b.dataset.auto = ready ? 'ready' : 'fill';
-        b.setAttribute('aria-pressed', armed ? 'true' : 'false');
-        var cap = armed ? T('tr.v9.deployArm') : ready ? T('tr.v9.readyShort') : T('tr.v9.prepping');
-        if (P.cap && P.cp !== cap) { P.cp = cap; P.cap.textContent = cap; }
-        var tipH = T('tr.unit.' + t) + ' · ' + (armed ? T('tr.v9.deployArm') : ready ? T('tr.v9.ready') : (T('tr.v9.preppingFull') + (eta != null ? ' · ' + T('tr.v9.eta', { s: eta }) : '')));
+        b.setAttribute('aria-pressed', 'false');
+        // the card's bottom label already names the род войск; the top ribbon signals the STATE («готовка» → «готово»)
+        var capTxt = ready ? T('tr.v9.readyShort') : T('tr.v9.prepping');
+        if (P.cap && P.cp !== capTxt) { P.cp = capTxt; P.cap.textContent = capTxt; }
+        var wn = waveN9(t), nTxt = wn > 1 ? '×' + wn : '';
+        if (P.num && P.cn !== nTxt) { P.cn = nTxt; P.num.textContent = nTxt; P.num.style.display = nTxt ? '' : 'none'; }
+        S.readyAt9 = S.readyAt9 || {};
+        var mt = (S.rs && S.rs.t) || 0;                                 // the match clock (ms) — deterministic, advances with play
+        if (ready) {
+          if (!S.readyAt9[t]) S.readyAt9[t] = mt || 1;
+          else if (mt - S.readyAt9[t] >= AUTO_DEPLOY_MS) { S.readyAt9[t] = 0; deployWave9(t, null, true); }
+        } else S.readyAt9[t] = 0;
+        var tipH = T('tr.unit.' + t) + (wn > 1 ? ' ×' + wn : '') + ' · ' + (ready ? T('tr.v9.ready') : (T('tr.v9.preppingFull') + (eta != null ? ' · ' + T('tr.v9.eta', { s: eta }) : '')));
         if (b.title !== tipH) { b.title = tipH; b.setAttribute('aria-label', tipH); }
         return;
       }
@@ -5583,7 +5595,8 @@
   /** a tap on a live card: pause / resume that type's reinforcements — or, in «ручной деплой», deploy a ready wave */
   function cardTap9(t) {
     if (!S || S.phase !== 'live' || S.rs.over) return null;
-    if (S.rs.cfg && S.rs.cfg.handDeploy) return deployTap9(t);          // owner V10 set5: a tap DEPLOYS a wave (no auto-spawn)
+    if (S.liveDrag9 && S.liveDrag9.moved) return null;                  // a drag just placed the wave — the trailing click is swallowed
+    if (S.rs.cfg && S.rs.cfg.handDeploy) return deployWave9(t, null);   // owner V10 set5: a tap DEPLOYS a wave at the remembered spawn (no auto-spawn)
     var on = !autoOn9(t), r = input9({ kind: 'auto', type: t, on: on });
     if (!r.ok && !r.legacy) { sound('miss'); if (r.why) toast(T('tr.reject.' + r.why)); return null; }
     S.auto9[t] = on;                                                   // the card's own memory (an older engine keeps nothing)
@@ -5593,31 +5606,59 @@
     renderSpawn9();
     return { type: t, on: on, legacy: !!r.legacy };
   }
-  /** owner V10 set5 «ручной деплой»: a tap on a READY card (elixir full) ARMS that type — the card turns bright green and the
-   *  next tap on the field drops one wave on the chosen lane («падает на тот или иной план»). Tapping the armed card again, or a
-   *  different card, re-points the arm. A card that is still charging (or the zone is full) refuses with its reason. */
-  function deployTap9(t) {
-    var why = TR().check(S.rs, { kind: 'reinforce', side: ME, type: t });   // readiness only — no wave spawns on the arming tap
-    if (why) { sound('miss'); haptic(5); toast(T('tr.reject.' + why)); var nb = S.tileB[t]; if (nb) { nb.classList.remove('nope'); void nb.offsetWidth; nb.classList.add('nope'); } return null; }
-    if (S.armDeploy9 === t) { disarmDeploy9(); return { type: t, armed: false }; }
-    S.armDeploy9 = t;
-    sound('tap'); haptic(10);
-    toast(T('tr.v9.deployArm'));
-    var b = S.tileB[t]; if (b) pulse(b);
-    renderSpawn9();
-    return { type: t, armed: true };
-  }
-  function disarmDeploy9() { if (!S) return; S.armDeploy9 = null; renderSpawn9(); }
-  /** the armed wave lands: a field tap while armed deploys ONE wave of the armed type at (field) point p, then disarms. The
-   *  engine clamps the point onto the player's own back rows, so the tap chooses the lane / flank. */
-  function deployAt9(t, p) {
-    var r = input9({ kind: 'reinforce', type: t, x: p.x, y: p.y });
-    if (!r.ok) { sound('miss'); haptic(5); if (r.why) toast(T('tr.reject.' + r.why)); var nb = S.tileB[t]; if (nb) { nb.classList.remove('nope'); void nb.offsetWidth; nb.classList.add('nope'); } return null; }
-    sound('dust'); haptic(14);
-    S.armDeploy9 = null;
+  /** how many figures one reinforcement wave of type `t` brings (the ×N badge): the squad size in real-time, else one */
+  function waveN9(t) { var Q = (K().SQUAD) || {}; return (S && S.rs && S.rs.rt && Q[t] > 1) ? (Q[t] | 0) : 1; }
+  /** owner V10 set5 «ручной деплой»: deploy ONE ready wave of type `t`. With no point it drops at that type's REMEMBERED spawn
+   *  (the last place that род-войск landed — a plain tap, or the auto-deploy when the player never taps). With a field point it
+   *  relocates the lane AND drops there (a drag of the card onto the field). The engine clamps the point onto the player's own
+   *  back rows, so the drop chooses the flank. `auto` = this is the forget-to-tap fallback (no haptic/toast nag). */
+  function deployWave9(t, p, auto) {
+    if (!S || S.phase !== 'live' || S.rs.over) return null;
+    var inp = { kind: 'reinforce', type: t };
+    if (p) { inp.x = p.x; inp.y = p.y; }
+    var r = input9(inp);
+    if (!r.ok) {
+      if (!auto) { sound('miss'); haptic(5); if (r.why) toast(T('tr.reject.' + r.why)); var nb = S.tileB[t]; if (nb) { nb.classList.remove('nope'); void nb.offsetWidth; nb.classList.add('nope'); } }
+      return null;
+    }
+    if (S.readyAt9) S.readyAt9[t] = 0;
+    sound('dust'); if (!auto) haptic(14);
     var b = S.tileB[t]; if (b) pulse(b);
     renderSpawn9(); renderSpawnMarks9();
-    return { type: t, deployed: true, at: p };
+    return { type: t, deployed: true, at: p || 'remembered', auto: !!auto };
+  }
+  /** owner V10 set5: a drag of a READY live card onto the field relocates that type's spawn and drops the wave there. A plain
+   *  tap (no move past the threshold) falls through to the click → deployWave9(t, null) at the remembered spawn. */
+  function liveDown9(e, t) {
+    if (!S || S.phase !== 'live' || S.rs.over || !(S.rs.cfg && S.rs.cfg.handDeploy)) return;
+    var D = { t: t, x0: e.clientX, y0: e.clientY, pid: e.pointerId, moved: false, lift: e.pointerType === 'mouse' ? 18 : 44 };
+    S.liveDrag9 = D;
+    var mv = function (ev) {
+      if (ev.pointerId !== D.pid || !S || S.liveDrag9 !== D) return;
+      var dx = ev.clientX - D.x0, dy = ev.clientY - D.y0;
+      if (!D.moved && Math.sqrt(dx * dx + dy * dy) > UIK().dragPx * 1.2) {
+        if (TR().check(S.rs, { kind: 'reinforce', side: ME, type: t })) { D.dead = true; return; }   // not ready / capped: let the tap report why
+        D.moved = true; liveGhost9(D);
+      }
+      if (D.moved && D.ghost) { D.ghost.style.transform = 'translate(' + (ev.clientX - D.size / 2) + 'px,' + (ev.clientY - D.lift - D.size / 2) + 'px)'; }
+    };
+    var up = function (ev) {
+      if (ev.pointerId !== D.pid) return;
+      document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+      if (D.ghost && D.ghost.parentNode) D.ghost.parentNode.removeChild(D.ghost);
+      if (D.moved && ev.type !== 'pointercancel') { var pt = fieldAt(ev.clientX, ev.clientY - D.lift); deployWave9(t, { x: Math.round(pt.x), y: Math.round(pt.y) }); }
+      setTimeout(function () { if (S && S.liveDrag9 === D) S.liveDrag9 = null; }, 0);
+    };
+    document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+  }
+  function liveGhost9(D) {
+    var sz = tokPx(D.t); D.size = sz;
+    if (typeof document === 'undefined' || !document.body) return;
+    D.ghost = h('div.tr-dep-ghost', { 'aria-hidden': 'true' });
+    D.ghost.style.width = sz + 'px'; D.ghost.style.height = sz + 'px';
+    D.ghost.innerHTML = depFigure(D.t, sz, 300);
+    document.body.appendChild(D.ghost);
+    haptic(8);
   }
 
   /* ---------------------------------------------------------------- §4 + §5: spawn markers, the whoosh, the spawn pop */
@@ -5638,7 +5679,7 @@
         var m = M[key];
         if (!m) {
           m = M[key] = { el: h('div.tr-spm' + (first ? '' : '.lane'), { 'data-type': t, 'data-lane': String(i), 'data-testid': 'tr-spm-' + t + (first ? '' : '-' + i), title: T('tr.unit.' + t) + ' · ' + T('tr.v9.spawn') }), k: '' };
-          m.el.innerHTML = '<i class="tr-spm-dot"></i><span class="tr-spm-pic">' + spawnPic9(t) + '</span>';
+          m.el.innerHTML = '<i class="tr-spm-dot"></i>';   // owner V10 set5: drop the semi-transparent soldier figures on the field — keep only a faint landing dot
           S.spawnL.appendChild(m.el);
         }
         var p = px(sp.x, sp.y), k = Math.round(p.x) + ',' + Math.round(p.y);
@@ -5959,8 +6000,6 @@
       releases it. «tap where they go, or whom to hit». */
   function tap9(P) {
     var t = clockNow(), p = { x: P.x, y: P.y }, L = S.tap9, own = P.own, any = P.any;
-    // owner V10 set5 «ручной деплой»: a card is armed — this field tap drops the wave on the chosen lane, nothing else
-    if (S.armDeploy9) { clearTimeout(S.tap9T); S.tap9T = 0; S.tap9 = null; deployAt9(S.armDeploy9, fromStage(P.x, P.y, S.s, S.sx)); return; }
     var dbl = !!(L && t - L.t <= V9U.dblMs && Math.abs(p.x - L.x) <= V9U.dblPx && Math.abs(p.y - L.y) <= V9U.dblPx);
     clearTimeout(S.tap9T); S.tap9T = 0;
     if (dbl) { S.tap9 = null; double9(P); return; }
@@ -6160,6 +6199,7 @@
       dblUnit: function (id) { var d = S && S.dom[id]; if (!d) return; var P = { x: d.cx, y: d.cy, own: d.e.side === ME ? d.e : null, any: d.e }; tap(P); tap(P); },
       dbl: function (x, y) { if (!S) return; var p = px(x, y), own = hitAt(p, 'own'), any = hitAt(p, 'any'), P = { x: p.x, y: p.y, own: own, any: any || own }; tap(P); tap(P); },
       menu: function () { return S ? S.act9 : null; }, do: function (k) { return do9(k); }, cardTap: function (t) { return cardTap9(t); },
+      deployWave: function (t, x, y) { return S ? deployWave9(t, x == null ? null : { x: x, y: y }) : null; }, waveN: function (t) { return waveN9(t); },   // owner V10 set5 test hooks
       dropGroup: function (t, x, y) { return S ? dropGroup9(t, dropPt9(null, { x: x, y: y }, t)) : null; }, dropPt: function (t, x, y) { return S ? dropPt9(null, { x: x, y: y }, t) : null; },
       merge: function (ids) { return merge9(ids); }, select: function (id) { var d = S && S.dom[id]; return d ? select9(d.e) : null; }, deselect: function () { deselect9(); },
       render: function () { if (!S) return; renderAreas9(true); renderElixir(); renderRes9(); renderSpawn9(); renderSpawnMarks9(true); renderFlags9(true); },

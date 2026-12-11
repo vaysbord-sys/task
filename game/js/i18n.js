@@ -1824,9 +1824,9 @@
     ['tr.wingS.R', 'Right', 'Правое'],
     ['tr.info.foot', 'Cheap · falls to one blow', 'Дёшево · падает с одного удара'],
     ['tr.info.horse', 'Fast · strong in the open', 'Быстрый · силён в поле'],
-    // OWNER-FIX-2 ADDENDUM 20: the grenadier (heavy infantry)
-    ['tr.unit.grenadier', 'Grenadier', 'Гренадер'],
-    ['tr.type.grenadier', 'Grenadiers', 'Гренадеры'],
+    // OWNER-FIX-2 ADDENDUM 20 / V10 set5: the arquebusier (heavy gun infantry — the JP cutout shoots; owner calls it «аркебузир»)
+    ['tr.unit.grenadier', 'Arquebusier', 'Аркебузир'],
+    ['tr.type.grenadier', 'Arquebusiers', 'Аркебузиры'],
     ['tr.info.grenadier', 'Heavy · hits like a rider · slow', 'Тяжёлый · бьёт как всадник · медленный'],
     // ADDENDUM 30 §2: the three new V9 roles — the tank, the long-range anti-blob mortar, the fast flanker
     ['tr.unit.shield', 'Shieldman', 'Щитоносец'],

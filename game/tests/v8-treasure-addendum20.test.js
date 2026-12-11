@@ -310,7 +310,7 @@ test('grenadier: START.grenadier sets the lineup and the deploy hand (row 3); 0 
   } finally { X.START.grenadier = keep; }
 });
 
-test('grenadier: i18n names — RU «Гренадер» / «Гренадеры» (no Latin letters), EN Grenadier(s)', () => {
+test('grenadier: i18n names — V10 set5 renamed to RU «Аркебузир» / «Аркебузиры» (no Latin letters), EN Arquebusier(s)', () => {
   const I = require('../js/i18n.js');
   const dict = (I.i18n || I).DICT || (I.i18n || I).dict;
   const t = (lang, k) => {
@@ -320,13 +320,13 @@ test('grenadier: i18n names — RU «Гренадер» / «Гренадеры»
   const ru1 = t('ru', 'tr.unit.grenadier'), ru2 = t('ru', 'tr.type.grenadier');
   if (ru1 === undefined) { // fall back to the raw table rows
     const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'i18n.js'), 'utf8');
-    assert.ok(src.indexOf("['tr.unit.grenadier', 'Grenadier', 'Гренадер']") >= 0);
-    assert.ok(src.indexOf("['tr.type.grenadier', 'Grenadiers', 'Гренадеры']") >= 0);
+    assert.ok(src.indexOf("['tr.unit.grenadier', 'Arquebusier', 'Аркебузир']") >= 0);
+    assert.ok(src.indexOf("['tr.type.grenadier', 'Arquebusiers', 'Аркебузиры']") >= 0);
     return;
   }
-  assert.equal(ru1, 'Гренадер'); assert.equal(ru2, 'Гренадеры');
+  assert.equal(ru1, 'Аркебузир'); assert.equal(ru2, 'Аркебузиры');
   assert.ok(!/[A-Za-z]/.test(ru1 + ru2 + t('ru', 'tr.info.grenadier')), 'no Latin letters in RU');
-  assert.equal(t('en', 'tr.unit.grenadier'), 'Grenadier');
+  assert.equal(t('en', 'tr.unit.grenadier'), 'Arquebusier');
 });
 
 test('grenadier: the AI buys and fields them; a grenadier-only buyer plays cleanly', () => {
