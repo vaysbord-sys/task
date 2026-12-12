@@ -1070,6 +1070,8 @@ html[data-motion="reduced"] .tr8.live .tr-st .tr8-hq-shield .tr8-hq-dome{ animat
 .tr-tile.sp9.ready9 .tr-sp-num{ display:block; }
 .tr-tile.sp9.paused .tr-tile-pic{ filter:saturate(.3) brightness(.75); }
 .tr-tile.sp9.paused .tr-sp-ring{ opacity:.45; }
+/* owner V10 set5: NEVER darken the troop picture on the auto-deploy reinforcement cards (fill/ready are the handDeploy states) — the soldier stays bright at full saturation the whole time */
+.tr-tile.sp9[data-auto="fill"] .tr-tile-pic, .tr-tile.sp9[data-auto="ready"] .tr-tile-pic{ filter:none !important; }
 
 /* spawn markers, the whoosh dust, the spawn pop, the ground ripple */
 .tr-spm{ position:absolute; left:0; top:0; width:0; height:0; pointer-events:none; z-index:0; }
@@ -1165,7 +1167,7 @@ html[data-motion="reduced"] .tr8.live .tr-st .tr8-hq-shield .tr8-hq-dome{ animat
 .tr8.v9 .tr-htile.grp9:not(.placed)::after{ content:''; position:absolute; right:5px; top:5px; width:8px; height:8px; border-radius:50%; background:#5FD38A; box-shadow:0 0 0 2px rgba(8,10,34,.6); }
 .tr8.v9 .tr-htile.grp9.placed{ box-shadow:inset 0 0 0 2px rgba(255,255,255,.22), 0 3px 0 #070B20; cursor:default; }
 .tr8.v9 .tr-htile.grp9.placed .tr-hand-free{ background:linear-gradient(180deg, #5A5E72, #3A3E50); color:rgba(255,255,255,.82); }
-.tr8.v9 .tr-htile.grp9.placed .tr-tile-pic{ filter:saturate(.2) brightness(.7); }
+.tr8.v9 .tr-htile.grp9.placed .tr-tile-pic{ filter:none; }   /* owner V10 set5: don't darken the soldier once placed — the «На поле» band already marks it */
 .tr8.v9 .tr-htile.grp9.placed[aria-pressed="true"]{ transform:none; }
 .tr8.v9 .tr-dep-n.done, .tr8.v9 .tr-turn.done .tr-dep-cnt{ color:#FFE7A0; }
 .tr8.v9 .tr-sp-ring{ background:conic-gradient(#FFF3C4 calc(var(--p) * 360deg), rgba(255,255,255,.18) 0); }

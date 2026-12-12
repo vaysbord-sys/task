@@ -1007,7 +1007,7 @@
         h('span.tr-tile-max', { 'aria-hidden': 'true', 'data-testid': 'tr-max-' + t }, T('tr.max')));   // design21 V2: at its cap
       tile.querySelector('.tr-tile-pic').innerHTML = buyTileHtml(t, null, false);
       if (S.v9) buildSpawnCard(tile, t);                                // V9: cost · progress ring to the next spawn · on / paused
-      tile.addEventListener('pointerdown', function (e) { if (!S) return; if (S.v9) { if (S.phase === 'live' && S.rs && S.rs.cfg && S.rs.cfg.handDeploy) liveDown9(e, t); return; } tileDown(e, t); });   // owner V10 set5: drag a ready card onto the field to relocate its wave
+      tile.addEventListener('pointerdown', function (e) { if (!S || S.v9) return; tileDown(e, t); });   // owner V10 set5: reinforcements auto-deploy — no drag on the live cards
       tile.addEventListener('click', function (e) {
         e.preventDefault();
         if (S && S.v9) { cardTap9(t); return; }                          // V9: a tap pauses / resumes this type's reinforcements
@@ -5276,7 +5276,7 @@
      figure, auto → the card's own memory, merge → {kind:'group'} + a local star, release → {kind:'stop'}). State read with
      care: rs.res, rs.areas, rs.spawn, rs.auto, u.star, u.group; helpers TR.visible / TR.forestOf / TR.nextSpawn when present. */
   var V9U = { dblMs: 300, dblPx: 46, quipGapMs: 2400, mergeMs: 7000, whooshMs: 440, staggerMs: 40, rateMs: 6000, tickGapMs: 450, menuW: 156, itemH: 44, menuIdleMs: 5000 };
-  var AUTO_DEPLOY_MS = 7000;                                           // owner V10 set5 «автодеплой»: a ready wave untapped this long drops itself at the remembered spawn
+  var AUTO_DEPLOY_MS = 1500;                                         // owner V10 set5 «автодеплой»: a ready wave untapped this long drops itself at the remembered spawn
   var V9_RES = ['gold'];                                               // the HUD chips (the elixir has its bar)
   var V9_ACTS = ['attack', 'hold', 'merge', 'release', 'cancel'];
   var V9_EV = { dropGroup: 1, spawn: 1, merge: 1, general: 1, income: 1 };
@@ -5903,6 +5903,28 @@
     deselect9();
     return { kind: 'attack', ids: ids, target: target, inputs: inps };
   }
+  /** is the tapped figure already part of the current selection? */
+  function isSel9(own) {
+    if (!own) return false;
+    var id = cannonOf(own) || own.id, sel = selIds9();
+    return sel.indexOf(id) >= 0;
+  }
+  /** owner V10 set5 «в бой по тапу»: send these figures into battle — charge the nearest enemy they can see (they then fight
+   *  whoever stands next to them). With no visible enemy, advance into the enemy half to go find the fight. */
+  function battle9(ids) {
+    ids = (ids || []).filter(function (id) { var u = TR().unit(S.rs, id); return u && u.side === ME && u.placed !== false && !(u.hp != null && u.hp <= 0); });
+    if (!ids.length) return null;
+    var c = centroid9(ids), best = null, bd = Infinity;
+    if (c) S.ds.units.forEach(function (u) {
+      if (u.side === ME || (u.side !== 'p1' && u.side !== 'p2') || u.placed === false || !S.dom[u.id] || S.dom[u.id].dying) return;
+      var dd = dist(u, c); if (dd < bd) { bd = dd; best = u.id; }
+    });
+    if (best) return attack9(ids, best);
+    // nobody in sight: march forward into the enemy half (p1 advances up the board, p2 down)
+    if (!c) return null;
+    var fwd = { x: c.x, y: ME === 'p1' ? Math.min(980, c.y + 320) : Math.max(20, c.y - 320) };
+    return hold9(ids, fwd);
+  }
   /** move there and HOLD until released (V9: order stay = an indefinite hold); a flag marks the point */
   function hold9(ids, at) {
     var to = { x: clamp(Math.round(at.x), 20, 580), y: clamp(Math.round(at.y), 20, 980) };
@@ -6006,7 +6028,8 @@
     S.tap9 = { t: t, x: p.x, y: p.y, id: any ? any.id : null };
     if (own) {
       if (S.merge9) { var ids = groupIds(S.rs, cannonOf(own) || own.id); merge9(S.merge9.ids.concat(ids)); return; }   // legacy merge mode: it joins
-      select9(own);                                                   // a single tap only selects — no popup
+      if (isSel9(own)) { battle9(selIds9()); return; }                // owner V10 set5: tap an already-selected figure again → «в бой» (charge the nearest enemy)
+      select9(own);                                                   // the first tap selects
       return;
     }
     var sel = selIds9();
@@ -6021,8 +6044,7 @@
     if (own) {
       var grp = groupIds(S.rs, cannonOf(own) || own.id);
       if (grp.some(function (x) { return held9(G.unit(S.rs, x)); })) return release9(grp);   // a held figure / group → released
-      if (!ids.length) select9(own, true);
-      return null;                                                      // the first tap selected it already
+      return battle9(grp);                                             // owner V10 set5: a double-tap on your figure sends it «в бой» (charge nearest) — no need to pick a spot
     }
     var tgt = hitAt(p, 'target');
     if (tgt && ids.length) return attack9(ids, targetOf(tgt));
