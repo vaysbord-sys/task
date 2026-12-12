@@ -484,7 +484,7 @@
     // wave (real time, the owner's live-match finding): idle melee units gather at the rally line y (from the own edge, short of the
     // fort line) and their lane advances as ONE wave once frac of its idle units stand there (≥ min(min, all)) or waitMs after the
     // first arrived; the wave walks at its slowest member's pace until span past the line. y 0 = off.
-    AUTO:    { aggro: 0, wave: { y: 360, tol: 25, frac: 0.7, min: 3, waitMs: 6000, span: 260 }, shot: { foot: 1.1, archer: 1.1, horse: 0.8, grenadier: 1.2, gunner: 1.2, cannon: 1.4, camp: 3, tower: 1.5, hq: 1.5, fort: 0.04, fortHeld: 2.5, lastGunner: 2, blocked: 0, shield: 0.9, mortar: 1.6, skirmisher: 1.3 } },   // V2 pass: fort 0.2 → 0.04 and blocked 0 (× the
+    AUTO:    { aggro: 0, engageK: 0.6, wave: { y: 360, tol: 25, frac: 0.7, min: 3, waitMs: 6000, span: 260 }, shot: { foot: 1.1, archer: 1.1, horse: 0.8, grenadier: 1.2, gunner: 1.2, cannon: 1.4, camp: 3, tower: 1.5, hq: 1.5, fort: 0.04, fortHeld: 2.5, lastGunner: 2, blocked: 0, shield: 0.9, mortar: 1.6, skirmisher: 1.3 } },   // V2 pass: fort 0.2 → 0.04 and blocked 0 (× the
     // value of an automatic shot into a line a fort blocks; was 1): a fort fell in 100 % of the matches
     // design21 JUDGE §2 — the SHARED FLANK COMMAND LAYER («Фланги»; js/treasure.js flank section, real time only). Every side has
     // three flanks = the lanes (L / C / R); each holds one command (cmds) until changed; default «Атаковать» (wave to the lane fort,

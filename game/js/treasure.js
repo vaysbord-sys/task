@@ -2094,6 +2094,10 @@
   }
   /** the charge reach of an idle melee unit this turn */
   function aggroOf(rs, u) { var X = K(); return paceOf(rs, u) + X.CONTACT + ((X.AUTO || {}).aggro || 0); }
+  /** owner V10 set6 «авто-атака в рамках близкого марша»: the auto-engage reach of a deployed PLAYER (held) unit — a whole close
+   *  march (one planning window of travel) + contact, so a held unit peels off to strike any foe within a close march, not only
+   *  one already at contact. Scaled by AUTO.engageK (≤ 1 keeps it short of the full preview radius). */
+  function engageReach(rs, u) { var X = K(), A = X.AUTO || {}; return previewBudget(rs, u) * (A.engageK != null ? A.engageK : 1) + X.CONTACT + (A.aggro || 0); }
   /** can weapon w fire right now (fresh / crew / moved / reload)? */
   function canShootNow(rs, w) {
     if (!w || !weapon(w) || !onField(w) || fresh(rs, w)) return false;
@@ -2243,8 +2247,15 @@
         if (rs.rt) { var hs2 = autoShot(rs, u, true); if (hs2) return { kind: 'aim', target: hs2.target }; }
       }
       if (carrying(u)) return null;
-      var he = nearestFoe(rs, u, aggroOf(rs, u));
-      return he ? { kind: 'fight', target: he.id } : null;
+      // owner V10 set6: a deployed player unit AUTO-ENGAGES any foe within a close march (engageReach), then ALWAYS pushes forward
+      // (marchTarget) instead of standing idle. A tap/swipe order (u.order, handled above) still overrides this.
+      var he = nearestFoe(rs, u, engageReach(rs, u));
+      if (he) return { kind: 'fight', target: he.id };
+      var ht = marchTarget(rs, u);
+      if (!ht) return null;
+      var hrp = rallyPoint(rs, u);
+      if (hrp) return hrp.wait ? { kind: 'wait', target: ht } : { kind: 'rally', target: ht, to: hrp };
+      return { kind: 'march', target: ht };
     }
     if (flankOn(rs)) return flankAction(rs, u);              // design21 §2.4: the flank command replaces the idle auto-march
     if (weapon(u)) {
