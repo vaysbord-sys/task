@@ -366,8 +366,12 @@
     JOIN_CAP: 6,          // V2: joiners add at most 6 of power over the own force
     // V2 RIDER_VS_SHOOTER: a rider leading a charge in the open at a gunner or a gun adds this (archers get RIDER_VS_FOOT)
     RIDER_VS_SHOOTER: 3,
-    // V2 grenadier gate rule: a grenadier attacking a fort (gate / a holder inside) ignores TERRAIN.big / small
-    GRENADIER: { ignoresFortTerrain: true, splash: { r: 60, pct: 45, edge: 0.4 } },   // ADDENDUM 30: a lobbed anti-swarm splash on the grenadier's melee hit
+    // V2 grenadier gate rule: a grenadier attacking a fort (gate / a holder inside) ignores TERRAIN.big / small.
+    // owner V10 set6 «аркебузир стреляет И бьётся в рукопашке»: the grenadier is now a HYBRID firearm — the same knob also carries
+    // its weapon (a MEDIUM range ~2/3 of the archer's reach + a slower reload; a bullet hits harder, see DAMAGE.grenadier). It fires
+    // at units only (fireTargetOk), as a plain shot (no fort line-of-sight / cover maths), and still MELEES a foe in contact.
+    GRENADIER: { ignoresFortTerrain: true, splash: { r: 60, pct: 45, edge: 0.4 },   // ADDENDUM 30: a lobbed anti-swarm splash on the grenadier's melee hit
+                 range: 240, CURVE: [[0, 72], [90, 62], [160, 46], [240, 30]], min: 4, cap: 72, reload: 1, reloadMs: 5500 },
     // V2 squad cards: figures per buy (real time). «Пехота ×2» = 2 foot for PRICE_ELIXIR.foot 2 (the per-figure ladder, half the
     // taps); BC.treasure.shop rows carry it as .n; the caps bound a squad (at least one figure)
     SQUAD: { foot: 2 },
@@ -394,7 +398,9 @@
     DAMAGE:  { melee:  { foot: 100, archer: 100, gunner: 100, horse: 34, grenadier: 34, cannon: 34, general: 50, cart: 25, shield: 20, mortar: 100, skirmisher: 100 },
                cannon: { foot: 50, archer: 50, gunner: 50, horse: 34, grenadier: 25, cannon: 50, general: 25, cart: 25, shield: 34, mortar: 50, skirmisher: 70 },
                // ADDENDUM 27 B (owner): archers shoot ~3× as often as a gun, a little truer, but each arrow hurts less: 20 / 10 → 16 / 8
-               archer: { foot: 16, archer: 16, gunner: 16, horse: 8, grenadier: 8, cannon: 8, general: 8, cart: 8, shield: 6, mortar: 16, skirmisher: 24 } },
+               archer: { foot: 16, archer: 16, gunner: 16, horse: 8, grenadier: 8, cannon: 8, general: 8, cart: 8, shield: 6, mortar: 16, skirmisher: 24 },
+               // owner V10 set6: the arquebusier's bullet — harder than an arrow per hit (it reloads slower, DAMAGE.grenadier > archer), weak vs the heavy shield/monk
+               grenadier: { foot: 34, archer: 34, gunner: 34, horse: 20, grenadier: 16, cannon: 16, general: 16, cart: 16, shield: 12, mortar: 34, skirmisher: 44 } },
     // OWNER-FIX-2 ADDENDUM 20 ACCURACY: CURVE = piecewise-linear [distance from the gun (tenths), hit %] (owner's anchors; the guns
     // stand at y 125, the forts on the centre line y 500 ± r, so the fort line is d ≈ 300–420 from a gun):
     //   short of the fort line ≈ 50 % · just BEYOND the forts (d ≈ 440, y ≈ 565) the sweet spot ≈ 80 % · d 560 (y ≈ 685) ≈ 30 %
@@ -411,6 +417,7 @@
     // Fires at enemy units only (not gates / camp / forts — see fireTargetOk); arrows fly OVER forts (never blocked).
     // ADDENDUM 27 B (owner): reloadMs 5000 → 3500 (the gun's 10000 / 2.9), CURVE +5 (60/55/38/20 → 65/60/43/25), damage down (above)
     ARCHER:  { range: 360, CURVE: [[0, 65], [120, 60], [240, 43], [360, 25]], min: 5, cap: 75, reload: 1, reloadMs: 3500 },   // reloadMs 6000 → 3000; V2 5000
+    // (the arquebusier / grenadier weapon knob lives on X.GRENADIER above, merged with its fort-storm + splash rule)
     // ADDENDUM 30 MORTAR («Мортира»): a stationary long-range arc weapon (self-crewed, no gunner). minRange 180 (useless up close),
     // range 500, a big AoE splash r 110 pct 70 with falloff, reloadMs 9000, an arc shot (flies over forts, never blocked). Its own
     // accuracy CURVE (a mid-far sweet spot); cap 85. dmgRt = the real-time direct-hit fractions per victim type. Anti-blob / anti-camp.

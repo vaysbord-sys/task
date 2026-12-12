@@ -19,7 +19,10 @@ test('V2 knobs: the judge\'s numbers are named TREASURE_V8 params', () => {
   assert.equal(X.CAPS.units, 18); assert.equal(X.CAPS.cannons, 3);
   assert.equal(X.JOIN_CAP, 6); assert.equal(X.RIDER_VS_SHOOTER, 3);
   assert.deepEqual(X.SPEAR, { cancelsRiderEdge: true, holdBonus: 2 });
-  assert.deepEqual(X.GRENADIER, { ignoresFortTerrain: true, splash: { r: 60, pct: 45, edge: 0.4 } });   // ADDENDUM 30: lobbed melee burst
+  // ADDENDUM 30 lobbed melee burst + owner V10 set6 arquebusier weapon knob (medium range, shorter than the archer's 360, slower reload)
+  assert.deepEqual(X.GRENADIER, { ignoresFortTerrain: true, splash: { r: 60, pct: 45, edge: 0.4 },
+                                  range: 240, CURVE: [[0, 72], [90, 62], [160, 46], [240, 30]], min: 4, cap: 72, reload: 1, reloadMs: 5500 });
+  assert.ok(X.GRENADIER.range < X.ARCHER.range, 'the arquebusier out-ranges nobody: shorter reach than an archer');
   assert.deepEqual(X.CANNON.splash, { r: 90, pct: 70, edge: 0.4 });   // ADDENDUM 30 anti-blob: r 40→90, pct 50→70, with falloff
   assert.deepEqual([X.ELIXIR.start, X.ELIXIR.perSec, X.ELIXIR.cap], [3, 0.5, 10]);
   assert.deepEqual(X.SCORE.fort, { small: 5, big: 8 });

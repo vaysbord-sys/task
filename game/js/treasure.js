@@ -252,8 +252,8 @@
     return 0;
   }
   /** is this a ranged weapon unit (cannon or archer)? */
-  function weapon(u) { return u && (u.type === 'cannon' || u.type === 'archer' || u.type === 'mortar'); }
-  function weaponKnob(u) { return u.type === 'archer' ? K().ARCHER : u.type === 'mortar' ? K().MORTAR : K().CANNON; }
+  function weapon(u) { return u && (u.type === 'cannon' || u.type === 'archer' || u.type === 'mortar' || u.type === 'grenadier'); }
+  function weaponKnob(u) { return u.type === 'archer' ? K().ARCHER : u.type === 'mortar' ? K().MORTAR : u.type === 'grenadier' ? K().GRENADIER : K().CANNON; }
   /** the hp a fresh unit of this type starts with (for the wounded flag) */
   function startHp(type) { return hpMax(type); }
   /** rank from wins, reusing the earlier modes' chevron thresholds (COMBAT_V2.rankXp: total wins for rank r = floor((r+1)²/4)):
@@ -872,12 +872,12 @@
     if (!attackTargetOk(rs, side, T)) return false;
     if (T.kind === 'unit' && !visible(rs, side, T.unit)) return false;   // V9 fog: no shot at a figure hidden in a forest
     if (T.kind === 'gate') {
-      if (weap && weap.type === 'archer') return false; // archers strike units only, never gates / camp
+      if (weap && (weap.type === 'archer' || weap.type === 'grenadier')) return false; // archers / arquebusiers strike units only, never gates / camp
       var isl = T.island;
       if (isl.owner === 'npc') return isl.guards[side] > 0;
       return holders(rs, isl, isl.owner).length > 0;
     }
-    if (T.kind === 'camp' || T.kind === 'struct') return !(weap && weap.type === 'archer');   // arrows never hurt the Ставка / towers
+    if (T.kind === 'camp' || T.kind === 'struct') return !(weap && (weap.type === 'archer' || weap.type === 'grenadier'));   // arrows / bullets never hurt the Ставка / towers
     return true;
   }
   /** the price of a unit in a currency (pay 'gold' — the default — or 'elixir') */
@@ -1194,7 +1194,7 @@
   /** accuracy(weapon 'cannon' | 'archer', d, q) → { curve, p0 }: the curve % at d and the % after the release factor (unclamped,
    *  no mods): p0 = curve × lerp(AIM.mul, q) + lerp(AIM.add, q) */
   function accuracy(weap, d, q) {
-    var X = weap === 'archer' ? K().ARCHER : weap === 'mortar' ? K().MORTAR : K().CANNON, A = K().AIM || {};
+    var X = weap === 'archer' ? K().ARCHER : weap === 'mortar' ? K().MORTAR : weap === 'grenadier' ? K().GRENADIER : K().CANNON, A = K().AIM || {};
     q = qOf(q);
     var c = curveAt(X.CURVE, d);
     return { curve: c, q: q, p0: c * lerp(A.mul, q, 1) + lerp(A.add, q, 0) };
@@ -1234,9 +1234,9 @@
     var c = unit(rs, cid);
     var T = typeof target === 'string' ? parseTarget(rs, target) : target;
     if (!c || !T) return { d: 0, base: 0, mods: 0, p: 0, inRange: false, blocked: null };
-    var X = weaponKnob(c), isArcher = c.type === 'archer', isMortar = c.type === 'mortar', plain = isArcher || isMortar, F = K().FORTS || {};
+    var X = weaponKnob(c), isArcher = c.type === 'archer', isMortar = c.type === 'mortar', isGren = c.type === 'grenadier', plain = isArcher || isMortar || isGren, F = K().FORTS || {};
     var side = c.side, tp = targetPoint(rs, side, T), d = dist(c, tp);
-    var acc = accuracy(isArcher ? 'archer' : isMortar ? 'mortar' : 'cannon', d, q);
+    var acc = accuracy(isArcher ? 'archer' : isMortar ? 'mortar' : isGren ? 'grenadier' : 'cannon', d, q);
     var base = Math.round(acc.p0), mods = 0;
     var cover = false, sheltered = false;
     // archer / mortar (arc): a plain lobbed strike — no cover / cart / guard / fort line-of-sight maths (the shot flies over)
@@ -1353,7 +1353,7 @@
   function holdFire(rs, id, on) { var w = unit(rs, id); return apply(rs, { kind: 'aim', cannon: id, on: on !== false, side: w ? w.side : rs.side }).events; }
   function doFire(rs, side, cid, target, out, q, auto) {
     var c = unit(rs, cid), T = parseTarget(rs, target), so = shotOdds(rs, cid, T, q);
-    var by = c.type === 'archer' ? 'archer' : 'cannon';
+    var by = c.type === 'archer' ? 'archer' : c.type === 'grenadier' ? 'grenadier' : 'cannon';
     var r = RNG().hash32((rs.diceSeed ^ 0xCA77) >>> 0, rs.ply, rs.k++) % 100, hit = !so.blocked && r < so.p;
     if (!auto && heldFire(rs, c)) c.holdT = (rs.t || 0) + aimHoldMs();   // a manual shot while aiming: the hold restarts
     c.firedRound = rs.round; c.firedT = rs.t || 0;   // ADDENDUM 21: a shot keeps the order (persistent); a weapon that fired does not walk this turn
@@ -2123,7 +2123,7 @@
   function firedNow(rs, w) { return rs.rt ? w.firedT === rs.t : w.firedRound === rs.round; }
   function autoShot(rs, w, anyTime) {
     if (anyTime ? !(weapon(w) && onField(w) && (w.type !== 'cannon' || crewed(rs, w))) : !canShootNow(rs, w)) return null;
-    var A = (K().AUTO || {}).shot || {}, side = w.side, by = w.type === 'archer' ? 'archer' : 'cannon', best = null, bv = 0;
+    var A = (K().AUTO || {}).shot || {}, side = w.side, by = w.type === 'archer' ? 'archer' : w.type === 'grenadier' ? 'grenadier' : 'cannon', best = null, bv = 0;
     fireTargets(rs, w.id).forEach(function (t) {
       var v = 0;
       if (t.blocked) v = fortValue(rs, side, island(rs, t.blocked), A) * (A.blocked != null ? A.blocked : 1);   // V2: AUTO.shot.blocked
@@ -2235,6 +2235,9 @@
   /** what an idle unit does this turn (pure): { kind: 'fire' | 'shoot' | 'fight' | 'march', target } or null */
   function autoAction(rs, u) {
     if (!onField(u) || fresh(rs, u) || u.type === 'gunner' || u.order) return null;
+    // owner V10 set6: the arquebusier (grenadier) is a HYBRID — a foe already in melee contact is fought (bayonet / butt) even
+    // mid-reload, taking priority over reloading / shooting; a foe farther off is shot at medium range (the weapon branch below).
+    if (u.type === 'grenadier' && !carrying(u)) { var gm = nearestFoe(rs, u, aggroOf(rs, u)); if (gm) return { kind: 'fight', target: gm.id }; }
     // owner V10 (set 5) «ручная армия»: a held side (cfg.hold — the player in BASH BATTLE) never auto-advances. An idle held
     // unit defends only — it shoots / fights a foe already in range or in contact, otherwise it holds its ground. The enemy
     // (not held) keeps its strategic lane advance. Orders (u.order) are handled above, so a held unit still obeys taps/swipes.

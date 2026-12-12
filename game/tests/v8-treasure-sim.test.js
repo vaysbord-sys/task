@@ -27,7 +27,9 @@ test('veteran mirror (40 seeds): finishes on the clock, no rejects, decisive, ec
   assert.ok(r.ends.draw <= 10, 'draws ' + r.ends.draw);
   // ±3 σ of a 40-game share (σ ≈ 8): seed noise alone spans 30–70 (tuning pass: 72.5 on these seeds, 46 % on 160 other seeds)
   assert.ok(r.p1ShareDecisive >= 25 && r.p1ShareDecisive <= 75, 'P1 share ' + r.p1ShareDecisive);
-  assert.ok(r.fights.median >= 4 && r.fights.median <= 200, 'fights ' + r.fights.median);   // real time: many short engagements
+  // real time: many short engagements. owner V10 set6 — the two arquebusiers per side now SHOOT: wounded (not killed) units
+  // re-engage more, so the median engagement count ticks up; the band's ceiling is loosened 200 → 260 for the firing roster.
+  assert.ok(r.fights.median >= 4 && r.fights.median <= 260, 'fights ' + r.fights.median);
   // (owner, after Stage B: GOLD.on false pauses the gold-taking — nothing is looted or banked; the looting game behind the knob)
   if (D.GOLD.on === false) { assert.equal(r.goldBy12.median, 0, 'no gold taken'); assert.equal(r.banked.p1 + r.banked.p2, 0, 'nothing banked'); }
   else assert.ok(r.goldBy12.pct >= 60, 'gold by 12 ' + r.goldBy12.pct);
