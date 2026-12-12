@@ -2909,20 +2909,33 @@
     faceToward(S.dom[c.id], to.x);                                  // ADDENDUM 27 C: an archer turns to its target
     S.aimAngle[c.id] = aimAng(c, tp);
     renderTokens();
-    sound(f.hit ? 'cannon' : 'cannonMiss');
-    fxFrag(a.impact({ at: { x: c.x, y: c.y + (c.side === 'p2' ? -22 : 22) }, kind: 'smoke' }), 900);
+    // owner V10 set5: the archer flies an ARROW (flat, fast, pointing where it goes); the gun / arquebus a BULLET; everything else the ball.
+    var shotKind = f.weapon === 'archer' ? 'arrow' : (c.type === 'grenadier' ? 'bullet' : 'ball');
+    sound(shotKind === 'arrow' ? 'whoosh' : (f.hit ? 'cannon' : 'cannonMiss'));
+    if (shotKind === 'ball' || shotKind === 'bullet') fxFrag(a.impact({ at: { x: c.x, y: c.y + (c.side === 'p2' ? -22 : 22) }, kind: 'smoke' }), 900);   // no muzzle smoke for a bowstring
     var cd = S.dom[c.id]; if (cd && BC.anim) { try { BC.anim.hit(cd.fig, { sq: cd.size, tone: 'soft' }); } catch (e) { /* anim */ } }
-    var ball = h('div.tr-ball', { 'aria-hidden': 'true' });
-    S.over.appendChild(ball);
-    var ms = S.fast || instant() ? 60 : Math.round(560 * AM()), lift = Math.min(56, Math.abs(to.y - from.y) * 0.22 + 18);   // a short, low arc
-    if (ball.animate && !reduced()) {
-      ball.animate([{ transform: 'translate(' + from.x + 'px,' + from.y + 'px) scale(.8)' },
-        { transform: 'translate(' + ((from.x + to.x) / 2) + 'px,' + ((from.y + to.y) / 2 - lift) + 'px) scale(1.25)', offset: 0.5 },
-        { transform: 'translate(' + to.x + 'px,' + to.y + 'px) scale(.9)' }], { duration: ms, easing: 'linear', fill: 'forwards' });
+    var proj = h('div.tr-' + shotKind, { 'aria-hidden': 'true' });
+    S.over.appendChild(proj);
+    var ms, lift = Math.min(56, Math.abs(to.y - from.y) * 0.22 + 18);   // a short, low arc (the ball)
+    if (shotKind === 'ball') {
+      ms = S.fast || instant() ? 60 : Math.round(560 * AM());
+      if (proj.animate && !reduced()) {
+        proj.animate([{ transform: 'translate(' + from.x + 'px,' + from.y + 'px) scale(.8)' },
+          { transform: 'translate(' + ((from.x + to.x) / 2) + 'px,' + ((from.y + to.y) / 2 - lift) + 'px) scale(1.25)', offset: 0.5 },
+          { transform: 'translate(' + to.x + 'px,' + to.y + 'px) scale(.9)' }], { duration: ms, easing: 'linear', fill: 'forwards' });
+      }
+    } else {
+      // arrow / bullet: a straight, fast line, rotated to the flight angle; the bullet is the fastest
+      var ang = Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI;
+      ms = S.fast || instant() ? 50 : Math.round((shotKind === 'bullet' ? 240 : 320) * AM());
+      if (proj.animate && !reduced()) {
+        proj.animate([{ transform: 'translate(' + from.x + 'px,' + from.y + 'px) rotate(' + ang + 'deg)' },
+          { transform: 'translate(' + to.x + 'px,' + to.y + 'px) rotate(' + ang + 'deg)' }], { duration: ms, easing: shotKind === 'bullet' ? 'ease-out' : 'linear', fill: 'forwards' });
+      } else { proj.style.transform = 'translate(' + to.x + 'px,' + to.y + 'px) rotate(' + ang + 'deg)'; }
     }
     return wait(ms).then(function () {
       if (!alive(tok)) return;
-      if (ball.parentNode) ball.parentNode.removeChild(ball);
+      if (proj.parentNode) proj.parentNode.removeChild(proj);
       var aim = { x: tp.x + (f.hit ? 0 : ((f.roll % 7) - 3) * 9), y: tp.y + (f.hit ? 0 : ((f.roll % 5) - 2) * 9) };
       fxFrag(a.impact({ at: aim, kind: f.hit ? 'hit' : 'miss', scale: !f.auto && c.side === ME ? 1 : 0.55 }), 700);
       // real time: shots land every second or two — an AI / automatic shot shows only the impact puff (no word: a busy field
@@ -3968,8 +3981,8 @@
     (rs.islands || []).forEach(function (isl) {
       var c = captureOf(rs, isl), b = bldOf(isl.id), one = '';
       if (c && c.p > 0 && c.p < 1) {
-        var p = px(isl.x, isl.y), sz = Math.round(78 * (S.k || 1));
-        one = '<div class="tr-cap ' + (c.side === ME ? 'mine' : 'foe') + '" data-testid="tr-cap-' + isl.id + '" style="left:' + p.x.toFixed(0) + 'px;top:' + p.y.toFixed(0) + 'px;width:' + sz + 'px;height:' + sz + 'px;--p:' + c.p.toFixed(2) + '" title="' + T('tr.capture') + '"></div>';
+        var rt = roofTop(isl), p = px(rt.x, rt.y);                   // the flag is planted on the roof, above the window / face
+        one = '<div class="tr-capflag ' + (c.side === ME ? 'mine' : 'foe') + '" data-testid="tr-cap-' + isl.id + '" style="left:' + p.x.toFixed(0) + 'px;top:' + p.y.toFixed(0) + 'px;--p:' + c.p.toFixed(2) + '" title="' + T('tr.capture') + '"><i></i><b></b></div>';
       }
       if (!b) { if (one) out.push(one); return; }
       if (b.cap.dataset.k !== one) { b.cap.dataset.k = one; b.cap.innerHTML = one; }
@@ -5883,7 +5896,7 @@
   }
   /** attack: the given target, else the nearest enemy you can see; nobody in sight → off to auto (they advance anyway) */
   function attack9(ids, target) {
-    var lead = ids[0];
+    var G = TR(), lead = ids[0];
     if (!target) {
       var c = centroid9(ids), best = null, bd = Infinity;
       if (c) S.ds.units.forEach(function (u) {
@@ -5897,6 +5910,14 @@
     var hv = tgE && tgE.kind === 'gate' ? { kind: 'fort', island: tgE.island } : { kind: 'attack', target: target };
     var inps = dropInputs(S.rs, ids, lead, hv), ok = 0;
     inps.forEach(function (inp) { if (act(inp)) ok++; });
+    // owner V10 set5 «все идут в бой»: any selected MOBILE figure the engine would not give the attack to (hidden in a forest, out
+    // of reach, carrying nothing to do here) still ADVANCES to the target's spot, so the whole squad goes — never a half-charge
+    var tp = null; try { tp = G.targetPoint(S.rs, ME, target); } catch (e) { tp = null; }
+    if (!tp) { var tu = G.unit(S.rs, target); if (tu) tp = { x: tu.x, y: tu.y }; }
+    if (tp) {
+      var lag = ids.filter(function (id) { var u = G.unit(S.rs, id); return u && u.side === ME && G.mobile(u) && !G.carrying(u) && !(u.order && u.order.kind === 'attack'); });
+      if (lag.length && act({ kind: 'order', ids: lag, to: { x: Math.round(tp.x), y: Math.round(tp.y) }, one: true })) ok++;
+    }
     if (!ok) return null;
     quip9(lead, 'cmdAttack', true);
     haptic(10);

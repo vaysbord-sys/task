@@ -200,6 +200,18 @@ button.tr-pill:active{ transform:scale(.96); }
 
 /* the shot, the stamp, the floating numbers, the coin flyer */
 .tr-ball{ position:absolute; left:-6px; top:-6px; width:12px; height:12px; border-radius:50%; background:radial-gradient(circle at 35% 35%, #8C9096, #23262B 60%); box-shadow:0 2px 3px rgba(0,0,0,.4); z-index:3; }
+/* owner V10 set5 «стрела»: the archer's arrow — a slim rotated shaft (brown wood) with a dark iron head and a pale fletch, flying
+   flat and fast toward the target instead of a lobbed ball. Centred on its own box; playShot rotates it to the flight angle. */
+.tr-arrow{ position:absolute; left:-12px; top:-1.5px; width:24px; height:3px; z-index:3; transform-origin:50% 50%;
+  background:linear-gradient(90deg, transparent 0 10%, #EFE2BE 10% 20%, #6B4A2A 20% 78%, #3A3A40 78% 100%);
+  border-radius:1px; filter:drop-shadow(0 1px 1px rgba(0,0,0,.45)); }
+.tr-arrow::after{ content:""; position:absolute; right:-5px; top:50%; width:0; height:0; transform:translateY(-50%);
+  border-left:7px solid #2C2E34; border-top:4px solid transparent; border-bottom:4px solid transparent; }
+/* owner V10 set5 «пуля»: the arquebusier's shot — a tiny bright bullet with a short smoke-grey tracer behind it, flat and very
+   fast. Centred on its box; playShot rotates it to the flight angle. (Used once the arquebusier fires at range.) */
+.tr-bullet{ position:absolute; left:-9px; top:-1.5px; width:18px; height:3px; z-index:3; transform-origin:50% 50%;
+  background:linear-gradient(90deg, rgba(220,220,225,0) 0%, rgba(200,200,210,.55) 55%, #F6F1D8 85%, #FFFBE8 100%);
+  border-radius:2px; box-shadow:0 0 4px 1px rgba(255,240,180,.7); }
 /* real time: shots land every second or two — the word is a small tag right over the target, gone in ~0.7 s (your manual
    shot: a size up, with the chance and the roll, ~1 s). Positioned by transform (no layout); the animation uses translate/scale */
 .tr-stamp{ position:absolute; left:0; top:0; z-index:4; pointer-events:none; display:flex; flex-direction:column; align-items:center; will-change:transform, opacity; }
@@ -861,10 +873,16 @@ html[data-motion="reduced"] .cc-layer.tr-cc-top .sheet{ transform:none; }
 @keyframes tr-horn{ 0%{ transform:scale(.4); opacity:1; } 100%{ transform:scale(1.25); opacity:0; } }
 .tr-fle{ position:absolute; top:3px; width:20px; height:20px; margin-left:-10px; border-radius:50%; display:grid; place-items:center; color:#fff; background:rgba(160,42,34,.88);
   box-shadow:0 1px 3px rgba(0,0,0,.4), inset 0 0 0 1.5px rgba(255,255,255,.35); }
-.tr-cap{ position:absolute; transform:translate(-50%, -50%); border-radius:50%; --c:#5B8CFF;
-  background:conic-gradient(var(--c) calc(var(--p, 0) * 360deg), rgba(255,255,255,.18) 0);
-  -webkit-mask:radial-gradient(closest-side, transparent 78%, #000 80%); mask:radial-gradient(closest-side, transparent 78%, #000 80%); }
-.tr-cap.foe{ --c:#FF5B4A; }
+/* owner V10 set5: a fort being taken is NOT a wide circle — it is its FLAG being repainted in the captor's colour. A small flag on
+   the roof: a grey cloth that fills from the pole outward with the captor's team colour as the capture (var --p) completes. */
+.tr-capflag{ position:absolute; transform:translate(-50%, -100%); --c:#5B8CFF; width:28px; height:22px; pointer-events:none; z-index:4;
+  filter:drop-shadow(0 1px 2px rgba(0,0,0,.4)); }
+.tr-capflag.foe{ --c:#FF5B4A; }
+.tr-capflag i{ position:absolute; left:3px; bottom:0; width:2px; height:22px; border-radius:1px; background:linear-gradient(#F3EFE0,#A8977A); }
+.tr-capflag b{ position:absolute; left:5px; top:1px; width:21px; height:12px; overflow:hidden; border-radius:1px 2px 2px 1px;
+  background:repeating-linear-gradient(90deg, rgba(222,224,230,.55) 0 5px, rgba(205,208,216,.55) 5px 10px); box-shadow:inset 0 0 0 1px rgba(0,0,0,.14); }
+.tr-capflag b::before{ content:""; position:absolute; inset:0; width:calc(var(--p, 0) * 100%); background:var(--c); transition:width .18s linear; }
+.tr-capflag b::after{ content:""; position:absolute; right:0; top:0; bottom:0; width:4px; background:linear-gradient(90deg, rgba(0,0,0,0), rgba(0,0,0,.14)); }
 /* the «личный приказ» pip (a figure on its own drag order) and the flank flash when a command reaches its figures */
 .tr-pp{ position:absolute; right:12%; top:4%; width:8px; height:8px; border-radius:50%; background:#FFC93C; box-shadow:0 0 0 1.5px #3A1D00; pointer-events:none; z-index:3; }
 .tr-u.fl-hit{ filter:drop-shadow(0 0 6px rgba(255,201,60,.95)) brightness(1.12); }
@@ -1074,6 +1092,9 @@ html[data-motion="reduced"] .tr8.live .tr-st .tr8-hq-shield .tr8-hq-dome{ animat
 .tr-tile.sp9.paused .tr-sp-ring{ opacity:.45; }
 /* owner V10 set5: NEVER darken the troop picture on the auto-deploy reinforcement cards (fill/ready are the handDeploy states) — the soldier stays bright at full saturation the whole time */
 .tr-tile.sp9[data-auto="fill"] .tr-tile-pic, .tr-tile.sp9[data-auto="ready"] .tr-tile-pic{ filter:none !important; }
+/* owner V10 set5: and NO dark charge-scrim over the soldier either — the reinforcement cards show the charge through the ring, so
+   the .tr-tile-fill dark overlay (rgba scaleY) stays OFF them; the figure is bright the whole way, charging or ready */
+.tr-tile.sp9 .tr-tile-fill{ display:none !important; }
 
 /* spawn markers, the whoosh dust, the spawn pop, the ground ripple */
 .tr-spm{ position:absolute; left:0; top:0; width:0; height:0; pointer-events:none; z-index:0; }
