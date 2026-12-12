@@ -1063,11 +1063,13 @@ html[data-motion="reduced"] .tr8.live .tr-st .tr8-hq-shield .tr8-hq-dome{ animat
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
   background:rgba(10,12,30,.72); color:#DCE6FF; text-shadow:0 1px 1px rgba(0,0,0,.6); }
 .tr-tile.sp9[data-auto="fill"] .tr-sp-cap{ display:block; }
-.tr-tile.sp9.ready9 .tr-sp-cap{ display:block; background:rgba(26,84,44,.94); color:#C6FFD8; }
+/* owner V10 set5: when the wave is READY, the ONLY cue is a green halo around the widget — no circle, no ribbon, no dimming */
+.tr-tile.sp9.ready9 .tr-sp-cap{ display:none; }
+.tr-tile.sp9.ready9 .tr-sp-ring{ display:none; }
 /* ×N wave-size badge, top-right corner */
 .tr-sp-num{ position:absolute; top:2px; right:2px; z-index:4; display:none; min-width:15px; height:15px; padding:0 3px; box-sizing:border-box;
   border-radius:8px; font:800 9px/15px var(--f-ui); text-align:center; color:#0C1226; background:#86F0A8; box-shadow:0 1px 2px rgba(0,0,0,.45); }
-.tr-tile.sp9.ready9 .tr-sp-num{ display:block; }
+.tr-tile.sp9.ready9 .tr-sp-num{ display:none; }
 .tr-tile.sp9.paused .tr-tile-pic{ filter:saturate(.3) brightness(.75); }
 .tr-tile.sp9.paused .tr-sp-ring{ opacity:.45; }
 /* owner V10 set5: NEVER darken the troop picture on the auto-deploy reinforcement cards (fill/ready are the handDeploy states) — the soldier stays bright at full saturation the whole time */

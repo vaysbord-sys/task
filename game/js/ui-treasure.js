@@ -5276,7 +5276,7 @@
      figure, auto → the card's own memory, merge → {kind:'group'} + a local star, release → {kind:'stop'}). State read with
      care: rs.res, rs.areas, rs.spawn, rs.auto, u.star, u.group; helpers TR.visible / TR.forestOf / TR.nextSpawn when present. */
   var V9U = { dblMs: 300, dblPx: 46, quipGapMs: 2400, mergeMs: 7000, whooshMs: 440, staggerMs: 40, rateMs: 6000, tickGapMs: 450, menuW: 156, itemH: 44, menuIdleMs: 5000 };
-  var AUTO_DEPLOY_MS = 1500;                                         // owner V10 set5 «автодеплой»: a ready wave untapped this long drops itself at the remembered spawn
+  var AUTO_DEPLOY_MS = 3000;                                       // owner V10 set5 «автодеплой»: a ready wave untapped this long drops itself at the remembered spawn
   var V9_RES = ['gold'];                                               // the HUD chips (the elixir has its bar)
   var V9_ACTS = ['attack', 'hold', 'merge', 'release', 'cancel'];
   var V9_EV = { dropGroup: 1, spawn: 1, merge: 1, general: 1, income: 1 };
