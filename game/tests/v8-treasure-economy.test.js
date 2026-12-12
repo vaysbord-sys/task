@@ -161,10 +161,10 @@ test('design21 V2 squad card «Пехота ×2»: shop row.n, one buy lands SQU
   assert.equal(TR.squadN(rs, 'foot'), 2); assert.equal(TR.squadN(rs, 'archer'), 1);
   rs.elixir.p1 = 10;
   const foot0 = TR.unitsOf(rs, 'p1').filter(u => u.type === 'foot').length;
-  const r = TR.apply(rs, { kind: 'buy', unit: 'foot', side: 'p1', x: 300, y: 125 });    // a card dropped on a free zone cell
+  const r = TR.apply(rs, { kind: 'buy', unit: 'foot', side: 'p1', x: 300, y: 175 });    // owner V10 set6: row 4 (y 175) — a free zone cell (row 3 centre now holds an arquebusier)
   assert.ok(r.ok, r.why);
   const b = r.events.find(e => e.t === 'buy');
-  assert.equal(b.x, 300); assert.equal(b.y, 125);
+  assert.equal(b.x, 300); assert.equal(b.y, 175);
   assert.equal(b.n, 2); assert.equal(b.ids.length, 2); assert.equal(b.ids[0], b.id);
   assert.equal(rs.elixir.p1, 10 - X.PRICE_ELIXIR.foot, 'one price for the whole squad');
   const [a, c] = b.ids.map(id => TR.unit(rs, id));

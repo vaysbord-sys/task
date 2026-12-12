@@ -1829,9 +1829,9 @@
     ['tr.type.grenadier', 'Arquebusiers', 'Аркебузиры'],
     ['tr.info.grenadier', 'Heavy · hits like a rider · slow', 'Тяжёлый · бьёт как всадник · медленный'],
     // ADDENDUM 30 §2: the three new V9 roles — the tank, the long-range anti-blob mortar, the fast flanker
-    ['tr.unit.shield', 'Shieldman', 'Щитоносец'],
-    ['tr.type.shield', 'Shieldmen', 'Щитоносцы'],
-    ['tr.info.shield', 'Tank · soaks arrows · shields the push', 'Танк · держит стрелы · прикрывает натиск'],
+    ['tr.unit.shield', 'Warrior Monk', 'Боевой монах'],
+    ['tr.type.shield', 'Warrior Monks', 'Боевые монахи'],
+    ['tr.info.shield', 'Warrior monk · soaks arrows · shields the push', 'Монах · держит стрелы · прикрывает натиск'],
     ['tr.unit.mortar', 'Mortar', 'Мортира'],
     ['tr.type.mortar', 'Mortars', 'Мортиры'],
     ['tr.info.mortar', 'Long range · area blast · punishes a crowd', 'Дальний бой · взрыв по площади · бьёт по толпе'],

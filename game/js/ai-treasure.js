@@ -1235,8 +1235,8 @@
   var TEMPLATE_NAMES = ['classic', 'leftHook', 'rightHook', 'centrePunch', 'archerScreen', 'refusedLeft', 'refusedRight'];
   var TPL = {
     // design21 V2 lineup: 3 horses, 3 archers, 5 foot, START.grenadier grenadier(s), 2 cannons — classic = the default formation
-    classic:      { cannon: [[50, 3], [550, 3]], archer: [[150, 2], [300, 2], [450, 2]], horse: [[100, 1], [200, 1], [500, 1]],
-                    foot: [[150, 3], [200, 3], [250, 3], [400, 3], [450, 3]], grenadier: [[350, 3], [300, 3], [100, 3], [500, 3]] },
+    classic:      { cannon: [[50, 3], [550, 3]], archer: [[150, 2], [250, 2], [300, 2], [450, 2]], shield: [[350, 2]], horse: [[100, 1], [200, 1], [500, 1]],
+                    foot: [[150, 3], [200, 3], [250, 3], [400, 3], [450, 3]], grenadier: [[350, 3], [300, 3], [100, 3], [500, 3]] },   // owner V10 set6: classic = the default lineup (4 archers + warrior monk)
     leftHook:     { cannon: [[450, 3], [550, 3]], horse: [[50, 3], [100, 3], [150, 3]], foot: [[200, 3], [250, 3], [100, 2], [150, 2], [200, 2]],
                     archer: [[300, 3], [350, 3], [250, 2]], grenadier: [[50, 2], [300, 2], [200, 1], [100, 1], [400, 1]] },
     centrePunch:  { cannon: [[50, 3], [550, 3]], foot: [[150, 3], [200, 3], [250, 3], [350, 3], [400, 3]], horse: [[300, 3], [250, 2], [350, 2]],
@@ -1261,7 +1261,7 @@
   function templateCells(rs, side, name) {
     var T = tpl(name), D = K().DEPLOY || { cell: 50 }, H = K().FIELD.h, out = [], def = {};
     K().LINEUP.forEach(function (r) { def[side + ':' + r.key] = r.x; });
-    ['cannon', 'horse', 'foot', 'archer', 'grenadier'].forEach(function (type) {
+    ['cannon', 'horse', 'foot', 'archer', 'shield', 'grenadier'].forEach(function (type) {   // owner V10 set6: + shield (warrior monk)
       var us = rs.units.filter(function (u) { return u.side === side && u.type === type; })
         .sort(function (a, b) { return (def[a.id] != null ? def[a.id] : 300) - (def[b.id] != null ? def[b.id] : 300) || a.uid - b.uid; });
       // grenadier cells are listed in preference order (only START.grenadier of them are used): take the first n, then sort

@@ -563,9 +563,9 @@
     // General and the towers. true = the old looting game. The turn mode (no real time) keeps its gold.
     GOLD:    { on: false, start: 3, big: 12, small: 6, P2_BONUS: 0 }, // ADDENDUM 20 judge: P2_BONUS 1 → 0 (deploy-phase P1 share 42 → 48 %)
     // type (design21 §3): per-type limit of own mobile figures on the field (a buy over it → why 'cap'); judge V1 values
-    CAPS:    { units: 15, cannons: 3, type: { foot: 8, archer: 5, horse: 5, grenadier: 3, shield: 4, skirmisher: 5, mortar: 2 } },   // V2 caps // units = mobile figures a side may BUY up to (the lineup has 14 with 2 grenadiers: room for 2 buys)
+    CAPS:    { units: 18, cannons: 3, type: { foot: 8, archer: 6, horse: 5, grenadier: 3, shield: 4, skirmisher: 5, mortar: 2 } },   // owner V10 set6: units 15→18 — start lineup now fields 15 mobile (4 archers + monk), keep room for 3 reinforcements; archer 5→6 so 4-archer start still leaves 2 buyable
     // ADDENDUM 20: START.grenadier = grenadiers in the starting lineup / deployment hand (0..5): the first n grenadier rows of LINEUP
-    START:   { grenadier: 1 },   // V2: one grenadier (GR-C) — owner V10 wants 2 + flank-split cavalry/archers/cannon; that roster + CAPS resize lands with the manual-control rework (set 5)
+    START:   { grenadier: 2 },   // owner V10 set5: TWO arquebusiers (GR-C + GR-second) in the start lineup — «деплой 2 аркебузиров»
     // OWNER-FIX-2 ADDENDUM 19: the match runs on a 5:00 wall CLOCK (the UI's; deployment not counted) — the engine ends it with
     // timeUp(rs). limit is now only a SAFETY CAP on rounds (scored by points like a time-out); overtime is gone (the castle no
     // longer decides the end). clock = the round budget tools/treasure-sim.js plays as "5 minutes": ~10 s per human turn + a
@@ -604,6 +604,9 @@
       { key: 'A-L',  type: 'archer', wing: 'L', slot: 'R1', x: 150, y: 75,  hp: 1 },
       { key: 'A-CL', type: 'archer', wing: 'C', slot: 'R3', x: 300, y: 75,  hp: 1 },
       { key: 'A-R',  type: 'archer', wing: 'R', slot: 'R2', x: 450, y: 75,  hp: 1 },
+      { key: 'A-C2', type: 'archer', wing: 'C', slot: 'R4', x: 250, y: 75,  hp: 1 },   // owner V10 set6: 4th archer («4 лучника»)
+      // owner V10 set6: the WARRIOR MONK («боевой монах») — a reskin of the shield tank (HP 220, staff/beads art), one per side, front line
+      { key: 'MK-C', type: 'shield',  wing: 'C', slot: 'MK1', x: 350, y: 75, hp: 1, monk: true },
       { key: 'H-L',  type: 'horse',  wing: 'L', slot: 'N1', x: 100, y: 25,  hp: 2 },
       { key: 'H-CL', type: 'horse',  wing: 'C', slot: 'Q',  x: 200, y: 25,  hp: 2 },
       { key: 'H-R',  type: 'horse',  wing: 'R', slot: 'N2', x: 500, y: 25,  hp: 2 },

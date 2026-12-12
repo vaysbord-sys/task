@@ -8,22 +8,23 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { TR, X, fresh, only, put, ok, why, pass } = require('./v8-treasure-helpers.js');
 
-test('lineup (design21 V2 «Пика и картечь»): one figure = one unit — 2 cannons (1 gunner each), 3 archers, 3 riders, 5 infantry, START.grenadier (1) grenadier a side; p2 mirrored', () => {
+test('lineup (design21 V2 «Пика и картечь», owner V10 set6): one figure = one unit — 2 cannons (1 gunner each), 4 archers, 3 riders, 5 infantry, 1 warrior monk (shield), START.grenadier (2) grenadiers a side; p2 mirrored', () => {
   const rs = fresh(1);
   for (const s of ['p1', 'p2']) {
     const us = TR.unitsOf(rs, s);
     const by = t => us.filter(u => u.type === t);
-    assert.equal(X.START.grenadier, 1);
-    assert.equal(us.length, 15 + X.START.grenadier);
+    assert.equal(X.START.grenadier, 2);
+    assert.equal(us.length, 17 + X.START.grenadier);
     assert.equal(by('cannon').length, 2);
     assert.equal(by('gunner').length, 2);
     assert.equal(by('cart').length, 0, 'no carts');
-    assert.equal(by('archer').length, 3);
+    assert.equal(by('archer').length, 4);              // owner V10 set6: «4 лучника»
     assert.equal(by('horse').length, 3);
     assert.equal(by('foot').length, 5);
+    assert.equal(by('shield').length, 1);              // owner V10 set6: the warrior monk («боевой монах»)
     assert.equal(by('grenadier').length, X.START.grenadier);
-    assert.equal(us.filter(TR.mobile).length, 12);
-    assert.equal(X.CAPS.units - us.filter(TR.mobile).length, 3, 'room under the unit cap for 3 figures');
+    assert.equal(us.filter(TR.mobile).length, 13 + X.START.grenadier);
+    assert.equal(X.CAPS.units - us.filter(TR.mobile).length, 3, 'room under the unit cap for 3 reinforcements');
     us.forEach(u => assert.equal(u.placed, undefined, 'a normal start has no placed flag'));
     // ADDENDUM 20: every figure has 100 HP points; the weapon decides the share a hit takes (X.DAMAGE)
     by('foot').forEach(u => { assert.equal(u.hp, X.HP.foot); assert.equal(u.hp, 100); assert.equal(TR.men(u), 1); });
@@ -49,10 +50,10 @@ test('lineup (design21 V2 «Пика и картечь»): one figure = one unit
     assert.deepEqual(row(1).map(u => u.x), [100, 200, 500]);
     assert.ok(row(1).every(u => u.type === 'horse'));
     assert.equal(rs.camps[s].y, back + sgn * 25); assert.equal(rs.camps[s].x, 300);
-    // row 2: gunner 50 · archers 150 300 450 · gunner 550
-    assert.deepEqual(row(2).map(u => u.type + u.x), ['gunner50', 'archer150', 'archer300', 'archer450', 'gunner550']);
-    // row 3: cannon 50 · foot 150 200 250 · grenadier 350 · foot 400 450 · cannon 550 (V2: the pike line, one grenadier at the centre)
-    assert.deepEqual(row(3).map(u => u.type + u.x), ['cannon50', 'foot150', 'foot200', 'foot250', 'grenadier350', 'foot400', 'foot450', 'cannon550']);
+    // row 2 (owner V10 set6): gunner 50 · archers 150 250 300 450 · warrior monk (shield) 350 · gunner 550
+    assert.deepEqual(row(2).map(u => u.type + u.x), ['gunner50', 'archer150', 'archer250', 'archer300', 'shield350', 'archer450', 'gunner550']);
+    // row 3 (owner V10 set6, START.grenadier 2): cannon 50 · foot 150 200 250 · grenadiers 300 350 · foot 400 450 · cannon 550 (pike line + 2 arquebusiers)
+    assert.deepEqual(row(3).map(u => u.type + u.x), ['cannon50', 'foot150', 'foot200', 'foot250', 'grenadier300', 'grenadier350', 'foot400', 'foot450', 'cannon550']);
     us.forEach(u => assert.ok(sgn * (u.y - back) <= 150, u.id + ' within 3 rows of the own edge'));
     // V2 is not left / right symmetric any more (3 riders, 3 archers, 5 foot); the guns and their gunners still are
     us.filter(u => u.type === 'cannon' || u.type === 'gunner').forEach(u => assert.ok(us.some(o => o.type === u.type && o.y === u.y && o.x === 600 - u.x), u.id + ' has a mirror twin'));
@@ -322,7 +323,7 @@ test('the General falls to a cannon shot (ADDENDUM 19): NOT over — a third rou
   assert.equal(done.camps.p2.hp, 0); assert.equal(done.camps.p2.fallen, true);
   const gf = evs.find(e => e.t === 'generalFall'), ro = evs.find(e => e.t === 'routed');
   assert.equal(gf.side, 'p2'); assert.equal(gf.by, 'p1');
-  const n0 = 15 + X.START.grenadier;
+  const n0 = 17 + X.START.grenadier;
   assert.equal(gf.ids.length, Math.ceil(n0 / X.MORALE.rout), '1 / MORALE.rout (rounded up) of the ' + n0 + ' written off');
   assert.deepEqual(ro.ids, gf.ids); assert.equal(ro.cause, 'general');
   gf.ids.forEach(id => assert.equal(TR.unit(done, id), null, id + ' gone'));
@@ -453,7 +454,7 @@ test('queries: shop (both currencies), targetsFor, pseudo, shim, result, value, 
   assert.ok(ts.some(t => t.target === 'camp:p2' && t.reachable === false));
   assert.equal(TR.pseudo(rs, 'p1:K').general, true);
   assert.equal(TR.pseudo(rs, 'gate:big:p1').guards, 0, 'castles are unguarded');
-  assert.equal(TR.shim(rs).board.length, 2 * (15 + X.START.grenadier) + 2); // 16 units a side + 2 camps
+  assert.equal(TR.shim(rs).board.length, 2 * (17 + X.START.grenadier) + 2); // 19 units a side + 2 camps
   assert.equal(TR.result(rs), null);
   assert.equal(TR.value(rs, 'p1'), TR.value(rs, 'p2'));
   assert.deepEqual(TR.CANNON_STATES, ['ready', 'silenced']);

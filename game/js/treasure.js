@@ -4325,7 +4325,7 @@
   function beginBattle(rs, force) { return apply(rs, force ? { kind: 'begin', side: 'p1', force: true } : { kind: 'begin', side: 'p1' }).events; }
   function handLeft(rs, side) { var n = 0; rs.units.forEach(function (u) { if (u.side === side && u.placed === false) n++; }); return n; }
   function hand(rs, side) {
-    var h = { horse: 0, archer: 0, foot: 0, grenadier: 0, cannon: 0 };
+    var h = { horse: 0, archer: 0, foot: 0, grenadier: 0, cannon: 0, shield: 0 };   // owner V10 set6: + shield (the warrior monk) so the monk is a deployable hand unit
     rs.units.forEach(function (u) { if (u.side === side && u.placed === false && h[u.type] != null) h[u.type]++; });
     return h;
   }

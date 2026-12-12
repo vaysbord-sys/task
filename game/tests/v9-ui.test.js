@@ -496,9 +496,12 @@ test('V9 UI 19: the deploy roster carries ONLY the starting army group cards —
   const M = mount({ deploy: true });
   try {
     // the reinforcement-only roles are NOT in the deploy roster (owner feedback: they show later, under the field, in the live tray)
-    ['shield', 'mortar', 'skirmisher'].forEach(t => {
+    ['mortar', 'skirmisher'].forEach(t => {
       assert.equal(M.q('[data-testid="tr-hand-' + t + '"]'), null, t + ' is not a deploy card');
     });
+    // owner V10 set6: the warrior monk IS a shield that starts in the army, so it DOES get a deploy card (a group card)
+    assert.ok(M.q('[data-testid="tr-hand-shield"]'), 'the warrior monk (shield) is a deploy card');
+    assert.ok(M.q('[data-testid="tr-hand-shield"]').classList.contains('grp9'), 'the monk is a group card, not a reserve toggle');
     // only the group cards are shown, each a grp9 card with troops to place
     const cards = Array.from(M.qa('[data-testid^="tr-hand-"]')).filter(b => b.classList.contains('tr-htile'));
     assert.ok(cards.length >= 1 && cards.every(b => b.classList.contains('grp9')), 'every deploy card is a group card');

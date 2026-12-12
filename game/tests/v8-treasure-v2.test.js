@@ -15,8 +15,8 @@ const parts = (rs, attId, target) => {
 };
 
 test('V2 knobs: the judge\'s numbers are named TREASURE_V8 params', () => {
-  assert.deepEqual(X.CAPS.type, { foot: 8, archer: 5, horse: 5, grenadier: 3, shield: 4, skirmisher: 5, mortar: 2 });   // ADDENDUM 30: + new types
-  assert.equal(X.CAPS.units, 15); assert.equal(X.CAPS.cannons, 3);
+  assert.deepEqual(X.CAPS.type, { foot: 8, archer: 6, horse: 5, grenadier: 3, shield: 4, skirmisher: 5, mortar: 2 });   // ADDENDUM 30: + new types; archer 5→6 (owner V10 set6: 4-archer start)
+  assert.equal(X.CAPS.units, 18); assert.equal(X.CAPS.cannons, 3);
   assert.equal(X.JOIN_CAP, 6); assert.equal(X.RIDER_VS_SHOOTER, 3);
   assert.deepEqual(X.SPEAR, { cancelsRiderEdge: true, holdBonus: 2 });
   assert.deepEqual(X.GRENADIER, { ignoresFortTerrain: true, splash: { r: 60, pct: 45, edge: 0.4 } });   // ADDENDUM 30: lobbed melee burst

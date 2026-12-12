@@ -3010,6 +3010,27 @@
     S.over.appendChild(w);
     setTimeout(function () { if (w.parentNode) w.parentNode.removeChild(w); }, 760);
   }
+  /** owner V10 set5: the arquebusier fires a BULLET as he engages — a short point-blank muzzle-flash + tracer from the grenadier
+      to the burst point, right as the grenade blast lands. Cosmetic only (the engine still resolves it as a melee splash), so it
+      costs no balance; it just makes the «аркебузир» read as a gunner, not a grenade-thrower. */
+  function arqueBullet(e) {
+    if (!S || !S.over || !e || !e.at || reduced()) return;
+    var G = TR(), c = e.cannon != null ? (G.unit(S.ds, e.cannon) || G.unit(S.rs, e.cannon)) : null;
+    if (!c || c.x == null) return;
+    var from = px(c.x, c.y + (c.side === 'p2' ? -16 : 16)), to = px(e.at.x, e.at.y);
+    var ang = Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI;
+    faceToward(S.dom[c.id], to.x);
+    try { fxFrag(ART().impact({ at: { x: c.x, y: c.y + (c.side === 'p2' ? -14 : 14) }, kind: 'smoke' }), 700); } catch (x) { /* art */ }
+    try { sound('cannon'); } catch (x) { /* audio */ }
+    var proj = h('div.tr-bullet', { 'aria-hidden': 'true' });
+    S.over.appendChild(proj);
+    var ms = S.fast || instant() ? 50 : Math.round(220 * AM());
+    if (proj.animate) {
+      proj.animate([{ transform: 'translate(' + from.x + 'px,' + from.y + 'px) rotate(' + ang + 'deg)' },
+        { transform: 'translate(' + to.x + 'px,' + to.y + 'px) rotate(' + ang + 'deg)' }], { duration: ms, easing: 'ease-out', fill: 'forwards' });
+    } else { proj.style.transform = 'translate(' + to.x + 'px,' + to.y + 'px) rotate(' + ang + 'deg)'; }
+    setTimeout(function () { if (proj.parentNode) proj.parentNode.removeChild(proj); }, ms + 20);
+  }
   /** the shot's word: a small HIT / MISS tag right over the target, gone in ~0.7 s; on your manual shot the chance and the roll
       under it (a hit = roll ≤ chance) and a little longer */
   function stamp(x, y, hit, p, roll, big) {
@@ -3194,9 +3215,12 @@
   /** the hand's types in the shop's order (cannon, archer, horse, foot), any type the engine adds (grenadiers …) after them */
   function handTypes(hd) {
     hd = hd || handOf();
-    var order = shopTypes(), list = Object.keys(hd);
+    var order = shopTypes();
     // owner feedback: the deploy roster carries ONLY the starting army group cards (figures you place now). The reinforcement-only
-    // roles (shield / mortar / skirmisher) are not shown here — they appear later, under the field, as live spawn cards.
+    // roles (mortar / skirmisher) are not shown here — they appear later, under the field, as live spawn cards. owner V10 set6: the
+    // warrior monk is a shield that STARTS in the army, so a shield shows here only when one is actually in the hand (the monk), never
+    // as a phantom reserve card (a phantom reserve card also leaks a spawn-ring animation — kept it out keeps the deploy tray clean).
+    var list = Object.keys(hd).filter(function (t) { return !NEW9[t] || hd[t] > 0; });
     return list.sort(function (a, b) { var ia = order.indexOf(a), ib = order.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || (a < b ? -1 : 1); });
   }
   function handLeft(hd) { hd = hd || handOf(); var n = 0; Object.keys(hd).forEach(function (t) { n += hd[t] | 0; }); return n; }
@@ -4316,6 +4340,7 @@
         var sd = e.t === 'splash' ? delay : (S.fast || instant() ? 0 : Math.round(560 * AM()));
         // ADDENDUM 30: a mortar shell arcs in now; the AoE ring + the per-figure grit land with the ball (after its flight)
         if (e.t === 'splash' && e.src === 'mortar') mortarArc9(e);
+        if (e.t === 'splash' && e.src === 'grenadier') { try { arqueBullet(e); } catch (x) { /* fx */ } }   // owner V10 set5: arquebusier fires a bullet as he engages
         var blastE = e.t === 'splash' ? e : null;
         if (sd) setTimeout(function () { if (S && S.tok === tok) { if (spl) splashAt(spl); if (blastE) blast9(blastE); } }, sd);
         else { if (spl) splashAt(spl); if (blastE) blast9(blastE); }

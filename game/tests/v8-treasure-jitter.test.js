@@ -16,7 +16,7 @@ const { TR, X, only, put, ok } = require('./v8-treasure-helpers.js');
 const S = require('../tools/treasure-sim.js');
 
 const STEP = X.TIME.stepMs;
-const bound = u => (X.SPEED[u.type] || 0) * STEP / 1000 + 4 + 1;   // one step of travel + the banked MOVE_MIN (+1 rounding)
+const bound = u => (X.SPEED[u.type] || 0) * STEP / 1000 + 4 + Math.SQRT2;   // one step of travel + the banked MOVE_MIN + integer-rounding slack: both from/to are rounded to ints by pt(), so a near-axis-aligned step's measured length can exceed the true travel by up to √2
 const d2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 function rt(seed) { return TR.create({ seed, ai: { p1: null, p2: null }, human: ['p1', 'p2'], rt: true, flank: false }); }
 function tick(rs, n) { const ev = []; for (let i = 0; i < (n || 1) && !rs.over; i++) ev.push(...ok(rs, { kind: 'tick', ms: STEP })); return ev; }

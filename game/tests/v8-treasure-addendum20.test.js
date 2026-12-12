@@ -30,7 +30,7 @@ test('ADDENDUM 20 knobs: every number is a named TREASURE_V8 param', () => {
   assert.equal(typeof X.FORTS.shelter, 'number'); assert.equal(X.FORTS.block, true);
   ['rookie', 'veteran', 'warlord'].forEach(l => { const a = X.AI.aim[l]; assert.ok(a[0] >= 0 && a[1] <= 1 && a[0] <= a[1], 'AI.aim.' + l); });
   assert.ok(X.AI.aim.rookie[1] <= X.AI.aim.warlord[1] && X.AI.aim.rookie[0] <= X.AI.aim.veteran[0] && X.AI.aim.veteran[0] <= X.AI.aim.warlord[0], 'better levels release better');
-  assert.equal(X.START.grenadier, 1);   // design21 V2: one grenadier a side at the start
+  assert.equal(X.START.grenadier, 2);   // owner V10 set6: two arquebusiers a side at the start
 });
 
 // ---------------------------------------------------------------- HP model
@@ -274,7 +274,8 @@ test('grenadier: engine stats — rider power everywhere, slower than foot, toug
 
 test('grenadier: the shop sells it (gold and elixir), it arrives fresh at home with 100 HP, its own art and a G id', () => {
   const rs = fresh(11);
-  rs.units = rs.units.filter(u => ['p1:F-L', 'p1:F-R'].indexOf(u.id) < 0);
+  // owner V10 set6: START.grenadier is 2, so clear p1's arquebusiers first to leave room under CAPS.type.grenadier for the two buys
+  rs.units = rs.units.filter(u => ['p1:F-L', 'p1:F-R'].indexOf(u.id) < 0 && !(u.side === 'p1' && u.type === 'grenadier'));
   rs.purse.p1 = 20; rs.elixir.p1 = 10;
   const row = TR.shop(rs, 'p1').find(r => r.unit === 'grenadier');
   assert.ok(row); assert.equal(row.price, X.PRICE.grenadier); assert.equal(row.priceElixir, X.PRICE_ELIXIR.grenadier); assert.equal(row.why, null);

@@ -140,10 +140,10 @@ test('buy at a dropped cell: snapped into the own deploy zone (rows 1–3), else
   b = ev.find(e => e.t === 'buy');
   assert.notDeepEqual([b.x, b.y], [550, 125]);
   assert.ok(Math.hypot(b.x - 550, b.y - 125) <= 150, JSON.stringify(b));   // ADDENDUM 27 B: (550, 25) is the tower's — the free ring is wider
-  // p2 mirrored
-  ev = ok(rs, { kind: 'buy', unit: 'horse', side: 'p2', x: 290, y: 880 });
+  // p2 mirrored (owner V10 set6: row 3 centre now holds p2's arquebusier, so buy on the free row-4 centre)
+  ev = ok(rs, { kind: 'buy', unit: 'horse', side: 'p2', x: 290, y: 830 });
   b = ev.find(e => e.t === 'buy');
-  assert.deepEqual([b.x, b.y, b.lane], [300, 875, 'C']);
+  assert.deepEqual([b.x, b.y, b.lane], [300, 825, 'C']);
   // a bought unit acts at once in real time (no 'fresh' wait) and marches on its lane
   assert.equal(why(rs, { kind: 'order', ids: [b.id], to: { x: 50, y: 700 }, side: 'p2' }), null);
   assert.equal(TR.marchTarget(rs, TR.unit(rs, b.id)), 'gate:big');
