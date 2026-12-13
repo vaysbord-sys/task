@@ -63,7 +63,7 @@
     saveSetup(st);
     var rv = st.rival === 'random' && st.shown && st.shown !== st.army ? st.shown : st.rival;   // V41 N1: the rival you saw
     M().start({ kind: kind || 'quick', opponent: st.opponent, army: st.army, rival: rv });
-    if (A().current() !== 'rt' && A().current() !== 'siege' && A().current() !== 'treasure') A().go('match', {}, { replace: false });   // V5: «Автобитва» / V6 «Осада» went to their own real-time screens
+    if (A().current() !== 'rt' && A().current() !== 'siege' && A().current() !== 'treasure' && A().current() !== 'aibattle') A().go('match', {}, { replace: false });   // V5: «Автобитва» / V6 «Осада» / AI BATTLE went to their own real-time screens
   }
   function startLesson(id, army) {
     M().start({ kind: 'lesson', lesson: id, army: army || setup().army });

@@ -79,6 +79,17 @@ test('V6 siege UI 4: ☰ in Siege is the real-time panel: Resume + «Выйти 
   assert.match(read('js/ui-siege.js'), /kind: 'siege', onQuit: quit, onHowto:/);
 });
 
+test('AI BATTLE entry: startMatch does NOT force the classic match route over a mode that owns its own screen', () => {
+  // the regression: startMatch(…) → M.start routes a dedicated real-time screen (rt / siege / treasure / aibattle), then the
+  // post-start guard must leave it alone. A mode missing from this list bounces straight back to the hub ("spinning generals").
+  const src = read('js/ui-screens.js');
+  const m = src.match(/if \(A\(\)\.current\(\) !== 'rt'[^\n]*A\(\)\.go\('match'/);
+  assert.ok(m, 'the startMatch post-start guard exists');
+  ['rt', 'siege', 'treasure', 'aibattle'].forEach((r) => {
+    assert.match(m[0], new RegExp("A\\(\\)\\.current\\(\\) !== '" + r + "'"), r + ' must be excluded from the force-to-match guard');
+  });
+});
+
 test('V6 siege UI 5: M.finishSiege maps the fixture sgEnd onto the results params (win / loss / draw) and ☰ Quit goes to the hub', () => {
   const end = FX.samples.sgEnd;
   const cases = [['win', Object.assign({}, end)], ['loss', Object.assign({}, end, { winner: 'p2' })], ['draw', Object.assign({}, end, { winner: null, draw: true, reason: 'draw' })]];
