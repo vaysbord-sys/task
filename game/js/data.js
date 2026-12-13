@@ -2590,7 +2590,7 @@
    *  odds and give an order. These are the mode's own knobs; the battlefield economy is stock V9 (no TREASURE_V8 override). */
   const AIB = {
     clockMs: 180000,          // a 3:00 match (snappier than BASH BATTLE's 5:00); the UI drives timeUp as usual
-    toughen: 1.8,             // every structure (both Ставки, four towers) + every island fort gets ×this HP, so the castles do not fall in the first rush
+    toughen: 2.6,             // owner: castles were falling too fast — every structure (both Ставки, four towers) + every island fort gets ×this HP, so they outlast the first rushes
     elixMul: 2.6,             // «динамичнее»: the passive elixir trickle (both sides) runs ×this, so reinforcement cards come ready ~2.6× faster — more clashes
     reward: { village: { res: 'gold', n: 3 }, rice: { res: 'elixir', n: 2 }, fort: { res: 'gold', n: 4 }, castle: { res: 'elixir', n: 4 } },   // the one-off bonus a capture drops to the taker (depth: villages pay gold, rice fields + the castle pay elixir)
     playerLevel: 'warlord',   // kept for planMe (reference/tests); the player now drives p1 by hand

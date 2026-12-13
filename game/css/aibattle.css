@@ -6,18 +6,19 @@
  * (.tr-box, position:relative), so they never touch the original top chrome (two generals / scores / clock) nor the
  * deploy tray that sits in the grid row below the field. */
 
-/* ---- freeze veil (covers the field only) ---- */
+/* ---- freeze veil: owner — NO blue camera tint; the figures just freeze. A whisper-faint neutral dim only, so the odds / radial
+   read clearly; the pulsing STOP button (below) is the real «time is frozen, tap to resume» cue. ---- */
 .tr8.aib .aib-frost {
   position: absolute; inset: 0; z-index: 40; pointer-events: none;
-  background: radial-gradient(130% 90% at 50% 40%, rgba(90,140,220,0), rgba(20,40,80,.42));
-  opacity: 0; transition: opacity .22s ease; backdrop-filter: saturate(.7) brightness(.82);
+  background: radial-gradient(130% 90% at 50% 40%, rgba(0,0,0,0), rgba(0,0,0,.1));
+  opacity: 0; transition: opacity .22s ease;
 }
 .tr8.aib.aib-frozen .aib-frost { opacity: 1; }
 .tr8.aib .aib-frost-tag {
   position: absolute; left: 50%; top: 92px; transform: translateX(-50%);
   font: 700 13px/1 system-ui, sans-serif; letter-spacing: .14em; text-transform: uppercase;
-  color: #cfe6ff; padding: 6px 14px; border-radius: 999px;
-  background: rgba(20,40,80,.6); box-shadow: inset 0 0 0 1px rgba(150,190,255,.35);
+  color: #ffe6b8; padding: 6px 14px; border-radius: 999px;
+  background: rgba(30,22,10,.58); box-shadow: inset 0 0 0 1px rgba(255,210,150,.35);
   opacity: 0; transition: opacity .2s ease;
 }
 .tr8.aib.aib-frozen .aib-frost-tag { opacity: 1; }
@@ -43,7 +44,8 @@
 .tr8.aib .aib-lane-top { display: flex; align-items: baseline; justify-content: center; gap: 5px; min-width: 0; max-width: 100%; }
 .tr8.aib .aib-lane-nm { flex: 0 0 auto; font: 700 12px/1 system-ui, sans-serif; letter-spacing: .02em; }
 .tr8.aib .aib-lane-doc { flex: 0 1 auto; min-width: 0; font: 600 9px/1 system-ui, sans-serif; opacity: .72; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tr8.aib .aib-lane-wrap { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 1px; }
+.tr8.aib .aib-lane-wrap { display: flex; align-items: baseline; justify-content: center; gap: 4px; margin-top: 1px; }
+.tr8.aib .aib-lane-cap { flex: 0 0 auto; font: 600 8px/1 system-ui, sans-serif; letter-spacing: .02em; text-transform: uppercase; opacity: .6; }
 .tr8.aib .aib-lane-win { font: 800 13px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .tr8.aib .aib-win-up { color: #6edc8a; }
 .tr8.aib .aib-win-dn { color: #ff8a6e; }
@@ -61,9 +63,14 @@
 }
 .tr8.aib.low .aib-stop { width: 46px; height: 46px; }
 .tr8.aib .aib-stop:active { transform: translateY(2px); box-shadow: 0 0 0 #7e241d, 0 3px 10px rgba(230,80,70,.35); }
-.tr8.aib .aib-stop.aib-frz { background: linear-gradient(180deg, #4f8ae6, #2d5db7); box-shadow: 0 2px 0 #1d3d7e, 0 5px 14px rgba(80,140,230,.5), inset 0 0 0 1px rgba(255,255,255,.14); animation: aibStopPulse 1.6s ease-in-out infinite; }
+/* owner: on freeze the STOP button GROWS and pulses — the unmistakable «tap to resume» affordance (no blue camera needed) */
+.tr8.aib .aib-stop.aib-frz { background: linear-gradient(180deg, #4f8ae6, #2d5db7); transform-origin: bottom right; animation: aibStopPulse 1.25s ease-in-out infinite; }
+.tr8.aib .aib-stop.aib-frz:active { animation: none; transform: scale(1.1) translateY(2px); }
 .tr8.aib .aib-stop-l { pointer-events: none; }
-@keyframes aibStopPulse { 0%,100% { box-shadow: 0 2px 0 #1d3d7e, 0 5px 14px rgba(80,140,230,.5), inset 0 0 0 1px rgba(255,255,255,.14); } 50% { box-shadow: 0 2px 0 #1d3d7e, 0 5px 20px rgba(110,170,255,.8), inset 0 0 0 1px rgba(255,255,255,.3); } }
+@keyframes aibStopPulse {
+  0%,100% { transform: scale(1.12); box-shadow: 0 2px 0 #1d3d7e, 0 6px 16px rgba(80,140,230,.55), inset 0 0 0 1px rgba(255,255,255,.18); }
+  50%     { transform: scale(1.22); box-shadow: 0 2px 0 #1d3d7e, 0 8px 26px rgba(110,170,255,.9), inset 0 0 0 1px rgba(255,255,255,.34); }
+}
 
 /* the Commands purse dots — a thin row riding just above the rail band, left of the STOP button */
 .tr8.aib .aib-toks { position: absolute; left: 10px; right: 64px; bottom: calc(var(--aib-rail) + 7px); height: 50px; z-index: 44; display: flex; align-items: center; justify-content: center; gap: 5px; pointer-events: none; }
@@ -111,6 +118,10 @@
 .tr8.aib .aib-rv:active { transform: scale(.94); filter: brightness(1.08); }
 .tr8.aib .aib-rv-l { white-space: nowrap; }
 .tr8.aib .aib-rv-c { font: 700 10px/1 system-ui, sans-serif; opacity: .66; padding: 1px 6px; border-radius: 8px; background: rgba(0,0,0,.1); }
+
+/* ---- owner: NO popup / quip / comment over the MAP. The coach line, every toast («Скучились», capture «ачивки») and the banner
+   sit in a slim strip JUST UNDER the top bar — up by the generals / kings — never a third of the way down the field. ---- */
+.tr8.aib > .tr-coach, .tr8.aib > .tr-banner { top: calc(var(--tr-top, 58px) + 3px) !important; max-width: calc(100% - 20px) !important; }
 
 @media (prefers-reduced-motion: reduce) {
   .tr8.aib .aib-lane, .tr8.aib .aib-stop, .tr8.aib .aib-radial:not([hidden]), .tr8.aib .aib-band, .tr8.aib .aib-lane-od > i { transition: none; animation: none; }

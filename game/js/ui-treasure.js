@@ -6265,7 +6265,7 @@
      micro + aibThinkMe for your side), you own three lane doctrines and a scarce purse of Commands, and you tap STOP to FREEZE
      time (advance() returns while S.aib.frozen), read the odds, and give an order. State: S.aib = { frozen, tokens, tokF (regen
      accumulator, battle ms), think (ME-think accumulator, battle ms), lane (the open radial's lane) }. */
-  var AIB_VERBS = ['attack', 'storm', 'hold', 'retreat', 'bombard']; // the lane doctrines shown in the verb radial
+  var AIB_VERBS = ['attack', 'hold', 'retreat']; // owner: just THREE player orders — Атака / Окопаться (dig in HERE) / Отступление (storm + bombard stay engine-only, for the foe brain)
   function aibVerbLabel(v) { return T('aib.verb.' + v); }
   function aibLaneLabel(l) { return T('aib.lane.' + l); }
   function aibMount() {
@@ -6294,7 +6294,8 @@
     var laneBtn = function (l) {
       var win = h('i.aib-lane-win'), od = h('b.aib-lane-od', h('i')), doc = h('span.aib-lane-doc');
       var b = h('button.aib-lane', { type: 'button', 'data-lane': l, 'data-testid': 'aib-lane-' + l,
-        onClick: function () { aibLaneTap(l); } }, h('span.aib-lane-top', h('span.aib-lane-nm', aibLaneLabel(l)), doc), h('span.aib-lane-wrap', win), od);
+        onClick: function () { aibLaneTap(l); } }, h('span.aib-lane-top', h('span.aib-lane-nm', aibLaneLabel(l)), doc),
+        h('span.aib-lane-wrap', h('span.aib-lane-cap', T('aib.edge')), win), od);   // owner: label what the % means — your «перевес» (power share) on that lane
       S.aib.laneB[l] = { el: b, win: win, od: od, doc: doc };
       return b;
     };
@@ -6359,7 +6360,10 @@
     var cost = AIBX().costOf(verb);
     if (cost > S.aib.tokens) { toast(T('aib.noCmd')); sound('miss'); haptic(5); return false; }
     var inp = { kind: 'flank', side: ME, lane: l, cmd: verb };
-    if (TR().check(S.rs, inp)) { sound('miss'); haptic(5); return false; }   // the engine refused (e.g. nothing to storm yet)
+    // owner «Окопаться»: HOLD digs in at the flank's CURRENT front (not the mid-field default line) so the order is unmistakable —
+    // the figures stop where they stand and form up, instead of marching to y360. The engine clamps the line to its holdable band.
+    if (verb === 'hold') { try { var fp = TR().flankPower(S.rs, ME, l); if (fp && isFinite(fp.front)) inp.line = fp.front; } catch (e) { /* default line */ } }
+    if (TR().check(S.rs, inp)) { sound('miss'); haptic(5); return false; }   // the engine refused
     TR().apply(S.rs, inp);
     S.aib.tokens -= cost; S.aib.cmd[l] = verb;
     sound('dust'); haptic(10);
