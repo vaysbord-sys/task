@@ -44,7 +44,8 @@
       handDeploy: true,                          // the deploy cards: the player taps a ready card to send a wave (no auto-spawn)
       deployPhase: false,                        // but NO placement phase — both lineups are auto-placed, straight into battle
       elixMul: AIB().elixMul > 0 ? AIB().elixMul : 1,  // «динамичнее»: faster elixir trickle → reinforcement cards come ready several times faster
-      keepCentre: !!AIB().keepCentre                   // owner: the central castle is a permanent landmark — captured, never razed
+      keepCentre: !!AIB().keepCentre,                  // owner: the central castle is a permanent landmark — captured, never razed
+      enRoute: AIB().enRoute !== false                 // owner: a marching / tower-bound unit first clears foes blocking its path, then reaches its point
     };
   }
 

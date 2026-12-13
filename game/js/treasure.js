@@ -444,7 +444,8 @@
       // times faster and there are more clashes. Default 1 — sims / BASH BATTLE / the golden fixture omit it and are unchanged.
       elixMul: cfg.elixMul > 0 ? +cfg.elixMul : 1,
       // owner: the CENTRAL castle (island 'big') is a permanent landmark — it can be captured but never razed to rubble
-      keepCentre: !!cfg.keepCentre };
+      keepCentre: !!cfg.keepCentre,
+      enRoute: !!cfg.enRoute };
     var H = X.FIELD.h, campHp = hpMax('general');
     var rs = {
       v: 8, cfg: c, diceSeed: RNG().hash32(seed, 1, 0), aiSeed: RNG().hash32(seed, 2, 0), k: 0, round: 1, side: 'p1', ply: 0,
@@ -1293,10 +1294,14 @@
     if (!reloaded(rs, c)) return 'reload';
     return null;
   }
+  /** owner «средние замки должны стоять всегда»: with cfg.keepCentre the three field forts — the central castle 'big' AND the two
+   *  lane forts 'w' / 'e' — are permanent landmarks: captured, chipped, but never razed. (The HQ / towers that decide the match
+   *  are a separate rs.structs system and stay destroyable — the win path is untouched.) */
+  function keptFort(rs, isl) { return !!(rs.cfg && rs.cfg.keepCentre && isl && (isl.id === 'big' || isl.id === 'w' || isl.id === 'e')); }
   /** a cannonball strikes fort `isl` (blocked on the line, or the fort was the target): HP −1; at 0 it falls to rubble */
   function fortHit(rs, isl, side, cid, out, blockedShot) {
     if (isl.rubble) return;
-    var keep = rs.cfg && rs.cfg.keepCentre && isl.id === 'big';   // owner: the central castle never falls — chip it, but never to 0
+    var keep = keptFort(rs, isl);                                 // owner: a permanent fort never falls — chip it, but never to 0
     isl.hp = Math.max(keep ? 1 : 0, isl.hp - 1);
     rs.stats[side].fortHits++;
     ev(rs, out, { t: 'fortHit', island: isl.id, side: side, by: cid, hp: isl.hp, hpMax: isl.hpMax, blocked: !!blockedShot });
@@ -1306,7 +1311,7 @@
    *  its guards gone; in real time with FORTS.wear the side that landed the last blow scores wear.pts (stats.razePts) */
   function raze(rs, isl, side, by, cause, out) {
     if (isl.rubble) return;
-    if (rs.cfg && rs.cfg.keepCentre && isl.id === 'big') return;   // owner: the central castle is a permanent landmark — captured, never razed
+    if (keptFort(rs, isl)) return;                                 // owner: a permanent fort (big / w / e) is captured, never razed
     isl.rubble = true; isl.bonus = 0;
     var W = rs.rt ? wearK() : null, pts = W && W.pts && (side === 'p1' || side === 'p2') ? (isl.id === 'big' ? W.pts.big : W.pts.small) || 0 : 0;
     if (W) { isl.guards.p1 = 0; isl.guards.p2 = 0; }
@@ -1319,7 +1324,7 @@
   /** FORTS.wear (real time): a melee engagement starts near fort isl (w = 1; a storm on its gate: stormW) — at wearMax it falls */
   function wearFort(rs, isl, side, w, by, out) {
     if (!rs.rt || !isl || isl.rubble || !(isl.wearMax > 0) || !wearK()) return;
-    if (rs.cfg && rs.cfg.keepCentre && isl.id === 'big') return;   // owner: the central castle takes no wear — a permanent landmark
+    if (keptFort(rs, isl)) return;                                 // owner: a permanent fort (big / w / e) takes no wear — a landmark
     isl.wear = Math.round(((isl.wear || 0) + w) * 10) / 10;
     ev(rs, out, { t: 'fortWear', island: isl.id, side: side, wear: isl.wear, of: isl.wearMax });
     if (isl.wear >= isl.wearMax - 1e-9) raze(rs, isl, side, by, 'wear', out);
@@ -2171,6 +2176,9 @@
     if (u.type === 'cannon' || u.type === 'mortar') return crewed(rs, u) && fireTargetOk(rs, u.side, T, u);
     return attackTargetOk(rs, u.side, T);
   }
+  /** is an attack target a STRUCTURE (a fort / tower / HQ / camp) rather than an enemy figure? (owner enRoute: a unit ordered to
+   *  attack a tower first fights every foe in its path, so we must tell a structure order from a figure order) */
+  function structTarget(rs, t) { return typeof t === 'string' && (t.indexOf('fort:') === 0 || isStructT(t)); }
   /** does unit u's attack order mean shooting (an archer at a unit, a cannon at anything it may fire at)? */
   function shootsOrder(rs, u) {
     if (!weapon(u) || !u.order || u.order.kind !== 'attack') return false;
@@ -2220,18 +2228,42 @@
     if (u.type === 'cannon' && cannonState(rs, u) !== 'ready') { if (o.kind !== 'attack') u.order = null; return; }
     if (o.kind === 'attack') {
       var T = parseTarget(rs, o.target), tp = targetPoint(rs, side, T);
+      // owner enRoute: a unit ordered to attack a STRUCTURE (tower / HQ / fort) first clears any foe blocking its path
+      var block = rs.cfg.enRoute && structTarget(rs, o.target) && !carrying(u) && mobile(u) ? nearestFoe(rs, u, shootsOrder(rs, u) ? weaponKnob(u).range : aggroOf(rs, u)) : null;
       if (shootsOrder(rs, u)) {
+        if (block) return;                                  // a foe is in weapon range — hold and shoot it (step 1), don't walk on to the tower
         // close in to firing range (in range: it fired in step 1, or waits for its reload)
         if (shotOdds(rs, u.id, T).inRange) return;
         walk(rs, u, tp, { tp: tp, targetId: o.target, reach: weaponKnob(u).range - 10, budget: paceOf(rs, u) }, out);
         return;
       }
       if (carrying(u) || u.acted || !mobile(u)) return;
+      if (block) {                                          // peel off to strike the blocker, then resume toward the tower next step
+        var bp = targetPoint(rs, side, block.id);
+        walk(rs, u, bp, { tp: bp, targetId: block.id, budget: paceOf(rs, u) }, out);
+        if (dist(u, bp) <= X.CONTACT) queue.push({ id: u.id, target: block.id, src: 'order' });
+        return;
+      }
       walk(rs, u, tp, { tp: tp, targetId: o.target, budget: paceOf(rs, u) }, out);
       if (dist(u, tp) <= X.CONTACT) queue.push({ id: u.id, target: o.target, src: 'order' });
       return;
     }
     var od = orderDest(rs, u); if (!od) { u.order = null; return; }
+    // owner «лучники по пути должны стрелять, а не идти мимо»: a unit marching to a point first deals with a foe blocking its path —
+    // a shooter HOLDS once a foe is in weapon range (step 1 fires it), a melee unit PEELS OFF to strike the nearest foe in charge reach.
+    if (rs.cfg.enRoute && o.kind === 'move' && !carrying(u) && mobile(u) && !u.acted) {
+      if (weapon(u)) {
+        if (nearestFoe(rs, u, weaponKnob(u).range)) return;       // stand and shoot — do not walk past under fire
+      } else {
+        var ef = nearestFoe(rs, u, aggroOf(rs, u));
+        if (ef) {
+          var ep = targetPoint(rs, side, ef.id);
+          walk(rs, u, ep, { tp: ep, targetId: ef.id, budget: paceOf(rs, u) }, out);
+          if (dist(u, ep) <= X.CONTACT) queue.push({ id: u.id, target: ef.id, src: 'order' });
+          return;
+        }
+      }
+    }
     var w = walk(rs, u, od.dest, { budget: paceOf(rs, u) }, out);
     var kind0 = o.kind;
     if (w.unload) unloadUnit(rs, u, out);
@@ -3111,9 +3143,14 @@
       var tgt = null, qq = autoQ(rs, side);
       if (w.order && w.order.kind === 'attack') {
         if (shootsOrder(rs, w) && canShootNow(rs, w) && shotOdds(rs, w.id, w.order.target).inRange) tgt = w.order.target;
+        else if (rs.auto && rs.cfg.enRoute && structTarget(rs, w.order.target) && canShootNow(rs, w)) {
+          var bt = autoShot(rs, w); if (bt && !structTarget(rs, bt.target)) { tgt = bt.target; if (bt.q != null) qq = bt.q; }  // en-route: shoot a foe barring the way to the tower
+        }
       } else if (rs.auto && (!w.order || holding(w))) {
         var b = !w.order && flankOn(rs) ? flankShot(rs, w) : autoShot(rs, w);
         if (b) { tgt = b.target; if (b.q != null) qq = b.q; }
+      } else if (rs.auto && rs.cfg.enRoute && w.order && w.order.kind === 'move' && canShootNow(rs, w)) {
+        var bm = autoShot(rs, w); if (bm && !structTarget(rs, bm.target)) { tgt = bm.target; if (bm.q != null) qq = bm.q; }  // en-route: shoot a foe blocking the march
       }
       if (tgt && !fireWhy(rs, side, w.id, tgt)) doFire(rs, side, w.id, tgt, out, qq, true);
     });
