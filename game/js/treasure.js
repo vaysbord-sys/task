@@ -442,7 +442,9 @@
       handDeploy: !!cfg.handDeploy,
       // AI BATTLE «динамичнее»: a multiplier on the passive elixir trickle (both sides) so reinforcement cards come ready several
       // times faster and there are more clashes. Default 1 — sims / BASH BATTLE / the golden fixture omit it and are unchanged.
-      elixMul: cfg.elixMul > 0 ? +cfg.elixMul : 1 };
+      elixMul: cfg.elixMul > 0 ? +cfg.elixMul : 1,
+      // owner: the CENTRAL castle (island 'big') is a permanent landmark — it can be captured but never razed to rubble
+      keepCentre: !!cfg.keepCentre };
     var H = X.FIELD.h, campHp = hpMax('general');
     var rs = {
       v: 8, cfg: c, diceSeed: RNG().hash32(seed, 1, 0), aiSeed: RNG().hash32(seed, 2, 0), k: 0, round: 1, side: 'p1', ply: 0,
@@ -1294,7 +1296,8 @@
   /** a cannonball strikes fort `isl` (blocked on the line, or the fort was the target): HP −1; at 0 it falls to rubble */
   function fortHit(rs, isl, side, cid, out, blockedShot) {
     if (isl.rubble) return;
-    isl.hp = Math.max(0, isl.hp - 1);
+    var keep = rs.cfg && rs.cfg.keepCentre && isl.id === 'big';   // owner: the central castle never falls — chip it, but never to 0
+    isl.hp = Math.max(keep ? 1 : 0, isl.hp - 1);
     rs.stats[side].fortHits++;
     ev(rs, out, { t: 'fortHit', island: isl.id, side: side, by: cid, hp: isl.hp, hpMax: isl.hpMax, blocked: !!blockedShot });
     if (isl.hp <= 0) raze(rs, isl, side, cid, 'cannon', out);
@@ -1303,6 +1306,7 @@
    *  its guards gone; in real time with FORTS.wear the side that landed the last blow scores wear.pts (stats.razePts) */
   function raze(rs, isl, side, by, cause, out) {
     if (isl.rubble) return;
+    if (rs.cfg && rs.cfg.keepCentre && isl.id === 'big') return;   // owner: the central castle is a permanent landmark — captured, never razed
     isl.rubble = true; isl.bonus = 0;
     var W = rs.rt ? wearK() : null, pts = W && W.pts && (side === 'p1' || side === 'p2') ? (isl.id === 'big' ? W.pts.big : W.pts.small) || 0 : 0;
     if (W) { isl.guards.p1 = 0; isl.guards.p2 = 0; }
@@ -1315,6 +1319,7 @@
   /** FORTS.wear (real time): a melee engagement starts near fort isl (w = 1; a storm on its gate: stormW) — at wearMax it falls */
   function wearFort(rs, isl, side, w, by, out) {
     if (!rs.rt || !isl || isl.rubble || !(isl.wearMax > 0) || !wearK()) return;
+    if (rs.cfg && rs.cfg.keepCentre && isl.id === 'big') return;   // owner: the central castle takes no wear — a permanent landmark
     isl.wear = Math.round(((isl.wear || 0) + w) * 10) / 10;
     ev(rs, out, { t: 'fortWear', island: isl.id, side: side, wear: isl.wear, of: isl.wearMax });
     if (isl.wear >= isl.wearMax - 1e-9) raze(rs, isl, side, by, 'wear', out);

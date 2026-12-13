@@ -121,7 +121,9 @@
 
 /* ---- owner: NO popup / quip / comment over the MAP. The coach line, every toast («Скучились», capture «ачивки») and the banner
    sit in a slim strip JUST UNDER the top bar — up by the generals / kings — never a third of the way down the field. ---- */
-.tr8.aib > .tr-coach, .tr8.aib > .tr-banner { top: calc(var(--tr-top, 58px) + 3px) !important; max-width: calc(100% - 20px) !important; }
+/* owner: remove the purple pop-up text pill entirely — only the Generals' speech bubbles (.tr-gsay) carry dialogue now. The big victory/time-up banner stays, pinned to the king zone. */
+.tr8.aib > .tr-coach { display: none !important; }
+.tr8.aib > .tr-banner { top: calc(var(--tr-top, 58px) + 3px) !important; max-width: calc(100% - 20px) !important; }
 
 /* owner: the fight dice sit BELOW the figures who fight (figures use depthZ ≥ 10) — the duel reads as the characters, dice behind them */
 .tr8.aib .tr-fdie { z-index: 9; }

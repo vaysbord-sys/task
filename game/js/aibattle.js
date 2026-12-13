@@ -43,7 +43,8 @@
       // actually drive its figures through flankAction — a held side ignores them. A tap on a figure (u.order) still overrides.
       handDeploy: true,                          // the deploy cards: the player taps a ready card to send a wave (no auto-spawn)
       deployPhase: false,                        // but NO placement phase — both lineups are auto-placed, straight into battle
-      elixMul: AIB().elixMul > 0 ? AIB().elixMul : 1  // «динамичнее»: faster elixir trickle → reinforcement cards come ready several times faster
+      elixMul: AIB().elixMul > 0 ? AIB().elixMul : 1,  // «динамичнее»: faster elixir trickle → reinforcement cards come ready several times faster
+      keepCentre: !!AIB().keepCentre                   // owner: the central castle is a permanent landmark — captured, never razed
     };
   }
 

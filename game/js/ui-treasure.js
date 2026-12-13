@@ -785,6 +785,8 @@
     if (S.phase === 'deploy') return;                                  // ADDENDUM 21: no deployment time limit
     if (S.phase !== 'live') return;
     if (S.aib && S.aib.frozen) return;                                 // AI BATTLE: the COMMAND FREEZE halts time — the engine and the clock stop; resume is bit-exact
+    // owner «слишком быстро»: COMMANDER runs the whole battle slower — scale the tick so movement, fights, charge AND the clock all ease off together (a readable, deliberate clash)
+    if (S.aib) { var pm = AIBD().paceMul; if (pm > 0 && pm < 1) dt = dt * pm; }
     if (rs.over) { endMatch(); return; }                               // over from outside the tick (a surrender, a time-up input)
     // ADDENDUM 27 B: an overtime runs on the ENGINE's clock (rs.ot.endT); the engine starts the next one / ends the match itself
     if (rs.ot) {
@@ -6369,8 +6371,8 @@
     TR().apply(S.rs, inp);
     S.aib.tokens -= cost; S.aib.cmd[l] = verb;
     sound('dust'); haptic(10);
-    // unmistakable per-segment confirmation: name the commanded flank + order (pinned to the top bar, never over the map)
-    try { toast(T('aib.lane.' + l) + ' — ' + aibVerbLabel(verb)); } catch (e) { /* toast */ }
+    // owner: NO purple popup — the player's General voices the order from his own bubble (only generals speak)
+    try { genSay(ME, T('aib.lane.' + l) + ' — ' + aibVerbLabel(verb), 1700, 2); } catch (e) { /* say */ }
     S.ds = TR().clone(S.rs); renderPlan(); renderFlankField(); aibRender();
     return true;
   }
@@ -6422,7 +6424,7 @@
     if (key !== 'village' && key !== 'rice' && key !== 'fort' && key !== 'castle') return;
     var rw = (AIBD().reward || {})[key] || { res: 'gold', n: 0 };
     if (rw.n > 0) aibReward(rw.res, rw.n);
-    try { toast(T('aib.cap.' + key) + (rw.n > 0 ? ' +' + rw.n + ' ' + T('aib.res.' + rw.res) : '')); } catch (x) { /* toast */ }
+    try { genSay(ME, T('aib.cap.' + key) + (rw.n > 0 ? ' +' + rw.n + ' ' + T('aib.res.' + rw.res) : ''), 2200, 3); } catch (x) { /* say */ }
     sound('banner'); haptic(12);
     try { if (S.v9) { renderRes9(); renderElixir(); } aibRender(); } catch (x) { /* refresh */ }
   }
