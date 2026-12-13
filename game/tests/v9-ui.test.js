@@ -625,3 +625,37 @@ test('V9 UI 24: the new roles have their own voice (trSay by type); names and li
     assert.ok(!/[A-Za-z]/.test(ru.replace(/\{\w+\}/g, '')), 'RU without Latin: ' + k + ' ' + ru);
   });
 });
+
+// owner V10 set6 selection model: tap = point select · box = area select that FORMS a named group · double-tap a figure = its whole flank
+test('V9 UI 26: a box / lasso over 2+ figures FORMS a named group (merge), not an ad-hoc multi-select', () => {
+  const M = mount();
+  try {
+    const foots = own(M.rs, 'foot');
+    assert.ok(foots.length >= 2, 'two foot to box');
+    own(M.rs).forEach(u => { if (u.id !== foots[0].id && u.id !== foots[1].id) put(M, u.id, 40, 980); });   // clear the field
+    put(M, foots[0].id, 300, 300); put(M, foots[1].id, 330, 300);
+    M.clock.t += 500;
+    M.X.box(250, 250, 380, 360);                                       // a lasso around the two
+    const mg = M.log.inputs.filter(i => i.kind === 'merge');
+    assert.equal(mg.length, 1, 'the box forms them into one group');
+    assert.deepEqual(mg[0].ids.slice().sort(), [foots[0].id, foots[1].id].sort());
+    assert.ok(M.S.sel.group, 'a named group, not an ad-hoc selection');
+  } finally { M.done(); }
+});
+
+test('V9 UI 27: double-tap your figure → selects its WHOLE flank as a named group, with a «whole flank» toast', () => {
+  const M = mount();
+  try {
+    BASE.setLang('ru');
+    const u = own(M.rs, 'foot')[0];
+    M.clock.t += 600;
+    M.V.dblUnit(u.id);
+    const mg = M.log.inputs.filter(i => i.kind === 'merge');
+    assert.equal(mg.length, 1, 'the flank merges into one named group');
+    assert.ok(mg[0].ids.indexOf(u.id) >= 0, 'the tapped figure is in it');
+    assert.ok(mg[0].ids.length >= 2, 'the WHOLE flank, not just the one figure');
+    assert.ok(M.S.sel.group, 'a named group selection');
+    const ru = BASE.t('tr.v9.flankSel');                                // the «whole flank» prompt — RU, no Latin
+    assert.ok(ru && ru !== 'tr.v9.flankSel' && !/[A-Za-z]/.test(ru.replace(/\{\w+\}/g, '')), 'RU flank prompt: ' + ru);
+  } finally { M.done(); }
+});

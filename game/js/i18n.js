@@ -1761,6 +1761,7 @@
     ['tr.v9.theirs', 'the enemy\'s', 'у врага'],
     ['tr.v9.star', 'General of the group', 'Генерал отряда'],
     ['tr.v9.flag', 'Holding here', 'Держат здесь'],
+    ['tr.v9.flankSel', 'Whole flank — one force', 'Весь фланг — в отряд'],
     ['tr.rt.incoming', 'Incoming: {name}', 'На подходе: {name}'],
     ['tr.grp.label', 'force', 'группировка'],
     ['tr.grp.west', 'West', 'Запад'],

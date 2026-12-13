@@ -6057,6 +6057,11 @@
     if (S.merge9) return ids.length ? merge9(S.merge9.ids.concat(ids)) : null;
     if (!ids.length) { deselect9(); return null; }
     if (ids.length === 1) { var d = S.dom[ids[0]]; if (d) select9(d.e); return { ids: ids, group: null }; }
+    // owner V10 set6 «группы чаще при мультивыделении»: a box / lasso over two or more figures FORMS them into a named group
+    // (Центр / Восток / Запад), not just an ad-hoc selection — a multi-select is a cohesive force under a General.
+    var m = merge9(ids);
+    if (m) return m;
+    // merge not possible (too few own figures left): fall back to a plain multi-select
     S.sel.ids = ids; S.sel.unit = null; S.fireSel = null; S.lastSel9 = ids.slice();
     sound('tap'); haptic(10);
     renderAll(); renderCmd();
@@ -6085,12 +6090,22 @@
     if (tgt) { attack9(sel, targetOf(tgt)); return; }
     hold9(sel, fromStage(p.x, p.y, S.s, S.sx));
   }
+  /** owner V10 set6 «дабл-тэп по юниту — выбрать весь фланг»: a double-tap on your figure selects its WHOLE flank (lane L / C / R)
+      and forms it into a named group (Центр / Восток / Запад). A lone figure in its lane just selects it. */
+  function flankPick9(own) {
+    var G = TR(), lane = wingOf(own);
+    var ids = flankUnitIds(S.rs, ME, lane).filter(function (id) { var u = G.unit(S.rs, id); return u && u.type !== 'gunner' && u.placed !== false && G.mobile(u) && !(u.hp != null && u.hp <= 0); });
+    if (ids.length < 2) { select9(own); return { ids: [own.id], group: null, lane: lane }; }
+    toast(T('tr.v9.flankSel'));
+    var m = merge9(ids);
+    return m || box9(ids);
+  }
   function double9(P) {
     var p = { x: P.x, y: P.y }, ids = selIds9(), G = TR(), own = P.own || hitAt(p, 'own');
     if (own) {
       var grp = groupIds(S.rs, cannonOf(own) || own.id);
       if (grp.some(function (x) { return held9(G.unit(S.rs, x)); })) return release9(grp);   // a held figure / group → released
-      return battle9(grp);                                             // owner V10 set5: a double-tap on your figure sends it «в бой» (charge nearest) — no need to pick a spot
+      return flankPick9(own);                                          // owner V10 set6: a double-tap on your figure selects its WHOLE flank (lane) as a named group
     }
     var tgt = hitAt(p, 'target');
     if (tgt && ids.length) return attack9(ids, targetOf(tgt));
