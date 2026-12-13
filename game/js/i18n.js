@@ -1535,6 +1535,7 @@
     ['aib.verb.hold', 'Hold', 'Держать'],
     ['aib.verb.storm', 'Storm', 'Штурм'],
     ['aib.verb.bombard', 'Bombard', 'Обстрел'],
+    ['aib.verb.retreat', 'Retreat', 'Отход'],
     ['aib.freeze', 'Freeze', 'Стоп'],
     ['aib.resume', 'Resume', 'Дальше'],
     ['aib.frozen', 'Time frozen', 'Время замерло'],

@@ -26,15 +26,28 @@ test('AIB knobs are present and sane', () => {
   assert.ok(Array.isArray(k.generals) && k.generals.length === 3, 'three generals');
 });
 
-test('cfgFor builds an auto-fight match: no held / hand-deploy side, p1 human, p2 on the general tier', () => {
+test('cfgFor builds a held, hand-deploy player match: p1 held + hand-deploy + human, p2 on the general tier', () => {
   const cfg = AIB.cfgFor(AIB.generalById('temnik'), ARMY, ARMY, 3);
-  assert.equal(cfg.deployPhase, false, 'no deploy phase');
-  assert.ok(!cfg.hold, 'no hold → p1 auto-advances');
-  assert.ok(!cfg.handDeploy, 'no hand-deploy → p1 auto-reinforces');
+  assert.equal(cfg.deployPhase, false, 'no deploy phase — lineups auto-place, straight into battle');
+  assert.deepEqual(cfg.hold, ['p1'], 'p1 is held: its lane orders stick, it never auto-advances off-order');
+  assert.equal(cfg.handDeploy, true, 'p1 reinforces by hand from the deploy tray');
   assert.deepEqual(cfg.human, ['p1']);
-  assert.equal(cfg.ai.p1, null, 'the UI drives p1 (planMe), not the engine brain');
+  assert.equal(cfg.ai.p1, null, 'the player drives p1, not the engine brain');
   assert.equal(cfg.ai.p2, 'warlord', 'temnik → warlord tier');
   assert.deepEqual(cfg.armies, { p1: ARMY, p2: ARMY });
+});
+
+test('toughen scales both sides\' structs and the live islands by the multiplier (mul<=1 is a no-op)', () => {
+  const rs = rtMatch(11);
+  const hq0 = rs.structs.p1.hq.hpMax, foeHq0 = rs.structs.p2.hq.hpMax;
+  const isl = (rs.islands || []).find((i) => i && i.hp > 0), isl0 = isl ? isl.hpMax : null;
+  AIB.toughen(rs, 2);
+  assert.equal(rs.structs.p1.hq.hpMax, hq0 * 2, 'p1 HQ doubled');
+  assert.equal(rs.structs.p2.hq.hpMax, foeHq0 * 2, 'p2 HQ doubled too (both sides)');
+  if (isl) assert.equal(isl.hpMax, isl0 * 2, 'a live island doubled');
+  const hq1 = rs.structs.p1.hq.hpMax;
+  AIB.toughen(rs, 1);
+  assert.equal(rs.structs.p1.hq.hpMax, hq1, 'mul<=1 leaves HP untouched');
 });
 
 test('the match actually starts: rt on, both lineups auto-placed, structs built', () => {

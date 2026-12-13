@@ -2590,7 +2590,8 @@
    *  odds and give an order. These are the mode's own knobs; the battlefield economy is stock V9 (no TREASURE_V8 override). */
   const AIB = {
     clockMs: 180000,          // a 3:00 match (snappier than BASH BATTLE's 5:00); the UI drives timeUp as usual
-    playerLevel: 'warlord',   // the player's own army runs the strongest micro brain (plan … { noFlank: true })
+    toughen: 1.8,             // every structure (both Ставки, four towers) + every island fort gets ×this HP, so the castles do not fall in the first rush
+    playerLevel: 'warlord',   // kept for planMe (reference/tests); the player now drives p1 by hand
     tokens: { start: 3, cap: 6, regenMs: 22000, trailingRegenMs: 14000 },   // the Commands purse; regen is faster when you trail
     freeze: { maxHoldMs: 9000, cooldownMs: 1000 },                           // how long one freeze may hold, and the gap before the next
     recon: { cost: 1, revealMs: 7000 },                                      // a frozen tap lifts a lane's forest fog for a while

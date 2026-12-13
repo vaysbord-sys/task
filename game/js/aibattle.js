@@ -1,10 +1,10 @@
 /* TIMURAJI · Battle Chess — aibattle.js (BC.aibattle): the PURE brain/config layer of the «AI BATTLE» mode (the command-freeze
  * duel). The battlefield is the real-time Treasure engine (js/treasure.js) verbatim; this module only:
- *   - builds the match cfg (cfgFor): a real-time V9 match with NO held / hand-deploy side, so the player's own army auto-fights;
- *   - gives the player's army the strongest micro brain MINUS the flanks (planMe → BC.ai.treasure.plan(…, { noFlank:true })), so
- *     the three lane doctrines stay the PLAYER'S standing orders and nothing overwrites them;
- *   - the three opening lane orders (openingFlanks);
- *   - the Commands purse maths (costOf / structHp / behind / regenMs) and the named-general ladder (GENERALS).
+ *   - builds the match cfg (cfgFor): a real-time V9 match where p1 is a HELD, HAND-DEPLOY player army (so the lane doctrines + a
+ *     tap on a figure stick, and a ready card sends a wave) facing a named general's brain;
+ *   - the three opening lane orders (openingFlanks) and the Commands purse maths (costOf / structHp / behind / regenMs);
+ *   - toughen(): the pre-battle structure-HP scale so the castles do not fall in the first rush;
+ *   - the named-general ladder (GENERALS). planMe (the flank-free brain) is kept for reference/tests but the player now drives p1.
  * No DOM, no Math.random, no Date.now (every helper reads rs / the AIB knobs), so the whole mode is deterministic and testable.
  * Knobs: BC.data.AIB (js/data.js). The UI surface lives behind S.meta.aib in js/ui-treasure.js + js/ui-aibattle.js. */
 (function (root, factory) {
@@ -36,10 +36,25 @@
     return {
       seed: (seed >>> 0),
       armies: { p1: army, p2: rival },
-      ai: { p1: null, p2: tierOf(general) },     // the engine drives only the foe's brain; the UI drives the player's (planMe)
-      human: [ME],                               // p1 is the human's side, but NOT held and NOT hand-deploy → it auto-advances + auto-reinforces
-      deployPhase: false                         // straight into battle; both lineups are auto-placed
+      ai: { p1: null, p2: tierOf(general) },     // the engine drives only the foe's brain; the player commands p1 by hand
+      human: [ME],                               // p1 is the human's side
+      hold: [ME],                                // owner V10 manual army: p1 never auto-advances — it follows the lane doctrines + the player's unit orders (so a tap on a figure sticks)
+      handDeploy: true,                          // the deploy cards: the player taps a ready card to send a wave (no auto-spawn)
+      deployPhase: false                         // but NO placement phase — both lineups are auto-placed, straight into battle
     };
+  }
+
+  /** make the siege last: scale every structure's HP (both Ставки, all four towers) and every island fort by `mul`. A UI-side,
+   *  pre-battle, deterministic tweak (applied once at mount, before any tick) so AI BATTLE castles do not fall in the first rush. */
+  function toughen(rs, mul) {
+    mul = mul > 0 ? mul : 1;
+    if (mul === 1 || !rs) return rs;
+    if (rs.structs) SIDES.forEach(function (s) {
+      var c = rs.structs[s]; if (!c) return;
+      ['hq', 'L', 'R'].forEach(function (k) { var S = c[k]; if (S) { S.hpMax = Math.round((S.hpMax || S.hp) * mul); S.hp = Math.round(S.hp * mul); } });
+    });
+    (rs.islands || []).forEach(function (i) { if (i && i.hp > 0) { i.hpMax = Math.round((i.hpMax || i.hp) * mul); i.hp = Math.round(i.hp * mul); } });
+    return rs;
   }
 
   /** the three opening lane orders (AIB.opening) as flank inputs for the player's side — applied once at mount */
@@ -93,7 +108,7 @@
   function winReason(rs) { return rs && rs.over && rs.over.reason ? rs.over.reason : null; }
 
   var API = {
-    cfgFor: cfgFor, openingFlanks: openingFlanks, planMe: planMe,
+    cfgFor: cfgFor, toughen: toughen, openingFlanks: openingFlanks, planMe: planMe,
     generals: generals, generalById: generalById, tierOf: tierOf,
     costOf: costOf, structHp: structHp, structHpMax: structHpMax, behind: behind, regenMs: regenMs,
     tokenCap: tokenCap, tokenStart: tokenStart, winReason: winReason, ME: ME, FOE: FOE, LANES: LANES

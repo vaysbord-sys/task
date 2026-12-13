@@ -516,12 +516,16 @@
     if (z.desk) { var tot = Math.round(z.stageW + z.side + 40), pad = Math.max(0, Math.round((W - tot) / 2)); st.paddingLeft = pad + 'px'; st.paddingRight = pad + 'px'; }
     else { st.paddingLeft = ''; st.paddingRight = ''; }
     var bw = S.box.clientWidth || z.boxW, bh = S.box.clientHeight || z.boxH;
-    var sc = scales(bw, bh);
+    // AI BATTLE: reserve a slim band at the bottom of the field for the lane rail, so the map is trimmed just above the buttons
+    // instead of sitting underneath them (keep AIB_RAIL_H in sync with --aib-rail in css/aibattle.css)
+    var aibInset = (S.meta && S.meta.aib) ? (z.low ? 50 : 56) : 0;
+    var bhUse = bh - aibInset;
+    var sc = scales(bw, bhUse);
     S.s = sc.s; S.sx = sc.sx; S.k = sc.k; S.ax = sc.ax;
     S.sw = sc.stageW; S.sh = sc.stageH;
     try { ART().setAspect(S.ax); } catch (e) { /* old art */ }
     var ss = S.stage.style;
-    ss.width = S.sw + 'px'; ss.height = S.sh + 'px'; ss.left = Math.round((bw - S.sw) / 2) + 'px'; ss.top = Math.round((bh - S.sh) / 2) + 'px';
+    ss.width = S.sw + 'px'; ss.height = S.sh + 'px'; ss.left = Math.round((bw - S.sw) / 2) + 'px'; ss.top = Math.round((bhUse - S.sh) / 2) + 'px';
     var sq = Math.round(46 * S.k);
     S.V.sq = sq; S.V.N = Math.max(1, Math.round(S.sw / sq)); S.V.H = S.sh;
     S.fx.style.setProperty('--sq', sq + 'px');
@@ -2169,7 +2173,9 @@
     if (!S) return;
     try { A().firstGesture && A().firstGesture(); } catch (x) { /* audio */ }
     S.lastInput = now(); idleArm();
-    if (S.aib) { if (S.aib.fieldTap) S.aib.fieldTap(local(e)); return; }   // AI BATTLE: the field itself is non-interactive — commands come from the lane rail / STOP (a frozen field tap scouts a lane)
+    // AI BATTLE: the field is fully interactive like BASH BATTLE — tap a unit to direct it, deploy from the tray; the lane rail /
+    // STOP ride on top. Only swallow a field tap that lands on the rail or the open radial (those handle their own clicks).
+    if (S.aib && e.target && ((S.aib.rail && S.aib.rail.contains(e.target)) || (S.aib.radial && !S.aib.radial.hidden && S.aib.radial.contains(e.target)))) return;
     if (S.phase === 'deploy') { depDown(e); return; }
     if (S.phase === 'reveal') return;
     if (S.phase !== 'live') { skip(); return; }
@@ -4311,9 +4317,9 @@
         if (L.ai >= every) { L.ai = 0; L.aiN++; evs = evs.concat(ENG.ai()); }
       }
     }
-    // AI BATTLE: the player's own army runs the strongest micro brain MINUS the flanks (the lanes stay the player's orders), on the
-    // same think cadence as the foe; and the Commands purse regens in battle time.
-    if (S.aib && !S.rs.over) { evs = evs.concat(aibThinkMe(dt)); aibRegen(dt); }
+    // AI BATTLE: the player drives — deploy from the tray, tap a unit to direct it, give lane doctrines on the rail. The engine's
+    // own micro fights both armies (so the dice roll on contact like always); here we only regen the Commands purse in battle time.
+    if (S.aib && !S.rs.over) aibRegen(dt);
     if (evs.length) rtEvents(evs);
     try { funTick(); } catch (x) { /* liveliness */ }               // ADDENDUM 27 C: the standoff / General-in-danger remarks
     try { clumpWatch9(); } catch (x) { /* clump */ }                // ADDENDUM 30 §1: warn when our own figures blob under a gun / mortar
@@ -6258,7 +6264,7 @@
      micro + aibThinkMe for your side), you own three lane doctrines and a scarce purse of Commands, and you tap STOP to FREEZE
      time (advance() returns while S.aib.frozen), read the odds, and give an order. State: S.aib = { frozen, tokens, tokF (regen
      accumulator, battle ms), think (ME-think accumulator, battle ms), lane (the open radial's lane) }. */
-  var AIB_VERBS = ['attack', 'hold', 'storm', 'bombard'];            // the four primary lane doctrines (secondary verbs deferred)
+  var AIB_VERBS = ['attack', 'storm', 'hold', 'retreat', 'bombard']; // the lane doctrines shown in the verb radial
   function aibVerbLabel(v) { return T('aib.verb.' + v); }
   function aibLaneLabel(l) { return T('aib.lane.' + l); }
   function aibMount() {
@@ -6267,48 +6273,41 @@
     S.clk.match = AIBD().clockMs || 180000;                          // the 3:00 duel clock
     document.documentElement.classList.add('aib-on'); S.root.classList.add('aib');
     A.openingFlanks().forEach(function (f) { if (!TR().check(S.rs, f)) { TR().apply(S.rs, f); S.aib.cmd[f.lane] = f.cmd; } });
+    try { if (A.toughen) A.toughen(S.rs, AIBD().toughen); } catch (e) { /* castles keep base HP */ }
     aibBuild();
-    S.aib.render = aibRender; S.aib.fieldTap = function () { /* field inert; intel comes from the freeze odds */ };
+    S.aib.render = aibRender;
     aibRender(); renderChip();
     try { showCoach(T('aib.coach'), 'aib', '', 5200); } catch (e) { /* coach */ }
   }
   function aibBuild() {
-    // the two base-HP bars (enemy HQ on top, yours below), over the field top
-    var bar = function (side, cls) {
-      var f = h('i.aib-hp-f'), n = h('b.aib-hp-n');
-      var b = h('div.aib-hp.' + cls, { 'data-testid': 'aib-hp-' + side }, h('span.aib-hp-l', T(side === ME ? 'aib.hpMe' : 'aib.hpFoe')), h('span.aib-hp-bar', f), n);
-      return { el: b, f: f, n: n };
-    };
-    S.aib.hpFoe = bar(FOE, 'foe'); S.aib.hpMe = bar(ME, 'me');
-    S.aib.bars = h('div.aib-bars', { 'aria-hidden': 'true' }, S.aib.hpFoe.el, S.aib.hpMe.el);
-    S.root.appendChild(S.aib.bars);
-    // the frozen dimmer (just a veil; the odds live on the lane buttons, which bloom big while frozen)
+    // the frozen veil over the field (the odds live on the lane buttons, which bloom while frozen); sits inside the field so it
+    // never touches the original top chrome (the two generals / scores / clock) nor the deploy tray below
     S.aib.frost = h('div.aib-frost', { 'data-testid': 'aib-frost' }, h('div.aib-frost-tag.stroke', T('aib.frozen')));
-    S.root.appendChild(S.aib.frost);
-    // the bottom command rail: three lane buttons + the STOP button + the Commands dots
+    S.box.appendChild(S.aib.frost);
+    // the slim command rail along the bottom of the field: three lane buttons + the STOP button + the Commands dots
     S.aib.laneB = {};
     var laneBtn = function (l) {
       var win = h('i.aib-lane-win'), od = h('b.aib-lane-od', h('i')), doc = h('span.aib-lane-doc');
       var b = h('button.aib-lane', { type: 'button', 'data-lane': l, 'data-testid': 'aib-lane-' + l,
-        onclick: function () { aibLaneTap(l); } }, h('span.aib-lane-top', h('span.aib-lane-nm', aibLaneLabel(l)), doc), h('span.aib-lane-wrap', win), od);
+        onClick: function () { aibLaneTap(l); } }, h('span.aib-lane-top', h('span.aib-lane-nm', aibLaneLabel(l)), doc), h('span.aib-lane-wrap', win), od);
       S.aib.laneB[l] = { el: b, win: win, od: od, doc: doc };
       return b;
     };
     S.aib.toks = h('div.aib-toks', { 'data-testid': 'aib-toks' });
-    S.aib.stop = h('button.aib-stop', { type: 'button', 'data-testid': 'aib-stop', onclick: function () { aibFreeze(!S.aib.frozen); } },
+    S.aib.stop = h('button.aib-stop', { type: 'button', 'data-testid': 'aib-stop', onClick: function () { aibFreeze(!S.aib.frozen); } },
       h('b.aib-stop-l'), S.aib.toks);
     S.aib.rail = h('div.aib-rail', { 'data-testid': 'aib-rail' }, laneBtn('L'), h('div.aib-mid', S.aib.stop), laneBtn('R'));
     // centre lane sits above the STOP so the three lanes read L / C / R; place C as a slim button over the mid
     S.aib.laneC = (function () { var b = laneBtn('C'); b.classList.add('aib-lane-c'); return b; })();
     S.aib.rail.insertBefore(S.aib.laneC, S.aib.rail.children[1]);
-    S.root.appendChild(S.aib.rail);
-    // the verb radial (hidden; blooms above a tapped lane)
+    S.box.appendChild(S.aib.rail);
+    // the verb radial (hidden; blooms compactly above the tapped lane button — JS sets its left; never covers the field)
     S.aib.radial = h('div.aib-radial', { 'data-testid': 'aib-radial', hidden: true });
     AIB_VERBS.forEach(function (v) {
       S.aib.radial.appendChild(h('button.aib-rv', { type: 'button', 'data-verb': v, 'data-testid': 'aib-rv-' + v,
-        onclick: function () { aibVerb(S.aib.lane, v); } }, h('span.aib-rv-l', aibVerbLabel(v)), h('i.aib-rv-c', aibCostTxt(v))));
+        onClick: function () { aibVerb(S.aib.lane, v); } }, h('span.aib-rv-l', aibVerbLabel(v)), h('i.aib-rv-c', aibCostTxt(v))));
     });
-    S.root.appendChild(S.aib.radial);
+    S.box.appendChild(S.aib.radial);
   }
   function aibCostTxt(v) { var c = AIBX().costOf(v); return c > 0 ? String(c) : T('aib.free'); }
   function aibLaneTap(l) {
@@ -6319,6 +6318,13 @@
     S.aib.rail.classList.add('aib-open');
     Object.keys(S.aib.laneB).forEach(function (k) { S.aib.laneB[k].el.classList.toggle('aib-sel', k === l); });
     S.aib.radial.setAttribute('data-lane', l);
+    // anchor the radial over the tapped lane button (centre on its x, clamped inside the field) so it never spans the board
+    try {
+      var bb = S.aib.laneB[l].el.getBoundingClientRect(), xb = S.box.getBoundingClientRect();
+      var bw = xb.width || 1, half = ((S.aib.radial.offsetWidth || bw * 0.8) / 2) + 6, cx = (bb.left + bb.width / 2) - xb.left;
+      cx = Math.max(half, Math.min(bw - half, cx));
+      S.aib.radial.style.left = cx + 'px';
+    } catch (e) { S.aib.radial.style.left = '50%'; }
     sound('tap'); haptic(6);
   }
   function aibCloseRadial() { if (S.aib) { S.aib.radial.hidden = true; S.aib.lane = null; S.aib.rail.classList.remove('aib-open'); Object.keys(S.aib.laneB).forEach(function (k) { S.aib.laneB[k].el.classList.remove('aib-sel'); }); } }
@@ -6373,11 +6379,6 @@
   function aibRender() {
     if (!S || !S.aib) return;
     var A = AIBX();
-    // the two base-HP bars
-    [[S.aib.hpMe, ME], [S.aib.hpFoe, FOE]].forEach(function (p) {
-      var hp = A.structHp(S.rs, p[1]), mx = A.structHpMax(S.rs, p[1]) || 1, fr = Math.max(0, Math.min(1, hp / mx));
-      p[0].f.style.width = (fr * 100).toFixed(1) + '%'; p[0].f.classList.toggle('aib-low', fr < 0.34); p[0].n.textContent = Math.round(hp);
-    });
     // the lane buttons: current doctrine + live win%
     ['L', 'C', 'R'].forEach(function (l) {
       var B = S.aib.laneB[l]; if (!B) return;
