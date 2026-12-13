@@ -375,6 +375,11 @@
     // V2 squad cards: figures per buy (real time). «Пехота ×2» = 2 foot for PRICE_ELIXIR.foot 2 (the per-figure ladder, half the
     // taps); BC.treasure.shop rows carry it as .n; the caps bound a squad (at least one figure)
     SQUAD: { foot: 2 },
+    // owner V10 set5 «деплой таким же количеством как первичный»: a player's (hand-deploy, held) reinforcement wave lands the SAME
+    // count per type as the initial lineup — foot ×5, archer ×4, horse ×3, arquebusier ×2 (the troops the player maneuvers; the
+    // cannon stays single, its gunners attach to one piece). The wave's cost scales with its size (per-figure rate preserved —
+    // bigger, less-frequent clumps, balance-neutral). The AI (not held) keeps the squad-sized economy (SQUAD), so sims are unchanged.
+    WAVE: { foot: 5, archer: 4, horse: 3, grenadier: 2 },
     BONUS:   [0, 0, 5, 8, 10, 12, 13, 14, 15, 16, 17, 17, 18, 19, 19, 20, 20],
     // ADDENDUM 22: home = d20 bonus of a defender within homeR of its own standing General (real time only: the spawn zone holds)
     // homeFallen (design21 §3): the home bonus that survives the own General's fall (about half of home; 0 = none)

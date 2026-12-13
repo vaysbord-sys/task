@@ -441,3 +441,47 @@ test('V9 sim (12 veteran mirrors): clean, ~1 reinforcement per 6–8 s per side,
   assert.ok(r.v9.merges > 0, 'groups formed');
   assert.ok(r.v9.areaCaptures > 0, 'villages / rice fields change hands');
 });
+
+// owner V10 set5 «деплой таким же количеством как первичный»: a HELD hand-deploy side (the BASH BATTLE player) reinforces a WHOLE
+// wave per tap — the same count per type as the initial lineup (TREASURE_V8.WAVE: foot ×5, archer ×4, horse ×3, arquebusier ×2),
+// at the clamped wave cost (per-figure rate preserved, then capped at the resource cap so the card can always fill). The AI side
+// (not held) and the AI-v-AI sims keep the squad-sized economy, so the golden replay is untouched.
+test('V9 player wave: a held hand-deploy side deploys a full lineup-sized wave; the AI / sims keep squadN', () => {
+  withV9(() => {
+    const rs = fresh(1, { rt: true, v9: true, human: ['p1', 'p2'], ai: { p1: null, p2: null }, hold: ['p1'], handDeploy: true });
+    assert.equal(TR.v9on(rs), true);
+    // the held player's wave sizes mirror the lineup; the cannon stays single (its gunners attach to one piece)
+    assert.deepEqual([TR.waveN(rs, 'p1', 'foot'), TR.waveN(rs, 'p1', 'archer'), TR.waveN(rs, 'p1', 'horse'), TR.waveN(rs, 'p1', 'grenadier')], [5, 4, 3, 2], 'held player wave = lineup count');
+    assert.equal(TR.waveN(rs, 'p1', 'cannon'), 1, 'cannon stays single');
+    // the AI side in the SAME match keeps the squad economy (foot ×2, the rest ×1)
+    assert.equal(TR.waveN(rs, 'p2', 'foot'), TR.squadN(rs, 'foot'), 'non-held side keeps squadN');
+    assert.equal(TR.waveN(rs, 'p2', 'archer'), 1, 'non-held archer = 1');
+    // the wave cost preserves the per-figure rate, clamped to the resource cap (archer 3×4 = 12 → capped at ELIXIR.cap 10)
+    assert.deepEqual(TR.waveCost(rs, 'p1', 'foot'), { res: 'elixir', n: 5 }, 'foot wave 2×5/2 = 5 elixir');
+    assert.deepEqual(TR.waveCost(rs, 'p1', 'horse'), { res: 'elixir', n: 9 }, 'horse wave 3×3 = 9 elixir');
+    assert.deepEqual(TR.waveCost(rs, 'p1', 'archer'), { res: 'elixir', n: Math.min(12, X.ELIXIR.cap) }, 'archer wave capped at the elixir cap');
+    assert.deepEqual(TR.waveCost(rs, 'p2', 'foot'), TR.costOf('foot'), 'non-held side pays the base cost');
+    // deploy a full wave end to end (free the field first so the 18-unit cap does not clamp it): 4 archers land for the full 10 elixir
+    rs.units = rs.units.filter(u => u.side !== 'p1' || !TR.mobile(u));
+    rs.elixir.p1 = X.ELIXIR.cap;
+    const archers0 = rs.units.filter(u => u.side === 'p1' && u.type === 'archer').length, e0 = rs.elixir.p1;
+    assert.equal(TR.check(rs, { kind: 'reinforce', side: 'p1', type: 'archer' }), null, 'a full elixir bar can afford the capped archer wave');
+    ok(rs, { kind: 'reinforce', side: 'p1', type: 'archer' });
+    assert.equal(rs.units.filter(u => u.side === 'p1' && u.type === 'archer').length - archers0, 4, 'a whole 4-archer wave lands');
+    assert.equal(Math.round((e0 - rs.elixir.p1) * 10) / 10, 10, 'the deduction equals the capped wave cost (not the base 3)');
+    // the gate blocks an unaffordable wave: 4 elixir cannot buy a 5-foot wave
+    rs.elixir.p1 = 4;
+    assert.equal(TR.check(rs, { kind: 'reinforce', side: 'p1', type: 'foot' }), 'elixir', 'a half-full bar cannot deploy a full foot wave');
+  });
+});
+
+test('V9 golden safety: an AI-v-AI match (no held side) keeps waveN === squadN for every type', () => {
+  withV9(() => {
+    const rs = fresh(7, { rt: true, v9: true, human: [], ai: { p1: 'veteran', p2: 'veteran' } });
+    ['foot', 'archer', 'horse', 'grenadier', 'cannon', 'shield'].forEach(t => {
+      assert.equal(TR.waveN(rs, 'p1', t), TR.squadN(rs, t), 'p1 ' + t + ' wave = squadN (no held side)');
+      assert.equal(TR.waveN(rs, 'p2', t), TR.squadN(rs, t), 'p2 ' + t + ' wave = squadN');
+      assert.deepEqual(TR.waveCost(rs, 'p1', t), TR.costOf(t), 'cost unchanged for ' + t);
+    });
+  });
+});

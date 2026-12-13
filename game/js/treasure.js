@@ -1603,6 +1603,19 @@
   }
   /** figures per buy of a type (TREASURE_V8.SQUAD, real time only; 1 otherwise) */
   function squadN(rs, type) { var Q = K().SQUAD; return rs && rs.rt && Q && Q[type] > 1 ? Q[type] : 1; }
+  /** figures a reinforcement WAVE of `type` lands: for a HELD side (the hand-deploy player) the full lineup count (TREASURE_V8.WAVE);
+   *  for everyone else (the AI, and the AI-v-AI sims) it falls back to the squad size — so only the player's waves grow, sims hold */
+  function waveN(rs, side, type) { var W = K().WAVE; return (rs && rs.rt && holdSide(rs, side) && W && W[type] > squadN(rs, type)) ? (W[type] | 0) : squadN(rs, type); }
+  /** the cost of one WAVE of `type` for `side`: the base COST scaled by waveN / squadN (figures-per-resource preserved — a bigger
+   *  player wave costs proportionally more and charges proportionally slower), then CLAMPED to the resource cap so the card can
+   *  always fill (e.g. 4 archers would be 12 elixir but the bar caps at 10 — the wave is reachable at a near-full bar). null if no COST. */
+  function waveCost(rs, side, type) {
+    var c = costOf(type); if (!c) return null;
+    var base = squadN(rs, type), wn = waveN(rs, side, type);
+    if (wn <= base) return c;
+    var n = Math.round(c.n * wn / base), cap = Math.floor(resCap(c.res));
+    return { res: c.res, n: Math.min(n, Math.max(c.n, cap)) };
+  }
   /** how many more own figures of `type` the caps allow (CAPS.type[type], CAPS.units over mobile figures) */
   function squadRoom(rs, side, type) {
     var X = K(), mine = unitsOf(rs, side), CT = X.CAPS.type, r = X.CAPS.units - mine.filter(mobile).length;
@@ -3818,7 +3831,14 @@
   /** buy `type` for `side` at `pay` ({ res, n }; default its COST) and set it on its spawn cell — a squad type (SQUAD) brings
    *  its other figures on the nearest free cells, a cannon its gunner; null when the zone is full (nothing paid) */
   function spawnUnit(rs, side, type, out, pay) {
-    var c = pay || costOf(type), p = c ? nearestDrop(rs, side, null, spawnBase(rs, side, type)) : null;
+    // owner V10 set5: a HELD side's wave lands waveN figures (the lineup count) and pays the clamped wave cost (waveCost — the same
+    // value the card gate uses, so the deduction never disagrees with it); the AI / sims keep squadN at the base cost (waveN ===
+    // squadN → c unchanged). The gold-extra path (c0.extra) is an AI-only mechanic and is never rescaled.
+    var wn = waveN(rs, side, type), base = squadN(rs, type);
+    var c0 = pay || costOf(type);
+    var c = c0;
+    if (c0 && !c0.extra && wn > base) { var wc = waveCost(rs, side, type); if (wc && wc.res === c0.res) c = wc; }
+    var p = c ? nearestDrop(rs, side, null, spawnBase(rs, side, type)) : null;
     if (!p) return null;
     var X = K(), st = rs.stats[side];
     setBal(rs, side, c.res, Math.max(0, bal(rs, side, c.res) - c.n));
@@ -3848,7 +3868,7 @@
       return u;
     };
     var u = mk(p), ids = [u.id];
-    for (var si = 1, room = squadRoom(rs, side, type); si < squadN(rs, type) && room > 0; si++, room--) {
+    for (var si = 1, room = squadRoom(rs, side, type); si < wn && room > 0; si++, room--) {
       var c2 = nearestFree(rs, side, p);
       if (!c2) break;
       ids.push(mk(c2).id);
@@ -3873,7 +3893,7 @@
     var rate = incomeRate(rs, side), nexts = {};
     RES.forEach(function (r) { nexts[r] = queueOf(rs, side, r); });
     TYPES.forEach(function (t) {
-      var c = costOf(t);
+      var c = waveCost(rs, side, t);                               // held player: the scaled wave cost, so the ring targets a full wave
       if (!c) return;
       var have = bal(rs, side, c.res), on = autoOn(rs, side, t), why = !on ? 'off' : capWhy(rs, side, t), nx = nexts[c.res];
       // a type waiting behind another of its resource counts that one's price first
@@ -3933,7 +3953,7 @@
     if (SIDES.indexOf(input.side) < 0) return 'unknown';
     if (TYPES.indexOf(input.type) < 0) return 'input';
     if (!v9on(rs) || rs.phase === 'deploy') return 'phase';
-    var c = costOf(input.type);
+    var c = waveCost(rs, input.side, input.type);                  // the FULL wave cost (held player: scaled; else base)
     if (!c) return 'input';
     var cap = capWhy(rs, input.side, input.type);
     if (cap) return cap;                                            // 'cap' / 'zone' — the field / zone is full
@@ -4448,7 +4468,7 @@
     paceOf: function (rs, id) { var u = typeof id === 'string' ? unit(rs, id) : id; return u ? paceOf(rs, u) : 0; },
     holding: function (u) { return holding(u); }, LANE_FORT: LANE_FORT,
     // design21 §2.2 flank layer + §3 shared code
-    squadN: squadN, FLANK_CMDS: FLANK_CMDS, helpLane: helpLane, flankOf: flankOf, flankUnits: flankUnits, flankPower: flankPower, captureOf: captureOf, flankOn: flankOn,
+    squadN: squadN, waveN: waveN, waveCost: waveCost, FLANK_CMDS: FLANK_CMDS, helpLane: helpLane, flankOf: flankOf, flankUnits: flankUnits, flankPower: flankPower, captureOf: captureOf, flankOn: flankOn,
     flankAction: function (rs, id) { var u = typeof id === 'string' ? unit(rs, id) : id; return u && rs.flank ? flankAction(rs, u) : null; },
     moraleOn: moraleOn,
     // ADDENDUM 27 STAGE B: the Ставка, the towers, overtime
