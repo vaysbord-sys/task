@@ -2036,12 +2036,14 @@
    *  cheap pass (two rings expand, a hot flash fades, dust flies). size = px (default 64). */
   function blastRing(size) {
     var s = num(size, 64), cx = 32, cy = 32, gid = uid('br');
-    var inner = '<defs><radialGradient id="' + gid + '"><stop offset="0" stop-color="#FFF3C4" stop-opacity=".92"/><stop offset=".5" stop-color="#FFC14D" stop-opacity=".5"/><stop offset="1" stop-color="#FF8A3C" stop-opacity="0"/></radialGradient></defs>' +
+    // owner: read as a transparent EXPLOSION, not a solid capture-ring — a hot fireball core + flung debris, with the shock-rings
+    // faint and thin so they're a see-through wave, never two hard circles.
+    var inner = '<defs><radialGradient id="' + gid + '"><stop offset="0" stop-color="#FFF7D6" stop-opacity=".95"/><stop offset=".32" stop-color="#FFD15A" stop-opacity=".66"/><stop offset=".66" stop-color="#FF8A3C" stop-opacity=".28"/><stop offset="1" stop-color="#FF6A2A" stop-opacity="0"/></radialGradient></defs>' +
       '<g class="tr8-blast-in">' +
-      '<circle cx="' + cx + '" cy="' + cy + '" r="26" fill="none" stroke="#FFE39A" stroke-width="4" opacity=".9" class="tr8-blast-ring"/>' +
-      '<circle cx="' + cx + '" cy="' + cy + '" r="17" fill="none" stroke="#FFB24D" stroke-width="3" opacity=".7" class="tr8-blast-ring2"/>' +
-      '<circle cx="' + cx + '" cy="' + cy + '" r="13" fill="url(#' + gid + ')" class="tr8-blast-flash"/>' +
-      '<g fill="#8C6A46" class="tr8-blast-debris"><circle cx="10" cy="20" r="2"/><circle cx="52" cy="22" r="1.8"/><circle cx="30" cy="8" r="1.6"/><circle cx="46" cy="48" r="1.6"/><circle cx="16" cy="46" r="1.4"/></g>' +
+      '<circle cx="' + cx + '" cy="' + cy + '" r="26" fill="none" stroke="#FFE39A" stroke-width="1.6" opacity=".28" class="tr8-blast-ring"/>' +
+      '<circle cx="' + cx + '" cy="' + cy + '" r="17" fill="none" stroke="#FFB24D" stroke-width="1.4" opacity=".2" class="tr8-blast-ring2"/>' +
+      '<circle cx="' + cx + '" cy="' + cy + '" r="19" fill="url(#' + gid + ')" class="tr8-blast-flash"/>' +
+      '<g fill="#8C6A46" fill-opacity=".8" class="tr8-blast-debris"><circle cx="9" cy="19" r="2.2"/><circle cx="53" cy="22" r="2"/><circle cx="30" cy="6" r="1.8"/><circle cx="47" cy="49" r="1.8"/><circle cx="15" cy="47" r="1.6"/><circle cx="38" cy="15" r="1.4"/><circle cx="22" cy="51" r="1.4"/></g>' +
       '</g>';
     return svg(s, s, '0 0 64 64', 'tr8-svg tr8-blast', inner, ' aria-hidden="true"');
   }

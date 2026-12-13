@@ -2598,7 +2598,7 @@
     freeze: { maxHoldMs: 9000, cooldownMs: 1000 },                           // how long one freeze may hold, and the gap before the next
     recon: { cost: 1, revealMs: 7000 },                                      // a frozen tap lifts a lane's forest fog for a while
     cost: { attack: 1, hold: 0, storm: 2, bombard: 1, capture: 1, help: 2, retreat: 0, recon: 1 },   // Command cost per verb
-    opening: { L: 'attack', C: 'hold', R: 'attack' },                        // the three lanes' standing orders at the gong
+    opening: { L: 'attack', C: 'attack', R: 'attack' },                      // all three lanes march at the gong (symmetric — so a per-lane order visibly changes ONLY that lane, never a privileged-lane illusion)
     comeback: { behindFrac: 0.35, tokenMul: 1.6 },                           // trailing in total base-HP by > behindFrac → tokens regen ×mul
     // the ladder: three named enemy generals, each only a { tier, flank, gold } the engine + AI already accept (no knob injection)
     generals: [

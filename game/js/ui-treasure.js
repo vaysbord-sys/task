@@ -1016,10 +1016,12 @@
         h('span.tr-tile-max', { 'aria-hidden': 'true', 'data-testid': 'tr-max-' + t }, T('tr.max')));   // design21 V2: at its cap
       tile.querySelector('.tr-tile-pic').innerHTML = buyTileHtml(t, null, false);
       if (S.v9) buildSpawnCard(tile, t);                                // V9: cost · progress ring to the next spawn · on / paused
-      tile.addEventListener('pointerdown', function (e) { if (!S || S.v9) return; tileDown(e, t); });   // owner V10 set5: reinforcements auto-deploy — no drag on the live cards
+      // owner: DRAG a ready live card onto the field to PLACE the wave where you drop it; a plain TAP still deploys at the remembered spawn.
+      tile.addEventListener('pointerdown', function (e) { if (!S) return; if (S.v9) { if (S.rs.cfg && S.rs.cfg.handDeploy) liveDown9(e, t); return; } tileDown(e, t); });
       tile.addEventListener('click', function (e) {
         e.preventDefault();
-        if (S && S.v9) { cardTap9(t); return; }                          // V9: a tap pauses / resumes this type's reinforcements
+        if (S && S.v9) { if (S.liveDrag9 && S.liveDrag9.moved) return; cardTap9(t); return; }   // V9: a tap deploys / pauses; a drag that already placed the wave swallows its click
+
         if (!S || (S.tileDrag && (S.tileDrag.moved || S.tileDrag.held))) return;
         tapTile(t);
       });
@@ -6367,6 +6369,8 @@
     TR().apply(S.rs, inp);
     S.aib.tokens -= cost; S.aib.cmd[l] = verb;
     sound('dust'); haptic(10);
+    // unmistakable per-segment confirmation: name the commanded flank + order (pinned to the top bar, never over the map)
+    try { toast(T('aib.lane.' + l) + ' — ' + aibVerbLabel(verb)); } catch (e) { /* toast */ }
     S.ds = TR().clone(S.rs); renderPlan(); renderFlankField(); aibRender();
     return true;
   }

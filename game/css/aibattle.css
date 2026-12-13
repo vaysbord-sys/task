@@ -123,6 +123,9 @@
    sit in a slim strip JUST UNDER the top bar — up by the generals / kings — never a third of the way down the field. ---- */
 .tr8.aib > .tr-coach, .tr8.aib > .tr-banner { top: calc(var(--tr-top, 58px) + 3px) !important; max-width: calc(100% - 20px) !important; }
 
+/* owner: the fight dice sit BELOW the figures who fight (figures use depthZ ≥ 10) — the duel reads as the characters, dice behind them */
+.tr8.aib .tr-fdie { z-index: 9; }
+
 @media (prefers-reduced-motion: reduce) {
   .tr8.aib .aib-lane, .tr8.aib .aib-stop, .tr8.aib .aib-radial:not([hidden]), .tr8.aib .aib-band, .tr8.aib .aib-lane-od > i { transition: none; animation: none; }
 }
