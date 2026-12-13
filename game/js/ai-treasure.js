@@ -203,7 +203,7 @@
   }
 
   // ---------------------------------------------------------------- the plan
-  function plan(rs, side, level) {
+  function plan(rs, side, level, opts) {
     level = lvl(level);
     var R = BC.rng, A = AI();
     var out = [];
@@ -234,8 +234,9 @@
       out.push(inp);
       return true;
     }
-    // 0. design21 §2.5: the flank commands (decided every FLANK.ai.every[level] ms)
-    var flk = TR().flankOn && TR().flankOn(sim);
+    // 0. design21 §2.5: the flank commands (decided every FLANK.ai.every[level] ms). AI BATTLE passes { noFlank: true } for the
+    //    player's own army — the lanes stay the player's standing orders and the AI brain never overwrites them (it still buys / aims / storms).
+    var flk = TR().flankOn && TR().flankOn(sim) && !(opts && opts.noFlank);
     // a retreat rolls parting strikes on the clone (with a dummy dice seed): no personal order for the units of a retreating lane
     var retreatIds = {};
     if (flk) flankPlan(sim, side, level).forEach(function (f) {

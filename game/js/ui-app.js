@@ -449,8 +449,8 @@
   /* the pre-match GAME MODE — Classic (turn by turn, every move by hand), Auto Battle («Автобитва», V5 real time: js/rt.js
      + js/ui-rt.js; both armies act at once, the player plays cards and gives orders) or Siege («Осада», V6: js/siege.js +
      js/ui-siege.js; V7: turns of one deploy from a visible reserve + one move, strike down the King). Quick vs AI only. */
-  var PLAYS = ['classic', 'auto', 'siege', 'treasure'];             // V8 «Сокровища»: js/treasure.js + js/ui-treasure.js (turn-based field)
-  var PLAY_ICON = { classic: '♟', auto: '⚡', siege: '♜', treasure: '💰' };
+  var PLAYS = ['classic', 'auto', 'siege', 'treasure', 'aibattle'];             // V8 «Сокровища»: js/treasure.js + js/ui-treasure.js (turn-based field); AI BATTLE: the command-freeze duel (js/aibattle.js), same engine + screen
+  var PLAY_ICON = { classic: '♟', auto: '⚡', siege: '♜', treasure: '💰', aibattle: '◈' };
   function normPlay(v) { return PLAYS.indexOf(v) >= 0 ? v : 'classic'; }
   /* ===== V5:field — where a V3-rule fight plays: on the board (two d20 over the squares, the default) or in the battle window
      (the cinematic, unchanged). Auto Battle always fights on the board. ===== */
@@ -605,7 +605,7 @@
   }
 
   // ================================================================== router
-  var ROUTES = ['hub', 'match', 'results', 'army', 'campaign', 'settings', 'howto', 'tutorial', 'games', 'rt', 'siege', 'treasure'];
+  var ROUTES = ['hub', 'match', 'results', 'army', 'campaign', 'settings', 'howto', 'tutorial', 'games', 'rt', 'siege', 'treasure', 'aibattle'];
   var current = null, currentName = null, routeParams = {};
   function parseHash() {
     var h0 = (win().location && win().location.hash || '').replace(/^#\/?/, '').split('?')[0];
@@ -654,10 +654,12 @@
     if (name === 'rt' && !(routeParams.rt && routeParams.rt.rs && !routeParams.rt.rs.over)) { name = 'hub'; currentName = 'hub'; appEl.className = 'app route-hub'; }   // V5: a real-time match is never saved
     if (name === 'siege' && !(routeParams.siege && routeParams.siege.rs && !routeParams.siege.rs.over)) { name = 'hub'; currentName = 'hub'; appEl.className = 'app route-hub'; }   // V6: a Siege match is never saved either
     if (name === 'treasure' && !(routeParams.treasure && routeParams.treasure.rs && !routeParams.treasure.rs.over)) { name = 'hub'; currentName = 'hub'; appEl.className = 'app route-hub'; }   // V8: nor a Treasure match
+    if (name === 'aibattle' && !(routeParams.aibattle && routeParams.aibattle.rs && !routeParams.aibattle.rs.over)) { name = 'hub'; currentName = 'hub'; appEl.className = 'app route-hub'; }   // AI BATTLE is never saved either
     var mod = name === 'campaign' ? (BC.uiCampaign && BC.uiCampaign.mount ? BC.uiCampaign : null)
             : name === 'rt' ? (BC.rtui && BC.rtui.screen ? BC.rtui.screen : null)
             : name === 'siege' ? (BC.siegeui && BC.siegeui.screen ? BC.siegeui.screen : null)
             : name === 'treasure' ? (BC.treasureui && BC.treasureui.screen ? BC.treasureui.screen : null)
+            : name === 'aibattle' ? (BC.treasureui && BC.treasureui.screen ? BC.treasureui.screen : null)
             : name === 'games' ? (BC.hub && BC.hub.screen ? BC.hub.screen : null)
             : (BC.screens && BC.screens[name]);
     if (!mod) { mod = BC.screens.hub; currentName = 'hub'; appEl.className = 'app route-hub'; }
@@ -801,6 +803,9 @@
     var treasurePlay = kind === 'quick' && !hot && tier === 'v4' && normPlay(settings.play) === 'treasure';   // V8 «Сокровища»: Quick vs AI only
     if (treasurePlay && BC.treasure && BC.treasureui) { M.startTreasure({ army: army, rival: rival, opponent: opts.opponent && opts.opponent !== 'hotseat' ? opts.opponent : 'veteran', seed: seed }); return; }
     if (treasurePlay) console.warn('treasure: js/treasure.js is not loaded, a Classic match starts instead');
+    var aiBattlePlay = kind === 'quick' && !hot && tier === 'v4' && normPlay(settings.play) === 'aibattle';   // AI BATTLE: the command-freeze duel (Quick vs AI only)
+    if (aiBattlePlay && BC.aibattle && BC.treasure && BC.treasureui) { M.startAiBattle({ army: army, rival: rival, opponent: opts.opponent && opts.opponent !== 'hotseat' ? opts.opponent : 'veteran', seed: seed }); return; }
+    if (aiBattlePlay) console.warn('aibattle: js/aibattle.js is not loaded, a Classic match starts instead');
     var first = E().coinFlip(seed);
     // V2 (docs/V2-mechanics.md §6): the Kings' roll decides who moves first, so the player always holds p1 (the bottom)
     var humanSide = hot || first === 0 || mech === 'v2' || mech === 'v3' || mech === 'v4' ? 'p1' : 'p2', aiSide = humanSide === 'p1' ? 'p2' : 'p1';
@@ -902,6 +907,23 @@
     var meta = { kind: 'quick', opponent: lvl, army: o.army, rival: o.rival, humanSide: 'p1', treasure: true, startedAt: Date.now() };
     if (!progress.treasurePlayed) { progress.treasurePlayed = true; saveProgress(); }   // the «НОВОЕ» ribbon goes after the first match
     go('treasure', { rs: rs, meta: meta });
+    return rs;
+  };
+  /** AI BATTLE (js/aibattle.js + the Treasure engine/screen): the command-freeze duel. Both armies auto-fight on the real-time
+   *  engine; the player owns only the three lane doctrines + a scarce purse of Commands + the freeze. The chosen opponent tier
+   *  picks the named general (rookie→Рекрут, veteran→Десятник, warlord→Темник). No hold, no hand-deploy — the player's army
+   *  auto-advances and auto-reinforces. Reuses M.finishTreasure for the results (meta carries treasure + aib). */
+  M.startAiBattle = function (o) {
+    o = o || {};
+    if (M.state && !M.state.over && !M.prelude) M.save();
+    M._aiToken++; M.unpause && M.unpause();
+    M.state = null; M.prelude = null; M.busy = false; M._playing = false;
+    var lvl = ['rookie', 'veteran', 'warlord'].indexOf(o.opponent) >= 0 ? o.opponent : 'veteran';
+    var byTier = { rookie: 'rekrut', veteran: 'desatnik', warlord: 'temnik' };
+    var general = BC.aibattle.generalById(byTier[lvl] || 'desatnik');
+    var rs = BC.treasure.create(BC.aibattle.cfgFor(general, o.army, o.rival, o.seed >>> 0));
+    var meta = { kind: 'quick', opponent: lvl, army: o.army, rival: o.rival, humanSide: 'p1', treasure: true, aib: true, general: general.id, startedAt: Date.now() };
+    go('aibattle', { rs: rs, meta: meta });
     return rs;
   };
   /** the end of a Treasure match: progress, the V6 barracks record (squad leaders + the General, §12), then the shared results
@@ -2178,7 +2200,7 @@
     if (hasDOM && document.querySelector('.menu-layer:not(.out)')) return null;
     var inMatch = ['match', 'lesson', 'campaign', 'mission'].indexOf(ctx.kind) >= 0 && !!M.state;
     var inRT = ctx.kind === 'rt';                 // V5b: the real-time screen's ☰ (its driver pauses while any sheet is open)
-    if (ctx.kind === 'siege' || ctx.kind === 'treasure') inRT = true;        // V6 «Осада»: the same panel (Resume + «Выйти из боя»), its own how-to sheet
+    if (ctx.kind === 'siege' || ctx.kind === 'treasure' || ctx.kind === 'aibattle') inRT = true;        // V6 «Осада»: the same panel (Resume + «Выйти из боя»), its own how-to sheet; AI BATTLE rides the Treasure screen
     if (inMatch) M.pause();
     var s = sheet({ cls: 'menu-layer', panel: false, testid: 'menu-panel', onLang: fill, onClose: function () { if (inMatch) M.unpause(); if (ctx.onClose) ctx.onClose(); } });
     s.body.classList.add('menu-sheet');

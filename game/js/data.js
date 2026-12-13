@@ -2585,7 +2585,27 @@
     return CRIES[id] ? CRIES[id].voice : null;
   }
 
+  /** AI BATTLE (the «command-freeze» mode, js/aibattle.js + js/ui-aibattle.js): a duel where you never move a unit — both armies
+   *  auto-fight on the pure real-time engine and you command three lanes + a scarce purse of Commands, freezing time to read the
+   *  odds and give an order. These are the mode's own knobs; the battlefield economy is stock V9 (no TREASURE_V8 override). */
+  const AIB = {
+    clockMs: 180000,          // a 3:00 match (snappier than BASH BATTLE's 5:00); the UI drives timeUp as usual
+    playerLevel: 'warlord',   // the player's own army runs the strongest micro brain (plan … { noFlank: true })
+    tokens: { start: 3, cap: 6, regenMs: 22000, trailingRegenMs: 14000 },   // the Commands purse; regen is faster when you trail
+    freeze: { maxHoldMs: 9000, cooldownMs: 1000 },                           // how long one freeze may hold, and the gap before the next
+    recon: { cost: 1, revealMs: 7000 },                                      // a frozen tap lifts a lane's forest fog for a while
+    cost: { attack: 1, hold: 0, storm: 2, bombard: 1, capture: 1, help: 2, retreat: 0, recon: 1 },   // Command cost per verb
+    opening: { L: 'attack', C: 'hold', R: 'attack' },                        // the three lanes' standing orders at the gong
+    comeback: { behindFrac: 0.35, tokenMul: 1.6 },                           // trailing in total base-HP by > behindFrac → tokens regen ×mul
+    // the ladder: three named enemy generals, each only a { tier, flank, gold } the engine + AI already accept (no knob injection)
+    generals: [
+      { id: 'rekrut', tier: 'rookie', flank: 'player', gold: 'extra' },
+      { id: 'desatnik', tier: 'veteran', flank: null, gold: 'cannon' },
+      { id: 'temnik', tier: 'warlord', flank: null, gold: 'cannon' }
+    ]
+  };
   return { data: {
+    AIB,
     CLASSES, MOD_CLAMP, BANDS, STAR_CAP, FATE_CAP, FATE_BONUS, SPIRIT_CAP, HAND_SIZE, DECK_SIZE, SUPPORT_CLAMP, LEVEL_EDGE_CLAMP,
     TIERS, BOARDS, ARMIES, FIELD_NAMES, CHARACTERS, CARDS, COMMANDERS, TRAITS, RENOWN, CHRONICLE, HINTS, LESSONS, lessonCfg, tutorialFor, CODEX, ROSTER, rosterSlot, rosterFor, slotsFor, pieceInfo,
     MATERIAL, DUEL_PRIZE, MATCH_MS, ROUND_CAP_V3, COMBAT4, COMBAT_V2, COMBAT_M3, COMBAT_M4, RT_V5, RT_CARDS, RT_CARD_IDS, RT_DECKS, rtDeck, rtLineup, SIEGE_V6, siegeLineup, TREASURE_V8, treasureLineup, SKILLS_V2, LINES_V2, ELIXIR, POWER_MOD, SPECIAL_MOD, PERKS, SP_FX4, SPECIALS, specialFor, SUPER_TYPES, SUPER_VFX, HERO_SUPER, superFor, ARMY_IDS, CRIES, CRY_CLASS, voiceFor,

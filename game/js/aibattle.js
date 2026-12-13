@@ -1,0 +1,103 @@
+/* TIMURAJI · Battle Chess — aibattle.js (BC.aibattle): the PURE brain/config layer of the «AI BATTLE» mode (the command-freeze
+ * duel). The battlefield is the real-time Treasure engine (js/treasure.js) verbatim; this module only:
+ *   - builds the match cfg (cfgFor): a real-time V9 match with NO held / hand-deploy side, so the player's own army auto-fights;
+ *   - gives the player's army the strongest micro brain MINUS the flanks (planMe → BC.ai.treasure.plan(…, { noFlank:true })), so
+ *     the three lane doctrines stay the PLAYER'S standing orders and nothing overwrites them;
+ *   - the three opening lane orders (openingFlanks);
+ *   - the Commands purse maths (costOf / structHp / behind / regenMs) and the named-general ladder (GENERALS).
+ * No DOM, no Math.random, no Date.now (every helper reads rs / the AIB knobs), so the whole mode is deterministic and testable.
+ * Knobs: BC.data.AIB (js/data.js). The UI surface lives behind S.meta.aib in js/ui-treasure.js + js/ui-aibattle.js. */
+(function (root, factory) {
+  var api = factory(root.BC || (typeof require === 'function' ? requireAll() : {}));
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.BC = Object.assign(root.BC || {}, api);
+  function requireAll() {
+    var bc = {};
+    ['./util.js', './rng.js', './data.js', './treasure.js', './ai-treasure.js'].forEach(function (p) { try { Object.assign(bc, require(p)); } catch (e) { /* optional */ } });
+    return bc;
+  }
+})(typeof self !== 'undefined' ? self : this, function (BC) {
+  'use strict';
+  function AIB() { return (BC.data && BC.data.AIB) || {}; }
+  function TR() { return BC.treasure; }
+  function AI() { return (BC.ai && BC.ai.treasure) || BC.aitreasure; }   // browser: BC.ai.treasure; node/tests: the ai-treasure module export
+  var SIDES = ['p1', 'p2'], ME = 'p1', FOE = 'p2';
+  var LANES = ['L', 'C', 'R'];
+
+  /** the named general by id (or the first rung), from the AIB.generals ladder */
+  function generals() { return AIB().generals || []; }
+  function generalById(id) { var G = generals(); for (var i = 0; i < G.length; i++) if (G[i].id === id) return G[i]; return G[0] || { id: 'desatnik', tier: 'veteran', flank: null, gold: 'cannon' }; }
+  /** the general's difficulty tier, clamped to the three the engine knows */
+  function tierOf(general) { var t = general && general.tier; return ['rookie', 'veteran', 'warlord'].indexOf(t) >= 0 ? t : 'veteran'; }
+
+  /** the match cfg for an AI BATTLE: a real-time V9 duel with NO held / hand-deploy side (both armies auto-fight), the enemy on
+   *  the chosen general's tier, the lineup auto-placed (deployPhase false). The player commands only the lanes + the freeze. */
+  function cfgFor(general, army, rival, seed) {
+    return {
+      seed: (seed >>> 0),
+      armies: { p1: army, p2: rival },
+      ai: { p1: null, p2: tierOf(general) },     // the engine drives only the foe's brain; the UI drives the player's (planMe)
+      human: [ME],                               // p1 is the human's side, but NOT held and NOT hand-deploy → it auto-advances + auto-reinforces
+      deployPhase: false                         // straight into battle; both lineups are auto-placed
+    };
+  }
+
+  /** the three opening lane orders (AIB.opening) as flank inputs for the player's side — applied once at mount */
+  function openingFlanks() {
+    var op = AIB().opening || { L: 'attack', C: 'hold', R: 'attack' };
+    return LANES.map(function (l) { return { kind: 'flank', side: ME, lane: l, cmd: op[l] || 'hold' }; });
+  }
+
+  /** the player's army thinks like the strongest brain EXCEPT the flanks (the player owns those): returns the input list to apply.
+   *  Any stray flank input is dropped defensively so a lane order can never be overwritten by the brain. */
+  function planMe(rs) {
+    var A = AI();
+    if (!A || !A.plan || !rs || rs.over) return [];
+    var inp = [];
+    try { inp = A.plan(rs, ME, AIB().playerLevel || 'warlord', { noFlank: true }) || []; } catch (e) { inp = []; }
+    return inp.filter(function (x) { return x && x.kind !== 'flank'; });
+  }
+
+  // ---- the Commands purse (pure UI economy; not engine state) ------------------------------------------------------------
+  /** the Command cost of a verb (AIB.cost), default 1 */
+  function costOf(verb) { var c = AIB().cost || {}; return c[verb] != null ? c[verb] : 1; }
+  /** a side's total base-HP: its Ставка + both cannon towers (destroyed = 0). The read the comeback band and the HP bars use. */
+  function structHp(rs, side) {
+    var c = rs && rs.structs && rs.structs[side];
+    if (!c) return 0;
+    return ['hq', 'L', 'R'].reduce(function (n, k) { var s = c[k]; return n + (s && !s.down ? Math.max(0, s.hp) : 0); }, 0);
+  }
+  function structHpMax(rs, side) {
+    var c = rs && rs.structs && rs.structs[side];
+    if (!c) return 0;
+    return ['hq', 'L', 'R'].reduce(function (n, k) { var s = c[k]; return n + (s ? Math.max(0, s.hpMax || s.hp || 0) : 0); }, 0);
+  }
+  /** is the player trailing in total base-HP by more than AIB.comeback.behindFrac? (the comeback band inverts the snowball) */
+  function behind(rs) {
+    var cb = AIB().comeback || {}, mine = structHp(rs, ME), foe = structHp(rs, FOE);
+    if (foe <= 0) return false;
+    return (foe - mine) / foe > (cb.behindFrac != null ? cb.behindFrac : 0.35);
+  }
+  /** how long one Command takes to regen right now (ms): the base rate, the trailing rate while behind, ×comeback.tokenMul when
+   *  the player is behind by more than the band. Smaller = faster. */
+  function regenMs(rs) {
+    var tk = AIB().tokens || {}, cb = AIB().comeback || {};
+    var ms = behind(rs) ? (tk.trailingRegenMs || tk.regenMs || 22000) : (tk.regenMs || 22000);
+    if (behind(rs) && cb.tokenMul > 0) ms = ms / cb.tokenMul;
+    return Math.max(2000, Math.round(ms));
+  }
+  function tokenCap() { var tk = AIB().tokens || {}; return tk.cap != null ? tk.cap : 6; }
+  function tokenStart() { var tk = AIB().tokens || {}; return tk.start != null ? tk.start : 3; }
+
+  /** the match's win reason passthrough: 'hq' = a Ставка was breached (a victory / defeat), else the engine's own reason */
+  function winReason(rs) { return rs && rs.over && rs.over.reason ? rs.over.reason : null; }
+
+  var API = {
+    cfgFor: cfgFor, openingFlanks: openingFlanks, planMe: planMe,
+    generals: generals, generalById: generalById, tierOf: tierOf,
+    costOf: costOf, structHp: structHp, structHpMax: structHpMax, behind: behind, regenMs: regenMs,
+    tokenCap: tokenCap, tokenStart: tokenStart, winReason: winReason, ME: ME, FOE: FOE, LANES: LANES
+  };
+  if (!BC.aibattle) BC.aibattle = API;
+  return { aibattle: API };
+});

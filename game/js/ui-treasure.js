@@ -38,6 +38,8 @@
   function LIFE() { return BC.trlife || (typeof global !== 'undefined' && global.BC && global.BC.trlife) || null; }   // ADDENDUM 27 C (js/ui-treasure-life.js)
   function h() { return BC.ui.h.apply(null, arguments); }
   function K() { return (BC.data && BC.data.TREASURE_V8) || {}; }
+  function AIBX() { return BC.aibattle || null; }                    // the AI BATTLE brain/config layer (js/aibattle.js)
+  function AIBD() { return (BC.data && BC.data.AIB) || {}; }         // the AI BATTLE knobs
   var UI0 = { tokenPx: { foot: 40, archer: 41, grenadier: 44, horse: 46, cart: 78, cannon: 56, gunner: 38, general: 48, gate: 56, sack: 34, wreck: 70, debris: 34 }, hitPx: 48, dragPx: 8, dblMs: 320,
     holdMs: 220, pull: [20, 110], aimRange: [100, 666], aimDeg: 70, snap: 50, marchMs: 1100, aiMaxMs: 2600, idleHintMs: 6000, idleEveryMs: 9000,
     fightMs: 2300, buyHoldMs: 450, bubblesPerSideTurn: 1,
@@ -455,6 +457,7 @@
     S.tickT = setInterval(tick, UIK().tickMs);
     if (S.tickT && S.tickT.unref) S.tickT.unref();
     if (rs.phase === 'deploy') startDeploy(); else startLive();
+    if (S.meta.aib) aibMount();                                       // AI BATTLE: the command-freeze layer (lanes + Commands + STOP)
     // ADDENDUM 25b: voice commands (js/voice.js) — the mic button on the field; a spoken order goes through act() like a drag
     if (BC.voice && BC.voice.attach) try { BC.voice.attach({ rs: function () { return S && S.rs; }, side: ME, apply: act, toast: toast, lang: lang, root: S.root, box: S.box, stage: S.stage, micHost: S.micSlot, onFlank: onFlank,
       // ADDENDUM 28: a deploy order (dep) also runs in the deployment («лучника на левый») and places through depPlaceAt
@@ -465,7 +468,8 @@
       dropGroup: function (t, x, y) { if (!S) return null; if (S.phase === 'deploy') return dropGroup9(t, { x: x, y: y });
         var r = act({ kind: 'dropGroup', type: t, x: x, y: y }); if (r && r.ok !== false) { S.spawn9[t] = { x: x, y: y }; try { renderSpawnMarks9(); } catch (e) { /* marks */ } } return r; } }); } catch (e) { /* voice */ }
     var hs = hints();
-    if (!hs.treasureHowto2) { hs.treasureHowto2 = true; hs.treasureHowto = true; saveP(); howto(true); }
+    if (S.meta && S.meta.aib) { firstWords(); }                       // AI BATTLE has its own coach (aibMount) — never the BASH BATTLE how-to
+    else if (!hs.treasureHowto2) { hs.treasureHowto2 = true; hs.treasureHowto = true; saveP(); howto(true); }
     else firstWords();
   };
   screen.unmount = function () {
@@ -776,6 +780,7 @@
     var rs = S.rs;
     if (S.phase === 'deploy') return;                                  // ADDENDUM 21: no deployment time limit
     if (S.phase !== 'live') return;
+    if (S.aib && S.aib.frozen) return;                                 // AI BATTLE: the COMMAND FREEZE halts time — the engine and the clock stop; resume is bit-exact
     if (rs.over) { endMatch(); return; }                               // over from outside the tick (a surrender, a time-up input)
     // ADDENDUM 27 B: an overtime runs on the ENGINE's clock (rs.ot.endT); the engine starts the next one / ends the match itself
     if (rs.ot) {
@@ -2164,6 +2169,7 @@
     if (!S) return;
     try { A().firstGesture && A().firstGesture(); } catch (x) { /* audio */ }
     S.lastInput = now(); idleArm();
+    if (S.aib) { if (S.aib.fieldTap) S.aib.fieldTap(local(e)); return; }   // AI BATTLE: the field itself is non-interactive — commands come from the lane rail / STOP (a frozen field tap scouts a lane)
     if (S.phase === 'deploy') { depDown(e); return; }
     if (S.phase === 'reveal') return;
     if (S.phase !== 'live') { skip(); return; }
@@ -4305,6 +4311,9 @@
         if (L.ai >= every) { L.ai = 0; L.aiN++; evs = evs.concat(ENG.ai()); }
       }
     }
+    // AI BATTLE: the player's own army runs the strongest micro brain MINUS the flanks (the lanes stay the player's orders), on the
+    // same think cadence as the foe; and the Commands purse regens in battle time.
+    if (S.aib && !S.rs.over) { evs = evs.concat(aibThinkMe(dt)); aibRegen(dt); }
     if (evs.length) rtEvents(evs);
     try { funTick(); } catch (x) { /* liveliness */ }               // ADDENDUM 27 C: the standoff / General-in-danger remarks
     try { clumpWatch9(); } catch (x) { /* clump */ }                // ADDENDUM 30 §1: warn when our own figures blob under a gun / mortar
@@ -4322,6 +4331,7 @@
     if (S.rs.units.some(function (u) { return u.side === ME && u.order; }) || S.preview || S.planL.innerHTML) renderPlan();
     if (chrome) { renderTop(); renderCmd(); renderWins(); renderFlankField(); if (S.v9) { renderAreas9(); renderSpawnMarks9(); } }
     else renderElixir();
+    if (S.aib && S.aib.render) try { S.aib.render(); } catch (e) { /* aib overlay */ }   // AI BATTLE: the lane rail, odds, HP bars, token dots
   }
   /** the events of a tick, played as they arrive. A shot's or a fight's losses wait for the ball to land / the dice to settle (the
       figure stays on the field until then), so a K.O. never comes before its cause. */
@@ -6243,7 +6253,153 @@
     return endBox(P);
   }
 
-  return { treasureui: { screen: screen, howto: howto, buySheet: function (t) { return buySheet(t); }, _: { fit: fit, toStage: toStage, fromStage: fromStage, aimMap: aimMap,
+  /* ================================================================ AI BATTLE (the command-freeze mode)
+     A thin surface on top of this very screen, all behind S.aib. You never move a figure: both armies auto-fight (the engine
+     micro + aibThinkMe for your side), you own three lane doctrines and a scarce purse of Commands, and you tap STOP to FREEZE
+     time (advance() returns while S.aib.frozen), read the odds, and give an order. State: S.aib = { frozen, tokens, tokF (regen
+     accumulator, battle ms), think (ME-think accumulator, battle ms), lane (the open radial's lane) }. */
+  var AIB_VERBS = ['attack', 'hold', 'storm', 'bombard'];            // the four primary lane doctrines (secondary verbs deferred)
+  function aibVerbLabel(v) { return T('aib.verb.' + v); }
+  function aibLaneLabel(l) { return T('aib.lane.' + l); }
+  function aibMount() {
+    var A = AIBX(); if (!A || !S) return;
+    S.aib = { frozen: false, tokens: A.tokenStart(), tokF: 0, think: 0, lane: null, freezeAt: 0, cmd: { L: null, C: null, R: null } };
+    S.clk.match = AIBD().clockMs || 180000;                          // the 3:00 duel clock
+    document.documentElement.classList.add('aib-on'); S.root.classList.add('aib');
+    A.openingFlanks().forEach(function (f) { if (!TR().check(S.rs, f)) { TR().apply(S.rs, f); S.aib.cmd[f.lane] = f.cmd; } });
+    aibBuild();
+    S.aib.render = aibRender; S.aib.fieldTap = function () { /* field inert; intel comes from the freeze odds */ };
+    aibRender(); renderChip();
+    try { showCoach(T('aib.coach'), 'aib', '', 5200); } catch (e) { /* coach */ }
+  }
+  function aibBuild() {
+    // the two base-HP bars (enemy HQ on top, yours below), over the field top
+    var bar = function (side, cls) {
+      var f = h('i.aib-hp-f'), n = h('b.aib-hp-n');
+      var b = h('div.aib-hp.' + cls, { 'data-testid': 'aib-hp-' + side }, h('span.aib-hp-l', T(side === ME ? 'aib.hpMe' : 'aib.hpFoe')), h('span.aib-hp-bar', f), n);
+      return { el: b, f: f, n: n };
+    };
+    S.aib.hpFoe = bar(FOE, 'foe'); S.aib.hpMe = bar(ME, 'me');
+    S.aib.bars = h('div.aib-bars', { 'aria-hidden': 'true' }, S.aib.hpFoe.el, S.aib.hpMe.el);
+    S.root.appendChild(S.aib.bars);
+    // the frozen dimmer (just a veil; the odds live on the lane buttons, which bloom big while frozen)
+    S.aib.frost = h('div.aib-frost', { 'data-testid': 'aib-frost' }, h('div.aib-frost-tag.stroke', T('aib.frozen')));
+    S.root.appendChild(S.aib.frost);
+    // the bottom command rail: three lane buttons + the STOP button + the Commands dots
+    S.aib.laneB = {};
+    var laneBtn = function (l) {
+      var win = h('i.aib-lane-win'), od = h('b.aib-lane-od', h('i')), doc = h('span.aib-lane-doc');
+      var b = h('button.aib-lane', { type: 'button', 'data-lane': l, 'data-testid': 'aib-lane-' + l,
+        onclick: function () { aibLaneTap(l); } }, h('span.aib-lane-top', h('span.aib-lane-nm', aibLaneLabel(l)), doc), h('span.aib-lane-wrap', win), od);
+      S.aib.laneB[l] = { el: b, win: win, od: od, doc: doc };
+      return b;
+    };
+    S.aib.toks = h('div.aib-toks', { 'data-testid': 'aib-toks' });
+    S.aib.stop = h('button.aib-stop', { type: 'button', 'data-testid': 'aib-stop', onclick: function () { aibFreeze(!S.aib.frozen); } },
+      h('b.aib-stop-l'), S.aib.toks);
+    S.aib.rail = h('div.aib-rail', { 'data-testid': 'aib-rail' }, laneBtn('L'), h('div.aib-mid', S.aib.stop), laneBtn('R'));
+    // centre lane sits above the STOP so the three lanes read L / C / R; place C as a slim button over the mid
+    S.aib.laneC = (function () { var b = laneBtn('C'); b.classList.add('aib-lane-c'); return b; })();
+    S.aib.rail.insertBefore(S.aib.laneC, S.aib.rail.children[1]);
+    S.root.appendChild(S.aib.rail);
+    // the verb radial (hidden; blooms above a tapped lane)
+    S.aib.radial = h('div.aib-radial', { 'data-testid': 'aib-radial', hidden: true });
+    AIB_VERBS.forEach(function (v) {
+      S.aib.radial.appendChild(h('button.aib-rv', { type: 'button', 'data-verb': v, 'data-testid': 'aib-rv-' + v,
+        onclick: function () { aibVerb(S.aib.lane, v); } }, h('span.aib-rv-l', aibVerbLabel(v)), h('i.aib-rv-c', aibCostTxt(v))));
+    });
+    S.root.appendChild(S.aib.radial);
+  }
+  function aibCostTxt(v) { var c = AIBX().costOf(v); return c > 0 ? String(c) : T('aib.free'); }
+  function aibLaneTap(l) {
+    if (!S || !S.aib || S.rs.over) return;
+    if (S.aib.lane === l && !S.aib.radial.hidden) { aibCloseRadial(); return; }
+    S.aib.lane = l;
+    S.aib.radial.hidden = false;
+    S.aib.rail.classList.add('aib-open');
+    Object.keys(S.aib.laneB).forEach(function (k) { S.aib.laneB[k].el.classList.toggle('aib-sel', k === l); });
+    S.aib.radial.setAttribute('data-lane', l);
+    sound('tap'); haptic(6);
+  }
+  function aibCloseRadial() { if (S.aib) { S.aib.radial.hidden = true; S.aib.lane = null; S.aib.rail.classList.remove('aib-open'); Object.keys(S.aib.laneB).forEach(function (k) { S.aib.laneB[k].el.classList.remove('aib-sel'); }); } }
+  function aibVerb(l, v) { if (l) aibCommand(l, v); aibCloseRadial(); }
+  /** issue a lane order: spend its Commands (if any), apply the flank input */
+  function aibCommand(l, verb) {
+    if (!S || !S.aib || S.rs.over) return false;
+    var cost = AIBX().costOf(verb);
+    if (cost > S.aib.tokens) { toast(T('aib.noCmd')); sound('miss'); haptic(5); return false; }
+    var inp = { kind: 'flank', side: ME, lane: l, cmd: verb };
+    if (TR().check(S.rs, inp)) { sound('miss'); haptic(5); return false; }   // the engine refused (e.g. nothing to storm yet)
+    TR().apply(S.rs, inp);
+    S.aib.tokens -= cost; S.aib.cmd[l] = verb;
+    sound('dust'); haptic(10);
+    S.ds = TR().clone(S.rs); renderPlan(); renderFlankField(); aibRender();
+    return true;
+  }
+  function aibFreeze(on) {
+    if (!S || !S.aib || S.rs.over) return;
+    on = !!on;
+    if (on === S.aib.frozen) return;
+    S.aib.frozen = on;
+    S.root.classList.toggle('aib-frozen', on);
+    if (on) { S.aib.freezeAt = now(); sound('banner'); haptic(14);
+      var hold = (AIBD().freeze || {}).maxHoldMs || 9000;
+      S.aib.freezeT = setTimeout(function () { if (S && S.aib && S.aib.frozen) aibFreeze(false); }, hold);
+    } else { if (S.aib.freezeT) clearTimeout(S.aib.freezeT); S.aib.freezeT = 0; S.tickLast = clockNow(); sound('tap'); haptic(8); }
+    aibRender();
+  }
+  /** the player's army thinks (buys / aim, never flanks) on the engine's think cadence, in battle time; returns its events */
+  function aibThinkMe(dt) {
+    var A = AIBX(); if (!A || !S.live) return [];
+    var L = S.live, every = ENG.thinkMs(), out = [];
+    S.aib.think += dt;
+    if (S.aib.think >= every) {
+      S.aib.think = 0;
+      A.planMe(S.rs).forEach(function (inp) { var x = Object.assign({ side: ME }, inp); if (x.kind !== 'fire' && !TR().check(S.rs, x)) { try { out = out.concat(TR().apply(S.rs, x) || []); } catch (e) { /* skip */ } } });
+    }
+    return out;
+  }
+  /** the Commands purse refills over battle time, faster while you trail in base-HP (the comeback band) */
+  function aibRegen(dt) {
+    var A = AIBX(); if (!S.aib || S.aib.tokens >= A.tokenCap()) { if (S.aib) S.aib.tokF = 0; return; }
+    S.aib.tokF += dt;
+    var need = A.regenMs(S.rs);
+    if (S.aib.tokF >= need) { S.aib.tokF -= need; S.aib.tokens = Math.min(A.tokenCap(), S.aib.tokens + 1); if (S.aib.render) aibRender(); }
+  }
+  function aibOdds(l) {
+    var fp = flankPower(S.rs, ME, l), own = fp.own || 0, foe = fp.foe || 0, tot = own + foe;
+    return tot > 0 ? own / tot : (own > 0 ? 1 : 0.5);
+  }
+  function aibRender() {
+    if (!S || !S.aib) return;
+    var A = AIBX();
+    // the two base-HP bars
+    [[S.aib.hpMe, ME], [S.aib.hpFoe, FOE]].forEach(function (p) {
+      var hp = A.structHp(S.rs, p[1]), mx = A.structHpMax(S.rs, p[1]) || 1, fr = Math.max(0, Math.min(1, hp / mx));
+      p[0].f.style.width = (fr * 100).toFixed(1) + '%'; p[0].f.classList.toggle('aib-low', fr < 0.34); p[0].n.textContent = Math.round(hp);
+    });
+    // the lane buttons: current doctrine + live win%
+    ['L', 'C', 'R'].forEach(function (l) {
+      var B = S.aib.laneB[l]; if (!B) return;
+      var od = aibOdds(l), pct = Math.round(Math.max(5, Math.min(95, od * 100)));
+      B.win.textContent = pct + '%'; B.win.classList.toggle('aib-win-up', od >= 0.5); B.win.classList.toggle('aib-win-dn', od < 0.5);
+      if (B.od.firstChild) B.od.firstChild.style.width = pct + '%';
+      B.doc.textContent = S.aib.cmd[l] ? aibVerbLabel(S.aib.cmd[l]) : '';
+      B.el.setAttribute('data-doc', S.aib.cmd[l] || '');
+    });
+    // the Commands dots
+    var cap = A.tokenCap(); if (S.aib.toks.children.length !== cap) { S.aib.toks.innerHTML = ''; for (var i = 0; i < cap; i++) S.aib.toks.appendChild(h('i.aib-tok')); }
+    for (var j = 0; j < cap; j++) S.aib.toks.children[j].classList.toggle('aib-on', j < S.aib.tokens);
+    S.aib.stop.classList.toggle('aib-frz', S.aib.frozen);
+    var sl = S.aib.stop.querySelector('.aib-stop-l'); if (sl) sl.textContent = T(S.aib.frozen ? 'aib.resume' : 'aib.freeze');
+    S.root.classList.toggle('aib-behind', A.behind(S.rs));
+  }
+
+  return { treasureui: { screen: screen, howto: howto, buySheet: function (t) { return buySheet(t); }, aib: {
+    mount: function () { return aibMount(); }, freeze: function (on) { return aibFreeze(on); }, command: function (l, v) { return aibCommand(l, v); },
+    laneTap: function (l) { return aibLaneTap(l); }, verb: function (l, v) { return aibVerb(l, v); }, odds: function (l) { return S ? aibOdds(l) : null; },
+    think: function (dt) { return aibThinkMe(dt); }, regen: function (dt) { return aibRegen(dt); }, state: function () { return S ? S.aib : null; }, render: function () { return aibRender(); } },
+    _: { fit: fit, toStage: toStage, fromStage: fromStage, aimMap: aimMap,
     snapTarget: snapTarget, homeOut: homeOut, freeSpots: freeSpots, vbox: vbox, HOME: HOME, scales: scales, liveP: liveP, nearestWing: nearestWing, wingIds: wingIds, typeCounts: typeCounts, inContact: inContact, tokenOpts: tokenOpts, hpMax: hpMax,
     fightView: fightView, quipFor: quipFor, shopRows: shopRows, resultState: resultState, densify: densify, clsOfSlot: clsOfSlot, slotType: slotType, dispId: dispId, icon: icon,
     TYPES: TYPES, SHOP: SHOP, SHOP9: SHOP9, shopTypes: shopTypes, lanesOf9: lanesOf9, WINGS: WINGS, UIK: UIK, dropsSvg: dropsSvg,

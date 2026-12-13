@@ -1,0 +1,109 @@
+/* TIMURAJI · AI BATTLE — ui layer over BC.treasureui.
+ * You never move a unit. Freeze time, read lane odds, spend a Command on a lane.
+ * Mobile-first portrait (390x844). Every tap target >=56px. 16px side gutters.
+ * Scoped to .tr8.aib / html.aib-on so BASH BATTLE is never touched. */
+
+/* the manual shop tray is replaced by the lane command rail — keep it built (renderCmd needs its nodes) but hidden */
+.tr8.aib .tr-cmd { display: none !important; }
+
+/* ---- base-HP bars (top) ---- */
+.tr8.aib .aib-bars {
+  position: absolute; left: 0; right: 0; top: 0; z-index: 42;
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 8px 16px 6px; pointer-events: none;
+  background: linear-gradient(180deg, rgba(8,10,16,.82), rgba(8,10,16,0));
+}
+.tr8.aib .aib-hp { display: flex; align-items: center; gap: 8px; font: 600 12px/1.1 system-ui, sans-serif; }
+.tr8.aib .aib-hp-l { flex: 0 0 auto; min-width: 84px; letter-spacing: .02em; opacity: .9; }
+.tr8.aib .aib-hp.foe .aib-hp-l { color: #ffb4a8; }
+.tr8.aib .aib-hp.me  .aib-hp-l { color: #a8d8ff; }
+.tr8.aib .aib-hp-bar { position: relative; flex: 1 1 auto; height: 10px; border-radius: 6px; overflow: hidden; background: rgba(255,255,255,.12); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+.tr8.aib .aib-hp-f { position: absolute; inset: 0; width: 100%; transform-origin: left center; transition: transform .35s cubic-bezier(.4,0,.2,1); border-radius: 6px; }
+.tr8.aib .aib-hp.foe .aib-hp-f { background: linear-gradient(90deg, #d7533f, #ff8a6e); }
+.tr8.aib .aib-hp.me  .aib-hp-f { background: linear-gradient(90deg, #3f7fd7, #6ec0ff); }
+.tr8.aib .aib-hp-f.aib-low { background: linear-gradient(90deg, #b11, #f44) !important; animation: aibPulse 1s ease-in-out infinite; }
+.tr8.aib .aib-hp-n { flex: 0 0 auto; min-width: 38px; text-align: right; font-variant-numeric: tabular-nums; opacity: .85; }
+@keyframes aibPulse { 0%,100% { filter: brightness(1); } 50% { filter: brightness(1.4); } }
+
+/* ---- freeze dimmer ---- */
+.tr8.aib .aib-frost {
+  position: absolute; inset: 0; z-index: 40; pointer-events: none;
+  background: radial-gradient(130% 90% at 50% 40%, rgba(90,140,220,0), rgba(20,40,80,.42));
+  opacity: 0; transition: opacity .22s ease; backdrop-filter: saturate(.7) brightness(.82);
+}
+.tr8.aib.aib-frozen .aib-frost { opacity: 1; }
+.tr8.aib .aib-frost-tag {
+  position: absolute; left: 50%; top: 58px; transform: translateX(-50%);
+  font: 700 13px/1 system-ui, sans-serif; letter-spacing: .14em; text-transform: uppercase;
+  color: #cfe6ff; padding: 6px 14px; border-radius: 999px;
+  background: rgba(20,40,80,.6); box-shadow: inset 0 0 0 1px rgba(150,190,255,.35);
+  opacity: 0; transition: opacity .2s ease;
+}
+.tr8.aib.aib-frozen .aib-frost-tag { opacity: 1; }
+
+/* ---- bottom rail: lanes + STOP + tokens ---- */
+.tr8.aib .aib-rail {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 44;
+  display: flex; align-items: stretch; gap: 8px;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(0deg, rgba(8,10,16,.92), rgba(8,10,16,.55) 72%, rgba(8,10,16,0));
+}
+.tr8.aib .aib-lane {
+  position: relative; flex: 1 1 0; min-width: 0; min-height: 64px; border: 0; border-radius: 14px; overflow: hidden;
+  display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 2px;
+  padding: 8px 6px; color: #eaf1ff; text-align: center; cursor: pointer;
+  background: rgba(40,54,82,.72); box-shadow: inset 0 0 0 1px rgba(150,180,235,.22);
+  -webkit-tap-highlight-color: transparent; transition: transform .12s ease, background .15s ease;
+}
+.tr8.aib .aib-lane:active { transform: scale(.96); }
+.tr8.aib .aib-lane.aib-sel { background: rgba(62,110,180,.9); box-shadow: inset 0 0 0 2px #8fc0ff, 0 0 14px rgba(110,170,255,.4); }
+.tr8.aib .aib-lane-top { display: flex; align-items: baseline; justify-content: center; gap: 5px; min-width: 0; max-width: 100%; }
+.tr8.aib .aib-lane-nm { flex: 0 0 auto; font: 700 13px/1 system-ui, sans-serif; letter-spacing: .02em; }
+.tr8.aib .aib-lane-doc { flex: 0 1 auto; min-width: 0; font: 600 10px/1 system-ui, sans-serif; opacity: .72; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr8.aib .aib-lane-wrap { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 3px; }
+.tr8.aib .aib-lane-win { font: 800 15px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.tr8.aib .aib-win-up { color: #6edc8a; }
+.tr8.aib .aib-win-dn { color: #ff8a6e; }
+.tr8.aib .aib-lane-od { width: 40px; height: 4px; border-radius: 3px; overflow: hidden; background: rgba(255,120,100,.5); }
+.tr8.aib .aib-lane-od > i { display: block; height: 100%; background: #6ec0ff; transition: width .35s ease; }
+
+/* STOP / resume in the middle */
+.tr8.aib .aib-stop {
+  flex: 0 0 76px; min-height: 64px; border: 0; border-radius: 16px; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  color: #fff; font: 800 13px/1 system-ui, sans-serif; letter-spacing: .06em;
+  background: linear-gradient(180deg, #e8564a, #b7362c); box-shadow: 0 2px 0 #7e241d, 0 6px 16px rgba(230,80,70,.35);
+  -webkit-tap-highlight-color: transparent; transition: transform .1s ease;
+}
+.tr8.aib .aib-stop:active { transform: translateY(2px); box-shadow: 0 0 0 #7e241d, 0 3px 10px rgba(230,80,70,.3); }
+.tr8.aib .aib-stop.aib-frz { background: linear-gradient(180deg, #4f8ae6, #2d5db7); box-shadow: 0 2px 0 #1d3d7e, 0 6px 16px rgba(80,140,230,.4); }
+.tr8.aib .aib-stop-l { font-size: 12px; }
+
+.tr8.aib .aib-toks { position: absolute; left: 16px; right: 16px; bottom: calc(82px + env(safe-area-inset-bottom, 0px)); z-index: 44; display: flex; justify-content: center; gap: 6px; pointer-events: none; }
+.tr8.aib .aib-tok { width: 12px; height: 12px; border-radius: 50%; background: rgba(255,255,255,.18); box-shadow: inset 0 0 0 1px rgba(255,255,255,.3); transition: background .2s ease, transform .2s ease; }
+.tr8.aib .aib-tok.aib-on { background: radial-gradient(circle at 35% 30%, #ffe9a8, #f0b63c); box-shadow: 0 0 8px rgba(240,182,60,.7); transform: scale(1.1); }
+
+/* ---- verb radial (opens above tapped lane) ---- */
+.tr8.aib .aib-radial {
+  position: absolute; left: 0; right: 0; z-index: 46;
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  display: none; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 0 16px;
+}
+.tr8.aib .aib-radial.aib-open { display: flex; animation: aibRise .16s ease; }
+@keyframes aibRise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.tr8.aib .aib-rv {
+  flex: 1 1 40%; min-height: 56px; max-width: 46%; border: 0; border-radius: 14px; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  color: #0c1322; font: 800 15px/1 system-ui, sans-serif;
+  background: linear-gradient(180deg, #ffe9a8, #f3c969); box-shadow: 0 3px 10px rgba(0,0,0,.35);
+  -webkit-tap-highlight-color: transparent; transition: transform .1s ease;
+}
+.tr8.aib .aib-rv:active { transform: scale(.95); }
+.tr8.aib .aib-rv-c { font: 700 11px/1 system-ui, sans-serif; opacity: .72; }
+
+/* behind -> comeback hint on the player bar */
+.tr8.aib.aib-behind .aib-hp.me .aib-hp-l::after { content: ' ·'; color: #ffd36e; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tr8.aib .aib-hp-f, .tr8.aib .aib-lane, .tr8.aib .aib-stop, .tr8.aib .aib-radial.aib-open, .tr8.aib .aib-lane-od > i { transition: none; animation: none; }
+}
