@@ -1,7 +1,8 @@
 /* TIMURAJI · Battle Chess — aibattle.js (BC.aibattle): the PURE brain/config layer of the «AI BATTLE» mode (the command-freeze
  * duel). The battlefield is the real-time Treasure engine (js/treasure.js) verbatim; this module only:
- *   - builds the match cfg (cfgFor): a real-time V9 match where p1 is a HELD, HAND-DEPLOY player army (so the lane doctrines + a
- *     tap on a figure stick, and a ready card sends a wave) facing a named general's brain;
+ *   - builds the match cfg (cfgFor): a real-time V9 match where p1 is a FLANK-COMMANDED, HAND-DEPLOY player army (the lane
+ *     doctrines drive the figures through flankAction, a tap on a figure sticks, a ready card sends a wave; elixMul speeds it up)
+ *     facing a named general's brain;
  *   - the three opening lane orders (openingFlanks) and the Commands purse maths (costOf / structHp / behind / regenMs);
  *   - toughen(): the pre-battle structure-HP scale so the castles do not fall in the first rush;
  *   - the named-general ladder (GENERALS). planMe (the flank-free brain) is kept for reference/tests but the player now drives p1.
@@ -38,9 +39,11 @@
       armies: { p1: army, p2: rival },
       ai: { p1: null, p2: tierOf(general) },     // the engine drives only the foe's brain; the player commands p1 by hand
       human: [ME],                               // p1 is the human's side
-      hold: [ME],                                // owner V10 manual army: p1 never auto-advances — it follows the lane doctrines + the player's unit orders (so a tap on a figure sticks)
+      // NO `hold`: p1 is a flank-commanded side like the foe, so the lane doctrines (push / hold / retreat / attack / bombard)
+      // actually drive its figures through flankAction — a held side ignores them. A tap on a figure (u.order) still overrides.
       handDeploy: true,                          // the deploy cards: the player taps a ready card to send a wave (no auto-spawn)
-      deployPhase: false                         // but NO placement phase — both lineups are auto-placed, straight into battle
+      deployPhase: false,                        // but NO placement phase — both lineups are auto-placed, straight into battle
+      elixMul: AIB().elixMul > 0 ? AIB().elixMul : 1  // «динамичнее»: faster elixir trickle → reinforcement cards come ready several times faster
     };
   }
 

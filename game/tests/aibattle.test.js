@@ -26,15 +26,31 @@ test('AIB knobs are present and sane', () => {
   assert.ok(Array.isArray(k.generals) && k.generals.length === 3, 'three generals');
 });
 
-test('cfgFor builds a held, hand-deploy player match: p1 held + hand-deploy + human, p2 on the general tier', () => {
+test('cfgFor builds a flank-commanded, hand-deploy player match: p1 NOT held (flank-driven) + hand-deploy + human, p2 on the general tier', () => {
   const cfg = AIB.cfgFor(AIB.generalById('temnik'), ARMY, ARMY, 3);
   assert.equal(cfg.deployPhase, false, 'no deploy phase — lineups auto-place, straight into battle');
-  assert.deepEqual(cfg.hold, ['p1'], 'p1 is held: its lane orders stick, it never auto-advances off-order');
+  assert.ok(!cfg.hold, 'p1 is NOT held: the lane doctrines drive its figures through flankAction');
   assert.equal(cfg.handDeploy, true, 'p1 reinforces by hand from the deploy tray');
+  assert.ok(cfg.elixMul > 1, 'the elixir trickle is sped up for faster deploys');
   assert.deepEqual(cfg.human, ['p1']);
   assert.equal(cfg.ai.p1, null, 'the player drives p1, not the engine brain');
   assert.equal(cfg.ai.p2, 'warlord', 'temnik → warlord tier');
   assert.deepEqual(cfg.armies, { p1: ARMY, p2: ARMY });
+});
+
+test('a lane doctrine actually drives p1 figures: after a flank order, flankAction returns an action for a p1 unit', () => {
+  const rs = rtMatch(5);
+  assert.equal(TR.flankOn(rs), true, 'the flank layer is live for a non-held side');
+  // hold the centre, then storm it: the engine must accept both and flankAction must yield a (non-null) plan for a p1 figure
+  ['hold', 'storm'].forEach((cmd) => {
+    const inp = { kind: 'flank', side: 'p1', lane: 'C', cmd };
+    assert.equal(TR.check(rs, inp), null, 'engine accepts ' + cmd + ' on C');
+    TR.apply(rs, inp);
+  });
+  const mover = rs.units.find((u) => u.side === 'p1' && u.hp > 0 && (u.type === 'foot' || u.type === 'horse') && TR.laneOf(u.x) === 'C');
+  assert.ok(mover, 'a p1 melee figure stands on the centre lane');
+  const act = TR.flankAction(rs, mover);
+  assert.ok(act && act.kind, 'flankAction gives that figure a concrete action under the lane doctrine');
 });
 
 test('toughen scales both sides\' structs and the live islands by the multiplier (mul<=1 is a no-op)', () => {

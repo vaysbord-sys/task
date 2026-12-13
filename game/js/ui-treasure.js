@@ -4346,6 +4346,7 @@
     var tok = S.tok, delay = 0, killer = null;
     evs.forEach(function (e, i) {
       if (e) { try { liveFun(e); } catch (x) { /* liveliness */ } }  // ADDENDUM 27 C: comic moments, the standoff clock
+      if (e && S.aib && (e.t === 'areaCapture' || e.t === 'capture')) { try { aibCaptureFx(e); } catch (x) { /* aib capture fx */ } }   // AI BATTLE «ачивки»: reward + toast on a player capture
       if (e && S.v9 && V9_EV[e.t]) { try { event9(e); } catch (x) { console.warn('treasure v9 event', x); } return; }
       if (!e || RT_SKIP[e.t]) return;
       if (FL_EV[e.t]) { try { flankEvent(e); } catch (x) { console.warn('treasure flank event', x); } return; }
@@ -6284,7 +6285,11 @@
     // never touches the original top chrome (the two generals / scores / clock) nor the deploy tray below
     S.aib.frost = h('div.aib-frost', { 'data-testid': 'aib-frost' }, h('div.aib-frost-tag.stroke', T('aib.frozen')));
     S.box.appendChild(S.aib.frost);
-    // the slim command rail along the bottom of the field: three lane buttons + the STOP button + the Commands dots
+    // the flank highlight band: a soft vertical strip over the tapped lane's third of the field (minimalist; the figures on that
+    // flank also light up — see aibLaneTap). Hidden until a lane is tapped.
+    S.aib.band = h('div.aib-band', { 'aria-hidden': 'true', hidden: true });
+    S.box.appendChild(S.aib.band);
+    // the command rail along the bottom edge of the field: THREE equal lane buttons, each the width of its flank (L / C / R).
     S.aib.laneB = {};
     var laneBtn = function (l) {
       var win = h('i.aib-lane-win'), od = h('b.aib-lane-od', h('i')), doc = h('span.aib-lane-doc');
@@ -6293,21 +6298,30 @@
       S.aib.laneB[l] = { el: b, win: win, od: od, doc: doc };
       return b;
     };
-    S.aib.toks = h('div.aib-toks', { 'data-testid': 'aib-toks' });
-    S.aib.stop = h('button.aib-stop', { type: 'button', 'data-testid': 'aib-stop', onClick: function () { aibFreeze(!S.aib.frozen); } },
-      h('b.aib-stop-l'), S.aib.toks);
-    S.aib.rail = h('div.aib-rail', { 'data-testid': 'aib-rail' }, laneBtn('L'), h('div.aib-mid', S.aib.stop), laneBtn('R'));
-    // centre lane sits above the STOP so the three lanes read L / C / R; place C as a slim button over the mid
-    S.aib.laneC = (function () { var b = laneBtn('C'); b.classList.add('aib-lane-c'); return b; })();
-    S.aib.rail.insertBefore(S.aib.laneC, S.aib.rail.children[1]);
+    S.aib.rail = h('div.aib-rail', { 'data-testid': 'aib-rail' }, laneBtn('L'), laneBtn('C'), laneBtn('R'));
     S.box.appendChild(S.aib.rail);
-    // the verb radial (hidden; blooms compactly above the tapped lane button — JS sets its left; never covers the field)
+    // the STOP / resume button: a small round control at the FAR BOTTOM-RIGHT (~half a deploy-card), floating just above the rail
+    S.aib.toks = h('div.aib-toks', { 'data-testid': 'aib-toks' });
+    S.aib.stop = h('button.aib-stop', { type: 'button', 'data-testid': 'aib-stop', onClick: function () { aibFreeze(!S.aib.frozen); } }, h('b.aib-stop-l'));
+    S.box.appendChild(S.aib.toks); S.box.appendChild(S.aib.stop);
+    // the verb radial (hidden; blooms compactly above the tapped lane button — JS sets its left; never spans the board)
     S.aib.radial = h('div.aib-radial', { 'data-testid': 'aib-radial', hidden: true });
     AIB_VERBS.forEach(function (v) {
       S.aib.radial.appendChild(h('button.aib-rv', { type: 'button', 'data-verb': v, 'data-testid': 'aib-rv-' + v,
         onClick: function () { aibVerb(S.aib.lane, v); } }, h('span.aib-rv-l', aibVerbLabel(v)), h('i.aib-rv-c', aibCostTxt(v))));
     });
     S.box.appendChild(S.aib.radial);
+  }
+  /** light up (or clear) the figures standing on a flank — a minimalist ring under each; lane null clears all */
+  function aibLightFlank(lane) {
+    if (!S || !S.aib) return;
+    var lit = S.aib.lit || (S.aib.lit = {});
+    Object.keys(lit).forEach(function (id) { var d = S.dom[id]; if (d && d.el) d.el.classList.remove('aib-flanklit'); });
+    S.aib.lit = {};
+    if (!lane) return;
+    try {
+      AIBX(); flankUnitIds(S.rs, ME, lane).forEach(function (id) { var d = S.dom[id]; if (d && d.el) { d.el.classList.add('aib-flanklit'); S.aib.lit[id] = 1; } });
+    } catch (e) { /* highlight best-effort */ }
   }
   function aibCostTxt(v) { var c = AIBX().costOf(v); return c > 0 ? String(c) : T('aib.free'); }
   function aibLaneTap(l) {
@@ -6318,16 +6332,26 @@
     S.aib.rail.classList.add('aib-open');
     Object.keys(S.aib.laneB).forEach(function (k) { S.aib.laneB[k].el.classList.toggle('aib-sel', k === l); });
     S.aib.radial.setAttribute('data-lane', l);
-    // anchor the radial over the tapped lane button (centre on its x, clamped inside the field) so it never spans the board
     try {
-      var bb = S.aib.laneB[l].el.getBoundingClientRect(), xb = S.box.getBoundingClientRect();
-      var bw = xb.width || 1, half = ((S.aib.radial.offsetWidth || bw * 0.8) / 2) + 6, cx = (bb.left + bb.width / 2) - xb.left;
-      cx = Math.max(half, Math.min(bw - half, cx));
-      S.aib.radial.style.left = cx + 'px';
+      var bb = S.aib.laneB[l].el.getBoundingClientRect(), xb = S.box.getBoundingClientRect(), bw = xb.width || 1;
+      // the flank band spans the tapped lane button's width, up the field above the rail — a soft minimalist strip
+      S.aib.band.hidden = false;
+      S.aib.band.style.left = Math.round(bb.left - xb.left) + 'px';
+      S.aib.band.style.width = Math.round(bb.width) + 'px';
+      // anchor the radial over the tapped lane (centre on its x, clamped inside the field) so it never spans the board
+      var half = ((S.aib.radial.offsetWidth || bw * 0.8) / 2) + 6, cx = (bb.left + bb.width / 2) - xb.left;
+      S.aib.radial.style.left = Math.max(half, Math.min(bw - half, cx)) + 'px';
     } catch (e) { S.aib.radial.style.left = '50%'; }
+    aibLightFlank(l);                                                 // light up the figures standing on that flank
     sound('tap'); haptic(6);
   }
-  function aibCloseRadial() { if (S.aib) { S.aib.radial.hidden = true; S.aib.lane = null; S.aib.rail.classList.remove('aib-open'); Object.keys(S.aib.laneB).forEach(function (k) { S.aib.laneB[k].el.classList.remove('aib-sel'); }); } }
+  function aibCloseRadial() {
+    if (!S || !S.aib) return;
+    S.aib.radial.hidden = true; S.aib.lane = null; S.aib.rail.classList.remove('aib-open');
+    if (S.aib.band) S.aib.band.hidden = true;
+    Object.keys(S.aib.laneB).forEach(function (k) { S.aib.laneB[k].el.classList.remove('aib-sel'); });
+    aibLightFlank(null);
+  }
   function aibVerb(l, v) { if (l) aibCommand(l, v); aibCloseRadial(); }
   /** issue a lane order: spend its Commands (if any), apply the flank input */
   function aibCommand(l, verb) {
@@ -6375,6 +6399,24 @@
   function aibOdds(l) {
     var fp = flankPower(S.rs, ME, l), own = fp.own || 0, foe = fp.foe || 0, tot = own + foe;
     return tot > 0 ? own / tot : (own > 0 ? 1 : 0.5);
+  }
+  /** AI BATTLE «глубина захвата»: a one-off resource bonus the taker gets when it captures a village / rice field / fort / castle */
+  function aibReward(res, n) {
+    if (!S || !S.rs || !(n > 0)) return;
+    var K8 = (BC.data && BC.data.TREASURE_V8) || {};
+    if (res === 'elixir') { var ec = (K8.ELIXIR || {}).cap || 10; S.rs.elixir[ME] = Math.min(ec, (S.rs.elixir[ME] || 0) + n); }
+    else if (S.rs.res && S.rs.res[ME]) { var gc = ((K8.V9 || {}).res || {}).cap || 40; S.rs.res[ME][res] = Math.min(gc, (S.rs.res[ME][res] || 0) + n); }
+  }
+  /** on a PLAYER capture (village / rice / fort / castle), drop the bonus + a minimalist achievement toast — the «ачивки» depth */
+  function aibCaptureFx(e) {
+    if (!S || !S.aib || !e || e.side !== ME) return;
+    var key = e.t === 'areaCapture' ? e.kind : (e.t === 'capture' ? (e.island === 'big' ? 'castle' : 'fort') : null);
+    if (key !== 'village' && key !== 'rice' && key !== 'fort' && key !== 'castle') return;
+    var rw = (AIBD().reward || {})[key] || { res: 'gold', n: 0 };
+    if (rw.n > 0) aibReward(rw.res, rw.n);
+    try { toast(T('aib.cap.' + key) + (rw.n > 0 ? ' +' + rw.n + ' ' + T('aib.res.' + rw.res) : '')); } catch (x) { /* toast */ }
+    sound('banner'); haptic(12);
+    try { if (S.v9) { renderRes9(); renderElixir(); } aibRender(); } catch (x) { /* refresh */ }
   }
   function aibRender() {
     if (!S || !S.aib) return;

@@ -66,8 +66,8 @@ test('i18n-ui 3: no Russian value is left in English (only K.O., MVP, EN/RU and 
   const bad = [];
   Object.keys(I.DICT.ru).forEach(k => {
     const words = String(I.DICT.ru[k]).replace(/\{\w+\}/g, '').match(/[A-Za-z]{2,}/g) || [];
-    // BASH BATTLE and AI BATTLE are the owner's chosen brand names — kept Latin even in RU (explicit exceptions)
-    if (words.some(w => !/^(MVP|EN|RU|BASH|BATTLE|AI|[IVXLC]+)$/.test(w))) bad.push(k + ' = ' + I.DICT.ru[k]);
+    // BASH BATTLE and COMMANDER are the owner's chosen brand names — kept Latin even in RU (explicit exceptions)
+    if (words.some(w => !/^(MVP|EN|RU|BASH|BATTLE|COMMANDER|[IVXLC]+)$/.test(w))) bad.push(k + ' = ' + I.DICT.ru[k]);
   });
   assert.deepEqual(bad, []);
 });

@@ -439,7 +439,10 @@
       hold: cfg.hold ? cfg.hold.slice() : null,
       // owner V10 (set 5) «ручной деплой»: when true, the human sides (cfg.human) never auto-reinforce — elixir piles up and the
       // player taps a ready tray card to deploy a wave ({ kind: 'reinforce' }); the AI keeps auto-spawn. sims / tests omit it.
-      handDeploy: !!cfg.handDeploy };
+      handDeploy: !!cfg.handDeploy,
+      // AI BATTLE «динамичнее»: a multiplier on the passive elixir trickle (both sides) so reinforcement cards come ready several
+      // times faster and there are more clashes. Default 1 — sims / BASH BATTLE / the golden fixture omit it and are unchanged.
+      elixMul: cfg.elixMul > 0 ? +cfg.elixMul : 1 };
     var H = X.FIELD.h, campHp = hpMax('general');
     var rs = {
       v: 8, cfg: c, diceSeed: RNG().hash32(seed, 1, 0), aiSeed: RNG().hash32(seed, 2, 0), k: 0, round: 1, side: 'p1', ply: 0,
@@ -3704,7 +3707,7 @@
       ELIXIR.perSec fill) */
   function incomeParts(rs, side) {
     var I = (V9K() || {}).income || {}, B = I.base || {}, m = incomeMul(rs), P = { base: mkRes(), area: mkRes(), fort: mkRes() };
-    P.base.elixir = ((K().ELIXIR || {}).perSec || 0) * m;
+    P.base.elixir = ((K().ELIXIR || {}).perSec || 0) * m * ((rs.cfg && rs.cfg.elixMul) || 1);   // AI BATTLE scales the trickle (cfg.elixMul) for faster deploys
     P.base.gold = (B.gold || 0) * m;
     (rs.areas || []).forEach(function (a) {
       if (a.owner !== side) return;
