@@ -1207,6 +1207,21 @@
       '<circle cx="32" cy="3.4" r="1.9" fill="' + A.trim + '"/></g>';
   }
 
+  /** V13 COMMANDER: the General's guard on a sortie — up to 4 halberdiers (the culture's infantry cutout, smaller, each with a
+      drawn halberd: a pole, an axe blade and a spike) standing on both sides behind him. */
+  function guardRing(o, flip) {
+    var n = clamp(Math.round(num(o.guard, 0)), 0, 4), gc = rtCut('shield', cultureOf(o.army || o.culture));
+    var src = gc ? cut(gc) : unitArt({ type: 'foot', side: o.side, army: o.army, culture: o.culture, slot: 'G' });
+    var spots = [[13, GY - 5], [51, GY - 5], [6, GY + 1], [58, GY + 1]], s = '';
+    for (var i = 0; i < n; i++) {
+      var x = spots[i][0], y = spots[i][1], H = i < 2 ? 44 : 40, d = x < 32 ? -1 : 1, hx = x + d * 7, top = y - H - 6;
+      s += '<g class="tr-guard" opacity=".96">' + figImg(src, x, y, H, flip).s +
+        '<line x1="' + hx + '" y1="' + (y - 3) + '" x2="' + hx + '" y2="' + top + '" stroke="#5a3a1c" stroke-width="1.6" stroke-linecap="round"/>' +
+        '<path d="M' + hx + ' ' + (top + 2) + ' q' + (d * 7) + ' 2 ' + (d * 6) + ' 9 q' + (-d * 3) + ' -2 ' + (-d * 6) + ' -1 z" fill="#c9ced6" stroke="#59606a" stroke-width=".7"/>' +
+        '<path d="M' + hx + ' ' + (top - 5) + ' l1.4 5 h-2.8 z" fill="#c9ced6"/></g>';
+    }
+    return s;
+  }
   /** tokenInner(o) → { inner, type, side } — the drawing of one unit in the 64 × 64 box (shared by token / shopIcon / …) */
   function tokenInner(o) {
     var type = o.type || 'foot', side = sideOf(o.side || (type === 'guard' ? 'npc' : 'p1')), p = pal(side), flip = side === 'p2';
@@ -1234,6 +1249,8 @@
       if (o.crewman) body = linstock(32 + (flip ? -1 : 1) * 15, GY, H, flip ? -1 : 1) + body;
       if (type === 'archer' && !hasBow(unitArt(o))) body += bowGlyph(32 + (flip ? -1 : 1) * 15, GY - H * 0.52, H * 0.62, flip ? -1 : 1);
       rxS = clamp(fg.w * 0.42, 12, 20); flagBy = GY - H + 2;
+      // V13 COMMANDER «генерал окружён гвардией»: on a sortie his guard (1..4 halberdiers) flanks him, drawn behind him
+      if (type === 'general' && num(o.guard, 0) > 0) { body = guardRing(o, flip) + body; rxS = 28; }
     } else if (type === 'horse') {
       var fr = figImg(unitArt(o), 32, GY + 1, 66, flip);
       body = fr.s;

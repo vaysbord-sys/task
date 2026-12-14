@@ -255,7 +255,30 @@
   }
   /** is this a ranged weapon unit (cannon or archer)? */
   function weapon(u) { return u && (u.type === 'cannon' || u.type === 'archer' || u.type === 'mortar' || u.type === 'grenadier'); }
-  function weaponKnob(u) { return u.type === 'archer' ? K().ARCHER : u.type === 'mortar' ? K().MORTAR : u.type === 'grenadier' ? K().GRENADIER : K().CANNON; }
+  function weaponKnob(u, rs) {
+    var X = u.type === 'archer' ? K().ARCHER : u.type === 'mortar' ? K().MORTAR : u.type === 'grenadier' ? K().GRENADIER : K().CANNON;
+    // owner COMMANDER «пушки стреляют чуть короче»: rs.cfg.bal.rangeMul shortens a weapon's reach (COMMANDER-only; plain V9 / sims
+    // pass no bal, so the golden fixture is unchanged). A derived knob is cached per (type, mul) — no state on rs.
+    var rm = rs && rs.cfg && rs.cfg.bal && rs.cfg.bal.rangeMul, m = rm && rm[u.type];
+    if (!m || m === 1) return X;
+    var key = u.type + ':' + m, c = WK_CUT[key];
+    if (!c || c._base !== X) { c = {}; for (var k in X) c[k] = X[k]; c.range = Math.round(X.range * m); c._base = X; WK_CUT[key] = c; }
+    return c;
+  }
+  var WK_CUT = {};
+  /** owner COMMANDER «генерала можно бросать в бой»: the sortie-General knobs (rs.cfg.bal.general) — null for plain V9 / sims */
+  function genCfg(rs) { return (rs && rs.cfg && rs.cfg.bal && rs.cfg.bal.general) || null; }
+  /** owner COMMANDER «рядом с войском — подъём морали»: the d20 lift of a figure (or point p) of `side` near its own standing
+   *  General: +aura within auraR (attack only), +denseBonus more when ≥ dense own figures crowd around him (attack and defence) */
+  function genAura(rs, side, p, def) {
+    var G = genCfg(rs), cp = rs.camps && rs.camps[side];
+    if (!G || !cp || cp.fallen || !p) return 0;
+    var R = G.auraR || 240;
+    if (dist(p, cp) > R) return 0;
+    var n = 0;
+    rs.units.forEach(function (u) { if (u.side === side && onField(u) && mobile(u) && alive(u) && dist(u, cp) <= R) n++; });
+    return (def ? 0 : (G.aura || 0)) + (n >= (G.dense || 5) ? (G.denseBonus || 0) : 0);
+  }
   /** the hp a fresh unit of this type starts with (for the wounded flag) */
   function startHp(type) { return hpMax(type); }
   /** rank from wins, reusing the earlier modes' chevron thresholds (COMBAT_V2.rankXp: total wins for rank r = floor((r+1)²/4)):
@@ -315,8 +338,8 @@
   function broken(rs, side) { return !!(rs.camps[side] && rs.camps[side].fallen); }
   /** design21 §3 MORALE.ms: the broken morale lasts ms of battle time after the fall (real time), then the banner is raised */
   function moraleOn(rs, side) { var cp = rs.camps[side]; return broken(rs, side) && !cp.rallied; }
-  function moraleFight(rs, side) { return moraleOn(rs, side) ? ((K().MORALE || {}).fight || 0) : 0; }
-  function moraleShot(rs, side) { return moraleOn(rs, side) ? ((K().MORALE || {}).shot || 0) : 0; }
+  function moraleFight(rs, side) { if (!moraleOn(rs, side)) return 0; var G = genCfg(rs); return G && G.fallFight != null ? G.fallFight : ((K().MORALE || {}).fight || 0); }
+  function moraleShot(rs, side) { if (!moraleOn(rs, side)) return 0; var G = genCfg(rs); return G && G.fallShot != null ? G.fallShot : ((K().MORALE || {}).shot || 0); }
 
   // ---------------------------------------------------------------- dice tables
   function bonus(F) { var B = K().BONUS; F = F | 0; return F <= 0 ? 0 : F >= B.length ? B[B.length - 1] : B[F]; }
@@ -452,7 +475,10 @@
       // owner COMMANDER: no forest patch (plain ground, no hiding); and the manual-command model — a deliberate move walks
       // straight to the point (no en-route freeze/peel) and a lane-rail command leaves individually-tasked fighters on their task.
       noForest: !!cfg.noForest,
-      cmdOrders: !!cfg.cmdOrders };
+      cmdOrders: !!cfg.cmdOrders,
+      // owner COMMANDER tactics: a COMMANDER-only combat-tuning block (spear-vs-cavalry, cavalry edge, heavy guard, bullet armor).
+      // Null for plain V9 / sims / the golden fixture — every read below is guarded, so veteran-vs-veteran stays byte-identical.
+      bal: cfg.bal || null };
     var H = X.FIELD.h, campHp = hpMax('general');
     var rs = {
       v: 8, cfg: c, diceSeed: RNG().hash32(seed, 1, 0), aiSeed: RNG().hash32(seed, 2, 0), k: 0, round: 1, side: 'p1', ply: 0,
@@ -500,6 +526,9 @@
       rs.phase = 'deploy';
       rs.units.forEach(function (u) { u.placed = false; u.x = null; u.y = null; });
     }
+    // owner COMMANDER: the General stands among his guard (bal.general.guard men) and may ride out (out / to / home)
+    var GC0 = genCfg(rs);
+    if (GC0) SIDES.forEach(function (s) { var cp = rs.camps[s]; cp.guard = GC0.guard || 0; cp.guardMax = cp.guard; cp.out = false; cp.to = null; cp.home = false; });
     return rs;
   }
   /** this turn's moved-unit counters, one per BUDGET.move type */
@@ -520,7 +549,7 @@
     if (t.indexOf('camp:') === 0) {
       var s = t.slice(5);
       // ADDENDUM 27 STAGE B: in real time the General stands in his Ставка — 'camp:<side>' (old saves, voice) means the Ставка
-      if (structOn(rs) && rs.structs[s]) return { kind: 'struct', s: rs.structs[s].hq, id: rs.structs[s].hq.id };
+      if (structOn(rs) && rs.structs[s] && !(rs.camps[s] && rs.camps[s].out && !rs.camps[s].fallen)) return { kind: 'struct', s: rs.structs[s].hq, id: rs.structs[s].hq.id };
       return rs.camps[s] ? { kind: 'camp', side: s, id: t } : null;
     }
     if (t.indexOf('hq:') === 0 || t.indexOf('tower:') === 0) { var so = structOf(rs, t); return so ? { kind: 'struct', s: so, id: so.id } : null; }
@@ -1005,6 +1034,7 @@
     if (rs.phase === 'deploy') return 'phase';                     // nothing but deployment until beginBattle
     if (input.kind === 'timeUp') return null;
     if (input.kind === 'tick') return typeof input.ms === 'number' && isFinite(input.ms) && input.ms > 0 ? null : 'input';
+    if (input.kind === 'general') return generalWhy(rs, input);    // owner COMMANDER: the General rides out / back
     if (input.kind === 'flank') return flankWhy(rs, input);          // design21 §2.2: never 'turn', no cooldown for anyone
     if (input.kind === 'assist') return (input.side === 'p1' || input.side === 'p2') && typeof input.on === 'boolean' ? null : 'input';   // §2.7 «Помощник» toggle (logged → replays)
     if (input.kind === 'auto' || input.kind === 'merge' || input.kind === 'release') return v9Why(rs, input);   // V9 control inputs
@@ -1077,6 +1107,7 @@
       case 'buy': doBuy(rs, side, input.unit, input.wing, payOf(rs, input.pay), out, input); break;
       case 'tick': doTick(rs, input.ms, out); break;
       case 'flank': doFlank(rs, side, input, out); break;
+      case 'general': doGeneral(rs, side, input, out); break;
       case 'assist': rs.cfg.assist = Object.assign({}, rs.cfg.assist); rs.cfg.assist[input.side] = input.on; ev(rs, out, { t: 'assist', side: input.side, on: input.on }); break;
       case 'crew': doCrew(rs, side, input.cannon, input.id, out); break;
       case 'auto': rs.spawnAuto[input.side][input.type] = input.on; ev(rs, out, { t: 'auto', side: input.side, type: input.type, on: input.on }); break;
@@ -1160,6 +1191,7 @@
         var u = unit(rs, f.id);
         if (slots[f.id]) f.to = slots[f.id];             // V9: a merged group's formation slot
         u.order = { kind: 'move', to: f.to }; u.ordered = true; u.clearT = null;
+        if (rs.cfg.cmdOrders) { u.acted = false; u.actT = 0; }   // owner COMMANDER «медленно думают»: a fresh player order clears the fight cooldown so the figure obeys at once (COMMANDER-only; plain V9 keeps the periodMs gate)
         if (stay) u.order.stay = true;              // ADDENDUM 27 «займите …»: it holds HOLD.stayMs on arrival
         ev(rs, out, { t: 'order', id: u.id, order: clone(u.order) });
       });
@@ -1172,6 +1204,7 @@
     able.forEach(function (u) {
       var t = normTarget(u, target), T = parseTarget(rs, t);
       u.order = { kind: 'attack', target: t, std: T.kind !== 'unit' }; u.ordered = true; u.clearT = null;
+      if (rs.cfg.cmdOrders) { u.acted = false; u.actT = 0; }   // owner COMMANDER: an attack order also clears the fight cooldown — the figure re-targets at once instead of waiting out periodMs
       if (mobile(u) && !(u.type === 'archer' && T.kind === 'unit')) rs.cmd.push({ id: u.id, target: t });
       ev(rs, out, { t: 'order', id: u.id, order: clone(u.order) });
     });
@@ -1251,7 +1284,7 @@
     var c = unit(rs, cid);
     var T = typeof target === 'string' ? parseTarget(rs, target) : target;
     if (!c || !T) return { d: 0, base: 0, mods: 0, p: 0, inRange: false, blocked: null };
-    var X = weaponKnob(c), isArcher = c.type === 'archer', isMortar = c.type === 'mortar', isGren = c.type === 'grenadier', plain = isArcher || isMortar || isGren, F = K().FORTS || {};
+    var X = weaponKnob(c, rs), isArcher = c.type === 'archer', isMortar = c.type === 'mortar', isGren = c.type === 'grenadier', plain = isArcher || isMortar || isGren, F = K().FORTS || {};
     var side = c.side, tp = targetPoint(rs, side, T), d = dist(c, tp);
     var acc = accuracy(isArcher ? 'archer' : isMortar ? 'mortar' : isGren ? 'grenadier' : 'cannon', d, q);
     var base = Math.round(acc.p0), mods = 0;
@@ -1363,6 +1396,10 @@
       var isl = islandAt(rs, u), F = K().FORTS || {};
       if (isl && !isl.rubble && F.shelter != null) pts = Math.max(1, Math.round(pts * F.shelter / 100));
     }
+    // owner COMMANDER «защита от пуль повышенная»: cavalry / heavy / arquebusier shrug off more of a ranged hit (archer, arquebusier
+    // and cannon all land here). COMMANDER-only (rs.cfg.bal); plain V9 / sims never set it, so the golden fixture is unchanged.
+    var bm = rs.cfg && rs.cfg.bal && rs.cfg.bal.bulletArmor;
+    if (bm && bm[u.type] != null) pts = Math.max(1, Math.round(pts * bm[u.type]));
     return pts;
   }
   /* HOLD FIRE (the UI's aiming): { kind:'aim', cannon: id, on } — while on, that cannon / archer never fires on its own (auto fire
@@ -1694,7 +1731,12 @@
   function squadN(rs, type) { var Q = K().SQUAD; return rs && rs.rt && Q && Q[type] > 1 ? Q[type] : 1; }
   /** figures a reinforcement WAVE of `type` lands: for a HELD side (the hand-deploy player) the full lineup count (TREASURE_V8.WAVE);
    *  for everyone else (the AI, and the AI-v-AI sims) it falls back to the squad size — so only the player's waves grow, sims hold */
-  function waveN(rs, side, type) { var W = K().WAVE; return (rs && rs.rt && holdSide(rs, side) && W && W[type] > squadN(rs, type)) ? (W[type] | 0) : squadN(rs, type); }
+  function waveN(rs, side, type) {
+    // owner COMMANDER «тяжёлых по 2, конницы по 4»: rs.cfg.bal.wave sets the figures one deploy card lands (COMMANDER-only)
+    var BW = rs && rs.rt && rs.cfg && rs.cfg.bal && rs.cfg.bal.wave;
+    if (BW && BW[type] > 0) return BW[type] | 0;
+    var W = K().WAVE; return (rs && rs.rt && holdSide(rs, side) && W && W[type] > squadN(rs, type)) ? (W[type] | 0) : squadN(rs, type);
+  }
   /** the cost of one WAVE of `type` for `side`: the base COST scaled by waveN / squadN (figures-per-resource preserved — a bigger
    *  player wave costs proportionally more and charges proportionally slower), then CLAMPED to the resource cap so the card can
    *  always fill (e.g. 4 archers would be 12 elixir but the bar caps at 10 — the wave is reachable at a near-full bar). null if no COST. */
@@ -1772,11 +1814,13 @@
     var aUnits = [att].concat(P.joinA);
     var hasRiders = aUnits.some(function (u) { return u.type === 'horse'; });
     var spear = open && hasRiders && dFoot >= X.POWER.spearWall;
+    // owner COMMANDER «копейщики контрят конницу»: even one squad of spearmen (the foot type) sets its spears against riders
+    if (!spear && open && hasRiders && rs.cfg && rs.cfg.bal && rs.cfg.bal.spearHold != null) spear = dUnits.some(function (u) { return u.type === 'foot'; });
     var riderOpen = open && !spear;
     var fa = 0; aUnits.forEach(function (u) { fa += power(u, riderOpen); });
     var fd = 0; dUnits.forEach(function (u) { fd += power(u, false); });
     if (P.mainKind === 'guards') fd += X.POWER.guard * P.island.guards[P.side];
-    if (P.mainKind === 'camp') fd += X.POWER.general;
+    if (P.mainKind === 'camp') fd += X.POWER.general + (P.camp && P.camp.out && genCfg(rs) ? (P.camp.guard || 0) * (genCfg(rs).guardPow || 1) : 0);
     var rawA = fa, rawD = fd;
     fa = Math.min(cap, fa); fd = Math.min(cap, fd);
     // r2: joiners add at most JOIN_CAP of bonus over the side's own force (the leader; the defender's main unit / guards /
@@ -1788,6 +1832,8 @@
     }
     // design21 V2 SPEAR.holdBonus: a defending spear wall (≥ POWER.spearWall foot) adds holdBonus to its total against riders
     var hb = spear ? ((X.SPEAR || {}).holdBonus || 0) : 0;
+    // owner COMMANDER «копейщики против конницы»: a spear wall holds far harder (COMMANDER-only override; plain V9 keeps SPEAR.holdBonus)
+    if (spear && rs.cfg && rs.cfg.bal && rs.cfg.bal.spearHold != null) hb = rs.cfg.bal.spearHold;
     return { Fa: fa, Fd: fd, bA: bonus(fa), bD: bonus(fd) + hb, spear: spear, spearHold: hb, open: open, riderOpen: riderOpen, rawA: rawA, rawD: rawD, cap: cap };
   }
   /** greedy helper state of the queued commands before this one (who would have acted / helped) */
@@ -1807,13 +1853,15 @@
     return { acted: acted, helped: helped };
   }
   /** cavalry > infantry: a rider leading a charge in the open whose main defender is foot / archer adds RIDER_VS_FOOT to its d20 */
-  function riderEdge(att, P, open, spear) {
+  function riderEdge(att, P, open, spear, rs) {
     if (!att || att.type !== 'horse' || !open || (P.mainKind !== 'unit' && P.mainKind !== 'cannon') || !P.main) return 0;
     if (spear && (K().SPEAR || {}).cancelsRiderEdge) return 0;     // design21 §3: a spear wall cancels the rider's edge too
+    // owner COMMANDER «конница сильнее всех, кроме копий»: a COMMANDER-only bump to the cavalry edge (plain V9 keeps RIDER_VS_*).
+    var B = rs && rs.cfg && rs.cfg.bal;
     // design21 V2 RIDER_VS_SHOOTER: riders ride down gunners and guns
-    if (P.mainKind === 'cannon' || P.main.type === 'gunner') return K().RIDER_VS_SHOOTER || 0;
+    if (P.mainKind === 'cannon' || P.main.type === 'gunner') return (B && B.riderVsShooter != null) ? B.riderVsShooter : (K().RIDER_VS_SHOOTER || 0);
     if (P.main.type === 'grenadier') return K().RIDER_VS_GRENADIER || 0;
-    return (P.main.type === 'foot' || P.main.type === 'archer') ? (K().RIDER_VS_FOOT || 0) : 0;
+    return (P.main.type === 'foot' || P.main.type === 'archer') ? ((B && B.riderVsFoot != null) ? B.riderVsFoot : (K().RIDER_VS_FOOT || 0)) : 0;
   }
   /** ADDENDUM 30: a skirmisher leading a melee adds SKIRMISHER.vsEdge to its d20 total when the main defender is a tank / gun
    *  (SKIRMISHER.vs = shield / cannon / mortar / gunner) — it flanks the slow heavies */
@@ -1822,6 +1870,42 @@
     var S = K().SKIRMISHER || {}, vs = S.vs || [];
     var mt = P.mainKind === 'cannon' ? 'cannon' : (P.main && P.main.type);
     return mt && vs.indexOf(mt) >= 0 ? (S.vsEdge || 0) : 0;
+  }
+  /** owner COMMANDER «тяжёлый держит удар, вторым после конницы»: a heavy (warrior-monk / shield) main defender adds shieldGuard to
+   *  its defence d20 (COMMANDER-only via rs.cfg.bal; plain V9 / sims return 0, so the golden fixture is unchanged) */
+  function shieldGuard(rs, P) {
+    var B = rs && rs.cfg && rs.cfg.bal;
+    return (B && B.shieldGuard && P && P.main && P.main.type === 'shield') ? B.shieldGuard : 0;
+  }
+  /** owner COMMANDER «обходы флангов»: a blow into a figure's SIDE (+bal.flank.side) or REAR (+bal.flank.rear). A figure faces where
+   *  it marches (its move point), else toward the enemy's edge (p1 up the board, p2 down). Pure dot products — no trig. */
+  function flankEdge(rs, att, P) {
+    var B = rs && rs.cfg && rs.cfg.bal && rs.cfg.bal.flank;
+    if (!B || !att || P.mainKind !== 'unit' || !P.main) return 0;
+    var d = P.main, fx = 0, fy = d.side === 'p1' ? 1 : -1;
+    var o = d.order && d.order.kind === 'move' && d.order.to ? d.order.to : null;
+    if (o) { var mx = o.x - d.x, my = o.y - d.y, ml = Math.sqrt(mx * mx + my * my); if (ml > 12) { fx = mx / ml; fy = my / ml; } }
+    var ax = att.x - d.x, ay = att.y - d.y, al = Math.sqrt(ax * ax + ay * ay);
+    if (!(al > 1)) return 0;
+    var c = (ax * fx + ay * fy) / al;
+    return c < (B.rearCos != null ? B.rearCos : -0.35) ? (B.rear || 0) : c < (B.sideCos != null ? B.sideCos : 0.45) ? (B.side || 0) : 0;
+  }
+  /** owner COMMANDER «заманивание в глубину»: an attacker fighting deep in the ENEMY half (past the middle by bal.depth.line) is
+   *  far from its support — −bal.depth.deep on its d20. Lure them in: they fight at a loss, and near YOUR General's aura. */
+  function depthEdge(rs, att) {
+    var B = rs && rs.cfg && rs.cfg.bal && rs.cfg.bal.depth;
+    if (!B || !att) return 0;
+    var mid = ((K().FIELD || {}).h || 1000) / 2, L = B.line || 150;
+    return (att.side === 'p1' ? att.y > mid + L : att.y < mid - L) ? -(B.deep || 0) : 0;
+  }
+  /** all the COMMANDER-only tactical d20 terms of a fight: { a: attacker add, d: defender add } (both 0 for plain V9) */
+  function tacTerms(rs, att, P) {
+    if (!(rs && rs.cfg && rs.cfg.bal)) return { a: 0, d: 0, flank: 0, depth: 0, auraA: 0, auraD: 0 };
+    var fl = flankEdge(rs, att, P), dp = depthEdge(rs, att), aa = genAura(rs, att.side, att, false);
+    var dpnt = P.mainKind === 'camp' ? P.camp : P.main, ad = dpnt ? genAura(rs, P.foe, dpnt, true) : 0;
+    // owner COMMANDER: spearmen charging riders strike with the pike's reach (+bal.pikeVsRider)
+    var pk = att.type === 'foot' && P.mainKind === 'unit' && P.main && P.main.type === 'horse' ? (rs.cfg.bal.pikeVsRider || 0) : 0;
+    return { a: fl + dp + aa + pk, d: ad, flank: fl, depth: dp, auraA: aa, auraD: ad, pike: pk };
   }
   function preview(rs, attackerId, target) {
     var att = unit(rs, attackerId), T = parseTarget(rs, target);
@@ -1838,9 +1922,9 @@
     var tp = P.tp, w = simWalk(rs, att, tp, rs.rt ? { tp: tp, targetId: target, budget: previewBudget(rs, att) } : { tp: tp, targetId: target });
     var L = pathLen(pathFrom(rs, att, tp)) - K().CONTACT;
     if (P.walkIn) return { walkIn: true, aF: 0, dF: 0, aB: 0, dB: 0, terrain: 0, spear: false, riderBonus: 0, joinA: [], joinD: [], win: 1, clash: 0, lose: 0, hitsDef: 0, hitsAtt: 0, reachable: w.stop === 'arrive', turns: turnsFor(att, L) };
-    var f = forces(rs, att, T, P), rvf = riderEdge(att, P, f.open, f.spear), mA = moraleFight(rs, att.side), mD = P.mainKind === 'guards' ? 0 : moraleFight(rs, P.foe);
-    var aB = f.bA + rvf;
-    var o = odds(aB + mA, f.bD + P.terrain + mD);
+    var f = forces(rs, att, T, P), rvf = riderEdge(att, P, f.open, f.spear, rs), mA = moraleFight(rs, att.side), mD = P.mainKind === 'guards' ? 0 : moraleFight(rs, P.foe);
+    var tt = tacTerms(rs, att, P), aB = f.bA + rvf + tt.a;
+    var o = odds(aB + mA, f.bD + P.terrain + mD + shieldGuard(rs, P) + tt.d);
     return { aF: f.Fa, dF: f.Fd, aB: aB, dB: f.bD, terrain: P.terrain, spear: f.spear, riderBonus: rvf, moraleA: mA, moraleD: mD, joinA: P.joinA.map(function (u) { return u.id; }),
       joinD: P.joinD.map(function (u) { return u.id; }), win: o.win, clash: o.clash, lose: o.lose, hitsDef: o.hitsDef, hitsAtt: o.hitsAtt,
       reachable: w.stop === 'arrive', turns: turnsFor(att, L), gate: P.gate, walkIn: false };
@@ -1872,6 +1956,12 @@
       if (P.mainKind === 'camp') {
         // ADDENDUM 20: each hit takes DAMAGE.melee.general % of the General's full HP
         var cp = P.camp, before = cp.hp, per = dmgPts('melee', 'general');
+        // owner COMMANDER «генерал окружён гвардией»: each hit fells a guardsman first; only then is the General himself hurt
+        if (cp.out && cp.guard > 0 && hits > 0) {
+          var gk = Math.min(cp.guard, hits); cp.guard -= gk; hits -= gk; foeSt.campHits += gk;
+          ev(rs, out, { t: 'guardHit', side: side, n: gk, guard: cp.guard, by: att.id });
+          if (hits <= 0) return res;
+        }
         // ADDENDUM 22: in real time a melee hit takes FIGHT.general % of the General's HP (he is assaulted far more often)
         var FG2 = K().FIGHT || {};
         if (rs.rt && FG2.general) per = Math.max(1, Math.round(hpMax('general') * FG2.general / 100));
@@ -1961,7 +2051,8 @@
     var f = forces(rs, att, T, P);
     // ADDENDUM 19 morale: a side whose General fell adds MORALE.fight to its d20 total (in the totals below, attack or defence)
     var mA = moraleFight(rs, side), mD = P.mainKind === 'guards' ? 0 : moraleFight(rs, P.foe);
-    var rvf = riderEdge(att, P, f.open, f.spear), ske = skirmEdge(att, P), aB = f.bA + rvf + ske + mA;
+    var tt = tacTerms(rs, att, P);
+    var rvf = riderEdge(att, P, f.open, f.spear, rs), ske = skirmEdge(att, P), aB = f.bA + rvf + ske + mA + tt.a;
     P.joinA.forEach(function (u) { u.acted = true; });
     P.joinD.forEach(function (u) { u.helped = true; });
     if (rs.rt) {
@@ -1969,7 +2060,7 @@
       var until = rs.t + ((K().FIGHT || {}).periodMs || 1200);
       att.actT = until; P.joinA.forEach(function (u) { u.actT = until; }); P.joinD.forEach(function (u) { u.helpT = until; });
     }
-    var bDt = f.bD + P.terrain + mD, pw = odds(aB, bDt).win;
+    var bDt = f.bD + P.terrain + mD + shieldGuard(rs, P) + tt.d, pw = odds(aB, bDt).win;
     var a = RNG().d20(rs.diceSeed, rs.ply, rs.k++), d = RNG().d20(rs.diceSeed, rs.ply, rs.k++);
     var res = resOf(a, d, aB, bDt);
     var winner = res > 0 ? 'att' : res < 0 ? 'def' : null, m = Math.abs(res);
@@ -2305,12 +2396,12 @@
     if (o.kind === 'attack') {
       var T = parseTarget(rs, o.target), tp = targetPoint(rs, side, T);
       // owner enRoute: a unit ordered to attack a STRUCTURE (tower / HQ / fort) first clears any foe blocking its path
-      var block = rs.cfg.enRoute && structTarget(rs, o.target) && !carrying(u) && mobile(u) ? nearestFoe(rs, u, shootsOrder(rs, u) ? weaponKnob(u).range : aggroOf(rs, u)) : null;
+      var block = rs.cfg.enRoute && structTarget(rs, o.target) && !carrying(u) && mobile(u) ? nearestFoe(rs, u, shootsOrder(rs, u) ? weaponKnob(u, rs).range : aggroOf(rs, u)) : null;
       if (shootsOrder(rs, u)) {
         if (block) return;                                  // a foe is in weapon range — hold and shoot it (step 1), don't walk on to the tower
         // close in to firing range (in range: it fired in step 1, or waits for its reload)
         if (shotOdds(rs, u.id, T).inRange) return;
-        walk(rs, u, tp, { tp: tp, targetId: o.target, reach: weaponKnob(u).range - 10, budget: paceOf(rs, u) }, out);
+        walk(rs, u, tp, { tp: tp, targetId: o.target, reach: weaponKnob(u, rs).range - 10, budget: paceOf(rs, u) }, out);
         return;
       }
       if (carrying(u) || u.acted || !mobile(u)) return;
@@ -2329,7 +2420,7 @@
     // a shooter HOLDS once a foe is in weapon range (step 1 fires it), a melee unit PEELS OFF to strike the nearest foe in charge reach.
     if (rs.cfg.enRoute && !rs.cfg.cmdOrders && o.kind === 'move' && !carrying(u) && mobile(u) && !u.acted) {   // owner COMMANDER: a deliberate move WALKS straight to the point — it never freezes/peels en route (it still auto-fires in range)
       if (weapon(u)) {
-        if (nearestFoe(rs, u, weaponKnob(u).range)) return;       // stand and shoot — do not walk past under fire
+        if (nearestFoe(rs, u, weaponKnob(u, rs).range)) return;       // stand and shoot — do not walk past under fire
       } else {
         var ef = nearestFoe(rs, u, aggroOf(rs, u));
         if (ef) {
@@ -3159,6 +3250,7 @@
       if (cp.fallen && !cp.rallied && rs.t - (cp.fallenT || 0) >= MS) { cp.rallied = true; ev(rs, out, { t: 'moraleEnd', side: s }); }
     });
     if (flankOn(rs)) flankStep(rs, out);
+    if (genCfg(rs)) generalStep(rs, out);                 // owner COMMANDER: an out General marches, and foes in contact fight him
     if (structOn(rs)) structFire(rs, out);
     rs.units.forEach(function (u) {
       if (u.acted && !(u.actT > rs.t)) u.acted = false;
@@ -3190,7 +3282,7 @@
         var p = mob[i], c = 0;
         for (var j = 0; j < mob.length; j++) if (dist(mob[j], p) <= r) c++;
         if (c < n) continue;
-        for (var g = 0; g < foeGuns.length; g++) if (dist(p, foeGuns[g]) <= (weaponKnob(foeGuns[g]).range || 0)) { flag = true; break; }
+        for (var g = 0; g < foeGuns.length; g++) if (dist(p, foeGuns[g]) <= (weaponKnob(foeGuns[g], rs).range || 0)) { flag = true; break; }
       }
       rs.clump[side] = flag;
     });
@@ -3491,7 +3583,7 @@
   /** the General in his Ставка: his HP follows the Ставка's (full → 100 %, STRUCT.hq.generalAt of it → 0); at 0 he falls */
   function hqGeneral(rs, S, bySide, byId, out) {
     var cp = rs.camps[S.side];
-    if (!cp || cp.fallen) return;
+    if (!cp || cp.fallen || cp.out) return;
     var at = (SK().hq || {}).generalAt != null ? SK().hq.generalAt : 0.5, full = hpMax('general');
     var lo = S.hpMax * at, h = S.hp <= lo ? 0 : Math.round(full * (S.hp - lo) / Math.max(1, S.hpMax - lo));
     if (h >= cp.hp) return;
@@ -3543,26 +3635,66 @@
       });
     });
   }
+  /* owner COMMANDER «генерал не сидит в форте, его можно бросать в бой»: { kind:'general', side, to:{x,y} } sends the General
+   * (with his guard, bal.general.guard men) out to a point; { kind:'general', side, home:true } brings him back to the Ставка.
+   * Out of it he walks at bal.general.speed, strikes around himself (generalStrike), and any enemy melee figure in contact fights
+   * him — each blow fells a guardsman first. His fall costs the side bal.general.fallPts and breaks its morale (fallFight). */
+  function generalWhy(rs, input) {
+    if (!genCfg(rs) || !rs.rt) return 'input';
+    var side = input.side; if (side !== 'p1' && side !== 'p2') return 'input';
+    if (rs.phase === 'deploy') return 'phase';
+    var cp = rs.camps[side]; if (!cp || cp.fallen) return 'unit';
+    if (input.home) return null;
+    return input.to && isFinite(input.to.x) && isFinite(input.to.y) ? null : 'input';
+  }
+  function doGeneral(rs, side, input, out) {
+    var cp = rs.camps[side], H = rs.structs && rs.structs[side] ? rs.structs[side].hq : null;
+    if (input.home) { cp.to = H ? pt(H.x, H.y) : pt(cp.x, cp.y); cp.home = true; }
+    else { cp.to = clampDest(input.to); cp.home = false; cp.out = true; }
+    ev(rs, out, { t: 'generalOrder', side: side, to: { x: cp.to.x, y: cp.to.y }, home: !!cp.home });
+  }
+  function generalStep(rs, out) {
+    var G = genCfg(rs), v = (G.speed || 34) * TM().stepMs / 1000;
+    SIDES.forEach(function (side) {
+      var cp = rs.camps[side]; if (!cp || cp.fallen || !cp.to) return;
+      var dx = cp.to.x - cp.x, dy = cp.to.y - cp.y, d = Math.sqrt(dx * dx + dy * dy);
+      if (d <= v) {
+        cp.x = cp.to.x; cp.y = cp.to.y; cp.to = null;
+        if (cp.home) { cp.out = false; cp.home = false; ev(rs, out, { t: 'generalHome', side: side }); }
+      } else { cp.x += dx * v / d; cp.y += dy * v / d; }
+    });
+    var R = K().CONTACT + (G.contact || 20);
+    SIDES.forEach(function (side) {
+      var cp = rs.camps[side]; if (!cp || cp.fallen || !cp.out) return;
+      rs.units.slice().forEach(function (e) {
+        if (rs.over || cp.fallen || e.side === side || !unit(rs, e.id) || !onField(e) || !alive(e) || !mobile(e)) return;
+        if (e.acted || e.type === 'archer' || carrying(e) || dist(e, cp) > R) return;
+        resolveFight(rs, e, 'camp:' + side, out);
+      });
+    });
+  }
   /** HQ FIX: the General fights from his Ставка — every STRUCT.general.periodMs he strikes the nearest enemy figure within the
    *  palisade (hq.r + general.r of its centre): a flat general.hit % roll, damage = general.pct % of a melee hit on that figure.
    *  Not while fallen (or the Ставка is down). Events { t:'generalStrike', side, target, hit, roll, p } then on a hit
    *  { t:'damage', by:'general', … } */
   function generalStrike(rs, side, out) {
-    var GS = SK().general, S = rs.structs[side].hq, cp = rs.camps[side];
-    if (!GS || !(GS.periodMs > 0) || S.down || !cp || cp.fallen) return;
-    if (cp.strikeT != null && rs.t - cp.strikeT < GS.periodMs) return;
-    var best = null, bd = Infinity, R = S.r + (GS.r || 0);
+    var GS = SK().general, S = rs.structs[side].hq, cp = rs.camps[side], GO = cp && cp.out ? genCfg(rs) : null;
+    if (!GS || !(GS.periodMs > 0) || (S.down && !GO) || !cp || cp.fallen) return;
+    if (cp.strikeT != null && rs.t - cp.strikeT < (GO && GO.strikeMs ? GO.strikeMs : GS.periodMs)) return;
+    // owner COMMANDER: out in the field he (and his guard) strike around HIMSELF, harder and more often
+    var C0 = GO ? cp : S, best = null, bd = Infinity, R = GO ? (GO.strikeR || 60) : S.r + (GS.r || 0);
     rs.units.forEach(function (e) {
       if (e.side === side || !onField(e) || !alive(e)) return;
-      var d = dist(S, e);
+      var d = dist(C0, e);
       if (d <= R && (d < bd - 1e-9 || (best && Math.abs(d - bd) <= 1e-9 && e.uid < best.uid))) { bd = d; best = e; }
     });
     if (!best) return;
     cp.strikeT = rs.t;
-    var roll = RNG().hash32((rs.diceSeed ^ 0x6E4E) >>> 0, rs.ply, rs.k++) % 100, p = GS.hit != null ? GS.hit : 60, hit = roll < p;
+    var roll = RNG().hash32((rs.diceSeed ^ 0x6E4E) >>> 0, rs.ply, rs.k++) % 100, p = GO && GO.strikeHit != null ? GO.strikeHit : GS.hit != null ? GS.hit : 60, hit = roll < p;
     ev(rs, out, { t: 'generalStrike', side: side, target: best.id, at: pt(best.x, best.y), hit: hit, roll: roll, p: p });
     if (!hit) return;
-    var st = rs.stats[side], b = best.hp, d = Math.max(1, Math.round(dmgPts('melee', best.type) * (GS.pct != null ? GS.pct : 50) / 100));
+    var gp = GO && GO.strikePct != null ? GO.strikePct : GS.pct != null ? GS.pct : 50;
+    var st = rs.stats[side], b = best.hp, d = Math.max(1, Math.round(dmgPts('melee', best.type) * gp / 100));
     best.hp = Math.max(0, best.hp - d);
     st.hpGeneral = (st.hpGeneral || 0) + (b - best.hp);
     var lost = best.hp <= 0 ? 1 : 0;
@@ -3616,9 +3748,11 @@
     if (cp.fallen) return [];
     cp.fallen = true; cp.hp = 0; cp.fallenT = rs.t || 0; cp.rallied = false;
     if (killer === 'p1' || killer === 'p2') rs.stats[killer].general = 1;
+    var GF = genCfg(rs), rear = GF && rs.structs && rs.structs[side] ? rs.structs[side].hq : cp;
+    if (GF) { rs.stats[side].genLost = 1; cp.guard = 0; cp.to = null; }   // owner COMMANDER: −fallPts to the side that lost him
     var mine = rs.units.filter(function (u) { return u.side === side && onField(u); });
     var n = mine.length, want = Math.ceil(n / ((K().MORALE || {}).rout || 3)), gone = [];
-    mine.sort(function (a, b) { return dist(a, cp) - dist(b, cp) || a.uid - b.uid; });
+    mine.sort(function (a, b) { return dist(a, rear) - dist(b, rear) || a.uid - b.uid; });
     for (var i = 0; i < mine.length && gone.length < want; i++) {
       var u = mine[i];
       if (gone.indexOf(u.id) >= 0) continue;
@@ -3653,7 +3787,9 @@
     });
     // owner, after Stage B (FORTS.wear.pts): the forts this side razed (it landed the last blow)
     if (st.razePts) pts.razed = st.razePts;
-    var res = { gold: rs.banked[side], kills: st.kills, general: st.general ? 1 : 0, forts: nf, total: pts.gold + pts.kills + pts.general + pts.fort + (pts.razed || 0), points: pts };
+    // owner COMMANDER «генерал погиб — минус 15–20 очков»
+    if (st.genLost) { var GL = genCfg(rs); pts.genLost = -((GL && GL.fallPts) || 17); }
+    var res = { gold: rs.banked[side], kills: st.kills, general: st.general ? 1 : 0, forts: nf, total: pts.gold + pts.kills + pts.general + pts.fort + (pts.razed || 0) + (pts.genLost || 0), points: pts };
     // ADDENDUM 27 STAGE B (real time): towers = enemy towers this side destroyed, hq = it destroyed the enemy Ставка (they decide
     // before the points; the total stays gold + kills + General + forts)
     if (structOn(rs)) { res.towers = towersFelled(rs, side); res.hq = !!rs.structs[other(side)].hq.down; }

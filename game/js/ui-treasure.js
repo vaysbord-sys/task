@@ -117,8 +117,8 @@
   /** the cannon's live hit chance at distance d (tenths) without a target's modifiers (the reticle while it is not locked);
       ADDENDUM 20: the engine's distance curve CANNON.CURVE at the default release quality (AIM.q) */
   function liveP(d) {
-    var C = K().CANNON || {};
-    if (d > C.range) return 0;
+    var C = K().CANNON || {}, rm = S && S.rs && S.rs.cfg && S.rs.cfg.bal && S.rs.cfg.bal.rangeMul;
+    if (d > (rm && rm.cannon ? Math.round(C.range * rm.cannon) : C.range)) return 0;   // owner COMMANDER: the shortened reach
     return clamp(Math.round(TR().accuracy('cannon', d).p0), C.min || 0, Math.min(C.cap || 95, 99));
   }
   /** aimMap(dx, dy, side, from) → {len, deg, range, to, ok}: the slingshot. (dx, dy) = the pull, finger − barrel in screen px; the
@@ -1641,11 +1641,14 @@
       if (veiled && sd !== ME) return;
       var c = ds.camps[sd], sp = ART().campSpot ? ART().campSpot(sd) : c, sz = tokPx('general');
       if (deploying) sp = { x: c.x, y: c.y };                         // the deployment board: the General on his own cell
+      var sortie = !deploying && !!c.out && !c.fallen;                 // V13 COMMANDER: the General rode out with his guard
+      if (sortie) sp = { x: c.x, y: c.y };
       // merge pass: with a Ставка the General stands INSIDE its palisade ring — feet in front of the tent door, behind the front
       // stakes (ART().hqGeneral; applied after homeOut, which takes the formation's step from his campSpot line)
-      var gl = !deploying && ds.structs && ART().hqGeneral ? (1000 - ART().hqGeneral(sd) + 5 * sz / (S.s || 6)) - sp.y : 0;
-      out.push({ id: sd + ':K', kind: 'general', type: 'general', side: sd, x: sp.x, y: sp.y, size: sz, fallen: !!c.fallen, lift: gl,
-        o: { type: 'general', side: sd, army: S.rs.cfg.armies[sd], slot: 'K', size: sz, hp: c.hp, hpMax: (K().HP || {}).camp || 3, label: T('tr.camp') } });
+      var gl = !sortie && !deploying && ds.structs && ART().hqGeneral ? (1000 - ART().hqGeneral(sd) + 5 * sz / (S.s || 6)) - sp.y : 0;
+      out.push({ id: sd + ':K', kind: 'general', type: 'general', side: sd, x: sp.x, y: sp.y, size: sz, fallen: !!c.fallen, lift: gl, out: sortie,
+        o: { type: 'general', side: sd, army: S.rs.cfg.armies[sd], slot: 'K', size: sz, hp: c.hp, hpMax: (K().HP || {}).camp || 3, label: T('tr.camp'),
+          guard: sortie ? (c.guard || 0) : 0, sel: sd === ME && !!S.selGen } });
     });
     if (deploying) {
       // the deployment board: every own figure stands exactly on its cell (no General-line step, no pile-up passes)
@@ -1679,7 +1682,7 @@
     L.forEach(function (r) { rows[r.key] = r; });
     ['p1', 'p2'].forEach(function (sd) {
       var g = null;
-      out.forEach(function (e) { if (e.kind === 'general' && e.side === sd) g = e; });
+      out.forEach(function (e) { if (e.kind === 'general' && e.side === sd && !e.out) g = e; });
       if (!g) { try { g = ART().campSpot(sd); } catch (e) { g = null; } }
       if (g) dy[sd] = g.y - (sd === 'p2' ? H - C.y : C.y);
     });
@@ -2158,8 +2161,14 @@
       var sbd = Infinity;
       structRows(S.ds).forEach(function (x) {
         if (x.side === ME || x.down) return;
-        var dd = dist(pt, { x: x.x, y: x.y });
-        if (dd <= (x.kind === 'hq' ? 40 : 30) + 26 && dd < sbd) { sbd = dd; best = { id: x.id, kind: 'struct', side: x.side }; }
+        // owner V12 «не могу нажать на башню»: the tower / Ставка sprite is drawn stepped off its engine spot (art ST_STEP + ST_K
+        // in art-treasure stAt()), so a tap on the VISIBLE body lands well off (x,y). Test the drawn body box, not the engine point.
+        // Centres (field-Y) and extents are measured from the rendered sprite: p2 tower −37 / p1 tower +45, p2 Ставка −61 / p1 +7.
+        var cy = x.kind === 'hq' ? (x.side === 'p2' ? x.y - 61 : x.y + 7) : (x.side === 'p2' ? x.y - 37 : x.y + 45);
+        var hw = x.kind === 'hq' ? 82 : 46, hh = x.kind === 'hq' ? 40 : 66;
+        if (Math.abs(pt.x - x.x) > hw || pt.y < cy - hh || pt.y > cy + hh) return;
+        var dd = Math.abs(pt.y - cy) + Math.abs(pt.x - x.x);
+        if (dd < sbd) { sbd = dd; best = { id: x.id, kind: 'struct', side: x.side }; }
       });
       var isl = !best && G.islandAt(S.rs, pt);
       if (isl && isl.owner !== ME) best = { id: 'gate:' + isl.id + ':' + ME, kind: 'gate', island: isl.id, side: 'npc', facing: ME };
@@ -2311,7 +2320,12 @@
      a fort or the castle: «Взять крепость», empty ground: the cell — move there and HOLD (a small pause badge counts the turns
      down from u.order.hold), back onto itself: cancel. Every order is a persistent engine order; idle figures march their lane. */
   var RANGED = { archer: 'ARCHER', cannon: 'CANNON' };
-  function rangeOf(type) { var k = RANGED[type]; return k ? ((K()[k] || {}).range || 0) : 0; }
+  function rangeOf(type) {
+    var k = RANGED[type], r = k ? ((K()[k] || {}).range || 0) : 0;
+    // owner COMMANDER: the shortened cannon reach (rs.cfg.bal.rangeMul) — the drop hints match the engine
+    var rm = S && S.rs && S.rs.cfg && S.rs.cfg.bal && S.rs.cfg.bal.rangeMul;
+    return rm && rm[type] ? Math.round(r * rm[type]) : r;
+  }
   /** the cell centre (x = 50k, y = 25 + 50j) nearest an engine point */
   function cellOf(pt) { return { x: clamp(Math.round(pt.x / 50) * 50, 50, 550), y: clamp(Math.round((pt.y - 25) / 50) * 50 + 25, 25, 975) }; }
   /** the cells unit `id` reaches this turn: TR.reach when the engine has it, else every cell centre within its MOVE that
@@ -4382,13 +4396,17 @@
   }
   /** the events of a tick, played as they arrive. A shot's or a fight's losses wait for the ball to land / the dice to settle (the
       figure stays on the field until then), so a K.O. never comes before its cause. */
-  var RT_SKIP = { move: 1, zoc: 1, order: 1, retreat: 1, enter: 1, turnStart: 1, reject: 1, tick: 1, hold: 1, group: 1, ungroup: 1, over: 1, buy: 1, spell: 1, spy: 1, knock: 1 };
+  var RT_SKIP = { move: 1, zoc: 1, order: 1, retreat: 1, enter: 1, turnStart: 1, reject: 1, tick: 1, hold: 1, group: 1, ungroup: 1, over: 1, buy: 1, spell: 1, spy: 1, knock: 1,
+    generalOrder: 1, generalHome: 1, guardHit: 1 };                  // V13 COMMANDER sortie: drawn from the state (the guard count)
   function rtEvents(evs) {
     var tok = S.tok, delay = 0, killer = null;
     evs.forEach(function (e, i) {
       if (e) { try { liveFun(e); } catch (x) { /* liveliness */ } }  // ADDENDUM 27 C: comic moments, the standoff clock
       if (e && S.aib && (e.t === 'areaCapture' || e.t === 'capture')) { try { aibCaptureFx(e); } catch (x) { /* aib capture fx */ } }   // AI BATTLE «ачивки»: reward + toast on a player capture
       if (e && S.aib && (e.t === 'spell' || e.t === 'spy')) { try { aibSpellFx(e); } catch (x) { /* cast fx */ } }   // owner V11: the spell / special-force cast burst
+      if (e && e.t === 'generalFall' && S.rs.cfg && S.rs.cfg.bal && S.rs.cfg.bal.general) {   // V13: the General's fall costs points + morale
+        try { toast(T('tr.gen.lost', { n: S.rs.cfg.bal.general.fallPts || 17 })); } catch (x) { /* toast */ }
+      }
       if (e && S.v9 && V9_EV[e.t]) { try { event9(e); } catch (x) { console.warn('treasure v9 event', x); } return; }
       if (!e || RT_SKIP[e.t]) return;
       if (FL_EV[e.t]) { try { flankEvent(e); } catch (x) { console.warn('treasure flank event', x); } return; }
@@ -6139,6 +6157,7 @@
     clearTimeout(S.tap9T); S.tap9T = 0;
     if (dbl) { S.tap9 = null; double9(P); return; }
     S.tap9 = { t: t, x: p.x, y: p.y, id: any ? any.id : null };
+    if (gen9(p, own, any)) return;                                    // V13 COMMANDER: the General rides out with his guard
     if (own) {
       if (S.merge9) { var ids = groupIds(S.rs, cannonOf(own) || own.id); merge9(S.merge9.ids.concat(ids)); return; }   // legacy merge mode: it joins
       if (isSel9(own)) { battle9(selIds9()); return; }                // owner V10 set5: tap an already-selected figure again → «в бой» (charge the nearest enemy)
@@ -6151,6 +6170,31 @@
     var tgt = hitAt(p, 'target');
     if (tgt) { attack9(sel, targetOf(tgt)); return; }
     hold9(sel, fromStage(p.x, p.y, S.s, S.sx));
+  }
+  /** V13 COMMANDER «генерал окружён гвардией, его можно бросать в бой»: a tap on your own General selects him; the next tap
+      sends him (with his guard) to that point, or home when it lands on your Ставка / on him again. Returns true when used. */
+  function gen9(p, own, any) {
+    var B = S.rs.cfg && S.rs.cfg.bal, cp = S.rs.camps && S.rs.camps[ME];
+    if (own && own.kind !== 'unit') { any = any || own; own = null; }   // the debug tapUnit hands the General in as «own»
+    if (!B || !B.general || !cp || cp.fallen) { S.selGen = false; return false; }
+    if (S.selGen) {
+      S.selGen = false;
+      if (own) { renderAll(); return false; }                         // a tap on a figure: the General's pick is dropped, the figure is picked
+      var q = fromStage(p.x, p.y, S.s, S.sx), hq = S.rs.structs && S.rs.structs[ME] ? S.rs.structs[ME].hq : null;
+      var home = (any && any.kind === 'general' && any.side === ME) || (hq && dist(q, hq) <= 90);
+      if (home && !cp.out) { renderAll(); return true; }
+      if (act(home ? { kind: 'general', home: true } : { kind: 'general', to: { x: Math.round(q.x), y: Math.round(q.y) } })) {
+        toast(T(home ? 'tr.gen.home' : 'tr.gen.out')); sound('tap'); haptic(8);
+      }
+      renderAll(); renderCmd();
+      return true;
+    }
+    if (!own && any && any.kind === 'general' && any.side === ME) {
+      deselect9(); S.selGen = true; sound('tap'); haptic(6);
+      toast(T('tr.gen.sel')); renderAll();
+      return true;
+    }
+    return false;
   }
   /** owner V10 set6 «дабл-тэп по юниту — выбрать весь фланг»: a double-tap on your figure selects its WHOLE flank (lane L / C / R)
       and forms it into a named group (Центр / Восток / Запад). A lone figure in its lane just selects it. */
@@ -6222,7 +6266,11 @@
     var pts = [], seenK = {};
     if (S.phase === 'live' || S.phase === 'over') S.rs.units.forEach(function (u) {
       if (u.side !== ME || u.type === 'gunner' || !held9(u)) return;
-      var at = u.order.to || { x: u.x, y: u.y }, k = Math.round(at.x / 30) + ',' + Math.round(at.y / 30);
+      var at = u.order.to || { x: u.x, y: u.y };
+      // owner V12 «флаги постоянно торчат — должны исчезать»: a flag marks where troops are HEADING. Once they have reached the
+      // point (a held order keeps u.order forever, so the flag used to stay all match), drop it so the field is not cluttered.
+      if (dist(u, at) <= 30) return;
+      var k = Math.round(at.x / 30) + ',' + Math.round(at.y / 30);
       if (seenK[k]) return; seenK[k] = 1; pts.push(at);
     });
     var key = pts.map(function (q) { var p = px(q.x, q.y); return Math.round(p.x) + ',' + Math.round(p.y); }).join('|');

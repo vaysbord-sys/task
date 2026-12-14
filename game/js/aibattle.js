@@ -48,7 +48,8 @@
       enRoute: AIB().enRoute !== false,                // owner: a tower-bound unit first clears foes blocking its path, then reaches its point
       spells: false,                                   // owner V12: spells/special forces removed from COMMANDER — no bottom spell tray
       noForest: true,                                  // owner V12: no hiding forest — plain ground
-      cmdOrders: true                                  // owner V12: manual-command model — a move walks straight; a lane command leaves individually-tasked fighters on their task
+      cmdOrders: true,                                 // owner V12: manual-command model — a move walks straight; a lane command leaves individually-tasked fighters on their task
+      bal: AIB().bal || null                           // owner COMMANDER tactics: the combat-tuning block (spear vs cavalry, cavalry edge, heavy guard, bullet armor) — COMMANDER-only, sims unaffected
     };
   }
 

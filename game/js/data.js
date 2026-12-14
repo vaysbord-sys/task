@@ -2609,7 +2609,7 @@
     paceMul: 0.6,             // owner «слишком быстро»: the whole battle (movement, fights, charge, clock) runs at this fraction of real time — a slower, readable, deliberate clash instead of a rushed scramble
     keepCentre: true,         // owner: the CENTRAL castle (island 'big') + its two lane towers never fall — they stay on the field all match
     enRoute: true,            // owner «лучники по пути должны стрелять, а не идти мимо»: a unit on a march / ordered to attack a tower first clears any foe blocking its path — a shooter holds in range and shoots, a melee unit peels off to strike — and only then reaches its point
-    elixMul: 2.6,             // «динамичнее»: the passive elixir trickle (both sides) runs ×this, so reinforcement cards come ready ~2.6× faster — more clashes
+    elixMul: 3.0,             // «динамичнее» + «чуть быстрее деплоить»: the passive elixir trickle (both sides) runs ×this, so reinforcement cards come ready ~3× faster — more clashes, quicker reinforcements
     reward: { village: { res: 'gold', n: 3 }, rice: { res: 'elixir', n: 2 }, fort: { res: 'gold', n: 4 }, castle: { res: 'elixir', n: 4 } },   // the one-off bonus a capture drops to the taker (depth: villages pay gold, rice fields + the castle pay elixir)
     playerLevel: 'warlord',   // kept for planMe (reference/tests); the player now drives p1 by hand
     tokens: { start: 3, cap: 6, regenMs: 22000, trailingRegenMs: 14000 },   // the Commands purse; regen is faster when you trail
@@ -2618,6 +2618,30 @@
     cost: { attack: 1, hold: 0, storm: 2, bombard: 1, capture: 1, help: 2, retreat: 0, recon: 1 },   // Command cost per verb
     opening: { L: 'attack', C: 'attack', R: 'attack' },                      // all three lanes march at the gong (symmetric — so a per-lane order visibly changes ONLY that lane, never a privileged-lane illusion)
     comeback: { behindFrac: 0.35, tokenMul: 1.6 },                           // trailing in total base-HP by > behindFrac → tokens regen ×mul
+    // owner COMMANDER tactics pass: a COMMANDER-ONLY combat-tuning block (threaded cfgFor → rs.cfg.bal; plain V9 / sims / the golden
+    // fixture never set it, so veteran-vs-veteran stays byte-identical). It makes the rock-paper-scissors read on the field:
+    //  · spearHold — a spear wall holds FAR harder vs cavalry (base SPEAR.holdBonus 2 → this): копейщики бьют конницу
+    //  · riderVsFoot / riderVsShooter — cavalry rides down foot/archers and shooters/guns harder (base 4 / 3): конница сильнее всех, кроме копий
+    //  · shieldGuard — the heavy (warrior-monk / shield) defender adds this to its defence d20: держит удар, вторым после конницы
+    //  · bulletArmor — a ranged hit takes this × its normal HP off these types (bullet defence ↑): аркебузир / конница / тяжёлый
+    bal: {
+      spearHold: 6,                                              // spear wall vs riders: +6 (was +2)
+      pikeVsRider: 4,                                            // spearmen charging riders: +4 (the pike outreaches the sabre)
+      riderVsFoot: 7, riderVsShooter: 6,                         // cavalry edge vs foot/archer +7, vs shooters/guns +6
+      shieldGuard: 4,                                            // heavy holds: +4 to its defence roll
+      bulletArmor: { horse: 0.5, shield: 0.45, grenadier: 0.65 }, // cavalry takes ½ bullet dmg, heavy ~0.45×, arquebusier 0.65×
+      rangeMul: { cannon: 0.82 },                                // «пушки стреляют чуть короче»: cannon reach 760 → ~623 (drops the long, low-odds shots)
+      wave: { horse: 4, shield: 2 },                             // «тяжёлых по 2, конницы по 4»: one deploy card lands this many (both sides; cost scales, capped at the bar)
+      // «обходы флангов»: a blow into a figure's side +3, into its rear +5 (facing = its march, else toward the enemy edge)
+      flank: { side: 3, rear: 5, sideCos: 0.45, rearCos: -0.35 },
+      // «заманивание в глубину»: an attacker fighting > line past the middle, deep in the enemy half, is cut off from support: −2
+      depth: { deep: 2, line: 150 },
+      // «генерал окружён гвардией, его можно бросать в бой»: tap the General, then a point — he rides out with his guard (guard men
+      // fall first, each adds guardPow to his defence); he strikes around himself; tap the Ставка to bring him home. Near him own
+      // figures fight better (+aura attacking; +denseBonus more when ≥ dense crowd round him). His fall: −fallPts, morale fallFight.
+      general: { guard: 4, guardPow: 1, speed: 30, contact: 20, strikeR: 64, strikePct: 100, strikeHit: 65, strikeMs: 1600,
+        aura: 2, auraR: 240, dense: 5, denseBonus: 1, fallPts: 17, fallFight: -3, fallShot: -12 }
+    },
     // the ladder: three named enemy generals, each only a { tier, flank, gold } the engine + AI already accept (no knob injection)
     generals: [
       { id: 'rekrut', tier: 'rookie', flank: 'player', gold: 'extra' },
