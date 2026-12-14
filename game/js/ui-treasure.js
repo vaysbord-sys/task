@@ -535,6 +535,7 @@
     S.groundKey = '';
     closeFan();
     renderAll(true); renderFlankField();
+    if (S.phase === 'deploy') renderDeploy();                         // V14: a resize while deploying — the dim + zone grid follow the new field width
     if (S.v9) v9Layout();
     if (measureTiles()) renderCmd();                                   // the buy widgets are redrawn at their new real size
   }

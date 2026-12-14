@@ -230,3 +230,5 @@
 /* the palisades on the field */
 .tr-works9 { position: absolute; inset: 0; pointer-events: none; }
 .tr-work9 { position: absolute; left: 0; top: 0; filter: drop-shadow(0 1px 0 rgba(0,0,0,.25)); }
+/* V14: nothing of the field (the enemy towers' guns + fuse smoke, the far Ставка flags) spills over its top edge into the HUD */
+.tr8.aib .tr-stage { clip-path: inset(0 -400px -400px -400px); }
