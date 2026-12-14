@@ -41,6 +41,13 @@
       if (AIB().bal.caps && V2.bal.caps) bal.caps = { units: V2.bal.caps.units, type: Object.assign({}, AIB().bal.caps.type, V2.bal.caps.type) };
       bal.mass = { scale: V2.scale || 1 };
     }
+    // owner «3 минуты — жёсткий стоп»: the UI clock runs in REAL time while the engine runs paceMul slower, so the engine's
+    // clock end (double elixir, the AI's late storm) is 3:00 × paceMul of engine time; its «last N s» windows scale the same
+    if (bal) {
+      var pm = AIB().paceMul > 0 && AIB().paceMul < 1 ? AIB().paceMul : 1;
+      bal = Object.assign({}, bal, { clockMs: Math.round((AIB().clockMs || 180000) * pm), lateK: pm });
+      if (V2 && V2.bal && V2.bal.caps && AIB().bal.caps) bal.caps = { units: V2.bal.caps.units, type: Object.assign({}, AIB().bal.caps.type, V2.bal.caps.type) };
+    }
     return {
       seed: (seed >>> 0),
       armies: { p1: army, p2: rival },

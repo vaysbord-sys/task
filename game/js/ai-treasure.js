@@ -373,6 +373,9 @@
         skirmisher: foeGuns + foeShield >= (CO.guns || 1) || foeBlob >= (CO.blob || 6)
       };
       if (!want.archer && !want.horse) want.horse = true;          // never both mounted / ranged regulars off
+      // НАТИСК (cfg.bal.autoOn): COMMANDER always fields horse, archers, heavies and light riders — the bal.mix ceilings balance them
+      var AO = rs.cfg && rs.cfg.bal && rs.cfg.bal.autoOn;
+      if (AO) { want.horse = true; want.archer = true; if (AO.shield) want.shield = true; if (AO.skirmisher) want.skirmisher = true; }
       if (CO.skirm && foeSkirm >= CO.skirm) want.archer = true;    // archers answer a skirmisher flood
       // the gold plan (hybrid economy): 'extra' = no specials, the gold pays extra regulars; 'cannon' / 'gren' = only that special
       var GM = DBG.gold || (A.gold || {})[level];
@@ -454,13 +457,16 @@
       if (cl !== best) push({ kind: 'dropGroup', type: ty, x: LX[best], y: y });
     });
   }
+  // owner COMMANDER «3 минуты»: the engine-time clock end / late windows (cfg.bal.clockMs / lateK), else TIME.clockMs
+  function clockEnd(rs) { return TR()._.clockEnd ? TR()._.clockEnd(rs) : K().TIME.clockMs; }
+  function lateOf(rs, ms) { return TR()._.lateMs ? TR()._.lateMs(rs, ms) : ms; }
   function inMerge(rs, u) { var G = u.group && rs.groups && rs.groups[u.side] && rs.groups[u.side][u.group]; return !!(G && G.kind === 'merge'); }
   /** the open-field power of a list of figures (hp-weighted) */
   function pw(L) { var s = 0; L.forEach(function (u) { if (TR().mobile(u)) s += (TR().power(u, true) || 0) * u.hp / TR().hpMax(u.type); }); return s; }
   /** V9 merged groups (veteran / warlord): form at an own lane fort, hold it, top up, storm the lane's enemy structure, fall back */
   function groupPlan(rs, side, level, push, busy, mine, theirs, gmax, free) {
     var G0 = (K().V9.ai || {}).group || {}, foe = other(side), H = K().FIELD.h, t = rs.t || 0;
-    var late = !!rs.ot || t >= K().TIME.clockMs - (G0.lateMs || 60000);
+    var late = !!rs.ot || t >= clockEnd(rs) - lateOf(rs, G0.lateMs || 60000);
     var myY = function (y) { return side === 'p1' ? y : H - y; };
     var gs = (TR().groupInfo ? TR().groupInfo(rs, side) : []).filter(function (g) { return g.kind === 'merge'; });
     var used = {};
@@ -567,7 +573,7 @@
     // back it up, so it leans on «Атаковать» / «Штурм» and retreats only when crushed)
     var F = K().FLANK, A0 = F.ai || {}, A = style && A0[style] ? Object.assign({}, A0, A0[style]) : A0, every = everyMs || lv(A.every, level) || 4000, step = Math.max(thinkMs(level), K().TIME.stepMs || 100);
     if (!force && (rs.t || 0) % every >= step) return out;      // the cadence window (the caller plans every thinkMs)
-    var foe = other(side), H = K().FIELD.h, t = rs.t || 0, late = t >= K().TIME.clockMs - ((K().ELIXIR.late || {}).ms || 60000);
+    var foe = other(side), H = K().FIELD.h, t = rs.t || 0, late = t >= clockEnd(rs) - lateOf(rs, (K().ELIXIR.late || {}).ms || 60000);
     var army = 0;
     rs.units.forEach(function (u) { if (u.side === foe && TR().onField(u) && TR().mobile(u)) army += (TR().power(u, true) || 0) * u.hp / TR().hpMax(u.type); });
     var myY = function (y) { return side === 'p1' ? y : H - y; };
@@ -603,7 +609,7 @@
       if (A.bombardHold && level !== 'rookie' && (cmd === 'hold' || (cmd === 'attack' && ours && (A.bombardOurs || !(TR().structOn && TR().structOn(rs))))) && TR()._.bombardTarget(rs, side, lane)) cmd = 'bombard';
       // tuning round 2 (ai.lateFortMs): forts score only when held at the whistle — in the last lateFortMs a standing flank that
       // does not own its standing lane fort goes for it («Атаковать») instead of holding the line behind it
-      if (A.lateFortMs && cmd === 'hold' && !ours && melee >= 1 && t >= K().TIME.clockMs - A.lateFortMs) cmd = 'attack';
+      if (A.lateFortMs && cmd === 'hold' && !ours && melee >= 1 && t >= clockEnd(rs) - lateOf(rs, A.lateFortMs)) cmd = 'attack';
       // ADDENDUM 27 STAGE B — the siege (FLANK.ai.siege*): the towers decide the match. With the lane fort ours (or rubble) a flank
       // that out-weighs the lane's defenders by ai.siege storms the lane's enemy tower (the centre: the Ставка); late in the clock
       // (ai.siegeLateMs before 5:00, or in an overtime) even ai.siegeLate is enough; otherwise a flank's gun that can reach the

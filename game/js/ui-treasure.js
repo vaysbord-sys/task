@@ -793,6 +793,8 @@
     if (S.phase !== 'live') return;
     if (S.aib && S.aib.frozen) return;                                 // AI BATTLE: the COMMAND FREEZE halts time — the engine and the clock stop; resume is bit-exact
     // owner «слишком быстро»: COMMANDER runs the whole battle slower — scale the tick so movement, fights, charge AND the clock all ease off together (a readable, deliberate clash)
+    // owner «3 минуты — жёсткий стоп»: the 3:00 clock counts REAL time (rdt); only the engine runs at paceMul
+    var rdt = dt;
     if (S.aib) { var pm = AIBD().paceMul; if (pm > 0 && pm < 1) dt = dt * pm; }
     if (rs.over) { endMatch(); return; }                               // over from outside the tick (a surrender, a time-up input)
     // ADDENDUM 27 B: an overtime runs on the ENGINE's clock (rs.ot.endT); the engine starts the next one / ends the match itself
@@ -804,7 +806,7 @@
       return;
     }
     // ADDENDUM 22: the battle is REAL TIME — the 5:00 runs, the engine ticks, the events play as they come
-    S.clk.match -= dt;
+    S.clk.match -= rdt;
     if (S.clk.match <= 60000) voiceClock();
     if (S.clk.match <= 0) { S.clk.match = 0; renderChip(); clockOut(); return; }
     liveStep(dt);
@@ -4903,6 +4905,14 @@
         return null;
       }
       case 'timeUp': return null;
+      // НАТИСК: the climax and the morale beats
+      case 'finale': banner(T('tr.finale'), 'x2', 2000, T('tr.finaleSub')); sound('banner'); return null;
+      case 'x2': if (e.final) { banner(T('tr.x3'), 'x2', 1600, T('tr.x3sub')); sound('banner'); } return null;
+      case 'breakthrough':
+        if (!S.brkT || (S.rs.t || 0) - S.brkT > 8000) { S.brkT = S.rs.t || 0; banner(T(e.side === ME ? 'tr.brkUs' : 'tr.brkThem'), e.side === ME ? 'x2' : 'warn', 1300); }
+        return null;
+      case 'chargeImpact': if (e.won) sound('dust'); return null;
+      case 'rout': case 'cascade': return null;
       case 'turnStart': if (e.gold != null) ds.purse[e.side] = e.gold; if (e.elixir != null) ds.elixir[e.side] = e.elixir; return null;
       case 'buy': return null;
       case 'over': return null;
@@ -5727,8 +5737,11 @@
         S.readyAt9 = S.readyAt9 || {};
         var mt = (S.rs && S.rs.t) || 0;                                 // the match clock (ms) — deterministic, advances with play
         if (ready) {
+          // НАТИСК «конница не набирается»: the elixir cards auto-drop in the bal.autoOrder ROTATION (the next card waits until
+          // affordable — the bar saves up for a horse wave instead of spilling into foot); gold cards drop whenever ready
+          var nxA = autoNext9(), mayAuto = !nxA || c.res !== 'elixir' || t === nxA;
           if (!S.readyAt9[t]) S.readyAt9[t] = mt || 1;
-          else if (mt - S.readyAt9[t] >= AUTO_DEPLOY_MS) { S.readyAt9[t] = 0; deployWave9(t, null, true); }
+          else if (mayAuto && mt - S.readyAt9[t] >= AUTO_DEPLOY_MS) { S.readyAt9[t] = 0; if (deployWave9(t, null, true) && nxA === t) S.autoIx = (S.autoIx || 0) + 1; }
         } else S.readyAt9[t] = 0;
         var tipH = T('tr.unit.' + t) + (wn > 1 ? ' ×' + wn : '') + ' · ' + (ready ? T('tr.v9.ready') : (T('tr.v9.preppingFull') + (eta != null ? ' · ' + T('tr.v9.eta', { s: eta }) : '')));
         if (b.title !== tipH) { b.title = tipH; b.setAttribute('aria-label', tipH); }
@@ -5761,6 +5774,19 @@
    *  (the last place that род-войск landed — a plain tap, or the auto-deploy when the player never taps). With a field point it
    *  relocates the lane AND drops there (a drag of the card onto the field). The engine clamps the point onto the player's own
    *  back rows, so the drop chooses the flank. `auto` = this is the forget-to-tap fallback (no haptic/toast nag). */
+  /** НАТИСК: the next elixir card of the bal.autoOrder rotation that can land (in the tray, not capped); null without a rotation */
+  function autoNext9() {
+    var AO = S && S.rs && S.rs.cfg && S.rs.cfg.bal && S.rs.cfg.bal.autoOrder, cw = TR()._ && TR()._.capWhy;
+    if (!AO || !AO.length) return null;
+    var tray = shopTypes();
+    for (var k = 0; k < AO.length; k++) {
+      var t = AO[((S.autoIx || 0) + k) % AO.length];
+      if (tray.indexOf(t) < 0 || (cw && cw(S.rs, ME, t))) continue;
+      if (k) S.autoIx = (S.autoIx || 0) + k;
+      return t;
+    }
+    return null;
+  }
   function deployWave9(t, p, auto) {
     if (!S || S.phase !== 'live' || S.rs.over) return null;
     var inp = { kind: 'reinforce', type: t };
