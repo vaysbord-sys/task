@@ -1194,6 +1194,5 @@ html[data-motion="reduced"] .tr8.live .tr-st .tr8-hq-shield .tr8-hq-dome{ animat
 .tr8.v9 .tr-htile.grp9.placed[aria-pressed="true"]{ transform:none; }
 .tr8.v9 .tr-dep-n.done, .tr8.v9 .tr-turn.done .tr-dep-cnt{ color:#FFE7A0; }
 .tr8.v9 .tr-sp-ring{ background:conic-gradient(#FFF3C4 calc(var(--p) * 360deg), rgba(255,255,255,.18) 0); }
-/* V14 COMMANDER: a targeted enemy tower / Ставка glows; an armed reinforcement card pulses */
+/* V14 COMMANDER: a targeted enemy tower / Ставка glows */
 .tr8 .tr-st.tg9{ filter:brightness(1.25) drop-shadow(0 0 6px #FF4D3D) drop-shadow(0 0 2px #FF4D3D); transition:filter .15s; }
-.tr8 .armed9{ outline:3px solid #FFD54A; outline-offset:-3px; box-shadow:0 0 14px rgba(255,213,74,.85); }

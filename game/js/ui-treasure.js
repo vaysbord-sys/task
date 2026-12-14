@@ -520,14 +520,15 @@
     // AI BATTLE: reserve a slim band at the bottom of the field for the lane rail, so the map is trimmed just above the buttons
     // instead of sitting underneath them (keep AIB_RAIL_H in sync with --aib-rail in css/aibattle.css)
     // the lane rail (bottom) + the spell tray band floating just above it — keep these in sync with --aib-rail / --aib-tray in css/aibattle.css
-    var aibInset = (S.meta && S.meta.aib) ? (z.low ? 50 : 56) : 0;   // owner V12: the field reserves only the lane rail (the spell-tray band is gone)
+    // V14: no lane rail during the pre-battle deployment → no empty band above the cards (the field takes that room back)
+    var aibInset = (S.meta && S.meta.aib && S.phase !== 'deploy') ? (z.low ? 50 : 56) : 0;   // owner V12: the field reserves only the lane rail (the spell-tray band is gone)
     var bhUse = bh - aibInset;
     var sc = scales(bw, bhUse);
     S.s = sc.s; S.sx = sc.sx; S.k = sc.k; S.ax = sc.ax;
     S.sw = sc.stageW; S.sh = sc.stageH;
     try { ART().setAspect(S.ax); } catch (e) { /* old art */ }
     var ss = S.stage.style;
-    ss.width = S.sw + 'px'; ss.height = S.sh + 'px'; ss.left = Math.round((bw - S.sw) / 2) + 'px'; ss.top = Math.round((bhUse - S.sh) / 2) + 'px';
+    ss.width = S.sw + 'px'; ss.height = S.sh + 'px'; ss.left = Math.round((bw - S.sw) / 2) + 'px'; ss.top = Math.round((S.meta && S.meta.aib && S.phase === 'deploy' ? (bhUse - S.sh) : (bhUse - S.sh) / 2)) + 'px';   // V14: deploying, the field sits on the cards (no empty band between)
     var sq = Math.round(46 * S.k);
     S.V.sq = sq; S.V.N = Math.max(1, Math.round(S.sw / sq)); S.V.H = S.sh;
     S.fx.style.setProperty('--sq', sq + 'px');
@@ -3320,6 +3321,7 @@
     // the enemy deploys at once — hidden behind the veil until the battle starts
     try { var ai = AI(); if (ai && ai.deploy) ai.deploy(S.rs, FOE, { level: S.meta.opponent || 'veteran' }); } catch (e) { console.warn('treasure ai deploy', e); }
     S.ds = TR().clone(S.rs);
+    if (S.meta && S.meta.aib && S.stage && S.box) layout();          // V14: re-fit for the deploy phase (no rail band, field on the cards)
     if (S.stage && !S.veil) {
       S.veil = h('div.tr-veil', { 'data-testid': 'tr-veil', 'aria-live': 'polite' }, h('span.tr-veil-t', T('tr.dep.veil')));
       S.stage.appendChild(S.veil);
@@ -4349,6 +4351,7 @@
     S.live = { acc: 0, sync: 0, ai: 0, aiT: null, aiN: 0, chrome: 0, ticks: 0, ms: 0 };
     S.ds = TR().clone(S.rs);
     S.tickLast = clockNow();
+    if (S.meta && S.meta.aib) layout();                               // V14: the battle starts — the field makes room for the lane rail
     // JUDGE §2.7 «Помощник»: on for the first 3 battles, then whatever the player chose (the fan's chip); the first battle also
     // pulses the flank strip once and your General says how it works
     var hs = hints();
@@ -5712,9 +5715,7 @@
         // wave AUTO-DEPLOYS at the remembered spawn after a grace window (managing the battle already eats attention).
         var ready = pct >= 0.999;
         b.classList.toggle('ready9', ready);
-        b.classList.remove('paused');
-        if (S.depArm9 === t && !ready) S.depArm9 = null;              // V14: an armed card that is no longer ready disarms
-        b.classList.toggle('armed9', S.depArm9 === t);
+        b.classList.remove('paused', 'armed9');
         b.dataset.auto = ready ? 'ready' : 'fill';
         b.setAttribute('aria-pressed', 'false');
         // the card's bottom label already names the род войск; the top ribbon signals the STATE («готовка» → «готово»)
@@ -5726,7 +5727,7 @@
         var mt = (S.rs && S.rs.t) || 0;                                 // the match clock (ms) — deterministic, advances with play
         if (ready) {
           if (!S.readyAt9[t]) S.readyAt9[t] = mt || 1;
-          else if (!(S.meta && S.meta.aib) && mt - S.readyAt9[t] >= AUTO_DEPLOY_MS) { S.readyAt9[t] = 0; deployWave9(t, null, true); }   // V14 COMMANDER «ручной деплой, не авто»: never drops itself
+          else if (mt - S.readyAt9[t] >= AUTO_DEPLOY_MS) { S.readyAt9[t] = 0; deployWave9(t, null, true); }
         } else S.readyAt9[t] = 0;
         var tipH = T('tr.unit.' + t) + (wn > 1 ? ' ×' + wn : '') + ' · ' + (ready ? T('tr.v9.ready') : (T('tr.v9.preppingFull') + (eta != null ? ' · ' + T('tr.v9.eta', { s: eta }) : '')));
         if (b.title !== tipH) { b.title = tipH; b.setAttribute('aria-label', tipH); }
@@ -5743,7 +5744,6 @@
   function cardTap9(t) {
     if (!S || S.phase !== 'live' || S.rs.over) return null;
     if (S.liveDrag9 && S.liveDrag9.moved) return null;                  // a drag just placed the wave — the trailing click is swallowed
-    if (S.rs.cfg && S.rs.cfg.handDeploy && S.meta && S.meta.aib) return depArm9(t);   // V14 COMMANDER: a tap ARMS the card, the next field tap places it
     if (S.rs.cfg && S.rs.cfg.handDeploy) return deployWave9(t, null);   // owner V10 set5: a tap DEPLOYS a wave at the remembered spawn (no auto-spawn)
     var on = !autoOn9(t), r = input9({ kind: 'auto', type: t, on: on });
     if (!r.ok && !r.legacy) { sound('miss'); if (r.why) toast(T('tr.reject.' + r.why)); return null; }
@@ -5753,24 +5753,6 @@
     var b = S.tileB[t]; if (b) pulse(b);
     renderSpawn9();
     return { type: t, on: on, legacy: !!r.legacy };
-  }
-  /** V14 COMMANDER «ручной деплой готовых бойцов»: a tap on a READY card arms it (glows); the next tap on your half of the field
-   *  lands the wave THERE. A second tap on the armed card cancels. Not ready / capped: the reason, as before. */
-  function depArm9(t) {
-    if (S.depArm9 === t) { S.depArm9 = null; sound('tap'); renderSpawn9(); return { type: t, armed: false }; }
-    var why = TR().check(S.rs, { kind: 'reinforce', side: ME, type: t });
-    if (why) { sound('miss'); haptic(5); toast(T('tr.reject.' + why)); var nb = S.tileB[t]; if (nb) { nb.classList.remove('nope'); void nb.offsetWidth; nb.classList.add('nope'); } return null; }
-    S.depArm9 = t; S.palArm = false; deselect9();
-    sound('tap'); haptic(8); toast(T('tr.dep.arm', { u: T('tr.unit.' + t) }));
-    renderSpawn9();
-    return { type: t, armed: true };
-  }
-  function depPlace9(p) {
-    var t = S.depArm9; S.depArm9 = null;
-    var q = fromStage(p.x, p.y, S.s, S.sx);
-    var r = deployWave9(t, { x: Math.round(q.x), y: Math.round(q.y) });
-    renderSpawn9();
-    return r;
   }
   /** how many figures one reinforcement wave of type `t` brings (the ×N badge): the squad size in real-time, else one */
   function waveN9(t) { return (S && S.rs && S.rs.rt && TR().waveN) ? TR().waveN(S.rs, ME, t) : 1; }
@@ -6218,7 +6200,6 @@
     clearTimeout(S.tap9T); S.tap9T = 0;
     if (dbl) { S.tap9 = null; double9(P); return; }
     S.tap9 = { t: t, x: p.x, y: p.y, id: any ? any.id : null };
-    if (S.depArm9) { depPlace9(p); return; }                         // V14 COMMANDER: the armed reinforcement card lands where you tap
     if (S.palArm) { palPlace9(p); return; }                          // V14 COMMANDER: the armed «Частокол» goes where you tap
     if (gen9(p, own, any)) return;                                    // V13 COMMANDER: the General rides out with his guard
     if (own) {
