@@ -105,6 +105,7 @@
   /* archers (OWNER-FIX-2 #7 / ADDENDUM 5): a ranged foot unit of its own, drawn with the archer cutout of the culture */
   var ARCHER = { jp: 'jp-archer', in: 'in-archer', cn: 'china-queen' };
   var RIDER_SWAP = { 'jp-cavalry-shingen': 'jp-rider', 'in-elephant-rider': 'in-elephant', 'china-knight': 'china-knight-r' };
+  var LIGHT_RIDER = { jp: 'jp-cavalry-shingen', in: 'in-elephant-rider', cn: 'china-knight' };
   var IS_RIDER = { 'jp-rider': 1, 'jp-cavalry-shingen': 1, 'in-elephant-rider': 1, 'in-elephant': 1, 'china-knight': 1, 'china-knight-r': 1 };
   /** riderArt(name) → the art key a rider of that art is drawn with (plinth-free, one style) */
   function riderArt(n) { return RIDER_SWAP[n] || n; }
@@ -169,6 +170,7 @@
   function unitArt(o) {
     o = o || {};
     var type = o.type || 'foot', src = artSrc(o), n = artName(src), cu = cultureOf(o.army || o.culture);
+    if (o.light) return cut(LIGHT_RIDER[cu] || 'jp-cavalry-shingen');   // COMMANDER IV: a light rider (skirmisher on horseback)
     if (type === 'archer' && !o.art && !o.skin) return cut(ARCHER[cu]);
     if (type === 'horse' && RIDER_SWAP[n]) return cut(RIDER_SWAP[n]);
     if (type !== 'horse' && FOOT_SWAP[n]) return cut(FOOT_SWAP[n]);

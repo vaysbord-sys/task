@@ -428,6 +428,7 @@
     else if (u.type === 'gunner') u.art = artPick(rs, u.side, 'gunner');
     else if (u.type === 'horse') { u.art = artPick(rs, u.side, 'rider'); u.mount = A.mount; }
     else if (u.type === 'shield') u.art = artPick(rs, u.side, A.shield ? 'shield' : 'foot');          // ADDENDUM 30
+    else if (u.type === 'skirmisher' && rs.cfg.bal && rs.cfg.bal.lightMounted) { u.light = true; u.mount = A.mount; }   // COMMANDER IV: light riders
     else if (u.type === 'skirmisher') u.art = artPick(rs, u.side, A.skirmisher ? 'skirmisher' : 'foot'); // ADDENDUM 30
     else if (u.type === 'mortar') u.art = A.mortar || A.cannon;                                        // ADDENDUM 30
     else if (u.type === 'cannon') u.art = A.cannon;
@@ -449,6 +450,9 @@
     if (row.type === 'gunner') u.cannon = row.cannon || null;
     if (row.type === 'cart') u.passengers = row.passengers ? row.passengers.slice() : null;
     if (row.type === 'horse') u.mount = row.mount || null;
+    // COMMANDER IV: the horses of an army listed in bal.elephant.armies are war elephants (HP × elephant.hpMul, slower, trample)
+    var EL = rs.cfg.bal && rs.cfg.bal.elephant;
+    if (EL && row.type === 'horse' && (EL.armies || []).indexOf(u.army) >= 0) { u.eleph = true; u.hp = hpMaxU(rs, u); }
     return u;
   }
   function create(cfg) {
@@ -474,7 +478,7 @@
       spells: !!cfg.spells,
       // owner COMMANDER: no forest patch (plain ground, no hiding); and the manual-command model — a deliberate move walks
       // straight to the point (no en-route freeze/peel) and a lane-rail command leaves individually-tasked fighters on their task.
-      noForest: !!cfg.noForest,
+      noForest: !!cfg.noForest, noAreas: !!cfg.noAreas,
       cmdOrders: !!cfg.cmdOrders,
       // owner COMMANDER tactics: a COMMANDER-only combat-tuning block (spear-vs-cavalry, cavalry edge, heavy guard, bullet armor).
       // Null for plain V9 / sims / the golden fixture — every read below is guarded, so veteran-vs-veteran stays byte-identical.
@@ -526,7 +530,20 @@
           rs.units.push(dressUnit(rs, mkUnit(rs, row, s, uid)));
         }
       });
+      // COMMANDER IV «вся шахматная армия»: bal.rows adds whole lineup rows (the light riders); bal.heroes makes the centre horse
+      // of each side its named hero (u.hero = the army id; HP × heroes.hpMul, never routs, a battle skill — heroCast)
+      var RW = cfg.bal && cfg.bal.rows;
+      if (RW) RW.forEach(function (r) {
+        var uid = rs.nextUid++, row = { id: s + ':' + r.key, key: r.key, type: r.type, wing: laneOf(r.x), slot: r.key, x: r.x, y: s === 'p2' ? X.FIELD.h - r.y : r.y };
+        rs.units.push(dressUnit(rs, mkUnit(rs, row, s, uid)));
+      });
+      if (cfg.bal && cfg.bal.heroes) {
+        var hz = rs.units.filter(function (u) { return u.side === s && u.type === 'horse'; });
+        var hh = hz.filter(function (u) { return /CL$/.test(u.id); })[0] || hz[0];
+        if (hh) { hh.hero = rs.cfg.armies[s]; hh.hp = hpMaxU(rs, hh); }
+      }
     });
+    if (cfg.bal && cfg.bal.heroes) rs.heroes = { p1: { cdT: 0, deadT: null, casts: 0, auto: true }, p2: { cdT: 0, deadT: null, casts: 0, auto: true } };
     // GOLD.on false: a real-time match (cfg.rt, or a deployment that begins one) starts with empty forts; doBegin / the first tick
     // empty them too (a match created without either turns real time there)
     if (rs.rt || (c.deployPhase && cfg.rt !== false)) pauseGold(rs);
@@ -810,7 +827,7 @@
   /** this turn's move budget: MOVE[type]; the side that moves first walks FIRST_MOVE × that in round 1 (tempo balance) */
   function moveBudget(rs, u) {
     var X = K(), m = X.MOVE[u.type] || 0;
-    if (rs.rt) return (X.SPEED[u.type] || 0) * TM().stepMs / 1000 * (rs.cfg && rs.cfg.bal && rs.cfg.bal.speedMul || 1);   // ADDENDUM 22: one fixed step of travel (V14 COMMANDER: ×bal.speedMul)
+    if (rs.rt) return (X.SPEED[u.type] || 0) * TM().stepMs / 1000 * (rs.cfg && rs.cfg.bal && rs.cfg.bal.speedMul || 1) * (u.eleph && rs.cfg.bal.elephant ? rs.cfg.bal.elephant.speedMul || 1 : 1);   // ADDENDUM 22: one fixed step of travel (V14 COMMANDER: ×bal.speedMul)
     if (rs.round === 1 && u.side === 'p1' && X.TURNS.firstMove != null) m = Math.round(m * X.TURNS.firstMove);
     return m;
   }
@@ -1053,7 +1070,8 @@
     if (input.kind === 'dropGroup') return dropWhy(rs, input);      // V9: deployment (a whole type group) or a live spawn point
     if (input.kind === 'auto') return v9Why(rs, input);             // V9: a reinforcement type on / paused (deployment too)
     if (input.kind === 'reinforce') return reinforceWhy(rs, input);  // owner V10 set5: a live manual reinforcement deploy
-    if (input.kind === 'spell') return spellWhy(rs, input);          // owner COMMANDER: a commander spell / special force cast at a point
+    if (input.kind === 'spell') return spellWhy(rs, input);
+    if (input.kind === 'hero') return heroWhy(rs, input);            // COMMANDER IV: the named hero's battle skill          // owner COMMANDER: a commander spell / special force cast at a point
     if (DEPLOY_KINDS[input.kind]) return deployWhy(rs, input);
     if (rs.phase === 'deploy') return 'phase';                     // nothing but deployment until beginBattle
     if (input.kind === 'timeUp') return null;
@@ -1140,6 +1158,7 @@
       case 'auto': rs.spawnAuto[input.side][input.type] = input.on; ev(rs, out, { t: 'auto', side: input.side, type: input.type, on: input.on }); break;
       case 'reinforce': doReinforce(rs, Object.assign({}, input, { side: side }), out); break;   // owner V10 set5: live manual deploy
       case 'spell': doSpell(rs, side, input, out); break;   // owner COMMANDER: a commander spell / special force
+      case 'hero': heroCast(rs, side, input, out); break;   // COMMANDER IV: the hero's skill
       case 'merge': doMerge(rs, input.side, input.ids, out); break;
       case 'release': doRelease(rs, input.side, input.ids, out); break;
       case 'aim': doAim(rs, unit(rs, input.cannon != null ? input.cannon : input.id), input.on, out); break;
@@ -1555,7 +1574,8 @@
     if (bm && bm[u.type] != null) pts = Math.max(1, Math.round(pts * bm[u.type]));
     var BA = by === 'archer' && rs.cfg && rs.cfg.bal && rs.cfg.bal.archer;      // НАТИСК: arrows hit harder
     if (BA && BA.dmgMul) pts = Math.max(1, Math.round(pts * BA.dmgMul));
-    if (rs.cfg && rs.cfg.bal && u.hero) pts = Math.max(1, Math.round(pts * hpMaxU(rs, u) / hpMax(u.type)));
+    var HT = u.hero && rs.cfg && rs.cfg.bal && rs.cfg.bal.heroes && rs.cfg.bal.heroes.takenMul;   // COMMANDER IV: the hero's armour
+    if (HT) pts = Math.max(1, Math.round(pts * HT));
     return pts;
   }
   /* HOLD FIRE (the UI's aiming): { kind:'aim', cannon: id, on } — while on, that cannon / archer never fires on its own (auto fire
@@ -1715,6 +1735,7 @@
       if (ku && ku.side === killer && forestOf(rs, ku.x, ku.y) && !visible(rs, u.side, ku)) rs.stats[killer].ambush++;
     }
     if (killer) bounty(rs, killer, u.type, 1, u.id, out);
+    if (u.hero && rs.heroes) heroFell(rs, u, out);
     if (killer && u.type === 'cannon') rs.stats[killer].cannonsWrecked++;
     if (u.type === 'cart') return wreck(rs, u, out);
     if (u.type === 'cannon') return wreckCannon(rs, u, by, out);
@@ -2010,6 +2031,100 @@
   }
   /** НАТИСК: is u a war elephant (bal.elephant: the horse of an army listed in elephant.armies)? */
   function u_eleph(rs, u) { var E = rs.cfg.bal && rs.cfg.bal.elephant; return !!(E && u && u.eleph); }
+  // ---------------------------------------------------------------- COMMANDER IV heroes (bal.heroes; rs.heroes null otherwise)
+  function heroOf(rs, side) { for (var i = 0; i < rs.units.length; i++) { var u = rs.units[i]; if (u.side === side && u.hero && onField(u) && alive(u)) return u; } return null; }
+  /** a hero fights +heroes.power; own figures within aura.r of a living hero +aura.v */
+  function heroPow(rs, u) {
+    var H = rs.cfg.bal.heroes; if (!H || !u) return 0;
+    if (u.hero) return H.power || 0;
+    var h = heroOf(rs, u.side), A = H.aura;
+    return h && A && dist(h, u) <= (A.r || 120) ? (A.v || 0) : 0;
+  }
+  function heroAbil(rs, side) { var H = rs.cfg.bal.heroes; return (H.abil && H.abil[rs.cfg.armies[side]]) || { kind: 'cleave', r: 70, pct: 70 }; }
+  function heroWhy(rs, input) {
+    if (!rs.heroes) return 'phase';
+    if (rs.phase === 'deploy') return 'phase';
+    if (input.side !== 'p1' && input.side !== 'p2') return 'input';
+    if (input.x != null && !(typeof input.x === 'number' && isFinite(input.x) && typeof input.y === 'number' && isFinite(input.y))) return 'input';
+    if (!heroOf(rs, input.side)) return 'unknown';
+    if (rs.heroes[input.side].cdT > rs.t + 1e-9) return 'cooldown';
+    return null;
+  }
+  /** the foes a cast would strike (and the unit direction for a pierce) */
+  function heroTargets(rs, side, h, A, aim) {
+    var foes = rs.units.filter(function (o) { return o.side !== side && onField(o) && alive(o) && mobile(o); });
+    if (A.kind !== 'pierce') return foes.filter(function (o) { return dist(o, h) <= (A.r || 70); });
+    var tx = aim ? aim.x : null, ty = aim ? aim.y : null;
+    if (tx == null) {   // no aim: the nearest foe
+      var best = null; foes.forEach(function (o) { if (!best || dist(o, h) < dist(best, h)) best = o; });
+      if (!best) return []; tx = best.x; ty = best.y;
+    }
+    var dx = tx - h.x, dy = ty - h.y, L = Math.sqrt(dx * dx + dy * dy) || 1, ux = dx / L, uy = dy / L, len = A.len || 220;
+    var hit = foes.map(function (o) { var px = o.x - h.x, py = o.y - h.y, t = px * ux + py * uy, off = Math.abs(px * uy - py * ux); return { o: o, t: t, off: off }; })
+      .filter(function (e) { return e.t >= -10 && e.t <= len && e.off <= 34; }).sort(function (a, b) { return a.t - b.t || a.o.uid - b.o.uid; })
+      .slice(0, A.n || 3).map(function (e) { return e.o; });
+    hit.ux = ux; hit.uy = uy; hit.len = len;
+    return hit;
+  }
+  function heroCast(rs, side, input, out) {
+    var H = rs.cfg.bal.heroes, h = heroOf(rs, side); if (!h) return;
+    var A = heroAbil(rs, side), hits = heroTargets(rs, side, h, A, input && input.x != null ? input : null), from = { x: h.x, y: h.y };
+    rs.heroes[side].cdT = rs.t + (H.cdMs || 25000); rs.heroes[side].casts++;
+    if (A.kind === 'pierce' && hits.ux != null) {   // Тонбокири: the hero dashes along the line and knocks the struck back
+      var dl = hits.length ? Math.min(hits.len, dist(hits[hits.length - 1], h) + 30) : hits.len / 2;
+      var to = clampDest({ x: h.x + hits.ux * dl, y: h.y + hits.uy * dl });
+      if (!forbiddenAt(rs, side, to)) { h.x = to.x; h.y = to.y; h.wing = laneOf(h.x); }
+    }
+    ev(rs, out, { t: 'heroCast', side: side, id: h.id, army: h.hero, kind: A.kind, x: from.x, y: from.y, tx: h.x, ty: h.y, r: A.r || A.len || 70, n: hits.length });
+    hits.forEach(function (o) {
+      var b = o.hp, d = Math.max(1, Math.round(hpMax(o.type) * (A.pct || 50) / 100));
+      o.hp = Math.max(0, o.hp - d);
+      ev(rs, out, { t: 'damage', target: o.id, by: h.id, hits: 1, dmg: b - o.hp, hp: o.hp, hpMax: hpMaxU(rs, o), killed: o.hp <= 0, hero: true });
+      if (o.hp <= 0) { rs.stats[side].kills++; rs.stats[o.side].losses++; killUnit(rs, o, side, h.id, out); return; }
+      if (A.knock && hits.ux != null) { var kp = clampDest({ x: o.x + hits.ux * A.knock, y: o.y + hits.uy * A.knock }); if (!forbiddenAt(rs, o.side, kp)) { o.x = kp.x; o.y = kp.y; } }
+      if (A.stallMs) { o.actT = Math.max(o.actT || 0, rs.t + A.stallMs); o.acted = true; }
+    });
+  }
+  function heroFell(rs, u, out) {
+    var H = rs.cfg.bal.heroes, foe = other(u.side);
+    rs.heroes[u.side].deadT = rs.t;
+    rs.stats[foe].heroPts = (rs.stats[foe].heroPts || 0) + (H.fallPts || 8);
+    ev(rs, out, { t: 'heroFall', side: u.side, id: u.id, army: u.hero, pts: H.fallPts || 8, reviveT: rs.t + (H.reviveMs || 35000) });
+  }
+  function heroStep(rs, out) {
+    var H = rs.cfg.bal.heroes;
+    SIDES.forEach(function (s) {
+      var st = rs.heroes[s];
+      if (st.deadT != null && rs.t - st.deadT >= (H.reviveMs || 35000)) {   // the hero rides back in at his Ставка
+        st.deadT = null;
+        var hq = rs.structs && rs.structs[s] && rs.structs[s].hq, p = hq ? { x: hq.x, y: hq.y + (s === 'p1' ? 50 : -50) } : { x: 300, y: s === 'p1' ? 60 : K().FIELD.h - 60 };
+        var uid = rs.nextUid++, row = { id: s + ':HH' + uid, key: 'HH' + uid, type: 'horse', wing: laneOf(p.x), slot: freeSlot(rs, s, 'horse'), x: p.x, y: p.y };
+        var u = dressUnit(rs, mkUnit(rs, row, s, uid)); u.hero = rs.cfg.armies[s]; u.hp = hpMaxU(rs, u); u.group = null;
+        rs.units.push(u);
+        if (rs.cfg.bal.rally) u.order = { kind: 'move', to: pushOut(rs, s, clampDest(pt(u.x, my(s, Math.round(laneFront(rs, s, u.wing) - 40))))), amove: true };
+        ev(rs, out, { t: 'heroBack', side: s, id: u.id, army: u.hero, x: u.x, y: u.y });
+        return;
+      }
+      if (st.deadT != null) return;
+      var h = heroOf(rs, s); if (!h) return;
+      // a badly hurt hero rides back to his Ставка (heroes.fleeFrac of his HP) and heals there (heroes.healPerS % a second) — he is
+      // too precious to die in the first clash; healed to heroes.backFrac he rides to the front again
+      var hq = rs.structs && rs.structs[s] && rs.structs[s].hq, mx = hpMaxU(rs, h);
+      if (hq && H.fleeFrac) {
+        var home = { x: hq.x, y: hq.y + (s === 'p1' ? 60 : -60) };
+        if (!h.heal && h.hp < mx * H.fleeFrac) { h.heal = true; h.order = { kind: 'move', to: clampDest(home), recoil: true }; ev(rs, out, { t: 'heroHeal', side: s, id: h.id }); }
+        if (h.heal) {
+          if (dist(h, home) <= 90) h.hp = Math.min(mx, h.hp + mx * (H.healPerS || 4) / 100 * TM().stepMs / 1000);
+          else if (!(h.order && h.order.recoil)) h.order = { kind: 'move', to: clampDest(home), recoil: true };
+          if (h.hp >= mx * (H.backFrac || 0.8)) { h.heal = false; h.order = rs.cfg.bal.rally ? { kind: 'move', to: pushOut(rs, s, clampDest(pt(h.x, my(s, Math.round(laneFront(rs, s, laneOf(h.x)) - 40))))), amove: true } : null; }
+          return;
+        }
+      }
+      // the AI casts when ≥ aiCastN foes are in reach (the player's hero too while st.auto — the UI may switch it off)
+      if (st.cdT > rs.t || !st.auto) return;
+      if (heroTargets(rs, s, h, heroAbil(rs, s), null).length >= (H.aiCastN || 3)) heroCast(rs, s, null, out);
+    });
+  }
   /** НАТИСК: a spearman is BRACED when it has not moved for bal.bracedMs or stands in a frozen formation (its order.form) */
   function braced(rs, u) {
     if (!u) return false;
@@ -2097,6 +2212,7 @@
     var dm = P.mainKind === 'unit' ? P.main : null;
     var coA = cohesionEdge(rs, att), coD = dm ? cohesionEdge(rs, dm) : 0;
     var hA = heroEdge(rs, att, P.joinA), hD = dm ? heroEdge(rs, dm, P.joinD) : 0;
+    if (rs.cfg.bal.heroes) { hA += heroPow(rs, att); if (dm) hD += heroPow(rs, dm); }   // COMMANDER IV: the hero's power + his aura
     return { a: fl + dp + aa + pk + coA + hA, d: ad + pal + coD + hD, flank: fl, depth: dp, auraA: aa, auraD: ad, pike: pk, palisade: pal,
       cohA: coA, cohD: coD, heroA: hA, heroD: hD };
   }
@@ -2191,8 +2307,11 @@
   function meleePer(rs, u) {
     var B = rs.cfg && rs.cfg.bal, type = u.type;
     if (!B) return dmgPts('melee', type);
-    var pc = B.meleeDmg && B.meleeDmg[type] != null ? hpMaxU(rs, u) * B.meleeDmg[type] / 100 : dmgPts('melee', type) * hpMaxU(rs, u) / hpMax(type);
+    // COMMANDER IV: a hit takes a share of the PLAIN type HP from a hero / elephant (their bigger pool means more blows to fell)
+    var hb = (u.hero || u.eleph) ? hpMax(type) : hpMaxU(rs, u);
+    var pc = B.meleeDmg && B.meleeDmg[type] != null ? hb * B.meleeDmg[type] / 100 : dmgPts('melee', type) * hb / hpMax(type);
     var sh = B.rout && u.shakenT > (rs.t || 0) ? (B.rout.takenMul || 1) : 1;
+    if (u.hero && B.heroes && B.heroes.takenMul) sh *= B.heroes.takenMul;   // COMMANDER IV: the hero's armour
     return Math.max(1, Math.round(pc * HIT_MUL * sh));
   }
   /** НАТИСК: the counter multiplier on the HP the loser takes when `winType` beats `loseType` (bal.counterDmg) */
@@ -2421,7 +2540,7 @@
       var TRM = u_eleph(rs, att) && rs.cfg.bal.elephant.trample;
       if (TRM && winner === 'att' && mainUnit) rs.units.slice().forEach(function (o) {
         if (o.side === P.foe && o !== mainUnit && onField(o) && mobile(o) && dist(o, mainUnit) <= (TRM.r || 50)) {
-          var d9 = Math.max(1, Math.round(hpMaxU(rs, o) * (TRM.pct || 40) / 100)), h9 = o.hp; o.hp = Math.max(0, o.hp - d9);
+          var d9 = Math.max(1, Math.round(hpMax(o.type) * (TRM.pct || 40) / 100)), h9 = o.hp; o.hp = Math.max(0, o.hp - d9);
           ev(rs, out, { t: 'damage', target: o.id, by: att.id, hits: 1, dmg: h9 - o.hp, hp: o.hp, hpMax: hpMaxU(rs, o), killed: o.hp <= 0, trample: true });
           if (o.hp <= 0) { rs.stats[side].kills++; rs.stats[o.side].losses++; killUnit(rs, o, side, att.id, out); }
         }
@@ -3602,6 +3721,7 @@
     if (!rs.over) updateCaptures(rs, out);
     if (!rs.over) clumpStep(rs);                          // ADDENDUM 30: set the per-side anti-blob warn flag for this tick
     if (!rs.over && V9) updateAreas(rs, out);            // V9: the village / rice field capture timers
+    if (!rs.over && rs.heroes) heroStep(rs, out);         // COMMANDER IV: hero revive + the AI's skill casts
     rs.cmd = [];
     if (!rs.over) wipeCheck(rs, out);
     if (!rs.over && structOn(rs)) overtimeStep(rs, out);
@@ -4192,6 +4312,7 @@
     if (st.razePts) pts.razed = st.razePts;
     // owner COMMANDER «генерал погиб — минус 15–20 очков»
     if (st.genLost) { var GL = genCfg(rs); pts.genLost = -((GL && GL.fallPts) || 17); }
+    if (st.heroPts) pts.genLost = (pts.genLost || 0) + st.heroPts;   // COMMANDER IV: an enemy hero felled (heroes.fallPts each)
     var res = { gold: rs.banked[side], kills: st.kills, general: st.general ? 1 : 0, forts: nf, total: pts.gold + pts.kills + pts.general + pts.fort + (pts.razed || 0) + (pts.genLost || 0), points: pts };
     // ADDENDUM 27 STAGE B (real time): towers = enemy towers this side destroyed, hq = it destroyed the enemy Ставка (they decide
     // before the points; the total stays gold + kills + General + forts)
@@ -4349,6 +4470,7 @@
     SIDES.forEach(function (s) {
       var y = my(s, A.y), fx = function (x) { return s === 'p2' ? W - x : x; };
       if (!(rs0 && rs0.cfg && rs0.cfg.noForest)) out.push({ id: 'forest:' + s, kind: 'forest', side: s, x: fx(A.forest.x), y: y, r: A.forest.r, owner: null, capture: null });   // owner COMMANDER: no hiding forest — plain ground
+      if (rs0 && rs0.cfg && rs0.cfg.noAreas) return;   // owner COMMANDER: no village / rice field
       out.push({ id: 'village:' + s, kind: 'village', side: s, x: fx(300 + A.village.dx), y: y, r: A.village.r, owner: s, capture: null });
       out.push({ id: 'rice:' + s, kind: 'rice', side: s, x: fx(300 - A.rice.dx), y: y, r: A.rice.r, owner: s, capture: null });
     });

@@ -449,8 +449,8 @@
   /* the pre-match GAME MODE — Classic (turn by turn, every move by hand), Auto Battle («Автобитва», V5 real time: js/rt.js
      + js/ui-rt.js; both armies act at once, the player plays cards and gives orders) or Siege («Осада», V6: js/siege.js +
      js/ui-siege.js; V7: turns of one deploy from a visible reserve + one move, strike down the King). Quick vs AI only. */
-  var PLAYS = ['aibattle', 'aibattle2', 'classic', 'auto', 'siege', 'treasure'];             // owner V12: COMMANDER (the command-freeze duel, js/aibattle.js) is the default, first card; then Classic / Auto / Siege / «Сокровища»
-  var PLAY_ICON = { classic: '♟', auto: '⚡', siege: '♜', treasure: '💰', aibattle: '◈', aibattle2: '◆' };
+  var PLAYS = ['aibattle', 'aibattle2', 'aibattle3', 'aibattle4', 'classic', 'auto', 'siege', 'treasure'];             // owner V12: COMMANDER (the command-freeze duel, js/aibattle.js) is the default, first card; then Classic / Auto / Siege / «Сокровища»
+  var PLAY_ICON = { classic: '♟', auto: '⚡', siege: '♜', treasure: '💰', aibattle: '◈', aibattle2: '◆', aibattle3: '✦', aibattle4: '♛' };
   function normPlay(v) { return PLAYS.indexOf(v) >= 0 ? v : 'classic'; }
   /* ===== V5:field — where a V3-rule fight plays: on the board (two d20 over the squares, the default) or in the battle window
      (the cinematic, unchanged). Auto Battle always fights on the board. ===== */
@@ -803,8 +803,8 @@
     var treasurePlay = kind === 'quick' && !hot && tier === 'v4' && normPlay(settings.play) === 'treasure';   // V8 «Сокровища»: Quick vs AI only
     if (treasurePlay && BC.treasure && BC.treasureui) { M.startTreasure({ army: army, rival: rival, opponent: opts.opponent && opts.opponent !== 'hotseat' ? opts.opponent : 'veteran', seed: seed }); return; }
     if (treasurePlay) console.warn('treasure: js/treasure.js is not loaded, a Classic match starts instead');
-    var aiBattlePlay = kind === 'quick' && !hot && tier === 'v4' && (normPlay(settings.play) === 'aibattle' || normPlay(settings.play) === 'aibattle2');   // AI BATTLE (II: the mass version): the command-freeze duel (Quick vs AI only)
-    if (aiBattlePlay && BC.aibattle && BC.treasure && BC.treasureui) { M.startAiBattle({ army: army, rival: rival, opponent: opts.opponent && opts.opponent !== 'hotseat' ? opts.opponent : 'veteran', seed: seed, v2: normPlay(settings.play) === 'aibattle2' }); return; }
+    var aiBattlePlay = kind === 'quick' && !hot && tier === 'v4' && /^aibattle[234]?$/.test(normPlay(settings.play));   // AI BATTLE (II: the mass version): the command-freeze duel (Quick vs AI only)
+    if (aiBattlePlay && BC.aibattle && BC.treasure && BC.treasureui) { M.startAiBattle({ army: army, rival: rival, opponent: opts.opponent && opts.opponent !== 'hotseat' ? opts.opponent : 'veteran', seed: seed, ver: ({ aibattle2: 2, aibattle3: 3, aibattle4: 4 })[normPlay(settings.play)] || 1 }); return; }
     if (aiBattlePlay) console.warn('aibattle: js/aibattle.js is not loaded, a Classic match starts instead');
     var first = E().coinFlip(seed);
     // V2 (docs/V2-mechanics.md §6): the Kings' roll decides who moves first, so the player always holds p1 (the bottom)
@@ -921,8 +921,8 @@
     var lvl = ['rookie', 'veteran', 'warlord'].indexOf(o.opponent) >= 0 ? o.opponent : 'veteran';
     var byTier = { rookie: 'rekrut', veteran: 'desatnik', warlord: 'temnik' };
     var general = BC.aibattle.generalById(byTier[lvl] || 'desatnik');
-    var rs = BC.treasure.create(BC.aibattle.cfgFor(general, o.army, o.rival, o.seed >>> 0, !!o.v2));
-    var meta = { kind: 'quick', opponent: lvl, army: o.army, rival: o.rival, humanSide: 'p1', treasure: true, aib: true, v2: !!o.v2, general: general.id, startedAt: Date.now() };
+    var rs = BC.treasure.create(BC.aibattle.cfgFor(general, o.army, o.rival, o.seed >>> 0, o.ver || (o.v2 ? 2 : 1)));
+    var meta = { kind: 'quick', opponent: lvl, army: o.army, rival: o.rival, humanSide: 'p1', treasure: true, aib: true, v2: o.ver === 2 || !!o.v2, ver: o.ver || (o.v2 ? 2 : 1), general: general.id, startedAt: Date.now() };
     go('aibattle', { rs: rs, meta: meta });
     return rs;
   };

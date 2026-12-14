@@ -232,3 +232,17 @@
 .tr-work9 { position: absolute; left: 0; top: 0; filter: drop-shadow(0 1px 0 rgba(0,0,0,.25)); }
 /* V14: nothing of the field (the enemy towers' guns + fuse smoke, the far Ставка flags) spills over its top edge into the HUD */
 .tr8.aib .tr-stage { clip-path: inset(0 -400px -400px -400px); }
+
+/* COMMANDER IV: the hero's skill button — a round portrait on the field's left edge above our tower, a gold rim when ready, a dim count while it recharges */
+.tr8 .tr-hero { position: absolute; left: 10px; bottom: 26%; z-index: 1600; width: 64px; height: 64px; border-radius: 50%; padding: 0; overflow: visible;
+  border: 3px solid #E8B64A; background: radial-gradient(circle at 50% 35%, #5B3A1E, #22140A); box-shadow: 0 3px 10px rgba(0,0,0,.45); cursor: pointer; }
+.tr8 .tr-hero img { position: absolute; left: 50%; bottom: 4px; height: 58px; transform: translateX(-50%); pointer-events: none; }
+.tr8 .tr-hero .tr-hero-n { position: absolute; left: -4px; top: 100%; transform: translateY(2px); white-space: nowrap; font: 700 11px/1.2 system-ui, sans-serif;
+  color: #FFF3D6; background: rgba(34,20,10,.82); padding: 2px 6px; border-radius: 8px; pointer-events: none; }
+.tr8 .tr-hero.ready { animation: trHeroPulse 1.4s ease-in-out infinite; }
+.tr8 .tr-hero.cd { border-color: #6B6256; filter: saturate(.35); }
+.tr8 .tr-hero.dead img { opacity: .35; }
+.tr8 .tr-hero .tr-hero-cd { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 800 22px/1 system-ui, sans-serif;
+  color: #fff; text-shadow: 0 1px 3px #000; font-style: normal; background: rgba(0,0,0,.35); border-radius: 50%; pointer-events: none; }
+@keyframes trHeroPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(232,182,74,.7), 0 3px 10px rgba(0,0,0,.45); } 50% { box-shadow: 0 0 0 8px rgba(232,182,74,0), 0 3px 10px rgba(0,0,0,.45); } }
+@media (prefers-reduced-motion: reduce) { .tr8 .tr-hero.ready { animation: none; } }

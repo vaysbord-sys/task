@@ -193,8 +193,11 @@
   function tokenOpts(u, c) {
     c = c || {};
     // gunners and grenadiers (ADDENDUM 20: heavy infantry, drawn as a foot figure with its own art, token ×1.1) are infantry figures
-    var t = u.type === 'gunner' || u.type === 'grenadier' ? 'foot' : u.type;
-    var o = { type: t, side: u.side, army: u.army, slot: u.slot, size: c.size || UI0.tokenPx[u.type] || 44, hp: u.hp, hpMax: c.hpMax || hpMax(u.type), gold: u.gold || 0 };
+    var t = u.type === 'gunner' || u.type === 'grenadier' ? 'foot' : u.light ? 'horse' : u.type;   // COMMANDER IV: a light rider draws as a rider
+    var hmx = (u.hero || u.eleph) && TR()._ && TR()._.hpMaxU && S && S.rs ? TR()._.hpMaxU(S.rs, u) : hpMax(u.type);
+    var o = { type: t, side: u.side, army: u.army, slot: u.slot, size: Math.round((c.size || UI0.tokenPx[u.type] || 44) * (u.hero ? 1.25 : 1)), hp: u.hp, hpMax: c.hpMax || hmx, gold: u.gold || 0 };
+    if (u.light) o.light = true;
+    if (u.hero) o.hero = true;
     if (u.art && (t === 'foot' || t === 'horse')) o.art = 'assets/cut/' + u.art + '.webp';
     if (u.type === 'gunner') o.crewman = true;                         // UI-FIXES #2: the gunner carries his linstock
     if (u.type === 'grenadier') o.gren = true;                         // owner V10: the grenadier holds a lit grenade (so he is not just a samurai)
@@ -441,6 +444,13 @@
     S.banner = h('div.tr-banner', { 'data-testid': 'tr-banner' });
     root.appendChild(S.banner);
     root.appendChild(S.box);
+    // COMMANDER IV: the hero's portrait button (bottom-left of the field) — a tap casts his battle skill; a ring counts the cooldown
+    if (S.rs && S.rs.heroes) {
+      S.heroBtn = h('button.tr-hero', { type: 'button', 'data-testid': 'tr-hero', 'aria-label': T('tr.hero.btn') });
+      S.heroBtn.addEventListener('click', function (ev) { ev.stopPropagation(); heroTap(); });
+      S.box.appendChild(S.heroBtn);
+      renderHero();
+    }
     S.cmd = h('div.tr-cmd', { 'data-testid': 'tr-cmd' });
     root.appendChild(S.cmd);
     buildCmd();
@@ -710,7 +720,29 @@
   /** the turn chip (ADDENDUM 18 / 19), replacing the old «1/17»: during the deployment a ring that empties over the 30 s around
       the seconds left; in battle the 5:00 battle clock (mm:ss, red in the last 30 s) over a small «whose turn» line. Built once
       per mode, then only its numbers change (it repaints every tick). */
+  function heroName(sd) { return T('tr.hero.' + ((S.rs.cfg.armies || {})[sd] || 'tokugawa')); }
+  function renderHero() {
+    if (!S || !S.heroBtn || !S.rs || !S.rs.heroes) return;
+    var st = S.rs.heroes[ME], t = S.rs.t || 0, alive = S.rs.units.some(function (u) { return u.side === ME && u.hero && u.hp > 0; });
+    var cd = st.deadT != null ? Math.max(0, st.deadT + ((S.rs.cfg.bal.heroes || {}).reviveMs || 30000) - t) : Math.max(0, st.cdT - t);
+    var n = cd > 0 ? Math.ceil(cd / 1000) : 0, key = (alive ? 'a' : 'd') + n;
+    if (S.heroKey === key) return;
+    S.heroKey = key;
+    var army = (S.rs.cfg.armies || {})[ME], src = '';
+    try { src = ART() && ART().unitArt ? ART().unitArt({ type: 'horse', army: army, slot: 'H-CL' }) : ''; } catch (e) { src = ''; }
+    S.heroBtn.className = 'tr-hero' + (n || !alive ? ' cd' : ' ready') + (!alive ? ' dead' : '');
+    S.heroBtn.innerHTML = '';
+    if (src) S.heroBtn.appendChild(h('img', { src: src, alt: '' }));
+    S.heroBtn.appendChild(h('b.tr-hero-n', heroName(ME)));
+    if (n) S.heroBtn.appendChild(h('i.tr-hero-cd', String(n)));
+  }
+  function heroTap() {
+    if (!S || !S.rs || !S.rs.heroes) return;
+    if (S.heroBtn && /\bcd\b/.test(S.heroBtn.className)) { toast(T('tr.heroWait')); return; }
+    if (act({ kind: 'hero', side: ME })) { banner(heroName(ME), 'x2', 1600, T('tr.heroSk.' + ((S.rs.cfg.armies || {})[ME] || 'tokugawa'))); sound('banner'); renderHero(); }
+  }
   function renderChip() {
+    renderHero();
     if (!S || !S.roundEl) return;
     var rs = S.rs, el = S.roundEl, U = UIK(), mode = S.phase === 'deploy' ? 'dep' : 'clk';
     if (el.dataset.mode !== mode) {
@@ -795,7 +827,7 @@
     // owner «слишком быстро»: COMMANDER runs the whole battle slower — scale the tick so movement, fights, charge AND the clock all ease off together (a readable, deliberate clash)
     // owner «3 минуты — жёсткий стоп»: the 3:00 clock counts REAL time (rdt); only the engine runs at paceMul
     var rdt = dt;
-    if (S.aib) { var pm = AIBD().paceMul; if (pm > 0 && pm < 1) dt = dt * pm; }
+    if (S.aib) { var pm = S.rs.cfg.bal && S.rs.cfg.bal.paceMul != null ? S.rs.cfg.bal.paceMul : AIBD().paceMul; if (pm > 0 && pm < 1) dt = dt * pm; }
     if (rs.over) { endMatch(); return; }                               // over from outside the tick (a surrender, a time-up input)
     // ADDENDUM 27 B: an overtime runs on the ENGINE's clock (rs.ot.endT); the engine starts the next one / ends the match itself
     if (rs.ot) {
@@ -4907,6 +4939,10 @@
       case 'timeUp': return null;
       // НАТИСК: the climax and the morale beats
       case 'finale': banner(T('tr.finale'), 'x2', 2000, T('tr.finaleSub')); sound('banner'); return null;
+      // COMMANDER IV: the heroes
+      case 'heroCast': if (e.side !== ME) { banner(T('tr.heroFoe'), 'warn', 1400, heroName(e.side)); sound('dust'); } renderHero(); return null;
+      case 'heroFall': toast(T(e.side === ME ? 'tr.heroFall' : 'tr.heroFoeFall')); renderHero(); return null;
+      case 'heroBack': if (e.side === ME) toast(T('tr.heroBack')); renderHero(); return null;
       case 'x2': if (e.final) { banner(T('tr.x3'), 'x2', 1600, T('tr.x3sub')); sound('banner'); } return null;
       case 'breakthrough':
         if (!S.brkT || (S.rs.t || 0) - S.brkT > 8000) { S.brkT = S.rs.t || 0; banner(T(e.side === ME ? 'tr.brkUs' : 'tr.brkThem'), e.side === ME ? 'x2' : 'warn', 1300); }
@@ -6510,7 +6546,7 @@
     if (S.root) S.root.classList.remove('aib-deploy');
     S.clk.match = AIBD().clockMs || 180000;
     A.openingFlanks().forEach(function (f) { if (!TR().check(S.rs, f)) { TR().apply(S.rs, f); S.aib.cmd[f.lane] = f.cmd; } });
-    try { if (A.toughen) A.toughen(S.rs, AIBD().toughen); } catch (e) { /* castles keep base HP */ }
+    try { if (A.toughen) A.toughen(S.rs, (S.rs.cfg.bal && S.rs.cfg.bal.toughen) || AIBD().toughen); } catch (e) { /* castles keep base HP */ }
     aibRender(); renderChip();
     try { showCoach(T('aib.coach'), 'aib', '', 5200); } catch (e) { /* coach */ }
   }

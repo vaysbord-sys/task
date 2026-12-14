@@ -2605,11 +2605,11 @@
    *  odds and give an order. These are the mode's own knobs; the battlefield economy is stock V9 (no TREASURE_V8 override). */
   const AIB = {
     clockMs: 180000,          // a 3:00 match (snappier than BASH BATTLE's 5:00); the UI drives timeUp as usual
-    toughen: 1.3,             // НАТИСК: 2.6 → 1.3 (with bal.structMul 2) so towers fall to a real push.             // owner: castles were falling too fast — every structure (both Ставки, four towers) + every island fort gets ×this HP, so they outlast the first rushes
-    paceMul: 1,               // НАТИСК: real speed (readability from short slow-motion bursts instead). Was 0.6 — owner «слишком быстро»: the whole battle (movement, fights, charge, clock) runs at this fraction of real time — a slower, readable, deliberate clash instead of a rushed scramble
+    toughen: 2.6,             // owner: castles were falling too fast — every structure (both Ставки, four towers) + every island fort gets ×this HP, so they outlast the first rushes
+    paceMul: 0.6,             // owner «слишком быстро»: the whole battle (movement, fights, charge, clock) runs at this fraction of real time — a slower, readable, deliberate clash instead of a rushed scramble
     keepCentre: true,         // owner: the CENTRAL castle (island 'big') + its two lane towers never fall — they stay on the field all match
     enRoute: true,            // owner «лучники по пути должны стрелять, а не идти мимо»: a unit on a march / ordered to attack a tower first clears any foe blocking its path — a shooter holds in range and shoots, a melee unit peels off to strike — and only then reaches its point
-    elixMul: 2.2,             // НАТИСК: 3.6 → 2.2 (a lean economy ends the reinforcement treadmill). «динамичнее» + «чуть быстрее деплоить»: the passive elixir trickle (both sides) runs ×this, so reinforcement cards come ready ~3× faster — more clashes, quicker reinforcements
+    elixMul: 3.6,             // «динамичнее» + «чуть быстрее деплоить»: the passive elixir trickle (both sides) runs ×this, so reinforcement cards come ready ~3× faster — more clashes, quicker reinforcements
     reward: { village: { res: 'gold', n: 3 }, rice: { res: 'elixir', n: 2 }, fort: { res: 'gold', n: 4 }, castle: { res: 'elixir', n: 4 } },   // the one-off bonus a capture drops to the taker (depth: villages pay gold, rice fields + the castle pay elixir)
     playerLevel: 'warlord',   // kept for planMe (reference/tests); the player now drives p1 by hand
     tokens: { start: 3, cap: 6, regenMs: 22000, trailingRegenMs: 14000 },   // the Commands purse; regen is faster when you trail
@@ -2625,67 +2625,115 @@
     //  · shieldGuard — the heavy (warrior-monk / shield) defender adds this to its defence d20: держит удар, вторым после конницы
     //  · bulletArmor — a ranged hit takes this × its normal HP off these types (bullet defence ↑): аркебузир / конница / тяжёлый
     bal: {
-      // ---- НАТИСК (judge plan, owner «быстро, тактично, эпично»): 3:00 hard stop, climax, lean economy, march to the front,
-      // fast decisive fights, sharp counters, advance by default. Every knob is COMMANDER-only (rs.cfg.bal).
-      hardStop: true,                                            // «3 минуты — жёсткий стоп»: no overtime; the engine itself ends at clockMs
-      tie: 'structHp',                                           // a tie in towers → the bigger share of enemy structure HP removed
-      late: { ms: 60000, mul: 2, finalMs: 20000, finalMul: 3 },  // ×2 elixir from 2:00, ×3 from 2:40
-      finale: { autoStorm: true, structMul: 1.25, lastMs: 30000 }, // «ПОСЛЕДНИЙ НАТИСК»: every lane not on «hold» storms at 2:00
-      holdLeash: true,                                           // a held / formed-up figure steps out to a foe within HOLD.engage of its post
-      archerFront: 90,                                           // shooters keep 90 behind the FRONT-most own melee of their lane
-      orderMs: 12000,                                            // a reached tap point holds 12 s, then the lane doctrine takes over
-      noWaveWait: true,                                          // no waiting at the rally line for 70% of the lane
-      laneRR: true,                                              // reinforcements with no remembered lane round-robin L → C → R
-      rally: { back: 70, engageR: 160, maxOwnY: 560 },           // «подкрепления — на передовую»: attack-move to the lane front
-      push: { min: 1, keep: 0 },                                 // a lane pushes on the next objective with even one figure
-      yardSlots: { n: 6, r: 40 },                                // fort entrants spread over a ring (no 9-on-one-pixel stack)
-      gateCap: 6,                                                // castle gate force cap 10 → 6
-      terrain: { big: 2 },                                       // the castle's terrain bonus 4 → 2
-      fight: { periodMs: 1800, hitsMax: 3 },                     // faster, deadlier fights (was 3000 / 2)
-      meleeDmg: { horse: 50, shield: 34, grenadier: 50 },        // % of full HP per melee hit
-      structMul: 1.6,                                            // melee blows on towers / Ставка ×1.6 — a real siege path (×2 felled an HQ before 1:00)
-      spearMainOnly: true,                                       // the spear wall: the MAIN defender a spearman, struck from the front
-      spearHold: { braced: 8, moving: 4 }, bracedMs: 1000,       // a braced wall +8, a moving one +4
-      pikeVsRider: 4,                                            // spearmen charging riders: +4
-      riderVsFoot: 7, riderVsShooter: 8,                         // cavalry edge vs foot +7, vs every shooter / gun +8
-      heavyVsFoot: 3,                                            // heavies (shield / arquebusier) attacking foot / archers +3
-      shieldGuard: 2,                                            // the heavy's defence bonus 4 → 2
-      counterDmg: { horse: { archer: 2, grenadier: 2, gunner: 2, cannon: 2, mortar: 2, skirmisher: 1.5 }, skirmisher: { cannon: 2, mortar: 2, gunner: 2 },
-        foot: { horse: 1.5 }, shield: { foot: 1.5 }, archer: { shield: 1.5 }, grenadier: { shield: 1.5 } },   // a counter's win is a massacre
-      archer: { reloadMs: 2500, dmgMul: 1.5 },                   // archers: faster and harder (were ~5% of all damage)
-      bulletArmor: { horse: 0.5, shield: 0.8, grenadier: 0.65 }, // riders shrug off missiles; heavies no longer
-      rangeMul: { cannon: 0.82 },                                // cannon reach 760 → ~623
-      // economy: a leaner trickle + explicit wave prices (no bar clamp) → horses and heavies actually land
-      wave: { foot: 3, horse: 3, skirmisher: 3, archer: 3, shield: 2, grenadier: 2, cannon: 1, mortar: 1 },
-      waveCost: { foot: 4, horse: 6, skirmisher: 5, archer: 6, shield: 6, grenadier: 8, cannon: 8, mortar: 7 },
-      autoOn: { shield: true, skirmisher: true },                // the AI fields every type (mortar vs clumps only)
-      mix: { horse: 0.35, skirmisher: 0.15, shield: 0.20, foot: 0.35 },   // ceilings of the field force per type
-      mixMin: { archer: 0.15 },                                  // archers below 15% go next
-      autoOrder: ['horse', 'foot', 'archer', 'skirmisher', 'foot', 'horse', 'shield', 'archer'],   // the player's auto-drop rotation
-      caps: { units: 26, type: { horse: 9, skirmisher: 5, shield: 5, foot: 9, archer: 6, grenadier: 3 } },
+      hardStop: true,                                            // owner «3 минуты — жёсткий стоп»: no overtime; the engine itself ends at clockMs
+      spearHold: 6,                                              // spear wall vs riders: +6 (was +2)
+      pikeVsRider: 4,                                            // spearmen charging riders: +4 (the pike outreaches the sabre)
+      riderVsFoot: 7, riderVsShooter: 6,                         // cavalry edge vs foot/archer +7, vs shooters/guns +6
+      shieldGuard: 4,                                            // heavy holds: +4 to its defence roll
+      bulletArmor: { horse: 0.5, shield: 0.45, grenadier: 0.65 }, // cavalry takes ½ bullet dmg, heavy ~0.45×, arquebusier 0.65×
+      rangeMul: { cannon: 0.82 },                                // «пушки стреляют чуть короче»: cannon reach 760 → ~623 (drops the long, low-odds shots)
+      wave: { horse: 6, shield: 3 },
+      mix: { horse: 0.34, shield: 0.25 },                        // V14 «армии пропорциональны»: the auto-reinforcing side keeps riders ≤34% / heavies ≤25% of its field force
+      caps: { units: 28, type: { horse: 12, shield: 9, foot: 10 } },   // V14 «намного больше лошадей и тяжёлых»: the field holds more riders / heavies
       speedMul: 1.1,                                             // V14 «скорость на 10% быстрее»: every figure walks ×1.1
-      // V14 «атака = натиск»: the last 160 to the target at ×1.3 pace. НАТИСК: a rider with a 160 run-up and no fight for 4 s hits
-      // the first blow +5 (light +3, a hero +2; +2 more vs a heavy; 0 into a braced frontal spear wall), a won charge lands +1 hit,
-      // then the rider wheels back 120 and runs in again
-      charge: { r: 160, mul: 1.3, windowMs: 4000, edge: { horse: 5, skirmisher: 3, other: 2, vsHeavy: 2, vsBraced: 0 }, wedge: 1, extraHits: 1,
-        recoil: { back: 120, waitMs: 1500 } },
-      // НАТИСК morale: a beaten figure ROUTS (margin ≥5, HP <45%, or struck in the flank): falls back 160, shaken 2.5 s (no strikes,
-      // takes ×1.5); the winner follows up 50. 3 routs of one side within 150 in 5 s → a CASCADE (the hurt figures near break
-      // too) and the other side's BREAKTHROUGH in that lane (+2 attack for 5 s, «ПРОРЫВ!»)
-      rout: { margin: 5, hpFrac: 0.45, flankAny: true, back: 160, shakenMs: 2500, takenMul: 1.5, pursue: 50, cooldownMs: 6000,
-        cascade: { n: 3, r: 150, ms: 5000 }, breakthrough: { atk: 2, ms: 5000 } },
+      charge: { r: 160, mul: 1.3 },                              // V14 «атака = натиск»: the last 160 to the target at ×1.3 pace
       chain: 200,                                                // V14: a figure whose target fell takes the nearest foe within this
       formation: { gap: 30 },                                    // V14 «строй»: line / square (каре) / wedge (клин) spacing
-      palisade: { cost: 3, max: 3, w: 100, depth: 60, def: 4, vsRider: 3, reach: 620 },   // V14 «частокол»: elixir, per side, width, cover depth, +def, +vs riders
+      palisade: { cost: 3, max: 3, w: 100, depth: 60, def: 4, vsRider: 3, reach: 620 },   // V14 «частокол»: elixir, per side, width, cover depth, +def, +vs riders                             // «тяжёлых по 2, конницы по 4»: one deploy card lands this many (both sides; cost scales, capped at the bar)
       // «обходы флангов»: a blow into a figure's side +3, into its rear +5 (facing = its march, else toward the enemy edge)
       flank: { side: 3, rear: 5, sideCos: 0.45, rearCos: -0.35 },
       // «заманивание в глубину»: an attacker fighting > line past the middle, deep in the enemy half, is cut off from support: −2
-      depth: { deep: 0, line: 150 },                             // НАТИСК: no penalty for pushing deep
+      depth: { deep: 2, line: 150 },
       // «генерал окружён гвардией, его можно бросать в бой»: tap the General, then a point — he rides out with his guard (guard men
       // fall first, each adds guardPow to his defence); he strikes around himself; tap the Ставка to bring him home. Near him own
       // figures fight better (+aura attacking; +denseBonus more when ≥ dense crowd round him). His fall: −fallPts, morale fallFight.
       general: { guard: 4, guardPow: 1, speed: 34, escortR: 58, escortType: 'shield', contact: 20, strikeR: 64, strikePct: 100, strikeHit: 65, strikeMs: 1600,
         aura: 2, auraR: 240, dense: 5, denseBonus: 1, fallPts: 17, fallFight: -3, fallShot: -12 }
+    },
+    // owner «COMMANDER III» (= НАТИСК: the multi-agent redesign — real 3:00, climax, lean economy, march to the front, fast fights,
+    // sharp counters, rout + charge). Its own pace / economy / castle HP and a FULL bal block (replaces bal, not merged).
+    v3: {
+      paceMul: 1,                                                // real speed (readability from the banners, not a global slow-down)
+      elixMul: 2.2,                                              // a lean economy ends the reinforcement treadmill (was 3.6)
+      toughen: 1.3,                                              // castles ×1.3 HP (was 2.6) — with structMul 1.6 towers fall to a real push
+      bal: {
+        // ---- НАТИСК (judge plan, owner «быстро, тактично, эпично»): 3:00 hard stop, climax, lean economy, march to the front,
+        // fast decisive fights, sharp counters, advance by default. Every knob is COMMANDER-only (rs.cfg.bal).
+        hardStop: true,                                            // «3 минуты — жёсткий стоп»: no overtime; the engine itself ends at clockMs
+        tie: 'structHp',                                           // a tie in towers → the bigger share of enemy structure HP removed
+        late: { ms: 60000, mul: 2, finalMs: 20000, finalMul: 3 },  // ×2 elixir from 2:00, ×3 from 2:40
+        finale: { autoStorm: true, structMul: 1.25, lastMs: 30000 }, // «ПОСЛЕДНИЙ НАТИСК»: every lane not on «hold» storms at 2:00
+        holdLeash: true,                                           // a held / formed-up figure steps out to a foe within HOLD.engage of its post
+        archerFront: 90,                                           // shooters keep 90 behind the FRONT-most own melee of their lane
+        orderMs: 12000,                                            // a reached tap point holds 12 s, then the lane doctrine takes over
+        noWaveWait: true,                                          // no waiting at the rally line for 70% of the lane
+        laneRR: true,                                              // reinforcements with no remembered lane round-robin L → C → R
+        rally: { back: 70, engageR: 160, maxOwnY: 560 },           // «подкрепления — на передовую»: attack-move to the lane front
+        push: { min: 1, keep: 0 },                                 // a lane pushes on the next objective with even one figure
+        yardSlots: { n: 6, r: 40 },                                // fort entrants spread over a ring (no 9-on-one-pixel stack)
+        gateCap: 6,                                                // castle gate force cap 10 → 6
+        terrain: { big: 2 },                                       // the castle's terrain bonus 4 → 2
+        fight: { periodMs: 1800, hitsMax: 3 },                     // faster, deadlier fights (was 3000 / 2)
+        meleeDmg: { horse: 50, shield: 34, grenadier: 50 },        // % of full HP per melee hit
+        structMul: 1.6,                                            // melee blows on towers / Ставка ×1.6 — a real siege path (×2 felled an HQ before 1:00)
+        spearMainOnly: true,                                       // the spear wall: the MAIN defender a spearman, struck from the front
+        spearHold: { braced: 8, moving: 4 }, bracedMs: 1000,       // a braced wall +8, a moving one +4
+        pikeVsRider: 4,                                            // spearmen charging riders: +4
+        riderVsFoot: 7, riderVsShooter: 8,                         // cavalry edge vs foot +7, vs every shooter / gun +8
+        heavyVsFoot: 3,                                            // heavies (shield / arquebusier) attacking foot / archers +3
+        shieldGuard: 2,                                            // the heavy's defence bonus 4 → 2
+        counterDmg: { horse: { archer: 2, grenadier: 2, gunner: 2, cannon: 2, mortar: 2, skirmisher: 1.5 }, skirmisher: { cannon: 2, mortar: 2, gunner: 2 },
+          foot: { horse: 1.5 }, shield: { foot: 1.5 }, archer: { shield: 1.5 }, grenadier: { shield: 1.5 } },   // a counter's win is a massacre
+        archer: { reloadMs: 2500, dmgMul: 1.5 },                   // archers: faster and harder (were ~5% of all damage)
+        bulletArmor: { horse: 0.5, shield: 0.8, grenadier: 0.65 }, // riders shrug off missiles; heavies no longer
+        rangeMul: { cannon: 0.82 },                                // cannon reach 760 → ~623
+        // economy: a leaner trickle + explicit wave prices (no bar clamp) → horses and heavies actually land
+        wave: { foot: 3, horse: 3, skirmisher: 3, archer: 3, shield: 2, grenadier: 2, cannon: 1, mortar: 1 },
+        waveCost: { foot: 4, horse: 6, skirmisher: 5, archer: 6, shield: 6, grenadier: 8, cannon: 8, mortar: 7 },
+        autoOn: { shield: true, skirmisher: true },                // the AI fields every type (mortar vs clumps only)
+        mix: { horse: 0.35, skirmisher: 0.15, shield: 0.20, foot: 0.35 },   // ceilings of the field force per type
+        mixMin: { archer: 0.15 },                                  // archers below 15% go next
+        autoOrder: ['horse', 'foot', 'archer', 'skirmisher', 'foot', 'horse', 'shield', 'archer'],   // the player's auto-drop rotation
+        caps: { units: 26, type: { horse: 9, skirmisher: 5, shield: 5, foot: 9, archer: 6, grenadier: 3 } },
+        speedMul: 1.1,                                             // V14 «скорость на 10% быстрее»: every figure walks ×1.1
+        // V14 «атака = натиск»: the last 160 to the target at ×1.3 pace. НАТИСК: a rider with a 160 run-up and no fight for 4 s hits
+        // the first blow +5 (light +3, a hero +2; +2 more vs a heavy; 0 into a braced frontal spear wall), a won charge lands +1 hit,
+        // then the rider wheels back 120 and runs in again
+        charge: { r: 160, mul: 1.3, windowMs: 4000, edge: { horse: 5, skirmisher: 3, other: 2, vsHeavy: 2, vsBraced: 0 }, wedge: 1, extraHits: 1,
+          recoil: { back: 120, waitMs: 1500 } },
+        // НАТИСК morale: a beaten figure ROUTS (margin ≥5, HP <45%, or struck in the flank): falls back 160, shaken 2.5 s (no strikes,
+        // takes ×1.5); the winner follows up 50. 3 routs of one side within 150 in 5 s → a CASCADE (the hurt figures near break
+        // too) and the other side's BREAKTHROUGH in that lane (+2 attack for 5 s, «ПРОРЫВ!»)
+        rout: { margin: 5, hpFrac: 0.45, flankAny: true, back: 160, shakenMs: 2500, takenMul: 1.5, pursue: 50, cooldownMs: 6000,
+          cascade: { n: 3, r: 150, ms: 5000 }, breakthrough: { atk: 2, ms: 5000 } },
+        chain: 200,                                                // V14: a figure whose target fell takes the nearest foe within this
+        formation: { gap: 30 },                                    // V14 «строй»: line / square (каре) / wedge (клин) spacing
+        palisade: { cost: 3, max: 3, w: 100, depth: 60, def: 4, vsRider: 3, reach: 620 },   // V14 «частокол»: elixir, per side, width, cover depth, +def, +vs riders
+        // «обходы флангов»: a blow into a figure's side +3, into its rear +5 (facing = its march, else toward the enemy edge)
+        flank: { side: 3, rear: 5, sideCos: 0.45, rearCos: -0.35 },
+        // «заманивание в глубину»: an attacker fighting > line past the middle, deep in the enemy half, is cut off from support: −2
+        depth: { deep: 0, line: 150 },                             // НАТИСК: no penalty for pushing deep
+        // «генерал окружён гвардией, его можно бросать в бой»: tap the General, then a point — he rides out with his guard (guard men
+        // fall first, each adds guardPow to his defence); he strikes around himself; tap the Ставка to bring him home. Near him own
+        // figures fight better (+aura attacking; +denseBonus more when ≥ dense crowd round him). His fall: −fallPts, morale fallFight.
+        general: { guard: 4, guardPow: 1, speed: 34, escortR: 58, escortType: 'shield', contact: 20, strikeR: 64, strikePct: 100, strikeHit: 65, strikeMs: 1600,
+          aura: 2, auraR: 240, dense: 5, denseBonus: 1, fallPts: 17, fallFight: -3, fallShot: -12 }
+      },
+    },
+    // owner «COMMANDER IV» = III + the FULL chess army (23 figures: hero, 4 heavy riders, 3 light riders, 4 archers, 3 heavies,
+    // 6 spearmen, 2 arquebusiers + 2 guns) and a named HERO per army with a tap ability; Maurya rides war elephants.
+    // Merged OVER v3.bal (caps merged key by key).
+    v4: {
+      bal: {
+        extra: { foot: 1, horse: 2, shield: 2 },                 // lineup foot 5 → 6, horse 3 → 5 (one becomes the hero), shield 1 → 3
+        rows: [{ key: 'LC1', type: 'skirmisher', x: 100, y: 40 }, { key: 'LC2', type: 'skirmisher', x: 300, y: 40 }, { key: 'LC3', type: 'skirmisher', x: 500, y: 40 }],
+        lightMounted: true,                                      // the light riders (skirmisher) are drawn mounted
+        caps: { units: 28, type: { horse: 10, skirmisher: 6, shield: 6, foot: 10, archer: 6, grenadier: 3 } },
+        heroes: { hpMul: 4.5, takenMul: 0.5, fleeFrac: 0.3, healPerS: 5, backFrac: 0.8, power: 3, aura: { r: 120, v: 1 }, cdMs: 20000, reviveMs: 30000, fallPts: 8, aiCastN: 2,
+          abil: { tokugawa: { kind: 'pierce', len: 220, n: 3, knock: 40, pct: 60 }, maurya: { kind: 'stomp', r: 100, pct: 45, stallMs: 3000 },
+            china: { kind: 'cleave', r: 90, pct: 70 } } },
+        elephant: { armies: ['maurya'], hpMul: 1.8, speedMul: 0.75, chargeEdge: 6, trample: { r: 50, pct: 40 } }
+      }
     },
     // owner «COMMANDER, версия 2»: figures ~10% smaller, ~1.5× as many on the field — room for flanks, formations and groupings,
     // with a balance between the heroic lone duel and the massed attack. The block is merged OVER bal for the II mode only.
