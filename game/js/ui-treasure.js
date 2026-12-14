@@ -2144,11 +2144,12 @@
   function hitR(d) { return Math.max(UIK().hitPx / 2, d.size * 0.48); }
   /** the token under a stage point: {own: my unit} / {any: anything} / {target: an enemy unit, a gate facing me, the enemy Camp} */
   function hitAt(p, what) {
-    var best = null, bd = Infinity, G = TR();
+    var best = null, bd = Infinity, bR = 0, G = TR();
     Object.keys(S.dom).forEach(function (id) {
       var d = S.dom[id], e = d.e; if (!e || d.dying || e.kind === 'wreck' || e.kind === 'debris') return;
       var c = hitC(d), dd = dist(c, p);
       if (dd > hitR(d) || dd >= bd) return;
+      bR = hitR(d);
       if (what === 'own' && !(e.kind === 'unit' && e.side === ME)) return;
       if (what === 'target') {
         if (e.kind === 'unit' && e.side === ME) return;
@@ -2158,6 +2159,9 @@
       }
       bd = dd; best = e;
     });
+    // V14 «показываю на башни — не выделяются»: the gunners / archers standing at a tower or the Ставка stole every tap on the
+    // building. A tap on a tower's / Ставка's drawn body now targets the BUILDING unless it lands squarely on a figure (inner half)
+    if (best && what === 'target' && bd > bR * 0.5) { var sb = structHit9(fromStage(p.x, p.y, S.s, S.sx)); if (sb) return sb; }
     if (!best && what === 'target') {                                 // an island itself (not mine) = its gate on my side
       var pt = fromStage(p.x, p.y, S.s, S.sx);
       // owner V12 «атака по башне / замку»: the enemy's standing cannon towers + Ставка are NOT in S.dom — make them tappable
@@ -2180,6 +2184,28 @@
       if (!best && dist(pt, cp) <= 80) best = { id: FOE + ':K', kind: 'general', side: FOE };
     }
     return best;
+  }
+  /** the enemy tower / Ставка whose drawn body holds field point pt (same boxes as hitAt's struct pass), or null */
+  function structHit9(pt) {
+    var best = null, sbd = Infinity;
+    structRows(S.ds).forEach(function (x) {
+      if (x.side === ME || x.down) return;
+      var cy = x.kind === 'hq' ? (x.side === 'p2' ? x.y - 61 : x.y + 7) : (x.side === 'p2' ? x.y - 37 : x.y + 45);
+      var hw = x.kind === 'hq' ? 82 : 46, hh = x.kind === 'hq' ? 40 : 66;
+      if (Math.abs(pt.x - x.x) > hw || pt.y < cy - hh || pt.y > cy + hh) return;
+      var dd = Math.abs(pt.y - cy) + Math.abs(pt.x - x.x);
+      if (dd < sbd) { sbd = dd; best = { id: x.id, kind: 'struct', side: x.side }; }
+    });
+    return best;
+  }
+  /** V14: the targeted tower / Ставка lights up (its sprite parts glow red for a moment) */
+  function structHint9(id) {
+    if (typeof document === 'undefined' || !S.box) return;
+    var els = S.box.querySelectorAll('[data-struct="' + id + '"]');
+    Array.prototype.forEach.call(els, function (el) {
+      el.classList.remove('tg9'); void el.offsetWidth; el.classList.add('tg9');
+      setTimeout(function () { try { el.classList.remove('tg9'); } catch (e) { /* gone */ } }, 900);
+    });
   }
   /** the engine target string of a hit entity */
   function targetOf(e) {
@@ -5686,7 +5712,9 @@
         // wave AUTO-DEPLOYS at the remembered spawn after a grace window (managing the battle already eats attention).
         var ready = pct >= 0.999;
         b.classList.toggle('ready9', ready);
-        b.classList.remove('paused', 'armed9');
+        b.classList.remove('paused');
+        if (S.depArm9 === t && !ready) S.depArm9 = null;              // V14: an armed card that is no longer ready disarms
+        b.classList.toggle('armed9', S.depArm9 === t);
         b.dataset.auto = ready ? 'ready' : 'fill';
         b.setAttribute('aria-pressed', 'false');
         // the card's bottom label already names the род войск; the top ribbon signals the STATE («готовка» → «готово»)
@@ -5698,7 +5726,7 @@
         var mt = (S.rs && S.rs.t) || 0;                                 // the match clock (ms) — deterministic, advances with play
         if (ready) {
           if (!S.readyAt9[t]) S.readyAt9[t] = mt || 1;
-          else if (mt - S.readyAt9[t] >= AUTO_DEPLOY_MS) { S.readyAt9[t] = 0; deployWave9(t, null, true); }
+          else if (!(S.meta && S.meta.aib) && mt - S.readyAt9[t] >= AUTO_DEPLOY_MS) { S.readyAt9[t] = 0; deployWave9(t, null, true); }   // V14 COMMANDER «ручной деплой, не авто»: never drops itself
         } else S.readyAt9[t] = 0;
         var tipH = T('tr.unit.' + t) + (wn > 1 ? ' ×' + wn : '') + ' · ' + (ready ? T('tr.v9.ready') : (T('tr.v9.preppingFull') + (eta != null ? ' · ' + T('tr.v9.eta', { s: eta }) : '')));
         if (b.title !== tipH) { b.title = tipH; b.setAttribute('aria-label', tipH); }
@@ -5715,6 +5743,7 @@
   function cardTap9(t) {
     if (!S || S.phase !== 'live' || S.rs.over) return null;
     if (S.liveDrag9 && S.liveDrag9.moved) return null;                  // a drag just placed the wave — the trailing click is swallowed
+    if (S.rs.cfg && S.rs.cfg.handDeploy && S.meta && S.meta.aib) return depArm9(t);   // V14 COMMANDER: a tap ARMS the card, the next field tap places it
     if (S.rs.cfg && S.rs.cfg.handDeploy) return deployWave9(t, null);   // owner V10 set5: a tap DEPLOYS a wave at the remembered spawn (no auto-spawn)
     var on = !autoOn9(t), r = input9({ kind: 'auto', type: t, on: on });
     if (!r.ok && !r.legacy) { sound('miss'); if (r.why) toast(T('tr.reject.' + r.why)); return null; }
@@ -5724,6 +5753,24 @@
     var b = S.tileB[t]; if (b) pulse(b);
     renderSpawn9();
     return { type: t, on: on, legacy: !!r.legacy };
+  }
+  /** V14 COMMANDER «ручной деплой готовых бойцов»: a tap on a READY card arms it (glows); the next tap on your half of the field
+   *  lands the wave THERE. A second tap on the armed card cancels. Not ready / capped: the reason, as before. */
+  function depArm9(t) {
+    if (S.depArm9 === t) { S.depArm9 = null; sound('tap'); renderSpawn9(); return { type: t, armed: false }; }
+    var why = TR().check(S.rs, { kind: 'reinforce', side: ME, type: t });
+    if (why) { sound('miss'); haptic(5); toast(T('tr.reject.' + why)); var nb = S.tileB[t]; if (nb) { nb.classList.remove('nope'); void nb.offsetWidth; nb.classList.add('nope'); } return null; }
+    S.depArm9 = t; S.palArm = false; deselect9();
+    sound('tap'); haptic(8); toast(T('tr.dep.arm', { u: T('tr.unit.' + t) }));
+    renderSpawn9();
+    return { type: t, armed: true };
+  }
+  function depPlace9(p) {
+    var t = S.depArm9; S.depArm9 = null;
+    var q = fromStage(p.x, p.y, S.s, S.sx);
+    var r = deployWave9(t, { x: Math.round(q.x), y: Math.round(q.y) });
+    renderSpawn9();
+    return r;
   }
   /** how many figures one reinforcement wave of type `t` brings (the ×N badge): the squad size in real-time, else one */
   function waveN9(t) { return (S && S.rs && S.rs.rt && TR().waveN) ? TR().waveN(S.rs, ME, t) : 1; }
@@ -6021,6 +6068,7 @@
     }
     if (!target) return release9(ids);
     // owner V12: a tap on the enemy Ставка while its towers still stand — tell the player to snap a tower first (the troops still march up)
+    if (/^(hq|tower):/.test(String(target))) structHint9(String(target));
     if (String(target).indexOf('hq:') === 0) { var hs = false; try { hs = TR().hqShielded && TR().hqShielded(S.ds, FOE); } catch (e) { hs = false; } if (hs) toast(T('tr.reject.shield')); }
     var td = S.dom[dispId(target, ME)], tgE = td ? td.e : null;
     var hv = tgE && tgE.kind === 'gate' ? { kind: 'fort', island: tgE.island } : { kind: 'attack', target: target };
@@ -6170,6 +6218,7 @@
     clearTimeout(S.tap9T); S.tap9T = 0;
     if (dbl) { S.tap9 = null; double9(P); return; }
     S.tap9 = { t: t, x: p.x, y: p.y, id: any ? any.id : null };
+    if (S.depArm9) { depPlace9(p); return; }                         // V14 COMMANDER: the armed reinforcement card lands where you tap
     if (S.palArm) { palPlace9(p); return; }                          // V14 COMMANDER: the armed «Частокол» goes where you tap
     if (gen9(p, own, any)) return;                                    // V13 COMMANDER: the General rides out with his guard
     if (own) {
