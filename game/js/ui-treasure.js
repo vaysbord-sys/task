@@ -518,7 +518,8 @@
     var bw = S.box.clientWidth || z.boxW, bh = S.box.clientHeight || z.boxH;
     // AI BATTLE: reserve a slim band at the bottom of the field for the lane rail, so the map is trimmed just above the buttons
     // instead of sitting underneath them (keep AIB_RAIL_H in sync with --aib-rail in css/aibattle.css)
-    var aibInset = (S.meta && S.meta.aib) ? (z.low ? 50 : 56) : 0;
+    // the lane rail (bottom) + the spell tray band floating just above it — keep these in sync with --aib-rail / --aib-tray in css/aibattle.css
+    var aibInset = (S.meta && S.meta.aib) ? ((z.low ? 50 : 56) + (S.phase === 'deploy' ? 0 : (z.low ? 50 : 56))) : 0;
     var bhUse = bh - aibInset;
     var sc = scales(bw, bhUse);
     S.s = sc.s; S.sx = sc.sx; S.k = sc.k; S.ax = sc.ax;
@@ -2179,7 +2180,14 @@
     S.lastInput = now(); idleArm();
     // AI BATTLE: the field is fully interactive like BASH BATTLE — tap a unit to direct it, deploy from the tray; the lane rail /
     // STOP ride on top. Only swallow a field tap that lands on the rail or the open radial (those handle their own clicks).
-    if (S.aib && e.target && ((S.aib.rail && S.aib.rail.contains(e.target)) || (S.aib.radial && !S.aib.radial.hidden && S.aib.radial.contains(e.target)))) return;
+    if (S.aib && e.target && ((S.aib.rail && S.aib.rail.contains(e.target)) || (S.aib.radial && !S.aib.radial.hidden && S.aib.radial.contains(e.target)) || (S.aib.tray && S.aib.tray.contains(e.target)))) return;
+    // owner V11: a spell is armed → a tap on the field casts it at that point (the tray handles its own taps, guarded above)
+    if (S.aib && S.aib.arm && S.phase === 'live' && !S.rs.over) {
+      var sp = local(e), sfp = fromStage(sp.x, sp.y, S.s, S.sx);
+      try { e.preventDefault(); } catch (x) { /* passive */ }
+      aibSpellCast(sfp);
+      return;
+    }
     if (S.phase === 'deploy') { depDown(e); return; }
     if (S.phase === 'reveal') return;
     if (S.phase !== 'live') { skip(); return; }
@@ -4346,12 +4354,13 @@
   }
   /** the events of a tick, played as they arrive. A shot's or a fight's losses wait for the ball to land / the dice to settle (the
       figure stays on the field until then), so a K.O. never comes before its cause. */
-  var RT_SKIP = { move: 1, zoc: 1, order: 1, retreat: 1, enter: 1, turnStart: 1, reject: 1, tick: 1, hold: 1, group: 1, ungroup: 1, over: 1, buy: 1 };
+  var RT_SKIP = { move: 1, zoc: 1, order: 1, retreat: 1, enter: 1, turnStart: 1, reject: 1, tick: 1, hold: 1, group: 1, ungroup: 1, over: 1, buy: 1, spell: 1, spy: 1, knock: 1 };
   function rtEvents(evs) {
     var tok = S.tok, delay = 0, killer = null;
     evs.forEach(function (e, i) {
       if (e) { try { liveFun(e); } catch (x) { /* liveliness */ } }  // ADDENDUM 27 C: comic moments, the standoff clock
       if (e && S.aib && (e.t === 'areaCapture' || e.t === 'capture')) { try { aibCaptureFx(e); } catch (x) { /* aib capture fx */ } }   // AI BATTLE «ачивки»: reward + toast on a player capture
+      if (e && S.aib && (e.t === 'spell' || e.t === 'spy')) { try { aibSpellFx(e); } catch (x) { /* cast fx */ } }   // owner V11: the spell / special-force cast burst
       if (e && S.v9 && V9_EV[e.t]) { try { event9(e); } catch (x) { console.warn('treasure v9 event', x); } return; }
       if (!e || RT_SKIP[e.t]) return;
       if (FL_EV[e.t]) { try { flankEvent(e); } catch (x) { console.warn('treasure flank event', x); } return; }
@@ -6335,6 +6344,95 @@
         onClick: function () { aibVerb(S.aib.lane, v); } }, h('span.aib-rv-l', aibVerbLabel(v)), h('i.aib-rv-c', aibCostTxt(v))));
     });
     S.box.appendChild(S.aib.radial);
+    aibSpellBuild();
+  }
+  /* ---- COMMANDER spell tray (owner V11): the bottom widgets are spells + special forces, not a «who is deployed» list.
+     Each card arms on tap, then a tap on the field casts it at that point through the engine ({kind:'spell',side,id,x,y}).
+     Cost + a cooldown sweep ride on the card; the engine gates elixir / cooldown / bounds and replays deterministically. */
+  function aibSpellList() { try { return (BC.data.TREASURE_V8 || {}).SPELLS || []; } catch (e) { return []; } }
+  function aibSpellDef(id) { var L = aibSpellList(); for (var i = 0; i < L.length; i++) if (L[i].id === id) return L[i]; return null; }
+  function aibSpellBuild() {
+    if (!S || !S.aib || !aibSpellList().length) return;
+    S.aib.spB = {};
+    var row = h('div.aib-tray', { 'data-testid': 'aib-tray' });
+    aibSpellList().forEach(function (sp) {
+      var ic = h('i.aib-sp-ic', { 'aria-hidden': 'true' });
+      try { ic.innerHTML = ART().spellIcon(sp.id, 30); } catch (e) { ic.textContent = ''; }
+      var cd = h('i.aib-sp-cd', { 'aria-hidden': 'true' });
+      var b = h('button.aib-sp', { type: 'button', 'data-spell': sp.id, 'data-testid': 'aib-sp-' + sp.id, 'aria-pressed': 'false',
+        'aria-label': T('spell.' + sp.id) },
+        cd, h('span.aib-sp-pic', ic), h('b.aib-sp-c', String(sp.cost)), h('span.aib-sp-n', T('spell.' + sp.id)));
+      b.addEventListener('click', function (e) { e.preventDefault(); aibSpellTap(sp.id); });
+      b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+      S.aib.spB[sp.id] = { el: b, cd: cd };
+      row.appendChild(b);
+    });
+    S.aib.tray = row;
+    S.box.appendChild(row);
+  }
+  /** a tap on a spell card: arm it (a second tap disarms) once it is castable; a field tap then casts it */
+  function aibSpellTap(id) {
+    if (!S || !S.aib || S.rs.over || S.phase !== 'live') return;
+    var d = aibSpellDef(id); if (!d) return;
+    if ((S.rs.elixir[ME] || 0) < d.cost - 1e-9) { toast(T('aib.spell.noElix')); sound('miss'); haptic(5); aibSpellPulse(id); return; }
+    if ((S.rs.spellCd[ME] && S.rs.spellCd[ME][id] || 0) > S.rs.t + 1e-9) { toast(T('aib.spell.cd')); sound('miss'); haptic(5); aibSpellPulse(id); return; }
+    if (S.aib.arm === id) { aibSpellDisarm(); return; }
+    S.aib.arm = id;
+    if (S.aib.spB) Object.keys(S.aib.spB).forEach(function (k) { S.aib.spB[k].el.classList.toggle('aib-arm', k === id); S.aib.spB[k].el.setAttribute('aria-pressed', String(k === id)); });
+    if (S.root) S.root.classList.add('aib-aiming');
+    sound('tap'); haptic(6);
+    try { showCoach(T('aib.spell.aim', { s: T('spell.' + id) }), 'aib', '', 2400); } catch (e) { /* coach */ }
+  }
+  function aibSpellPulse(id) { var b = S.aib.spB && S.aib.spB[id]; if (b && b.el) pulse(b.el); }
+  function aibSpellDisarm() {
+    if (!S || !S.aib) return;
+    S.aib.arm = null;
+    if (S.aib.spB) Object.keys(S.aib.spB).forEach(function (k) { S.aib.spB[k].el.classList.remove('aib-arm'); S.aib.spB[k].el.setAttribute('aria-pressed', 'false'); });
+    if (S.root) S.root.classList.remove('aib-aiming');
+  }
+  /** cast the armed spell at a field point {x,y} (engine coords) — the engine validates + applies, we play its events */
+  function aibSpellCast(fp) {
+    if (!S || !S.aib || !S.aib.arm || S.rs.over) return false;
+    var id = S.aib.arm, inp = { kind: 'spell', side: ME, id: id, x: fp.x, y: fp.y };
+    var why = TR().check(S.rs, inp);
+    if (why) { toast(T('aib.spell.' + (why === 'elixir' ? 'noElix' : why === 'cooldown' ? 'cd' : 'no'))); sound('miss'); haptic(5); aibSpellDisarm(); return false; }
+    var r = TR().apply(S.rs, inp);
+    aibSpellDisarm();
+    sound('dust'); haptic(12);
+    S.ds = TR().clone(S.rs);
+    try { if (r && r.events) rtEvents(r.events); } catch (e) { /* fx */ }
+    aibSpellRender();
+    return true;
+  }
+  /** the cast FX: a tinted ring at the point for an AoE, a strike flash for a single target, a soft sweep for a reveal */
+  function aibSpellFx(e) {
+    if (!S || !S.over || !e || !e.at) return;
+    var p = px(e.at.x, e.at.y), rF = e.r || 60;
+    var rpx = Math.abs(px(e.at.x + rF, e.at.y).x - p.x) || (rF * (S.s || 6) / 10);
+    var size = clamp(Math.round(rpx * 2), 36, 240);
+    if (e.t === 'spy') size = clamp(size, 40, 120);
+    var w = h('div.aib-cast.sp-' + (e.id || (e.t === 'spy' ? 'spy' : 'x')) + (e.single ? '.one' : '') + (e.t === 'spy' ? '.reveal' : ''), { 'aria-hidden': 'true', 'data-testid': 'aib-cast' });
+    w.style.left = Math.round(p.x - size / 2) + 'px'; w.style.top = Math.round(p.y - size / 2) + 'px';
+    w.style.width = size + 'px'; w.style.height = size + 'px';
+    try { w.innerHTML = String(ART().blastRing(size)).replace('tr8-blast"', 'tr8-blast is-run"'); } catch (x) { w.innerHTML = ''; }
+    S.over.appendChild(w);
+    if (!reduced()) { try { if (BC.field && BC.field.shake && e.t !== 'spy') BC.field.shake(e.struct ? 3 : 2, 150); } catch (x) { /* field */ } }
+    setTimeout(function () { if (w.parentNode) w.parentNode.removeChild(w); }, 820);
+  }
+  /** per-frame: each card shows ready / too-dear / on-cooldown, with a sweep over the remaining cooldown */
+  function aibSpellRender() {
+    if (!S || !S.aib || !S.aib.spB) return;
+    var el = S.rs.elixir[ME] || 0, t = S.rs.t, cds = (S.rs.spellCd && S.rs.spellCd[ME]) || {};
+    aibSpellList().forEach(function (sp) {
+      var b = S.aib.spB[sp.id]; if (!b) return;
+      var left = (cds[sp.id] || 0) - t, cooling = left > 1e-9;
+      var frac = cooling ? clamp(left / (sp.cdMs || 1), 0, 1) : 0;
+      var poor = el < sp.cost - 1e-9;
+      b.el.classList.toggle('aib-cool', cooling);
+      b.el.classList.toggle('aib-poor', !cooling && poor);
+      b.el.classList.toggle('aib-ready', !cooling && !poor);
+      b.cd.style.height = Math.round(frac * 100) + '%';
+    });
   }
   /** light up (or clear) the figures standing on a flank — a minimalist ring under each; lane null clears all */
   function aibLightFlank(lane) {
@@ -6465,12 +6563,14 @@
     S.aib.stop.classList.toggle('aib-frz', S.aib.frozen);
     var sl = S.aib.stop.querySelector('.aib-stop-l'); if (sl) sl.textContent = T(S.aib.frozen ? 'aib.resume' : 'aib.freeze');
     S.root.classList.toggle('aib-behind', A.behind(S.rs));
+    aibSpellRender();
   }
 
   return { treasureui: { screen: screen, howto: howto, buySheet: function (t) { return buySheet(t); }, aib: {
     mount: function () { return aibMount(); }, freeze: function (on) { return aibFreeze(on); }, command: function (l, v) { return aibCommand(l, v); },
     laneTap: function (l) { return aibLaneTap(l); }, verb: function (l, v) { return aibVerb(l, v); }, odds: function (l) { return S ? aibOdds(l) : null; },
-    think: function (dt) { return aibThinkMe(dt); }, regen: function (dt) { return aibRegen(dt); }, state: function () { return S ? S.aib : null; }, render: function () { return aibRender(); } },
+    think: function (dt) { return aibThinkMe(dt); }, regen: function (dt) { return aibRegen(dt); }, state: function () { return S ? S.aib : null; }, render: function () { return aibRender(); },
+    spellTap: function (id) { return aibSpellTap(id); }, spellCastAt: function (x, y) { return aibSpellCast({ x: x, y: y }); }, spellDisarm: function () { return aibSpellDisarm(); }, spells: function () { return aibSpellList(); } },
     _: { fit: fit, toStage: toStage, fromStage: fromStage, aimMap: aimMap,
     snapTarget: snapTarget, homeOut: homeOut, freeSpots: freeSpots, vbox: vbox, HOME: HOME, scales: scales, liveP: liveP, nearestWing: nearestWing, wingIds: wingIds, typeCounts: typeCounts, inContact: inContact, tokenOpts: tokenOpts, hpMax: hpMax,
     fightView: fightView, quipFor: quipFor, shopRows: shopRows, resultState: resultState, densify: densify, clsOfSlot: clsOfSlot, slotType: slotType, dispId: dispId, icon: icon,

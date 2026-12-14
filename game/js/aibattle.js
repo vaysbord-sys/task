@@ -45,7 +45,8 @@
       deployPhase: true,                         // owner «я расставляю войско до боя»: a manual pre-battle placement phase — the player sets the starting army by hand, taps «В бой!», THEN the clash begins
       elixMul: AIB().elixMul > 0 ? AIB().elixMul : 1,  // «динамичнее»: faster elixir trickle → reinforcement cards come ready several times faster
       keepCentre: !!AIB().keepCentre,                  // owner: the central castle is a permanent landmark — captured, never razed
-      enRoute: AIB().enRoute !== false                 // owner: a marching / tower-bound unit first clears foes blocking its path, then reaches its point
+      enRoute: AIB().enRoute !== false,                // owner: a marching / tower-bound unit first clears foes blocking its path, then reaches its point
+      spells: true                                     // owner V11: the bottom tray is commander spells + special forces (point-cast); engine reads K().SPELLS
     };
   }
 

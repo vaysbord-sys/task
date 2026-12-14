@@ -11,7 +11,13 @@
 .tr8.aib.aib-deploy .aib-rail,
 .tr8.aib.aib-deploy .aib-stop,
 .tr8.aib.aib-deploy .aib-toks,
+.tr8.aib.aib-deploy .aib-tray,
 .tr8.aib.aib-deploy .aib-radial { display: none !important; }
+
+/* ---- owner V11: once the clash begins (live, .aib-deploy gone) the bottom «who is deployed» deck is REPLACED by the spell /
+   special-force tray — so hide the old deploy strip + its «Осталось» bar; the elixir / gold wallet stays underneath. ---- */
+.tr8.aib:not(.aib-deploy) .tr-row1,
+.tr8.aib:not(.aib-deploy) .tr-depbar { display: none !important; }
 
 /* ---- freeze veil: owner — NO blue camera tint; the figures just freeze. A whisper-faint neutral dim only, so the odds / radial
    read clearly; the pulsing STOP button (below) is the real «time is frozen, tap to resume» cue. ---- */
@@ -32,8 +38,8 @@
 
 /* ---- slim command rail along the bottom edge of the field: lanes + STOP + tokens.
    Fixed height band (--aib-rail) — layout() in js/ui-treasure.js reserves the SAME height so the map ends just above it. ---- */
-.tr8.aib { --aib-rail: 56px; }
-.tr8.aib.low { --aib-rail: 50px; }
+.tr8.aib { --aib-rail: 56px; --aib-tray: 56px; }
+.tr8.aib.low { --aib-rail: 50px; --aib-tray: 50px; }
 .tr8.aib .aib-rail {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 44; height: var(--aib-rail);
   display: flex; align-items: stretch; gap: 6px; padding: 4px 10px 6px;
@@ -61,7 +67,7 @@
 
 /* ---- STOP / resume: a small control at the FAR BOTTOM-RIGHT (~half a deploy card), floating just above the rail ---- */
 .tr8.aib .aib-stop {
-  position: absolute; right: 8px; bottom: calc(var(--aib-rail) + 7px); z-index: 45;
+  position: absolute; right: 8px; bottom: calc(var(--aib-rail) + var(--aib-tray) + 6px); z-index: 45;
   width: 50px; height: 50px; border: 0; border-radius: 15px; cursor: pointer;
   display: flex; align-items: center; justify-content: center; padding: 0;
   color: #fff; font: 800 11px/1 system-ui, sans-serif; letter-spacing: .02em; text-align: center;
@@ -80,9 +86,55 @@
 }
 
 /* the Commands purse dots — a thin row riding just above the rail band, left of the STOP button */
-.tr8.aib .aib-toks { position: absolute; left: 10px; right: 64px; bottom: calc(var(--aib-rail) + 7px); height: 50px; z-index: 44; display: flex; align-items: center; justify-content: center; gap: 5px; pointer-events: none; }
+.tr8.aib .aib-toks { position: absolute; left: 10px; right: 64px; bottom: calc(var(--aib-rail) + var(--aib-tray) + 6px); height: 50px; z-index: 44; display: flex; align-items: center; justify-content: center; gap: 5px; pointer-events: none; }
 .tr8.aib .aib-tok { width: 10px; height: 10px; border-radius: 50%; background: rgba(255,255,255,.2); box-shadow: inset 0 0 0 1px rgba(255,255,255,.3), 0 1px 3px rgba(0,0,0,.4); transition: background .2s ease, transform .2s ease; }
 .tr8.aib .aib-tok.aib-on { background: radial-gradient(circle at 35% 30%, #ffe9a8, #f0b63c); box-shadow: 0 0 8px rgba(240,182,60,.7); transform: scale(1.1); }
+
+/* ---- the spell / special-force tray (owner V11): the bottom widgets are spells + special forces, not «who is deployed».
+   A single scrollable row of cards floating just above the lane rail. Each card arms on tap; a field tap then casts it. ---- */
+.tr8.aib .aib-tray {
+  position: absolute; left: 0; right: 0; bottom: var(--aib-rail); z-index: 43; height: var(--aib-tray);
+  display: flex; align-items: stretch; gap: 5px; padding: 3px 8px;
+  overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+  background: linear-gradient(0deg, rgba(8,10,16,.55), rgba(8,10,16,.14) 80%, rgba(8,10,16,0));
+}
+.tr8.aib .aib-tray::-webkit-scrollbar { display: none; }
+.tr8.aib .aib-sp {
+  position: relative; flex: 0 0 auto; width: 50px; border: 0; border-radius: 11px; overflow: hidden; padding: 2px 2px 3px;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 1px;
+  color: #eaf1ff; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  background: linear-gradient(180deg, rgba(52,66,96,.9), rgba(32,42,66,.9)); box-shadow: inset 0 0 0 1px rgba(150,180,235,.22), 0 2px 6px rgba(0,0,0,.35);
+  transition: transform .1s ease, box-shadow .14s ease, filter .14s ease;
+}
+.tr8.aib.low .aib-sp { width: 46px; }
+.tr8.aib .aib-sp:active { transform: scale(.95); }
+.tr8.aib .aib-sp-pic { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; margin-top: 2px; }
+.tr8.aib .aib-sp-pic svg { width: 100%; height: 100%; display: block; }
+.tr8.aib .aib-sp-n { font: 600 7.5px/1.05 system-ui, sans-serif; text-align: center; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .9; }
+.tr8.aib .aib-sp-c {
+  position: absolute; top: 2px; left: 2px; min-width: 13px; height: 13px; padding: 0 2px; border-radius: 7px;
+  display: flex; align-items: center; justify-content: center; font: 800 9px/1 system-ui, sans-serif;
+  color: #241a06; background: radial-gradient(circle at 35% 30%, #ffe9a8, #f0b63c); box-shadow: 0 1px 3px rgba(0,0,0,.4);
+}
+/* the cooldown sweep rises from the bottom; a dimming wash while it cools */
+.tr8.aib .aib-sp-cd { position: absolute; left: 0; right: 0; bottom: 0; height: 0%; background: rgba(10,14,22,.62); pointer-events: none; transition: height .18s linear; }
+.tr8.aib .aib-sp.aib-cool { filter: grayscale(.5) brightness(.8); cursor: default; }
+.tr8.aib .aib-sp.aib-poor { filter: grayscale(.35) brightness(.86); }
+.tr8.aib .aib-sp.aib-poor .aib-sp-c { background: radial-gradient(circle at 35% 30%, #d7b7ff, #9a6bd8); color: #1a1030; }
+.tr8.aib .aib-sp.aib-ready { box-shadow: inset 0 0 0 1px rgba(150,180,235,.3), 0 2px 7px rgba(0,0,0,.4); }
+.tr8.aib .aib-sp.aib-arm {
+  background: linear-gradient(180deg, rgba(90,150,235,.98), rgba(48,96,180,.98));
+  box-shadow: inset 0 0 0 2px #8fc0ff, 0 0 16px rgba(110,170,255,.55); transform: translateY(-3px) scale(1.02);
+}
+/* while a spell is armed, the field invites a tap */
+.tr8.aib.aib-aiming .tr-stage { cursor: crosshair; }
+
+/* ---- the cast burst: a tinted expanding ring at the point, dropped into the overlay (JS sets left/top/size) ---- */
+.tr8.aib .aib-cast { position: absolute; z-index: 30; pointer-events: none; }
+.tr8.aib .aib-cast svg { width: 100%; height: 100%; display: block; }
+.tr8.aib .aib-cast.sp-tsunami, .tr8.aib .aib-cast.sp-rain, .tr8.aib .aib-cast.reveal { filter: hue-rotate(150deg) saturate(1.15); }
+.tr8.aib .aib-cast.sp-quake, .tr8.aib .aib-cast.sp-megacannon { filter: hue-rotate(-18deg) saturate(1.2); }
+.tr8.aib .aib-cast.one { filter: grayscale(.5) brightness(1.1); }
 
 /* ---- flank highlight band: a soft column over the tapped lane's third of the field (JS sets left / width) ---- */
 .tr8.aib .aib-band {

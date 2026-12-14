@@ -2031,6 +2031,60 @@
       front + '</g>';
     return svg(s, s, '0 0 64 64', 'tr8-svg tr8-whoosh', inner, ' aria-hidden="true"');
   }
+  /** spellIcon(id, size) → '<svg>' a flat, code-drawn glyph for a COMMANDER tray spell / special force (owner V11). One 0 0 64 64
+   *  viewBox per id, strong silhouette so it reads at ~30 px. No text, no external art. Unknown id → a neutral star. */
+  function spellIcon(id, size) {
+    var s = num(size, 32), g;
+    switch (id) {
+      case 'firearrows':   // three flaming arrows raining down
+        g = '<g stroke="#5A2A12" stroke-width="2.4" stroke-linecap="round">' +
+            '<path d="M16 12 v30 M30 8 v34 M44 12 v30"/></g>' +
+            '<g fill="#FF8A3C"><path d="M16 46 l-5 -9 h10 z"/><path d="M30 50 l-5 -9 h10 z"/><path d="M44 46 l-5 -9 h10 z"/></g>' +
+            '<g fill="#FFC94D"><path d="M16 44 l-3 -5 h6 z"/><path d="M30 48 l-3 -5 h6 z"/><path d="M44 44 l-3 -5 h6 z"/></g>' +
+            '<g fill="none" stroke="#C9452A" stroke-width="2" stroke-linecap="round"><path d="M13 12 l3 4 3 -4 M27 8 l3 4 3 -4 M41 12 l3 4 3 -4"/></g>';
+        break;
+      case 'tsunami':      // a curling wave crest
+        g = '<path d="M6 44 q10 -4 16 0 q10 5 18 0 q8 -4 18 -2" fill="none" stroke="#2E7BC4" stroke-width="3" stroke-linecap="round"/>' +
+            '<path d="M8 36 q6 -20 24 -22 q18 -1 24 12 q-10 -6 -18 -1 q-10 6 -6 15 q-12 4 -18 -2 q-6 -1 -6 -2 z" fill="#4AA3E6"/>' +
+            '<path d="M32 16 q12 0 16 10 q-8 -4 -14 0 q-6 4 -4 10 q-8 -2 -8 -12 q0 -8 10 -8 z" fill="#BFE3FB"/>';
+        break;
+      case 'quake':        // a jagged fissure splitting the ground
+        g = '<rect x="6" y="40" width="52" height="16" rx="3" fill="#6B4A2A"/>' +
+            '<rect x="6" y="40" width="52" height="5" fill="#8A6236"/>' +
+            '<path d="M30 40 l-6 8 l8 4 l-5 8 l10 -6 l-6 -6 l7 -8 z" fill="#241711"/>' +
+            '<g stroke="#C9452A" stroke-width="2.6" stroke-linecap="round"><path d="M22 20 l6 10 M44 16 l-5 12 M33 12 v10"/></g>';
+        break;
+      case 'rain':         // a storm cloud with downpour
+        g = '<path d="M18 30 a10 10 0 0 1 20 -4 a9 9 0 0 1 8 14 h-30 a8 8 0 0 1 2 -10 z" fill="#8FB3CC"/>' +
+            '<path d="M18 26 a10 10 0 0 1 20 -4 a9 9 0 0 1 4 6 h-24 z" fill="#B9D2E4"/>' +
+            '<g stroke="#2E7BC4" stroke-width="2.6" stroke-linecap="round"><path d="M20 44 l-3 8 M30 44 l-3 8 M40 44 l-3 8 M48 44 l-3 8"/></g>';
+        break;
+      case 'gradostrel':   // a tight downward barrage of bolts
+        g = '<g stroke="#3A4A5A" stroke-width="2.6" stroke-linecap="round"><path d="M24 8 v26 M32 6 v30 M40 8 v26"/></g>' +
+            '<g fill="#AEBECb"><path d="M24 38 l-4 -7 h8 z"/><path d="M32 42 l-4 -7 h8 z"/><path d="M40 38 l-4 -7 h8 z"/></g>' +
+            '<path d="M20 50 q12 6 24 0" fill="none" stroke="#C9452A" stroke-width="2.4" stroke-linecap="round"/>';
+        break;
+      case 'megacannon':   // a heavy cannon firing a burst
+        g = '<circle cx="20" cy="40" r="12" fill="#2C2C32"/><circle cx="20" cy="40" r="5" fill="#55555E"/>' +
+            '<rect x="22" y="33" width="24" height="12" rx="3" transform="rotate(-24 22 33)" fill="#3A3A42"/>' +
+            '<circle cx="50" cy="20" r="8" fill="#FFC94D"/><circle cx="50" cy="20" r="4" fill="#FFF3C4"/>' +
+            '<g stroke="#FF8A3C" stroke-width="2.4" stroke-linecap="round"><path d="M50 8 v-4 M62 20 h4 M58 10 l3 -3 M58 30 l3 3"/></g>';
+        break;
+      case 'ninja':        // a four-point shuriken
+        g = '<path d="M32 6 l6 20 20 6 -20 6 -6 20 -6 -20 -20 -6 20 -6 z" fill="#2A2E36"/>' +
+            '<path d="M32 16 l4 12 12 4 -12 4 -4 12 -4 -12 -12 -4 12 -4 z" fill="#4A515C"/>' +
+            '<circle cx="32" cy="32" r="4" fill="#C9452A"/>';
+        break;
+      case 'spy':          // an eye, revealing
+        g = '<path d="M6 32 q26 -22 52 0 q-26 22 -52 0 z" fill="#EDEFF2" stroke="#3A4450" stroke-width="2.4"/>' +
+            '<circle cx="32" cy="32" r="9" fill="#2E7BC4"/><circle cx="32" cy="32" r="4" fill="#161B22"/>' +
+            '<circle cx="29" cy="29" r="1.8" fill="#FFFFFF"/>';
+        break;
+      default:
+        g = '<path d="M32 8 l7 16 18 2 -13 13 3 18 -15 -8 -15 8 3 -18 -13 -13 18 -2 z" fill="#FFC94D"/>';
+    }
+    return svg(s, s, '0 0 64 64', 'tr8-svg tr8-spic sp-' + esc(id), g, ' aria-hidden="true"');
+  }
   /** blastRing(size) → PIXEL '<svg>' the expanding shock-ring of a cannon / mortar impact (ADDENDUM 30 §1: AoE punishes blobs,
    *  so the hit shows its reach). A static frame centred on the box; the UI drops it at the impact point and adds .is-run for one
    *  cheap pass (two rings expand, a hot flash fades, dust flies). size = px (default 64). */
@@ -2076,7 +2130,7 @@
     hqGunAt: hqGunAt, towerGunAt: towerGunAt,
     // V10 «Антисвалка» (ADDENDUM 30 §2): the three new code-drawn troop types draw through token / figure / shopIcon / buyTile
     // by type; blastRing = the cannon / mortar AoE shock-ring; mortarArc / mortarMuzzle = the lobbed-shot helpers.
-    NEW_TYPES: NEW_TYPES, spriteKey: spriteKey, blastRing: blastRing,
+    NEW_TYPES: NEW_TYPES, spriteKey: spriteKey, blastRing: blastRing, spellIcon: spellIcon,
     // helpers
     artFor: artFor, unitArt: unitArt, riderArt: riderArt, footArt: footArt, campSpot: campSpot, culture: cultureOf, setBase: setBase, getBase: getBase, el: el, toPx: toPx, Y: Y, setAspect: setAspect, aspect: function () { return AX; }, accColor: accColor, goldLevel: goldLevel
   };

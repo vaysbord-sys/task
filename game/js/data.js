@@ -569,6 +569,21 @@
     // late = «Двойной эликсир» (design21 §3): the fill × mul in the last ms of the 5:00 clock (TIME.clockMs); event elixirLate once
     ELIXIR:  { start: 3, per: 1, cap: 10, P2_BONUS: 0, perSec: 0.5, late: { ms: 60000, mul: 2 } },   // owner V10: perSec 0.3 → 0.5 — units arrive noticeably more often; last 60 s of the 4:00 clock still doubles (ramp) // start 3, cap 10
 
+    // owner V11 COMMANDER: the bottom tray is spells + special forces, not a «who is deployed» list. Each is a point-cast the engine
+    // replays deterministically (no Math.random): spend elixir, set a cooldown, hit figures in r for dmg% of a cannon hit (+ optional
+    // structure damage / knockback / order-stall), or a single strike (ninja — nearest foe) or a reveal (spy — the foe shows for `reveal` ms).
+    // order here = tray order. dmg is % of a cannon hit; r in field units (x 0..600, y 0..1000); cdMs in real ms; names live in i18n (spell.<id>).
+    SPELLS: [
+      { id: 'firearrows', cost: 3, cdMs:  9000, r:  95, dmg:  65 },                        // Огненные стрелы — a volley on a cluster
+      { id: 'tsunami',    cost: 5, cdMs: 14000, r: 120, dmg:  55, knock: 70 },              // Цунами — a wave that shoves figures outward
+      { id: 'quake',      cost: 5, cdMs: 16000, r: 130, dmg:  45, struct: true, sdmg: 12 }, // Землетрясение — cracks the ground + nearby forts/towers
+      { id: 'rain',       cost: 2, cdMs: 10000, r: 140, dmg:  12, stall: true },            // Дождь — soaks a wide area, breaks orders (stall)
+      { id: 'gradostrel', cost: 4, cdMs: 11000, r:  70, dmg:  90 },                         // Градострел — a tight, heavy barrage
+      { id: 'megacannon', cost: 7, cdMs: 20000, r:  90, dmg: 120, struct: true, sdmg: 30 }, // Мегапушка — the big gun: figures + structures
+      { id: 'ninja',      cost: 4, cdMs: 13000, r:  44, dmg: 150, single: true },           // Ниндзя — one assassination on the nearest foe
+      { id: 'spy',        cost: 2, cdMs: 15000, r:  60, reveal: 9000 },                     // Шпион — reveals the enemy's figures + doctrines
+    ],
+
     BOUNTY:  { foot: 1, horse: 1, archer: 1, grenadier: 1, gunner: 1, guard: 1, cannon: 2, cart: 2, shield: 2, mortar: 2, skirmisher: 1 }, // gold per kill (into the purse, not banked)
     // on (owner, after Stage B): false PAUSES gold-taking in the real-time battle — the forts start empty (no load / carry / haul,
     // no FLANK.loot / FLANK.haul, no AI LOAD job, no gold-in-forts goal); the score runs on kills, forts held, razed forts, the

@@ -190,7 +190,9 @@
     // ADDENDUM 27 STAGE B: the Ставка and the cannon towers
     'towerHit', 'towerDown', 'hqDown', 'towerFire', 'overtimeEnd',
     // ADDENDUM 29 V9: resources, auto-reinforcements, deployment groups, merged groups and their General, village / rice field
-    'income', 'spawn', 'dropGroup', 'auto', 'merge', 'general', 'release', 'areaStart', 'areaCapturing', 'areaStop', 'areaCapture'];
+    'income', 'spawn', 'dropGroup', 'auto', 'merge', 'general', 'release', 'areaStart', 'areaCapturing', 'areaStop', 'areaCapture',
+    // owner COMMANDER: commander spells / special forces (cfg.spells) — an AoE / strike / reveal cast at a field point
+    'spell', 'spy', 'knock'];
   var DEPLOY_KINDS = { place: 1, unplace: 1, autoDeploy: 1, begin: 1 };
   var CANNON_STATES = ['ready', 'silenced'];                    // one gunner per cannon: ready (gunner alive) or silenced
   var LETTER = { foot: 'F', horse: 'H', archer: 'A', grenadier: 'GR', cannon: 'CN', gunner: 'G', shield: 'SH', skirmisher: 'SK', mortar: 'MO' };
@@ -445,7 +447,8 @@
       elixMul: cfg.elixMul > 0 ? +cfg.elixMul : 1,
       // owner: the CENTRAL castle (island 'big') is a permanent landmark — it can be captured but never razed to rubble
       keepCentre: !!cfg.keepCentre,
-      enRoute: !!cfg.enRoute };
+      enRoute: !!cfg.enRoute,
+      spells: !!cfg.spells };
     var H = X.FIELD.h, campHp = hpMax('general');
     var rs = {
       v: 8, cfg: c, diceSeed: RNG().hash32(seed, 1, 0), aiSeed: RNG().hash32(seed, 2, 0), k: 0, round: 1, side: 'p1', ply: 0,
@@ -472,7 +475,9 @@
       structs: mkStructs(), ot: null,
       // ADDENDUM 30 anti-blob: a per-side warn flag the engine sets each tick when ≥6 own mobile figures bunch within CLUMP.r of
       // each other AND inside an enemy cannon / mortar's range (the UI shows a «свалка» bubble; the engine only sets it)
-      clump: { p1: false, p2: false }
+      clump: { p1: false, p2: false },
+      // owner COMMANDER (cfg.spells): per-side spell cooldown stamps (rs.t a spell id is next castable) + the spy-reveal timer
+      spellCd: { p1: {}, p2: {} }, spy: { p1: 0, p2: 0 }
     };
     // ADDENDUM 29 V9 (cfg.v9, default TREASURE_V8.V9.on; the rules run in real time only — v9on(rs))
     rs.v9 = cfg.v9 !== undefined ? !!cfg.v9 : !!(X.V9 && X.V9.on);
@@ -991,6 +996,7 @@
     if (input.kind === 'dropGroup') return dropWhy(rs, input);      // V9: deployment (a whole type group) or a live spawn point
     if (input.kind === 'auto') return v9Why(rs, input);             // V9: a reinforcement type on / paused (deployment too)
     if (input.kind === 'reinforce') return reinforceWhy(rs, input);  // owner V10 set5: a live manual reinforcement deploy
+    if (input.kind === 'spell') return spellWhy(rs, input);          // owner COMMANDER: a commander spell / special force cast at a point
     if (DEPLOY_KINDS[input.kind]) return deployWhy(rs, input);
     if (rs.phase === 'deploy') return 'phase';                     // nothing but deployment until beginBattle
     if (input.kind === 'timeUp') return null;
@@ -1071,6 +1077,7 @@
       case 'crew': doCrew(rs, side, input.cannon, input.id, out); break;
       case 'auto': rs.spawnAuto[input.side][input.type] = input.on; ev(rs, out, { t: 'auto', side: input.side, type: input.type, on: input.on }); break;
       case 'reinforce': doReinforce(rs, Object.assign({}, input, { side: side }), out); break;   // owner V10 set5: live manual deploy
+      case 'spell': doSpell(rs, side, input, out); break;   // owner COMMANDER: a commander spell / special force
       case 'merge': doMerge(rs, input.side, input.ids, out); break;
       case 'release': doRelease(rs, input.side, input.ids, out); break;
       case 'aim': doAim(rs, unit(rs, input.cannon != null ? input.cannon : input.id), input.on, out); break;
@@ -1436,6 +1443,71 @@
       ev(rs, out, { t: 'damage', target: v.id, by: 'cannon', hits: 1, dmg: b - v.hp, hp: v.hp, hpMax: hpMax(v.type), killed: v.hp <= 0, splash: true });
       if (v.hp <= 0) killUnit(rs, v, side, c.id, out);
     });
+  }
+  // ===================== owner COMMANDER: commander spells / special forces (cfg.spells) =====================
+  /** the spell table is an engine knob so a cast replays deterministically (no Math.random): K().SPELLS[id] =
+   *  { id, cost, cdMs, r, dmg, sdmg, struct, knock, stall, single, reveal }. A point-cast is an AoE (dmg% of a cannon hit to each
+   *  enemy figure in r; optional structure damage / knockback / order-stall), a single strike (the nearest enemy to the point),
+   *  or a reveal (spy — the foe's figures + doctrines show for `reveal` ms). Elixir + cooldown are engine state. */
+  function spellDef(id) { var SP = K().SPELLS; if (!SP) return null; for (var i = 0; i < SP.length; i++) if (SP[i].id === id) return SP[i]; return null; }
+  function spellWhy(rs, input) {
+    if (!rs.cfg.spells) return 'phase';
+    if (rs.phase === 'deploy') return 'phase';
+    if (input.side !== 'p1' && input.side !== 'p2') return 'input';
+    var d = spellDef(input.id); if (!d) return 'unknown';
+    if (!(typeof input.x === 'number' && typeof input.y === 'number' && isFinite(input.x) && isFinite(input.y))) return 'input';
+    if (input.x < 0 || input.x > K().FIELD.w || input.y < 0 || input.y > K().FIELD.h) return 'zone';
+    if (rs.elixir[input.side] < (d.cost || 0) - 1e-9) return 'elixir';
+    if ((rs.spellCd[input.side] && rs.spellCd[input.side][d.id] || 0) > rs.t + 1e-9) return 'cooldown';
+    return null;
+  }
+  /** deal pct% of a cannon hit to one figure (emit the damage event; kill if it falls) */
+  function spellHurt(rs, side, v, pct, out) {
+    var st = rs.stats[side], b = v.hp, dmg = Math.max(1, Math.round(shotDmg(rs, 'cannon', v) * pct / 100));
+    v.hp = Math.max(0, v.hp - dmg);
+    st.hpCannon += b - v.hp;
+    var lost = v.hp <= 0 ? 1 : 0; st.kills += lost; rs.stats[v.side].losses += lost;
+    ev(rs, out, { t: 'damage', target: v.id, by: 'cannon', hits: 1, dmg: b - v.hp, hp: v.hp, hpMax: hpMax(v.type), killed: v.hp <= 0, spell: true });
+    if (v.hp <= 0) killUnit(rs, v, side, null, out);
+  }
+  /** a struct spell (earthquake / mega-cannon): nearby enemy structures within r take sdmg (the Ставка stays shielded while its towers stand) */
+  function structHitNear(rs, side, at, r, sdmg, out) {
+    var foe = other(side), ss = rs.structs && rs.structs[foe]; if (!ss) return;
+    ['hq', 'L', 'R'].forEach(function (k) { var S = ss[k]; if (S && !S.down && dist(S, at) <= r) structHit(rs, S, side, null, 'cannon', sdmg || 10, out); });
+  }
+  function doSpell(rs, side, input, out) {
+    var why = spellWhy(rs, input); if (why) { ev(rs, out, { t: 'reject', why: why, input: 'spell' }); return; }
+    var d = spellDef(input.id), at = pt(input.x, input.y), W = K().FIELD.w, H = K().FIELD.h;
+    rs.elixir[side] = Math.max(0, Math.round((rs.elixir[side] - (d.cost || 0)) * 1000) / 1000);
+    rs.spellCd[side][d.id] = rs.t + (d.cdMs || 0);
+    var foes = rs.units.filter(function (v) { return v.side !== side && onField(v); });
+    if (d.single) {
+      // a strike (ninja): the single nearest enemy figure to the point
+      var best = null, bd = Infinity;
+      foes.forEach(function (v) { var dd = dist(v, at); if (dd < bd) { bd = dd; best = v; } });
+      ev(rs, out, { t: 'spell', side: side, id: d.id, at: { x: at.x, y: at.y }, r: d.r || 40, single: true, ids: best ? [best.id] : [] });
+      if (best) spellHurt(rs, side, best, d.dmg || 100, out);
+    } else if (d.reveal) {
+      // a reveal (spy): the enemy's doctrines + figures show for d.reveal ms (UI reads rs.spy)
+      rs.spy[side] = rs.t + d.reveal;
+      ev(rs, out, { t: 'spy', side: side, until: rs.spy[side], at: { x: at.x, y: at.y } });
+    } else {
+      var inR = foes.filter(function (v) { return dist(v, at) <= d.r; });
+      ev(rs, out, { t: 'spell', side: side, id: d.id, at: { x: at.x, y: at.y }, r: d.r, ids: inR.map(function (v) { return v.id; }), struct: !!d.struct });
+      inR.forEach(function (v) {
+        if (!unit(rs, v.id)) return;
+        if (d.knock) {
+          var dx = v.x - at.x, dy = v.y - at.y, m = Math.sqrt(dx * dx + dy * dy) || 1;
+          v.x = clamp(Math.round(v.x + dx / m * d.knock), 5, W - 5);
+          v.y = clamp(Math.round(v.y + dy / m * d.knock), 5, H - 5);
+          ev(rs, out, { t: 'knock', id: v.id, to: { x: v.x, y: v.y } });
+        }
+        if (d.stall && v.order) { v.order = null; ev(rs, out, { t: 'order', id: v.id, order: null, why: 'spell' }); }
+        if (d.dmg) spellHurt(rs, side, v, d.dmg, out);
+      });
+      if (d.struct) structHitNear(rs, side, at, d.r, d.sdmg || 12, out);
+    }
+    if (!rs.over) wipeCheck(rs, out);
   }
   /** a unit at 0 hp leaves the field: the killer's bounty, then a cart offloads its passengers, a cannon is wrecked (its gunners
    *  walk on as infantry), anything else is removed (its gold drops as a sack) */
