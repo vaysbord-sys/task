@@ -2632,6 +2632,7 @@
       bulletArmor: { horse: 0.5, shield: 0.45, grenadier: 0.65 }, // cavalry takes ½ bullet dmg, heavy ~0.45×, arquebusier 0.65×
       rangeMul: { cannon: 0.82 },                                // «пушки стреляют чуть короче»: cannon reach 760 → ~623 (drops the long, low-odds shots)
       wave: { horse: 6, shield: 3 },
+      mix: { horse: 0.34, shield: 0.25 },                        // V14 «армии пропорциональны»: the auto-reinforcing side keeps riders ≤34% / heavies ≤25% of its field force
       caps: { units: 28, type: { horse: 12, shield: 9, foot: 10 } },   // V14 «намного больше лошадей и тяжёлых»: the field holds more riders / heavies
       speedMul: 1.1,                                             // V14 «скорость на 10% быстрее»: every figure walks ×1.1
       charge: { r: 160, mul: 1.3 },                              // V14 «атака = натиск»: the last 160 to the target at ×1.3 pace
@@ -2647,6 +2648,19 @@
       // figures fight better (+aura attacking; +denseBonus more when ≥ dense crowd round him). His fall: −fallPts, morale fallFight.
       general: { guard: 4, guardPow: 1, speed: 34, escortR: 58, escortType: 'shield', contact: 20, strikeR: 64, strikePct: 100, strikeHit: 65, strikeMs: 1600,
         aura: 2, auraR: 240, dense: 5, denseBonus: 1, fallPts: 17, fallFight: -3, fallShot: -12 }
+    },
+    // owner «COMMANDER, версия 2»: figures ~10% smaller, ~1.5× as many on the field — room for flanks, formations and groupings,
+    // with a balance between the heroic lone duel and the massed attack. The block is merged OVER bal for the II mode only.
+    v2: {
+      scale: 0.9,                                                // figures drawn at 90% size
+      elixMul: 1.5,                                              // ×1.5 income on top of elixMul: the bigger army keeps reinforcing
+      bal: {
+        extra: { foot: 3, archer: 2, horse: 2, shield: 1, grenadier: 1 },   // start: 15 mobile → 24 (+ cannons) ≈ ×1.5
+        caps: { units: 42, type: { horse: 18, shield: 14, foot: 15, archer: 9, grenadier: 5 } },
+        wave: { horse: 9, shield: 4 },
+        cohesion: { r: 60, n: 2, bonus: 1 },                     // «строй»: ≥2 own figures within 60 → +1 (attack and defence)
+        hero: { max: 2 }                                         // «герой»: a lone veteran (nobody joins his fight) adds his rank ≤ +2
+      }
     },
     // the ladder: three named enemy generals, each only a { tier, flank, gold } the engine + AI already accept (no knob injection)
     generals: [

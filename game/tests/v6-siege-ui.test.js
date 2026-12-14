@@ -44,7 +44,7 @@ test('V6 siege UI 2: the mode segment lists Siege with its «НОВОЕ» ribbon
   // owner V12: COMMANDER (aibattle) is the first / default card; then Classic / Auto / Siege / BASH BATTLE (treasure)
   assert.equal(UA.app.PLAYS[0], 'aibattle', 'COMMANDER is the first, default card');
   assert.ok(UA.app.PLAYS.indexOf('siege') >= 0, 'Siege is one of the mode cards');
-  assert.deepEqual(UA.app.PLAYS, ['aibattle', 'classic', 'auto', 'siege', 'treasure']);
+  assert.deepEqual(UA.app.PLAYS, ['aibattle', 'aibattle2', 'classic', 'auto', 'siege', 'treasure']);
   assert.equal(UA.app.normPlay('siege'), 'siege');
   const src = read('js/ui-app.js');
   assert.match(src, /'data-testid', 'play-' \+ b\.dataset\.v/, 'every option has data-testid play-<mode> (play-siege)');

@@ -33,7 +33,14 @@
 
   /** the match cfg for an AI BATTLE: a real-time V9 duel with NO held / hand-deploy side (both armies auto-fight), the enemy on
    *  the chosen general's tier, the lineup auto-placed (deployPhase false). The player commands only the lanes + the freeze. */
-  function cfgFor(general, army, rival, seed) {
+  function cfgFor(general, army, rival, seed, v2) {
+    var V2 = v2 && AIB().v2 ? AIB().v2 : null;
+    var bal = AIB().bal || null;
+    if (V2 && bal) {                                 // COMMANDER II: the mass block merged over bal (caps.type merged key by key)
+      bal = Object.assign({}, bal, V2.bal);
+      if (AIB().bal.caps && V2.bal.caps) bal.caps = { units: V2.bal.caps.units, type: Object.assign({}, AIB().bal.caps.type, V2.bal.caps.type) };
+      bal.mass = { scale: V2.scale || 1 };
+    }
     return {
       seed: (seed >>> 0),
       armies: { p1: army, p2: rival },
@@ -43,13 +50,13 @@
       // actually drive its figures through flankAction — a held side ignores them. A tap on a figure (u.order) still overrides.
       handDeploy: true,                          // the deploy cards: the player taps a ready card to send a wave (no auto-spawn)
       deployPhase: true,                         // owner «я расставляю войско до боя»: a manual pre-battle placement phase — the player sets the starting army by hand, taps «В бой!», THEN the clash begins
-      elixMul: AIB().elixMul > 0 ? AIB().elixMul : 1,  // «динамичнее»: faster elixir trickle → reinforcement cards come ready several times faster
+      elixMul: (AIB().elixMul > 0 ? AIB().elixMul : 1) * (V2 && V2.elixMul > 0 ? V2.elixMul : 1),  // «динамичнее»: faster elixir trickle → reinforcement cards come ready several times faster
       keepCentre: !!AIB().keepCentre,                  // owner: the central castle is a permanent landmark — captured, never razed
       enRoute: AIB().enRoute !== false,                // owner: a tower-bound unit first clears foes blocking its path, then reaches its point
       spells: false,                                   // owner V12: spells/special forces removed from COMMANDER — no bottom spell tray
       noForest: true,                                  // owner V12: no hiding forest — plain ground
       cmdOrders: true,                                 // owner V12: manual-command model — a move walks straight; a lane command leaves individually-tasked fighters on their task
-      bal: AIB().bal || null                           // owner COMMANDER tactics: the combat-tuning block (spear vs cavalry, cavalry edge, heavy guard, bullet armor) — COMMANDER-only, sims unaffected
+      bal: bal                                         // owner COMMANDER tactics: the combat-tuning block (spear vs cavalry, cavalry edge, heavy guard, bullet armor) — COMMANDER-only, sims unaffected
     };
   }
 

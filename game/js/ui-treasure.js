@@ -538,7 +538,10 @@
     if (measureTiles()) renderCmd();                                   // the buy widgets are redrawn at their new real size
   }
   function px(x, y) { return toStage(x, y, S.s, S.sx); }
-  function tokPx(type) { var U = UI0.tokenPx; return Math.round((U[type] || 44) * S.k); }
+  function tokPx(type) {
+    var U = UI0.tokenPx, M = S.rs && S.rs.cfg && S.rs.cfg.bal && S.rs.cfg.bal.mass;   // COMMANDER II: figures ~10% smaller
+    return Math.round((U[type] || 44) * S.k * (M && M.scale > 0 ? M.scale : 1));
+  }
 
   /* ---------------------------------------------------------------- the view adapter for BC.field */
   function view() {

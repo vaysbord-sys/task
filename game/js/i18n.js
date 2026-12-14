@@ -1525,6 +1525,8 @@
     ['play.treasure', 'BASH BATTLE', 'BASH BATTLE'],
     ['play.treasure.d', 'One manual mode: spend your actions, loot the castles, buy troops, storm the enemy Camp.', 'Один ручной режим: трать действия, бери замки, докупай войска и штурмуй Ставку врага.'],
     ['play.aibattle', 'COMMANDER', 'COMMANDER'],
+    ['play.aibattle2', 'COMMANDER II', 'COMMANDER II'],
+    ['play.aibattle2.d', 'Mass battle: smaller figures, half as many again on the field. Flanks, formations, groups.', 'Массовая битва: фигуры мельче, войска в полтора раза больше. Фланги, строй, группировки.'],
     ['play.aibattle.d', 'Command the mind that moves the army: freeze time, read the odds, order the lanes.', 'Командуй разумом армии: замри время, читай шансы, отдавай приказы на линии.'],
     ['aib.pick', 'Choose your foe', 'Выбери врага'],
     ['aib.start', 'To battle', 'В бой'],

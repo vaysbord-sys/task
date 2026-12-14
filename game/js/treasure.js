@@ -514,6 +514,18 @@
     if (rs.v9 && X.V9) v9Init(rs, cfg);
     SIDES.forEach(function (s) {
       BC.data.treasureLineup(s).forEach(function (row) { rs.units.push(dressUnit(rs, mkUnit(rs, row, s, rs.nextUid++))); });
+      // COMMANDER II «фигур в 1,5 раза больше»: cfg.bal.extra adds this many figures per type to the starting army, each a copy of
+      // that type's lineup row shifted half a cell (the deployment phase puts them in the hand anyway)
+      var EX = cfg.bal && cfg.bal.extra;
+      if (EX) Object.keys(EX).forEach(function (t) {
+        var src = BC.data.treasureLineup(s).filter(function (r) { return r.type === t; });
+        for (var i = 0; i < (EX[t] | 0) && src.length; i++) {
+          var r0 = src[i % src.length], uid = rs.nextUid++;
+          var row = { id: s + ':' + LETTER[t] + 'X' + uid, key: LETTER[t] + 'X' + uid, type: t, wing: r0.wing, slot: r0.slot + 'x' + i,
+            x: Math.max(25, Math.min(X.FIELD.w - 25, r0.x + (i % 2 ? -25 : 25))), y: r0.y };
+          rs.units.push(dressUnit(rs, mkUnit(rs, row, s, uid)));
+        }
+      });
     });
     // GOLD.on false: a real-time match (cfg.rt, or a deployment that begins one) starts with empty forts; doBegin / the first tick
     // empty them too (a match created without either turns real time there)
@@ -2045,7 +2057,23 @@
     // owner COMMANDER: spearmen charging riders strike with the pike's reach (+bal.pikeVsRider)
     var pk = att.type === 'foot' && P.mainKind === 'unit' && P.main && P.main.type === 'horse' ? (rs.cfg.bal.pikeVsRider || 0) : 0;
     var pal = P.mainKind === 'unit' && P.main ? palisadeEdge(rs, att, P.main) : 0;
-    return { a: fl + dp + aa + pk, d: ad + pal, flank: fl, depth: dp, auraA: aa, auraD: ad, pike: pk, palisade: pal };
+    // COMMANDER II «баланс героя и строя»: a figure shoulder to shoulder with ≥ cohesion.n own figures fights +cohesion.bonus
+    // (ranks hold); a lone veteran with nobody joining his fight adds his rank (≤ hero.max) — the heroic duel still pays
+    var dm = P.mainKind === 'unit' ? P.main : null;
+    var coA = cohesionEdge(rs, att), coD = dm ? cohesionEdge(rs, dm) : 0;
+    var hA = heroEdge(rs, att, P.joinA), hD = dm ? heroEdge(rs, dm, P.joinD) : 0;
+    return { a: fl + dp + aa + pk + coA + hA, d: ad + pal + coD + hD, flank: fl, depth: dp, auraA: aa, auraD: ad, pike: pk, palisade: pal,
+      cohA: coA, cohD: coD, heroA: hA, heroD: hD };
+  }
+  function cohesionEdge(rs, u) {
+    var C = rs.cfg.bal.cohesion; if (!C || !u || !mobile(u)) return 0;
+    var R = C.r || 60, n = 0;
+    rs.units.forEach(function (o) { if (o !== u && o.side === u.side && onField(o) && alive(o) && mobile(o) && dist(o, u) <= R) n++; });
+    return n >= (C.n || 2) ? (C.bonus || 1) : 0;
+  }
+  function heroEdge(rs, u, joiners) {
+    var H = rs.cfg.bal.hero; if (!H || !u || (joiners && joiners.length)) return 0;
+    return Math.min(H.max || 2, rankOf(u.wins));
   }
   function preview(rs, attackerId, target) {
     var att = unit(rs, attackerId), T = parseTarget(rs, target);
@@ -4254,6 +4282,18 @@
   /** the type resource `res` buys next for `side`: round-robin among its enabled, uncapped types (cost order) after the last one */
   function queueOf(rs, side, res) {
     var ts = TYPES.filter(function (t) { var c = costOf(t); return c && c.res === res && autoOn(rs, side, t) && !capWhy(rs, side, t); });
+    // V14 «армии пропорциональны»: in COMMANDER a type's wave is skipped while it would push that type past bal.mix of the side's
+    // mobile field force (the AI no longer floods the field with riders; the rotation moves on to foot / archers / heavies)
+    var MX = rs.cfg && rs.cfg.bal && rs.cfg.bal.mix;
+    if (MX && ts.length > 1) {
+      var mob = rs.units.filter(function (u) { return u.side === side && onField(u) && alive(u) && mobile(u); });
+      var ok = ts.filter(function (t) {
+        if (!(MX[t] > 0)) return true;
+        var n = mob.filter(function (u) { return u.type === t; }).length, w = waveN(rs, side, t);
+        return n + w <= MX[t] * (mob.length + w) + 1e-9;
+      });
+      if (ok.length) ts = ok;
+    }
     if (!ts.length) return null;
     ts.sort(function (a, b) { return costOf(a).n - costOf(b).n || TYPES.indexOf(a) - TYPES.indexOf(b); });
     var last = rs.autoLast && rs.autoLast[side] ? rs.autoLast[side][res] : null, i = last ? ts.indexOf(last) : -1;
@@ -4267,7 +4307,11 @@
   function oneSpawn(rs, side, out) {
     var GK = (V9K() || {}).gold || {};
     var t = queueOf(rs, side, 'elixir'), c = t && costOf(t);
-    if (c && bal(rs, side, 'elixir') + 1e-9 >= c.n) return !!spawnUnit(rs, side, t, out, c);
+    // V14 fix «у ИИ намного больше коней»: a wave that lands more than the base squad (COMMANDER bal.wave) waits for the FULL wave
+    // cost — spawnUnit deducts waveCost, so the base-cost gate let the AI land 6 riders for 3 elixir (the player's card pays 10)
+    var need = c ? c.n : 0;
+    if (c && waveN(rs, side, t) > squadN(rs, t)) { var wc0 = waveCost(rs, side, t); if (wc0 && wc0.res === c.res) need = wc0.n; }
+    if (c && bal(rs, side, 'elixir') + 1e-9 >= need) return !!spawnUnit(rs, side, t, out, c);
     var sp = queueOf(rs, side, 'gold'), cs = sp && costOf(sp), g = bal(rs, side, 'gold');
     if (cs && g + 1e-9 >= cs.n) return !!spawnUnit(rs, side, sp, out, cs);
     var gp = t && goldPay(t);
@@ -4289,6 +4333,7 @@
     // squadN → c unchanged). The gold-extra path (c0.extra) is an AI-only mechanic and is never rescaled.
     var wn = waveN(rs, side, type), base = squadN(rs, type);
     var c0 = pay || costOf(type);
+    if (c0 && c0.extra) wn = base;                       // V14 fix: the AI's gold-paid extra regular is ONE squad, never a cheap full wave
     var c = c0;
     if (c0 && !c0.extra && wn > base) { var wc = waveCost(rs, side, type); if (wc && wc.res === c0.res) c = wc; }
     var p = c ? nearestDrop(rs, side, null, spawnBase(rs, side, type)) : null;
