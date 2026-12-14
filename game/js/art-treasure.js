@@ -145,7 +145,8 @@
   function txt(x, y, size, fill, s, o) {
     o = o || {};
     return '<text x="' + f(x) + '" y="' + f(y) + '" text-anchor="' + (o.anchor || 'middle') + '" font-family="' + FONT + '" font-weight="900" font-size="' + f(size) + '" fill="' + fill + '"' +
-      (o.stroke ? ' stroke="' + o.stroke + '" stroke-width="' + f(o.sw || size * 0.16) + '" stroke-linejoin="round" paint-order="stroke"' : '') + (o.ls ? ' letter-spacing="' + o.ls + '"' : '') + '>' + esc(s) + '</text>';
+      (o.stroke ? ' stroke="' + o.stroke + '" stroke-width="' + f(o.sw || size * 0.16) + '" stroke-linejoin="round" paint-order="stroke"' : '') + (o.ls ? ' letter-spacing="' + o.ls + '"' : '') +
+      (o.tl ? ' textLength="' + f(o.tl) + '" lengthAdjust="spacingAndGlyphs"' : '') + '>' + esc(s) + '</text>';   // o.tl: cap the drawn width so a long caption squeezes to fit instead of clipping
   }
 
   /* ------------------------------------------------------------------ art lookup */
@@ -1638,9 +1639,10 @@
       tilePicture(type, o, w, topH) + '</g>';
     // the name: a slim dark caption just above the price band (dropped when the picture is too short to spare it)
     if (o.name != null && topH >= 52) {
-      var fs = Math.round(clamp(w * 0.15, 9.5, 13)), capH = fs + 6;
+      var fs = Math.round(clamp(w * 0.15, 9.5, 13)), capH = fs + 6, maxW = w - 7;   // a long род-войск name (Боевой монах) squeezes to the tile width instead of clipping
+      var estW = String(o.name).length * fs * 0.56;                                 // rough glyph width; only compress when it would overrun
       s += '<rect x="0" y="' + f(topH - capH) + '" width="' + f(w) + '" height="' + f(capH) + '" fill="#0A0C18" opacity=".6"/>' +
-        txt(w / 2, topH - capH / 2 + fs * 0.36, fs, '#F2EEFF', o.name, { ls: '.01em' });
+        txt(w / 2, topH - capH / 2 + fs * 0.36, fs, '#F2EEFF', o.name, estW > maxW ? { tl: maxW } : { ls: '.01em' });
     }
     // design21 V2: the squad card's «×2» — a small dark pill on the art, top left (one card places n figures)
     if (num(o.n, 1) > 1) {

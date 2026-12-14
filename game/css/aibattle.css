@@ -14,6 +14,25 @@
 .tr8.aib.aib-deploy .aib-tray,
 .tr8.aib.aib-deploy .aib-radial { display: none !important; }
 
+/* ---- owner V12 «один ряд»: the COMMANDER pre-battle deploy hand is a SINGLE Clash-Royale row of the still-undeployed group
+   cards (windowed to 5 in renderHand), full-size art, never the two-row .many9 wrap. A placed group's card flies out and the
+   next queued type slides in. Scoped to COMMANDER deploy so BASH BATTLE / generic V9 deploy are untouched. ---- */
+.tr8.aib.aib-deploy .tr-hand.aib-deck,
+.tr8.aib.aib-deploy .tr-hand.aib-deck.many9 { grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)) minmax(0, 1.08fr); grid-template-rows: 1fr !important; grid-auto-flow: column; gap: 7px; }
+.tr8.aib.aib-deploy .tr-hand.aib-deck.no-end,
+.tr8.aib.aib-deploy .tr-hand.aib-deck.no-end.many9 { grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); }
+.tr8.aib.aib-deploy .tr-hand.aib-deck .tr-htile { min-width: 0; }
+/* the «Готово/Свободно» band sits as a translucent strip so the figure's feet read through it, never a hard crop */
+.tr8.aib.aib-deploy .tr-hand.aib-deck .tr-htile .tr-hand-free { background: linear-gradient(180deg, rgba(10,12,34,0), rgba(10,12,34,.66)); font-size: 10px; letter-spacing: 0; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr8.aib.aib-deploy .tr-hand.aib-deck .tr-htile.tr-deck-in { animation: trDeckIn .2s var(--ease-out, ease-out) both; }
+@keyframes trDeckIn { from { opacity: 0; transform: translateX(16px) scale(.92); } to { opacity: 1; transform: none; } }
+.tr8.aib.aib-deploy .tr-hand.aib-deck .tr-htile.leaving { animation: trDeckOut .16s ease-in both; }
+@keyframes trDeckOut { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-12px) scale(.9); } }
+@media (prefers-reduced-motion: reduce) {
+  .tr8.aib.aib-deploy .tr-hand.aib-deck .tr-htile.tr-deck-in,
+  .tr8.aib.aib-deploy .tr-hand.aib-deck .tr-htile.leaving { animation: none; }
+}
+
 /* ---- owner V11: once the clash begins (live, .aib-deploy gone) the bottom «who is deployed» deck is REPLACED by the spell /
    special-force tray — so hide the old deploy strip + its «Осталось» bar; the elixir / gold wallet stays underneath. ---- */
 .tr8.aib:not(.aib-deploy) .tr-row1,

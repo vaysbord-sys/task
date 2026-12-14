@@ -3248,6 +3248,12 @@
     return list.sort(function (a, b) { var ia = order.indexOf(a), ib = order.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || (a < b ? -1 : 1); });
   }
   function handLeft(hd) { hd = hd || handOf(); var n = 0; Object.keys(hd).forEach(function (t) { n += hd[t] | 0; }); return n; }
+  // owner V12 «один ряд»: in COMMANDER's pre-battle deploy the hand is a SINGLE row — only the still-undeployed group
+  // cards show, windowed to DECK_WIN; placing a group drops its card and slides the next queued type in, until all are placed.
+  var DECK_WIN = 4;   // a four-card hand: four visible, the rest queued behind (handLeft shows how many remain)
+  function aibDeploy() { return !!(S && S.meta && S.meta.aib && S.phase === 'deploy'); }
+  function deckList9(hd) { hd = hd || handOf(); return handTypes(hd).filter(function (t) { return (hd[t] | 0) > 0; }); }   // only groups with figures still to place
+  function deckWindow9(hd) { return deckList9(hd).slice(0, DECK_WIN); }
   /** the next own unit of this type still in the hand (a gunner is never dealt: it comes with its cannon) */
   function unitOfType(t) {
     var us = S.rs.units;
@@ -3350,7 +3356,9 @@
   }
   function renderHand() {
     if (!S || !S.handRow) return;
-    var hd = handOf(), types = handTypes(hd), key = types.join(',');
+    var deck = aibDeploy();                                            // owner V12: COMMANDER deploy = one cycling row of undeployed group cards
+    var hd = handOf(), types = deck ? deckWindow9(hd) : handTypes(hd), key = (deck ? 'd:' : '') + types.join(',');
+    S.handRow.classList.toggle('aib-deck', deck);
     if (S.handRow.dataset.k !== key) {
       S.handRow.dataset.k = key;
       Object.keys(S.handB || {}).forEach(function (t) { var b = S.handB[t]; if (b.parentNode) b.parentNode.removeChild(b); });
@@ -3362,13 +3370,23 @@
         b.addEventListener('pointerdown', function (e) { handDown(e, t); });
         b.addEventListener('click', function (e) { e.preventDefault(); if (S && S.dep && S.dep.press && S.dep.press.moved) return; handTap(t); });
         b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+        if (deck && (!S.deckPrev || S.deckPrev.indexOf(t) < 0)) b.classList.add('tr-deck-in');   // a type newly slid into the window
         S.handB[t] = b;
         S.handRow.insertBefore(b, S.endB && S.endB.parentNode === S.handRow ? S.endB : null);
       });
       S.handRow.style.setProperty('--n', String(types.length || 1));
-      var many = types.length > 5;
-      S.handRow.classList.toggle('many9', many);                      // owner feedback: past 5 cards the tray wraps into two rows (no swipe)
-      S.handRow.style.setProperty('--cols', String(many ? Math.ceil(types.length / 2) : (types.length || 1)));
+      if (deck) {
+        // a single row — never the two-row wrap; the «Осталось: N» bar shows how many figures are left to place
+        S.handRow.classList.remove('many9');
+        S.handRow.classList.toggle('has-more', deckList9(hd).length > DECK_WIN);
+        S.handRow.style.setProperty('--cols', String(types.length || 1));
+        S.deckPrev = types.slice();
+      } else {
+        var many = types.length > 5;
+        S.handRow.classList.toggle('many9', many);                      // owner feedback: past 5 cards the tray wraps into two rows (no swipe)
+        S.handRow.classList.remove('has-more');
+        S.handRow.style.setProperty('--cols', String(many ? Math.ceil(types.length / 2) : (types.length || 1)));
+      }
     }
     // the widgets are drawn at their real size (measured), like the buy widgets
     var b0 = S.handB[types[0]];
@@ -5866,6 +5884,7 @@
     ids = uniq(ids);
     haptic(12);
     S.dep.pick = null;
+    if (aibDeploy() && !((handOf()[t] | 0) > 0)) { var lb = S.handB[t]; if (lb) lb.classList.add('leaving'); }   // its card flies out as the next slides in
     depChanged();
     whoosh9(ids, c);
     renderSpawnMarks9();
