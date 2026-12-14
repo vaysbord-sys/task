@@ -625,6 +625,20 @@
     var sd = sideOf(side), cx = XS(x), cy = stAt(sd, y), d = x < 300 ? 1 : -1, K = ST_K.tower;
     return { x: cx + 15.5 * d * K, y: cy - 42.5 * K };
   }
+  /* owner V12 «небольшой деревянный забор вокруг боковых фортов»: a low palisade ring of pointed stakes around a side tower's
+     foot, in place of a bare base. Drawn before the tower body so the front stakes sit below the stone footing and the back
+     stakes tuck behind the tower. Pure decoration — the structure's foot line is unchanged. */
+  function towerFence(cx, cy, side) {
+    var rx = 27, ry = 7, by = cy + 16, N = 16, st = '', sh = '', i, a, sx, sy, hh = 9;
+    for (i = 0; i < N; i++) {
+      a = (i / N) * Math.PI * 2; sx = cx + Math.cos(a) * rx; sy = by + Math.sin(a) * ry;
+      st += 'M' + f(sx - 2) + ' ' + f(sy) + 'V' + f(sy - hh + 2) + 'L' + f(sx) + ' ' + f(sy - hh) + 'L' + f(sx + 2) + ' ' + f(sy - hh + 2) + 'V' + f(sy) + 'Z';
+      sh += 'M' + f(sx + 0.5) + ' ' + f(sy) + 'V' + f(sy - hh + 3) + 'L' + f(sx + 2) + ' ' + f(sy - hh + 2) + 'V' + f(sy) + 'Z';
+    }
+    return '<g class="tr8-tower-fence">' +
+      '<ellipse cx="' + f(cx) + '" cy="' + f(by - 2) + '" rx="' + f(rx - 1) + '" ry="' + f(ry) + '" fill="none" stroke="' + T.woodDk + '" stroke-width="1.6" opacity=".85"/>' +
+      '<path d="' + st + '" fill="' + T.wood + '" class="tr8-wood"/><path d="' + sh + '" fill="' + T.woodSh + '" class="tr8-wood-sh"/></g>';
+  }
   /** tower(side, x, y, o) → FIELD '<g>': a stone-footed wooden watchtower with a small cannon on its top, its GUNNER standing
    *  behind the gun (V9), the team pennant. o = { hp, hpMax, down, img, flash, id, army, gunner: false, gunnerArt } */
   function tower(side, x, y, o) {
@@ -640,7 +654,7 @@
     if (st === 'down') return s + rubble(cx, cy + 10, 44, sd, false) + flagPole(cx - 6, cy + 14, 22, sd, d, true) + '</g></g>';
     if (o.img) return s + '<image href="' + esc(o.img) + '" x="' + f(cx - 30) + '" y="' + f(cy - 42) + '" width="60" height="66" preserveAspectRatio="xMidYMax meet"/>' +
       (st !== 'ok' ? cracks(cx, cy, 1) : '') + (st === 'low' ? smoke(cx + 8, cy - 40, 1) : '') + structBar(cx, sd === 'p2' ? cy + 26 : cy - 50, 40, o, sd) + '</g></g>';
-    s += flagPole(cx - 16 * d, cy - 30, 22, sd, -d, false) + '<g class="tr8-st-body"' + lean + '>' +
+    s += towerFence(cx, cy, sd) + flagPole(cx - 16 * d, cy - 30, 22, sd, -d, false) + '<g class="tr8-st-body"' + lean + '>' +
       // stone footing
       '<path d="M' + f(cx - 20) + ' ' + f(cy + 20) + 'L' + f(cx - 17) + ' ' + f(cy + 6) + 'H' + f(cx + 17) + 'L' + f(cx + 20) + ' ' + f(cy + 20) + 'Z" fill="url(#' + sg + ')" class="tr8-stone"/>' +
       '<path d="M' + f(cx - 18) + ' ' + f(cy + 13) + 'H' + f(cx + 18) + 'M' + f(cx - 6) + ' ' + f(cy + 6) + 'V' + f(cy + 13) + 'M' + f(cx + 8) + ' ' + f(cy + 13) + 'V' + f(cy + 20) + '" stroke="' + T.stoneSh + '" stroke-width="1.2"/>' +

@@ -465,11 +465,11 @@ button.tr-pill:active{ transform:scale(.96); }
 .tr-howto-sheet .sheet-title{ padding:0 54px; font-size:21px; line-height:1.2; text-wrap:balance; }
 
 /* ---- the hub chooser: four game modes — always a 2 × 2 grid (the hub column is ~300 px even on desktop; RU labels unclipped) */
-.play-seg.hub-playseg, .hub-play .play-seg{ display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:4px; height:auto; }
-.play-seg.hub-playseg .seg-b, .hub-play .play-seg .seg-b{ min-height:40px; }
+.play-seg.hub-playseg, .hub-play .play-seg{ display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:3px; height:auto; }
+.play-seg.hub-playseg .seg-b, .hub-play .play-seg .seg-b{ min-height:30px; }   /* owner V12 «меню в один экран»: compact mode tiles */
 .play-seg.hub-playseg .play-in{ white-space:nowrap; }
 @media (max-width:419px){
-  .play-seg.hub-playseg .seg-b, .hub-play .play-seg .seg-b{ min-height:44px; }
+  .play-seg.hub-playseg .seg-b, .hub-play .play-seg .seg-b{ min-height:32px; }
   .play-seg.hub-playseg .play-ic, .hub-play .play-seg .play-ic{ display:inline; }
 }
 /* ---- the results (V8): the title row clears the top-bar buttons; the stats are four clean chips (no outlined box) */

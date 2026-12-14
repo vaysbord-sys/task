@@ -538,7 +538,7 @@
                // tuning pass: ret 0.55 → 0.35, hold 0.8 → 0.7, adv 1.25 → 0.9, minMelee 3 → 1, stick 0.15 → 0 (the AI's flanks attack unless clearly
                // out-powered: the side lanes, with 2 melee figures, never attacked); bombardHold 0 = a standing flank does not switch to «Обстрел»
                ai: { ret: 0.35, hold: 0.7, adv: 0.9, storm: 1.8, stormArmy: 0.8, stormLate: 0.6, minMelee: 1, bombardHold: 0,
-                     every: { rookie: 12000, veteran: 4000, warlord: 2000 }, minKeepMs: 20000, rookieNoStormMs: 120000,   // V2 pass: minKeepMs 6000 → 12000 (40 command changes a match → 10–30)
+                     every: { rookie: 7000, veteran: 4000, warlord: 2000 }, minKeepMs: 20000, rookieNoStormMs: 60000,   // owner V12 «лёгкий труднее»: rookie re-plans lanes ~1.7× more often and starts storming at ~1:00, not 2:00 (still slower than veteran)
                      // stormKeep = a storm under way goes on while the flank out-weighs the lane's defenders by this; stormGate = a
                      // flank this much stronger storms an enemy-held lane fort's gate (0 = off: sim no gain)
                      // stick = hysteresis: an attacking flank keeps attacking down to r ≥ hold + stick; holdHere = an AI hold
@@ -751,7 +751,7 @@
                spawnY: 175,
                group: { back: 45, gap: 55, cohesion: 140 },
                ai: { captureR: 260, jobs: { rookie: 1, veteran: 1, warlord: 1 }, groupsMax: 2,
-                     rookieRetakeMs: 45000, steal: { r: 140, guards: 1 }, ambush: { veteran: 1, warlord: 1 }, spawn: { veteran: 'strong', warlord: 'defend' }, defend: { r: 240, pw: 2 },
+                     rookieRetakeMs: 30000, steal: { r: 140, guards: 1 }, ambush: { veteran: 1, warlord: 1 }, spawn: { veteran: 'strong', warlord: 'defend' }, defend: { r: 240, pw: 2 },
                      counter: { riders: 4, foot: 7, heavy: 5, cannons: 2, blob: 4, skirm: 3, guns: 1 }, gold: { warlord: 'cannon' },
                      group: { min: 4, max: 6, types: ['foot', 'horse'], formR: 260, joinR: 180, storm: { veteran: 1.3, warlord: 1.2 }, stormLate: 0.9, lateMs: 60000,
                               abort: 0.5, defR: 260, nearR: 200, edge: 1.25, edgeK: 0.8, homeR: 220, homePw: 2 } } },
@@ -770,17 +770,17 @@
     // the AI (js/ai-treasure.js): the level table; BRAIN = the weights tools/treasure-sim.js tuned
     // ADDENDUM 19 retune (tools/treasure-sim.js): warlord noise 0 → 0.1 — with no jitter every warlord unit picks the very same
     // objective and the army clumps; a little spread wins more (warlord v rookie 67 → 82 %, v veteran 37 → 51 % at 60 seeds)
-    AI:      { noise: { rookie: 0.25, veteran: 0.2, warlord: 0.15 }, attackP: { rookie: 0, veteran: 0.55, warlord: 0.45 },
-               fireP: { rookie: 0.7, veteran: 1, warlord: 1 }, carrierRisk: { rookie: 1, veteran: 0.4, warlord: 0.3 },
+    AI:      { noise: { rookie: 0.22, veteran: 0.2, warlord: 0.15 }, attackP: { rookie: 0, veteran: 0.55, warlord: 0.45 },
+               fireP: { rookie: 0.85, veteran: 1, warlord: 1 }, carrierRisk: { rookie: 0.7, veteran: 0.4, warlord: 0.3 },   // owner V12 «лёгкий труднее»: tighter objective pick, fires more of its shots, guards gold carriers better (all still below veteran)
                // ADDENDUM 20 play-tests: the march on the enemy Camp (assault posture from round 8 / 11) lost games — with the action
                // budget (2 foot + 1 rider + 1 archer + 1 grenadier move a turn) the army arrives piecemeal and feeds kills; the AIs now
                // hold the fort line (99 = never by the clock) and only gamble on the Camp when desperate (BRAIN.despRounds)
                seqTop: { rookie: 0, veteran: 0, warlord: 3 }, assaultRound: { rookie: 99, veteran: 99, warlord: 99 },
                // ADDENDUM 20: the power-meter release quality q each level draws per shot: uniform in [lo, hi] (0..1)
-               aim: { rookie: [0.45, 0.8], veteran: [0.5, 0.9], warlord: [0.85, 1] },
+               aim: { rookie: [0.5, 0.85], veteran: [0.5, 0.9], warlord: [0.85, 1] },
                // ADDENDUM 22: the AI thinks every think[level] ms of battle time (reaction speed is part of the ladder)
                // real-time ladder pass: rookie 1500 → 2000 (slower reactions), aim rookie [0, 0.3] → [0.45, 0.8] (its weakness is in decisions, not in a broken aim)
-               think: { rookie: 2000, veteran: 1000, warlord: 800 },
+               think: { rookie: 1500, veteran: 1000, warlord: 800 },   // owner V12 «лёгкий труднее»: faster rookie reactions (still slower than veteran 1000)
                // round 2: aimHold = the AI holds a weapon that reloads before its next plan and fires it aimed (AI.aim) — before, ~99 % of AI
                // shots were automatic at AIM.q (the aim ladder was dead); the rookie fires on automatic like a newcomer
                aimHold: { rookie: 0, veteran: 1, warlord: 1 },
@@ -792,8 +792,8 @@
                // chance a rookie skips its buy wish in a plan
                // tuning pass: heavyBuyRt 0 (real time; turn mode keeps heavyBuy 1), grenKeep 2 → 1, grenNeedRt 4 (real time: a grenadier only when out-muscled 4:1; it was bought in every match),
                // swarmFoot 8, capFallback without the grenadier
-               BRAIN: { heavyBuy: 1, heavyBuyRt: 0, grenKeep: 1, grenNeedRt: 4, swarmFoot: 8, capFallback: ['horse', 'archer', 'foot'], elixirKeep: { veteran: 0 }, assaultValue: 1.05, assaultMs: 90000, fortShot: 0.08, rookieStop: 0.1,
-                       rookieBuy: { foot: 1, horse: 3, archer: 0.5, grenadier: 2, cannon: 0.3 } } },
+               BRAIN: { heavyBuy: 1, heavyBuyRt: 0, grenKeep: 1, grenNeedRt: 4, swarmFoot: 8, capFallback: ['horse', 'archer', 'foot'], elixirKeep: { veteran: 0 }, assaultValue: 1.05, assaultMs: 90000, fortShot: 0.08, rookieStop: 0.1, rookieWin: 0.42,
+                       rookieBuy: { foot: 1, horse: 3, archer: 0.5, grenadier: 2, cannon: 0.5 } } },   // owner V12 «лёгкий труднее»: rookie strikes at a lower win-chance (0.42 vs the 0.5 default) and fields the cannon more often
     UI:      { tokenPx: { foot: 44, horse: 52, archer: 44, grenadier: 48, cannon: 40, gunner: 40, camp: 64, gate: 36, shield: 48, mortar: 42, skirmisher: 44 }, hitPx: 48, dragPx: 8, dblMs: 300,
                holdMs: 200, pull: [20, 110], aimRange: [100, 666], aimDeg: 70, snap: 50, marchMs: 1200, aiMaxMs: 2500,
                idleHintMs: 5000, idleEveryMs: 7000, ghostTurns: 1, bubblesPerSideTurn: 1 }

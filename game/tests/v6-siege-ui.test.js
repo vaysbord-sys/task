@@ -39,12 +39,12 @@ test('V6 siege UI 1: the size table fits with no scroll (phones: board side to s
   assert.ok(d.board + 2 * d.side + 40 <= 1280, 'desktop: board + both panels fit 1280');
 });
 
-test('V6 siege UI 2: the mode segment has three options, Siege third with its «НОВОЕ» ribbon; ≤ 2 taps from the hub', () => {
+test('V6 siege UI 2: the mode segment lists Siege with its «НОВОЕ» ribbon; ≤ 2 taps from the hub', () => {
   const UA = fresh('js/ui-app.js', Object.assign({}, BASE));
-  // Siege stays third; BASH BATTLE (treasure) is fourth; AI BATTLE is the fifth option
-  assert.deepEqual(UA.app.PLAYS.slice(0, 3), ['classic', 'auto', 'siege']);
-  assert.ok(UA.app.PLAYS.length <= 5 && (UA.app.PLAYS.length === 3 || UA.app.PLAYS[3] === 'treasure'));
-  assert.ok(UA.app.PLAYS.length < 5 || UA.app.PLAYS[4] === 'aibattle');
+  // owner V12: COMMANDER (aibattle) is the first / default card; then Classic / Auto / Siege / BASH BATTLE (treasure)
+  assert.equal(UA.app.PLAYS[0], 'aibattle', 'COMMANDER is the first, default card');
+  assert.ok(UA.app.PLAYS.indexOf('siege') >= 0, 'Siege is one of the mode cards');
+  assert.deepEqual(UA.app.PLAYS, ['aibattle', 'classic', 'auto', 'siege', 'treasure']);
   assert.equal(UA.app.normPlay('siege'), 'siege');
   const src = read('js/ui-app.js');
   assert.match(src, /'data-testid', 'play-' \+ b\.dataset\.v/, 'every option has data-testid play-<mode> (play-siege)');

@@ -33,9 +33,8 @@
   .tr8.aib.aib-deploy .tr-hand.aib-deck .tr-htile.leaving { animation: none; }
 }
 
-/* ---- owner V11: once the clash begins (live, .aib-deploy gone) the bottom «who is deployed» deck is REPLACED by the spell /
-   special-force tray — so hide the old deploy strip + its «Осталось» bar; the elixir / gold wallet stays underneath. ---- */
-.tr8.aib:not(.aib-deploy) .tr-row1,
+/* ---- owner V12: spells removed — once the clash begins the bottom row shows the LIVE «who is being deployed» reinforcement
+   list again (.tr-row1 → .tr-shop). Only the pre-battle «Осталось» placement bar stays hidden in live. ---- */
 .tr8.aib:not(.aib-deploy) .tr-depbar { display: none !important; }
 
 /* ---- freeze veil: owner — NO blue camera tint; the figures just freeze. A whisper-faint neutral dim only, so the odds / radial
@@ -57,8 +56,8 @@
 
 /* ---- slim command rail along the bottom edge of the field: lanes + STOP + tokens.
    Fixed height band (--aib-rail) — layout() in js/ui-treasure.js reserves the SAME height so the map ends just above it. ---- */
-.tr8.aib { --aib-rail: 56px; --aib-tray: 56px; }
-.tr8.aib.low { --aib-rail: 50px; --aib-tray: 50px; }
+.tr8.aib { --aib-rail: 56px; --aib-tray: 0px; }   /* owner V12: spell tray removed — band collapses, STOP/tokens sit just above the rail */
+.tr8.aib.low { --aib-rail: 50px; --aib-tray: 0px; }
 .tr8.aib .aib-rail {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 44; height: var(--aib-rail);
   display: flex; align-items: stretch; gap: 6px; padding: 4px 10px 6px;

@@ -437,7 +437,7 @@
 
   var VIEWS = ['cinematic', 'hybrid', 'classic'];
   var SETTINGS0 = { v: 1, volume: 0.7, muted: false, vibration: true, speed: 'normal', reducedMotion: false, view: 'cinematic', cries: false, battleAuto: 2,
-    boardMode: 'v1', advisor: true, mech: 'v3', play: 'classic', battleView: 'board',
+    boardMode: 'v1', advisor: true, mech: 'v3', play: 'aibattle', battleView: 'board',
     rtDeck: null, rtAutoCards: true, rtEnemyEmotes: true };   // V5 real time: the deck (8 card ids or null = default), the leak guard, enemy emotes
   function normView(v) { return VIEWS.indexOf(v) >= 0 ? v : 'cinematic'; }
   /* V5:board — board mode V1 (one view for everyone) / V2 (the side to move turns into chess pieces, the rest stay heroes) */
@@ -449,7 +449,7 @@
   /* the pre-match GAME MODE — Classic (turn by turn, every move by hand), Auto Battle («Автобитва», V5 real time: js/rt.js
      + js/ui-rt.js; both armies act at once, the player plays cards and gives orders) or Siege («Осада», V6: js/siege.js +
      js/ui-siege.js; V7: turns of one deploy from a visible reserve + one move, strike down the King). Quick vs AI only. */
-  var PLAYS = ['classic', 'auto', 'siege', 'treasure', 'aibattle'];             // V8 «Сокровища»: js/treasure.js + js/ui-treasure.js (turn-based field); AI BATTLE: the command-freeze duel (js/aibattle.js), same engine + screen
+  var PLAYS = ['aibattle', 'classic', 'auto', 'siege', 'treasure'];             // owner V12: COMMANDER (the command-freeze duel, js/aibattle.js) is the default, first card; then Classic / Auto / Siege / «Сокровища»
   var PLAY_ICON = { classic: '♟', auto: '⚡', siege: '♜', treasure: '💰', aibattle: '◈' };
   function normPlay(v) { return PLAYS.indexOf(v) >= 0 ? v : 'classic'; }
   /* ===== V5:field — where a V3-rule fight plays: on the board (two d20 over the squares, the default) or in the battle window
@@ -2284,6 +2284,8 @@
       settings.boardMode = normBoardMode(settings.boardMode);                    // V5:board
       settings.mech = normMech(settings.mech);                                   // V2 (docs/V2-mechanics.md)
       settings.play = normPlay(settings.play); delete settings.autoPace; delete settings.autoView;   // the game mode (the old hybrid's keys dropped)
+      /* owner V12: one-time move of every save to COMMANDER, the new default game mode; a later explicit pick of another mode sticks */
+      if (!settings.playCmd) { settings.play = 'aibattle'; settings.playCmd = true; }
       /* V2 fix: one-time move back to V1 (the old default was V2); a later explicit V2 pick sticks (mechV3 stays true) */
       if (!settings.mechV3) { settings.mech = 'v1'; settings.mechV3 = true; }
       /* V3 round 3 (owner): one-time move of every save to V3 "Brawl", the new default; a later explicit V1 / V2 pick sticks */

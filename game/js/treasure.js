@@ -448,7 +448,11 @@
       // owner: the CENTRAL castle (island 'big') is a permanent landmark — it can be captured but never razed to rubble
       keepCentre: !!cfg.keepCentre,
       enRoute: !!cfg.enRoute,
-      spells: !!cfg.spells };
+      spells: !!cfg.spells,
+      // owner COMMANDER: no forest patch (plain ground, no hiding); and the manual-command model — a deliberate move walks
+      // straight to the point (no en-route freeze/peel) and a lane-rail command leaves individually-tasked fighters on their task.
+      noForest: !!cfg.noForest,
+      cmdOrders: !!cfg.cmdOrders };
     var H = X.FIELD.h, campHp = hpMax('general');
     var rs = {
       v: 8, cfg: c, diceSeed: RNG().hash32(seed, 1, 0), aiSeed: RNG().hash32(seed, 2, 0), k: 0, round: 1, side: 'p1', ply: 0,
@@ -2323,7 +2327,7 @@
     var od = orderDest(rs, u); if (!od) { u.order = null; return; }
     // owner «лучники по пути должны стрелять, а не идти мимо»: a unit marching to a point first deals with a foe blocking its path —
     // a shooter HOLDS once a foe is in weapon range (step 1 fires it), a melee unit PEELS OFF to strike the nearest foe in charge reach.
-    if (rs.cfg.enRoute && o.kind === 'move' && !carrying(u) && mobile(u) && !u.acted) {
+    if (rs.cfg.enRoute && !rs.cfg.cmdOrders && o.kind === 'move' && !carrying(u) && mobile(u) && !u.acted) {   // owner COMMANDER: a deliberate move WALKS straight to the point — it never freezes/peels en route (it still auto-fires in range)
       if (weapon(u)) {
         if (nearestFoe(rs, u, weaponKnob(u).range)) return;       // stand and shoot — do not walk past under fire
       } else {
@@ -2555,6 +2559,7 @@
     if (cmd === 'help') f.help = helpLane(rs, side, lane); else if (f.help != null) delete f.help;   // (no field unless helping: hashes stay)
     var mem = flankMembers(rs, side, lane);
     if (by === 'input') mem.forEach(function (u) {
+      if (rs.cfg.cmdOrders && u.ordered) return;   // owner COMMANDER: a lane-rail command moves the lane's untasked troops but LEAVES an individually-dispatched fighter on his personal task
       if (carrying(u) && u.order && (u.order.kind === 'home' || u.order.kind === 'loop')) return;
       if (u.acted && u.actT > t) { if (u.order) u.clearT = u.actT; return; }
       if (u.order) { u.order = null; ev(rs, out, { t: 'order', id: u.id, order: null }); }
@@ -3767,15 +3772,15 @@
     rs.spawn = { p1: {}, p2: {} };
     rs.groups = { p1: {}, p2: {} };
     rs.autoLast = { p1: {}, p2: {} };
-    rs.areas = mkAreas();
+    rs.areas = mkAreas(rs);
   }
-  function mkAreas() {
+  function mkAreas(rs0) {
     var A = (V9K() || {}).areas, W = K().FIELD.w;
     if (!A) return [];
     var out = [];
     SIDES.forEach(function (s) {
       var y = my(s, A.y), fx = function (x) { return s === 'p2' ? W - x : x; };
-      out.push({ id: 'forest:' + s, kind: 'forest', side: s, x: fx(A.forest.x), y: y, r: A.forest.r, owner: null, capture: null });
+      if (!(rs0 && rs0.cfg && rs0.cfg.noForest)) out.push({ id: 'forest:' + s, kind: 'forest', side: s, x: fx(A.forest.x), y: y, r: A.forest.r, owner: null, capture: null });   // owner COMMANDER: no hiding forest — plain ground
       out.push({ id: 'village:' + s, kind: 'village', side: s, x: fx(300 + A.village.dx), y: y, r: A.village.r, owner: s, capture: null });
       out.push({ id: 'rice:' + s, kind: 'rice', side: s, x: fx(300 - A.rice.dx), y: y, r: A.rice.r, owner: s, capture: null });
     });

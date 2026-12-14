@@ -519,7 +519,7 @@
     // AI BATTLE: reserve a slim band at the bottom of the field for the lane rail, so the map is trimmed just above the buttons
     // instead of sitting underneath them (keep AIB_RAIL_H in sync with --aib-rail in css/aibattle.css)
     // the lane rail (bottom) + the spell tray band floating just above it — keep these in sync with --aib-rail / --aib-tray in css/aibattle.css
-    var aibInset = (S.meta && S.meta.aib) ? ((z.low ? 50 : 56) + (S.phase === 'deploy' ? 0 : (z.low ? 50 : 56))) : 0;
+    var aibInset = (S.meta && S.meta.aib) ? (z.low ? 50 : 56) : 0;   // owner V12: the field reserves only the lane rail (the spell-tray band is gone)
     var bhUse = bh - aibInset;
     var sc = scales(bw, bhUse);
     S.s = sc.s; S.sx = sc.sx; S.k = sc.k; S.ax = sc.ax;
@@ -2152,7 +2152,16 @@
       bd = dd; best = e;
     });
     if (!best && what === 'target') {                                 // an island itself (not mine) = its gate on my side
-      var pt = fromStage(p.x, p.y, S.s, S.sx), isl = G.islandAt(S.rs, pt);
+      var pt = fromStage(p.x, p.y, S.s, S.sx);
+      // owner V12 «атака по башне / замку»: the enemy's standing cannon towers + Ставка are NOT in S.dom — make them tappable
+      // attack targets directly (return even a shielded Ставка so attack9 can explain «снеси башню сначала»)
+      var sbd = Infinity;
+      structRows(S.ds).forEach(function (x) {
+        if (x.side === ME || x.down) return;
+        var dd = dist(pt, { x: x.x, y: x.y });
+        if (dd <= (x.kind === 'hq' ? 40 : 30) + 26 && dd < sbd) { sbd = dd; best = { id: x.id, kind: 'struct', side: x.side }; }
+      });
+      var isl = !best && G.islandAt(S.rs, pt);
       if (isl && isl.owner !== ME) best = { id: 'gate:' + isl.id + ':' + ME, kind: 'gate', island: isl.id, side: 'npc', facing: ME };
       var cp = S.rs.camps[FOE];
       if (!best && dist(pt, cp) <= 80) best = { id: FOE + ':K', kind: 'general', side: FOE };
@@ -2164,6 +2173,7 @@
     if (!e) return null;
     if (e.kind === 'gate') return 'gate:' + e.island;
     if (e.kind === 'general') return 'camp:' + e.side;
+    if (e.kind === 'struct') return e.id;                             // owner V12: a tower / Ставка attack target ('tower:p2:L' / 'hq:p2')
     if (e.kind === 'unit') return e.id;
     return null;
   }
@@ -5981,6 +5991,8 @@
       target = best;
     }
     if (!target) return release9(ids);
+    // owner V12: a tap on the enemy Ставка while its towers still stand — tell the player to snap a tower first (the troops still march up)
+    if (String(target).indexOf('hq:') === 0) { var hs = false; try { hs = TR().hqShielded && TR().hqShielded(S.ds, FOE); } catch (e) { hs = false; } if (hs) toast(T('tr.reject.shield')); }
     var td = S.dom[dispId(target, ME)], tgE = td ? td.e : null;
     var hv = tgE && tgE.kind === 'gate' ? { kind: 'fort', island: tgE.island } : { kind: 'attack', target: target };
     var inps = dropInputs(S.rs, ids, lead, hv), ok = 0;
@@ -6371,7 +6383,7 @@
   function aibSpellList() { try { return (BC.data.TREASURE_V8 || {}).SPELLS || []; } catch (e) { return []; } }
   function aibSpellDef(id) { var L = aibSpellList(); for (var i = 0; i < L.length; i++) if (L[i].id === id) return L[i]; return null; }
   function aibSpellBuild() {
-    if (!S || !S.aib || !aibSpellList().length) return;
+    if (!S || !S.aib || !(S.rs.cfg && S.rs.cfg.spells) || !aibSpellList().length) return;   // owner V12: spells removed from COMMANDER — the tray never builds (cfg.spells is false); aibSpellRender/Cast short-circuit on no S.aib.spB
     S.aib.spB = {};
     var row = h('div.aib-tray', { 'data-testid': 'aib-tray' });
     aibSpellList().forEach(function (sp) {
