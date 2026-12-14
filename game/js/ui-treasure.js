@@ -426,11 +426,12 @@
       S.areaL.appendChild(S.laneEl); S.areaL.appendChild(S.areaSvg);
       S.spawnL = h('div.tr-spawn9', { 'aria-hidden': 'true', 'data-testid': 'tr-spawn9' });
       S.flagL = h('div.tr-flags9', { 'aria-hidden': 'true', 'data-testid': 'tr-flags9' });
+      S.workL = h('div.tr-works9', { 'aria-hidden': 'true', 'data-testid': 'tr-works9' });   // V14: the palisades
       S.canL = h('div.tr-canopy9', { 'aria-hidden': 'true', 'data-testid': 'tr-canopy9' });   // the forest tops over own figures inside
       lay.push(S.areaL);
     }
     lay = lay.concat([S.winL, S.depL, S.planL, S.flL]);
-    if (S.v9) lay.push(S.spawnL, S.flagL);
+    if (S.v9) lay.push(S.workL, S.spawnL, S.flagL);
     lay = lay.concat([S.tokL]);
     if (S.v9) lay.push(S.canL);
     lay.concat([S.aimL, S.fx, S.over, S.plate]).forEach(function (x) { S.stage.appendChild(x); });
@@ -2121,7 +2122,7 @@
     (S.ghosts || []).forEach(function (g) { frags.push(A8.path({ points: g.points, reach: 0, side: g.side, ghost: true })); });
     if (S.preview) frags = frags.concat(S.preview);
     S.planL.innerHTML = frags.length ? A8.overlay(frags) : '';
-    if (S.v9) renderFlags9();
+    if (S.v9) { renderFlags9(); renderWorks9(); }
   }
 
   /* ---------------------------------------------------------------- pointer input */
@@ -5583,7 +5584,7 @@
     if (!fs.length || typeof A8.forest !== 'function') { S.canL.innerHTML = ''; return; }
     try { S.canL.innerHTML = A8.overlay(fs.map(function (a) { return A8.forest(Object.assign(areaOpts9(a), { canopy: 0.42 })); })); } catch (e) { S.canL.innerHTML = ''; }
   }
-  function v9Layout() { if (!S || !S.v9) return; S.laneK = ''; S.areaKey = ''; S.canK = ''; renderAreas9(true); renderSpawnMarks9(true); renderFlags9(true); if (S.act9Id) menuPlace9(); }
+  function v9Layout() { if (!S || !S.v9) return; S.laneK = ''; S.areaKey = ''; S.canK = ''; renderAreas9(true); renderSpawnMarks9(true); renderFlags9(true); renderWorks9(true); if (S.act9Id) menuPlace9(); }
 
   /* ---------------------------------------------------------------- §7: the resource HUD (the elixir bar · gold) */
   function resIcon9(k, sz) {
@@ -5947,6 +5948,13 @@
     if (!quiet) quip9(id, 'cmdSelect');                                // V9: a tap only selects — no orders popup (tap/swipe commands)
     return ids;
   }
+  function selectOne9(own) {
+    var id = cannonOf(own) || own.id;
+    S.lastSel9 = [id]; S.sel.wing = null; S.fireSel = null; S.sel.unit = id; S.sel.ids = null;
+    sound('tap'); haptic(6); toast(T('tr.sel.one'));
+    renderAll(); renderCmd();
+    return [id];
+  }
   function deselect9() {
     if (!S) return;
     clearTimeout(S.tap9T); S.tap9T = 0;
@@ -6054,7 +6062,9 @@
   /** move there and HOLD until released (V9: order stay = an indefinite hold); a flag marks the point */
   function hold9(ids, at) {
     var to = { x: clamp(Math.round(at.x), 20, 580), y: clamp(Math.round(at.y), 20, 980) };
-    var r = act({ kind: 'order', ids: ids.slice(), to: to, stay: true });
+    var inp = { kind: 'order', ids: ids.slice(), to: to, stay: true };
+    if (ids.length === 1 && S.rs.cfg.bal) inp.one = true;            // V14: one picked figure leaves its group for this order
+    var r = act(inp);
     if (!r) return null;
     quip9(ids[0], 'cmdHold', true);
     haptic(10);
@@ -6157,9 +6167,13 @@
     clearTimeout(S.tap9T); S.tap9T = 0;
     if (dbl) { S.tap9 = null; double9(P); return; }
     S.tap9 = { t: t, x: p.x, y: p.y, id: any ? any.id : null };
+    if (S.palArm) { palPlace9(p); return; }                          // V14 COMMANDER: the armed «Частокол» goes where you tap
     if (gen9(p, own, any)) return;                                    // V13 COMMANDER: the General rides out with his guard
     if (own) {
       if (S.merge9) { var ids = groupIds(S.rs, cannonOf(own) || own.id); merge9(S.merge9.ids.concat(ids)); return; }   // legacy merge mode: it joins
+      // V14 COMMANDER «проще выделять одного бойца из группировки»: a tap on a figure of the selected GROUP picks just that figure;
+      // a tap on the lone selected figure sends it «в бой»
+      if (isSel9(own) && S.rs.cfg.bal && selIds9().length > 1) { selectOne9(own); return; }
       if (isSel9(own)) { battle9(selIds9()); return; }                // owner V10 set5: tap an already-selected figure again → «в бой» (charge the nearest enemy)
       select9(own);                                                   // the first tap selects
       return;
@@ -6200,7 +6214,7 @@
       and forms it into a named group (Центр / Восток / Запад). A lone figure in its lane just selects it. */
   function flankPick9(own) {
     var G = TR(), lane = wingOf(own);
-    var ids = flankUnitIds(S.rs, ME, lane).filter(function (id) { var u = G.unit(S.rs, id); return u && u.type !== 'gunner' && u.placed !== false && G.mobile(u) && !(u.hp != null && u.hp <= 0); });
+    var ids = flankUnitIds(S.rs, ME, lane).filter(function (id) { var u = G.unit(S.rs, id); return u && u.type !== 'gunner' && !u.escort && u.placed !== false && G.mobile(u) && !(u.hp != null && u.hp <= 0); });
     if (ids.length < 2) { select9(own); return { ids: [own.id], group: null, lane: lane }; }
     toast(T('tr.v9.flankSel'));
     var m = merge9(ids);
@@ -6284,6 +6298,55 @@
       f.style.transform = 'translate(' + Math.round(p.x - 8) + 'px,' + Math.round(p.y - 40) + 'px)';
       S.flagL.appendChild(f);
     });
+  }
+  /** V14 COMMANDER «частокол»: the dug-in stake fences (rs.works) drawn on the ground, a row of sharpened stakes across the
+      fence's width, tinted by its side */
+  function renderWorks9(force) {
+    if (!S || !S.workL) return;
+    var W = (S.rs && S.rs.works) || [];
+    var key = W.map(function (w) { var p = px(w.x, w.y); return w.id + '@' + Math.round(p.x) + ',' + Math.round(p.y); }).join('|');
+    if (!force && S.workK === key) return;
+    S.workK = key; S.workL.innerHTML = '';
+    W.forEach(function (w) {
+      var a = px(w.x - w.w / 2, w.y), b = px(w.x + w.w / 2, w.y), len = Math.max(30, Math.abs(b.x - a.x)), n = Math.max(6, Math.round(len / 9));
+      var stakes = '', tint = V9_TINT[w.side] || '#888';
+      for (var i = 0; i < n; i++) {
+        var x = 4 + i * (len - 8) / (n - 1), hgt = 15 + (i % 2) * 3;
+        stakes += '<path d="M' + (x - 2.6).toFixed(1) + ' 26V' + (26 - hgt + 4) + 'L' + x.toFixed(1) + ' ' + (26 - hgt) + 'L' + (x + 2.6).toFixed(1) + ' ' + (26 - hgt + 4) + 'V26z" fill="#9A6B3C" stroke="#4A2F17" stroke-width="1"/>';
+      }
+      var el = h('div.tr-work9', { 'data-testid': 'tr-work9', 'data-side': w.side });
+      el.innerHTML = '<svg viewBox="0 0 ' + Math.round(len) + ' 32" width="' + Math.round(len) + '" height="32" aria-hidden="true">' +
+        '<ellipse cx="' + (len / 2).toFixed(1) + '" cy="27" rx="' + (len / 2).toFixed(1) + '" ry="3.4" fill="#000" opacity=".22"/>' +
+        '<path d="M2 21H' + (len - 2).toFixed(1) + '" stroke="#5A3A1C" stroke-width="3" stroke-linecap="round"/>' + stakes +
+        '<path d="M2 15H' + (len - 2).toFixed(1) + '" stroke="' + tint + '" stroke-width="2" stroke-linecap="round" opacity=".85"/></svg>';
+      el.style.transform = 'translate(' + Math.round(Math.min(a.x, b.x)) + 'px,' + Math.round(a.y - 26) + 'px)';
+      S.workL.appendChild(el);
+    });
+  }
+  function palPlace9(p) {
+    S.palArm = false; S.root.classList.remove('aib-pal-arm');
+    var q = fromStage(p.x, p.y, S.s, S.sx);
+    var r = act({ kind: 'palisade', x: Math.round(q.x), y: Math.round(q.y) });
+    if (r) { toast(T('aib.pal.done')); sound('dust'); haptic(12); renderWorks9(true); renderElixir(); }
+    aibRender();
+  }
+  /** V14 COMMANDER «на Стоп — строй или частокол»: the formation buttons re-form the selected figures where they stand */
+  function aibForm(shape) {
+    var ids = selIds9();
+    if (!ids.length) { toast(T('aib.form.pick')); sound('miss'); return false; }
+    var c = centroid9(ids); if (!c) return false;
+    var r = act({ kind: 'order', ids: ids.slice(), to: { x: clamp(c.x, 30, 570), y: clamp(c.y, 20, 980) }, stay: true, shape: shape });
+    if (!r) return false;
+    toast(T('aib.form.' + shape)); sound('dust'); haptic(10);
+    deselect9(); renderPlan();
+    return true;
+  }
+  function aibPalArm() {
+    var B = S.rs.cfg.bal && S.rs.cfg.bal.palisade; if (!B) return;
+    if ((S.rs.elixir[ME] || 0) < (B.cost || 3)) { toast(T('tr.reject.elixir')); sound('miss'); return; }
+    S.palArm = !S.palArm; S.root.classList.toggle('aib-pal-arm', S.palArm);
+    if (S.palArm) toast(T('aib.pal.arm', { n: B.cost || 3 }));
+    aibRender();
   }
   /** a quick line from the selected figure (rate-limited; a command reply or a new General speaks anyway) */
   function quip9(id, ev, force) {
@@ -6416,6 +6479,15 @@
     S.aib.toks = h('div.aib-toks', { 'data-testid': 'aib-toks' });
     S.aib.stop = h('button.aib-stop', { type: 'button', 'data-testid': 'aib-stop', onClick: function () { aibFreeze(!S.aib.frozen); } }, h('b.aib-stop-l'));
     S.box.appendChild(S.aib.toks); S.box.appendChild(S.aib.stop);
+    // V14 COMMANDER: while «Стоп» holds the battle, a strip offers the formations for the selected figures and the palisade
+    if (S.rs.cfg.bal && S.rs.cfg.bal.formation) {
+      S.aib.fmenu = h('div.aib-fmenu', { 'data-testid': 'aib-fmenu' });
+      [['line', 'aib.form.b.line'], ['square', 'aib.form.b.square'], ['wedge', 'aib.form.b.wedge']].forEach(function (f) {
+        S.aib.fmenu.appendChild(h('button.aib-fm.aib-fm-' + f[0], { type: 'button', 'data-testid': 'aib-form-' + f[0], onClick: function () { aibForm(f[0]); } }, h('i.aib-fm-ic', { html: formIcon9(f[0]) }), h('span', T(f[1]))));
+      });
+      if (S.rs.cfg.bal.palisade) S.aib.fmenu.appendChild(h('button.aib-fm.aib-fm-pal', { type: 'button', 'data-testid': 'aib-form-pal', onClick: function () { aibPalArm(); } }, h('i.aib-fm-ic', { html: formIcon9('pal') }), h('span', T('aib.form.b.pal'))));
+      S.box.appendChild(S.aib.fmenu);
+    }
     // the verb radial (hidden; blooms compactly above the tapped lane button — JS sets its left; never spans the board)
     S.aib.radial = h('div.aib-radial', { 'data-testid': 'aib-radial', hidden: true });
     AIB_VERBS.forEach(function (v) {
@@ -6572,6 +6644,15 @@
     S.ds = TR().clone(S.rs); renderPlan(); renderFlankField(); aibRender();
     return true;
   }
+  /** the little drawings on the formation buttons (24 × 24): dots in a line / a square / a wedge, stakes for the palisade */
+  function formIcon9(k) {
+    var d = function (x, y) { return '<circle cx="' + x + '" cy="' + y + '" r="2.4" fill="currentColor"/>'; }, s = '';
+    if (k === 'line') [4, 9, 14, 19].forEach(function (x) { s += d(x + 0.5, 12); });
+    else if (k === 'square') [[5, 5], [12, 5], [19, 5], [5, 12], [19, 12], [5, 19], [12, 19], [19, 19]].forEach(function (q) { s += d(q[0], q[1]); });
+    else if (k === 'wedge') [[12, 5], [8, 11], [16, 11], [4, 17], [12, 17], [20, 17]].forEach(function (q) { s += d(q[0], q[1]); });
+    else s = '<path d="M3 20h18" stroke="currentColor" stroke-width="2"/>' + [5, 9.5, 14, 18.5].map(function (x) { return '<path d="M' + (x - 1.6) + ' 20V9l1.6-4 1.6 4v11z" fill="currentColor"/>'; }).join('');
+    return '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">' + s + '</svg>';
+  }
   function aibFreeze(on) {
     if (!S || !S.aib || S.rs.over) return;
     on = !!on;
@@ -6640,6 +6721,7 @@
     var cap = A.tokenCap(); if (S.aib.toks.children.length !== cap) { S.aib.toks.innerHTML = ''; for (var i = 0; i < cap; i++) S.aib.toks.appendChild(h('i.aib-tok')); }
     for (var j = 0; j < cap; j++) S.aib.toks.children[j].classList.toggle('aib-on', j < S.aib.tokens);
     S.aib.stop.classList.toggle('aib-frz', S.aib.frozen);
+    if (S.aib.fmenu) { S.aib.fmenu.classList.toggle('aib-on', !!S.aib.frozen || !!S.palArm); var pb = S.aib.fmenu.querySelector('.aib-fm-pal'); if (pb) pb.classList.toggle('aib-arm', !!S.palArm); }
     var sl = S.aib.stop.querySelector('.aib-stop-l'); if (sl) sl.textContent = T(S.aib.frozen ? 'aib.resume' : 'aib.freeze');
     S.root.classList.toggle('aib-behind', A.behind(S.rs));
     aibSpellRender();

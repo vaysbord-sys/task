@@ -528,7 +528,9 @@
     }
     // owner COMMANDER: the General stands among his guard (bal.general.guard men) and may ride out (out / to / home)
     var GC0 = genCfg(rs);
-    if (GC0) SIDES.forEach(function (s) { var cp = rs.camps[s]; cp.guard = GC0.guard || 0; cp.guardMax = cp.guard; cp.out = false; cp.to = null; cp.home = false; });
+    // V14: the guard are REAL figures (bal.general.guard heavies) that ride out with him on his first sortie (escortSpawn) — the
+    // old virtual guard count stays 0 so no blow is soaked by an invisible guardsman
+    if (GC0) SIDES.forEach(function (s) { var cp = rs.camps[s]; cp.guard = 0; cp.guardMax = 0; cp.escortN = GC0.guard || 0; cp.escorted = false; cp.out = false; cp.to = null; cp.home = false; });
     return rs;
   }
   /** this turn's moved-unit counters, one per BUDGET.move type */
@@ -796,7 +798,7 @@
   /** this turn's move budget: MOVE[type]; the side that moves first walks FIRST_MOVE × that in round 1 (tempo balance) */
   function moveBudget(rs, u) {
     var X = K(), m = X.MOVE[u.type] || 0;
-    if (rs.rt) return (X.SPEED[u.type] || 0) * TM().stepMs / 1000;   // ADDENDUM 22: one fixed step of travel
+    if (rs.rt) return (X.SPEED[u.type] || 0) * TM().stepMs / 1000 * (rs.cfg && rs.cfg.bal && rs.cfg.bal.speedMul || 1);   // ADDENDUM 22: one fixed step of travel (V14 COMMANDER: ×bal.speedMul)
     if (rs.round === 1 && u.side === 'p1' && X.TURNS.firstMove != null) m = Math.round(m * X.TURNS.firstMove);
     return m;
   }
@@ -945,10 +947,10 @@
     if (pay === 'elixir') { if (rs.elixir[side] < X.PRICE_ELIXIR[type]) return 'elixir'; }
     else if (rs.purse[side] < X.PRICE[type]) return 'gold';
     var mine = unitsOf(rs, side);
-    if (type === 'cannon') return mine.filter(function (u) { return u.type === 'cannon'; }).length >= X.CAPS.cannons ? 'cannonCap' : null;
-    var CT = X.CAPS.type;          // design21 §3: per-type limit of own mobile figures on the field
+    if (type === 'cannon') return mine.filter(function (u) { return u.type === 'cannon'; }).length >= capsOf(rs).cannons ? 'cannonCap' : null;
+    var CT = capsOf(rs).type;          // design21 §3: per-type limit of own mobile figures on the field
     if (CT && CT[type] != null && mine.filter(function (u) { return u.type === type && onField(u); }).length >= CT[type]) return 'typeCap';
-    return mine.filter(mobile).length >= X.CAPS.units ? 'cap' : null;
+    return mine.filter(mobile).length >= capsOf(rs).units ? 'cap' : null;
   }
   /** own foot units that may re-crew cannon `cid` now (it misses a gunner; not fresh / acted / carrying; within CONTACT) */
   function crewable(rs, cid) {
@@ -1035,6 +1037,7 @@
     if (input.kind === 'timeUp') return null;
     if (input.kind === 'tick') return typeof input.ms === 'number' && isFinite(input.ms) && input.ms > 0 ? null : 'input';
     if (input.kind === 'general') return generalWhy(rs, input);    // owner COMMANDER: the General rides out / back
+    if (input.kind === 'palisade') return palisadeWhy(rs, input);  // V14 COMMANDER: a stake fence dug in at a point
     if (input.kind === 'flank') return flankWhy(rs, input);          // design21 §2.2: never 'turn', no cooldown for anyone
     if (input.kind === 'assist') return (input.side === 'p1' || input.side === 'p2') && typeof input.on === 'boolean' ? null : 'input';   // §2.7 «Помощник» toggle (logged → replays)
     if (input.kind === 'auto' || input.kind === 'merge' || input.kind === 'release') return v9Why(rs, input);   // V9 control inputs
@@ -1042,6 +1045,7 @@
     switch (input.kind) {
       case 'order': {
         if (input.target == null && !(input.to && isFinite(input.to.x) && isFinite(input.to.y))) return 'input';   // a move needs a point
+        if (input.shape != null && ['auto', 'line', 'square', 'wedge'].indexOf(input.shape) < 0) return 'input';
         var ow = orderWhy(rs, side, input.ids, input.target);
         if (ow) return ow;
         return budgetWhy(rs, movedBy(rs, side, input.ids, input.target));
@@ -1098,7 +1102,8 @@
     var logged = Object.assign({}, input, { side: side });
     rs.log.push(clone(logged));
     switch (input.kind) {
-      case 'order': doOrder(rs, side, input.ids, input.to, input.target, out, !!input.one, !!input.stay); break;
+      case 'order': doOrder(rs, side, input.ids, input.to, input.target, out, !!input.one, !!input.stay, input.shape); break;
+      case 'palisade': doPalisade(rs, side, input, out); break;
       case 'attack': doOrder(rs, side, [input.id], null, input.target, out, true); break;
       case 'stop': input.ids.forEach(function (id) { var u = unit(rs, id); u.order = null; unmark(rs, u); ev(rs, out, { t: 'order', id: id, order: null }); }); break;
       case 'group': doGroup(rs, side, input.ids, out); break;
@@ -1140,6 +1145,129 @@
     return p;
   }
   /** formation destinations of an order without target: dest = to + (pos − centroid), clamped, pushed out of forts */
+  /** V14 COMMANDER «строй»: formation slots { id: point } for a multi-figure move to `to`. Facing = toward the enemy edge.
+   *   auto   — spearmen / heavies in a LINE at `to` (heavies in the middle), shooters a row behind, guns two rows behind, riders in a
+   *            WEDGE (apex forward) on the open flank;
+   *   line   — every melee figure (riders too) in one front line, shooters behind;
+   *   square — the spearmen / heavies form a hollow square (каре) round `to`, shooters + riders inside it;
+   *   wedge  — the whole force in one wedge, apex at `to`. Pure arithmetic, deterministic (figures ordered by uid). */
+  function tacSlots(rs, side, act, to, shape) {
+    var F = rs.cfg.bal.formation || {}, G = F.gap || 30, dir = side === 'p1' ? 1 : -1, out = {};
+    var byUid = function (a, b) { return a.uid - b.uid; };
+    var isMel = function (u) { return u.type === 'foot' || u.type === 'shield'; };
+    var isShot = function (u) { return u.type === 'archer' || u.type === 'grenadier' || u.type === 'skirmisher'; };
+    var isGun = function (u) { return u.type === 'cannon' || u.type === 'mortar'; };
+    var mel = act.filter(isMel).sort(function (a, b) { return (a.type === 'shield' ? 0 : 1) - (b.type === 'shield' ? 0 : 1) || a.uid - b.uid; });
+    var shot = act.filter(isShot).sort(byUid), guns = act.filter(isGun).sort(byUid), horse = act.filter(function (u) { return u.type === 'horse'; }).sort(byUid);
+    // (a gun's crew is not formed: it keeps its default slot beside its gun)
+    var other = act.filter(function (u) { return !isMel(u) && !isShot(u) && !isGun(u) && u.type !== 'horse' && u.type !== 'gunner'; }).sort(byUid);
+    var raw = {}, put = function (u, x, y) { raw[u.id] = pt(x, y); };
+    // a line of n centred on (cx, cy), rows of `per`, each next row one gap BEHIND
+    var line = function (list, cx, cy, per) {
+      per = per || 6;
+      list.forEach(function (u, k) {
+        var r = Math.floor(k / per), c = k % per, inRow = Math.min(per, list.length - r * per);
+        // centre-out: the row's first figures (the heavies) take the middle places
+        var offs = []; for (var j = 0; j < inRow; j++) offs.push(j - (inRow - 1) / 2);
+        offs.sort(function (a, b) { return Math.abs(a) - Math.abs(b) || a - b; });
+        put(u, cx + offs[c] * G, cy - dir * r * G);
+      });
+    };
+    var wedge = function (list, ax, ay) {
+      var k = 0;
+      for (var r = 0; k < list.length; r++) for (var c = 0; c <= r && k < list.length; c++, k++) put(list[k], ax + (c - r / 2) * G, ay - dir * r * G * 0.85);
+    };
+    var square = function (list, cx, cy) {
+      var n = list.length, half = Math.max(G, Math.ceil(n / 4) * G / 2), per = 8 * half, step = per / n;
+      list.forEach(function (u, k) {
+        var d = k * step, x, y;
+        if (d < 2 * half) { x = -half + d; y = half; }                       // the front face
+        else if (d < 4 * half) { x = half; y = half - (d - 2 * half); }      // the right face
+        else if (d < 6 * half) { x = half - (d - 4 * half); y = -half; }     // the rear face
+        else { x = -half; y = -half + (d - 6 * half); }                      // the left face
+        put(u, cx + x, cy + dir * y);
+      });
+      return half;
+    };
+    var fin = function () {
+      // a formation whose rear rows would fall off the own edge steps forward as a whole (never squashed against the edge)
+      var low = Infinity;
+      Object.keys(raw).forEach(function (id) { low = Math.min(low, my(side, raw[id].y)); });
+      var sh = low < 40 ? 40 - low : 0;
+      Object.keys(raw).forEach(function (id) { out[id] = pushOut(rs, side, clampDest(pt(raw[id].x, raw[id].y + dir * sh))); });
+      return out;
+    };
+    if (shape === 'wedge') { wedge(horse.concat(mel, other, shot, guns), to.x, to.y); return fin(); }
+    if (shape === 'square' && mel.length >= 4) {
+      var hf = square(mel, to.x, to.y);
+      line(shot.concat(horse, other), to.x, to.y + dir * Math.min(G * 0.5, hf - G * 0.5), 3);
+      line(guns, to.x, to.y - dir * (hf + G), 4);
+      return fin();
+    }
+    var front = shape === 'line' ? mel.concat(horse, other) : mel.concat(other), per = Math.max(4, Math.min(8, front.length));
+    line(front, to.x, to.y, per);
+    var behind = front.length ? G * (Math.ceil(front.length / per) + 0.2) : 0;
+    line(shot, to.x, to.y - dir * behind, 6);
+    line(guns, to.x, to.y - dir * (behind + (shot.length ? G * 1.4 : G * 0.4)), 4);
+    if (shape !== 'line' && horse.length) {
+      // the riders' wedge on the open flank (the side with more room), level with the front line
+      var hw = front.length ? Math.min(per, front.length) * G / 2 + G * 1.6 : 0;
+      var ax = to.x + (to.x <= 300 ? hw : -hw);
+      if (!front.length) ax = to.x;
+      wedge(horse, clamp(ax, 50, 550), to.y);
+    }
+    return fin();
+  }
+  /** V14 COMMANDER «натиск»: a melee figure closing on its attack target within bal.charge.r runs at bal.charge.mul × its pace */
+  function chargeBudget(rs, u, tp, b) {
+    var C = rs.cfg && rs.cfg.bal && rs.cfg.bal.charge;
+    if (!C || !tp || weapon(u)) return b;
+    return dist(u, tp) <= (C.r || 160) ? b * (C.mul || 1.3) : b;
+  }
+  /** V14 COMMANDER «пошли в атаку — бьются дальше»: a figure whose attack target fell takes the nearest foe within bal.chain
+   *  instead of standing idle (true when re-tasked) */
+  function chainOrder(rs, u, out) {
+    var R = rs.cfg && rs.cfg.bal && rs.cfg.bal.chain;
+    if (!R || !u || !mobile(u) || carrying(u) || u.type === 'cannon') return false;
+    var e = nearestFoe(rs, u, R); if (!e) return false;
+    u.order = { kind: 'attack', target: normTarget(u, e.id), std: false, chain: true };
+    ev(rs, out, { t: 'order', id: u.id, order: clone(u.order) });
+    return true;
+  }
+  /** V14 COMMANDER «частокол»: { kind:'palisade', side, x, y } — a stake fence dug in at (x, y) of the own half (+ a little), for
+   *  bal.palisade.cost elixir, at most bal.palisade.max per side. Figures standing just behind it defend +def (+vsRider vs riders). */
+  function palisadeWhy(rs, input) {
+    var B = rs.cfg && rs.cfg.bal && rs.cfg.bal.palisade, side = input.side;
+    if (!B || !rs.rt) return 'input';
+    if (side !== 'p1' && side !== 'p2') return 'input';
+    if (rs.phase === 'deploy') return 'phase';
+    if (!(isFinite(input.x) && isFinite(input.y))) return 'input';
+    if (my(side, input.y) > (B.reach || 620) || my(side, input.y) < 60) return 'palZone';
+    var n = (rs.works || []).filter(function (w) { return w.side === side; }).length;
+    if (n >= (B.max || 3)) return 'limit';
+    if ((rs.elixir[side] || 0) < (B.cost || 3)) return 'elixir';
+    return null;
+  }
+  function doPalisade(rs, side, input, out) {
+    var B = rs.cfg.bal.palisade;
+    rs.works = rs.works || [];
+    rs.elixir[side] -= (B.cost || 3);
+    var w = { id: 'pal:' + side + ':' + (rs.works.length + 1), side: side, x: clamp(Math.round(input.x), 40, 560), y: clamp(Math.round(input.y), 30, 970), w: B.w || 100 };
+    rs.works.push(w);
+    ev(rs, out, { t: 'palisade', side: side, id: w.id, x: w.x, y: w.y, w: w.w, elixir: rs.elixir[side] });
+  }
+  /** the defence a figure d of side S gets from an own palisade it stands just behind, vs an attacker coming from its front */
+  function palisadeEdge(rs, att, d) {
+    var B = rs.cfg && rs.cfg.bal && rs.cfg.bal.palisade;
+    if (!B || !rs.works || !d || !att) return 0;
+    var S = d.side, dir = S === 'p1' ? 1 : -1, best = 0;
+    rs.works.forEach(function (w) {
+      if (w.side !== S || Math.abs(d.x - w.x) > w.w / 2 + 14) return;
+      var behind = (w.y - d.y) * dir, front = (att.y - w.y) * dir;
+      if (behind >= -12 && behind <= (B.depth || 60) && front >= -6) best = Math.max(best, (B.def || 4) + (att.type === 'horse' ? (B.vsRider || 0) : 0));
+    });
+    return best;
+  }
   function formation(rs, ids, to) {
     var first = unit(rs, ids[0]);
     var us = first ? orderUnits(rs, first.side, ids) || [] : [];
@@ -1176,7 +1304,7 @@
     rs.units.forEach(function (u) { if (u.side === side && u.group && gs[u.group] && out.indexOf(u.id) < 0 && !fresh(rs, u)) out.push(u.id); });
     return out;
   }
-  function doOrder(rs, side, ids, to, target, out, single, stay) {
+  function doOrder(rs, side, ids, to, target, out, single, stay, shape) {
     if (!single) ids = expandGroups(rs, side, ids);
     var us = orderUnits(rs, side, ids);
     ids = us.map(function (u) { return u.id; });
@@ -1187,6 +1315,8 @@
       var slots = v9on(rs) ? groupSlots(rs, side, act, to) : {};
       // owner V10 set5 «свалка»: a held player's multi-unit move fans into a spaced grid instead of all stacking on one point
       if (act.length > 1 && holdSide(rs, side)) slots = fanSlots(rs, side, act, to, slots);
+      // V14 COMMANDER «строй»: a multi-figure move forms up — spearmen in a line (or a square), riders in a wedge, shooters behind
+      if (act.length > 1 && rs.cfg.bal && rs.cfg.bal.formation) slots = tacSlots(rs, side, act, to, shape || 'auto');
       formation(rs, ids, to).forEach(function (f) {
         var u = unit(rs, f.id);
         if (slots[f.id]) f.to = slots[f.id];             // V9: a merged group's formation slot
@@ -1747,9 +1877,18 @@
     var n = Math.round(c.n * wn / base), cap = Math.floor(resCap(c.res));
     return { res: c.res, n: Math.min(n, Math.max(c.n, cap)) };
   }
+  /** the figure caps: TREASURE_V8.CAPS, with the COMMANDER override (rs.cfg.bal.caps: more riders / heavies on the field) merged in */
+  function capsOf(rs) {
+    var C = K().CAPS, B = rs && rs.cfg && rs.cfg.bal && rs.cfg.bal.caps;
+    if (!B) return C;
+    if (rs._capsC) return rs._capsC;
+    var m = { units: B.units != null ? B.units : C.units, cannons: B.cannons != null ? B.cannons : C.cannons, type: Object.assign({}, C.type || {}, B.type || {}) };
+    Object.defineProperty(rs, '_capsC', { value: m, enumerable: false, configurable: true, writable: true });
+    return m;
+  }
   /** how many more own figures of `type` the caps allow (CAPS.type[type], CAPS.units over mobile figures) */
   function squadRoom(rs, side, type) {
-    var X = K(), mine = unitsOf(rs, side), CT = X.CAPS.type, r = X.CAPS.units - mine.filter(mobile).length;
+    var X = K(), C = capsOf(rs), mine = unitsOf(rs, side), CT = C.type, r = C.units - mine.filter(mobile).length;
     if (CT && CT[type] != null) r = Math.min(r, CT[type] - mine.filter(function (u) { return u.type === type && onField(u); }).length);
     return r;
   }
@@ -1905,7 +2044,8 @@
     var dpnt = P.mainKind === 'camp' ? P.camp : P.main, ad = dpnt ? genAura(rs, P.foe, dpnt, true) : 0;
     // owner COMMANDER: spearmen charging riders strike with the pike's reach (+bal.pikeVsRider)
     var pk = att.type === 'foot' && P.mainKind === 'unit' && P.main && P.main.type === 'horse' ? (rs.cfg.bal.pikeVsRider || 0) : 0;
-    return { a: fl + dp + aa + pk, d: ad, flank: fl, depth: dp, auraA: aa, auraD: ad, pike: pk };
+    var pal = P.mainKind === 'unit' && P.main ? palisadeEdge(rs, att, P.main) : 0;
+    return { a: fl + dp + aa + pk, d: ad + pal, flank: fl, depth: dp, auraA: aa, auraD: ad, pike: pk, palisade: pal };
   }
   function preview(rs, attackerId, target) {
     var att = unit(rs, attackerId), T = parseTarget(rs, target);
@@ -2211,7 +2351,9 @@
   /** this turn's walk budget: the unit's MOVE, or the slowest living member's of its group */
   function paceOf(rs, u) {
     var m = moveBudget(rs, u);
-    if (u.group && mobile(u)) groupOf(rs, u).forEach(function (o) { m = Math.min(m, moveBudget(rs, o)); });
+    var cmdr = !!(rs.cfg && rs.cfg.bal);
+    // V14 COMMANDER «двигаются неправильно»: a gun (cannon / mortar) in a group no longer drags the whole group to its crawl
+    if (u.group && mobile(u)) groupOf(rs, u).forEach(function (o) { if (!(cmdr && (o.type === 'cannon' || o.type === 'mortar'))) m = Math.min(m, moveBudget(rs, o)); });
     else if (u.wave && !u.order && mobile(u)) rs.units.forEach(function (o) {
       if (o.wave === u.wave && o.side === u.side && !o.order && onField(o)) m = Math.min(m, moveBudget(rs, o));
     });
@@ -2411,7 +2553,7 @@
         if (dist(u, bp) <= X.CONTACT) queue.push({ id: u.id, target: block.id, src: 'order' });
         return;
       }
-      walk(rs, u, tp, { tp: tp, targetId: o.target, budget: paceOf(rs, u) }, out);
+      walk(rs, u, tp, { tp: tp, targetId: o.target, budget: chargeBudget(rs, u, tp, rs.cfg.bal ? moveBudget(rs, u) : paceOf(rs, u)) }, out);
       if (dist(u, tp) <= X.CONTACT) queue.push({ id: u.id, target: o.target, src: 'order' });
       return;
     }
@@ -2928,16 +3070,17 @@
     }
     // ADDENDUM 27 «Захватить форт»: only the enemies that bar the way (capture.aggro) are fought on the march to the lane fort
     e = nearestFoe(rs, u, capt ? Math.min(aggroOf(rs, u), (F.capture || {}).aggro || 90) : aggroOf(rs, u));
+    var cmdr = !!(rs.cfg && rs.cfg.bal);                          // V14 COMMANDER «атака = натиск»: no waiting for even odds / laggards
     if (cmd === 'attack') {
       // (tuning round 2: an enemy in melee contact is always fought — chargeOk only stops a walk INTO a fight from range)
-      if (e && (dist(u, e) <= K().CONTACT || chargeOk(rs, u, e))) return { kind: 'fight', target: e.id };
+      if (e && (cmdr || dist(u, e) <= K().CONTACT || chargeOk(rs, u, e))) return { kind: 'fight', target: e.id };
       if (e && !capt) return { kind: 'wait', target: e.id };      // the wave closes up before it charges (no one-by-one arrival);
       // a capture does not stop for an enemy it cannot charge: it marches on to the fort (and fights only on contact)
       var t = pushT || f.objective || (isl ? 'gate:' + isl.id : null);
       if (!t) return null;
       var rp = rallyPoint(rs, u);
-      if (rp) return rp.wait ? { kind: 'wait', target: t } : { kind: 'rally', target: t, to: rp };
-      if (paced(rs, u)) return { kind: 'wait', target: t };
+      if (rp && !(cmdr && rp.wait)) return rp.wait ? { kind: 'wait', target: t } : { kind: 'rally', target: t, to: rp };
+      if (!cmdr && paced(rs, u)) return { kind: 'wait', target: t };
       return { kind: 'march', target: t };
     }
     // storm: the horn (gather), then one charge at the objective; late cards hurry to the banner and charge in pairs
@@ -2966,9 +3109,9 @@
           if (dist(x, op) <= ((F.storm || {}).diveR || 100) && dist(x, u) < dd - 1e-9) { dd = dist(x, u); dv = x; }
         });
         if (dv) return { kind: 'march', target: dv.id };
-      } else if (paced(rs, u)) return { kind: 'wait', target: obj };
-    } else if (paced(rs, u)) return { kind: 'wait', target: obj };
-    if (e && (dist(u, e) <= K().CONTACT || chargeOk(rs, u, e, (F.engage || {}).storm || 1))) return { kind: 'fight', target: e.id };
+      } else if (!cmdr && paced(rs, u)) return { kind: 'wait', target: obj };
+    } else if (!cmdr && paced(rs, u)) return { kind: 'wait', target: obj };
+    if (e && (cmdr || dist(u, e) <= K().CONTACT || chargeOk(rs, u, e, (F.engage || {}).storm || 1))) return { kind: 'fight', target: e.id };
     if (e) return { kind: 'wait', target: e.id };
     return { kind: 'march', target: obj };
   }
@@ -3331,7 +3474,7 @@
       if (u.side !== side || !unit(rs, u.id) || !onField(u) || u.type === 'gunner' || u.type === 'mortar') return;   // ADDENDUM 30: a mortar never moves
       if (weapon(u) && firedNow(rs, u)) return;                      // it fired: no walk this turn / step
       // a target felled by this turn's fire: the order clears and the unit marches on
-      if (u.order && u.order.kind === 'attack' && !orderLive(rs, u)) { u.order = null; ev(rs, out, { t: 'order', id: u.id, order: null }); }
+      if (u.order && u.order.kind === 'attack' && !orderLive(rs, u)) { u.order = null; if (!chainOrder(rs, u, out)) ev(rs, out, { t: 'order', id: u.id, order: null }); }
       if (u.order && holding(u)) {
         // holding: stands its ground and fights an enemy in contact
         if (rs.auto && mobile(u) && !carrying(u)) {
@@ -3358,6 +3501,23 @@
       if (fl && u.ordered) { u.ordered = false; if (!u.group) setWing(rs, u, laneOf(u.x)); }
       if (!rs.auto || fresh(rs, u) || !(mobile(u) || (fl && u.type === 'cannon'))) return;
       if (carrying(u)) { u.order = homeOrder(u, null); stepOrder(rs, u, queue, arrived, out); return; }
+      if (u.escort) {                                        // V14 COMMANDER: a guardsman keeps his place round the General
+        var es = escortAct(rs, u);
+        if (es) {
+          if (es.fight) {
+            var etp = targetPoint(rs, side, es.fight);
+            walk(rs, u, etp, { tp: etp, targetId: es.fight, budget: chargeBudget(rs, u, etp, moveBudget(rs, u)), auto: true }, out);
+            if (dist(u, etp) <= X.CONTACT) queue.push({ id: u.id, target: es.fight, src: 'auto' });
+          } else if (es.to) {
+            // the guard rides WITH him (no pathing round the Ставка palisade — he does not path either): a straight step to the ring
+            var gdx = es.to.x - u.x, gdy = es.to.y - u.y, gd = Math.sqrt(gdx * gdx + gdy * gdy);
+            if (gd <= es.budget) { u.x = es.to.x; u.y = es.to.y; } else { u.x += gdx * es.budget / gd; u.y += gdy * es.budget / gd; }
+            u.x = Math.round(u.x * 100) / 100; u.y = Math.round(u.y * 100) / 100;
+            ev(rs, out, { t: 'move', id: u.id, to: pt(u.x, u.y), escort: true });
+          }
+          return;
+        }
+      }
       if (u.group && rs.groups && v9on(rs)) {               // V9: a merged group keeps its formation round its General
         var gm = groupMove(rs, u);
         if (gm) { if (gm.to) walk(rs, u, gm.to, { budget: paceOf(rs, u), auto: true }, out); return; }
@@ -3366,7 +3526,7 @@
       if (a && (a.kind === 'rally' || a.kind === 'post' || a.kind === 'roll')) { walk(rs, u, a.to, { budget: paceOf(rs, u) * (a.mul || 1), auto: true }, out); return; }
       if (!a || (a.kind !== 'fight' && a.kind !== 'march')) return;
       var tp = targetPoint(rs, side, a.target);
-      walk(rs, u, tp, { tp: tp, targetId: a.target, budget: paceOf(rs, u), auto: true }, out);
+      walk(rs, u, tp, { tp: tp, targetId: a.target, budget: a.kind === 'fight' ? chargeBudget(rs, u, tp, paceOf(rs, u)) : paceOf(rs, u), auto: true }, out);
       if (dist(u, tp) <= X.CONTACT) queue.push({ id: u.id, target: a.target, src: 'auto' });
     });
     pickups(rs, side, out);
@@ -3385,7 +3545,7 @@
       done[a.uid] = 1;
       resolveFight(rs, a, c.target, out);
       var a2 = unit(rs, c.id);
-      if (a2 && a2.side === side && a2.order && a2.order.kind === 'attack' && !orderLive(rs, a2)) { a2.order = null; ev(rs, out, { t: 'order', id: a2.id, order: null }); }
+      if (a2 && a2.side === side && a2.order && a2.order.kind === 'attack' && !orderLive(rs, a2)) { a2.order = null; if (!chainOrder(rs, a2, out)) ev(rs, out, { t: 'order', id: a2.id, order: null }); }
     }
     if (!rs.over) wipeCheck(rs, out);
     if (rs.over) return;
@@ -3650,8 +3810,43 @@
   function doGeneral(rs, side, input, out) {
     var cp = rs.camps[side], H = rs.structs && rs.structs[side] ? rs.structs[side].hq : null;
     if (input.home) { cp.to = H ? pt(H.x, H.y) : pt(cp.x, cp.y); cp.home = true; }
-    else { cp.to = clampDest(input.to); cp.home = false; cp.out = true; }
+    else { cp.to = clampDest(input.to); cp.home = false; cp.out = true; if (!cp.escorted) escortSpawn(rs, side, out); }
     ev(rs, out, { t: 'generalOrder', side: side, to: { x: cp.to.x, y: cp.to.y }, home: !!cp.home });
+  }
+  /** V14 COMMANDER «генерал окружён гвардией — их можно отправить»: on his first sortie bal.general.guard heavies (escortType)
+   *  step out of the Ставка round him as REAL figures (u.escort). Idle, they keep their ring place (escortAct); a personal order
+   *  dispatches one; when that order ends he returns to the ring. */
+  function escortSpawn(rs, side, out) {
+    var G = genCfg(rs), cp = rs.camps[side], type = G.escortType || 'shield', n = cp.escortN || 0, ids = [];
+    cp.escorted = true;
+    for (var i = 0; i < n; i++) {
+      var sp = escortSlot(rs, side, i, n), uid = rs.nextUid++;
+      var u = dressUnit(rs, mkUnit(rs, { id: side + ':' + LETTER[type] + uid, type: type, wing: laneOf(sp.x), slot: freeSlot(rs, side, type), x: sp.x, y: sp.y,
+        hp: hpMax(type), spawnRound: rs.round }, side, uid));
+      u.escort = true;
+      rs.units.push(u); hero(rs, side, u.slot).routed = false; ids.push(u.id);
+    }
+    ev(rs, out, { t: 'escort', side: side, ids: ids });
+  }
+  /** the i-th guardsman's place round his General: a ring of radius bal.general.escortR, the first two at his front corners */
+  function escortSlot(rs, side, i, n) {
+    var G = genCfg(rs), cp = rs.camps[side], R = G.escortR || 56, dir = side === 'p1' ? 1 : -1;
+    var ring = [[-0.8, 0.6], [0.8, 0.6], [-0.8, -0.6], [0.8, -0.6], [0, 1], [0, -1], [-1, 0], [1, 0]], q = ring[i % ring.length], k = 1 + Math.floor(i / ring.length) * 0.5;
+    return clampDest(pt(cp.x + q[0] * R * k, cp.y + dir * q[1] * R * k));
+  }
+  /** an idle guardsman: fight a foe that comes near him / his General, else keep his ring place (null: not a guardsman any more) */
+  function escortAct(rs, u) {
+    var G = genCfg(rs), cp = G ? rs.camps[u.side] : null;
+    if (!G || !cp || cp.fallen) { u.escort = false; return null; }
+    var R = G.escortR || 56, e = nearestFoe(rs, u, R + 20);
+    if (!e) { var ge = nearestFoe(rs, { side: u.side, x: cp.x, y: cp.y, type: u.type }, R + 30); if (ge && dist(u, ge) <= R * 2.2) e = ge; }
+    if (e) return { fight: e.id };
+    var list = rs.units.filter(function (o) { return o.side === u.side && o.escort && alive(o) && onField(o); }).sort(function (a, b) { return a.uid - b.uid; });
+    var slot = escortSlot(rs, u.side, list.indexOf(u), list.length);
+    if (dist(u, slot) <= 4) return { stand: true };
+    // far behind (a dispatched guardsman coming back): his own pace ×1.3; on the ring: the General's pace ×1.25 (never falls behind)
+    var gv = (G.speed || 30) * TM().stepMs / 1000;
+    return { to: slot, budget: dist(u, slot) > R * 1.5 ? Math.max(moveBudget(rs, u) * 1.3, gv * 1.25) : Math.max(moveBudget(rs, u), gv * 1.25) };
   }
   function generalStep(rs, out) {
     var G = genCfg(rs), v = (G.speed || 34) * TM().stepMs / 1000;
@@ -4039,10 +4234,10 @@
   /** the caps a new figure of `type` would break: 'cannonCap' | 'typeCap' | 'cap' | null (the buy rules) */
   function capWhy(rs, side, type) {
     var X = K(), mine = unitsOf(rs, side);
-    if (type === 'cannon') return mine.filter(function (u) { return u.type === 'cannon'; }).length >= X.CAPS.cannons ? 'cannonCap' : null;
-    var CT = X.CAPS.type;
+    if (type === 'cannon') return mine.filter(function (u) { return u.type === 'cannon'; }).length >= capsOf(rs).cannons ? 'cannonCap' : null;
+    var CT = capsOf(rs).type;
     if (CT && CT[type] != null && mine.filter(function (u) { return u.type === type && onField(u); }).length >= CT[type]) return 'typeCap';
-    return mine.filter(mobile).length >= X.CAPS.units ? 'cap' : null;
+    return mine.filter(mobile).length >= capsOf(rs).units ? 'cap' : null;
   }
   /** where a type's reinforcements appear: rs.spawn[side][type], else the centre of the zone's front row */
   function spawnBase(rs, side, type) {
@@ -4276,6 +4471,33 @@
     for (var i = 0; i < GRP_NAMES.length; i++) if (!used[GRP_NAMES[i]]) return GRP_NAMES[i];
     return GRP_NAMES[(rs.groupN[side] || 0) % GRP_NAMES.length];
   }
+  // V14 COMMANDER «названия — только стороны света»: a group is named by the compass point of where it formed, seen from its own
+  // side (north = toward the enemy): the plain point first (Север / Восток …), then the half-wind (Северо-Восток …), then the
+  // quarter-wind (Юго-Юго-Запад …), then the nearest free one. Pure ratios (no trig).
+  var COMPASS = ['n', 'nne', 'ne', 'ene', 'e', 'ese', 'se', 'sse', 's', 'ssw', 'sw', 'wsw', 'w', 'wnw', 'nw', 'nnw'];
+  function compassIdx(dx, dy) {
+    // dx: east (+), dy: north (+) → the 16-point sector 0..15 (0 = north, clockwise)
+    if (Math.abs(dx) < 1e-9 && Math.abs(dy) < 1e-9) return 0;
+    var ax = Math.abs(dx), ay = Math.abs(dy), q;
+    // the angle off the north/south axis, bucketed by tan 11.25° / 33.75° / 56.25° / 78.75°
+    var t = ay > 1e-9 ? ax / ay : Infinity, k = t < 0.19891 ? 0 : t < 0.66818 ? 1 : t < 1.49661 ? 2 : t < 5.02734 ? 3 : 4;
+    if (dy >= 0) q = dx >= 0 ? k : (16 - k) % 16;
+    else q = dx >= 0 ? 8 - k : 8 + k;
+    return q;
+  }
+  function compassName(rs, side, cx, cy) {
+    var used = {}, g = rs.groups && rs.groups[side], H = (K().FIELD || {}).h || 1000, W = (K().FIELD || {}).w || 600;
+    if (g) Object.keys(g).forEach(function (k) { if (g[k].nameKey) used[g[k].nameKey] = 1; });
+    var dir = side === 'p1' ? 1 : -1, dx = (cx - W / 2) * dir, dy = (cy - H / 2) * dir;
+    // the screen is mirrored for p2 (its east is the p1's west): dir flips both axes
+    var i16 = compassIdx(dx, dy), cand;
+    if (i16 % 2 === 0) cand = [i16];
+    else { var a1 = (i16 + 15) % 16, a2 = (i16 + 1) % 16; cand = a1 % 4 === 2 ? [a1, a2] : [a2, a1]; }   // ССЗ → ЮЗ… the half-wind first
+    cand.push(i16);
+    for (var d = 1; d <= 8; d++) { cand.push((i16 + d) % 16); cand.push((i16 + 16 - d) % 16); }
+    for (var c = 0; c < cand.length; c++) if (!used[COMPASS[cand[c]]]) return COMPASS[cand[c]];
+    return COMPASS[i16];
+  }
   function doMerge(rs, side, ids, out) {
     var us = [];
     ids.forEach(function (id) { var u = unit(rs, id); if (u && u.side === side && mobile(u) && onField(u) && alive(u) && us.indexOf(u) < 0) us.push(u); });
@@ -4287,7 +4509,10 @@
     mem.forEach(function (o) { cx += o.x; });
     var lane = laneOf(cx / Math.max(1, mem.length));
     mem.forEach(function (o) { if (mobile(o)) setWing(rs, o, lane); });
-    if (!rs.groups[side][gid].nameKey) rs.groups[side][gid].nameKey = pickGroupName(rs, side, lane);
+    if (!rs.groups[side][gid].nameKey) {
+      var cy0 = 0; mem.forEach(function (o) { cy0 += o.y; });
+      rs.groups[side][gid].nameKey = rs.cfg.bal ? compassName(rs, side, cx / Math.max(1, mem.length), cy0 / Math.max(1, mem.length)) : pickGroupName(rs, side, lane);
+    }
     var nameKey = rs.groups[side][gid].nameKey;
     rs.stats[side].merges = (rs.stats[side].merges || 0) + 1;
     var before = rs.groups[side][gid].leader;

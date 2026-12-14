@@ -2609,7 +2609,7 @@
     paceMul: 0.6,             // owner «слишком быстро»: the whole battle (movement, fights, charge, clock) runs at this fraction of real time — a slower, readable, deliberate clash instead of a rushed scramble
     keepCentre: true,         // owner: the CENTRAL castle (island 'big') + its two lane towers never fall — they stay on the field all match
     enRoute: true,            // owner «лучники по пути должны стрелять, а не идти мимо»: a unit on a march / ordered to attack a tower first clears any foe blocking its path — a shooter holds in range and shoots, a melee unit peels off to strike — and only then reaches its point
-    elixMul: 3.0,             // «динамичнее» + «чуть быстрее деплоить»: the passive elixir trickle (both sides) runs ×this, so reinforcement cards come ready ~3× faster — more clashes, quicker reinforcements
+    elixMul: 3.6,             // «динамичнее» + «чуть быстрее деплоить»: the passive elixir trickle (both sides) runs ×this, so reinforcement cards come ready ~3× faster — more clashes, quicker reinforcements
     reward: { village: { res: 'gold', n: 3 }, rice: { res: 'elixir', n: 2 }, fort: { res: 'gold', n: 4 }, castle: { res: 'elixir', n: 4 } },   // the one-off bonus a capture drops to the taker (depth: villages pay gold, rice fields + the castle pay elixir)
     playerLevel: 'warlord',   // kept for planMe (reference/tests); the player now drives p1 by hand
     tokens: { start: 3, cap: 6, regenMs: 22000, trailingRegenMs: 14000 },   // the Commands purse; regen is faster when you trail
@@ -2631,7 +2631,13 @@
       shieldGuard: 4,                                            // heavy holds: +4 to its defence roll
       bulletArmor: { horse: 0.5, shield: 0.45, grenadier: 0.65 }, // cavalry takes ½ bullet dmg, heavy ~0.45×, arquebusier 0.65×
       rangeMul: { cannon: 0.82 },                                // «пушки стреляют чуть короче»: cannon reach 760 → ~623 (drops the long, low-odds shots)
-      wave: { horse: 4, shield: 2 },                             // «тяжёлых по 2, конницы по 4»: one deploy card lands this many (both sides; cost scales, capped at the bar)
+      wave: { horse: 6, shield: 3 },
+      caps: { units: 28, type: { horse: 12, shield: 9, foot: 10 } },   // V14 «намного больше лошадей и тяжёлых»: the field holds more riders / heavies
+      speedMul: 1.1,                                             // V14 «скорость на 10% быстрее»: every figure walks ×1.1
+      charge: { r: 160, mul: 1.3 },                              // V14 «атака = натиск»: the last 160 to the target at ×1.3 pace
+      chain: 200,                                                // V14: a figure whose target fell takes the nearest foe within this
+      formation: { gap: 30 },                                    // V14 «строй»: line / square (каре) / wedge (клин) spacing
+      palisade: { cost: 3, max: 3, w: 100, depth: 60, def: 4, vsRider: 3, reach: 620 },   // V14 «частокол»: elixir, per side, width, cover depth, +def, +vs riders                             // «тяжёлых по 2, конницы по 4»: one deploy card lands this many (both sides; cost scales, capped at the bar)
       // «обходы флангов»: a blow into a figure's side +3, into its rear +5 (facing = its march, else toward the enemy edge)
       flank: { side: 3, rear: 5, sideCos: 0.45, rearCos: -0.35 },
       // «заманивание в глубину»: an attacker fighting > line past the middle, deep in the enemy half, is cut off from support: −2
@@ -2639,7 +2645,7 @@
       // «генерал окружён гвардией, его можно бросать в бой»: tap the General, then a point — he rides out with his guard (guard men
       // fall first, each adds guardPow to his defence); he strikes around himself; tap the Ставка to bring him home. Near him own
       // figures fight better (+aura attacking; +denseBonus more when ≥ dense crowd round him). His fall: −fallPts, morale fallFight.
-      general: { guard: 4, guardPow: 1, speed: 30, contact: 20, strikeR: 64, strikePct: 100, strikeHit: 65, strikeMs: 1600,
+      general: { guard: 4, guardPow: 1, speed: 34, escortR: 58, escortType: 'shield', contact: 20, strikeR: 64, strikePct: 100, strikeHit: 65, strikeMs: 1600,
         aura: 2, auraR: 240, dense: 5, denseBonus: 1, fallPts: 17, fallFight: -3, fallShot: -12 }
     },
     // the ladder: three named enemy generals, each only a { tier, flank, gold } the engine + AI already accept (no knob injection)

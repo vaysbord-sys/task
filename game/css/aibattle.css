@@ -208,3 +208,25 @@
 @media (prefers-reduced-motion: reduce) {
   .tr8.aib .aib-lane, .tr8.aib .aib-stop, .tr8.aib .aib-radial:not([hidden]), .tr8.aib .aib-band, .tr8.aib .aib-lane-od > i { transition: none; animation: none; }
 }
+
+/* ---- V14 COMMANDER «на Стоп — строй или частокол»: a column of formation buttons above the STOP control, shown while frozen ---- */
+.tr8.aib .aib-fmenu {
+  position: absolute; right: 8px; bottom: calc(var(--aib-rail) + var(--aib-tray) + 84px); z-index: 46;
+  display: none; flex-direction: column; gap: 6px; align-items: stretch;
+}
+.tr8.aib .aib-fmenu.aib-on { display: flex; animation: aibFmIn .18s ease-out; }
+.tr8.aib .aib-fm {
+  display: flex; align-items: center; gap: 6px; min-width: 96px; height: 40px; padding: 0 10px 0 8px; border: 0; border-radius: 12px; cursor: pointer;
+  color: #fff; font: 800 13px/1 system-ui, sans-serif; text-align: left;
+  background: linear-gradient(180deg, rgba(48,58,92,.96), rgba(28,34,58,.96)); box-shadow: 0 2px 0 rgba(0,0,0,.35), 0 4px 12px rgba(0,0,0,.3), inset 0 0 0 1px rgba(255,255,255,.14);
+  -webkit-tap-highlight-color: transparent;
+}
+.tr8.aib .aib-fm:active { transform: translateY(2px); }
+.tr8.aib .aib-fm-ic { display: inline-flex; width: 22px; height: 22px; color: #ffd86b; }
+.tr8.aib .aib-fm-pal .aib-fm-ic { color: #d9a066; }
+.tr8.aib .aib-fm.aib-arm { background: linear-gradient(180deg, #c98a3c, #8c5a22); }
+@keyframes aibFmIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.tr8.aib.aib-pal-arm .tr-stage { cursor: crosshair; }
+/* the palisades on the field */
+.tr-works9 { position: absolute; inset: 0; pointer-events: none; }
+.tr-work9 { position: absolute; left: 0; top: 0; filter: drop-shadow(0 1px 0 rgba(0,0,0,.25)); }

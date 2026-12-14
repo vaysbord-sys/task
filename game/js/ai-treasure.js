@@ -628,11 +628,14 @@
         rs.units.forEach(function (u) { if (u.side === foe && TR().onField(u) && TR().mobile(u) && dist(u, mine) <= A.defendR) pw += (TR().power(u, true) || 0) * u.hp / TR().hpMax(u.type); });
         if (pw >= (A.defendPw || 1)) { cmd = p.front > (F.homeY || 150) + 120 ? 'retreat' : 'hold'; defendL = true; }
       }
+      // V14 COMMANDER «враг не наступает»: a COMMANDER foe never parks a lane that has melee figures (no hold / bombard stall) —
+      // it presses on («Атаковать») unless it is pulled home to defend or crushed (retreat)
+      if (rs.cfg && rs.cfg.bal && melee >= 1 && (cmd === 'hold' || cmd === 'bombard')) cmd = 'attack';
       if (cmd === 'storm') storming++;
       plans[lane] = { cmd: cmd, r: r, front: p.front, defend: defendL };
     });
     // warlord: hold two flanks and storm the third (a lane that is not clearly stronger stops pushing while another storms)
-    if (level === 'warlord' && storming === 1) ['L', 'C', 'R'].forEach(function (lane) {
+    if (level === 'warlord' && storming === 1 && !(rs.cfg && rs.cfg.bal)) ['L', 'C', 'R'].forEach(function (lane) {
       var pl = plans[lane]; if (pl.cmd === 'attack' && pl.r < A.storm) pl.cmd = 'hold';
     });
     ['L', 'C', 'R'].forEach(function (lane) {
