@@ -14,6 +14,7 @@ const ARMY = ['foot', 'foot', 'foot', 'archer', 'archer', 'horse', 'horse', 'gre
 function rtMatch(seed, general) {
   const gen = general || AIB.generalById('desatnik');
   const rs = TR.create(AIB.cfgFor(gen, ARMY, ARMY, seed == null ? 7 : seed));
+  TR.beginBattle(rs, true);                  // owner deploy phase: auto-place both armies + start the clash (what the UI's «В бой!» does)
   TR.apply(rs, { kind: 'tick', ms: 100 });   // the engine turns on rt + v9 at battle start
   return rs;
 }
@@ -28,7 +29,7 @@ test('AIB knobs are present and sane', () => {
 
 test('cfgFor builds a flank-commanded, hand-deploy player match: p1 NOT held (flank-driven) + hand-deploy + human, p2 on the general tier', () => {
   const cfg = AIB.cfgFor(AIB.generalById('temnik'), ARMY, ARMY, 3);
-  assert.equal(cfg.deployPhase, false, 'no deploy phase — lineups auto-place, straight into battle');
+  assert.equal(cfg.deployPhase, true, 'owner: a manual pre-battle placement phase — the player sets the starting army, then «В бой!»');
   assert.ok(!cfg.hold, 'p1 is NOT held: the lane doctrines drive its figures through flankAction');
   assert.equal(cfg.handDeploy, true, 'p1 reinforces by hand from the deploy tray');
   assert.ok(cfg.elixMul > 1, 'the elixir trickle is sped up for faster deploys');
@@ -134,6 +135,7 @@ test('the comeback band: behind past the threshold speeds Command regen', () => 
 test('deterministic: the same seed yields the same auto-fight outcome', () => {
   const run = (seed) => {
     const r = TR.create(AIB.cfgFor(AIB.generalById('desatnik'), ARMY, ARMY, seed));
+    TR.beginBattle(r, true);                   // owner deploy phase: auto-place both armies, then the clash runs
     for (let g = 0; !r.over && g < 4000; g++) TR.apply(r, { kind: 'tick', ms: 100 });
     return { winner: (r.over && r.over.winner) || null, reason: (r.over && r.over.reason) || null, t: r.t };
   };

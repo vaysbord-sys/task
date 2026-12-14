@@ -1545,6 +1545,7 @@
     ['aib.noCmd', 'No command left', 'Нет приказа'],
     ['aib.free', 'free', 'даром'],
     ['aib.coach', 'Tap Freeze, read the odds, order a lane.', 'Жми Стоп, читай шансы, отдавай приказ на линию.'],
+    ['aib.deploy', 'Set your army on the flanks, then — To battle!', 'Расставь войско по флангам, затем — В бой!'],
     ['aib.cap.village', 'Village taken', 'Деревня взята'],
     ['aib.cap.rice', 'Rice field taken', 'Рисовое поле взято'],
     ['aib.cap.fort', 'Fort taken', 'Форт взят'],

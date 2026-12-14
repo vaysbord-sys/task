@@ -42,7 +42,7 @@
       // NO `hold`: p1 is a flank-commanded side like the foe, so the lane doctrines (push / hold / retreat / attack / bombard)
       // actually drive its figures through flankAction — a held side ignores them. A tap on a figure (u.order) still overrides.
       handDeploy: true,                          // the deploy cards: the player taps a ready card to send a wave (no auto-spawn)
-      deployPhase: false,                        // but NO placement phase — both lineups are auto-placed, straight into battle
+      deployPhase: true,                         // owner «я расставляю войско до боя»: a manual pre-battle placement phase — the player sets the starting army by hand, taps «В бой!», THEN the clash begins
       elixMul: AIB().elixMul > 0 ? AIB().elixMul : 1,  // «динамичнее»: faster elixir trickle → reinforcement cards come ready several times faster
       keepCentre: !!AIB().keepCentre,                  // owner: the central castle is a permanent landmark — captured, never razed
       enRoute: AIB().enRoute !== false                 // owner: a marching / tower-bound unit first clears foes blocking its path, then reaches its point

@@ -6,6 +6,13 @@
  * (.tr-box, position:relative), so they never touch the original top chrome (two generals / scores / clock) nor the
  * deploy tray that sits in the grid row below the field. */
 
+/* owner «я расставляю войско до боя»: during the manual pre-battle deploy phase the command rail / STOP / radial / token pips are
+   inert — the player is placing troops, not commanding lanes. They wake up on «В бой!» (aibBegin removes .aib-deploy). */
+.tr8.aib.aib-deploy .aib-rail,
+.tr8.aib.aib-deploy .aib-stop,
+.tr8.aib.aib-deploy .aib-toks,
+.tr8.aib.aib-deploy .aib-radial { display: none !important; }
+
 /* ---- freeze veil: owner — NO blue camera tint; the figures just freeze. A whisper-faint neutral dim only, so the odds / radial
    read clearly; the pulsing STOP button (below) is the real «time is frozen, tap to resume» cue. ---- */
 .tr8.aib .aib-frost {

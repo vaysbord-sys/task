@@ -4282,6 +4282,7 @@
     }
     renderAll(); renderCmd(); renderFlankField();
     if (S.v9) { renderSpawnMarks9(); v9Coach(); }
+    if (S.aib && S.aib.pendingBegin) aibBegin();                      // owner deploy phase: «В бой!» → the COMMANDER clash now begins
     loopStart();
     idleArm();
   }
@@ -6275,12 +6276,30 @@
   function aibMount() {
     var A = AIBX(); if (!A || !S) return;
     S.aib = { frozen: false, tokens: A.tokenStart(), tokF: 0, think: 0, lane: null, freezeAt: 0, cmd: { L: null, C: null, R: null } };
-    S.clk.match = AIBD().clockMs || 180000;                          // the 3:00 duel clock
+    S.clk.match = AIBD().clockMs || 180000;                          // the 3:00 duel clock (counted only once the clash begins)
     document.documentElement.classList.add('aib-on'); S.root.classList.add('aib');
-    A.openingFlanks().forEach(function (f) { if (!TR().check(S.rs, f)) { TR().apply(S.rs, f); S.aib.cmd[f.lane] = f.cmd; } });
-    try { if (A.toughen) A.toughen(S.rs, AIBD().toughen); } catch (e) { /* castles keep base HP */ }
     aibBuild();
     S.aib.render = aibRender;
+    // owner «я расставляю войско до боя»: during the manual deploy phase the lane rail / STOP / radial are inert (hidden by the
+    // aib-deploy class) and the opening lane orders + castle-toughen + the duel clock all wait for «В бой!» (aibBegin, from startLive)
+    if (S.phase === 'deploy') {
+      S.aib.pendingBegin = true;
+      S.root.classList.add('aib-deploy');
+      aibRender(); renderChip();
+      try { showCoach(T('aib.deploy'), 'aib', '', 5600); } catch (e) { /* coach */ }
+    } else {
+      aibBegin();
+    }
+  }
+  /** owner deploy phase: the clash actually begins — the opening lane doctrines land, the castles toughen, the clock starts, and
+   *  the command rail / STOP wake up. Called from aibMount for a no-deploy match, else from startLive once «В бой!» is pressed. */
+  function aibBegin() {
+    var A = AIBX(); if (!A || !S || !S.aib) return;
+    S.aib.pendingBegin = false;
+    if (S.root) S.root.classList.remove('aib-deploy');
+    S.clk.match = AIBD().clockMs || 180000;
+    A.openingFlanks().forEach(function (f) { if (!TR().check(S.rs, f)) { TR().apply(S.rs, f); S.aib.cmd[f.lane] = f.cmd; } });
+    try { if (A.toughen) A.toughen(S.rs, AIBD().toughen); } catch (e) { /* castles keep base HP */ }
     aibRender(); renderChip();
     try { showCoach(T('aib.coach'), 'aib', '', 5200); } catch (e) { /* coach */ }
   }
