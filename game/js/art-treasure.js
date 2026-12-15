@@ -189,6 +189,17 @@
     return src;
   }
 
+  /** owner «в лучшем бойце — реальный боец»: the cutout a figure of this troop wears on the field (the results' best-fighter
+   *  card shows the SAME picture). o = { type (engine type), army, art (cut name), slot, id, light, rook }; null: a gun */
+  function figSrc(o) {
+    o = o || {}; var t = o.type, cu = cultureOf(o.army);
+    if (t === 'cannon' || t === 'mortar' || t === 'cart') return null;
+    if (o.light) return cut(LIGHT_RIDER[cu] || 'jp-cavalry-shingen');
+    if (t === 'grenadier' || t === 'shield' || t === 'skirmisher') { var rc = (t === 'shield' && o.rook && ROOK[cu]) || rtCut(t, cu); if (rc) return cut(rc); }
+    var ut = t === 'gunner' || t === 'grenadier' || t === 'shield' || t === 'skirmisher' ? 'foot' : t;
+    return unitArt({ type: ut, army: o.army, slot: o.slot, id: o.id, art: o.art && (ut === 'foot' || ut === 'horse') ? 'assets/cut/' + o.art + '.webp' : null });
+  }
+
   /* ------------------------------------------------------------------ shared pieces */
   /* a soft pre-blurred ground shadow: a radial gradient (no filters); the stop colour carries a faint team tint */
   function shadowDef(id, tint, a) {
@@ -1331,7 +1342,7 @@
     if (o.rank > 0 && type !== 'cart' && type !== 'guard') marks += chevrons(32, GY + 11, o.rank, 0.9);
     // owner «короны тем, кто растёт в ранге»: a veteran (rank ≥ 2) wears a small gold crown over the head — bigger at rank 4+;
     // a named hero always wears the big one
-    if ((o.hero || o.rank >= 2) && type !== 'cart' && type !== 'guard' && type !== 'cannon') marks += crownMark(32, (flagBy != null ? flagBy : top) - 6, o.hero ? 1.25 : o.rank >= 4 ? 1.05 : 0.8);
+    if ((o.hero || o.rank >= 2) && type !== 'cart' && type !== 'guard' && type !== 'cannon') marks += crownMark(32, (flagBy != null ? flagBy : top) - 6, o.hero && !o.heroMulti ? 1.25 : o.hero || o.rank >= 4 ? 1.05 : 0.8);
     if (wounded) marks += droplet(type === 'cart' ? 52 : 46, top + 2, 0.95);
     if (o.defend) marks += shieldMark(type === 'cart' ? 12 : 18, top + 2, side, 0.95);
     if (o.gold > 0) marks += coin(type === 'cart' ? (flip ? 14 : 50) : 50, top, 7.4, o.gold);
@@ -2176,7 +2187,7 @@
   }
 
   var api = {
-    VERSION: 3, SIZE: SIZE, PAL: PAL, ISLANDS: ISLANDS, CROP: CROP, NPC_SKIN: NPC_SKIN, RIDER: RIDER, ARCHER: ARCHER, CREW: CREW,
+    VERSION: 3, figSrc: figSrc, SIZE: SIZE, PAL: PAL, ISLANDS: ISLANDS, CROP: CROP, NPC_SKIN: NPC_SKIN, RIDER: RIDER, ARCHER: ARCHER, CREW: CREW,
     // field space
     field: field, island: island, bldFoot: bldFoot, camp: camp, tower: tower, hq: hq, structs: structs, structState: structState, structFoot: structFoot, hqGeneral: hqGeneral, ST_K: ST_K, path: path, rings: rings, aim: aim, reticle: reticle, impact: impact, ball: ball, mortarArc: mortarArc, mortarMuzzle: mortarMuzzle, flag: flag, overlay: overlay,
     // pixel space

@@ -47,7 +47,7 @@
     }
     if (v >= 3 && A.v3) {                            // COMMANDER III / IV: the НАТИСК block replaces bal
       bal = Object.assign({}, A.v3.bal); elix = A.v3.elixMul || elix; pace = A.v3.paceMul != null ? A.v3.paceMul : pace; tough = A.v3.toughen || tough;
-      if (v === 4 && A.v4) { var c0 = bal.caps; bal = Object.assign(bal, A.v4.bal); bal.caps = mergeCaps(c0, A.v4.bal.caps); }
+      if (v === 4 && A.v4) { var c0 = bal.caps; bal = Object.assign(bal, A.v4.bal); bal.caps = mergeCaps(c0, A.v4.bal.caps); tough = A.v4.toughen || tough; }
     }
     return { ver: v, bal: bal, elixMul: elix, paceMul: pace, toughen: tough };
   }
@@ -93,7 +93,10 @@
   }
 
   /** the three opening lane orders (AIB.opening) as flank inputs for the player's side — applied once at mount */
-  function openingFlanks() {
+  function openingFlanks(rs) {
+    var CM = rs && rs.cfg && rs.cfg.bal && rs.cfg.bal.command;
+    // owner «игра про командование»: every lane marches to the forward line and holds it until the player commands
+    if (CM) return LANES.map(function (l) { return { kind: 'flank', side: ME, lane: l, cmd: 'hold', line: CM.line || 400 }; });
     var op = AIB().opening || { L: 'attack', C: 'hold', R: 'attack' };
     return LANES.map(function (l) { return { kind: 'flank', side: ME, lane: l, cmd: op[l] || 'hold' }; });
   }

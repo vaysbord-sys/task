@@ -544,13 +544,15 @@
         var uid = rs.nextUid++, row = { id: s + ':' + r.key, key: r.key, type: r.type, wing: laneOf(r.x), slot: r.key, x: r.x, y: s === 'p2' ? X.FIELD.h - r.y : r.y };
         rs.units.push(dressUnit(rs, mkUnit(rs, row, s, uid)));
       });
-      if (cfg.bal && cfg.bal.heroes) {
+      if (cfg.bal && cfg.bal.heroes && cfg.bal.heroes.multi) nameArmy(rs, s);
+      else if (cfg.bal && cfg.bal.heroes) {
         var hz = rs.units.filter(function (u) { return u.side === s && u.type === 'horse'; });
         var hh = hz.filter(function (u) { return /CL$/.test(u.id); })[0] || hz[0];
         if (hh) { hh.hero = rs.cfg.armies[s]; hh.hp = hpMaxU(rs, hh); }
       }
     });
     if (cfg.bal && cfg.bal.heroes) rs.heroes = { p1: { cdT: 0, deadT: null, casts: 0, auto: true }, p2: { cdT: 0, deadT: null, casts: 0, auto: true } };
+    if (cfg.bal && cfg.bal.heroes && cfg.bal.heroes.multi) SIDES.forEach(function (s) { rs.units.forEach(function (u) { if (u.side === s) heroNote(rs, u); }); });
     // GOLD.on false: a real-time match (cfg.rt, or a deployment that begins one) starts with empty forts; doBegin / the first tick
     // empty them too (a match created without either turns real time there)
     if (rs.rt || (c.deployPhase && cfg.rt !== false)) pauseGold(rs);
@@ -1581,7 +1583,7 @@
     if (bm && bm[u.type] != null) pts = Math.max(1, Math.round(pts * bm[u.type]));
     var BA = by === 'archer' && rs.cfg && rs.cfg.bal && rs.cfg.bal.archer;      // НАТИСК: arrows hit harder
     if (BA && BA.dmgMul) pts = Math.max(1, Math.round(pts * BA.dmgMul));
-    var HT = u.hero && rs.cfg && rs.cfg.bal && rs.cfg.bal.heroes && rs.cfg.bal.heroes.takenMul;   // COMMANDER IV: the hero's armour
+    var HT = u.hero && !u.rook && rs.cfg && rs.cfg.bal && rs.cfg.bal.heroes && rs.cfg.bal.heroes.takenMul;   // COMMANDER IV: the hero's armour
     if (HT) pts = Math.max(1, Math.round(pts * HT));
     var RT9 = u.rook && rs.cfg && rs.cfg.bal && rs.cfg.bal.rook && rs.cfg.bal.rook.takenMul;            // COMMANDER IV: the Rook's armour
     if (RT9) pts = Math.max(1, Math.round(pts * RT9));
@@ -1744,6 +1746,7 @@
       if (ku && ku.side === killer && forestOf(rs, ku.x, ku.y) && !visible(rs, u.side, ku)) rs.stats[killer].ambush++;
     }
     if (killer) bounty(rs, killer, u.type, 1, u.id, out);
+    if (rs.heroes && multiH(rs)) heroNote(rs, u);
     if (u.hero && rs.heroes) heroFell(rs, u, out);
     if (killer && u.type === 'cannon') rs.stats[killer].cannonsWrecked++;
     if (u.type === 'cart') return wreck(rs, u, out);
@@ -1847,6 +1850,7 @@
   function freeSlot(rs, side, type) {
     var used = {};
     rs.units.forEach(function (u) { if (u.side === side) used[u.slot] = 1; });
+    if (rs.heroes && multiH(rs)) { var HS = rs.stats[side].heroes; Object.keys(HS).forEach(function (k) { if (HS[k].named) used[k] = 1; }); }   // a fallen named figure keeps his slot (his name stays his)
     var L = K().SLOTS[type];
     for (var i = 0; i < L.length; i++) if (!used[L[i]]) return L[i];
     var all = ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'N1', 'N2', 'B1', 'B2', 'R1', 'R2', 'R3', 'R4', 'Q'];
@@ -2041,27 +2045,63 @@
   /** НАТИСК: is u a war elephant (bal.elephant: the horse of an army listed in elephant.armies)? */
   function u_eleph(rs, u) { var E = rs.cfg.bal && rs.cfg.bal.elephant; return !!(E && u && u.eleph); }
   // ---------------------------------------------------------------- COMMANDER IV heroes (bal.heroes; rs.heroes null otherwise)
+  /** owner «герои — все, и реальные имена»: the starting army takes its roster names — the officers (Q the centre rider, N1/N2 the
+   *  wing riders, B1/B2 the wing archers, R1/R2 the two Rooks) are heroes; the pawns P1–P8 go to the foot, then the arquebusiers */
+  var NAME_ORDER = [['Q', 'H-CL'], ['N1', 'H-L'], ['N2', 'H-R'], ['B1', 'A-L'], ['B2', 'A-R'], ['R1', 'MK-C']];
+  function nameArmy(rs, s) {
+    var mine = rs.units.filter(function (u) { return u.side === s; }), by = {};
+    mine.forEach(function (u) { by[u.id.slice(s.length + 1)] = u; });
+    NAME_ORDER.forEach(function (p) { var u = by[p[1]]; if (u) { u.named = p[0]; u.hero = rs.cfg.armies[s]; u.heroRole = p[0].charAt(0); } });
+    var r2 = mine.filter(function (u) { return u.type === 'shield' && !u.named; })[0];
+    if (r2) { r2.named = 'R2'; r2.hero = rs.cfg.armies[s]; r2.heroRole = 'R'; }
+    var pawns = mine.filter(function (u) { return u.type === 'foot' && !u.named; }).concat(mine.filter(function (u) { return u.type === 'grenadier' && !u.named; }));
+    pawns.slice(0, 8).forEach(function (u, i) { u.named = 'P' + (i + 1); });
+    mine.forEach(function (u) { if (u.hero) { u.hp = hpMaxU(rs, u); u.heroCd = 0; } });
+  }
+  /** multi heroes: the results' best-fighter card needs the REAL figure behind a stats slot, even after he fell */
+  function heroNote(rs, u) {
+    var h = hero(rs, u.side, u.slot);
+    h.type = u.type; h.art = u.art || null; h.light = !!u.light; h.rook = !!u.rook; h.named = u.named || null;
+  }
+  function multiH(rs) { return !!(rs.cfg.bal && rs.cfg.bal.heroes && rs.cfg.bal.heroes.multi); }
   function heroOf(rs, side) { for (var i = 0; i < rs.units.length; i++) { var u = rs.units[i]; if (u.side === side && u.hero && onField(u) && alive(u)) return u; } return null; }
   /** a hero fights +heroes.power; own figures within aura.r of a living hero +aura.v */
   function heroPow(rs, u) {
     var H = rs.cfg.bal.heroes; if (!H || !u) return 0;
     if (u.hero) return H.power || 0;
-    var h = heroOf(rs, u.side), A = H.aura;
-    return h && A && dist(h, u) <= (A.r || 120) ? (A.v || 0) : 0;
+    var A = H.aura; if (!A) return 0;
+    if (H.multi) { for (var i = 0; i < rs.units.length; i++) { var o = rs.units[i]; if (o.hero && o.side === u.side && o !== u && onField(o) && alive(o) && dist(o, u) <= (A.r || 120)) return A.v || 0; } return 0; }
+    var h = heroOf(rs, u.side);
+    return h && dist(h, u) <= (A.r || 120) ? (A.v || 0) : 0;
   }
-  function heroAbil(rs, side) { var H = rs.cfg.bal.heroes; return (H.abil && H.abil[rs.cfg.armies[side]]) || { kind: 'cleave', r: 70, pct: 70 }; }
+  function heroAbil(rs, side, h) {
+    var H = rs.cfg.bal.heroes, R = H.multi && h && h.heroRole && H.role && H.role[h.heroRole];
+    return R || (H.abil && H.abil[rs.cfg.armies[side]]) || { kind: 'cleave', r: 70, pct: 70 };
+  }
+  /** multi heroes: the ready hero of a side with the most foes in reach (the 'hero' input without an id) */
+  function heroReady(rs, side) {
+    var best = null, bn = 0;
+    rs.units.forEach(function (u) {
+      if (u.side !== side || !u.hero || !onField(u) || !alive(u) || (u.heroCd || 0) > rs.t + 1e-9) return;
+      var n = heroTargets(rs, side, u, heroAbil(rs, side, u), null).length;
+      if (!best || n > bn) { best = u; bn = n; }
+    });
+    return best;
+  }
   function heroWhy(rs, input) {
     if (!rs.heroes) return 'phase';
     if (rs.phase === 'deploy') return 'phase';
     if (input.side !== 'p1' && input.side !== 'p2') return 'input';
     if (input.x != null && !(typeof input.x === 'number' && isFinite(input.x) && typeof input.y === 'number' && isFinite(input.y))) return 'input';
     if (!heroOf(rs, input.side)) return 'unknown';
+    if (multiH(rs)) return heroReady(rs, input.side) ? null : 'cooldown';
     if (rs.heroes[input.side].cdT > rs.t + 1e-9) return 'cooldown';
     return null;
   }
   /** the foes a cast would strike (and the unit direction for a pierce) */
   function heroTargets(rs, side, h, A, aim) {
     var foes = rs.units.filter(function (o) { return o.side !== side && onField(o) && alive(o) && mobile(o); });
+    if (A.kind === 'volley') return foes.filter(function (o) { return dist(o, h) <= (A.r || 260); }).sort(function (a, b) { return dist(a, h) - dist(b, h) || a.uid - b.uid; }).slice(0, A.n || 3);
     if (A.kind !== 'pierce') return foes.filter(function (o) { return dist(o, h) <= (A.r || 70); });
     var tx = aim ? aim.x : null, ty = aim ? aim.y : null;
     if (tx == null) {   // no aim: the nearest foe
@@ -2075,16 +2115,17 @@
     hit.ux = ux; hit.uy = uy; hit.len = len;
     return hit;
   }
-  function heroCast(rs, side, input, out) {
-    var H = rs.cfg.bal.heroes, h = heroOf(rs, side); if (!h) return;
-    var A = heroAbil(rs, side), hits = heroTargets(rs, side, h, A, input && input.x != null ? input : null), from = { x: h.x, y: h.y };
-    rs.heroes[side].cdT = rs.t + (H.cdMs || 25000); rs.heroes[side].casts++;
+  function heroCast(rs, side, input, out, hh) {
+    var H = rs.cfg.bal.heroes, h = hh || (H.multi ? heroReady(rs, side) : heroOf(rs, side)); if (!h) return;
+    var A = heroAbil(rs, side, h), hits = heroTargets(rs, side, h, A, input && input.x != null ? input : null), from = { x: h.x, y: h.y };
+    if (H.multi) h.heroCd = rs.t + (H.cdMs || 25000); else rs.heroes[side].cdT = rs.t + (H.cdMs || 25000);
+    rs.heroes[side].casts++;
     if (A.kind === 'pierce' && hits.ux != null) {   // Тонбокири: the hero dashes along the line and knocks the struck back
       var dl = hits.length ? Math.min(hits.len, dist(hits[hits.length - 1], h) + 30) : hits.len / 2;
       var to = clampDest({ x: h.x + hits.ux * dl, y: h.y + hits.uy * dl });
       if (!forbiddenAt(rs, side, to)) { h.x = to.x; h.y = to.y; h.wing = laneOf(h.x); }
     }
-    ev(rs, out, { t: 'heroCast', side: side, id: h.id, army: h.hero, kind: A.kind, x: from.x, y: from.y, tx: h.x, ty: h.y, r: A.r || A.len || 70, n: hits.length });
+    ev(rs, out, { t: 'heroCast', side: side, id: h.id, army: h.hero, named: h.named || null, kind: A.kind, x: from.x, y: from.y, tx: h.x, ty: h.y, r: A.r || A.len || 70, n: hits.length });
     hits.forEach(function (o) {
       var b = o.hp, d = Math.max(1, Math.round(hpMax(o.type) * (A.pct || 50) / 100));
       o.hp = Math.max(0, o.hp - d);
@@ -2096,12 +2137,25 @@
   }
   function heroFell(rs, u, out) {
     var H = rs.cfg.bal.heroes, foe = other(u.side);
+    if (H.multi) {   // no revive: the fallen officer is gone; his foe scores fallPts
+      rs.stats[foe].heroPts = (rs.stats[foe].heroPts || 0) + (H.fallPts || 4);
+      ev(rs, out, { t: 'heroFall', side: u.side, id: u.id, army: u.hero, named: u.named || null, pts: H.fallPts || 4, reviveT: null });
+      return;
+    }
     rs.heroes[u.side].deadT = rs.t;
     rs.stats[foe].heroPts = (rs.stats[foe].heroPts || 0) + (H.fallPts || 8);
     ev(rs, out, { t: 'heroFall', side: u.side, id: u.id, army: u.hero, pts: H.fallPts || 8, reviveT: rs.t + (H.reviveMs || 35000) });
   }
   function heroStep(rs, out) {
     var H = rs.cfg.bal.heroes;
+    if (H.multi) {   // every living hero casts his role skill on his own cooldown once ≥ aiCastN foes are in reach (uid order)
+      rs.units.slice().forEach(function (u) {
+        if (!u.hero || !onField(u) || !alive(u) || rs.over || (u.heroCd || 0) > rs.t || !(rs.heroes[u.side] || {}).auto) return;
+        var A = heroAbil(rs, u.side, u);
+        if (heroTargets(rs, u.side, u, A, null).length >= (A.kind === 'volley' ? 2 : (H.aiCastN || 3))) heroCast(rs, u.side, null, out, u);
+      });
+      return;
+    }
     SIDES.forEach(function (s) {
       var st = rs.heroes[s];
       if (st.deadT != null && rs.t - st.deadT >= (H.reviveMs || 35000)) {   // the hero rides back in at his Ставка
@@ -2322,7 +2376,7 @@
     var hb = (u.hero || u.eleph || u.rook) ? hpMax(type) : hpMaxU(rs, u);
     var pc = B.meleeDmg && B.meleeDmg[type] != null ? hb * B.meleeDmg[type] / 100 : dmgPts('melee', type) * hb / hpMax(type);
     var sh = B.rout && u.shakenT > (rs.t || 0) ? (B.rout.takenMul || 1) : 1;
-    if (u.hero && B.heroes && B.heroes.takenMul) sh *= B.heroes.takenMul;   // COMMANDER IV: the hero's armour
+    if (u.hero && !u.rook && B.heroes && B.heroes.takenMul) sh *= B.heroes.takenMul;   // COMMANDER IV: the hero's armour
     if (u.rook && B.rook && B.rook.takenMul) sh *= B.rook.takenMul;          // COMMANDER IV: the Rook's armour
     return Math.max(1, Math.round(pc * HIT_MUL * sh));
   }
@@ -2335,7 +2389,7 @@
   function hpMaxU(rs, u) {
     var h = hpMax(u.type), B = rs && rs.cfg && rs.cfg.bal;
     if (!B || !u) return h;
-    if (u.hero && B.heroes) h = Math.round(h * (B.heroes.hpMul || 1));
+    if (u.hero && !u.rook && B.heroes) h = Math.round(h * (B.heroes.hpMul || 1));
     if (u.eleph && B.elephant) h = Math.round(h * (B.elephant.hpMul || 1));
     if (u.rook && B.rook) h = Math.round(h * (B.rook.hpMul || 1));
     return h;
@@ -3420,7 +3474,7 @@
       // is near and the lane's foot line is not yet locked in melee they wait on the lane's wing behind the line; once ≥ pinN of
       // the line are in contact they charge the nearest pinned enemy (never a Rook head on) from the side
       var HM = rs.cfg.bal && rs.cfg.bal.hammer;
-      if (HM && !u.hero && !u.rook && (u.type === 'horse' || (u.type === 'skirmisher' && u.light)) && !(e && dist(u, e) <= K().CONTACT)) {
+      if (HM && !(u.hero && !multiH(rs)) && !u.rook && (u.type === 'horse' || (u.type === 'skirmisher' && u.light)) && !(e && dist(u, e) <= K().CONTACT)) {
         var pinned = null, pd = Infinity, front = -Infinity, nLine = 0, inC = 0, pinN = HM.pinN || 2;
         flankMembers(rs, side, lane).forEach(function (o) {
           if (o === u || !mobile(o) || o.type === 'horse' || o.type === 'archer' || o.type === 'cannon' || o.light || carrying(o)) return;
@@ -3491,10 +3545,13 @@
   /** FLANK.push: the structure an attacking melee figure u pushes on to (null: it stays) — structures in play, its lane fort ours
    *  (held push.ms) or rubble, the lane not out-weighed (flankPower ratio ≥ push.ratio), at least push.min melee figures besides
    *  the garrison, and u is not one of that garrison (the push.keep own melee figures nearest the fort) */
+  /** owner «игра про командование» (bal.command, COMMANDER III/IV): a human side's lanes never progress on their own */
+  function commanded(rs, side) { return !!(rs.cfg.bal && rs.cfg.bal.command && rs.cfg.human && rs.cfg.human.indexOf(side) >= 0); }
   function pushTarget(rs, u, isl) {
     var PS = FK().push, side = u.side;
     if (PS && rs.cfg.bal && rs.cfg.bal.push) PS = Object.assign({}, PS, rs.cfg.bal.push);   // НАТИСК: a lane pushes with fewer figures
     if (!PS || PS.on === false || !structOn(rs) || !isl || !fortOurs(rs, side, isl)) return null;
+    if (commanded(rs, side)) return null;                               // owner «командование»: the player's lane stops at its fort until told to storm
     if (!isl.rubble && rs.t - (isl.ownT || 0) < (PS.ms || 0)) return null;
     var tg = stormStruct(rs, side, laneOfUnit(u));
     if (!tg || !targetLive(rs, side, tg)) return null;
@@ -3595,7 +3652,7 @@
           // falls under abort × the defenders within abortR of its objective (fort / home terrain counted) turns to «Держать»
           // instead of dying piecemeal at the gate
           var ST = F.storm || {};
-          if (ST.abort && f.hornT == null && f.objective && rs.t % 1000 === 0 && !rs.over) {
+          if (ST.abort && f.hornT == null && f.objective && rs.t % 1000 === 0 && !rs.over && !commanded(rs, side)) {   // owner «командование»: the player's storm stands until he changes it
             var op = targetPoint(rs, side, f.objective), own = 0, def = 0, R2 = ST.abortR || 200;
             var pw2 = function (o) { return (power(o, true) || 0) * o.hp / hpMax(o.type); };
             if (op) {
@@ -3625,7 +3682,7 @@
         if (rs.cfg.assist && rs.cfg.assist[side] && rs.t % 1000 === 0 && (f.cmd === 'attack' || f.cmd === 'capture' || f.cmd === 'storm' || f.cmd === 'bombard')) {
           var fp = flankPower(rs, side, lane), H = K().FIELD.h;
           var press = rs.units.some(function (e) { return e.side !== side && onField(e) && mobile(e) && laneOf(e.x) === lane && my(side, e.y) < H / 2; });
-          if (press && fp.foe > 0 && fp.ratio < (A.autoRetreat || 0.55)) setFlank(rs, side, lane, 'retreat', null, 'auto', out);
+          if (press && fp.foe > 0 && fp.ratio < (A.autoRetreat || 0.55) && !commanded(rs, side)) setFlank(rs, side, lane, 'retreat', null, 'auto', out);   // (command mode: only the player retreats his lanes)
         }
       });
     });
@@ -4404,6 +4461,7 @@
     ev(rs, out, { t: 'finale', endT: clockEnd(rs) });
     var FN = rs.cfg.bal.finale;
     if (FN && FN.autoStorm && flankOn(rs)) SIDES.forEach(function (sd) {
+      if (commanded(rs, sd)) return;                                     // owner «командование»: the player's lanes storm only on his command
       WINGS.forEach(function (l) { var f = rs.flank[sd][l]; if (f && baseCmd(f.cmd) !== 'hold' && !rs.over) setFlank(rs, sd, l, 'storm', null, 'auto', out); });
     });
   }

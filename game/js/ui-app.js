@@ -922,7 +922,7 @@
     var byTier = { rookie: 'rekrut', veteran: 'desatnik', warlord: 'temnik' };
     var general = BC.aibattle.generalById(byTier[lvl] || 'desatnik');
     var rs = BC.treasure.create(BC.aibattle.cfgFor(general, o.army, o.rival, o.seed >>> 0, o.ver || (o.v2 ? 2 : 1)));
-    var meta = { kind: 'quick', opponent: lvl, army: o.army, rival: o.rival, humanSide: 'p1', treasure: true, aib: true, autoDep: settings.cmdDeploy !== 'manual', v2: o.ver === 2 || !!o.v2, ver: o.ver || (o.v2 ? 2 : 1), general: general.id, startedAt: Date.now() };
+    var meta = { kind: 'quick', opponent: lvl, army: o.army, rival: o.rival, humanSide: 'p1', treasure: true, aib: true, autoDep: true, v2: o.ver === 2 || !!o.v2, ver: o.ver || (o.v2 ? 2 : 1), general: general.id, startedAt: Date.now() };
     go('aibattle', { rs: rs, meta: meta });
     return rs;
   };

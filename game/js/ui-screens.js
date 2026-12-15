@@ -682,10 +682,7 @@
     var hero = null, hs = st.heroes || {}, best = null;
     Object.keys(hs).forEach(function (slot) { var x = hs[slot]; if (x && x.moment && (!best || (x.kills || 0) > (best.x.kills || 0))) best = { slot: slot, x: x }; });
     if (best) {
-      var nm = best.slot;
-      var hty = (g.heroTypes || {})[best.slot];
-      try { var army = (A().progress.lastSetup || {}).army; var re = BC.data.ROSTER[g.army || army] && BC.data.ROSTER[g.army || army][best.slot]; if (re && hty !== 'grenadier') nm = ui().TX(re.name); } catch (e) { /* roster */ }
-      if (nm === best.slot) nm = hty ? T('tr.unit.' + hty) : T('tr.res.someone');   // never a raw slot id («R3») in the text
+      var nm = heroNm(g, best);
       hero = h('div.res-auto-k.res-tr-hero', { 'data-testid': 'res-tr-hero' }, '⭐ ' + T('tr.res.hero', { name: nm, line: T('tr.moment.' + best.x.moment) }));
     }
     return h('div.res-treasure', { 'data-testid': 'res-treasure' }, scoreTable(g), chips, line2, hero);
@@ -709,14 +706,25 @@
     }
     return h('div.res-treasure.res-tr-live', { 'data-testid': 'res-treasure' }, scoreTable(g), chips, line2, heroLine(g));
   }
+  /** the best fighter's REAL name: his roster name when he carried one (COMMANDER IV names every figure: x.named), a roster
+   *  character only when his troop IS that chess piece (archers stand on R slots, guns on B slots — never the Rook's or the
+   *  Bishop's name), else his troop type; never a raw slot id («R3») */
+  function heroNm(g, best) {
+    var x = best.x || {}, slot = best.slot, hty = x.type || (g.heroTypes || {})[slot], nm = null;
+    var FIT = { horse: /^(N|Q)/, foot: /^P/, archer: /^B/, shield: /^R/ };
+    try {
+      var army = g.army || (A().progress.lastSetup || {}).army, ros = BC.data.ROSTER[army] || {};
+      var key = x.named || (x.type ? null : slot), re = key ? ros[key] : null;
+      if (re && (x.named || (hty !== 'grenadier' && (!FIT[hty] || FIT[hty].test(slot))))) nm = ui().TX(re.name);
+    } catch (e) { /* roster */ }
+    return nm || (hty ? T('tr.unit.' + hty) : T('tr.res.someone'));
+  }
   /** the hero's moment under the results (the best of your squad leaders by kills), or null */
   function heroLine(g) {
     var st = g.stats || {}, hs = st.heroes || {}, best = null;
     Object.keys(hs).forEach(function (slot) { var x = hs[slot]; if (x && x.moment && (!best || (x.kills || 0) > (best.x.kills || 0))) best = { slot: slot, x: x }; });
     if (!best) return null;
-    var nm = best.slot, hty = (g.heroTypes || {})[best.slot];
-    try { var army = (A().progress.lastSetup || {}).army; var re = BC.data.ROSTER[g.army || army] && BC.data.ROSTER[g.army || army][best.slot]; if (re && hty !== 'grenadier') nm = ui().TX(re.name); } catch (e) { /* roster */ }
-    if (nm === best.slot) nm = hty ? T('tr.unit.' + hty) : T('tr.res.someone');
+    var nm = heroNm(g, best);
     return h('div.res-auto-k.res-tr-hero', { 'data-testid': 'res-tr-hero' }, ui().icon('star', 'res-tr-star'), ' ' + T('tr.res.hero', { name: nm, line: T('tr.moment.' + best.x.moment) }));
   }
   /** V8 BASH BATTLE (ADDENDUM 19): the points breakdown — gold home, kills (×2), the enemy General (+10), the total — you : foe,
@@ -995,9 +1003,6 @@
       // V52:speed — the battle screen closes by itself, quick (default) or slow, or waits for a tap (BC.timing tapAuto)
       row(T('set.battleAuto'), ui().seg([{ v: 2, label: T('set.battleAuto.quick') }, { v: 4, label: T('set.battleAuto.slow') }, { v: 0, label: T('set.battleAuto.tapShort') }], S.battleAuto || 0,
         function (v) { S.battleAuto = v; A().saveSettings(); }, 'set-auto'), 'wrap'),
-      // owner: COMMANDER deploys the army itself by default; «Вручную» brings back the hand-by-hand placement
-      row(T('set.cmdDeploy'), ui().seg([{ v: 'auto', label: T('set.cmdDeploy.auto') }, { v: 'manual', label: T('set.cmdDeploy.manual') }], S.cmdDeploy === 'manual' ? 'manual' : 'auto',
-        function (v) { S.cmdDeploy = v; A().saveSettings(); }, 'set-cmd-deploy'), 'wrap'),
       row(T('set.vibration'), onOff(S.vibration, function (v) { S.vibration = v; A().saveSettings(); })),
       row(T('set.language'), ui().langToggle()),
       row(T('set.reducedMotion'), onOff(S.reducedMotion, function (v) { S.reducedMotion = v; A().saveSettings(); })),

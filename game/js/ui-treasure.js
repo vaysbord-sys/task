@@ -202,9 +202,11 @@
     // gunners and grenadiers (ADDENDUM 20: heavy infantry, drawn as a foot figure with its own art, token ×1.1) are infantry figures
     var t = u.type === 'gunner' || u.type === 'grenadier' ? 'foot' : u.light ? 'horse' : u.type;   // COMMANDER IV: a light rider draws as a rider
     var hmx = (u.hero || u.eleph || u.rook) && TR()._ && TR()._.hpMaxU && S && S.rs ? TR()._.hpMaxU(S.rs, u) : hpMax(u.type);
-    var o = { type: t, side: u.side, army: u.army, slot: u.slot, size: Math.round((c.size || UI0.tokenPx[u.type] || 44) * (u.hero ? 1.25 : 1)), hp: u.hp, hpMax: c.hpMax || hmx, gold: u.gold || 0 };
+    var mh = heroMulti();
+    var o = { type: t, side: u.side, army: u.army, slot: u.slot, size: Math.round((c.size || UI0.tokenPx[u.type] || 44) * (u.hero && !mh ? 1.25 : 1)), hp: u.hp, hpMax: c.hpMax || hmx, gold: u.gold || 0 };
     if (u.light) o.light = true;
     if (u.hero) o.hero = true;
+    if (u.hero && mh) { o.heroMulti = true; if (u.named) o.heroName = shortName(rosterName(u.army || armyOf(u.side), u.named)); }   // owner: a hero looks like everyone — crown + his name
     if (u.art && (t === 'foot' || t === 'horse')) o.art = 'assets/cut/' + u.art + '.webp';
     if (u.type === 'gunner') o.crewman = true;                         // UI-FIXES #2: the gunner carries his linstock
     if (u.type === 'grenadier') o.gren = true;                         // owner V10: the grenadier holds a lit grenade (so he is not just a samurai)
@@ -311,8 +313,24 @@
         var x = hs[slot]; if (!x || !(x.kills > 0) || slot === 'K') return;
         // a hero with no roster character of his own (a 3rd/4th archer or rider, a grenadier) shows as his troop type with his
         // own figure — never as the chess class («Ладья») with a stranger's portrait
-        var ty = slotType(rs, sd, slot), ros = ((BC.data && BC.data.ROSTER) || {})[ar[sd]] || {}, own = ros[slot] && ty !== 'grenadier';
+        var ty = slotType(rs, sd, slot), ros = ((BC.data && BC.data.ROSTER) || {})[ar[sd]] || {};
         var u0 = null; (rs.units || []).forEach(function (u) { if (u.side === sd && u.slot === slot) u0 = u; });
+        var MH = rs.cfg && rs.cfg.bal && rs.cfg.bal.heroes && rs.cfg.bal.heroes.multi;
+        if (MH) {
+          // owner «в лучшем бойце — реальный боец и его настоящее имя»: the figure exactly as it stood on the field (its cutout)
+          // and the roster name it carried (named units), else its troop type — never a slot's stranger
+          var f0 = u0 || x, nm = (u0 && u0.named) || x.named || null, fty = f0.type || ty, src = null;
+          try { src = ART() && ART().figSrc ? ART().figSrc({ type: fty, army: ar[sd], art: f0.art, slot: slot, id: u0 ? u0.id : sd + ':' + slot, light: f0.light, rook: f0.rook }) : null; } catch (e) { src = null; }
+          var rn = nm && ros[nm];
+          var pm = { id: sd + '-' + slot, side: sd, army: ar[sd], cls: nm ? clsOfSlot(nm) : clsOfSlot(slot), rid: nm ? ar[sd] + '.' + nm : ar[sd] + '.tr-' + slot, hp: x.routed ? 0 : 1, maxHp: 1, kos: x.kills, blocks: 0, type: fty };
+          if (src) { pm.skin = src; if (rn) pm.name = rn.name; }
+          board.push(pm);
+          return;
+        }
+        // a roster character only when the slot's troop IS that chess piece (the archers' R slots are not the Rooks, the guns' B
+        // slots not the Bishops): otherwise the hero shows as his own figure and troop name
+        var FIT = { horse: /^(N|Q)/, foot: /^P/, archer: /^B/, shield: /^R/ };
+        var own = ros[slot] && ty !== 'grenadier' && (!FIT[ty] || FIT[ty].test(slot)) && (ty !== 'cannon' && ty !== 'gunner');
         var pc = { id: sd + '-' + slot, side: sd, army: ar[sd], cls: clsOfSlot(slot), rid: own ? ar[sd] + '.' + slot : ar[sd] + '.tr-' + slot, hp: x.routed ? 0 : 1, maxHp: 1, kos: x.kills, blocks: 0, type: ty };
         if (!own && u0 && u0.art && u0.type !== 'cannon') pc.skin = u0.art;
         board.push(pc);
@@ -479,7 +497,7 @@
     // 'manual' keeps the hand-by-hand placement; startAiBattle passes meta.autoDep)
     if (S.meta.aib && S.meta.autoDep && rs.phase === 'deploy') {
       var me9 = S;
-      setTimeout(function () { if (S === me9 && S.phase === 'deploy') { depAuto(); finishDeploy(true); } }, 500);
+      setTimeout(function () { if (S === me9 && S.phase === 'deploy') { depAuto(); finishDeploy(true); } }, 150);
     }
     // ADDENDUM 25b: voice commands (js/voice.js) — the mic button on the field; a spoken order goes through act() like a drag
     if (BC.voice && BC.voice.attach) try { BC.voice.attach({ rs: function () { return S && S.rs; }, side: ME, apply: act, toast: toast, lang: lang, root: S.root, box: S.box, stage: S.stage, micHost: S.micSlot, onFlank: onFlank,
@@ -732,9 +750,23 @@
   /** the turn chip (ADDENDUM 18 / 19), replacing the old «1/17»: during the deployment a ring that empties over the 30 s around
       the seconds left; in battle the 5:00 battle clock (mm:ss, red in the last 30 s) over a small «whose turn» line. Built once
       per mode, then only its numbers change (it repaints every tick). */
+  /** owner «герои — все»: COMMANDER IV names every officer (bal.heroes.multi) — no hero card, a crown + a name on the figure */
+  function heroMulti() { var B = S && S.rs && S.rs.cfg && S.rs.cfg.bal; return !!(B && B.heroes && B.heroes.multi); }
+  function armyOf(sd) { return ((S && S.rs && S.rs.cfg.armies) || {})[sd] || 'tokugawa'; }
+  function rosterName(army, key) {
+    var r = (((BC.data && BC.data.ROSTER) || {})[army] || {})[key], n = r && r.name;
+    return n ? (n[lang()] || n.en || '') : '';
+  }
+  /** the label over a hero: the whole name when short, else its longest word (ties: the last — the given name) */
+  function shortName(n) {
+    n = String(n || ''); if (n.length <= 11) return n;
+    var best = ''; n.split(/\s+/).forEach(function (w) { if (w.length >= best.length) best = w; });
+    return best || n;
+  }
   function heroName(sd) { return T('tr.hero.' + ((S.rs.cfg.armies || {})[sd] || 'tokugawa')); }
   function renderHero() {
     if (!S || !S.rs || !S.rs.heroes || !S.shopRow) return;
+    if (heroMulti()) { if (S.heroBtn && S.heroBtn.parentNode) S.heroBtn.parentNode.removeChild(S.heroBtn); return; }
     if (!S.heroBtn) {
       S.heroBtn = h('button.tr-hero', { type: 'button', 'data-testid': 'tr-hero', 'aria-label': T('tr.hero.btn') });
       S.heroBtn.addEventListener('click', function (ev) { ev.stopPropagation(); heroTap(); });
@@ -2064,6 +2096,9 @@
       var key = JSON.stringify(e.o);
       if (key !== d.key) { d.key = key; d.art.innerHTML = svgFor(e); }
       renderHp(d, e);                                                 // ADDENDUM 27 C: the always-on thin HP bar
+      var hn = e.o && e.o.heroName;                                   // owner «герои — все»: the officer's name over his crown
+      if (hn) { if (!d.nm) { d.nm = h('div.tr-u-nm'); d.el.appendChild(d.nm); } if (d.nm.textContent !== hn) d.nm.textContent = hn; }
+      else if (d.nm) { d.nm.parentNode && d.nm.parentNode.removeChild(d.nm); d.nm = null; }
       d.el.classList.toggle('mine', e.side === ME);
       d.el.classList.toggle('sel', !!(e.o && e.o.sel));
       // not in this wing's order: tinted (saturate + brightness) at full opacity — never ghosted
@@ -4962,8 +4997,10 @@
       // НАТИСК: the climax and the morale beats
       case 'finale': banner(T('tr.finale'), 'x2', 2000, T('tr.finaleSub')); sound('banner'); return null;
       // COMMANDER IV: the heroes
-      case 'heroCast': if (e.side !== ME) { banner(T('tr.heroFoe'), 'warn', 1400, heroName(e.side)); sound('dust'); } renderHero(); return null;
-      case 'heroFall': toast(T(e.side === ME ? 'tr.heroFall' : 'tr.heroFoeFall')); renderHero(); return null;
+      case 'heroCast': if (heroMulti()) { if (e.side === ME) sound('dust'); return null; }
+        if (e.side !== ME) { banner(T('tr.heroFoe'), 'warn', 1400, heroName(e.side)); sound('dust'); } renderHero(); return null;
+      case 'heroFall': if (heroMulti()) { var hn9 = e.named ? rosterName(e.army, e.named) : ''; toast(hn9 ? T(e.side === ME ? 'tr.heroFallN' : 'tr.heroFoeFallN', { n: hn9 }) : T('tr.heroFoeFall')); return null; }
+        toast(T(e.side === ME ? 'tr.heroFall' : 'tr.heroFoeFall')); renderHero(); return null;
       case 'heroBack': if (e.side === ME) toast(T('tr.heroBack')); renderHero(); return null;
       case 'x2': if (e.final) { banner(T('tr.x3'), 'x2', 1600, T('tr.x3sub')); sound('banner'); } return null;
       case 'breakthrough':
@@ -6572,10 +6609,10 @@
     S.aib.pendingBegin = false;
     if (S.root) S.root.classList.remove('aib-deploy');
     S.clk.match = AIBD().clockMs || 180000;
-    A.openingFlanks().forEach(function (f) { if (!TR().check(S.rs, f)) { TR().apply(S.rs, f); S.aib.cmd[f.lane] = f.cmd; } });
+    A.openingFlanks(S.rs).forEach(function (f) { if (!TR().check(S.rs, f)) { TR().apply(S.rs, f); S.aib.cmd[f.lane] = f.cmd; } });
     try { if (A.toughen) A.toughen(S.rs, (S.rs.cfg.bal && S.rs.cfg.bal.toughen) || AIBD().toughen); } catch (e) { /* castles keep base HP */ }
     aibRender(); renderChip();
-    try { showCoach(T('aib.coach'), 'aib', '', 5200); } catch (e) { /* coach */ }
+    try { showCoach(T(S.rs.cfg.bal && S.rs.cfg.bal.command ? 'aib.coachCmd' : 'aib.coach'), 'aib', '', 6500); } catch (e) { /* coach */ }
   }
   function aibBuild() {
     // the frozen veil over the field (the odds live on the lane buttons, which bloom while frozen); sits inside the field so it
