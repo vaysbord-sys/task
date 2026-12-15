@@ -1003,6 +1003,9 @@
       // V52:speed — the battle screen closes by itself, quick (default) or slow, or waits for a tap (BC.timing tapAuto)
       row(T('set.battleAuto'), ui().seg([{ v: 2, label: T('set.battleAuto.quick') }, { v: 4, label: T('set.battleAuto.slow') }, { v: 0, label: T('set.battleAuto.tapShort') }], S.battleAuto || 0,
         function (v) { S.battleAuto = v; A().saveSettings(); }, 'set-auto'), 'wrap'),
+      // owner «расстановку делаю вручную, в бою командую»: COMMANDER's starting army is placed by hand; «Авто» places it itself
+      row(T('set.cmdDeploy'), ui().seg([{ v: 'manual', label: T('set.cmdDeploy.manual') }, { v: 'auto', label: T('set.cmdDeploy.auto') }], S.cmdDep === 'auto' ? 'auto' : 'manual',
+        function (v) { S.cmdDep = v; A().saveSettings(); }, 'set-cmd-deploy'), 'wrap'),
       row(T('set.vibration'), onOff(S.vibration, function (v) { S.vibration = v; A().saveSettings(); })),
       row(T('set.language'), ui().langToggle()),
       row(T('set.reducedMotion'), onOff(S.reducedMotion, function (v) { S.reducedMotion = v; A().saveSettings(); })),
