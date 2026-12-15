@@ -1371,7 +1371,7 @@
         var u = unit(rs, f.id);
         if (slots[f.id]) f.to = slots[f.id];             // V9: a merged group's formation slot
         u.order = { kind: 'move', to: f.to }; u.ordered = true; u.clearT = null;
-        if (rs.cfg.cmdOrders) { u.acted = false; u.actT = 0; }   // owner COMMANDER «медленно думают»: a fresh player order clears the fight cooldown so the figure obeys at once (COMMANDER-only; plain V9 keeps the periodMs gate)
+        if (rs.cfg.cmdOrders) { u.acted = false; u.actT = 0; delete u.hpost; }   // owner COMMANDER «медленно думают»: a fresh player order clears the fight cooldown so the figure obeys at once (COMMANDER-only; plain V9 keeps the periodMs gate)
         if (shape && rs.cfg.bal) u.order.form = true;   // НАТИСК: a frozen formation keeps its hold (bal.orderMs spares it)
         if (stay) u.order.stay = true;              // ADDENDUM 27 «займите …»: it holds HOLD.stayMs on arrival
         ev(rs, out, { t: 'order', id: u.id, order: clone(u.order) });
@@ -1385,7 +1385,7 @@
     able.forEach(function (u) {
       var t = normTarget(u, target), T = parseTarget(rs, t);
       u.order = { kind: 'attack', target: t, std: T.kind !== 'unit' }; u.ordered = true; u.clearT = null;
-      if (rs.cfg.cmdOrders) { u.acted = false; u.actT = 0; }   // owner COMMANDER: an attack order also clears the fight cooldown — the figure re-targets at once instead of waiting out periodMs
+      if (rs.cfg.cmdOrders) { u.acted = false; u.actT = 0; delete u.hpost; }   // owner COMMANDER: an attack order also clears the fight cooldown — the figure re-targets at once instead of waiting out periodMs
       if (mobile(u) && !(u.type === 'archer' && T.kind === 'unit')) rs.cmd.push({ id: u.id, target: t });
       ev(rs, out, { t: 'order', id: u.id, order: clone(u.order) });
     });
@@ -3172,6 +3172,7 @@
     f.objective = flankObjective(rs, side, lane, cmd);
     if (cmd === 'help') f.help = helpLane(rs, side, lane); else if (f.help != null) delete f.help;   // (no field unless helping: hashes stay)
     var mem = flankMembers(rs, side, lane);
+    if (commanded(rs, side)) mem.forEach(function (u) { delete u.hpost; });   // a new lane order: «Окопаться» digs in where they stand now
     if (by === 'input') mem.forEach(function (u) {
       if (rs.cfg.cmdOrders && u.ordered) return;   // owner COMMANDER: a lane-rail command moves the lane's untasked troops but LEAVES an individually-dispatched fighter on his personal task
       if (carrying(u) && u.order && (u.order.kind === 'home' || u.order.kind === 'loop')) return;
@@ -3456,6 +3457,9 @@
     var pushT = cmd === 'attack' ? pushTarget(rs, u, isl) : null;
     if (cmd === 'hold' || cmd === 'bombard' || (cmd === 'attack' && fortOurs(rs, side, isl) && !pushT)) {
       post = flankPost(rs, u, f, cmd);
+      // owner «после расстановки войска стоят — первую волну я веду сам»: a commanded side's held figure keeps the spot where it
+      // stands (its deploy cell, the end of its own move, the line a reinforcement reached) instead of re-forming on the lane line
+      if (cmd === 'hold' && commanded(rs, side)) { if (!u.hpost) u.hpost = pt(u.x, u.y); post = u.hpost; }
       if (cmd === 'bombard' && u.type === 'horse') {
         var gun = null;
         rs.units.forEach(function (c) { if (c.side === side && c.type === 'cannon' && onField(c) && laneOfUnit(c) === lane && (!gun || dist(c, u) < dist(gun, u))) gun = c; });
@@ -4104,6 +4108,7 @@
    *  while BOTH of its towers stand (STRUCT.hq.shield; false = the old open Ставка). Once either tower falls it is open. */
   function hqShielded(rs, side) {
     if (!structOn(rs) || !rs.structs[side]) return false;
+    if (rs.cfg && rs.cfg.bal && rs.cfg.bal.hqOpen) return false;          // owner «Ставку можно атаковать в любой момент» (как в Clash Royale)
     var c = rs.structs[side], H = SK().hq || {};
     // COMMANDER IV (cfg.bal.hqShieldMs): the Ставка stays shielded for this long after its FIRST tower falls (a breach no longer
     // opens it at once — a tower at 0:37 put the Ставка down at 0:54 once the troops stopped standing about)

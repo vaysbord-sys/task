@@ -1129,7 +1129,7 @@ html[data-motion="reduced"] .tr8.live .tr-st .tr8-hq-shield .tr8-hq-dome{ animat
 /* selected figure: lift + a light pool under it; group outline in its colour; under the canopy; held; joining a merge */
 .tr8.v9 .tr-u.sel::before{ content:''; position:absolute; left:-18%; right:-18%; bottom:-10%; height:34%; border-radius:50%; pointer-events:none;
   background:radial-gradient(closest-side, rgba(255,246,200,.62), rgba(255,246,200,0)); }
-.tr8.v9 .tr-u.g9 .tr-u-art{ filter:drop-shadow(0 0 1.5px var(--gc, #fff)) drop-shadow(0 0 1.5px var(--gc, #fff)); }
+.tr8.v9 .tr-u.g9.sel .tr-u-art, .tr8.v9 .tr-u.g9.gsel .tr-u-art{ filter:drop-shadow(0 0 1.5px var(--gc, #fff)) drop-shadow(0 0 1.5px var(--gc, #fff)); }
 .tr8.v9 .tr-u.canopy .tr-u-fig{ opacity:.62; }
 .tr8.v9 .tr-u.merge9 .tr-u-fig{ transform:translateY(-3px); }
 .tr8.v9 .tr-u.tg9 .tr-u-art{ filter:brightness(1.35) drop-shadow(0 0 3px #FF6B5B); }

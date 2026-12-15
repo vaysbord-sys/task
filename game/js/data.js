@@ -2662,10 +2662,11 @@
         // fast decisive fights, sharp counters, advance by default. Every knob is COMMANDER-only (rs.cfg.bal).
         hardStop: true,                                            // «3 минуты — жёсткий стоп»: no overtime; the engine itself ends at clockMs
         siegePts: { tower: 20, dmg: 30 },                        // owner «очки и победа — одно»: towers felled + enemy structure HP destroyed count in the points; the points decide at 3:00
-        // owner «игра про командование»: the player's lanes march to the forward line (own y = line, before the forts) and HOLD
-        // there; nothing advances further without a command — «Атаковать» takes the lane fort and stops (no auto push on the
+        // owner «игра про командование»: after the deployment the player's lanes STAND where he placed them (a held figure keeps
+        // its own spot); nothing advances without a command — «Атаковать» takes the lane fort and stops (no auto push on the
         // towers), no auto finale storm for the player's lanes. The AI side keeps its own doctrine.
-        command: { line: 400 },
+        command: { stay: true },
+        hqOpen: true,                                              // owner «ставка может быть атакована в любой момент»: no tower shield on the Ставка
         fortScale: 0.8,                                          // owner «форты на 20 % меньше — больше манёвра»: fort mounds ×0.8, gates / yards pulled in
         tie: 'structHp',                                           // a tie in towers → the bigger share of enemy structure HP removed
         late: { ms: 60000, mul: 2, finalMs: 20000, finalMul: 3 },  // ×2 elixir from 2:00, ×3 from 2:40

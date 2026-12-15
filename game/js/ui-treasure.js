@@ -1668,7 +1668,7 @@
         var ru = G.unit(rs, u.id) || u;
         e.star = mine && u.type !== 'gunner' && starOf9(ru);
         e.g9 = mine && u.type !== 'gunner' && ru.group ? ru.group : null;
-        e.gname = e.star ? grpName9(ru) : null;   // owner V10 (set 5): the group's name, shown once over its General
+        e.gname = e.star || lblHolder9(ru) ? grpName9(ru) : null;   // owner V10 (set 5): the group's name, shown once over its General (owner: kept while any member lives)
         e.canopy = fog && !!forestAt(u.x, u.y);
         e.held = mine && held9(ru);
         e.grp = null; e.hold = null;
@@ -2099,6 +2099,7 @@
       var hn = e.o && e.o.heroName;                                   // owner «герои — все»: the officer's name over his crown
       if (hn) { if (!d.nm) { d.nm = h('div.tr-u-nm'); d.el.appendChild(d.nm); } if (d.nm.textContent !== hn) d.nm.textContent = hn; }
       else if (d.nm) { d.nm.parentNode && d.nm.parentNode.removeChild(d.nm); d.nm = null; }
+      d.el.classList.toggle('has-nm', !!hn);
       d.el.classList.toggle('mine', e.side === ME);
       d.el.classList.toggle('sel', !!(e.o && e.o.sel));
       // not in this wing's order: tinted (saturate + brightness) at full opacity — never ghosted
@@ -5610,6 +5611,14 @@
   /** the group General: u.star from the engine, else the screen's own pick for an engine group (an older engine) */
   function starOf9(u) { return !!(u && (u.star || (u.group && S.star9[u.group] === u.id))); }
   // owner V10 (set 5): the localized name of a unit's merge group («Запад» …), or null
+  /** a group with no living General still shows its name — on its first living member (uid order) */
+  function lblHolder9(u) {
+    if (!u || !u.group || u.side !== ME) return false;
+    var mem = S.rs.units.filter(function (o) { return o.side === ME && o.group === u.group && o.hp > 0 && o.type !== 'gunner'; });
+    if (mem.some(starOf9)) return false;
+    mem.sort(function (a, b) { return a.uid - b.uid; });
+    return mem[0] === u;
+  }
   function grpName9(u) {
     if (!u || !u.group || !S.rs.groups) return null;
     var G = (S.rs.groups[u.side] || {})[u.group];
@@ -6821,7 +6830,8 @@
     S.root.classList.toggle('aib-frozen', on);
     if (on) { S.aib.freezeAt = now(); sound('banner'); haptic(14);
       var hold = (AIBD().freeze || {}).maxHoldMs || 9000;
-      S.aib.freezeT = setTimeout(function () { if (S && S.aib && S.aib.frozen) aibFreeze(false); }, hold);
+      // owner «пауза сохраняется, пока я сам её не сниму»: command mode holds the freeze until the player lifts it
+      if (!(S.rs.cfg.bal && S.rs.cfg.bal.command)) S.aib.freezeT = setTimeout(function () { if (S && S.aib && S.aib.frozen) aibFreeze(false); }, hold);
     } else { if (S.aib.freezeT) clearTimeout(S.aib.freezeT); S.aib.freezeT = 0; S.tickLast = clockNow(); sound('tap'); haptic(8); }
     aibRender();
   }

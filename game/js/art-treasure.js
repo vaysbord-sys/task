@@ -1342,7 +1342,7 @@
     if (o.rank > 0 && type !== 'cart' && type !== 'guard') marks += chevrons(32, GY + 11, o.rank, 0.9);
     // owner «короны тем, кто растёт в ранге»: a veteran (rank ≥ 2) wears a small gold crown over the head — bigger at rank 4+;
     // a named hero always wears the big one
-    if ((o.hero || o.rank >= 2) && type !== 'cart' && type !== 'guard' && type !== 'cannon') marks += crownMark(32, (flagBy != null ? flagBy : top) - 6, o.hero && !o.heroMulti ? 1.25 : o.hero || o.rank >= 4 ? 1.05 : 0.8);
+    if (((o.hero && !o.heroMulti) || o.rank >= 2) && type !== 'cart' && type !== 'guard' && type !== 'cannon') marks += crownMark(32, (flagBy != null ? flagBy : top) - 6, o.hero && !o.heroMulti ? 1.25 : o.hero || o.rank >= 4 ? 1.05 : 0.8);
     if (wounded) marks += droplet(type === 'cart' ? 52 : 46, top + 2, 0.95);
     if (o.defend) marks += shieldMark(type === 'cart' ? 12 : 18, top + 2, side, 0.95);
     if (o.gold > 0) marks += coin(type === 'cart' ? (flip ? 14 : 50) : 50, top, 7.4, o.gold);

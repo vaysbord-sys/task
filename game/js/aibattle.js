@@ -70,7 +70,7 @@
       handDeploy: true,                          // the deploy cards: the player taps a ready card to send a wave (no auto-spawn)
       deployPhase: true,                         // owner «я расставляю войско до боя»: a manual pre-battle placement phase — the player sets the starting army by hand, taps «В бой!», THEN the clash begins
       elixMul: MD.elixMul,  // «динамичнее»: faster elixir trickle → reinforcement cards come ready several times faster
-      keepCentre: !!AIB().keepCentre,                  // owner: the central castle is a permanent landmark — captured, never razed
+      keepCentre: !!AIB().keepCentre && !(bal && bal.command),   // owner «замки разрушаемые» (command mode): the forts can be razed (else the central castle is a permanent landmark)
       enRoute: AIB().enRoute !== false,                // owner: a tower-bound unit first clears foes blocking its path, then reaches its point
       spells: false,                                   // owner V12: spells/special forces removed from COMMANDER — no bottom spell tray
       noForest: true, noAreas: true,                   // owner V12: no hiding forest; owner: no rice fields / villages either — plain ground
@@ -95,8 +95,9 @@
   /** the three opening lane orders (AIB.opening) as flank inputs for the player's side — applied once at mount */
   function openingFlanks(rs) {
     var CM = rs && rs.cfg && rs.cfg.bal && rs.cfg.bal.command;
-    // owner «игра про командование»: every lane marches to the forward line and holds it until the player commands
-    if (CM) return LANES.map(function (l) { return { kind: 'flank', side: ME, lane: l, cmd: 'hold', line: CM.line || 400 }; });
+    // owner «игра про командование»: after the deployment every lane STANDS where the player placed it; the first wave goes only
+    // on his command (reinforcements still march to their lane's front)
+    if (CM) return LANES.map(function (l) { return { kind: 'flank', side: ME, lane: l, cmd: 'hold' }; });   // they stand where you placed them
     var op = AIB().opening || { L: 'attack', C: 'hold', R: 'attack' };
     return LANES.map(function (l) { return { kind: 'flank', side: ME, lane: l, cmd: op[l] || 'hold' }; });
   }

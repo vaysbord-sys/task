@@ -254,7 +254,9 @@
 .tr8.aib .tr-blast9 .tr8-blast-ring2 { display: none; }
 
 /* owner «герои — все, как все»: the officer's name over his crown (COMMANDER IV) — small, outlined, never caught by taps */
-.tr8 .tr-u-nm { position: absolute; left: 50%; bottom: 100%; transform: translate(-50%, 2px); white-space: nowrap; pointer-events: none;
+.tr8 .tr-u-nm { position: absolute; left: 50%; top: 96%; transform: translateX(-50%); white-space: nowrap; pointer-events: none;
   font: 700 9px/1 system-ui, sans-serif; color: #FFF5D6; letter-spacing: .01em; padding: 1px 4px; border-radius: 6px;
   background: rgba(20, 14, 6, .55); text-shadow: 0 1px 1px rgba(0,0,0,.8); z-index: 2; }
 .tr8 .tr-u[data-side="p2"] .tr-u-nm { color: #FFD9D2; }
+/* a hero who also carries his group's name: the group banner sits under his own name */
+.tr8 .tr-u.has-nm .tr-grp9-label { top: calc(104% + 12px); }

@@ -1554,7 +1554,7 @@
     ['aib.noCmd', 'No command left', 'Нет приказа'],
     ['aib.free', 'free', 'даром'],
     ['aib.coach', 'Tap Freeze, read the odds, order a lane.', 'Жми Стоп, читай шансы, отдавай приказ на линию.'],
-    ['aib.coachCmd', 'Your lanes hold the front line. They move only on your order: Attack takes the fort, Storm goes for the towers.', 'Фланги стоят на передовой и двинутся только по твоему приказу: «Атака» берёт форт, «Штурм» идёт на башни.'],
+    ['aib.coachCmd', 'Your army stands where you placed it. Lead the first wave: tap a lane order or move a figure. Reinforcements march to the front themselves.', 'Войско стоит, где ты его поставил. Первую волну веди сам: приказ флангу или тап по бойцу. Подкрепления сами идут на передовую.'],
     ['aib.deploy', 'Set your army on the flanks, then — To battle!', 'Расставь войско по флангам, затем — В бой!'],
     ['aib.spell.aim', '{s}: tap a point on the field', '{s}: укажи точку на поле'],
     ['aib.spell.noElix', 'Not enough elixir', 'Мало эликсира'],
