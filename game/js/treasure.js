@@ -527,7 +527,9 @@
     rs.v9 = cfg.v9 !== undefined ? !!cfg.v9 : !!(X.V9 && X.V9.on);
     if (rs.v9 && X.V9) v9Init(rs, cfg);
     SIDES.forEach(function (s) {
-      BC.data.treasureLineup(s).forEach(function (row) { rs.units.push(dressUnit(rs, mkUnit(rs, row, s, rs.nextUid++))); });
+      // V91 owner «фигур слишком много»: bal.cut lists lineup keys left out of the starting army (COMMANDER IV only)
+      var CUT = (cfg.bal && cfg.bal.cut) || [];
+      BC.data.treasureLineup(s).forEach(function (row) { if (CUT.indexOf(row.key) < 0) rs.units.push(dressUnit(rs, mkUnit(rs, row, s, rs.nextUid++))); });
       // COMMANDER II «фигур в 1,5 раза больше»: cfg.bal.extra adds this many figures per type to the starting army, each a copy of
       // that type's lineup row shifted half a cell (the deployment phase puts them in the hand anyway)
       var EX = cfg.bal && cfg.bal.extra;

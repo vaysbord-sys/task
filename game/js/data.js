@@ -2756,8 +2756,11 @@
         score: { kill: 0.5, fortTick: { everyMs: 10000, small: 1, big: 2 } },   // «очки за удержание»: a held fort pays every 10 s; a kill counts ½
         aiSiege: { siege: 1.1, late: 0.9, lateMs: 70000 },     // the AI's siege bar for the gentler fights (base 1.3 / 1) + a late window on the 3:00 clock
         hqArmor: [1, 0.6, 0.35],                                 // the always-open Ставка takes ×0.35 while both its towers stand, ×0.6 with one, ×1 with none
-        extra: { foot: 1, horse: 2, shield: 1 },                 // lineup foot 5 → 6, horse 3 → 5 (one becomes the hero), shield 1 → 2 (the two Rooks)
-        rows: [{ key: 'LC1', type: 'skirmisher', x: 100, y: 40 }, { key: 'LC2', type: 'skirmisher', x: 300, y: 40 }, { key: 'LC3', type: 'skirmisher', x: 500, y: 40 }],
+        // V91 owner «фигур слишком много, занимают всё поле»: the start army 26 → 16 per side (2 guns + 2 crews + 12 mobile):
+        // foot 3, arquebusier 1, archer 2, horse 3 (Q N1 N2), shield 1 (R1), light rider 1
+        extra: {},
+        cut: ['F-CL', 'F-CR', 'A-CL', 'A-C2', 'GR-L'],
+        rows: [{ key: 'LC2', type: 'skirmisher', x: 300, y: 40 }],
         lightMounted: true,                                      // the light riders (skirmisher) are drawn mounted
         // V89 judge «каша»: the reinforcement caps (the 23-figure starting army is placed regardless; it only gates new waves)
         caps: { units: 20, type: { horse: 7, skirmisher: 3, shield: 4, foot: 7, archer: 5, grenadier: 2 } },
