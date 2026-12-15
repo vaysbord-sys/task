@@ -451,7 +451,10 @@
     if (row.type === 'cart') u.passengers = row.passengers ? row.passengers.slice() : null;
     if (row.type === 'horse') u.mount = row.mount || null;
     // COMMANDER IV: the horses of an army listed in bal.elephant.armies are war elephants (HP × elephant.hpMul, slower, trample)
-    if (row.type === 'shield' && rs.cfg.bal && rs.cfg.bal.rook) { u.rook = true; u.hp = hpMaxU(rs, u); }   // COMMANDER IV: the Rook tank
+    // COMMANDER IV: the Rook tank. bal.rook.rowsOnly (judge V89): only the starting R1/R2 rows are Rooks — a reinforcement shield
+    // wave is a plain heavy (6 spawned tanks a side took 28 % of all kills)
+    var RK = rs.cfg.bal && rs.cfg.bal.rook;
+    if (row.type === 'shield' && RK && !(RK.rowsOnly && row.spawned)) { u.rook = true; u.hp = hpMaxU(rs, u); }
     var EL = rs.cfg.bal && rs.cfg.bal.elephant;
     if (EL && row.type === 'horse' && (EL.armies || []).indexOf(u.army) >= 0) { u.eleph = true; u.hp = hpMaxU(rs, u); }
     return u;
@@ -836,7 +839,7 @@
   /** this turn's move budget: MOVE[type]; the side that moves first walks FIRST_MOVE × that in round 1 (tempo balance) */
   function moveBudget(rs, u) {
     var X = K(), m = X.MOVE[u.type] || 0;
-    if (rs.rt) return (X.SPEED[u.type] || 0) * TM().stepMs / 1000 * (rs.cfg && rs.cfg.bal && rs.cfg.bal.speedMul || 1) * (u.eleph && rs.cfg.bal.elephant ? rs.cfg.bal.elephant.speedMul || 1 : 1) * (u.rook && rs.cfg.bal.rook ? rs.cfg.bal.rook.speedMul || 1 : 1);   // ADDENDUM 22: one fixed step of travel (V14 COMMANDER: ×bal.speedMul)
+    if (rs.rt) return spd(rs, u.type) * TM().stepMs / 1000 * (rs.cfg && rs.cfg.bal && rs.cfg.bal.speedMul || 1) * (u.eleph && rs.cfg.bal.elephant ? rs.cfg.bal.elephant.speedMul || 1 : 1) * (u.rook && rs.cfg.bal.rook ? rs.cfg.bal.rook.speedMul || 1 : 1);   // ADDENDUM 22: one fixed step of travel (V14 COMMANDER: ×bal.speedMul)
     if (rs.round === 1 && u.side === 'p1' && X.TURNS.firstMove != null) m = Math.round(m * X.TURNS.firstMove);
     return m;
   }
@@ -847,13 +850,16 @@
   /** НАТИСК climax (cfg.bal.late { ms, mul, finalMs, finalMul }): ×mul in the last ms, ×finalMul in the last finalMs */
   function lateMulOf(rs, BL) {
     var e = clockEnd(rs), t = rs.t || 0;
-    if (BL.finalMs > 0 && t > e - BL.finalMs) return BL.finalMul || BL.mul || 1;
-    return BL.ms > 0 && t > e - BL.ms ? BL.mul || 1 : 1;
+    // V89: the windows scale with the pace like the clock end (at IV's pace 0.7 the ×2 still comes at a real 2:00, not 1:34)
+    if (BL.finalMs > 0 && t > e - lateMs(rs, BL.finalMs)) return BL.finalMul || BL.mul || 1;
+    return BL.ms > 0 && t > e - lateMs(rs, BL.ms) ? BL.mul || 1 : 1;
   }
+  /** a type's walk in field u/s: TREASURE_V8.SPEED, or the COMMANDER IV override (cfg.bal.speed — V89: light vs heavy riders) */
+  function spd(rs, t) { var B = rs && rs.cfg && rs.cfg.bal; return B && B.speed && B.speed[t] != null ? B.speed[t] : (K().SPEED[t] || 0); }
   function clockEnd(rs) { var b = rs && rs.cfg && rs.cfg.bal; return (b && b.clockMs) || TM().clockMs; }
   function lateMs(rs, ms) { var b = rs && rs.cfg && rs.cfg.bal; return b && b.lateK ? ms * b.lateK : ms; }
   /** ADDENDUM 22: the travel a unit covers in the preview window (reach / preview / targetsFor "reachable") */
-  function previewBudget(rs, u) { return (K().SPEED[u.type] || 0) * TM().previewMs / 1000; }
+  function previewBudget(rs, u) { return spd(rs, u.type) * TM().previewMs / 1000; }
   /** seconds of travel for a path length L (real time) */
   function secsFor(u, L) { var v = K().SPEED[u.type] || 0; return L <= 0 ? 0 : v > 0 ? Math.round(L / v * 10) / 10 : Infinity; }
   /** has weapon w reloaded? (turns: rounds since its last shot; real time: ms since it) */
@@ -2122,6 +2128,9 @@
     rs.heroes[side].casts++;
     if (A.kind === 'pierce' && hits.ux != null) {   // Тонбокири: the hero dashes along the line and knocks the struck back
       var dl = hits.length ? Math.min(hits.len, dist(hits[hits.length - 1], h) + 30) : hits.len / 2;
+      // V89 (heroes.dashLeash): a hero whose lane holds / falls back dashes at most this far (no lone ride into three foes)
+      var fl9 = H.dashLeash && rs.flank && rs.flank[side] && rs.flank[side][laneOfUnit(h)];
+      if (fl9 && (fl9.cmd === 'hold' || fl9.cmd === 'retreat')) dl = Math.min(dl, H.dashLeash);
       var to = clampDest({ x: h.x + hits.ux * dl, y: h.y + hits.uy * dl });
       if (!forbiddenAt(rs, side, to)) { h.x = to.x; h.y = to.y; h.wing = laneOf(h.x); }
     }
@@ -2150,7 +2159,11 @@
     var H = rs.cfg.bal.heroes;
     if (H.multi) {   // every living hero casts his role skill on his own cooldown once ≥ aiCastN foes are in reach (uid order)
       rs.units.slice().forEach(function (u) {
-        if (!u.hero || !onField(u) || !alive(u) || rs.over || (u.heroCd || 0) > rs.t || !(rs.heroes[u.side] || {}).auto) return;
+        if (!u.hero || !onField(u) || !alive(u) || rs.over) return;
+        // V89 judge «герои доживают до развязки» (heroes.flee): a badly hurt officer falls back to his Ставка, heals, and returns
+        // to his lane's front — no cast while he heals
+        if (H.flee && heroFlee(rs, u, H.flee, out)) return;
+        if ((u.heroCd || 0) > rs.t || !(rs.heroes[u.side] || {}).auto) return;
         var A = heroAbil(rs, u.side, u);
         if (heroTargets(rs, u.side, u, A, null).length >= (A.kind === 'volley' ? 2 : (H.aiCastN || 3))) heroCast(rs, u.side, null, out, u);
       });
@@ -2187,6 +2200,25 @@
       if (st.cdT > rs.t || !st.auto) return;
       if (heroTargets(rs, s, h, heroAbil(rs, s), null).length >= (H.aiCastN || 3)) heroCast(rs, s, null, out);
     });
+  }
+  /** V89 (heroes.flee { frac, healPerS, backFrac }): one multi-hero's fall-back-and-heal; true while he is healing */
+  function heroFlee(rs, h, F, out) {
+    var s = h.side, hq = rs.structs && rs.structs[s] && rs.structs[s].hq;
+    if (!hq || hq.down) return false;
+    var mx = hpMaxU(rs, h), home = clampDest({ x: hq.x + (((h.uid || 0) % 3) - 1) * 50, y: hq.y + (s === 'p1' ? 60 : -60) });
+    if (!h.heal && h.hp < mx * (F.frac || 0.35)) {
+      h.heal = true; delete h.hpost; h.order = { kind: 'move', to: home, recoil: true };
+      ev(rs, out, { t: 'heroHeal', side: s, id: h.id, named: h.named || null });
+    }
+    if (!h.heal) return false;
+    if (dist(h, home) <= 90) h.hp = Math.min(mx, h.hp + mx * (F.healPerS || 3) / 100 * TM().stepMs / 1000);
+    else if (!(h.order && h.order.recoil)) h.order = { kind: 'move', to: home, recoil: true };
+    if (h.hp >= mx * (F.backFrac || 0.8)) {
+      h.heal = false; delete h.hpost;
+      h.order = rs.cfg.bal.rally ? { kind: 'move', to: pushOut(rs, s, clampDest(pt(h.x, my(s, Math.round(laneFront(rs, s, laneOf(h.x)) - 40))))), amove: true } : null;
+      return false;
+    }
+    return true;
   }
   /** НАТИСК: a spearman is BRACED when it has not moved for bal.bracedMs or stands in a frozen formation (its order.form) */
   function braced(rs, u) {
@@ -4119,6 +4151,14 @@
     }
     return H.shield !== false && !c.hq.down && !!c.L && !!c.R && !c.L.down && !c.R.down;
   }
+  /** COMMANDER (judge V89, bal.hqArmor [none, one, both towers up]): the always-open Ставка is an armoured king — it takes
+   *  ×0.35 damage while both of its towers stand, ×0.6 with one, ×1 with none («снеси башню — Ставка слабеет») */
+  function hqArmorMul(rs, S) {
+    var HA = rs.cfg && rs.cfg.bal && rs.cfg.bal.hqArmor;
+    if (!HA || !S || S.kind !== 'hq' || !rs.structs || !rs.structs[S.side]) return 1;
+    var c = rs.structs[S.side], up = (c.L && !c.L.down ? 1 : 0) + (c.R && !c.R.down ? 1 : 0);
+    return HA[up] != null ? HA[up] : 1;
+  }
   /** the structure a lane storms on the enemy side: its tower (the centre: the Ставка; a fallen tower: the Ставка). While the
    *  Ставка is shielded (both towers up) the centre goes for a tower instead: the weaker one (lower HP), ties the one nearer
    *  `from` (a unit / the flank's centroid; none: the left one) */
@@ -4158,7 +4198,7 @@
     if (S.kind === 'hq' && hqShielded(rs, S.side)) { shieldSeen(rs, S, att, out); return; }
     var SB = rs.cfg.bal, sm = 1;
     if (SB && SB.structMul) sm *= SB.structMul;
-    if (SB && SB.finale && SB.finale.structMul && (rs.t || 0) > clockEnd(rs) - (SB.finale.lastMs || 30000)) sm *= SB.finale.structMul;
+    if (SB && SB.finale && SB.finale.structMul && (rs.t || 0) > clockEnd(rs) - lateMs(rs, SB.finale.lastMs || 30000)) sm *= SB.finale.structMul;
     if (SB && SB.fight && SB.fight.periodMs) att.actT = rs.t + SB.fight.periodMs;
     structHit(rs, S, att.side, att.id, 'melee', structDmg(att) * sm, out);
   }
@@ -4173,6 +4213,7 @@
   function structHit(rs, S, bySide, byId, weapon, dmg, out) {
     if (S.down || rs.over) return;
     if (S.kind === 'hq' && hqShielded(rs, S.side)) return;            // «башни прикрывают Ставку»: no damage while both stand
+    dmg *= hqArmorMul(rs, S);                                          // COMMANDER: the armoured Ставка (bal.hqArmor)
     var b = S.hp, st = rs.stats[bySide];
     S.hp = Math.max(0, S.hp - Math.max(1, Math.round(dmg)));
     var took = b - S.hp;
@@ -4188,7 +4229,8 @@
       if (rs.ot) finish(rs, bySide, 'otTower', out);                  // overtime: sudden death on the first structure
       // the first tower of a side down: its Ставка loses the cover (event { t:'hqOpen', id, side, lane, bySide }; «Ставка открыта!»)
       var hq0 = rs.structs[S.side].hq, mate = rs.structs[S.side][S.lane === 'L' ? 'R' : 'L'];
-      if (!rs.over && !hq0.down && mate && !mate.down && (SK().hq || {}).shield !== false) ev(rs, out, { t: 'hqOpen', id: hq0.id, side: S.side, lane: S.lane, bySide: bySide });
+      if (!rs.over && !hq0.down && rs.cfg.bal && rs.cfg.bal.hqArmor) ev(rs, out, { t: 'hqArmor', id: hq0.id, side: S.side, lane: S.lane, bySide: bySide, mul: hqArmorMul(rs, hq0) });
+      else if (!rs.over && !hq0.down && mate && !mate.down && (SK().hq || {}).shield !== false) ev(rs, out, { t: 'hqOpen', id: hq0.id, side: S.side, lane: S.lane, bySide: bySide });
     } else {
       st.hq = 1;
       ev(rs, out, { t: 'hqDown', id: S.id, side: S.side, by: byId || null, bySide: bySide });
@@ -4430,7 +4472,9 @@
    *  killed (stats.kills), 1 if it felled the enemy General; total = the points of ADDENDUM 19 (SCORE weights) */
   function score(rs, side) {
     var S = K().SCORE || { gold: 1, kill: 2, general: 10 }, st = rs.stats[side];
-    var pts = { gold: rs.banked[side] * S.gold, kills: st.kills * S.kill, general: st.general ? S.general : 0, fort: 0 }, nf = 0;
+    var KS = rs.cfg && rs.cfg.bal && rs.cfg.bal.score;                  // V89 COMMANDER IV: a kill counts KS.kill (½)
+    var pts = { gold: rs.banked[side] * S.gold, kills: KS && KS.kill != null ? Math.round(st.kills * S.kill * KS.kill) : st.kills * S.kill, general: st.general ? S.general : 0, fort: 0 }, nf = 0;
+    if (st.holdPts) pts.hold = Math.round(st.holdPts);                  // V89: the forts held over the match (fortTick)
     // design21 §3 SCORE.fort (real time): points for every standing fort the side holds (at the whistle = when time is up)
     var SF = S.fort;
     if (rs.rt && SF) rs.islands.forEach(function (isl) {
@@ -4447,7 +4491,7 @@
     // the share of the enemy structures' HP destroyed), so the side that wins at the gong is the side the score shows ahead
     var SP = rs.cfg && rs.cfg.bal && rs.cfg.bal.siegePts;
     if (SP && structOn(rs)) pts.siege = towersFelled(rs, side) * (SP.tower || 0) + Math.round(structDmgFrac(rs, side) * (SP.dmg || 0));
-    var res = { gold: rs.banked[side], kills: st.kills, general: st.general ? 1 : 0, forts: nf, total: pts.gold + pts.kills + pts.general + pts.fort + (pts.razed || 0) + (pts.genLost || 0) + (pts.hero || 0) + (pts.siege || 0), points: pts };
+    var res = { gold: rs.banked[side], kills: st.kills, general: st.general ? 1 : 0, forts: nf, total: pts.gold + pts.kills + pts.general + pts.fort + (pts.razed || 0) + (pts.genLost || 0) + (pts.hero || 0) + (pts.siege || 0) + (pts.hold || 0), points: pts };
     // ADDENDUM 27 STAGE B (real time): towers = enemy towers this side destroyed, hq = it destroyed the enemy Ставка (they decide
     // before the points; the total stays gold + kills + General + forts)
     if (structOn(rs)) { res.towers = towersFelled(rs, side); res.hq = !!rs.structs[other(side)].hq.down; }
@@ -4654,6 +4698,8 @@
   function incomeParts(rs, side) {
     var I = (V9K() || {}).income || {}, B = I.base || {}, m = incomeMul(rs), P = { base: mkRes(), area: mkRes(), fort: mkRes() };
     P.base.elixir = ((K().ELIXIR || {}).perSec || 0) * m * ((rs.cfg && rs.cfg.elixMul) || 1);   // AI BATTLE scales the trickle (cfg.elixMul) for faster deploys
+    var AE = rs.cfg && rs.cfg.bal && rs.cfg.bal.aiElix;                // V89 COMMANDER IV: the general's rung scales the foe's trickle
+    if (AE && AE[side] > 0) P.base.elixir *= AE[side];
     P.base.gold = (B.gold || 0) * m;
     (rs.areas || []).forEach(function (a) {
       if (a.owner !== side) return;
@@ -4695,6 +4741,15 @@
     });
     groupStep(rs, out);
     autoSpawns(rs, out);
+    // V89 balance judge «очки за удержание» (cfg.bal.score.fortTick): every everyMs a held, standing fort pays its holder
+    var FT = rs.cfg.bal && rs.cfg.bal.score && rs.cfg.bal.score.fortTick;
+    if (FT && FT.everyMs > 0 && rs.t > 0 && rs.t % FT.everyMs === 0 && !rs.over) rs.islands.forEach(function (i) {
+      if ((i.owner !== 'p1' && i.owner !== 'p2') || i.rubble) return;
+      var n = i.id === 'big' ? FT.big || 0 : FT.small || 0, st = rs.stats[i.owner];
+      if (!n) return;
+      st.holdPts = (st.holdPts || 0) + n;
+      ev(rs, out, { t: 'fortTick', id: i.id, side: i.owner, n: n, x: i.x, y: i.y });
+    });
     if (rs.t % 1000 === 0) SIDES.forEach(function (s) {
       var g = rs.inc[s];
       ev(rs, out, { t: 'income', side: s, elixir: r3(g.elixir), gold: r3(g.gold), res: resOut(rs, s), rate: incomeRate(rs, s) });
@@ -4855,7 +4910,7 @@
     var mk = function (at) {
       var uid = rs.nextUid++;
       var u = dressUnit(rs, mkUnit(rs, { id: side + ':' + LETTER[type] + uid, type: type, wing: lane, slot: freeSlot(rs, side, type), x: at.x, y: at.y,
-        hp: hpMax(type), spawnRound: rs.round }, side, uid));
+        hp: hpMax(type), spawnRound: rs.round, spawned: true }, side, uid));
       u.group = gid;
       rs.units.push(u);
       hero(rs, side, u.slot).routed = false;

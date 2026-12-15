@@ -618,12 +618,15 @@
       // flank home («Отступить» from far, «Держать» at the home line) unless it is storming.
       var SG = TR().structOn && TR().structOn(rs) ? TR().laneStruct(rs, foe, lane) : null;
       if (SG && A.siege) {
-        var lateS = !!rs.ot || t >= K().TIME.clockMs - (A.siegeLateMs || 0), noStorm = level === 'rookie' && t < (A.rookieNoStormMs || 0);
+        // V89 COMMANDER IV (cfg.bal.aiSiege { siege, late, lateMs }): the siege thresholds of the slower, gentler IV fights and a
+        // late window on the match's own (paced) clock — TIME.clockMs is the 5:00 clock, so a 3:00 match never reached it
+        var AS9 = rs.cfg && rs.cfg.bal && rs.cfg.bal.aiSiege;
+        var lateS = !!rs.ot || (AS9 ? t >= clockEnd(rs) - lateOf(rs, AS9.lateMs || 60000) : t >= K().TIME.clockMs - (A.siegeLateMs || 0)), noStorm = level === 'rookie' && t < (A.rookieNoStormMs || 0);
         var behindT = TR().towersFelled(rs, side) < TR().towersFelled(rs, foe);
         // (owner pass, ai.siegeMin: a structure is stormed by at least this many melee figures of the lane — no 3-man charges
         // into the tower guns at 0:20)
         var smin = Math.max(1, A.siegeMin || 1);
-        if (cmd !== 'retreat' && ours && melee >= smin && !noStorm && sr >= (lateS || behindT ? A.siegeLate : A.siege)) cmd = 'storm';
+        if (cmd !== 'retreat' && ours && melee >= smin && !noStorm && sr >= (lateS || behindT ? (AS9 ? AS9.late : A.siegeLate) : (AS9 ? AS9.siege : A.siege))) cmd = 'storm';
         // merge pass (ai.siegeAny): a flank that clearly out-weighs everything the enemy has in its lane storms on through the
         // lane fort to the tower even before the fort is ours (the flank-only player's way to turn a won lane into a tower)
         else if (A.siegeAny && cmd !== 'retreat' && !ours && melee >= Math.max(smin, A.minMelee || 1) && !noStorm && sr >= A.siegeAny) cmd = 'storm';

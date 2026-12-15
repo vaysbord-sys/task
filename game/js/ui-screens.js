@@ -744,6 +744,7 @@
       razedRow(sc, row),
       fortRow(sc, row),
       ptsRow(sc, row, 'siege', 'tr.res.sSiege'),
+      ptsRow(sc, row, 'hold', 'tr.res.sHold'),
       ptsRow(sc, row, 'hero', 'tr.res.sHero'),
       ptsRow(sc, row, 'genLost', 'tr.res.sGenLost'),
       row('total', T('tr.res.sTotal'), sc.p1.total, sc.p2.total, 'tot'));

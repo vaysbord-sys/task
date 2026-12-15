@@ -194,6 +194,7 @@
 }
 .tr8.aib .aib-rv:active { transform: scale(.94); filter: brightness(1.08); }
 .tr8.aib .aib-rv-l { white-space: nowrap; }
+.tr8.aib .aib-rv.aib-rv-off { opacity: .42; filter: grayscale(.8); }
 .tr8.aib .aib-rv-c { font: 700 10px/1 system-ui, sans-serif; opacity: .66; padding: 1px 6px; border-radius: 8px; background: rgba(0,0,0,.1); }
 
 /* ---- owner: NO popup / quip / comment over the MAP. The coach line, every toast («Скучились», capture «ачивки») and the banner
@@ -260,3 +261,7 @@
 .tr8 .tr-u[data-side="p2"] .tr-u-nm { color: #FFD9D2; }
 /* a hero who also carries his group's name: the group banner sits under his own name */
 .tr8 .tr-u.has-nm .tr-grp9-label { top: calc(104% + 12px); }
+
+/* V89 judge «каша из маленьких фигур» (COMMANDER IV): an unhurt figure shows no HP bar; foe rank pips drop (fewer small marks) */
+.tr8.cmd4 .tr-u .tr-hp.full { opacity: 0; }
+.tr8.cmd4 .tr-u:not(.mine) .tr-rl { display: none; }

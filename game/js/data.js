@@ -2733,25 +2733,44 @@
     // Merged OVER v3.bal (caps merged key by key).
     v4: {
       toughen: 1.6,                                              // «башни падают слишком рано» (first one at 0:34–0:45): IV castles ×1.6 HP (III: ×1.3)
+      paceMul: 0.7,                                              // V89 judge (owner «слишком быстро и каша»): the whole IV battle runs at 0.7 of real time (the UI clock stays a real 3:00)
+      elixMul: 1.6,                                              // V89 judge «меньше фигур на поле»: a leaner trickle (III: 2.2) — no end-of-match flood of 45–51 figures
       bal: {
+        // ---- V89 judge, «слишком быстро и каша из маленьких фигур» (every key IV-only; a v4 key replaces v3's whole value):
+        speed: { horse: 52, skirmisher: 70 },                    // field u/s replacing TREASURE_V8.SPEED: light riders 1.35× the heavy ones (was 1.14×)
+        fight: { periodMs: 2000, hitsMax: 2 },                   // a fight lasts a few seconds (2.9 s real an exchange); hitsMax 1 stalled every siege (0.08 towers a match)
+        meleeDmg: { horse: 50, shield: 34, grenadier: 50, foot: 50, archer: 50, skirmisher: 50 },   // a foot figure takes two blows, not one
+        structMul: 2.2,                                          // the siege keeps pace with the gentler fights (~1 tower a match)
+        wave: { foot: 2, horse: 2, skirmisher: 2, archer: 2, shield: 1, grenadier: 1, cannon: 1, mortar: 1 },
+        late: { ms: 60000, mul: 2, finalMs: 0, finalMul: 2 },    // ×2 elixir from 2:00; no ×3 flood at 2:40
+        glideK: 1.6,                                             // an instant engine jump (rout, recoil) glides at ≤1.6× the paced walk (was 2.5× unpaced, up to 94 px/s)
+        rout: { margin: 5, hpFrac: 0.45, flankAny: true, back: 120, shakenMs: 2500, takenMul: 1.5, pursue: 50, cooldownMs: 6000,
+          cascade: { n: 3, r: 150, ms: 5000 }, breakthrough: { atk: 2, ms: 5000 } },   // a rout falls back 120 (was 160)
+        mass: { scale: 1.15 },                                   // figures drawn ×1.15 (foot 39 → 45 px on a phone)
+        // ---- V89 balance judge:
+        score: { kill: 0.5, fortTick: { everyMs: 10000, small: 1, big: 2 } },   // «очки за удержание»: a held fort pays every 10 s; a kill counts ½
+        aiSiege: { siege: 1.1, late: 0.9, lateMs: 70000 },     // the AI's siege bar for the gentler fights (base 1.3 / 1) + a late window on the 3:00 clock
+        hqArmor: [1, 0.6, 0.35],                                 // the always-open Ставка takes ×0.35 while both its towers stand, ×0.6 with one, ×1 with none
         extra: { foot: 1, horse: 2, shield: 1 },                 // lineup foot 5 → 6, horse 3 → 5 (one becomes the hero), shield 1 → 2 (the two Rooks)
         rows: [{ key: 'LC1', type: 'skirmisher', x: 100, y: 40 }, { key: 'LC2', type: 'skirmisher', x: 300, y: 40 }, { key: 'LC3', type: 'skirmisher', x: 500, y: 40 }],
         lightMounted: true,                                      // the light riders (skirmisher) are drawn mounted
-        caps: { units: 28, type: { horse: 10, skirmisher: 6, shield: 6, foot: 10, archer: 6, grenadier: 3 } },
+        // V89 judge «каша»: the reinforcement caps (the 23-figure starting army is placed regardless; it only gates new waves)
+        caps: { units: 20, type: { horse: 7, skirmisher: 3, shield: 4, foot: 7, archer: 5, grenadier: 2 } },
         // owner «герои — все, не один, и выглядят как все»: every chess officer of the army (Q, N1, N2, B1, B2, R1, R2) is a named
         // hero on the field — the same figure as his troop, only a crown + his name; moderate edge, a role skill on its own
         // cooldown (cast automatically), no revive. The pawns P1–P8 carry their roster names too (named, no skill).
-        heroes: { multi: true, hpMul: 2, takenMul: 0.75, power: 2, aura: { r: 100, v: 1 }, cdMs: 22000, fallPts: 4, aiCastN: 2,
+        heroes: { multi: true, hpMul: 2, takenMul: 0.75, power: 2, aura: { r: 100, v: 1 }, cdMs: 22000, fallPts: 6, aiCastN: 2,
+          flee: { frac: 0.35, healPerS: 3, backFrac: 0.8 }, dashLeash: 80,   // V89 judge: a wounded officer falls back to heal; a held one's dash is leashed
           abil: { tokugawa: { kind: 'pierce', len: 200, n: 3, knock: 30, pct: 50 }, maurya: { kind: 'stomp', r: 90, pct: 40, stallMs: 2500 },
             china: { kind: 'cleave', r: 85, pct: 60 } },
           role: { Q: { kind: 'cleave', r: 80, pct: 50 }, B: { kind: 'volley', r: 260, n: 3, pct: 35 }, R: { kind: 'cleave', r: 70, pct: 55, stallMs: 1500 } } },
-        rook: { hpMul: 3, takenMul: 0.5, speedMul: 0.75, dmgMul: 2, power: 3, lead: 40, leash: 260 },   // the chess Rook = a tank: very tough, slow, crushing blows (the shield type)
+        rook: { hpMul: 3, takenMul: 0.5, speedMul: 0.85, dmgMul: 2, power: 3, lead: 40, leash: 260, rowsOnly: true },   // the chess Rook = a tank: very tough, slow, crushing blows (the shield type)
         hammer: { pinN: 2, wingX: 80, back: 90, strikeR: 320 },  // «молот и наковальня»: riders wait on the wing until the foot pin the enemy, then hit its side
-        elephant: { armies: ['maurya'], hpMul: 1.8, speedMul: 0.75, chargeEdge: 6, trample: { r: 50, pct: 40 } },
+        elephant: { armies: ['maurya'], hpMul: 1.5, speedMul: 0.8, chargeEdge: 6, trample: { r: 50, pct: 40 } },
         // ---- «много стоят на месте» (stagnation pass; every key COMMANDER IV-only, read from rs.cfg.bal):
         holdKeepMs: 5000,                                        // the AI re-attacks from a parked «Держать» after 5 s (FLANK.ai.minKeepMs 20 s)
-        archerAim: { r: 240, gap: 60 },                         // on «Атаковать» archers close in to 240 (hit ~43 %) instead of plinking at 300–360 (~25 %), 60 behind their own front
-        hqShieldMs: 40000                                        // the Ставка stays shielded 40 s after its first tower falls (no tower@0:37 → Ставка@0:54)
+        archerAim: { r: 240, gap: 60 }                          // on «Атаковать» archers close in to 240 (hit ~43 %) instead of plinking at 300–360 (~25 %), 60 behind their own front
+        // (judge V89: hqShieldMs dropped — the Ставка is open at once (v3.bal.hqOpen) and armoured by v3.bal.hqArmor instead)
       }
     },
     // owner «COMMANDER, версия 2»: figures ~10% smaller, ~1.5× as many on the field — room for flanks, formations and groupings,
@@ -2769,9 +2788,9 @@
     },
     // the ladder: three named enemy generals, each only a { tier, flank, gold } the engine + AI already accept (no knob injection)
     generals: [
-      { id: 'rekrut', tier: 'rookie', flank: 'player', gold: 'extra' },
+      { id: 'rekrut', tier: 'rookie', flank: 'player', gold: 'extra', aiElix: 0.65 },   // V89: the IV foe's purse ×0.65 (the first rung: learn to command)
       { id: 'desatnik', tier: 'veteran', flank: null, gold: 'cannon' },
-      { id: 'temnik', tier: 'warlord', flank: null, gold: 'cannon' }
+      { id: 'temnik', tier: 'warlord', flank: null, gold: 'cannon', aiElix: 1.2 }      // V89: the IV foe's purse ×1.2
     ]
   };
   return { data: {

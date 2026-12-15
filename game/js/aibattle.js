@@ -47,7 +47,11 @@
     }
     if (v >= 3 && A.v3) {                            // COMMANDER III / IV: the НАТИСК block replaces bal
       bal = Object.assign({}, A.v3.bal); elix = A.v3.elixMul || elix; pace = A.v3.paceMul != null ? A.v3.paceMul : pace; tough = A.v3.toughen || tough;
-      if (v === 4 && A.v4) { var c0 = bal.caps; bal = Object.assign(bal, A.v4.bal); bal.caps = mergeCaps(c0, A.v4.bal.caps); tough = A.v4.toughen || tough; }
+      if (v === 4 && A.v4) {
+        var c0 = bal.caps; bal = Object.assign(bal, A.v4.bal); bal.caps = mergeCaps(c0, A.v4.bal.caps); tough = A.v4.toughen || tough;
+        if (A.v4.paceMul != null) pace = A.v4.paceMul;            // V89 «слишком быстро»: IV's own pace
+        if (A.v4.elixMul > 0) elix = A.v4.elixMul;                // V89 «каша»: IV's own (leaner) trickle
+      }
     }
     return { ver: v, bal: bal, elixMul: elix, paceMul: pace, toughen: tough };
   }
@@ -59,6 +63,8 @@
     if (bal) {
       var pm = MD.paceMul > 0 && MD.paceMul < 1 ? MD.paceMul : 1;
       bal = Object.assign({}, bal, { clockMs: Math.round((AIB().clockMs || 180000) * pm), lateK: pm, paceMul: pm, toughen: MD.toughen, ver: MD.ver });
+      // V89 balance judge «лестница генералов»: in IV the foe's elixir runs ×general.aiElix (Рекрут 0.8 / Десятник 1 / Темник 1.2)
+      if (MD.ver === 4 && general && general.aiElix > 0 && general.aiElix !== 1) bal.aiElix = { p2: general.aiElix };
     }
     return {
       seed: (seed >>> 0),

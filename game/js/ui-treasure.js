@@ -4592,7 +4592,10 @@
   }
   /** the most a token glides per second (stage px): 2.5 × its kind's engine SPEED, at least 60 field units / s */
   function glideCap(d) {
-    var v = (K().SPEED || {})[d.e && d.e.type] || 0;
+    var B = S.rs && S.rs.cfg && S.rs.cfg.bal, t = d.e && d.e.type;
+    var v = B && B.speed && B.speed[t] != null ? B.speed[t] : (K().SPEED || {})[t] || 0;
+    // V89 COMMANDER IV (bal.glideK): an instant engine jump (rout, recoil) glides at ≤ glideK × the PACED walk, not 2.5× unpaced
+    if (B && B.glideK) return Math.max(B.glideK * v, 40) * (B.paceMul > 0 && B.paceMul < 1 ? B.paceMul : 1) * (S.s || 6) / 10;
     return Math.max(2.5 * v, 60) * (S.s || 6) / 10;
   }
   /** a token at its display spot (transform only; the depth order follows the foot line) */
@@ -4985,6 +4988,9 @@
       case 'towerDown': case 'hqDown': structFell(e); return null;
       case 'hqShield': shieldCaption(e); return null;
       case 'hqOpen': hqOpened(e); return null;
+      // V89 COMMANDER IV: the armoured Ставка lost a tower's cover; a held fort pays its holder (+1 / +2 a tick)
+      case 'hqArmor': renderStructs(true); toast(T(e.side === ME ? 'aib.hqArmorOwn' : 'aib.hqArmor')); return null;
+      case 'fortTick': { var fq = px(e.x, e.y); floatText(fq.x, fq.y - 26, '+' + e.n, (e.side === ME ? 'gold' : 'foe') + ' mini'); return null; }
       case 'generalStrike': playGenStrike(e); return null;
       case 'generalFall': return playGeneralFall(e, tok);
       case 'routed': {
@@ -5080,7 +5086,8 @@
     var t = e.type || (e.o && e.o.type); if (!t || NO_DEBRIS[t]) return;
     var arr = S.debris = S.debris || [];
     arr.push({ id: 'debris:' + id + ':' + (S.debN = (S.debN || 0) + 1), x: e.x, y: e.y, side: e.side, w: DEBRIS_W[t] || 'sword' });
-    if (arr.length > 28) arr.shift();                                  // a long battle never carpets the field
+    var B9 = S.rs && S.rs.cfg && S.rs.cfg.bal;
+    if (arr.length > (B9 && B9.ver === 4 ? 8 : 28)) arr.shift();         // a long battle never carpets the field (V89 IV: 8 — fewer small things than figures)
   }
   function removeUnit(id, anim) {
     var ds = S.ds, d = S.dom[id];
@@ -6597,7 +6604,7 @@
     var A = AIBX(); if (!A || !S) return;
     S.aib = { frozen: false, tokens: A.tokenStart(), tokF: 0, think: 0, lane: null, freezeAt: 0, cmd: { L: null, C: null, R: null } };
     S.clk.match = AIBD().clockMs || 180000;                          // the 3:00 duel clock (counted only once the clash begins)
-    document.documentElement.classList.add('aib-on'); S.root.classList.add('aib');
+    document.documentElement.classList.add('aib-on'); S.root.classList.add('aib'); S.root.classList.toggle('cmd4', !!(S.rs.cfg.bal && S.rs.cfg.bal.ver === 4));
     aibBuild();
     S.aib.render = aibRender;
     // owner «я расставляю войско до боя»: during the manual deploy phase the lane rail / STOP / radial are inert (hidden by the
@@ -6659,7 +6666,8 @@
     }
     // the verb radial (hidden; blooms compactly above the tapped lane button — JS sets its left; never spans the board)
     S.aib.radial = h('div.aib-radial', { 'data-testid': 'aib-radial', hidden: true });
-    AIB_VERBS.forEach(function (v) {
+    // V89 judge: in command mode the rail also carries «Штурм» (towers and the Ставка) — open once the lane fort is taken
+    (S.rs.cfg.bal && S.rs.cfg.bal.command ? ['attack', 'storm', 'hold', 'retreat'] : AIB_VERBS).forEach(function (v) {
       S.aib.radial.appendChild(h('button.aib-rv', { type: 'button', 'data-verb': v, 'data-testid': 'aib-rv-' + v,
         onClick: function () { aibVerb(S.aib.lane, v); } }, h('span.aib-rv-l', aibVerbLabel(v)), h('i.aib-rv-c', aibCostTxt(v))));
     });
@@ -6785,6 +6793,7 @@
       S.aib.radial.style.left = Math.max(half, Math.min(bw - half, cx)) + 'px';
     } catch (e) { S.aib.radial.style.left = '50%'; }
     aibLightFlank(l);                                                 // light up the figures standing on that flank
+    aibStormMark(l);
     sound('tap'); haptic(6);
   }
   function aibCloseRadial() {
@@ -6794,7 +6803,21 @@
     Object.keys(S.aib.laneB).forEach(function (k) { S.aib.laneB[k].el.classList.remove('aib-sel'); });
     aibLightFlank(null);
   }
-  function aibVerb(l, v) { if (l) aibCommand(l, v); aibCloseRadial(); }
+  function aibVerb(l, v) {
+    // V89 judge «Штурм на рельсе» (command mode): the storm order is open once the lane's fort is ours or razed
+    if (l && v === 'storm' && !aibStormOk(l)) { toast(T('aib.stormNeedFort')); sound('miss'); haptic(5); return; }
+    if (l) aibCommand(l, v); aibCloseRadial();
+  }
+  /** command mode: the lane's own fort (L → w, C → the castle, R → e) is ours or rubble — «Штурм» may go on to the towers */
+  function aibStormOk(l) {
+    var id = { L: 'w', C: 'big', R: 'e' }[l], isl = S && S.rs && (S.rs.islands || []).filter(function (i) { return i.id === id; })[0];
+    return !isl || isl.rubble || isl.owner === ME;
+  }
+  /** grey out «Штурм» on the open radial while the lane's fort is not ours */
+  function aibStormMark(l) {
+    var b = S && S.aib && S.aib.radial && S.aib.radial.querySelector('[data-verb="storm"]');
+    if (b) b.classList.toggle('aib-rv-off', !!l && !aibStormOk(l));
+  }
   /** issue a lane order: spend its Commands (if any), apply the flank input */
   function aibCommand(l, verb) {
     if (!S || !S.aib || S.rs.over) return false;
