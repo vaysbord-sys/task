@@ -436,7 +436,7 @@
   function drop(key) { try { win().localStorage.removeItem(key); } catch (e) { /* private mode */ } }
 
   var VIEWS = ['cinematic', 'hybrid', 'classic'];
-  var SETTINGS0 = { v: 1, volume: 0.7, muted: false, vibration: true, speed: 'normal', reducedMotion: false, view: 'cinematic', cries: false, battleAuto: 2,
+  var SETTINGS0 = { v: 1, volume: 0.7, muted: false, vibration: true, speed: 'normal', reducedMotion: false, view: 'cinematic', cries: false, battleAuto: 2, cmdDeploy: 'auto',
     boardMode: 'v1', advisor: true, mech: 'v3', play: 'aibattle', battleView: 'board',
     rtDeck: null, rtAutoCards: true, rtEnemyEmotes: true };   // V5 real time: the deck (8 card ids or null = default), the leak guard, enemy emotes
   function normView(v) { return VIEWS.indexOf(v) >= 0 ? v : 'cinematic'; }
@@ -922,7 +922,7 @@
     var byTier = { rookie: 'rekrut', veteran: 'desatnik', warlord: 'temnik' };
     var general = BC.aibattle.generalById(byTier[lvl] || 'desatnik');
     var rs = BC.treasure.create(BC.aibattle.cfgFor(general, o.army, o.rival, o.seed >>> 0, o.ver || (o.v2 ? 2 : 1)));
-    var meta = { kind: 'quick', opponent: lvl, army: o.army, rival: o.rival, humanSide: 'p1', treasure: true, aib: true, v2: o.ver === 2 || !!o.v2, ver: o.ver || (o.v2 ? 2 : 1), general: general.id, startedAt: Date.now() };
+    var meta = { kind: 'quick', opponent: lvl, army: o.army, rival: o.rival, humanSide: 'p1', treasure: true, aib: true, autoDep: settings.cmdDeploy !== 'manual', v2: o.ver === 2 || !!o.v2, ver: o.ver || (o.v2 ? 2 : 1), general: general.id, startedAt: Date.now() };
     go('aibattle', { rs: rs, meta: meta });
     return rs;
   };

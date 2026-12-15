@@ -31,7 +31,14 @@
   if (!BC.engine && !BC.treasure && typeof global !== 'undefined' && global.BC) BC = global.BC;   // node tests: the shared namespace
   function A() { return BC.app; }
   function ui() { return BC.ui; }
-  function T(k, v) { try { return BC.ui.T(k, v); } catch (e) { return k; } }
+  // COMMANDER IV renames: the shield type is the Rook, the skirmisher a light rider (bal.rook / bal.lightMounted)
+  var T_IV = { 'tr.unit.shield': 'tr.unit.rook', 'tr.type.shield': 'tr.type.rook', 'tr.info.shield': 'tr.info.rook',
+    'tr.unit.skirmisher': 'tr.unit.light', 'tr.type.skirmisher': 'tr.type.light', 'tr.info.skirmisher': 'tr.info.light' };
+  function T(k, v) {
+    var B = S && S.rs && S.rs.cfg && S.rs.cfg.bal;
+    if (B && T_IV[k] && ((B.rook && /shield/.test(k)) || (B.lightMounted && /skirmisher/.test(k)))) k = T_IV[k];
+    try { return BC.ui.T(k, v); } catch (e) { return k; }
+  }
   function TR() { return BC.treasure; }
   function AI() { return (BC.ai && BC.ai.treasure) || BC.aitreasure || null; }
   function ART() { return BC.art8; }
@@ -194,7 +201,7 @@
     c = c || {};
     // gunners and grenadiers (ADDENDUM 20: heavy infantry, drawn as a foot figure with its own art, token ×1.1) are infantry figures
     var t = u.type === 'gunner' || u.type === 'grenadier' ? 'foot' : u.light ? 'horse' : u.type;   // COMMANDER IV: a light rider draws as a rider
-    var hmx = (u.hero || u.eleph) && TR()._ && TR()._.hpMaxU && S && S.rs ? TR()._.hpMaxU(S.rs, u) : hpMax(u.type);
+    var hmx = (u.hero || u.eleph || u.rook) && TR()._ && TR()._.hpMaxU && S && S.rs ? TR()._.hpMaxU(S.rs, u) : hpMax(u.type);
     var o = { type: t, side: u.side, army: u.army, slot: u.slot, size: Math.round((c.size || UI0.tokenPx[u.type] || 44) * (u.hero ? 1.25 : 1)), hp: u.hp, hpMax: c.hpMax || hmx, gold: u.gold || 0 };
     if (u.light) o.light = true;
     if (u.hero) o.hero = true;
@@ -392,6 +399,9 @@
     p = p || {};
     if (!TR() || !p.rs || !ART()) { A().go('hub', {}, { replace: true }); return; }
     var rs = p.rs;
+    try { if (ART().setRook) ART().setRook(!!(rs.cfg && rs.cfg.bal && rs.cfg.bal.rook)); } catch (e) { /* art */ }
+    try { if (ART().setCmdArt) ART().setCmdArt(!!(rs.cfg && rs.cfg.bal)); } catch (e) { /* art */ }   // COMMANDER: new India cutouts
+    try { if (ART().setFortScale) ART().setFortScale((rs.cfg && rs.cfg.bal && rs.cfg.bal.fortScale) || 1); } catch (e) { /* art */ }   // COMMANDER: smaller forts   // COMMANDER IV: shields draw as Rooks
     S = { el: el, rs: rs, ds: TR().clone(rs), meta: p.meta || {}, tok: {}, dom: {}, phase: 'live', fast: false, waits: [], skips: [],
       sel: { wing: null, type: 'all', unit: null }, ptr: null, lastTap: null, fireSel: null, ghosts: [], spoke: {}, fought: false,
       groundKey: '', laneT: 0, laneQ: [], laneNow: null, idleT: 0, lastInput: now(), banked0: { p1: rs.banked.p1, p2: rs.banked.p2 }, done: false, aimAngle: {}, wrecks: [], debris: [], popIds: {},
@@ -444,13 +454,9 @@
     S.banner = h('div.tr-banner', { 'data-testid': 'tr-banner' });
     root.appendChild(S.banner);
     root.appendChild(S.box);
-    // COMMANDER IV: the hero's portrait button (bottom-left of the field) — a tap casts his battle skill; a ring counts the cooldown
-    if (S.rs && S.rs.heroes) {
-      S.heroBtn = h('button.tr-hero', { type: 'button', 'data-testid': 'tr-hero', 'aria-label': T('tr.hero.btn') });
-      S.heroBtn.addEventListener('click', function (ev) { ev.stopPropagation(); heroTap(); });
-      S.box.appendChild(S.heroBtn);
-      renderHero();
-    }
+    // COMMANDER IV: the hero's skill card — the FIRST card of the battle deck (never over the field); a tap casts his battle
+    // skill, a count shows the recharge
+    renderHero();   // (built lazily there: the deck row may be rebuilt after mount)
     S.cmd = h('div.tr-cmd', { 'data-testid': 'tr-cmd' });
     root.appendChild(S.cmd);
     buildCmd();
@@ -469,6 +475,12 @@
     if (S.tickT && S.tickT.unref) S.tickT.unref();
     if (rs.phase === 'deploy') startDeploy(); else startLive();
     if (S.meta.aib) aibMount();                                       // AI BATTLE: the command-freeze layer (lanes + Commands + STOP)
+    // owner «автодеплой, ручной — опцией»: COMMANDER places the whole army itself and starts the battle (settings.cmdDeploy
+    // 'manual' keeps the hand-by-hand placement; startAiBattle passes meta.autoDep)
+    if (S.meta.aib && S.meta.autoDep && rs.phase === 'deploy') {
+      var me9 = S;
+      setTimeout(function () { if (S === me9 && S.phase === 'deploy') { depAuto(); finishDeploy(true); } }, 500);
+    }
     // ADDENDUM 25b: voice commands (js/voice.js) — the mic button on the field; a spoken order goes through act() like a drag
     if (BC.voice && BC.voice.attach) try { BC.voice.attach({ rs: function () { return S && S.rs; }, side: ME, apply: act, toast: toast, lang: lang, root: S.root, box: S.box, stage: S.stage, micHost: S.micSlot, onFlank: onFlank,
       // ADDENDUM 28: a deploy order (dep) also runs in the deployment («лучника на левый») and places through depPlaceAt
@@ -722,7 +734,16 @@
       per mode, then only its numbers change (it repaints every tick). */
   function heroName(sd) { return T('tr.hero.' + ((S.rs.cfg.armies || {})[sd] || 'tokugawa')); }
   function renderHero() {
-    if (!S || !S.heroBtn || !S.rs || !S.rs.heroes) return;
+    if (!S || !S.rs || !S.rs.heroes || !S.shopRow) return;
+    if (!S.heroBtn) {
+      S.heroBtn = h('button.tr-hero', { type: 'button', 'data-testid': 'tr-hero', 'aria-label': T('tr.hero.btn') });
+      S.heroBtn.addEventListener('click', function (ev) { ev.stopPropagation(); heroTap(); });
+    }
+    if (S.heroBtn.parentNode !== S.shopRow) {
+      S.shopRow.insertBefore(S.heroBtn, S.shopRow.firstChild);
+      // the scroll-snapped deck re-snaps to its old first card after the insert: bring the hero card into view
+      var row9 = S.shopRow; row9.scrollLeft = 0; setTimeout(function () { try { row9.scrollLeft = 0; } catch (e) { /* gone */ } }, 60);
+    }
     var st = S.rs.heroes[ME], t = S.rs.t || 0, alive = S.rs.units.some(function (u) { return u.side === ME && u.hero && u.hp > 0; });
     var cd = st.deadT != null ? Math.max(0, st.deadT + ((S.rs.cfg.bal.heroes || {}).reviveMs || 30000) - t) : Math.max(0, st.cdT - t);
     var n = cd > 0 ? Math.ceil(cd / 1000) : 0, key = (alive ? 'a' : 'd') + n;
@@ -733,7 +754,8 @@
     S.heroBtn.className = 'tr-hero' + (n || !alive ? ' cd' : ' ready') + (!alive ? ' dead' : '');
     S.heroBtn.innerHTML = '';
     if (src) S.heroBtn.appendChild(h('img', { src: src, alt: '' }));
-    S.heroBtn.appendChild(h('b.tr-hero-n', heroName(ME)));
+    S.heroBtn.title = heroName(ME) + ' · ' + T('tr.heroSk.' + (army || 'tokugawa'));
+    S.heroBtn.appendChild(h('b.tr-hero-n', T('tr.hero.cap')));
     if (n) S.heroBtn.appendChild(h('i.tr-hero-cd', String(n)));
   }
   function heroTap() {
@@ -3114,7 +3136,7 @@
   function blast9(e) {
     if (!S || !S.over || !e || !e.at) return;
     var at = e.at, src = e.src || 'cannon';
-    if (!reduced() && src !== 'grenadier') { try { if (BC.field && BC.field.shake) BC.field.shake(src === 'mortar' ? 3 : 2, 150); } catch (x) { /* field */ } }
+    if (!reduced() && src !== 'grenadier' && !(S.meta && S.meta.aib)) { try { if (BC.field && BC.field.shake) BC.field.shake(src === 'mortar' ? 3 : 2, 150); } catch (x) { /* field */ } }
     var rpx = Math.abs(px(at.x + (e.r || 60), at.y).x - px(at.x, at.y).x) || ((e.r || 60) * (S.s || 6) / 10);
     var size = clamp(Math.round(rpx * 2.4), 40, 220), p = px(at.x, at.y);
     var w = h('div.tr-blast9.src-' + src, { 'aria-hidden': 'true', 'data-testid': 'tr-blast9', 'data-src': src });
@@ -5164,7 +5186,11 @@
     var joins = (e.joinA || []).concat(e.joinD || []);
     joins.forEach(function (id) { var dj = S.dom[id]; if (dj) dj.el.classList.add('tr-join'); });
     if (dA) dA.el.classList.add('tr-fighting'); if (dD) dD.el.classList.add('tr-fighting');
-    try { dl = fieldDice(e, fv); } catch (x) { console.warn('treasure dice', x); dl = null; }
+    // owner «кубиков слишком много»: in COMMANDER a die shows only for a fight the player is watching (his selected / held
+    // figures), a hero's fight or one that kills — the ordinary shoving on a busy field rolls silently
+    var fo9 = focusIds(), hu = function (id) { var u = TR().unit(S.rs, id); return !!(u && u.hero); };
+    var dieOn = !(S.meta && S.meta.aib) || fo9[e.att] || fo9[e.def] || hu(e.att) || hu(e.def) || (e.killedDef && e.killedDef.length) || (e.killedAtt && e.killedAtt.length);
+    try { dl = dieOn ? fieldDice(e, fv) : null; } catch (x) { console.warn('treasure dice', x); dl = null; }
     var tImp = dl ? dl.resultMs : 300;
     // ADDENDUM 27 C: the two fighters turn to face each other; a rider's charge kicks up a low dust puff; at the contact a small
     // white impact star between them (no numbers)
@@ -5388,9 +5414,10 @@
         try { BC.field.shake && BC.field.shake(6, 300); } catch (x) { /* field */ }
       }
     }
+    if (rk === 'points' && rs.cfg && rs.cfg.bal && rs.cfg.bal.hardStop) rk = 'pointsCmd';   // COMMANDER: no overtime ran
     var txt = T('tr.reason.' + rk), sc = o.score || {};
     // ADDENDUM 19: a match decided by points says the score under the reason
-    var sub = (o.reason === 'time' || o.reason === 'limit' || o.reason === 'draw' || o.reason === 'points') && sc.p1 && sc.p2 ? T('tr.ptsVs', { a: sc[ME].total, b: sc[FOE].total }) : null;
+    var sub = (o.reason === 'time' || o.reason === 'limit' || o.reason === 'draw' || o.reason === 'points' || o.reason === 'structHp') && sc.p1 && sc.p2 ? T('tr.ptsVs', { a: sc[ME].total, b: sc[FOE].total }) : null;
     if (o.towers && (o.reason === 'towers' || o.reason === 'otTower')) sub = T('tr.st.count', { a: o.towers[ME] || 0, b: o.towers[FOE] || 0 });
     // JUDGE §3 SCORE.fort: the forts held at the whistle score — shown with the result when the variant counts them
     // ADDENDUM 30 §5 (QA): «Форты к гонгу» only reads right when the gong actually sounded (the 5:00 ran out / points / a draw);

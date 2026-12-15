@@ -735,6 +735,9 @@
       row('general', T('tr.res.sGen'), pt(sc.p1, 'general') ? '+' + pt(sc.p1, 'general') : '—', pt(sc.p2, 'general') ? '+' + pt(sc.p2, 'general') : '—'),
       razedRow(sc, row),
       fortRow(sc, row),
+      ptsRow(sc, row, 'siege', 'tr.res.sSiege'),
+      ptsRow(sc, row, 'hero', 'tr.res.sHero'),
+      ptsRow(sc, row, 'genLost', 'tr.res.sGenLost'),
       row('total', T('tr.res.sTotal'), sc.p1.total, sc.p2.total, 'tot'));
   }
   /** owner, after Stage B: GOLD.on false pauses the gold-taking — no «Золото домой» row while nobody brought any home */
@@ -750,6 +753,15 @@
     if (!a && !b) return null;
     var cell = function (v) { return v ? '+' + v : '—'; };
     return row('razed', T('tr.res.sRazed'), cell(a), cell(b));
+  }
+  /** owner COMMANDER «очки и победа — одно»: the extra point rows (siege = the enemy defences felled and HP destroyed, hero, own General lost)
+   *  so the rows add up to the total; only when a side has them (score.points[key]) */
+  function ptsRow(sc, row, key, label) {
+    var f = function (s) { var p = s && s.points; return p && typeof p[key] === 'number' ? p[key] : 0; };
+    var a = f(sc.p1), b = f(sc.p2);
+    if (!a && !b) return null;
+    var cell = function (v) { return v > 0 ? '+' + v : v < 0 ? '−' + (-v) : '—'; };
+    return row(key, T(label), cell(a), cell(b));
   }
   /** design21 §3 SCORE.fort: «Форты к гонгу» — the points for the forts (+5) and the castle (+8) each side held at the whistle;
    *  only when the match counts them (score.points.fort present) */
@@ -862,7 +874,7 @@
     if (sgm && sgm.reason) reason = 'sg.reason.' + sgm.reason;
     var trm = r.meta && r.meta.treasure && typeof r.meta.treasure === 'object' ? r.meta.treasure : null;   // V8 «Сокровища»: its own reasons
     // (merge pass: a lost Ставка reads «Наша Ставка пала», not «Вражеская Ставка разрушена»)
-    if (trm && trm.reason) reason = 'tr.reason.' + (trm.reason === 'wipe' && !won && !draw ? 'wipeLost' : trm.reason === 'hq' && !won && !draw ? 'hqLost' : trm.reason);   // ADDENDUM 19: your army wiped out
+    if (trm && trm.reason) reason = 'tr.reason.' + (trm.reason === 'wipe' && !won && !draw ? 'wipeLost' : trm.reason === 'hq' && !won && !draw ? 'hqLost' : trm.reason === 'points' && r.meta.aib ? 'pointsCmd' : trm.reason);   // COMMANDER: a hard stop, no overtime   // ADDENDUM 19: your army wiped out
     var info = h('div.res-info',
       h('div.res-reason', { 'data-testid': 'res-reason' }, T(reason)),
       !won && !draw && !hot && over.reason === 'regicide' ? h('div.res-coach.stroke-sm', T(sgm ? 'sg.res.kingTip' : 'res.guardKing')) : null,   // Siege: no «!» marks there; the tip names the royal guard
@@ -983,6 +995,9 @@
       // V52:speed — the battle screen closes by itself, quick (default) or slow, or waits for a tap (BC.timing tapAuto)
       row(T('set.battleAuto'), ui().seg([{ v: 2, label: T('set.battleAuto.quick') }, { v: 4, label: T('set.battleAuto.slow') }, { v: 0, label: T('set.battleAuto.tapShort') }], S.battleAuto || 0,
         function (v) { S.battleAuto = v; A().saveSettings(); }, 'set-auto'), 'wrap'),
+      // owner: COMMANDER deploys the army itself by default; «Вручную» brings back the hand-by-hand placement
+      row(T('set.cmdDeploy'), ui().seg([{ v: 'auto', label: T('set.cmdDeploy.auto') }, { v: 'manual', label: T('set.cmdDeploy.manual') }], S.cmdDeploy === 'manual' ? 'manual' : 'auto',
+        function (v) { S.cmdDeploy = v; A().saveSettings(); }, 'set-cmd-deploy'), 'wrap'),
       row(T('set.vibration'), onOff(S.vibration, function (v) { S.vibration = v; A().saveSettings(); })),
       row(T('set.language'), ui().langToggle()),
       row(T('set.reducedMotion'), onOff(S.reducedMotion, function (v) { S.reducedMotion = v; A().saveSettings(); })),

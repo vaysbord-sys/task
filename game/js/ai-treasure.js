@@ -647,7 +647,10 @@
     ['L', 'C', 'R'].forEach(function (lane) {
       var f = rs.flank[side][lane], cmd = plans[lane].cmd;
       if (f.cmd === cmd) return;
-      if (cmd !== 'retreat' && t - (f.since || 0) < (A.minKeepMs || 0) && f.since) return;   // anti-twitch
+      // COMMANDER IV «стоят на месте» (cfg.bal.holdKeepMs): a lane parked on «Держать» (no melee in it / a storm that aborted / a
+      // finished retreat) is free to attack again after holdKeepMs, not the full minKeepMs (20 s of a whole lane standing)
+      var HK = rs.cfg && rs.cfg.bal && rs.cfg.bal.holdKeepMs, keep = HK != null && f.cmd === 'hold' && cmd !== 'hold' ? HK : (A.minKeepMs || 0);
+      if (cmd !== 'retreat' && t - (f.since || 0) < keep && f.since) return;   // anti-twitch
       if (f.cmd === 'retreat' && cmd === 'hold') return;          // a retreat ends in a hold by itself
       var inp = { kind: 'flank', side: side, lane: lane, cmd: cmd };
       if (cmd === 'hold') inp.line = Math.round(Math.max(F.lineMin || 150, Math.min(F.lineMax || 480, plans[lane].defend ? (F.lineMin || 150) : A.holdHere ? plans[lane].front : F.lineY)));

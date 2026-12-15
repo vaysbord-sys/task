@@ -2626,6 +2626,7 @@
     //  · bulletArmor — a ranged hit takes this × its normal HP off these types (bullet defence ↑): аркебузир / конница / тяжёлый
     bal: {
       hardStop: true,                                            // owner «3 минуты — жёсткий стоп»: no overtime; the engine itself ends at clockMs
+      siegePts: { tower: 20, dmg: 30 },                        // owner «очки и победа — одно»: towers felled + enemy structure HP destroyed count in the points; the points decide at 3:00
       spearHold: 6,                                              // spear wall vs riders: +6 (was +2)
       pikeVsRider: 4,                                            // spearmen charging riders: +4 (the pike outreaches the sabre)
       riderVsFoot: 7, riderVsShooter: 6,                         // cavalry edge vs foot/archer +7, vs shooters/guns +6
@@ -2660,6 +2661,8 @@
         // ---- НАТИСК (judge plan, owner «быстро, тактично, эпично»): 3:00 hard stop, climax, lean economy, march to the front,
         // fast decisive fights, sharp counters, advance by default. Every knob is COMMANDER-only (rs.cfg.bal).
         hardStop: true,                                            // «3 минуты — жёсткий стоп»: no overtime; the engine itself ends at clockMs
+        siegePts: { tower: 20, dmg: 30 },                        // owner «очки и победа — одно»: towers felled + enemy structure HP destroyed count in the points; the points decide at 3:00
+        fortScale: 0.8,                                          // owner «форты на 20 % меньше — больше манёвра»: fort mounds ×0.8, gates / yards pulled in
         tie: 'structHp',                                           // a tie in towers → the bigger share of enemy structure HP removed
         late: { ms: 60000, mul: 2, finalMs: 20000, finalMul: 3 },  // ×2 elixir from 2:00, ×3 from 2:40
         finale: { autoStorm: true, structMul: 1.25, lastMs: 30000 }, // «ПОСЛЕДНИЙ НАТИСК»: every lane not on «hold» storms at 2:00
@@ -2725,14 +2728,20 @@
     // Merged OVER v3.bal (caps merged key by key).
     v4: {
       bal: {
-        extra: { foot: 1, horse: 2, shield: 2 },                 // lineup foot 5 → 6, horse 3 → 5 (one becomes the hero), shield 1 → 3
+        extra: { foot: 1, horse: 2, shield: 1 },                 // lineup foot 5 → 6, horse 3 → 5 (one becomes the hero), shield 1 → 2 (the two Rooks)
         rows: [{ key: 'LC1', type: 'skirmisher', x: 100, y: 40 }, { key: 'LC2', type: 'skirmisher', x: 300, y: 40 }, { key: 'LC3', type: 'skirmisher', x: 500, y: 40 }],
         lightMounted: true,                                      // the light riders (skirmisher) are drawn mounted
         caps: { units: 28, type: { horse: 10, skirmisher: 6, shield: 6, foot: 10, archer: 6, grenadier: 3 } },
         heroes: { hpMul: 4.5, takenMul: 0.5, fleeFrac: 0.3, healPerS: 5, backFrac: 0.8, power: 3, aura: { r: 120, v: 1 }, cdMs: 20000, reviveMs: 30000, fallPts: 8, aiCastN: 2,
           abil: { tokugawa: { kind: 'pierce', len: 220, n: 3, knock: 40, pct: 60 }, maurya: { kind: 'stomp', r: 100, pct: 45, stallMs: 3000 },
             china: { kind: 'cleave', r: 90, pct: 70 } } },
-        elephant: { armies: ['maurya'], hpMul: 1.8, speedMul: 0.75, chargeEdge: 6, trample: { r: 50, pct: 40 } }
+        rook: { hpMul: 3, takenMul: 0.5, speedMul: 0.75, dmgMul: 2, power: 3, lead: 40, leash: 260 },   // the chess Rook = a tank: very tough, slow, crushing blows (the shield type)
+        hammer: { pinN: 2, wingX: 80, back: 90, strikeR: 320 },  // «молот и наковальня»: riders wait on the wing until the foot pin the enemy, then hit its side
+        elephant: { armies: ['maurya'], hpMul: 1.8, speedMul: 0.75, chargeEdge: 6, trample: { r: 50, pct: 40 } },
+        // ---- «много стоят на месте» (stagnation pass; every key COMMANDER IV-only, read from rs.cfg.bal):
+        holdKeepMs: 5000,                                        // the AI re-attacks from a parked «Держать» after 5 s (FLANK.ai.minKeepMs 20 s)
+        archerAim: { r: 240, gap: 60 },                         // on «Атаковать» archers close in to 240 (hit ~43 %) instead of plinking at 300–360 (~25 %), 60 behind their own front
+        hqShieldMs: 40000                                        // the Ставка stays shielded 40 s after its first tower falls (no tower@0:37 → Ставка@0:54)
       }
     },
     // owner «COMMANDER, версия 2»: figures ~10% smaller, ~1.5× as many on the field — room for flanks, formations and groupings,

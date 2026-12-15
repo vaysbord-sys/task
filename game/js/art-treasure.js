@@ -118,8 +118,17 @@
   /* owner V10 set5: the sent clan cutouts replace the code-drawn RT «players» where a culture has one — grenadier = arquebusier,
      skirmisher = yumi bow, shield = sohei monk. mortar keeps its drawn device (no humanoid cutout). Other cultures have no sent
      cutout yet, so they keep the drawn fallback (no regression). rtCut(type, army) → the cutout art name, or null. */
+  // owner: India's code-drawn arquebusier / skirmisher / monk are replaced by real cutouts never used before (a red-turban
+  // musketeer, a scarf raider, the Rook brute); China's drawn monk by its Rook
   var RT_CUT = { grenadier: { jp: 'jp-arquebus' }, skirmisher: { jp: 'jp-yumi' }, shield: { jp: 'jp-sohei' } };
-  function rtCut(type, army) { var m = RT_CUT[type]; return (m && m[cultureOf(army)]) || null; }
+  // owner COMMANDER «за индусов бегут нарисованные персонажи — замени»: in COMMANDER (setCmdArt(true)) India's arquebusier /
+  // skirmisher / monk get cutouts never used before; the plain mode keeps its code-drawn figures
+  var CMD_CUT = { grenadier: { in: 'npc-robber' }, skirmisher: { in: 'npc-thief' }, shield: { in: 'in-brute', cn: 'china-rook' } }, CMD_ART = false;
+  function setCmdArt(on) { CMD_ART = !!on; }
+  // COMMANDER IV: the shield type is the chess ROOK — a slow armoured tank drawn as each army's Rook piece (setRook(true))
+  var ROOK = { jp: 'jp-fortress-general', in: 'in-brute', cn: 'china-rook' }, ROOK_ON = false;
+  function setRook(on) { ROOK_ON = !!on; }
+  function rtCut(type, army) { if (ROOK_ON && type === 'shield') return ROOK[cultureOf(army)] || null; var c = cultureOf(army), m = RT_CUT[type], k = CMD_ART && CMD_CUT[type]; return (k && k[c]) || (m && m[c]) || null; }
 
   var base = '';               // asset URL prefix (the preview page lives in tools/ → setBase('../'))
   var seq = 0;
@@ -259,6 +268,13 @@
       s += '<path d="M' + f(x - w / 2) + ' ' + f(y + 1.6 * k) + 'L' + f(x) + ' ' + f(y - 1.6 * k) + 'L' + f(x + w / 2) + ' ' + f(y + 1.6 * k) + '" fill="none" stroke="' + GOLD.ink + '" stroke-opacity=".5" stroke-width="' + f(2.4 * k) + '" stroke-linecap="round" stroke-linejoin="round"/>' +
         '<path d="M' + f(x - w / 2) + ' ' + f(y + 1.6 * k) + 'L' + f(x) + ' ' + f(y - 1.6 * k) + 'L' + f(x + w / 2) + ' ' + f(y + 1.6 * k) + '" fill="none" stroke="' + GOLD.c + '" stroke-width="' + f(1.5 * k) + '" stroke-linecap="round" stroke-linejoin="round"/>'; }
     return s + '</g>';
+  }
+  /* a small gold crown (a veteran / a hero), centred at cx with its base at y */
+  function crownMark(cx, y, k) {
+    k = k || 1; var w = 7 * k, hgt = 5.2 * k;
+    var d = 'M' + f(cx - w) + ' ' + f(y) + 'L' + f(cx - w) + ' ' + f(y - hgt) + 'L' + f(cx - w / 2) + ' ' + f(y - hgt * 0.45) + 'L' + f(cx) + ' ' + f(y - hgt * 1.15) +
+      'L' + f(cx + w / 2) + ' ' + f(y - hgt * 0.45) + 'L' + f(cx + w) + ' ' + f(y - hgt) + 'L' + f(cx + w) + ' ' + f(y) + 'Z';
+    return '<path class="tr8-crown" d="' + d + '" fill="' + GOLD.c + '" stroke="' + GOLD.ink + '" stroke-width="' + f(1.1 * k) + '" stroke-linejoin="round"/>';
   }
   /* a small red droplet = wounded (OWNER-FIX-2 #9), pinned top-right of the token */
   function droplet(cx, cy, k) {
@@ -417,7 +433,7 @@
     // OWNER-FIX-2 ADDENDUM 2 §5 / ADDENDUM 5 §4: the castle / forts sit FLUSH on the grass — no mound, no earth rim, no island
     // shape, no sand ramps. Only a soft contact shadow so the building reads as an object standing in the open field.
     s += '<defs>' + shadowDef(sh, INK, 0.28) + '</defs>';
-    s += '<ellipse cx="' + f(cx) + '" cy="' + f(cy + (big ? 30 : 20)) + '" rx="' + f(big ? 60 : 40) + '" ry="' + f(big ? 13 : 9) + '" fill="url(#' + sh + ')"/>';
+    s += '<ellipse cx="' + f(cx) + '" cy="' + f(cy + (big ? 30 : 20)) + '" rx="' + f((big ? 60 : 40) * FSCB) + '" ry="' + f((big ? 13 : 9) * FSCB) + '" fill="url(#' + sh + ')"/>';
     // owner, after Stage B (FORTS.wear): a destroyed fort / castle is a heap of rubble — passable, no flag, no window
     if (isl.rubble) return s + rubble(cx, cy + (big ? 16 : 14), big ? 96 : 64, own, false) + '</g>';
     if (big) s += castle(cx, cy + 10, own, lvl);
@@ -472,6 +488,10 @@
      Buildings are drawn a bit bigger (BLD.k, scaled about their foot) so the tower clearly rises above the window.
      Geometry in building units: x0 / top / w / h of the window box from the building origin; piv = the scale pivot below it. */
   var BLD = { big: { k: 1.3, piv: 18, x0: -8.5, top: -40, w: 17, h: 21 }, fort: { k: 1.25, piv: 14, x0: -7.5, top: -30, w: 15, h: 17 } };
+  // owner COMMANDER «форты на 20 % меньше»: setFortScale(sc) shrinks the castle / fort buildings and their
+  // shadows by the same factor as the engine's fort radius; 1 = the plain size
+  var FSCB = 1;
+  function setFortScale(sc) { var b = sc > 0 && sc !== 1 ? sc : 1; FSCB = b; BLD.big.k = 1.3 * b; BLD.fort.k = 1.25 * b; }
   function bldWrap(cx, cyb, B) { return '<g class="tr8-bld" transform="translate(' + f(cx) + ' ' + f(cyb + B.piv) + ') scale(' + B.k + ') translate(' + f(-cx) + ' ' + f(-(cyb + B.piv)) + ')">'; }
   function winShape(x, yt, w, h, own) {
     var r = w / 2, sd = sideOf(own), held = sd === 'p1' || sd === 'p2', id = uid('w');
@@ -1285,7 +1305,7 @@
       // crooked code-drawn «players» are gone for Japan. mortar keeps its drawn device. Other cultures keep the fallback.
       var ncu = cultureOf(o.army || o.culture), rCutN = rtCut(type, ncu);
       if (rCutN) {
-        var rH = type === 'shield' ? 60 : 56, rf = figImg(cut(rCutN), 32, GY, rH, flip);
+        var rH = type === 'shield' ? (ROOK_ON ? 68 : 60) : 56, rf = figImg(cut(rCutN), 32, GY, rH, flip);
         body = rf.s; rxS = clamp(rf.w * 0.42, 12, 20); sx = 32; flagBy = GY - rH + 2;
       } else {
         var ng = type === 'shield' ? shieldG(o, ncu) : type === 'mortar' ? mortarG(o, ncu) : skirmisherG(o, ncu);
@@ -1309,6 +1329,9 @@
     if (o.hp != null && o.hpMax && o.fight) marks += hpBar(32, GY + 5, o.hp, o.hpMax);
     var top = type === 'horse' ? GY - 52 : type === 'cart' ? GY - 40 : (type === 'cannon' || type === 'mortar') ? GY - 34 : GY - 46;
     if (o.rank > 0 && type !== 'cart' && type !== 'guard') marks += chevrons(32, GY + 11, o.rank, 0.9);
+    // owner «короны тем, кто растёт в ранге»: a veteran (rank ≥ 2) wears a small gold crown over the head — bigger at rank 4+;
+    // a named hero always wears the big one
+    if ((o.hero || o.rank >= 2) && type !== 'cart' && type !== 'guard' && type !== 'cannon') marks += crownMark(32, (flagBy != null ? flagBy : top) - 6, o.hero ? 1.25 : o.rank >= 4 ? 1.05 : 0.8);
     if (wounded) marks += droplet(type === 'cart' ? 52 : 46, top + 2, 0.95);
     if (o.defend) marks += shieldMark(type === 'cart' ? 12 : 18, top + 2, side, 0.95);
     if (o.gold > 0) marks += coin(type === 'cart' ? (flip ? 14 : 50) : 50, top, 7.4, o.gold);
@@ -2167,7 +2190,7 @@
     // by type; blastRing = the cannon / mortar AoE shock-ring; mortarArc / mortarMuzzle = the lobbed-shot helpers.
     NEW_TYPES: NEW_TYPES, spriteKey: spriteKey, blastRing: blastRing, spellIcon: spellIcon,
     // helpers
-    artFor: artFor, unitArt: unitArt, riderArt: riderArt, footArt: footArt, campSpot: campSpot, culture: cultureOf, setBase: setBase, getBase: getBase, el: el, toPx: toPx, Y: Y, setAspect: setAspect, aspect: function () { return AX; }, accColor: accColor, goldLevel: goldLevel
+    artFor: artFor, unitArt: unitArt, setRook: setRook, setCmdArt: setCmdArt, setFortScale: setFortScale, riderArt: riderArt, footArt: footArt, campSpot: campSpot, culture: cultureOf, setBase: setBase, getBase: getBase, el: el, toPx: toPx, Y: Y, setAspect: setAspect, aspect: function () { return AX; }, accColor: accColor, goldLevel: goldLevel
   };
   return { art8: api };
 });
