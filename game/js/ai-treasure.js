@@ -1275,7 +1275,7 @@
   }
   /** the template's target cells for the side's units in hand-or-field: [{ id, x, y }] (cannons first) */
   function templateCells(rs, side, name) {
-    var T = tpl(name), D = K().DEPLOY || { cell: 50 }, H = K().FIELD.h, out = [], def = {};
+    var T = tpl(name), D = (TR().deployDims && TR().deployDims(rs)) || K().DEPLOY || { cell: 50 }, H = K().FIELD.h, out = [], def = {};
     K().LINEUP.forEach(function (r) { def[side + ':' + r.key] = r.x; });
     ['cannon', 'horse', 'foot', 'archer', 'shield', 'grenadier'].forEach(function (type) {   // owner V10 set6: + shield (warrior monk)
       var us = rs.units.filter(function (u) { return u.side === side && u.type === type; })

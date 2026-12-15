@@ -2737,6 +2737,11 @@
       elixMul: 1.6,                                              // V89 judge «меньше фигур на поле»: a leaner trickle (III: 2.2) — no end-of-match flood of 45–51 figures
       bal: {
         // ---- V89 judge, «слишком быстро и каша из маленьких фигур» (every key IV-only; a v4 key replaces v3's whole value):
+        speedMul: 1.21,                                          // V90 owner «ускорь на 10 %»: every IV figure walks ×1.21 (III: ×1.1)
+        // V90 owner «деплоятся в кучу»: a 75-unit grid 5 rows deep (≈ 47 × 44 px, one figure; was 50 × 4 — a 31 × 29 px lattice under 45–52 px figures); the
+        // auto-placement draws a battle order: row from the own edge per type (pikes and arquebusiers in front, heavies and light
+        // riders behind them, archers, riders, guns by the towers)
+        deploy: { cell: 75, rows: 5, form: { foot: 3, grenadier: 2, shield: 2, skirmisher: 1, archer: 1, horse: 1, cannon: 0 } },
         speed: { horse: 52, skirmisher: 70 },                    // field u/s replacing TREASURE_V8.SPEED: light riders 1.35× the heavy ones (was 1.14×)
         fight: { periodMs: 2000, hitsMax: 2 },                   // a fight lasts a few seconds (2.9 s real an exchange); hitsMax 1 stalled every siege (0.08 towers a match)
         meleeDmg: { horse: 50, shield: 34, grenadier: 50, foot: 50, archer: 50, skirmisher: 50 },   // a foot figure takes two blows, not one

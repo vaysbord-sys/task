@@ -503,7 +503,7 @@
     if (BC.voice && BC.voice.attach) try { BC.voice.attach({ rs: function () { return S && S.rs; }, side: ME, apply: act, toast: toast, lang: lang, root: S.root, box: S.box, stage: S.stage, micHost: S.micSlot, onFlank: onFlank,
       // ADDENDUM 28: a deploy order (dep) also runs in the deployment («лучника на левый») and places through depPlaceAt
       paused: function (dep) { return !S || (S.phase !== 'live' && !(dep && S.phase === 'deploy')) || S.hidden || !!S.rs.over || !!document.querySelector('.layer:not(.out)'); },
-      place: function (id, x, y) { return S ? depPlaceAt(id, TR().snapCell(ME, x, y)) : null; },
+      place: function (id, x, y) { return S ? depPlaceAt(id, TR().snapCell(ME, x, y, S.rs)) : null; },
       // ADDENDUM 29 V9: «высади конницу справа» — in the deployment the group drop of a card drag (the whoosh, the spawn mark);
       // in the battle it moves that type's spawn point
       dropGroup: function (t, x, y) { if (!S) return null; if (S.phase === 'deploy') return dropGroup9(t, { x: x, y: y });
@@ -1793,7 +1793,7 @@
   }
   /** does a drawn unit stand exactly on a deployment cell centre of its own zone (x = 50k, own rows 1..3)? */
   function onCell(e) {
-    var D = K().DEPLOY || { cell: 50, rows: 3 }, W = (K().FIELD || {}).w || 600, H = (K().FIELD || {}).h || 1000;
+    var D = DPu(), W = (K().FIELD || {}).w || 600, H = (K().FIELD || {}).h || 1000;
     var oy = e.side === 'p2' ? H - e.y : e.y;
     if (!(e.x >= D.cell && e.x <= W - D.cell) || e.x % D.cell !== 0) return false;
     return oy > 0 && oy < D.rows * D.cell && (oy - D.cell / 2) % D.cell === 0;
@@ -3374,6 +3374,8 @@
     }
   }
 
+  /** the deploy zone of this match (V90: COMMANDER IV draws a deeper, wider grid — TR.deployDims reads cfg.bal.deploy) */
+  function DPu() { try { return TR().deployDims(S && S.rs) || K().DEPLOY; } catch (e) { return K().DEPLOY || { cell: 50, rows: 4 }; } }
   /* ---------------------------------------------------------------- the DEPLOYMENT (OWNER-FIX-2 ADDENDUM 18)
      The match opens on the deployment board: your three rows lit as cells (free / taken), the rest of the field dimmed, the
      enemy half under a veil while the AI deploys behind it. The bottom strip DEALS the starting troops: one widget per type
@@ -3439,7 +3441,7 @@
       renderSpawnMarks9();
       return;
     }
-    var D = K().DEPLOY || { cell: 50, rows: 3 }, cs = D.cell, AX = S.ax || 1, W = 600 * AX, g = 3, frags = [];
+    var D = DPu(), cs = D.cell, AX = S.ax || 1, W = 600 * AX, g = 3, frags = [];
     var cells = []; try { cells = TR().deployCells(S.rs, ME); } catch (e) { cells = []; }
     var zone = D.rows * cs, vy0 = ME === 'p2' ? zone : 1000 - zone;                       // the zone band in viewBox y
     frags.push('<path class="tr-dep-dim" d="M0 0H' + W + 'V1000H0Z M0 ' + vy0 + 'V' + (vy0 + zone) + 'H' + W + 'V' + vy0 + 'Z" fill-rule="evenodd"/>');
@@ -3668,7 +3670,7 @@
   }
   /** within two rows of your zone (a TAP there with an armed card / figure is forgiven onto your rows; further up it disarms —
       a drag release is always forgiven) */
-  function nearZone(p) { var D = K().DEPLOY || { cell: 50, rows: 4 }, z = D.rows * D.cell + 2 * D.cell; return ME === 'p2' ? p.y >= 1000 - z : p.y <= z; }
+  function nearZone(p) { var D = DPu(), z = D.rows * D.cell + 2 * D.cell; return ME === 'p2' ? p.y >= 1000 - z : p.y <= z; }
   /** where a drag would land: { strip } over the command bar, else the forgiving zone cell (TR.nearestDrop) and the engine's why
       (null = it goes there; 'taken' = your rows are full) */
   function depTarget(cx, cy, D) {
@@ -3686,7 +3688,7 @@
   /** the forgiving cell for unit `id` released at `to` (dragged from `from`) and whether it may go there (TR.check) */
   function depDrop(from, to, id) {
     var c = null;
-    try { c = TR().nearestDrop(S.rs, ME, from, to, id ? { id: id } : null); } catch (e) { c = TR().snapCell(ME, to.x, to.y); }
+    try { c = TR().nearestDrop(S.rs, ME, from, to, id ? { id: id } : null); } catch (e) { c = TR().snapCell(ME, to.x, to.y, S.rs); }
     if (!c) return { why: 'taken', at: to };
     var why = id ? TR().check(S.rs, { kind: 'place', side: ME, id: id, x: c.x, y: c.y }) : 'unknown';
     return { cell: c, why: why || null };
@@ -3695,7 +3697,7 @@
       the nearest free cell of your rows; further up → { why: 'zone' } (the tap disarms) */
   function depCellAt(sx, sy, id) {
     var p = fromStage(sx, sy, S.s, S.sx);
-    if (!TR().snapCell(ME, p.x, p.y) && !nearZone(p)) return { why: 'zone', at: p };
+    if (!TR().snapCell(ME, p.x, p.y, S.rs) && !nearZone(p)) return { why: 'zone', at: p };
     return depDrop(null, p, id);
   }
   function depDragMove(cx, cy) {
@@ -3825,7 +3827,7 @@
     if (S.v9 && S.dep.sel && !S.dep.pick) {
       // V9: an armed group card, then a tap on the field — the group drops at the nearest point of your rows
       var gp = fromStage(P.x, P.y, S.s, S.sx);
-      if (!TR().snapCell(ME, gp.x, gp.y) && !nearZone(gp)) { depReject({ src: 'hand', type: S.dep.sel }, 'zone'); return; }
+      if (!TR().snapCell(ME, gp.x, gp.y, S.rs) && !nearZone(gp)) { depReject({ src: 'hand', type: S.dep.sel }, 'zone'); return; }
       var gsel = S.dep.sel, gc = dropPt9(null, gp, gsel);
       if (!gc) { depReject({ src: 'hand', type: gsel }, 'taken'); return; }
       S.dep.sel = null;
@@ -3925,7 +3927,7 @@
       if (!pay) return 'elixir';
       try { return TR().check(S.rs, Object.assign({ side: ME }, ENG.buy(t, pay, cell))) || null; } catch (e) { return 'input'; }
     },
-    zoneCell: function (pt) { try { return TR().snapCell(ME, pt.x, pt.y); } catch (e) { return null; } },
+    zoneCell: function (pt) { try { return TR().snapCell(ME, pt.x, pt.y, S.rs); } catch (e) { return null; } },
     /** ADDENDUM 27 A1: the forgiving drop cell (TR.nearestDrop: from = where the drag started, to = the release; both engine
         tenths, unclamped) → a free cell of your rows, null when they are full; an engine without it: the snapped cell */
     dropCell: function (from, to) {
@@ -4616,7 +4618,7 @@
     S.depL.classList.toggle('zone', !!t);
     S.depL.classList.toggle('armed', !!(t && S.buySel));
     if (!t) { if (S.depL.innerHTML) S.depL.innerHTML = ''; return; }
-    var D = K().DEPLOY || { cell: 50, rows: 3 }, cs = D.cell, AX = S.ax || 1, W = 600 * AX, g = 3, frags = [];
+    var D = DPu(), cs = D.cell, AX = S.ax || 1, W = 600 * AX, g = 3, frags = [];
     var zone = D.rows * cs, vy0 = ME === 'p2' ? zone : 1000 - zone, r = rowOf(t), pay = r ? r.pay : null;
     frags.push('<rect class="tr-dep-zone" x="1" y="' + (vy0 + 1) + '" width="' + (W - 2) + '" height="' + (zone - 2) + '" rx="10"/>');
     var rect = function (c, cls) { return '<rect class="' + cls + '" x="' + ((c.x - cs / 2) * AX + g).toFixed(1) + '" y="' + (1000 - c.y - cs / 2 + g) + '" width="' + (cs * AX - 2 * g).toFixed(1) + '" height="' + (cs - 2 * g) + '" rx="7"/>'; };
@@ -6056,7 +6058,7 @@
     var G = TR(), ign = (S.rs.units || []).filter(function (u) { return u.side === ME && (u.type === t || (t === 'cannon' && u.type === 'gunner')); }).map(function (u) { return u.id; }), c = null;
     try { if (typeof G.nearestDrop === 'function') c = G.nearestDrop(S.rs, ME, from, to, { ignore: ign }); } catch (e) { c = null; }
     if (!c && to && isFinite(to.x) && isFinite(to.y)) {
-      var D = K().DEPLOY || { cell: 50, rows: 4 }, z = D.rows * D.cell, half = D.cell / 2;
+      var D = DPu(), z = D.rows * D.cell, half = D.cell / 2;
       var y = ME === 'p2' ? clamp(to.y, 1000 - z + half, 1000 - half) : clamp(to.y, half, z - half);
       try { c = G.snapCell(ME, clamp(to.x, half, 600 - half), y); } catch (e) { c = null; }
     }
@@ -6945,7 +6947,7 @@
     paused: function () { return paused(); }, ptsOf: function (sd) { return S ? ptsOf(sd) : null; },
     hand: function () { return S ? handOf() : null; }, handTap: function (t) { handTap(t); }, cellTap: function (x, y) { if (!S) return; var p = px(x, y); depTap({ x: p.x, y: p.y, own: null, any: null }); },
     unitTap: function (id) { var d = S && S.dom[id]; if (d) depTap({ x: d.cx, y: d.cy, own: d.e, any: d.e }); },
-    place: function (id, x, y) { return S ? depPlaceAt(id, TR().snapCell(ME, x, y)) : null; }, unplace: function (id) { return depUnplace(id); },
+    place: function (id, x, y) { return S ? depPlaceAt(id, TR().snapCell(ME, x, y, S.rs)) : null; }, unplace: function (id) { return depUnplace(id); },
     auto: function () { depAuto(); }, go: function () { return finishDeploy(false); }, clockOut: function () { clockOut(); },
     play: function (evs) { if (!S) return Promise.resolve(); var tok = S.tok = {}; return playEvents(evs, tok, {}); },
     // ADDENDUM 16: the power meter; pointer events at stage px (the real handlers); real-time clutter

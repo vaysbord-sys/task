@@ -992,7 +992,7 @@
     // ADDENDUM 22: a card dropped at (x, y) — the cell must be in the side's deploy zone (own rows 1–3); a taken cell → the
     // nearest free zone cell ('taken' when the zone is full)
     if (input && (input.x != null || input.y != null)) {
-      var c = snapCell(side, input.x, input.y);
+      var c = snapCell(side, input.x, input.y, rs);
       if (!c) return 'zone';
       if (!buyCell(rs, side, c)) return 'taken';
     }
@@ -1889,7 +1889,7 @@
     }
     st.buys[type]++;
     if (st.firstBuyRound == null) st.firstBuyRound = rs.round;
-    var p = input && input.x != null ? buyCell(rs, side, snapCell(side, input.x, input.y)) :
+    var p = input && input.x != null ? buyCell(rs, side, snapCell(side, input.x, input.y, rs)) :
       type === 'cannon' ? spawnPoint(rs, side, X.EMPLACE.concat(X.SPAWN)) : spawnPoint(rs, side, X.SPAWN);
     // ADDENDUM 22: a card dropped at (x, y) takes the lane of its cell; otherwise the given wing or the spawn point's lane
     var w = input && input.x != null ? laneOf(p.x) : WINGS.indexOf(wing) >= 0 ? wing : laneOf(p.x);    // ADDENDUM 21: a bought unit marches up the lane it spawns on
@@ -3079,7 +3079,7 @@
     var u = unit(rs, id);
     if (!u || !onField(u) || u.type === 'gunner' || fresh(rs, u) || rs.phase === 'deploy') return [];
     if (u.type === 'cannon' && cannonState(rs, u) !== 'ready') return [];
-    var m = paceOf(rs, u), D = DP(), W = K().FIELD.w, H = K().FIELD.h, out = [];
+    var m = paceOf(rs, u), D = DP(rs), W = K().FIELD.w, H = K().FIELD.h, out = [];
     if (rs.rt) m = m / moveBudget(rs, u) * previewBudget(rs, u);   // ADDENDUM 22: ~previewMs of travel (a soft radius)
     for (var y = D.cell / 2; y < H; y += D.cell) {
       if (Math.abs(y - u.y) > m + 0.5) continue;
@@ -4996,8 +4996,8 @@
       }
     }
     // the spawn point: the zone cell nearest the drop (clamped onto the zone)
-    var D = DP(), zh = D.rows * D.cell, W = K().FIELD.w;
-    var c0 = snapCell(side, clamp(to.x, 0, W), my(side, clamp(my(side, to.y), 0, zh)));
+    var D = DP(rs), zh = D.rows * D.cell, W = K().FIELD.w;
+    var c0 = snapCell(side, clamp(to.x, 0, W), my(side, clamp(my(side, to.y), 0, zh)), rs);
     if (!rs.spawn) rs.spawn = { p1: {}, p2: {} };
     if (c0) {
       // ADDENDUM 30: up to V9.lanesMax spawn lanes per type — a second drop of a type ADDS a lane (round-robin), a later one past
@@ -5256,10 +5256,15 @@
    * hand(rs, side) → { horse, archer, foot, grenadier, cannon }: unplaced starting units by type (a gunner is part of its cannon's card).
    * All of these are deterministic and logged in rs.log as inputs { kind: 'place' | 'unplace' | 'autoDeploy' | 'begin', side, … }
    * (apply() takes the same inputs), so replay(cfg, rs.log) reproduces a deployed match. */
-  function DP() { return K().DEPLOY || { cell: 50, rows: 3, seconds: 30 }; }
+  function DP(rs) {
+    var D = K().DEPLOY || { cell: 50, rows: 3, seconds: 30 }, B = rs && rs.cfg && rs.cfg.bal && rs.cfg.bal.deploy;
+    // V90 COMMANDER IV (cfg.bal.deploy { cell, rows }): a deeper, wider-spaced zone — the 50-unit grid packed the ×1.15 figures
+    // (45–52 px) into a 31 × 29 px lattice, a heap at the edge
+    return B ? { cell: B.cell || D.cell, rows: B.rows || D.rows, seconds: D.seconds } : D;
+  }
   /** the zone cell centre nearest (x, y) for `side`, or null when outside the side's zone / the field */
-  function snapCell(side, x, y) {
-    var D = DP(), W = K().FIELD.w, H = K().FIELD.h;
+  function snapCell(side, x, y, rs) {
+    var D = DP(rs), W = K().FIELD.w, H = K().FIELD.h;
     if (typeof x !== 'number' || typeof y !== 'number' || !isFinite(x) || !isFinite(y) || x < 0 || x > W || y < 0 || y > H) return null;
     var oy = my(side, y);
     if (oy > D.rows * D.cell) return null;
@@ -5267,12 +5272,12 @@
     var r = clamp(Math.floor(oy / D.cell), 0, D.rows - 1);
     return pt(cx, my(side, r * D.cell + D.cell / 2));
   }
-  function deployCellsRaw(side) {
-    var D = DP(), W = K().FIELD.w, out = [];
+  function deployCellsRaw(side, rs) {
+    var D = DP(rs), W = K().FIELD.w, out = [];
     for (var r = 0; r < D.rows; r++) for (var x = D.cell; x <= W - D.cell; x += D.cell) out.push(pt(x, my(side, r * D.cell + D.cell / 2)));
     return out;
   }
-  function campCell(rs, side) { var c = rs.camps[side]; return snapCell(side, c.x, c.y); }
+  function campCell(rs, side) { var c = rs.camps[side]; return snapCell(side, c.x, c.y, rs); }
   /* ADDENDUM 27 A1 — FORGIVING PLACEMENT. nearestDrop(rs, side, from, to, o?) → { x, y } (a free legal zone cell centre) | null
    * (the zone is full). to = where the finger was released (field coordinates, may lie outside the zone or the field); from =
    * where the drag started (the card under the field, a placed figure; optional). Released on a free legal cell → that cell.
@@ -5283,7 +5288,7 @@
    * ids treated as absent. The General's cell is never free. Pure: it changes nothing (place / buy validate the cell as before). */
   function nearestDrop(rs, side, from, to, o) {
     o = o || {};
-    var D = DP(), W = K().FIELD.w, H = K().FIELD.h, zh = D.rows * D.cell;
+    var D = DP(rs), W = K().FIELD.w, H = K().FIELD.h, zh = D.rows * D.cell;
     var ok = function (p) { return p && typeof p.x === 'number' && typeof p.y === 'number' && isFinite(p.x) && isFinite(p.y); };
     if (!ok(to)) return null;
     var y0 = side === 'p2' ? H - zh : 0, y1 = side === 'p2' ? H : zh;
@@ -5307,7 +5312,7 @@
     var ign = (o.ignore || []).slice(), u = o.id ? unit(rs, resolveId(side, o.id)) : null;
     if (u && u.side === side) { ign.push(u.id); if (u.type === 'cannon') (u.gunners || []).forEach(function (g) { if (g) ign.push(g); }); }
     var best = null, bd = Infinity, bt = Infinity;
-    deployCellsRaw(side).forEach(function (c) {
+    deployCellsRaw(side, rs).forEach(function (c) {
       if (occupant(rs, side, c, ign)) return;
       var d = dist(c, P), dt = dist(c, to);
       if (d < bd - 1e-6 || (d < bd + 1e-6 && dt < bt - 1e-6)) { bd = d; bt = dt; best = c; }
@@ -5317,7 +5322,7 @@
   /** STAGE B: the zone cells the Ставка and the towers stand on (taken like the General's): (300, 25), (50, 25), (550, 25) */
   function structCell(rs, side, c) {
     if (!rs.structs || !rs.structs[side]) return false;
-    return structList(rs, side, true).some(function (S) { var k = snapCell(side, S.x, S.y); return k && k.x === c.x && k.y === c.y; });
+    return structList(rs, side, true).some(function (S) { var k = snapCell(side, S.x, S.y, rs); return k && k.x === c.x && k.y === c.y; });
   }
   /** who stands on a cell of `side`'s zone: 'K' (the General), a unit, or null; `ignore` = ids treated as absent */
   function occupant(rs, side, c, ignore) {
@@ -5327,14 +5332,14 @@
     for (var i = 0; i < rs.units.length; i++) {
       var u = rs.units[i];
       if (u.side !== side || !onField(u) || (ignore && ignore.indexOf(u.id) >= 0)) continue;
-      var uc = snapCell(side, u.x, u.y);
+      var uc = snapCell(side, u.x, u.y, rs);
       if (uc && uc.x === c.x && uc.y === c.y) return u;
     }
     return null;
   }
   function deployCells(rs, side) {
     var k = campCell(rs, side);
-    return deployCellsRaw(side).filter(function (c) { return !(k && c.x === k.x && c.y === k.y) && !structCell(rs, side, c); })
+    return deployCellsRaw(side, rs).filter(function (c) { return !(k && c.x === k.x && c.y === k.y) && !structCell(rs, side, c); })
       .map(function (c) { return { x: c.x, y: c.y, free: !occupant(rs, side, c) }; });
   }
   function resolveId(side, key) { return typeof key !== 'string' ? null : key.indexOf(':') >= 0 ? key : side + ':' + key; }
@@ -5354,10 +5359,10 @@
   }
   /** the cell for cannon c's gunner g: behind, else the first free in-zone neighbour (see the contract above); null = none */
   function gunnerCell(rs, side, c, g) {
-    var D = DP(), b = side === 'p1' ? -D.cell : D.cell, s = D.cell;   // b = one row toward the own edge
+    var D = DP(rs), b = side === 'p1' ? -D.cell : D.cell, s = D.cell;   // b = one row toward the own edge
     var order = [[0, b], [-s, 0], [s, 0], [-s, b], [s, b], [0, -b], [-s, -b], [s, -b]];
     for (var i = 0; i < order.length; i++) {
-      var x = c.x + order[i][0], y = c.y + order[i][1], cc = snapCell(side, x, y);
+      var x = c.x + order[i][0], y = c.y + order[i][1], cc = snapCell(side, x, y, rs);
       if (!cc || cc.x !== x || cc.y !== y) continue;              // off the zone / the field (no snapping for neighbours)
       if (!occupant(rs, side, cc, [g.id])) return cc;
     }
@@ -5373,7 +5378,7 @@
   function placeWhy(rs, input) {
     var side = input.side, u = deployUnit(rs, side, input.id);
     if (!u) return 'unknown';
-    var c = snapCell(side, input.x, input.y);
+    var c = snapCell(side, input.x, input.y, rs);
     if (!c) return 'zone';
     var ign = [u.id];
     if (u.type === 'cannon') (u.gunners || []).forEach(function (g) { if (g) ign.push(g); });
@@ -5391,10 +5396,10 @@
     return null;
   }
   function doPlace(rs, input, out) {
-    var u = deployUnit(rs, input.side, input.id), c = snapCell(input.side, input.x, input.y);
+    var u = deployUnit(rs, input.side, input.id), c = snapCell(input.side, input.x, input.y, rs);
     if (u.type === 'cannon') (u.gunners || []).forEach(function (gid) {
       // the cannon may take its own gunner's cell: lift the gunner first, it is re-placed behind / beside the gun below
-      var g = gid ? unit(rs, gid) : null, gc = g && onField(g) ? snapCell(g.side, g.x, g.y) : null;
+      var g = gid ? unit(rs, gid) : null, gc = g && onField(g) ? snapCell(g.side, g.x, g.y, rs) : null;
       if (gc && gc.x === c.x && gc.y === c.y) toHand(rs, g, out);
     });
     setAt(rs, u, c, out);
@@ -5403,21 +5408,40 @@
   }
   function nearestFree(rs, side, want) {
     var best = null, bd = Infinity;
-    deployCellsRaw(side).forEach(function (c) {      // rows from the own edge, x ascending: ties keep the earlier cell
+    deployCellsRaw(side, rs).forEach(function (c) {      // rows from the own edge, x ascending: ties keep the earlier cell
       if (occupant(rs, side, c)) return;
       var d = dist(c, want);
       if (d < bd - 1e-9) { bd = d; best = c; }
     });
     return best;
   }
+  /** V90 COMMANDER IV (bal.deploy.form { type: row from the own edge }): the auto-placement draws a real battle order — every type
+   *  on its own row, its figures spread evenly across the width (pikes in front, heavies and light riders behind, archers, riders
+   *  on the back line, guns by the towers) instead of the base lineup slots (IV's extra figures all went for the Ставка cell) */
+  function formWant(rs, side) {
+    var B = rs.cfg && rs.cfg.bal && rs.cfg.bal.deploy, F = B && B.form;
+    if (!F) return null;
+    var D = DP(rs), W = K().FIELD.w, want = {}, by = {};
+    rs.units.forEach(function (u) { if (u.side === side && u.placed === false && F[u.type] != null) (by[u.type] = by[u.type] || []).push(u); });
+    Object.keys(by).forEach(function (t) {
+      var us = by[t].sort(function (a, b) { return a.uid - b.uid; }), n = us.length, row = Math.min(D.rows - 1, F[t]);
+      var span = W - 2 * D.cell, step = n > 1 ? Math.max(D.cell, Math.min(D.cell * 2, span / (n - 1))) : 0;
+      if (t === 'cannon') step = Math.max(step, W - 4 * D.cell);   // the guns stand apart, by the towers
+      us.forEach(function (u, i) { want[u.id] = snapCell(side, W / 2 + (i - (n - 1) / 2) * step, my(side, row * D.cell + D.cell / 2), rs); });
+    });
+    return want;
+  }
   function doAutoDeploy(rs, side, out) {
-    var rows = {};
+    var rows = {}, fw = formWant(rs, side);
     BC.data.treasureLineup('p1').forEach(function (r) { rows[side + ':' + r.key] = r; });   // p1 frame rows (grenadiers included)
-    rs.units.forEach(function (u) {
-      if (u.side !== side || u.placed !== false) return;
+    var todo = rs.units.filter(function (u) { return u.side === side && u.placed === false; });
+    if (fw) todo.sort(function (a, b) { return (a.type === 'gunner') - (b.type === 'gunner'); });   // the guns before their gunners
+    todo.forEach(function (u) {
+      if (u.placed !== false) return;
+      if (fw && fw[u.id]) { var cf = occupant(rs, side, fw[u.id]) ? nearestFree(rs, side, fw[u.id]) : fw[u.id]; if (cf) { setAt(rs, u, cf, out); return; } }
       var want = null;
       if (u.type === 'gunner') { var c = unit(rs, u.cannon); if (c && onField(c)) want = gunnerCell(rs, side, c, u); }
-      if (!want) { var r = rows[u.id]; want = r ? snapCell(side, r.x, my(side, r.y)) : null; }
+      if (!want) { var r = rows[u.id]; want = r ? snapCell(side, r.x, my(side, r.y), rs) : null; }
       if (!want) want = pt(K().CAMP.x, my(side, K().CAMP.y));
       var c2 = occupant(rs, side, want) ? nearestFree(rs, side, want) : want;
       if (c2) setAt(rs, u, c2, out);
@@ -5553,7 +5577,7 @@
     SIDES: SIDES, WINGS: WINGS, TYPES: TYPES, WHYS: WHYS, REASONS: REASONS, EVENTS: EVENTS, other: other,
     // ADDENDUM 18 deployment + ADDENDUM 19 end of match
     deployCells: deployCells, place: place, unplace: unplace, autoDeploy: autoDeploy, beginBattle: beginBattle, hand: hand,
-    score: score, timeUp: timeUp, passTurn: passTurn, onField: onField, broken: broken, snapCell: snapCell, nearestDrop: nearestDrop,
+    score: score, timeUp: timeUp, passTurn: passTurn, onField: onField, broken: broken, snapCell: snapCell, nearestDrop: nearestDrop, deployDims: DP,
     // ADDENDUM 20: HP model, accuracy, forts
     hpMax: hpMax, dmgPts: dmgPts, hitsToKill: hitsToKill, accuracy: accuracy, curveAt: curveAt, blocker: blocker,
     // ADDENDUM 21: lanes, auto-march, persistent orders, groups
