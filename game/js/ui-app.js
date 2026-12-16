@@ -437,7 +437,7 @@
 
   var VIEWS = ['cinematic', 'hybrid', 'classic'];
   var SETTINGS0 = { v: 1, volume: 0.7, muted: false, vibration: true, speed: 'normal', reducedMotion: false, view: 'cinematic', cries: false, battleAuto: 2, cmdDep: 'manual',
-    boardMode: 'v1', advisor: true, mech: 'v3', play: 'aibattle', battleView: 'board',
+    boardMode: 'v1', advisor: true, mech: 'v3', play: 'aibattle4', cmdVer: 'aibattle4', battleView: 'board',
     rtDeck: null, rtAutoCards: true, rtEnemyEmotes: true };   // V5 real time: the deck (8 card ids or null = default), the leak guard, enemy emotes
   function normView(v) { return VIEWS.indexOf(v) >= 0 ? v : 'cinematic'; }
   /* V5:board — board mode V1 (one view for everyone) / V2 (the side to move turns into chess pieces, the rest stay heroes) */
@@ -450,8 +450,16 @@
      + js/ui-rt.js; both armies act at once, the player plays cards and gives orders) or Siege («Осада», V6: js/siege.js +
      js/ui-siege.js; V7: turns of one deploy from a visible reserve + one move, strike down the King). Quick vs AI only. */
   var PLAYS = ['aibattle', 'aibattle2', 'aibattle3', 'aibattle4', 'classic', 'auto', 'siege', 'treasure'];             // owner V12: COMMANDER (the command-freeze duel, js/aibattle.js) is the default, first card; then Classic / Auto / Siege / «Сокровища»
-  var PLAY_ICON = { classic: '♟', auto: '⚡', siege: '♜', treasure: '💰', aibattle: '◈', aibattle2: '◆', aibattle3: '✦', aibattle4: '♛' };
+  var PLAY_ICON = { classic: '♟', auto: '⚡', siege: '♜', treasure: '💰', aibattle: '♛', aibattle2: '◆', aibattle3: '✦', aibattle4: '♛' };
   function normPlay(v) { return PLAYS.indexOf(v) >= 0 ? v : 'classic'; }
+  /* owner (COMMANDER IV is the default): the mode picker shows ONE «COMMANDER» card; which version it plays (I..IV, IV the latest)
+     is a dropdown in the main menu's Settings (bc1.settings.cmdVer). settings.play keeps the exact version ('aibattle'..'aibattle4'). */
+  var CMD_VERS = ['aibattle', 'aibattle2', 'aibattle3', 'aibattle4'];
+  var PLAY_CARDS = ['aibattle', 'classic', 'auto', 'siege', 'treasure'];   // the visible mode cards ('aibattle' = the one COMMANDER card)
+  function isCmd(v) { return CMD_VERS.indexOf(v) >= 0; }
+  function cmdVer() { return isCmd(settings && settings.cmdVer) ? settings.cmdVer : 'aibattle4'; }
+  /** the card a mode belongs to: every COMMANDER version is the one 'aibattle' card */
+  function playCard(v) { v = normPlay(v); return isCmd(v) ? 'aibattle' : v; }
   /* ===== V5:field — where a V3-rule fight plays: on the board (two d20 over the squares, the default) or in the battle window
      (the cinematic, unchanged). Auto Battle always fights on the board. ===== */
   var BATTLE_VIEWS = ['board', 'window'];
@@ -529,8 +537,16 @@
   function setPlay(v) {
     v = normPlay(v);
     if (settings.play === v) return;
-    settings.play = v; saveSettings();
+    settings.play = v; if (isCmd(v)) settings.cmdVer = v;
+    saveSettings();
     if (hasDOM) document.dispatchEvent(new CustomEvent('bc:play', { detail: { play: v } }));
+  }
+  /** Settings › «Версия COMMANDER» (I..IV): remembers the version and makes COMMANDER (that version) the game mode */
+  function setCmdVer(v) {
+    v = isCmd(v) ? v : 'aibattle4';
+    var same = settings.cmdVer === v;
+    settings.cmdVer = v;
+    if (normPlay(settings.play) !== v) setPlay(v); else if (!same) saveSettings();
   }
   /** V5:field — Battles: on board / in window (bc1.settings.battleView); fires 'bc:battleview' */
   function setBattleView(v, quiet) {
@@ -2098,13 +2114,14 @@
   }
   /** the GAME MODE segment [♟ Classic] [⚡ Auto Battle] [♜ Siege «НОВОЕ»] (hub thumb zone, settings) */
   function playSeg(cls) {
-    var el = seg(PLAYS.map(function (v) { return { v: v, node: h('span.play-in', h('b.play-ic', { 'aria-hidden': 'true' }, PLAY_ICON[v] || '♟'), h('span.play-l', T('play.' + v)),
+    var el = seg(PLAY_CARDS.map(function (v) { return { v: v, node: h('span.play-in', h('b.play-ic', { 'aria-hidden': 'true' }, PLAY_ICON[v] || '♟'), h('span.play-l', T('play.' + v)),
       v === 'siege' && !progress.siegePlayed ? h('span.play-new.stroke-sm', { 'data-testid': 'play-siege-new' }, T('hub.new')) : null,
       v === 'treasure' && !progress.treasurePlayed ? h('span.play-new.stroke-sm', { 'data-testid': 'play-treasure-new' }, T('hub.new')) : null) }; }),
-      normPlay(settings.play), function (v) { setPlay(v); }, 'play-seg' + (cls ? ' ' + cls : ''));
+      playCard(settings.play), function (v) { setPlay(v === 'aibattle' ? cmdVer() : v); }, 'play-seg' + (cls ? ' ' + cls : ''));
     el.setAttribute('aria-label', T('play.set')); el.setAttribute('data-testid', 'play-mode');
-    Array.prototype.forEach.call(el.children, function (b) { b.setAttribute('title', T('play.' + b.dataset.v + '.d')); b.setAttribute('data-testid', 'play-' + b.dataset.v); });
-    live(el, 'bc:play', function () { Array.prototype.forEach.call(el.children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.v === normPlay(settings.play))); }); });
+    var tip = function (b) { b.setAttribute('title', T('play.' + (b.dataset.v === 'aibattle' ? cmdVer() : b.dataset.v) + '.d')); };
+    Array.prototype.forEach.call(el.children, function (b) { tip(b); b.setAttribute('data-testid', 'play-' + b.dataset.v); });
+    live(el, 'bc:play', function () { Array.prototype.forEach.call(el.children, function (b) { tip(b); b.setAttribute('aria-pressed', String(b.dataset.v === playCard(settings.play))); }); });
     return el;
   }
   function openHowto() { try { if (BC.screens && BC.screens.howtoCarousel) BC.screens.howtoCarousel(); } catch (e) { console.warn(e); } }
@@ -2285,7 +2302,10 @@
       settings.mech = normMech(settings.mech);                                   // V2 (docs/V2-mechanics.md)
       settings.play = normPlay(settings.play); delete settings.autoPace; delete settings.autoView;   // the game mode (the old hybrid's keys dropped)
       /* owner V12: one-time move of every save to COMMANDER, the new default game mode; a later explicit pick of another mode sticks */
-      if (!settings.playCmd) { settings.play = 'aibattle'; settings.playCmd = true; }
+      if (!settings.playCmd) { settings.play = 'aibattle4'; settings.playCmd = true; }
+      /* owner: COMMANDER IV is the default — one-time move of every save's COMMANDER version to IV; a later explicit pick in Settings sticks */
+      if (!settings.cmdVer4) { settings.cmdVer = 'aibattle4'; if (isCmd(settings.play)) settings.play = 'aibattle4'; settings.cmdVer4 = true; }
+      if (isCmd(settings.play)) settings.cmdVer = settings.play; else if (!isCmd(settings.cmdVer)) settings.cmdVer = 'aibattle4';
       /* V2 fix: one-time move back to V1 (the old default was V2); a later explicit V2 pick sticks (mechV3 stays true) */
       if (!settings.mechV3) { settings.mech = 'v1'; settings.mechV3 = true; }
       /* V3 round 3 (owner): one-time move of every save to V3 "Brawl", the new default; a later explicit V1 / V2 pick sticks */
@@ -2339,7 +2359,7 @@
     setView: setView, setCries: setCries, VIEWS: VIEWS, setBoardMode: setBoardMode, setMech: setMech, MECHS: MECHS, normMech: normMech, setAdvisor: setAdvisor, BOARD_MODES: BOARD_MODES, normBoardMode: normBoardMode, SETTINGS0: SETTINGS0, normView: normView, migrateProgress: migrateProgress, LESSON_IDS: LESSON_IDS, MATCH_V: MATCH_V,
     openSettings: openSettings, openHowto: openHowto,
     BATTLE_VIEWS: BATTLE_VIEWS, normBattleView: normBattleView, setBattleView: setBattleView, boardFights: boardFights,
-    PLAYS: PLAYS, normPlay: normPlay, setPlay: setPlay
+    PLAYS: PLAYS, normPlay: normPlay, setPlay: setPlay, PLAY_CARDS: PLAY_CARDS, CMD_VERS: CMD_VERS, isCmd: isCmd, cmdVer: cmdVer, setCmdVer: setCmdVer, playCard: playCard
   };
   if (hasDOM) win().BCT = { app: api, match: M, state: function () { return M.state; }, lang: lang, clock: clock };
   return { app: api, match: M, ui: ui };

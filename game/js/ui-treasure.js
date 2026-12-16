@@ -84,6 +84,9 @@
   var SHOP9 = ['cannon', 'mortar', 'archer', 'skirmisher', 'horse', 'grenadier', 'shield', 'foot'];
   var NEW9 = { shield: 1, mortar: 1, skirmisher: 1 };
   function shopTypes() { return S && S.v9 ? SHOP9 : SHOP; }
+  /** V92 owner «командование флангами уходит»: COMMANDER IV's bottom cards are the army's роды войск — a tap selects every
+   *  figure of that type on the field; a BLINKING card (gold rim: paid in gold, purple rim: elixir) also calls a reinforcement wave */
+  function typeCards4() { return !!(S && S.rs && S.rs.cfg && S.rs.cfg.bal && S.rs.cfg.bal.typeCards); }
   var HPK = { foot: 'foot', horse: 'rider', cart: 'cart', gunner: 'gunner', cannon: 'cannon', grenadier: 'grenadier', archer: 'archer', general: 'camp' };
   var MARCH = { move: 1, zoc: 1, order: 1 };
   function other(s) { return s === 'p1' ? 'p2' : 'p1'; }
@@ -102,6 +105,7 @@
     // V9 (ADDENDUM 29 §7): the flank strip is gone — the field grows into its 36 / 42 px
     var noFl = !!(o && o.v9);
     var top = desk ? 60 : (low ? 50 : 58), cmd = desk ? 0 : (low ? 116 + (noFl ? 0 : 36) : 148 + (noFl ? 0 : 42)), side = desk ? 320 : 0;
+    if (o && o.tc4 && !desk) cmd += low ? 22 : 30;                     // V92 COMMANDER: the type cards sit in two rows (the lane rail is gone)
     var boxW = desk ? W - side - 40 : W - 12, boxH = H - top - cmd - (desk ? 16 : 4);
     return scales(boxW, boxH, { desk: desk, low: low, top: top, cmd: cmd, side: side, boxW: boxW, boxH: boxH });
   }
@@ -550,7 +554,7 @@
   /* ---------------------------------------------------------------- layout */
   function layout() {
     if (!S) return;
-    var W = window.innerWidth, H = window.innerHeight, z = fit(W, H, { v9: S.v9 }), st = S.root.style;
+    var W = window.innerWidth, H = window.innerHeight, z = fit(W, H, { v9: S.v9, tc4: typeCards4() }), st = S.root.style;
     S.root.classList.toggle('desk', z.desk);
     S.root.classList.toggle('low', z.low);
     st.setProperty('--tr-top', z.top + 'px'); st.setProperty('--tr-cmd', z.cmd + 'px'); st.setProperty('--tr-side', z.side + 'px');
@@ -561,7 +565,7 @@
     // instead of sitting underneath them (keep AIB_RAIL_H in sync with --aib-rail in css/aibattle.css)
     // the lane rail (bottom) + the spell tray band floating just above it — keep these in sync with --aib-rail / --aib-tray in css/aibattle.css
     // V14: no lane rail during the pre-battle deployment → no empty band above the cards (the field takes that room back)
-    var aibInset = (S.meta && S.meta.aib && S.phase !== 'deploy') ? (z.low ? 50 : 56) : 0;   // owner V12: the field reserves only the lane rail (the spell-tray band is gone)
+    var aibInset = (S.meta && S.meta.aib && S.phase !== 'deploy' && !typeCards4()) ? (z.low ? 50 : 56) : 0;   // V92: no lane rail with the type cards   // owner V12: the field reserves only the lane rail (the spell-tray band is gone)
     var bhUse = bh - aibInset;
     var sc = scales(bw, bhUse);
     S.s = sc.s; S.sx = sc.sx; S.k = sc.k; S.ax = sc.ax;
@@ -1102,7 +1106,8 @@
     var shopT = shopTypes();
     S.shopRow.style.setProperty('--n', String(SHOP.length));   // ADDENDUM 20: 5 buy widgets (+ grenadier) and End turn, one row
     if (shopT.length !== SHOP.length) S.shopRow.style.setProperty('--n', String(shopT.length));   // ADDENDUM 30 V9: up to 8 cards
-    S.shopRow.classList.toggle('many9', shopT.length > 6);      // ADDENDUM 30: a horizontally scrolling tray keeps the cards tappable at 390
+    S.shopRow.classList.toggle('many9', shopT.length > 6 && !typeCards4());      // ADDENDUM 30: a horizontally scrolling tray keeps the cards tappable at 390
+    S.shopRow.classList.toggle('tc4', typeCards4());           // V92: all the cards in two rows, no scrolling
     shopT.forEach(function (t) {
       // OWNER-FIX-2 ADDENDUM 3/10: a price-split quick-buy tile (figure top, gold band + elixir chip bottom); the .tr-cost spans
       // stay (hidden) so renderCmd + the tests keep their hooks, but the visible price lives in the buyTile band
@@ -1117,7 +1122,7 @@
       tile.addEventListener('pointerdown', function (e) { if (!S) return; if (S.v9) { if (S.rs.cfg && S.rs.cfg.handDeploy) liveDown9(e, t); return; } tileDown(e, t); });
       tile.addEventListener('click', function (e) {
         e.preventDefault();
-        if (S && S.v9) { if (S.liveDrag9 && S.liveDrag9.moved) return; cardTap9(t); return; }   // V9: a tap deploys / pauses; a drag that already placed the wave swallows its click
+        if (S && S.v9) { if (S.liveDrag9 && S.liveDrag9.moved) return; if (typeCards4()) cardTap4(t); else cardTap9(t); return; }   // V9: a tap deploys / pauses; a drag that already placed the wave swallows its click
 
         if (!S || (S.tileDrag && (S.tileDrag.moved || S.tileDrag.held))) return;
         tapTile(t);
@@ -1360,7 +1365,7 @@
     if (!force && skey === S.groundSKey && S.groundT && tg - S.groundT < 1500) return;
     S.groundKey = key; S.groundSKey = skey; S.groundT = tg;
     var inLayer = !!(ART().island && ART().bldFoot);
-    S.ground.innerHTML = ART().field({ theme: S.theme || 'day', grid: true, islands: inLayer ? [] : isl, camps: ds.structs ? false : { p1: { cracked: cracked }, p2: { cracked: cracked } } });
+    S.ground.innerHTML = ART().field({ theme: S.theme || 'day', grid: !(S.rs && S.rs.cfg && S.rs.cfg.bal && S.rs.cfg.bal.deploy && S.rs.cfg.bal.deploy.noGrid), islands: inLayer ? [] : isl, camps: ds.structs ? false : { p1: { cracked: cracked }, p2: { cracked: cracked } } });
     if (inLayer) renderBlds(isl);
   }
   /* the castle and the forts stand IN the figures' layer, each at the depth of its foot line (ART().bldFoot): a figure whose feet
@@ -1415,9 +1420,9 @@
     if (!S || !S.tokL) return;
     var L = structRows(S.ds), fl = S.stFlash || {}, B = (S.sts = S.sts || {}), seen = {}, a = ART();
     var k = (S.s || 6) / 10, AXv = S.ax || 1, img = UIK().structImg || null, base = S.sw + '|' + AXv;
-    var depth = !!a.structFoot;
+    var depth = !!a.structFoot, bare = !!(S.rs && S.rs.cfg && S.rs.cfg.bal && S.rs.cfg.bal.hqBare);   // V92: no Ставка building
     L.forEach(function (x) {
-      var parts = depth && x.kind === 'hq' && !x.down ? ['back', 'front'] : ['all'];
+      var parts = depth && x.kind === 'hq' && !x.down && !bare ? ['back', 'front'] : ['all'];
       parts.forEach(function (pt) {
         var bid = x.id + '|' + pt, b = B[bid];
         seen[bid] = 1;
@@ -1428,7 +1433,7 @@
         var key = Math.round(x.hp) + (x.down ? 'd' : '') + (x.shield ? 's' : '') + (fl[x.id] ? 'f' : '') + '|' + base;
         if (force || b.key !== key) {
           b.key = key;
-          try { b.el.innerHTML = a.structs([x], { flash: fl, img: img, part: pt === 'all' ? null : pt, army: { p1: army('p1'), p2: army('p2') } }); } catch (e) { console.warn('treasure structs', e); }
+          try { b.el.innerHTML = a.structs([x], { flash: fl, img: img, part: pt === 'all' ? null : pt, army: { p1: army('p1'), p2: army('p2') }, bare: bare && x.kind === 'hq' }); } catch (e) { console.warn('treasure structs', e); }
         }
         var ft = depth ? a.structFoot(x) : null;
         var z = ft ? String(depthZ((pt === 'back' ? ft.back : ft.front) * k)) : '1';
@@ -3452,7 +3457,10 @@
     // ADDENDUM 21: the three lanes on your rows — a faint tint per flank, a thin divider, and a few chevrons up the field
     // showing where a figure placed in that column marches on its own
     var LN = lanes(), xb = [0, LN.cut[0], LN.cut[1], 600];
-    WINGS.forEach(function (w, i) {
+    // V92 owner «сетку вообще не показывать — шашечки, клетки»: bal.deploy.noGrid keeps only the soft zone band (the cells
+    // stay the engine's own snap points) — no lane bands / chevrons / cell squares
+    var noGrid = !!(S.rs.cfg && S.rs.cfg.bal && S.rs.cfg.bal.deploy && S.rs.cfg.bal.deploy.noGrid);
+    if (!noGrid) WINGS.forEach(function (w, i) {
       frags.push('<rect class="tr-lane-band lane-' + w + '" x="' + (xb[i] * AX + 2).toFixed(1) + '" y="' + (vy0 + 2) + '" width="' + ((xb[i + 1] - xb[i]) * AX - 4).toFixed(1) + '" height="' + (zone - 4) + '" rx="9"/>');
       var lx = LN.x[w] * AX, dir = ME === 'p2' ? 1 : -1;
       for (var k = 0; k < 4; k++) {
@@ -3460,10 +3468,10 @@
         frags.push('<path class="tr-lane-chev lane-' + w + '" style="opacity:' + (0.62 - k * 0.14).toFixed(2) + '" d="M' + (lx - cw).toFixed(1) + ' ' + (cy - dir * 9) + 'L' + lx.toFixed(1) + ' ' + cy + 'L' + (lx + cw).toFixed(1) + ' ' + (cy - dir * 9) + '"/>');
       }
     });
-    [LN.cut[0], LN.cut[1]].forEach(function (x) { frags.push('<path class="tr-lane-cut" d="M' + (x * AX).toFixed(1) + ' ' + (vy0 + 6) + 'V' + (vy0 + zone - 6) + '"/>'); });
-    cells.forEach(function (c) { frags.push(rect(c, 'tr-cell ' + (c.free ? 'free' : 'taken'))); });
+    if (!noGrid) [LN.cut[0], LN.cut[1]].forEach(function (x) { frags.push('<path class="tr-lane-cut" d="M' + (x * AX).toFixed(1) + ' ' + (vy0 + 6) + 'V' + (vy0 + zone - 6) + '"/>'); });
+    if (!noGrid) cells.forEach(function (c) { frags.push(rect(c, 'tr-cell ' + (c.free ? 'free' : 'taken'))); });
     var hv = S.dep && S.dep.hover;
-    if (hv && hv.cell) frags.push(rect(hv.cell, 'tr-cell hover ' + (hv.why ? 'bad' : 'ok') + ' lane-' + laneOf(hv.cell.x)));
+    if (hv && hv.cell && !noGrid) frags.push(rect(hv.cell, 'tr-cell hover ' + (hv.why ? 'bad' : 'ok') + ' lane-' + laneOf(hv.cell.x)));
     var html = ART().overlay(frags);
     // the lane names just above your rows (HTML: crisp at any field stretch)
     var ly = px(0, ME === 'p2' ? 1000 - zone - cs : zone + cs).y;     // a cell above the rows: clear of the front figures' heads
@@ -3590,7 +3598,7 @@
     var n = handLeft();
     setText(S.depLeft, n ? T('tr.dep.left', { n: n }) : T('tr.dep.all'));
     S.depLeft.classList.toggle('done', !n);
-    setText(S.depHint, n ? T('tr.dep.laneHint') : T('tr.dep.allSet'));
+    setText(S.depHint, n ? (typeCards4() ? '' : T('tr.dep.laneHint')) : T('tr.dep.allSet'));
   }
   function placedLock9(t) {   // V9: a group whose whole squad is already on the field — the card is locked (drag the squad on the field to move it)
     return S.v9 && !NEW9[t] && groupCount9(t) > 0 && !(handOf()[t] > 0);
@@ -5819,9 +5827,10 @@
     var off = h('span.tr-sp-off', { 'data-testid': 'tr-sp-off-' + t, 'aria-hidden': 'true' }, h('span.tr-sp-off-ic', { html: PAUSE_IC }), h('span.tr-sp-off-l', T('tr.v9.paused')));
     var cap = h('span.tr-sp-cap', { 'data-testid': 'tr-sp-cap-' + t, 'aria-hidden': 'true' });   // owner V10 set5: род-войск caption («готовка» while charging, the category name when ready)
     var num = h('span.tr-sp-num', { 'data-testid': 'tr-sp-num-' + t, 'aria-hidden': 'true' });    // owner V10 set5: ×N wave size in the top corner
-    tile.appendChild(ring); tile.appendChild(cost); tile.appendChild(off); tile.appendChild(cap); tile.appendChild(num);
+    var have = h('span.tr-sp-have', { 'data-testid': 'tr-sp-have-' + t, 'aria-hidden': 'true' });   // V92: how many of this type stand on the field
+    tile.appendChild(ring); tile.appendChild(cost); tile.appendChild(off); tile.appendChild(cap); tile.appendChild(num); tile.appendChild(have);
     tile.classList.add('sp9');
-    (S.sp9 = S.sp9 || {})[t] = { ring: ring, cost: cost, off: off, cap: cap, num: num, k: '', p: '', cp: '', cn: '' };
+    (S.sp9 = S.sp9 || {})[t] = { ring: ring, cost: cost, off: off, cap: cap, num: num, have: have, k: '', p: '', cp: '', cn: '', hv: null };
   }
   function renderSpawn9() {
     if (!S || !S.sp9) return;
@@ -5844,6 +5853,13 @@
         // wave AUTO-DEPLOYS at the remembered spawn after a grace window (managing the battle already eats attention).
         var ready = pct >= 0.999;
         b.classList.toggle('ready9', ready);
+        if (b.dataset.res !== c.res) b.dataset.res = c.res;
+        if (typeCards4()) {
+          var tid4 = typeIds4(t), hv4 = tid4.length, hs = hv4 ? String(hv4) : '', cs4 = selIds9();
+          if (P.have && P.hv !== hs) { P.hv = hs; P.have.textContent = hs; P.have.style.display = hs ? '' : 'none'; }
+          b.classList.toggle('tsel4', S.selType4 === t && hv4 > 0 && cs4.length === hv4 && tid4.every(function (id) { return cs4.indexOf(id) >= 0; }));
+          b.classList.toggle('none4', !hv4 && !ready);
+        }
         b.classList.remove('paused', 'armed9');
         b.dataset.auto = ready ? 'ready' : 'fill';
         b.setAttribute('aria-pressed', 'false');
@@ -5854,7 +5870,9 @@
         if (P.num && P.cn !== nTxt) { P.cn = nTxt; P.num.textContent = nTxt; P.num.style.display = nTxt ? '' : 'none'; }
         S.readyAt9 = S.readyAt9 || {};
         var mt = (S.rs && S.rs.t) || 0;                                 // the match clock (ms) — deterministic, advances with play
-        if (ready) {
+        if (ready && typeCards4()) {
+          S.readyAt9[t] = 0;                                            // V92 owner «тапаешь на мигающий — вызываешь подкрепление»: no auto drop
+        } else if (ready) {
           // НАТИСК «конница не набирается»: the elixir cards auto-drop in the bal.autoOrder ROTATION (the next card waits until
           // affordable — the bar saves up for a horse wave instead of spilling into foot); gold cards drop whenever ready
           var nxA = autoNext9(), mayAuto = !nxA || c.res !== 'elixir' || t === nxA;
@@ -5885,6 +5903,34 @@
     var b = S.tileB[t]; if (b) pulse(b);
     renderSpawn9();
     return { type: t, on: on, legacy: !!r.legacy };
+  }
+  /** V92: your living figures of type `t` on the field (never the General's retinue, never a gun crew) */
+  function typeIds4(t) {
+    var G = TR(); if (!S || !S.rs) return [];
+    return S.rs.units.filter(function (u) { return u.side === ME && u.type === t && !u.escort && u.placed !== false && G.onField(u) && !(u.hp != null && u.hp <= 0); })
+      .map(function (u) { return u.id; });
+  }
+  /** V92: select every figure of type `t` (a second tap on the same card clears it) */
+  function typeSel4(t, keep) {
+    var ids = typeIds4(t);
+    if (!ids.length) { if (!keep) { sound('miss'); haptic(4); } return null; }
+    var cur = selIds9();
+    if (!keep && S.selType4 === t && cur.length === ids.length && ids.every(function (id) { return cur.indexOf(id) >= 0; })) { S.selType4 = null; deselect9(); return null; }
+    S.selType4 = t; S.lastSel9 = ids.slice();
+    S.sel.wing = null; S.fireSel = null; S.merge9 = null; if (S.aimL) S.aimL.innerHTML = '';
+    if (ids.length > 1) { S.sel.ids = ids; S.sel.unit = null; } else { S.sel.unit = ids[0]; S.sel.ids = null; }
+    S.sel.group = null;
+    if (!keep) { sound('tap'); haptic(6); }
+    renderAll(); renderCmd(); renderSpawn9();
+    return ids;
+  }
+  /** V92: a tap on a type card — a ready (blinking) card calls its wave AND selects the type; any other card only selects */
+  function cardTap4(t) {
+    if (!S || S.phase !== 'live' || S.rs.over) return null;
+    var b = S.tileB[t], ready = !!(b && b.classList.contains('ready9')), r = null;
+    if (ready) r = deployWave9(t, null);
+    var ids = typeSel4(t, !!r);
+    return { type: t, deployed: !!r, ids: ids };
   }
   /** how many figures one reinforcement wave of type `t` brings (the ×N badge): the squad size in real-time, else one */
   function waveN9(t) { return (S && S.rs && S.rs.rt && TR().waveN) ? TR().waveN(S.rs, ME, t) : 1; }
@@ -6607,6 +6653,7 @@
     S.aib = { frozen: false, tokens: A.tokenStart(), tokF: 0, think: 0, lane: null, freezeAt: 0, cmd: { L: null, C: null, R: null } };
     S.clk.match = AIBD().clockMs || 180000;                          // the 3:00 duel clock (counted only once the clash begins)
     document.documentElement.classList.add('aib-on'); S.root.classList.add('aib'); S.root.classList.toggle('cmd4', !!(S.rs.cfg.bal && S.rs.cfg.bal.ver === 4));
+    S.root.classList.toggle('tc4', typeCards4());                     // V92: type cards instead of the lane rail
     aibBuild();
     S.aib.render = aibRender;
     // owner «я расставляю войско до боя»: during the manual deploy phase the lane rail / STOP / radial are inert (hidden by the
@@ -6615,7 +6662,7 @@
       S.aib.pendingBegin = true;
       S.root.classList.add('aib-deploy');
       aibRender(); renderChip();
-      try { showCoach(T('aib.deploy'), 'aib', '', 5600); } catch (e) { /* coach */ }
+      try { showCoach(T(typeCards4() ? 'aib.deployTc4' : 'aib.deploy'), 'aib', '', 5600); } catch (e) { /* coach */ }
     } else {
       aibBegin();
     }
@@ -6630,7 +6677,7 @@
     A.openingFlanks(S.rs).forEach(function (f) { if (!TR().check(S.rs, f)) { TR().apply(S.rs, f); S.aib.cmd[f.lane] = f.cmd; } });
     try { if (A.toughen) A.toughen(S.rs, (S.rs.cfg.bal && S.rs.cfg.bal.toughen) || AIBD().toughen); } catch (e) { /* castles keep base HP */ }
     aibRender(); renderChip();
-    try { showCoach(T(S.rs.cfg.bal && S.rs.cfg.bal.command ? 'aib.coachCmd' : 'aib.coach'), 'aib', '', 6500); } catch (e) { /* coach */ }
+    try { showCoach(T(typeCards4() ? 'aib.coachTc4' : S.rs.cfg.bal && S.rs.cfg.bal.command ? 'aib.coachCmd' : 'aib.coach'), 'aib', '', 6500); } catch (e) { /* coach */ }
   }
   function aibBuild() {
     // the frozen veil over the field (the odds live on the lane buttons, which bloom while frozen); sits inside the field so it

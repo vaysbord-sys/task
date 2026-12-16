@@ -1278,7 +1278,7 @@
     var T = tpl(name), D = (TR().deployDims && TR().deployDims(rs)) || K().DEPLOY || { cell: 50 }, H = K().FIELD.h, out = [], def = {};
     K().LINEUP.forEach(function (r) { def[side + ':' + r.key] = r.x; });
     ['cannon', 'horse', 'foot', 'archer', 'shield', 'grenadier'].forEach(function (type) {   // owner V10 set6: + shield (warrior monk)
-      var us = rs.units.filter(function (u) { return u.side === side && u.type === type; })
+      var us = rs.units.filter(function (u) { return u.side === side && u.type === type && !u.escort; })
         .sort(function (a, b) { return (def[a.id] != null ? def[a.id] : 300) - (def[b.id] != null ? def[b.id] : 300) || a.uid - b.uid; });
       // grenadier cells are listed in preference order (only START.grenadier of them are used): take the first n, then sort
       var cells = (T[type] || []).slice(0, type === 'grenadier' ? us.length : undefined).sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
@@ -1320,8 +1320,8 @@
     var events = [];
     if (rs.phase !== 'deploy') return { template: name, events: events };
     // start from an empty zone (a re-deploy moves everything), then the template cell by cell
-    rs.units.forEach(function (u) { if (u.side === side && TR().onField(u) && u.type !== 'gunner') events = events.concat(TR().unplace(rs, side, u.id).events); });
-    rs.units.forEach(function (u) { if (u.side === side && TR().onField(u)) events = events.concat(TR().unplace(rs, side, u.id).events); });
+    rs.units.forEach(function (u) { if (u.side === side && TR().onField(u) && u.type !== 'gunner' && !u.escort) events = events.concat(TR().unplace(rs, side, u.id).events); });
+    rs.units.forEach(function (u) { if (u.side === side && TR().onField(u) && !u.escort) events = events.concat(TR().unplace(rs, side, u.id).events); });
     templateCells(rs, side, name).forEach(function (c) {
       var r = TR().place(rs, side, c.id, c.x, c.y);
       if (!r.ok && r.why === 'taken') {

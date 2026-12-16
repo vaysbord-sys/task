@@ -752,6 +752,17 @@
     o = o || {};
     var sd = sideOf(side), p = pal(sd), st = structState(o), cx = XS(x), cy = stAt(sd, y), sh = uid('s'), tg = uid('t'), K0 = ST_K.hq;
     var part = o.part === 'back' || o.part === 'front' ? o.part : null;
+    // V92 owner «ставка убирается — только командир со своей свитой»: o.bare draws no palisade / tent / gun — only a trodden
+    // patch under the General and his guard, with the Ставка's HP bar once it is hurt
+    if (o.bare) {
+      if (part === 'front' || st === 'down') return '';
+      var bs = uid('s');
+      return '<g class="tr8-struct tr8-hq tr8-hq-bare tr8-' + sd + ' is-' + st + (o.flash ? ' is-flash' : '') + '" data-id="' + esc(o.id || ('hq:' + sd)) + '" data-state="' + st + '">' +
+        '<defs>' + shadowDef(bs, p.sh, 0.3) + '</defs><g class="tr8-st-k"' + stScale(cx, cy, K0) + '>' +
+        '<ellipse cx="' + f(cx) + '" cy="' + f(cy + 6) + '" rx="58" ry="22" fill="url(#' + bs + ')"/>' +
+        '<ellipse cx="' + f(cx) + '" cy="' + f(cy + 4) + '" rx="46" ry="16" fill="' + T.sand + '" opacity=".35" class="tr8-sand"/>' +
+        structBar(cx, sd === 'p2' ? cy + 30 : cy - 62, 52, o, sd) + '</g></g>';
+    }
     // the stakes of the palisade ring (ellipse rx 46 / ry 18 round the tent); front = the near half (drawn over the General)
     var stakes = function (from, to, front) {
       var out = '', sh2 = '', n = 0;
@@ -835,7 +846,7 @@
       var img = S.img || (typeof o.img === 'function' ? o.img(S) : o.img && o.img[S.id]) || null;
       var army = S.army || (o.army && typeof o.army === 'object' ? o.army[sideOf(S.side)] : o.army) || null;
       var so = { id: S.id, hp: S.hp, hpMax: S.hpMax, down: !!S.down, img: img, flash: !!(o.flash && o.flash[S.id]), part: o.part || null, shield: !!S.shield,
-        army: army, gunner: S.gunner === false || o.gunner === false ? false : undefined, gun: S.gun === false || o.gun === false ? false : undefined };
+        army: army, gunner: S.gunner === false || o.gunner === false ? false : undefined, gun: S.gun === false || o.gun === false ? false : undefined, bare: !!(S.bare || o.bare) };
       s += S.kind === 'hq' ? hq(S.side, S.x, S.y, so) : tower(S.side, S.x, S.y, so);
     });
     var FWX = f(600 * AX), w = o.width != null ? o.width : '100%', h = o.height != null ? o.height : '100%';

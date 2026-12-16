@@ -2724,7 +2724,7 @@
         // «генерал окружён гвардией, его можно бросать в бой»: tap the General, then a point — he rides out with his guard (guard men
         // fall first, each adds guardPow to his defence); he strikes around himself; tap the Ставка to bring him home. Near him own
         // figures fight better (+aura attacking; +denseBonus more when ≥ dense crowd round him). His fall: −fallPts, morale fallFight.
-        general: { guard: 4, guardPow: 1, speed: 34, escortR: 58, escortType: 'shield', contact: 20, strikeR: 64, strikePct: 100, strikeHit: 65, strikeMs: 1600,
+        general: { guard: 3, guardPow: 1, speed: 34, escortR: 58, escortType: 'shield', contact: 20, strikeR: 64, strikePct: 100, strikeHit: 65, strikeMs: 1600,
           aura: 2, auraR: 240, dense: 5, denseBonus: 1, fallPts: 17, fallFight: -3, fallShot: -12 }
       },
     },
@@ -2741,7 +2741,12 @@
         // V90 owner «деплоятся в кучу»: a 75-unit grid 5 rows deep (≈ 47 × 44 px, one figure; was 50 × 4 — a 31 × 29 px lattice under 45–52 px figures); the
         // auto-placement draws a battle order: row from the own edge per type (pikes and arquebusiers in front, heavies and light
         // riders behind them, archers, riders, guns by the towers)
-        deploy: { cell: 75, rows: 5, form: { foot: 3, grenadier: 2, shield: 2, skirmisher: 1, archer: 1, horse: 1, cannon: 0 } },
+        deploy: { cell: 60, rows: 4, noGrid: true, form: { foot: 3, shield: 3, grenadier: 2, archer: 2, skirmisher: 1, horse: 1, cannon: 0 } },   // V92 owner «только первые 3 ряда»: the zone 240 deep (was 375), 9 columns; the grid itself is never drawn
+        gunner: { dx: 26, dy: -22 },                             // V92 owner «пушкари ближе к пушкам»: the crewman beside his gun (was one row, 50, straight behind)
+        gunWarm: true,                                           // V92 owner «пушки стреляют не сразу»: at the battle start every gun / tower is unloaded (a full reload first)
+        hqGun: false,                                            // V92 owner «ставка убирается»: no Ставка building, so no Ставка cannon (the General and his guard fight)
+        hqBare: true,
+        typeCards: true,                                         // V92 owner: the bottom cards = the роды войск (tap selects the type; a blinking one also buys a wave); no lane rail                                            // V92: the UI draws no palisade / tent at the Ставка — only the General with his retinue
         speed: { horse: 52, skirmisher: 70 },                    // field u/s replacing TREASURE_V8.SPEED: light riders 1.35× the heavy ones (was 1.14×)
         fight: { periodMs: 2000, hitsMax: 2 },                   // a fight lasts a few seconds (2.9 s real an exchange); hitsMax 1 stalled every siege (0.08 towers a match)
         meleeDmg: { horse: 50, shield: 34, grenadier: 50, foot: 50, archer: 50, skirmisher: 50 },   // a foot figure takes two blows, not one
@@ -2751,16 +2756,15 @@
         glideK: 1.6,                                             // an instant engine jump (rout, recoil) glides at ≤1.6× the paced walk (was 2.5× unpaced, up to 94 px/s)
         rout: { margin: 5, hpFrac: 0.45, flankAny: true, back: 120, shakenMs: 2500, takenMul: 1.5, pursue: 50, cooldownMs: 6000,
           cascade: { n: 3, r: 150, ms: 5000 }, breakthrough: { atk: 2, ms: 5000 } },   // a rout falls back 120 (was 160)
-        mass: { scale: 1.15 },                                   // figures drawn ×1.15 (foot 39 → 45 px on a phone)
+        mass: { scale: 1.07 },   // V92 owner «воины на 7 % меньше» (1.15 → 1.07)                                   // figures drawn ×1.15 (foot 39 → 45 px on a phone)
         // ---- V89 balance judge:
         score: { kill: 0.5, fortTick: { everyMs: 10000, small: 1, big: 2 } },   // «очки за удержание»: a held fort pays every 10 s; a kill counts ½
         aiSiege: { siege: 1.1, late: 0.9, lateMs: 70000 },     // the AI's siege bar for the gentler fights (base 1.3 / 1) + a late window on the 3:00 clock
         hqArmor: [1, 0.6, 0.35],                                 // the always-open Ставка takes ×0.35 while both its towers stand, ×0.6 with one, ×1 with none
-        // V91 owner «фигур слишком много, занимают всё поле»: the start army 26 → 16 per side (2 guns + 2 crews + 12 mobile):
-        // foot 3, arquebusier 1, archer 2, horse 3 (Q N1 N2), shield 1 (R1), light rider 1
-        extra: {},
-        cut: ['F-CL', 'F-CR', 'A-CL', 'A-C2', 'GR-L'],
-        rows: [{ key: 'LC2', type: 'skirmisher', x: 300, y: 40 }],
+        // V92 owner start army: light riders 2, heavy riders 4, arquebusiers 2, foot 4 (+ archers 2, the Rook 1, 2 guns + crews)
+        extra: { horse: 1 },
+        cut: ['F-CR', 'A-CL', 'A-C2'],
+        rows: [{ key: 'LC1', type: 'skirmisher', x: 200, y: 40 }, { key: 'LC3', type: 'skirmisher', x: 400, y: 40 }],
         lightMounted: true,                                      // the light riders (skirmisher) are drawn mounted
         // V89 judge «каша»: the reinforcement caps (the 23-figure starting army is placed regardless; it only gates new waves)
         caps: { units: 20, type: { horse: 7, skirmisher: 3, shield: 4, foot: 7, archer: 5, grenadier: 2 } },

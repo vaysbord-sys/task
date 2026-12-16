@@ -42,9 +42,15 @@ test('V6 siege UI 1: the size table fits with no scroll (phones: board side to s
 test('V6 siege UI 2: the mode segment lists Siege with its «НОВОЕ» ribbon; ≤ 2 taps from the hub', () => {
   const UA = fresh('js/ui-app.js', Object.assign({}, BASE));
   // owner V12: COMMANDER (aibattle) is the first / default card; then Classic / Auto / Siege / BASH BATTLE (treasure)
-  assert.equal(UA.app.PLAYS[0], 'aibattle', 'COMMANDER is the first, default card');
-  assert.ok(UA.app.PLAYS.indexOf('siege') >= 0, 'Siege is one of the mode cards');
+  // owner: ONE «COMMANDER» card (its version I..IV is a Settings dropdown, IV the default); every version stays a valid mode
+  assert.deepEqual(UA.app.PLAY_CARDS, ['aibattle', 'classic', 'auto', 'siege', 'treasure'], 'one COMMANDER card, then the other modes');
+  assert.ok(UA.app.PLAY_CARDS.indexOf('siege') >= 0, 'Siege is one of the mode cards');
   assert.deepEqual(UA.app.PLAYS, ['aibattle', 'aibattle2', 'aibattle3', 'aibattle4', 'classic', 'auto', 'siege', 'treasure']);
+  assert.deepEqual(UA.app.CMD_VERS, ['aibattle', 'aibattle2', 'aibattle3', 'aibattle4']);
+  assert.equal(UA.app.SETTINGS0.play, 'aibattle4', 'COMMANDER IV is the default mode');
+  assert.equal(UA.app.SETTINGS0.cmdVer, 'aibattle4', 'the COMMANDER card plays IV by default');
+  ['aibattle', 'aibattle2', 'aibattle3', 'aibattle4'].forEach(v => assert.equal(UA.app.playCard(v), 'aibattle', v + ' lights the one COMMANDER card'));
+  assert.equal(UA.app.playCard('siege'), 'siege');
   assert.equal(UA.app.normPlay('siege'), 'siege');
   const src = read('js/ui-app.js');
   assert.match(src, /'data-testid', 'play-' \+ b\.dataset\.v/, 'every option has data-testid play-<mode> (play-siege)');

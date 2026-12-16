@@ -968,6 +968,13 @@
     // GAME MODE (Classic / Auto Battle) above the rules; Auto Battle is the V5 real-time mode (the old hybrid's pace and view rows are gone)
     var playD = h('small.play-d', { 'data-testid': 'set-play-d' });
     var rulesN = h('small.auto-rules', { 'data-testid': 'auto-rules' }, T('auto.rules'));
+    // owner: the mode cards show ONE «COMMANDER»; its version (I..IV, IV the latest and the default) is picked here, in a dropdown
+    var ROMAN = { aibattle: 'I', aibattle2: 'II', aibattle3: 'III', aibattle4: 'IV' };
+    var cmdSel = h('select.set-select', { 'data-testid': 'set-cmd-ver', 'aria-label': T('set.cmdVer') },
+      A().CMD_VERS.map(function (v) { return h('option', { value: v }, v === 'aibattle4' ? T('set.cmdVer.latest', { v: ROMAN[v] }) : ROMAN[v]); }));
+    cmdSel.value = A().cmdVer();
+    cmdSel.addEventListener('change', function () { A().sound('tap'); A().setCmdVer(cmdSel.value); });
+    ui().live(cmdSel, 'bc:play', function () { cmdSel.value = A().cmdVer(); });
     var playNote = function () {
       var au = A().normPlay(A().settings.play) === 'auto';
       playD.textContent = T('play.' + A().normPlay(A().settings.play) + '.d');
@@ -993,6 +1000,7 @@
     return h('div.set-panel',
       row(T('set.volume'), vol),
       h('div.set-play-row', { 'data-testid': 'set-play-row' }, row(T('play.set'), ui().playSeg('set-play'), 'play'), playD, rulesN),
+      row(T('set.cmdVer'), cmdSel, 'cmd-ver'),
       bvRow,
       h('div.set-mech-row', row(T('mech.set'), ui().mechSeg('set-mech'), 'mech'), mechD, mechN),   // V2 (docs/V2-mechanics.md): MECHANICS V1 · V2
       row(T('set.view'), view, 'wrap'),

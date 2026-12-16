@@ -313,8 +313,9 @@
   }
   /** where gunner i of cannon c stands: GUNNER.dx across (i 0 left, 1 right; 0 = in line) and GUNNER.dy toward the own edge
    *  (ADDENDUM 17: dx 0, dy −50 — one tile row straight behind the gun) */
-  function gunnerSpot(c, i) {
-    var G = K().GUNNER, H = K().FIELD.h;
+  function gunnerSpot(c, i, rs) {
+    var G = K().GUNNER, H = K().FIELD.h, GB = rs && rs.cfg && rs.cfg.bal && rs.cfg.bal.gunner;
+    if (GB) G = { dx: GB.dx != null ? GB.dx : G.dx, dy: GB.dy != null ? GB.dy : G.dy };   // V92 COMMANDER IV: the crewman hugs his gun
     var dy = c.side === 'p2' ? -G.dy : G.dy;
     return pt(clamp(c.x + (i === 0 ? -G.dx : G.dx), 5, K().FIELD.w - 5), clamp(c.y + dy, 5, H - 5));
   }
@@ -574,6 +575,9 @@
     // V14: the guard are REAL figures (bal.general.guard heavies) that ride out with him on his first sortie (escortSpawn) — the
     // old virtual guard count stays 0 so no blow is soaked by an invisible guardsman
     if (GC0) SIDES.forEach(function (s) { var cp = rs.camps[s]; cp.guard = 0; cp.guardMax = 0; cp.escortN = GC0.guard || 0; cp.escorted = false; cp.out = false; cp.to = null; cp.home = false; });
+    // V92 owner «ставка убирается, там только командир со своей свитой»: with bal.hqBare the General's guard stands round him
+    // from the start (real figures, already on the field during the deployment) instead of appearing on his first sortie
+    if (GC0 && cfg.bal && cfg.bal.hqBare) SIDES.forEach(function (s) { if (rs.camps[s].escortN) escortSpawn(rs, s, []); });
     return rs;
   }
   /** this turn's moved-unit counters, one per BUDGET.move type */
@@ -1849,7 +1853,7 @@
     var i = c.gunners.length < K().GUNNER.per ? c.gunners.length : -1;
     for (var j = 0; j < c.gunners.length && i < 0; j++) if (!c.gunners[j] || !unit(rs, c.gunners[j])) i = j;
     if (i < 0) i = 0;
-    var from = pt(u.x, u.y), sp = gunnerSpot(c, i);
+    var from = pt(u.x, u.y), sp = gunnerSpot(c, i, rs);
     u.type = 'gunner'; u.cannon = c.id; u.order = null; u.acted = true; u.x = sp.x; u.y = sp.y;
     c.gunners[i] = u.id;
     rs.stats[side].crews++;
@@ -1915,7 +1919,7 @@
     var gunners = [];
     if (type === 'cannon') {
       for (var i = 0; i < X.GUNNER.per; i++) {
-        var gid = rs.nextUid++, sp = gunnerSpot(u, i);
+        var gid = rs.nextUid++, sp = gunnerSpot(u, i, rs);
         var g = dressUnit(rs, mkUnit(rs, { id: side + ':G' + gid, type: 'gunner', wing: w, slot: freeSlot(rs, side, 'gunner'), x: sp.x, y: sp.y,
           hp: hpMax('gunner'), spawnRound: rs.round, cannon: u.id }, side, gid));
         rs.units.push(g); u.gunners.push(g.id); gunners.push(g.id);
@@ -2923,7 +2927,7 @@
       ev(rs, out, { t: 'move', id: u.id, from: from, to: pt(u.x, u.y), path: path, stop: w.stop, auto: !!(opts && opts.auto) });
       if (u.type === 'cannon') (u.gunners || []).forEach(function (gid, gi) {
         var g = gid ? unit(rs, gid) : null; if (!g) return;
-        var gf = pt(g.x, g.y), gs = gunnerSpot(u, gi);
+        var gf = pt(g.x, g.y), gs = gunnerSpot(u, gi, rs);
         g.x = gs.x; g.y = gs.y;
         ev(rs, out, { t: 'move', id: g.id, from: gf, to: pt(g.x, g.y), path: [gf, pt(g.x, g.y)], stop: w.stop, with: u.id });
       });
@@ -4252,7 +4256,7 @@
   }
   /** the tower guns (per step, before the sides resolve): each standing tower fires at the nearest enemy figure in range */
   function structFire(rs, out) {
-    var G0 = SK().gun || {}, HG = v9on(rs) && SK().hq && SK().hq.gun ? Object.assign({}, G0, SK().hq.gun) : null;   // V9: the Ставка's cannon
+    var G0 = SK().gun || {}, HG = v9on(rs) && SK().hq && SK().hq.gun && !(rs.cfg.bal && rs.cfg.bal.hqGun === false) ? Object.assign({}, G0, SK().hq.gun) : null;   // V9: the Ставка's cannon
     SIDES.forEach(function (side) {
       // the first enemy figure at a shielded Ставка (the caption «Сначала снеси башню»)
       var hq0 = rs.structs[side].hq;
@@ -4321,7 +4325,7 @@
     for (var i = 0; i < n; i++) {
       var sp = escortSlot(rs, side, i, n), uid = rs.nextUid++;
       var u = dressUnit(rs, mkUnit(rs, { id: side + ':' + LETTER[type] + uid, type: type, wing: laneOf(sp.x), slot: freeSlot(rs, side, type), x: sp.x, y: sp.y,
-        hp: hpMax(type), spawnRound: rs.round }, side, uid));
+        hp: hpMax(type), spawnRound: rs.round, spawned: !!(rs.cfg.bal && rs.cfg.bal.hqBare) }, side, uid));   // V92: a guardsman is never a Rook
       u.escort = true;
       rs.units.push(u); hero(rs, side, u.slot).routed = false; ids.push(u.id);
     }
@@ -4787,6 +4791,7 @@
   /** the caps a new figure of `type` would break: 'cannonCap' | 'typeCap' | 'cap' | null (the buy rules) */
   function capWhy(rs, side, type) {
     var X = K(), mine = unitsOf(rs, side);
+    if (rs.cfg.bal && rs.cfg.bal.hqBare) mine = mine.filter(function (u) { return !u.escort; });   // V92: the General's retinue is not part of the army's caps
     if (type === 'cannon') return mine.filter(function (u) { return u.type === 'cannon'; }).length >= capsOf(rs).cannons ? 'cannonCap' : null;
     var CT = capsOf(rs).type;
     if (CT && CT[type] != null && mine.filter(function (u) { return u.type === type && onField(u); }).length >= CT[type]) return 'typeCap';
@@ -4941,7 +4946,7 @@
     }
     var gunners = [];
     if (type === 'cannon') for (var i = 0; i < X.GUNNER.per; i++) {
-      var gu = rs.nextUid++, sp = gunnerSpot(u, i);
+      var gu = rs.nextUid++, sp = gunnerSpot(u, i, rs);
       var g = dressUnit(rs, mkUnit(rs, { id: side + ':G' + gu, type: 'gunner', wing: lane, slot: freeSlot(rs, side, 'gunner'), x: sp.x, y: sp.y,
         hp: hpMax('gunner'), spawnRound: rs.round, cannon: u.id }, side, gu));
       g.group = null;
@@ -5348,7 +5353,7 @@
   /** a unit of `side` the deployment may move (the General is not a unit: never placed) */
   function deployUnit(rs, side, key) {
     var u = unit(rs, resolveId(side, key));
-    return u && u.side === side ? u : null;
+    return u && u.side === side && !u.escort ? u : null;   // V92: the General's retinue is not deployed by hand
   }
   function setAt(rs, u, c, out) {
     u.placed = true; u.x = c.x; u.y = c.y; u.wing = laneOf(c.x);   // ADDENDUM 21: where it is placed decides its lane
@@ -5456,6 +5461,17 @@
     rs.phase = 'plan'; rs.round = 1; rs.side = 'p1'; rs.ply = 0;
     if (rs.flank) rs.flank = blankFlank();           // design21 §2.2: every flank starts on the default command
     if (rs.cfg.rt !== false) { rs.rt = true; rs.t = 0; rs.acc = 0; rs.stepN = 0; pauseGold(rs); }   // ADDENDUM 22: the battle runs in real time
+    // V92 owner «пушки стреляют не сразу»: bal.gunWarm — every gun and tower starts unloaded (its first shot after a full reload)
+    // V92 owner «пушкари должны стоять ближе к пушкам»: bal.gunner — at the battle start every crewman steps to his gun
+    if (rs.cfg.bal && rs.cfg.bal.gunner) rs.units.forEach(function (g) {
+      if (g.type !== 'gunner' || !onField(g)) return;
+      var c = unit(rs, g.cannon); if (!c || !onField(c)) return;
+      var sp = gunnerSpot(c, Math.max(0, (c.gunners || []).indexOf(g.id)), rs); g.x = sp.x; g.y = sp.y;
+    });
+    if (rs.rt && rs.cfg.bal && rs.cfg.bal.gunWarm) {
+      rs.units.forEach(function (u) { if (u.type === 'cannon' || u.type === 'mortar') u.firedT = rs.t; });
+      if (rs.structs) SIDES.forEach(function (sd) { structList(rs, sd).forEach(function (S) { S.firedT = rs.t; }); });
+    }
     ev(rs, out, { t: 'deployed', units: units, rt: !!rs.rt });
   }
   function deployApply(rs, input) {

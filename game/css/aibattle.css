@@ -265,3 +265,29 @@
 /* V89 judge «каша из маленьких фигур» (COMMANDER IV): an unhurt figure shows no HP bar; foe rank pips drop (fewer small marks) */
 .tr8.cmd4 .tr-u .tr-hp.full { opacity: 0; }
 .tr8.cmd4 .tr-u:not(.mine) .tr-rl { display: none; }
+
+/* ---- V92 owner «командование флангами уходит»: COMMANDER IV type cards (.tc4). No lane rail; all the роды войск fit the
+   bottom panel in two rows (no scrolling). Tap = select that type on the field; a BLINKING card can be bought: a gold rim for
+   a gold wave, a purple rim for an elixir wave — the tap also calls the reinforcement. ---- */
+.tr8.aib.tc4 .aib-rail, .tr8.aib.tc4 .aib-radial, .tr8.aib.tc4 .aib-band { display: none !important; }
+.tr8.aib.tc4 { --aib-rail: 0px; }
+.tr8 .tr-shop.tc4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 5px; overflow: visible; }
+.tr8 .tr-shop.tc4 .tr-tile { min-width: 0; height: auto; border-radius: 12px; }
+.tr8 .tr-shop.tc4 .tr-tile .tr-sp-cost { height: 26%; min-height: 15px; border-radius: 0 0 12px 12px; font-size: 11px; }
+.tr8 .tr-shop.tc4 .tr-tile.ready9 { animation: none; box-shadow: inset 0 2px 0 rgba(255,255,255,.16), 0 3px 0 #070B20; }
+.tr8 .tr-shop.tc4 .tr-tile.ready9 .tr-tile-pic { animation: none; transform: none; }
+.tr8 .tr-shop.tc4 .tr-tile.ready9::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 6;
+  box-shadow: inset 0 0 0 3px var(--tc4-rim, #C77DFF), 0 0 12px 2px var(--tc4-glow, rgba(199,125,255,.7)); animation: tc4-blink 0.9s ease-in-out infinite; }
+.tr8 .tr-shop.tc4 .tr-tile.ready9[data-res="gold"] { --tc4-rim: #FFC93C; --tc4-glow: rgba(255,201,60,.75); }
+.tr8 .tr-shop.tc4 .tr-tile.ready9[data-res="elixir"] { --tc4-rim: #C77DFF; --tc4-glow: rgba(199,125,255,.75); }
+@keyframes tc4-blink { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .tr8 .tr-shop.tc4 .tr-tile.ready9::after { animation: none; } }
+/* the selected type: a bright white frame + lifted card */
+.tr8 .tr-shop.tc4 .tr-tile.tsel4 { transform: translateY(-2px); box-shadow: inset 0 0 0 2px #FFFFFF, 0 0 10px rgba(255,255,255,.55), 0 3px 0 #070B20; }
+/* nothing of this type on the field and no wave ready: the card dims a little */
+.tr8 .tr-shop.tc4 .tr-tile.none4 .tr-tile-pic { opacity: .55; filter: grayscale(.5); }
+/* how many of the type stand on the field — a small count in the top-left corner */
+.tr-sp-have { display: none; }
+.tr8 .tr-shop.tc4 .tr-sp-have { display: block; position: absolute; top: 3px; left: 4px; z-index: 5; min-width: 15px; height: 15px; padding: 0 4px; box-sizing: border-box;
+  border-radius: 8px; background: rgba(8,10,24,.72); color: #fff; font: 800 10px/15px system-ui, sans-serif; text-align: center; pointer-events: none; }
+.tr8 .tr-shop.tc4 .tr-sp-cap { top: auto; bottom: 26%; font-size: 8px; }
